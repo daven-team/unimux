@@ -36,6 +36,7 @@ beforeAll(async () => {
   ({ MediaViewerHost } = await import(/* @vite-ignore */ `${src}agent/MediaViewer`));
   ({ ConfirmHost } = await import(/* @vite-ignore */ `${src}ui/ConfirmDialog`));
   ({ toastRows } = await import(/* @vite-ignore */ `${src}ui/Toast`));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(() => { vi.clearAllMocks(); mc.platform = 'win32'; });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });

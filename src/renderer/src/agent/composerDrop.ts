@@ -1,9 +1,9 @@
 /** Files dropped on the composer, from the Files tree or the system file manager, with the paths the agent of the chat sees. */
 import { capItems, dropAbsPath } from '../../../shared/pathDrop';
-import type { FileDrop } from '../fileDrop';
-import { readDroppedPaths } from '../pathDrop';
+import { readDroppedPaths, type FileDrop } from '../droppedFiles';
 import type { ChatPlace } from '../snippetSend';
 import { getS } from '../store';
+import { chatHost } from './chatHost';
 import type { DroppedFile } from './composerLogic';
 
 export interface DroppedFiles {
@@ -45,7 +45,8 @@ async function readOsDrop(dropped: File[], isPaste?: true): Promise<DroppedFiles
   const paths = await window.mc.pathsForFiles(dropped, isPaste).catch(() => [] as string[]);
   const { items, cut } = capItems(dropped.flatMap(({ size }, i) => (paths[i] ? [{ abs: paths[i], size }] : [])));
   if (items.length === 0) return null;
-  const kinds = await window.mc.pathKinds(items.map(({ abs }) => abs)).catch(() => []);
+  // The small chat may not look at the disk; what the system hands over is there.
+  const kinds = chatHost().isSmall ? items.map(() => 'file' as const) : await window.mc.pathKinds(items.map(({ abs }) => abs)).catch(() => []);
   const files = items.flatMap((file, i): DroppedFile[] => {
     const kind = kinds[i];
     return kind ? [{ ...file, kind }] : [];

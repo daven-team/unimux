@@ -1,0 +1,62 @@
+/**
+ * What stands around a chat: the main window with its projects, files and terminals, or the small window on the desktop, which
+ * has none of them. The messages, the cards and the composer ask here, so that they load without the app around them.
+ */
+import type { ChatResult } from '../../../shared/chat';
+import type { ChatMedia, MediaOwner } from '../../../shared/chatMedia';
+import type { ProviderId } from '../../../shared/providers';
+import type { ProviderUsage } from '../../../shared/usage';
+import type { Action } from '../ui/types';
+import type { FirstSend } from './firstSend';
+import type { Fix } from './providerNews';
+
+/** The switch to another account, with its question and its messages. */
+export interface AccountSwitch {
+  isBusy: boolean;
+  switchTo(account: ProviderUsage): void;
+}
+
+export interface ChatHost {
+  /** The small window: its composer has no skills and prompts, and the queue is one line that leads to the main window. */
+  isSmall: boolean;
+  openThread(threadId: string): void;
+  branchThread(threadId: string, fromItemId: string): Promise<void>;
+  /** A file on the disk, by its whole path. */
+  openFile(path: string): Promise<void>;
+  openLink(url: string): Promise<void>;
+  /** Takes over a link of an answer to a file outside the project. Without it the user is asked right here, and the file is shown in its folder. */
+  openOutside?(threadId: string, address: string): Promise<void>;
+  openPicture(owner: MediaOwner, items: readonly ChatMedia[], at: number): void;
+  openModelPicker(threadId: string): void;
+  /** Signs in (`then` runs once that worked), updates or installs a provider. `from`: the button that asked. */
+  fixProvider(from: HTMLElement, fix: Fix, provider: ProviderId, then: () => void): void;
+  /** Sends a message once the user is signed in, knows whose account it is and trusts the folder. */
+  withFirstSteps<T>(send: FirstSend, call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
+  /** Runs a request that may start an agent, again after each folder the user says yes to. */
+  withFolderTrust<T>(call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
+  /** Shows what has no room here in the main window, with what is written in the composer of `key`. `goes`: the user sent that
+   *  already, so the main window sends it once it asked what comes first. */
+  toMain?(key: string, goes?: boolean): Omit<Action, 'onClick'> & { onClick(): void };
+  /** Without it a failure has no button for its diagnostics. */
+  copyDiagnostics?(threadId: string): Promise<void>;
+  /** Without it a limit offers no other account. */
+  useAccountSwitch?(): AccountSwitch;
+  /** The thread whose messages the user can see. */
+  useSeenThreadId(): string | null;
+  /** Whether other parts of the window may write into the composer that is mounted. */
+  useIsTarget(): boolean;
+  /** Runs `write`, which puts something into the chat, with nothing over the chat; `then` moves the focus where that had to be moved away. */
+  bringForward(write: () => void, then: () => void): void;
+}
+
+let host: ChatHost | null = null;
+
+/** Said once, before a chat is drawn. */
+export function setChatHost(next: ChatHost): void {
+  host = next;
+}
+
+export function chatHost(): ChatHost {
+  if (!host) throw new Error('the chat has no host');
+  return host;
+}

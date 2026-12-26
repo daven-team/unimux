@@ -42,7 +42,7 @@
     "src/renderer/src/agent/chatPort.ts",
     "src/renderer/src/agent/chatText.ts",
     "src/renderer/src/agent/costText.ts",
-    "src/renderer/src/agent/composerContent.ts",
+    "src/renderer/src/agent/composerContent.ts", "src/renderer/src/agent/draftsPlace.ts",
     "src/renderer/src/agent/composerField.ts",
     "src/renderer/src/agent/composerLogic.ts",
     "src/renderer/src/agent/markdownBlocks.ts",

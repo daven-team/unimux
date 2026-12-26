@@ -50,6 +50,7 @@ beforeAll(async () => {
   };
   ({ MessageList } = await import(/* @vite-ignore */ `${src}agent/MessageList`));
   h = (await import('react')).createElement;
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 
 const message = (id: string, text = id): ThreadEvent => ({ type: 'itemCompleted', item: { id, turnId: 't:1', startedAt: 1, endedAt: 2, kind: 'agentMessage', text } });

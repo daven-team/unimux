@@ -2,16 +2,12 @@
 import type { ChatErrorCode } from '../../../shared/chat';
 import type { FailKind } from '../../../shared/chatEvents';
 import type { MessageKey } from '../../../shared/i18n';
-import { providerDisplayName, providerSignInMethods, type ProviderId, type ProviderNameSource } from '../../../shared/providers';
-import type { ProviderSignInMethod } from '../../../shared/providers.gen';
-import { offerInstall } from '../actions';
+import { providerDisplayName, type ProviderId, type ProviderNameSource } from '../../../shared/providers';
 import { useI18n } from '../i18n';
-import { startProviderSignIn } from '../providers/signIn';
-import { startProviderUpdate } from '../providers/updates';
-import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import type { Action } from '../ui/types';
-import { onSignIn, useReady, type Fix } from './providerNews';
+import { chatHost } from './chatHost';
+import { useReady, type Fix } from './providerNews';
 
 /** What helps against a failure of a turn or a refusal of the service; `null` when nothing of the provider does. */
 export const fixOf = (why: FailKind | ChatErrorCode | undefined): Fix | null => {
@@ -19,23 +15,6 @@ export const fixOf = (why: FailKind | ChatErrorCode | undefined): Fix | null => 
   if (why === 'version' || why === 'versionBlocked' || why === 'versionTooOld') return 'update';
   return why === 'notInstalled' ? 'install' : null;
 };
-
-/** Signs in, and calls `then` once when that worked, before the window closes. One the user gave up tells nothing, however they sign in later. */
-function signInThen(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], then: () => void): void {
-  startProviderSignIn(el, provider, methods, () => {
-    const { modal } = useStore.getState().ui;
-    const stop = (): void => {
-      off();
-      unwatch();
-    };
-    const off = onSignIn((signedIn) => {
-      if (signedIn !== provider) return;
-      stop();
-      then();
-    });
-    const unwatch = useStore.subscribe(({ ui }) => { if (ui.modal !== modal) stop(); });
-  });
-}
 
 /** What the last try asked for, once that is done or something else was said since: a text that orders nothing. */
 const TOLD: Record<Fix, MessageKey> = {
@@ -64,21 +43,11 @@ export function useProviderFix(fix: Fix | null, provider: ProviderId | undefined
   const ready = useReady(fix, provider, failedAt);
   if (!fix || !provider) return null;
   const name = { provider: providerDisplayName(provider, settings) };
-  const openPage = (): void => openSettings('providers', { provider });
-  const updateIt = async (): Promise<void> => {
-    const view = (await window.mc.providers.list().catch(() => [])).find(({ id }) => id === provider);
-    // Its page says what holds the program, and how to update one that unimux cannot.
-    if (!view?.updatable || await startProviderUpdate(provider, { from: view.version, to: view.latest }) === 'running') openPage();
-  };
-  const methods = providerSignInMethods(provider, settings.customProviders);
+  const run = (e: { currentTarget: HTMLElement }): void => chatHost().fixProvider(e.currentTarget, fix, provider, onSignedIn);
   const fixes: Record<Fix, { text: string; action: Action }> = {
-    signIn: {
-      text: tr('Zaloguj się do {provider}, żeby pisać dalej.', name),
-      // A provider without a sign-in of ours has its settings page.
-      action: { label: tr('Zaloguj się'), testId: 'chat-sign-in', onClick: (e) => (methods.length > 0 ? signInThen(e.currentTarget, provider, methods, onSignedIn) : openPage()) },
-    },
-    install: { text: tr('{provider} nie jest zainstalowany.', name), action: { label: tr('Zainstaluj'), testId: 'chat-provider-install', onClick: () => offerInstall(provider) } },
-    update: { text: tr('Zaktualizuj {provider}, żeby pisać dalej.', name), action: { label: tr('Zaktualizuj'), testId: 'chat-provider-update', onClick: () => void updateIt() } },
+    signIn: { text: tr('Zaloguj się do {provider}, żeby pisać dalej.', name), action: { label: tr('Zaloguj się'), testId: 'chat-sign-in', onClick: run } },
+    install: { text: tr('{provider} nie jest zainstalowany.', name), action: { label: tr('Zainstaluj'), testId: 'chat-provider-install', onClick: run } },
+    update: { text: tr('Zaktualizuj {provider}, żeby pisać dalej.', name), action: { label: tr('Zaktualizuj'), testId: 'chat-provider-update', onClick: run } },
   };
   const { text, action } = fixes[fix];
   if (!again || ready === 'no') return { text, action };

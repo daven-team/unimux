@@ -3,7 +3,7 @@
 import { useMemo, type MouseEvent } from 'react';
 import { CARD_SPANS, type CardBody, type CardSize, type Scalar, type StatChange } from '../../../shared/dashboard';
 import type { Language } from '../../../shared/languages';
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
 import { ChartBlock, Sparkline, useChartWidth } from '../ui/charts';

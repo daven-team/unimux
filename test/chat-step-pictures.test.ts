@@ -19,6 +19,7 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);
   ({ MediaViewerHost } = await import(/* @vite-ignore */ `${src}agent/MediaViewer`));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
 

@@ -36,7 +36,6 @@ pub fn limit_start(request: &mut Value) {
 /// Builds it hidden, or answers with the one that is there. Not on the UI thread's stack of an event: Tauri waits for the
 /// browser inside the call.
 #[cfg(windows)]
-#[cfg_attr(not(feature = "test-bridge"), allow(dead_code, reason = "the small chat opens it"))]
 pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window(DESK_CHAT) {
         return Ok(window);
@@ -48,6 +47,9 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<We
         .background_color(crate::windows::WINDOW_BACKGROUND)
         .visible(false)
         .skip_taskbar(true)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
         .initialization_script(crate::windows::boot_script(ctx, DESK_CHAT))
         .on_navigation(stays)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -65,6 +67,7 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<We
     // The paths of dropped and pasted files, and a page that dies.
     crate::file_drop::install(&window, ctx.clone());
     crate::lifecycle::watch_renderer(&window, ctx);
+    super::small_chat::follow(&window, ctx);
     Ok(window)
 }
 

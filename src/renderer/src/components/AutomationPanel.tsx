@@ -29,7 +29,7 @@ import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, u
 import { terminals } from '../terminals/TerminalManager';
 import { askChoice, setUi, toast, useStore } from '../store';
 import { CellCost } from '../usage/CellCost';
-import { useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';

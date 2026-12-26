@@ -60,11 +60,9 @@ pub enum Deed {
     Behave(Value),
 }
 
-/// Opens what waits: the one door of the dock, the island and the small chat. The main window for now.
-pub fn open_attention(ctx: &AppContext, target: &NoticeTarget) {
-    if let Some(os) = ctx.os.get() {
-        os.open(target);
-    }
+/// Opens what waits: the one door of the dock, the island and the notifications ([`super::small_chat`]).
+pub fn open_attention(ctx: &Arc<AppContext>, target: &NoticeTarget) {
+    super::small_chat::open_attention(ctx, target);
 }
 
 #[derive(Debug)]
@@ -88,6 +86,7 @@ enum Note {
 
 pub struct DeskService {
     pub store: DeskStore,
+    pub chat: super::small_chat::SmallChat,
     notes: Mutex<Vec<Note>>,
     bell: Condvar,
     runs: AtomicBool,
@@ -100,6 +99,7 @@ impl DeskService {
     pub fn new(data_dir: &Path) -> Arc<Self> {
         Arc::new(Self {
             store: DeskStore::new(data_dir),
+            chat: Default::default(),
             notes: Mutex::default(),
             bell: Condvar::new(),
             runs: AtomicBool::new(false),
@@ -159,7 +159,7 @@ impl DeskService {
 }
 
 /// Whether this run may have windows on the desktop.
-fn is_available(ctx: &AppContext) -> bool {
+pub(super) fn is_available(ctx: &AppContext) -> bool {
     cfg!(windows) && ctx.features.on(FeatureId::Desk) && (!ctx.overrides.offscreen || ctx.overrides.desk)
 }
 
@@ -216,6 +216,7 @@ pub fn start(ctx: &Arc<AppContext>) {
             if let Some(ctx) = app.upgrade() {
                 ctx.events.emit(Scope::Broadcast, "behaviour:changed", vec![now.clone()]);
                 ctx.desk.note(Note::Changed);
+                ctx.desk.note(Note::ChatState);
             }
         }
     });
@@ -266,6 +267,9 @@ fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
 }
 
 #[cfg(windows)]
+pub(super) use run::PARKED;
+
+#[cfg(windows)]
 mod run {
     use std::collections::HashMap;
     use std::sync::Weak;
@@ -281,7 +285,7 @@ mod run {
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
     /// a run lies.
-    const PARKED: f64 = 20_000.0;
+    pub const PARKED: f64 = 20_000.0;
 
     pub fn start(ctx: &Arc<AppContext>) {
         let (Some(app), weak) = (ctx.app().cloned(), Arc::downgrade(ctx)) else { return };
@@ -453,7 +457,10 @@ mod run {
                 Some(Deed::Open(target)) => {
                     let ctx = ctx.clone();
                     // It asks the windows of the app, so not on this thread, which their events wait for.
-                    tauri::async_runtime::spawn_blocking(move || open_attention(&ctx, &target));
+                    tauri::async_runtime::spawn_blocking(move || match kind {
+                        Kind::Dock => super::super::small_chat::click_face(&ctx, &target),
+                        Kind::Island => open_attention(&ctx, &target),
+                    });
                 }
                 Some(Deed::Behave(patch)) => {
                     let _ = ctx.desk.store.set(&patch);

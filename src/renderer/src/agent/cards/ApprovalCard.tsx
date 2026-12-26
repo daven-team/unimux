@@ -5,9 +5,11 @@ import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { InputFields, LongText, type InputField } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
+import { ActionButton } from '../../ui/ActionButton';
 import { Card } from '../../ui/Card';
 import { decisionOf, defaultAllow, defaultDeny, planApproval, refusal } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
+import { chatHost } from '../chatHost';
 import { dropConsent, useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
@@ -240,10 +242,14 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   const reason = reasonOf(request);
   const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === allow ? 'Zatwierdź' : 'Odmów');
 
+  // A plan needs room to be judged: the small chat shows it, and the main window approves it.
+  const toMain = isPlan ? chatHost().toMain?.(threadId) : undefined;
+  const isCareful = app?.cancelFirst || toMain !== undefined;
+
   const labelOf = useOptionLabel();
   /** Any button that says yes, the smallest one first. */
   const yes = allow ?? options.find((o) => o.kind === 'allowAlways');
-  useFieldCard(threadId, isShown ? { id: request.requestId, kind: 'permission', allow: yes ? labelOf(yes, label(yes)) : null } : null, async (text) => {
+  useFieldCard(threadId, isShown ? { id: request.requestId, kind: 'permission', allow: toMain?.label ?? (yes ? labelOf(yes, label(yes)) : null) } : null, async (text) => {
     const isHeard = takesReason || app !== undefined;
     const { optionId, note } = refusal(request, text);
     // Words that follow as a message are said there, and not twice.
@@ -255,9 +261,9 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
     if (options.find((o) => o.id === optionId)?.kind.startsWith('allow')) dropConsent(threadId, request.requestId);
     void respond(decisionOf(request, optionId));
   };
-  const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={app?.cancelFirst} disabled={sending} onPick={pick} />;
+  const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={isCareful} disabled={sending} onPick={pick} />;
   return (
-    <RequestCard request={request} title={titleOf(request, tr)} isCareful={app?.cancelFirst} onPick={pick}>
+    <RequestCard request={request} title={titleOf(request, tr)} isCareful={isCareful} onPick={pick}>
       <div className="chat-request__body">
         {app ? <AppLines lines={app.lines} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
@@ -266,7 +272,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
         {others.map(button)}
         <span className="chat-request__main">
           {deny && button(deny)}
-          {allow && button(allow)}
+          {toMain ? <ActionButton action={{ ...toMain, testId: 'approval-to-main' }} variant="primary" /> : allow && button(allow)}
         </span>
       </div>
     </RequestCard>

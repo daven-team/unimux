@@ -147,6 +147,7 @@ beforeAll(async () => {
       { id: 's3', name: 'Elsewhere', text: 'x', autoSend: false, projectId: 'other' },
     ],
   }));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 
 const thread = (id: string) => ({

@@ -7,7 +7,7 @@ import type { Step, Workflow } from '../../../shared/workflows';
 import { freeTitle, NAME_PROBLEM } from '../catalog/agentForm';
 import { SKILL_ERRORS } from '../catalog/skillActions';
 import { isSkillName } from '../catalog/skillsView';
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { addPrompt, openLibraryItem } from '../library/libraryUi';
 import { AgentSelect, useAgents, usualAgent } from '../routines/agentChoice';

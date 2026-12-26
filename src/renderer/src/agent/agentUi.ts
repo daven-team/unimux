@@ -1,8 +1,6 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
-import { create } from 'zustand';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type ModelChoice, type PermissionLevel, type UserInput } from '../../../shared/chat';
-import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
@@ -11,36 +9,20 @@ import { frameNow, useFrame } from '../shell/rightPanelStore';
 import { choiceFor, fileChoice, NO_CHOICE } from '../models/choice';
 import { getS, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
-import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
+import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { offerUndo } from './archiveUndo';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
-import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
+import { changeContent, contentOf, draftKey, isEmptyContent, type DraftThread } from './composerContent';
+import { useAgentUi } from './chatUi';
+import { startThread } from './draftStart';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
-import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
+import { getThread, noteThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
-
-export interface AgentUi {
-  visibleThreadId: string | null;
-  /** The thread that starts with the first message, while no thread is shown. */
-  draft: DraftThread | null;
-  /** The project whose new agent is being made in the place of the chat (`catalog/newAgentStore.ts`). */
-  newAgentIn: string | null;
-  /** The agent a new thread is for. */
-  selectedAgentRef: string | null;
-  /** A chat was opened and the right panel has not made room for it yet. */
-  isChatWanted: boolean;
-  /** A text prepared for the composer of `key` (a thread id or `draftKey`). */
-  composerSeed: { key: string; text: string } | null;
-  /** Agents the user has just removed, while their chats go to the archive: the list does not show them any more. */
-  leavingAgents: readonly string[];
-}
-
-export const useAgentUi = create<AgentUi>(() => ({
-  visibleThreadId: null, draft: null, newAgentIn: null, selectedAgentRef: null, isChatWanted: false, composerSeed: null, leavingAgents: [],
-}));
+export { useAgentUi, type AgentUi } from './chatUi';
+export { useAgent } from './useAgent';
 
 function changeTabs(change: (open: readonly string[], shown: readonly string[]) => string[]): void {
   update((st) => {
@@ -120,71 +102,36 @@ export function useDraftChoice(draft: DraftThread): ModelChoice {
   return choiceOfDraft(draft);
 }
 
-/** The thread of a refused start when it took another message meanwhile and so stays. The service knows it: `chat:threads` comes a little later. */
-async function threadThatStayed(threadId: string): Promise<ChatThread | undefined> {
-  try {
-    return (await window.mc.chat.list({ includeArchived: true })).find((t) => t.id === threadId);
-  } catch {
-    return getThread(threadId);
-  }
-}
-
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
  *  Without a level the user picked, the app takes the one of the agent's file; a model it takes from the file too, unless the user
  *  chose one with this agent before (`choiceOfDraft`), which a thread in the background never looks at. A start that takes its time is shown in the thread
  *  already, with its message and the stop button; the draft comes back when it is refused, unless the thread took another message.
  *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one.
  *  `isInBackground`: the thread gets its tab and never comes to the front, also when the user is in the same draft. */
-export async function startFromDraft(
+export function startFromDraft(
   draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}, { isInBackground = false }: { isInBackground?: boolean } = {},
 ): Promise<string> {
-  const { agentRef, projectId, provider, permission } = draft;
-  const threadId = crypto.randomUUID();
+  const { agentRef, projectId, provider } = draft;
   const { model, effort, isFile } = isInBackground ? { ...pickedIn(draft) ?? NO_CHOICE, isFile: false } : choiceOfDraft(draft);
-  const request = {
-    threadId, agentRef, projectId, provider, permission: permission ?? undefined, initialMessage: input,
-    model: isFile ? undefined : model ?? undefined, effort: isFile ? undefined : effort ?? undefined,
-  };
+  const runsOn = provider ?? providerOfRef(agentRef)?.provider ?? '';
   let left: DraftThread | null = null;
-  let isOver = false;
-  let isOpen = false;
-  const open = (id: string): void => {
-    if (isOpen) return;
-    isOpen = true;
-    const now = useAgentUi.getState();
-    changeTabs((tabs, shown) => openThreadTab(tabs, id, now.visibleThreadId, shown));
-    if (!isInBackground && now.draft && draftKey(now.draft) === draftKey(draft)) {
-      left = now.draft;
-      show(id);
-    }
-    onOpen(id);
-  };
-  void whenThread(threadId, (thread) => isOver || isStarting(thread)).then(() => { if (!isOver) open(threadId); });
-  try {
-    const runsOn = provider ?? providerOfRef(agentRef)?.provider ?? '';
-    const start = () => window.mc.chat.start(request);
-    const result = await (isInBackground ? withFolderTrust(start) : withFirstSteps({ key: draftKey(draft), provider: runsOn, place: { projectId, provider: runsOn } }, start));
-    if (!result.ok) throw new ChatRequestError(result);
-    const { thread } = result;
-    noteThread(thread);
-    open(thread.id);
-    return thread.id;
-  } catch (e) {
-    const stayed = isOpen ? await threadThatStayed(threadId) : undefined;
-    if (stayed) {
-      returnToContent(threadId, input);
-      changeContent(threadId, { failure: failureOf(e) });
-      return threadId;
-    }
-    // What the user began to write there is not lost with the thread.
-    if (isOpen) returnToContent(draftKey(draft), contentOf(threadId));
-    changeContent(threadId, { text: '', attachments: [], quotes: undefined });
-    changeTabs((tabs) => closeThreadTab(tabs, threadId));
-    if (left && useAgentUi.getState().visibleThreadId === threadId) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
-    throw e;
-  } finally {
-    isOver = true;
-  }
+  return startThread(draft, input, {
+    choice: isFile ? {} : { model, effort },
+    run: (call) => (isInBackground ? withFolderTrust(call) : withFirstSteps({ key: draftKey(draft), provider: runsOn, place: { projectId, provider: runsOn } }, call)),
+    onOpen(id) {
+      const now = useAgentUi.getState();
+      changeTabs((tabs, shown) => openThreadTab(tabs, id, now.visibleThreadId, shown));
+      if (!isInBackground && now.draft && draftKey(now.draft) === draftKey(draft)) {
+        left = now.draft;
+        show(id);
+      }
+      onOpen(id);
+    },
+    onGone(id) {
+      changeTabs((tabs) => closeThreadTab(tabs, id));
+      if (left && useAgentUi.getState().visibleThreadId === id) useAgentUi.setState({ visibleThreadId: null, draft: left, selectedAgentRef: agentRef });
+    },
+  });
 }
 
 /** Opens a new thread that goes on from `fromItemId`, or from the end of the thread. */
@@ -269,15 +216,6 @@ export function leaveDraft(agentRef: string): void {
 export async function renameThread(threadId: string, title: string): Promise<void> {
   const failure = await chatFailure(() => window.mc.chat.rename(threadId, title));
   if (failure) toast(tr(failureText(failure)), 'error');
-}
-
-/** One agent; for one that is not in the list (its provider is off, or it is of another project) what its thread and its file still tell. */
-export function useAgent(agentRef: string, provider?: ProviderId): AgentSummary {
-  // All of it: an answer that comes later may tell more of one that is not in the list.
-  const { all } = useDirectory();
-  const settings = useStore((st) => st.s.settings);
-  const activeProjectId = useStore((st) => st.s.activeProjectId);
-  return all.find((a) => a.agentRef === agentRef) ?? unlistedAgent(agentRef, provider, settings, activeProjectId);
 }
 
 /** Whether the chat is what the main area shows. */

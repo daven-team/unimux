@@ -231,6 +231,18 @@ describe('the alerts of the chat stream', () => {
     stream('a', approval('command'));
     expect(notified()).toBe(true);
   });
+  it('is silent for the thread the user reads in the small chat on the desktop, and only for that one', async () => {
+    const { noteThreadOnDesk } = await load('agent/threadIndex');
+    const notified = () => raised.mock.calls.splice(0).length > 0;
+    noteThreadOnDesk('a');
+    stream('a', approval('command'));
+    expect(notified()).toBe(false);
+    stream('helper', approval('command'));
+    expect(notified()).toBe(true);
+    noteThreadOnDesk(null);
+    stream('a', approval('command'));
+    expect(notified()).toBe(true);
+  });
   it('asks for a thread the index does not know yet', async () => {
     const fresh = [thread('new', { asks: undefined, lastMessage: undefined })];
     // The folder of the thread asks for it too.

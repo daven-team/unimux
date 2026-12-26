@@ -418,32 +418,39 @@ fn register_trust(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 
 /// The threads themselves: start, branch, close, model, permission, title, archive.
 fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
-    action(r, ctx, "chat:start", |chat, call| async move {
-        let mut request: Value = call.arg_as(0)?;
-        if call.caller.label == unimux_ipc::guard::DESK_CHAT {
-            crate::desk::chat_window::limit_start(&mut request);
-        }
-        let mut brought = None;
-        if request["initialMessage"]["attachments"].as_array().is_some_and(|all| !all.is_empty()) {
-            // The pictures go into the thread before there is one.
-            let thread = match serde_json::from_value(request["threadId"].clone()) {
-                Ok(thread) => thread,
-                Err(_) => ThreadId::new(),
-            };
-            request["threadId"] = json!(thread);
-            match bring(&chat, &thread, &mut request["initialMessage"]).await {
-                Ok(pictures) => brought = Some(pictures),
-                Err(e) => return Ok(Err(e)),
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:start", move |chat, call| {
+        let weak = weak.clone();
+        async move {
+            let mut request: Value = call.arg_as(0)?;
+            if call.caller.label == unimux_ipc::guard::DESK_CHAT {
+                crate::desk::chat_window::limit_start(&mut request);
+                if let Some(ctx) = weak.upgrade() {
+                    crate::desk::small_chat::add_choice(&ctx, &mut request);
+                }
             }
+            let mut brought = None;
+            if request["initialMessage"]["attachments"].as_array().is_some_and(|all| !all.is_empty()) {
+                // The pictures go into the thread before there is one.
+                let thread = match serde_json::from_value(request["threadId"].clone()) {
+                    Ok(thread) => thread,
+                    Err(_) => ThreadId::new(),
+                };
+                request["threadId"] = json!(thread);
+                match bring(&chat, &thread, &mut request["initialMessage"]).await {
+                    Ok(pictures) => brought = Some(pictures),
+                    Err(e) => return Ok(Err(e)),
+                }
+            }
+            let started = match from_page(&call, 0, request) {
+                Ok(request) => Ok(chat.start(request).await),
+                Err(e) => Err(e),
+            };
+            if let Some(brought) = brought {
+                brought.settle(matches!(started, Ok(Ok(_)))).await;
+            }
+            Ok(started?.map(|thread| json!({ "thread": thread })))
         }
-        let started = match from_page(&call, 0, request) {
-            Ok(request) => Ok(chat.start(request).await),
-            Err(e) => Err(e),
-        };
-        if let Some(brought) = brought {
-            brought.settle(matches!(started, Ok(Ok(_)))).await;
-        }
-        Ok(started?.map(|thread| json!({ "thread": thread })))
     });
     action(r, ctx, "chat:branch", |chat, call| async move {
         let (thread, from_item) = (call.arg_as(0)?, call.arg_as(1)?);

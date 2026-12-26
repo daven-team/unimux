@@ -16,7 +16,7 @@ import { useMenuOwner } from '../ui/ContextMenu';
 import { HoverCard, type HoverCardHandle } from '../ui/HoverCard';
 import { focusableIn } from '../ui/layers';
 import { Ring } from '../ui/Ring';
-import { useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
 import { getAppMode } from './appModeActions';
 import { useProviderLimits } from './extraLimits';
 import { openRailPage } from './railPins';

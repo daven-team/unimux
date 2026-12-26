@@ -1,4 +1,4 @@
-import { externalMarkdownUrl } from '../../components/MarkdownPreview';
+import { externalMarkdownUrl } from '../../components/markdown';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';

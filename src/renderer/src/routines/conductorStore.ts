@@ -1,9 +1,7 @@
 /** The conductor channels as the window knows them, and what the user does with them. */
 import { useEffect, useMemo, useState } from 'react';
-import { agentLabel } from '../../../shared/agentNames';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
-import { agentName, threadIdOf, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
-import { findCell } from '../../../shared/state';
+import { agentName, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
@@ -12,15 +10,13 @@ import { setChannels, useAllChannels } from '../agent/channelIndex';
 import { withFolderTrust } from '../agent/folderTrust';
 import { initThreadIndex, listThreads, noteThread, useThreads } from '../agent/threadIndex';
 import { tr } from '../i18n';
-import { getS, toast } from '../store';
+import { toast } from '../store';
+
+export { useChannel, useMemberName } from './memberNames';
 
 export function useChannels(projectId: string): readonly ConductorChannel[] {
   const all = useAllChannels();
   return useMemo(() => all.filter((c) => c.projectId === projectId), [all, projectId]);
-}
-
-export function useChannel(id: string | undefined): ConductorChannel | null {
-  return useAllChannels().find((c) => c.id === id) ?? null;
 }
 
 /** The threads of a channel, the last used first. */
@@ -47,24 +43,6 @@ export function useRequests(channelId: string): readonly ConductorRequestView[] 
     };
   }, [channelId]);
   return read.of === channelId ? read.requests : [];
-}
-
-const ALL_THREADS = { includeArchived: true };
-
-/**
- * What to call a member: its name in the list of agents. The lead may also give a task to a thread of another channel, which
- * goes by the name of its agent, and to a terminal cell.
- */
-export function useMemberName(): (ref: string) => string {
-  const agents = useAgentDirectory();
-  const threads = useThreads(ALL_THREADS);
-  return (ref) => {
-    const threadId = threadIdOf(ref);
-    const agentRef = threadId === null ? ref : threads.find((t) => t.id === threadId)?.agentRef;
-    if (agentRef === undefined) return tr('Agent niedostępny');
-    const agent = agents.find((a) => a.agentRef === agentRef);
-    return (agent && agentLabel(agent, agents, tr)) ?? findCell(getS(), ref)?.cell.name ?? agentName(agentRef);
-  };
 }
 
 /** The agent of a member, for its face; a cell or an agent that is gone has none. */

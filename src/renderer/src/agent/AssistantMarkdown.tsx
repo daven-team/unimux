@@ -4,7 +4,7 @@
  */
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
 import type { ChatMedia } from '../../../shared/chatMedia';
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { Skeleton } from '../ui/Skeleton';
 import { useCodeHighlight } from '../useCodeHighlight';

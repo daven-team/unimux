@@ -9,7 +9,7 @@ import { useNeeds } from '../agent/needsFeed';
 import { NeedsGroup } from '../agent/NeedsGroup';
 import { useStill } from '../agent/useStill';
 import { useStatusCounts } from '../statusCounts';
-import { useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
 import { describeLayout } from '../../../shared/layout';
 import type { Project, ProjectFolder } from '../../../shared/types';
 import { addProjectFolder, closeTab, createProject, createProjectFolder, relocateProject, removeProject, renameProjectFolder, selectTab, switchProject } from '../actions';

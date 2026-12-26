@@ -14,7 +14,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { agentRefSlug, listAgents, setProviderViews, useDirectory, type AgentSummary } from './agentDirectory';
 import { editGroup, searchInList } from './agentListUi';
 import { openDraft } from './agentUi';
-import { whyNotReady } from './providerReady';
+import { candidate, candidateNeeds, type Candidate } from './newChatWith';
 import { listThreads } from './threadIndex';
 
 /** An empty chat with an agent, from wherever the user is. */
@@ -33,22 +33,14 @@ async function readProviders(waitMs: number): Promise<readonly ProviderView[]> {
   return Promise.race([window.mc.providers.list(), late]).catch(() => []);
 }
 
-/** `ready`: a chat can start with it now, which its version alone does not say. */
-type Candidate = AgentSummary & { isSignedOut: boolean };
-
-function candidate(agent: AgentSummary, views: readonly ProviderView[]): Candidate {
-  const view = views.find(({ id }) => id === agent.provider);
-  const reason = view?.enabled ? whyNotReady(view) : null;
-  return { ...agent, ready: view?.enabled ? reason === null : agent.ready, isSignedOut: reason === 'signedOut' };
-}
-
 function agentItem(agent: Candidate, all: readonly AgentSummary[], projectId: string, button: HTMLElement): MenuItem {
   const { agentRef, provider, ready, isSignedOut } = agent;
+  const needs = candidateNeeds(agent);
   return {
     id: agentRef,
     label: agentLabel(agent, all, tr),
     media: <AgentAvatar agent={agent} mood={ready ? 'idle' : 'asleep'} size="sm" />,
-    shortcut: ready ? undefined : tr(isSignedOut ? 'Zaloguj się' : 'Dostawca niegotowy'),
+    shortcut: needs && tr(needs),
     testId: `list-new-chat-${agentRefSlug(agentRef)}`,
     onSelect: () => {
       if (ready) newChat(agentRef, projectId);

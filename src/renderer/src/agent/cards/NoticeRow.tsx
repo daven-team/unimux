@@ -6,9 +6,9 @@ import { Icon } from '../../ui/Icon';
 import { Problem } from '../../ui/Problem';
 import type { Action } from '../../ui/types';
 import { chatFailure } from '../chatCall';
+import { chatHost } from '../chatHost';
 import { changeContent } from '../composerContent';
 import { composerField } from '../composerField';
-import { withFolderTrust } from '../folderTrust';
 import { START_REFUSALS, startNotice } from '../nextStep';
 import { fixOf, toldText, useProviderFix } from '../providerFix';
 import { useThread } from '../threadIndex';
@@ -34,7 +34,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
     setSending(true);
     // The button goes once the agent starts.
     composerField()?.focus();
-    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.sendQueued(threadId, first.id)));
+    const failure = await chatFailure(() => chatHost().withFolderTrust(() => window.mc.chat.sendQueued(threadId, first.id)));
     if (failure) changeContent(threadId, { failure });
     setSending(false);
   }

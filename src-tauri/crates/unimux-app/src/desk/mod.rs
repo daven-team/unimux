@@ -5,7 +5,8 @@
 //! - [`window`] is the window of the dock and the island: ours alone, without Tauri (ruling R1). [`outline`] is its shape,
 //!   [`view`] what goes into its page and the words that come out, [`reader`] the same for a screen reader,
 //!   [`native_win`] what Windows says about the desktop.
-//! - [`chat_window`] is the small chat, an ordinary window; `chat_state` is all it knows of the app.
+//! - [`chat_window`] is the small chat, an ordinary window; [`small_chat`] opens, places and closes it, `chat_state` is all it
+//!   knows of the app.
 //! - [`store`] is `<data>/desk.json`.
 //!
 //! On macOS there are no such windows: the store and the commands work, the rest answers "not available".
@@ -27,6 +28,7 @@ mod place;
 #[cfg(windows)]
 mod reader;
 pub mod service;
+pub mod small_chat;
 pub mod store;
 #[cfg(all(windows, feature = "test-bridge"))]
 pub mod test;

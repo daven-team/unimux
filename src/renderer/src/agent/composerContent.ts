@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import type { Attachment, PermissionLevel } from '../../../shared/chat';
 import type { ProviderId } from '../../../shared/providers';
 import type { ChatFailure } from './chatErrors';
+import { DRAFTS_KEY, OTHER_DRAFTS_KEY } from './draftsPlace';
 import { splitQuotes } from './quotes';
 
 /** A thread that starts with its first message. */
@@ -40,14 +41,16 @@ export interface ComposerContent extends ComposerMessage {
   starting?: boolean;
   /** What was sent here from elsewhere while the message was `due` or `starting`: it comes behind it, or goes to its thread. */
   later?: string;
+  /** What the other window is about to take, the main one from the small chat. Until it says so it is only here. */
+  leaving?: ComposerMessage;
+  /** The user sent the text in the small chat, which could not: it goes out as soon as this composer is there. */
+  goes?: boolean;
   /** Why the last message did not go out. */
   failure?: ChatFailure;
 }
 
 const EMPTY: ComposerContent = { text: '', attachments: [] };
 const HISTORY_MAX = 20;
-
-export const DRAFTS_KEY = 'unimux.composerDrafts';
 
 export interface SavedDraft extends ComposerMessage {
   at: number;
@@ -73,16 +76,20 @@ export function parseDrafts(raw: string | null): Drafts {
   }));
 }
 
-function readDrafts(): Drafts {
-  try { return parseDrafts(localStorage.getItem(DRAFTS_KEY)); } catch { return {}; }
+function readDrafts(key: string): Drafts {
+  try { return parseDrafts(localStorage.getItem(key)); } catch { return {}; }
 }
 
 /** What the last run left. */
-export const lastDrafts = readDrafts();
+export const lastDrafts = readDrafts(DRAFTS_KEY);
 
-/** Tells the service which pictures of the last run a composer still has: otherwise it clears them up after a week. */
+/** What the other window has: the small chat, or for that one the main window. */
+export const otherDrafts = (): Drafts => readDrafts(OTHER_DRAFTS_KEY);
+
+/** Tells the service which pictures of the last run a composer of either window still has: otherwise it clears them up after a
+ *  week. Only the main window says so, once. */
 export async function keepLastDrafts(): Promise<void> {
-  const drafts = Object.values(lastDrafts).flatMap(({ attachments }) => attachments.flatMap(({ draft }) => draft ?? []));
+  const drafts = [lastDrafts, otherDrafts()].flatMap((all) => Object.values(all)).flatMap(({ attachments }) => attachments.flatMap(({ draft }) => draft ?? []));
   await window.mc.chat.media.keepDrafts([...new Set(drafts)]);
 }
 
@@ -98,8 +105,8 @@ export const contentOf = (key: string): ComposerContent => useContents.getState(
 
 /** Whether nothing is written in a composer, on its way from it or about to come into it. */
 export function isEmptyContent(key: string): boolean {
-  const { text, attachments, quotes = [], sending, starting } = contentOf(key);
-  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !isAdding(contentOf(key));
+  const { text, attachments, quotes = [], sending, starting, leaving } = contentOf(key);
+  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
 }
 
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);
@@ -112,9 +119,12 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
 export const isAdding = ({ adding = 0, reading = 0 }: ComposerContent): boolean => adding + reading > 0;
 
 /** Resolves once nothing is being added to the message any more. */
-export function whenAdded(key: string): Promise<void> {
+export const whenAdded = (key: string): Promise<void> => whenContent(key, (now) => !isAdding(now));
+
+/** Resolves once `holds` is true for a composer. */
+export function whenContent(key: string, holds: (now: ComposerContent) => boolean): Promise<void> {
   return new Promise((resolve) => {
-    const check = (): boolean => !isAdding(contentOf(key));
+    const check = (): boolean => holds(contentOf(key));
     if (check()) return resolve();
     const stop = useContents.subscribe(() => {
       if (!check()) return;

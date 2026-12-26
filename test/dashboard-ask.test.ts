@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
   showCellAnywhere: vi.fn(), cellShownHere: vi.fn(), cellRefusesPaths: vi.fn(),
 }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { paste: m.paste, bracketedPaste: m.bracketedPaste } }));
-vi.mock('../src/renderer/src/agent/threadStore', () => ({ openAgentDraft: m.openAgentDraft }));
+vi.mock('../src/renderer/src/agent/agentDraft', () => ({ openAgentDraft: m.openAgentDraft }));
 vi.mock('../src/renderer/src/waiting', () => ({ showCellAnywhere: m.showCellAnywhere }));
 vi.mock('../src/renderer/src/windowRole', () => ({ cellShownHere: m.cellShownHere, detachedId: null }));
 vi.mock('../src/renderer/src/pathDrop', () => ({ cellRefusesPaths: m.cellRefusesPaths }));

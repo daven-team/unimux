@@ -6,12 +6,10 @@ import type { AdapterCaps } from '../../../shared/chatEvents';
 import { agentName } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_DROP_ITEMS } from '../../../shared/pathDrop';
-import { isFileDrag, readFileDrop, type FileDrop } from '../fileDrop';
-import { showTerminalTabs } from '../files';
+import { isFileDrag, readFileDrop, type FileDrop } from '../droppedFiles';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getLibraryChatTarget, setLibraryChatTarget } from '../library/chatTarget';
-import { useAppMode } from '../shell/appModeActions';
-import { useChannel, useMemberName } from '../routines/conductorStore';
+import { useChannel, useMemberName } from '../routines/memberNames';
 import { fillSnippetForChat, type ChatPlace } from '../snippetSend';
 import { getS, toast, useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -20,9 +18,10 @@ import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import type { MenuItem } from '../ui/types';
-import { useAgent, useAgentUi } from './agentUi';
 import { chatError, chatFailure } from './chatCall';
 import { failureOf } from './chatErrors';
+import { chatHost } from './chatHost';
+import { useAgentUi } from './chatUi';
 import { ChatFailureNote } from './ChatFailureNote';
 import { addForLater, appendToComposer, changeContent, contentOf, draftKey, isAdding, isEmptyContent, rememberSent, removeQuote, returnToContent, sendWhenAdded, sentTexts, takeLater, useComposerContent, whileReading, type ComposerMessage, type DraftThread } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
@@ -34,17 +33,17 @@ import { TWICE_MS } from './cards/RequestCard';
 import { visibleText } from '../dashboard/scriptText';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes } from './ComposerQuotes';
-import { isNotNow, withFirstSteps } from './firstSend';
+import { isNotNow } from './firstSendCards';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
 import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
 import { sameQuotes, splitQuotes, withQuotes } from './quotes';
-import { revealChat } from './rightPanelActions';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { isStarting, useThread } from './threadIndex';
 import { heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
 import { modText, sendKeyText, useSendKey } from './sendKey';
+import { useAgent } from './useAgent';
 import { chatWire } from './wire';
 import './composer.css';
 
@@ -124,7 +123,7 @@ const SEND: Record<FieldCard['kind'], MessageKey> = { question: 'Odpowiedz', per
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, placeholder, canWait = false, stop, card = null, onSend }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later } = content;
+  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later, goes = false } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -144,6 +143,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const choices = isSlash || isListed ? [...slashPrompts(place.projectId, query), ...slashSkills(skills ?? [], provider ?? '', query)] : [];
   const picked = enterChoice(choices, text.slice(1));
   const isLocked = starting || due;
+  const { isSmall } = chatHost();
   const sendKey = useSendKey();
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
@@ -188,6 +188,11 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
   const latestSend = useRef(send);
   latestSend.current = send;
+  useEffect(() => {
+    if (!goes || isLocked) return;
+    changeContent(id, { goes: undefined });
+    latestSend.current();
+  }, [id, goes, isLocked]);
 
   /** Adds something to the message; `work` answers whether all of it is there. A message that is short of something waits for the user. */
   const add = (work: () => Promise<boolean>): Promise<void> => whileReading(id, async () => {
@@ -244,7 +249,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         break;
       }
       case 'slash':
-        setSlash(true);
+        setSlash(!isSmall);
         break;
     }
   }
@@ -319,7 +324,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   function openPlus(at: HTMLElement): void {
     const items: MenuItem[] = [
       { id: 'file', label: tr('Dodaj plik lub obraz'), testId: 'chat-add-file', onSelect: () => void choose() },
-      { id: 'prompt', label: tr('Użyj umiejętności lub promptu'), testId: 'chat-add-prompt', onSelect: () => setIsListed(true) },
+      ...(isSmall ? [] : [{ id: 'prompt', label: tr('Użyj umiejętności lub promptu'), testId: 'chat-add-prompt', onSelect: () => setIsListed(true) }]),
     ];
     if (canWait && !isEmpty) items.push({ id: 'later', label: tr('Wyślij, gdy agent skończy'), shortcut: laterKey, testId: 'chat-send-later', onSelect: () => latestSend.current('queue') });
     openMenuAt(at, items);
@@ -446,22 +451,19 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
 const NOWHERE: ChatPlace = { projectId: '', cwd: '' };
 
-/** Makes a composer the place the Library sends to while Agent mode is shown; `take` gets the text and whether it goes out at once. */
+/** Makes a composer the place the Library sends to while its chat may be written into; `take` gets the text and whether it goes out at once. */
 function useLibraryTarget(id: string, title: string, field: Field, take: (text: string, now: boolean) => void): void {
   const latestTake = useRef(take);
   latestTake.current = take;
   // Agent mode stays mounted while the grid is shown.
-  const isShown = useAppMode() === 'agent';
+  const isShown = chatHost().useIsTarget();
   useEffect(() => {
     if (!isShown) return;
     const target = {
       threadId: id,
       title,
       insert(text: string, { send: now }: { send: boolean }) {
-        // A page or the panel with the Library may be over this chat: the user sees where the text went.
-        showTerminalTabs();
-        latestTake.current(text, now);
-        revealChat(() => field.current?.focus());
+        chatHost().bringForward(() => latestTake.current(text, now), () => field.current?.focus());
       },
     };
     setLibraryChatTarget(target);
@@ -535,7 +537,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     rememberSent(threadId, input.text);
     changeContent(threadId, { failure: undefined, sending: input });
     flushComposerDrafts();
-    const failure = await chatFailure(() => withFirstSteps({ key: threadId, provider: thread?.provider ?? '', place: { threadId } }, () => window.mc.chat.send(threadId, input, mode)));
+    const failure = await chatFailure(() => chatHost().withFirstSteps({ key: threadId, provider: thread?.provider ?? '', place: { threadId } }, () => window.mc.chat.send(threadId, input, mode)));
     changeContent(threadId, { sending: undefined });
     if (failure === null) return;
     returnToContent(threadId, input);

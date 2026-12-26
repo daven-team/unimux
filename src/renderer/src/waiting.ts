@@ -3,7 +3,6 @@
 // detached window's reports on to the main window; the main window therefore has the list of every window and decides "next /
 // previous waiting cell" (a detached window forwards the shortcut). Showing a cell goes through main, which brings up the
 // window that has it. A window that just took a grid (or reloaded) starts from the marks main kept, so the times stay.
-import { useEffect, useState } from 'react';
 import { cellOwners, ownsCell } from '../../shared/detached';
 import { activeProject, activeTab } from '../../shared/state';
 import type { AppState } from '../../shared/types';
@@ -159,25 +158,6 @@ export function initWaitTracking(): void {
 /** The cells that wait, the longest wait first. */
 export function currentWaiting(): WaitingEntry[] {
   return waitingEntries(getS().projects, getUi().waits);
-}
-
-/** "Now" for the "3 min" texts: refreshed every 30 s while mounted and the window is shown, never otherwise. */
-export function useWaitClock(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer || !isWindowShown()) return;
-      setNow(Date.now());
-      timer = setInterval(() => setNow(Date.now()), 30_000);
-    };
-    const stop = () => { if (timer) clearInterval(timer); timer = null; };
-    const off = onWindowShown((shown) => (shown ? start() : stop()));
-    start();
-    return () => { stop(); off(); };
-  }, [active]);
-  return now;
 }
 
 // ── navigation ───────────────────────────────────────────────────────────────

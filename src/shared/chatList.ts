@@ -426,12 +426,12 @@ export function chatsUnder(chats: readonly ChatThread[], visibleId: string | nul
 export const MAX_NEW_CHATS = 8;
 
 /** Whom a new chat can be with: the last used first, then the others that can start (`ready`), last those that need a sign-in. */
-export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], projectId: string): { rows: A[]; hasMore: boolean } {
+export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], projectId: string, max = MAX_NEW_CHATS): { rows: A[]; hasMore: boolean } {
   const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.projectId === projectId && t.agentRef === agent.agentRef && !t.automation && !t.spawn).map(saidAt));
   const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
   const usable = agents.filter((agent) => !agent.broken && !agent.gone)
     .sort((a, b) => Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)! || Number(a.builtin) - Number(b.builtin));
-  return { rows: usable.slice(0, MAX_NEW_CHATS), hasMore: usable.length > MAX_NEW_CHATS };
+  return { rows: usable.slice(0, max), hasMore: usable.length > max };
 }
 
 // ── what a row says ──────────────────────────────────────────────────────────

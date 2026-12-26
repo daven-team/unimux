@@ -10,13 +10,13 @@ import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
+import { chatHost } from './chatHost';
 import { fileName } from './chatText';
-import { changeContent, returnToContent } from './composerContent';
+import { changeContent, returnToContent, useComposerContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
-import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
 import { useShownCard } from './questionAnswer';
@@ -69,7 +69,21 @@ function useQueueTitle(threadId: string, count: number): string {
   return count === 1 ? tr('Wyśle się, gdy agent skończy') : tr('Wyślą się po kolei, gdy agent skończy ({count})', { count });
 }
 
+/** In the small window the messages are one line that leads to where they are changed. */
+function QueueLine({ threadId, open }: { threadId: string; open: () => void }) {
+  const { tr } = useI18n();
+  const count = useThreadValue(threadId, (m) => m.queue.length);
+  const { leaving } = useComposerContent(threadId);
+  if (count === 0) return null;
+  return <Button variant="ghost" size="sm" iconRight="chevron-right" loading={leaving !== undefined} className="chat-queue-line" testId="chat-queue-line" onClick={open}>{tr('W kolejce: {count}', { count })}</Button>;
+}
+
 export function QueuePanel({ threadId }: { threadId: string }) {
+  const { toMain } = chatHost();
+  return toMain ? <QueueLine threadId={threadId} open={() => toMain(threadId).onClick()} /> : <Queue threadId={threadId} />;
+}
+
+function Queue({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const sendKey = useSendKey();
   const queue = useThreadValue(threadId, (m) => m.queue);
@@ -160,7 +174,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   async function sendNow(item: QueuedMessage): Promise<void> {
     // The service takes it out of the queue itself: it knows who queued it, and it never goes out twice.
-    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
+    const failure = await chatFailure(() => chatHost().withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
     changeContent(threadId, { failure: failure ?? undefined });
   }
 

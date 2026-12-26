@@ -2,16 +2,14 @@
 import type { MouseEvent } from 'react';
 import type { ChatMedia, RefuseReason } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
-import { copyMarkdownCode, externalMarkdownUrl } from '../components/MarkdownPreview';
-import { openLocalFile } from '../files';
+import { copyMarkdownCode, externalMarkdownUrl } from '../components/markdown';
 import { tr } from '../i18n';
 import { toast } from '../store';
-import { confirmTerminalLink } from '../terminalLinks';
 import { requestConfirm } from '../ui/ConfirmDialog';
 import { failureOf, failureText } from './chatErrors';
+import { chatHost } from './chatHost';
 import { openMedia } from './mediaActions';
 import { isPicture } from './mediaLayout';
-import { openMediaViewer } from './MediaViewer';
 
 /** `relative` under `cwd`, with the slashes of the system. */
 export function pathIn(cwd: string, relative: string): string {
@@ -28,7 +26,7 @@ const REFUSED: Partial<Record<RefuseReason, MessageKey>> = {
 };
 
 /** Opens the file a link of an answer names. The service finds it; one outside the project is only shown in its folder, after a question. */
-async function followLocalLink(threadId: string, address: string): Promise<void> {
+export async function followLocalLink(threadId: string, address: string): Promise<void> {
   try {
     const result = await window.mc.chat.resolveLink(threadId, address);
     if (!result.ok) {
@@ -36,8 +34,9 @@ async function followLocalLink(threadId: string, address: string): Promise<void>
       return;
     }
     const { target } = result;
-    if (target.kind === 'inside') await openLocalFile(target.path);
+    if (target.kind === 'inside') await chatHost().openFile(target.path);
     else if (target.kind === 'refused') toast(tr(REFUSED[target.reason] ?? 'Ta ścieżka nie prowadzi do pliku.'), 'error');
+    else if (chatHost().openOutside) await chatHost().openOutside!(threadId, address);
     else if (await requestConfirm({ title: tr('Ten plik leży poza projektem'), message: target.path, confirmLabel: tr('Pokaż w menedżerze plików'), cautious: true })) {
       window.mc.revealPath(target.path);
     }
@@ -61,7 +60,7 @@ export function handleMarkdownClick(e: MouseEvent, { threadId, media }: ClickedM
   const picture = target.closest<HTMLElement>('button.chat-md-picture');
   if (picture) {
     const pictures = media.filter(isPicture);
-    if (e.button === 0) openMediaViewer({ thread: threadId }, pictures, pictures.findIndex((m) => m.id === picture.dataset.mediaId));
+    if (e.button === 0) chatHost().openPicture({ thread: threadId }, pictures, pictures.findIndex((m) => m.id === picture.dataset.mediaId));
     return;
   }
   const anchor = target.closest('a');
@@ -71,13 +70,13 @@ export function handleMarkdownClick(e: MouseEvent, { threadId, media }: ClickedM
   const file = media.find((m) => m.id === anchor.dataset.mediaId);
   if (file) {
     if (!isPicture(file)) void openMedia(threadId, file);
-    else if (e.button === 0) openMediaViewer({ thread: threadId }, [file], 0);
+    else if (e.button === 0) chatHost().openPicture({ thread: threadId }, [file], 0);
     return;
   }
   const href = anchor.dataset.chatLink ?? anchor.getAttribute('href') ?? '';
   const external = externalMarkdownUrl(href);
   if (external) {
-    void confirmTerminalLink(external);
+    void chatHost().openLink(external);
     return;
   }
   // Only a link the agent wrote as a path; a place in the message, a mail address and the like lead to no file.

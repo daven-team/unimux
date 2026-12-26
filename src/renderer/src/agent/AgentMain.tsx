@@ -18,6 +18,7 @@ import { ChatView } from './ChatView';
 import { NoAgentReady, useNoAgent } from './NoAgentReady';
 import { noteProviders } from './providerNews';
 import { noteProviderViews } from './providerReady';
+import './mainHost';
 import { useChatInFrame } from './rightPanelActions';
 import { initThreadIndex, useIndexState, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';

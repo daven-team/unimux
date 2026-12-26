@@ -1,6 +1,6 @@
 // The Markdown of a dashboard page as sanitized markup: the rules of every Markdown preview, plus places for its charts
 // (PageView draws them) and boxes that say which pictures were not loaded.
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { tr } from '../i18n';
 
 const IMAGE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z"/><path d="M5.6 6.4a.9.9 0 1 0 0 .01"/><path d="M2.5 11.5l3.5-3.5 2.5 2.5 2-2 3 3"/></svg>';

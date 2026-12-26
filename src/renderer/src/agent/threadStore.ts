@@ -1,7 +1,6 @@
 /** The hooks that read a thread model from its external store (`ThreadStore`). The dispatcher (`wire.ts`) owns and fills the stores. */
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ApprovalRequest, ChatItem } from '../../../shared/chatEvents';
-import type { AgentDraftTarget } from './openThread';
 import { pendingApprovalKeys, rowsOf, type ChatRow, type Entry, type ThreadModel } from './threadModel';
 import { chatWire } from './wire';
 
@@ -41,9 +40,4 @@ export function usePendingApprovals(threadId: string): readonly PendingEntry[] {
       return entry?.kind === 'item' && entry.item.kind === 'question' ? [entry.item] : [];
     });
   }, [threadId, keys]);
-}
-
-/** `openAgentDraft` of `openThread.ts`, for the rest of the app; loaded on demand, as it needs the whole app around the chat. */
-export async function openAgentDraft(target: AgentDraftTarget, text: string): Promise<void> {
-  return (await import('./openThread')).openAgentDraft(target, text);
 }

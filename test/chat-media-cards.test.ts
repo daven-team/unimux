@@ -29,6 +29,7 @@ beforeAll(async () => {
   ({ MediaViewerHost } = await import(/* @vite-ignore */ `${src}agent/MediaViewer`));
   ({ ContextMenuHost } = await import(/* @vite-ignore */ `${src}ui/ContextMenu`));
   ({ toastRows, clearToasts } = await import(/* @vite-ignore */ `${src}ui/Toast`));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(() => { vi.clearAllMocks(); removed.mockResolvedValue({ ok: true, removed: {} }); clearToasts(); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });

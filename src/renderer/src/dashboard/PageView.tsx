@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Mouse
 import { createPortal } from 'react-dom';
 import type { Page } from '../../../shared/dashboard';
 import { formatAgo } from '../../../shared/i18n';
-import { copyMarkdownCode, externalMarkdownUrl, scrollToMarkdownAnchor } from '../components/MarkdownPreview';
+import { copyMarkdownCode, externalMarkdownUrl, scrollToMarkdownAnchor } from '../components/markdown';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';

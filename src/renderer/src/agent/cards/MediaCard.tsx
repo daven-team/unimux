@@ -10,11 +10,11 @@ import { openMenuAt } from '../../ui/ContextMenu';
 import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
+import { chatHost } from '../chatHost';
 import { mediaMenu, openMedia, revealMedia } from '../mediaActions';
 import { MediaRemovedNote } from '../MediaRemovedNote';
 import { isPicture, pictureFrame, TILES_SHOWN, type TileSize } from '../mediaLayout';
 import { usePicture } from '../mediaThumb';
-import { openMediaViewer } from '../MediaViewer';
 import type { CardProps } from './entries';
 import { useRowThread } from './threadContext';
 import './mediaCard.css';
@@ -76,7 +76,7 @@ export function MediaPicture({ owner, items, at, more = 0, isAlone = false }: Pi
         aria-haspopup="dialog"
         title={isAlone && note !== null ? undefined : [media.name, note].filter(Boolean).join(': ')}
         testId={`chat-media-${media.id}`}
-        onClick={() => openMediaViewer(owner, items, at)}
+        onClick={() => chatHost().openPicture(owner, items, at)}
       >
         {note !== null
           ? <PlainPicture name={media.name} note={note} isRemoved={isRemoved} />

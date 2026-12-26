@@ -69,9 +69,10 @@ pub const DESK_CHAT: &str = "desk-chat";
 /// The page of the small chat, under one of the app origins.
 pub const DESK_CHAT_PAGE: &str = "/desk/desk-chat.html";
 
-/// Everything the small chat may call: one conversation with an agent. Not here, so refused: the permission level and the
-/// model of a chat, the trusted folders, the channels, stopping everything, the project's files, the state of the app and
-/// its settings.
+/// Everything the small chat may call: one conversation with an agent, its own window, and handing over to the main one. A
+/// copied text and a link that the user said yes to go out like in the other windows, and an error of the page into the
+/// log. Not here, so refused: the permission level and the model of a chat, the trusted folders, the channels, stopping
+/// everything, the project's files, the state of the app and its settings.
 pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:start",
     "chat:send",
@@ -90,6 +91,7 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:limits",
     "chat:markRead",
     "chat:visible",
+    "chat:draftThreads",
     "chat:link:resolve",
     "chat:media:add",
     "chat:media:addPath",
@@ -100,7 +102,16 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:media:saveAs",
     "chat:media:removed",
     "dialog:openFile",
+    "clipboard:write",
+    "shell:openExternal",
+    "app:reportError",
     "desk:chatState",
+    "desk:chatTarget",
+    "desk:chatSays",
+    "desk:closeChat",
+    "desk:dragChat",
+    "desk:pinAgent",
+    "desk:openInMain",
     "desk:openAttention",
 ];
 
@@ -303,9 +314,21 @@ mod tests {
         let (g, contract) = (guard(), crate::Contract::embedded());
         let got: Vec<Target> = everything(contract).into_iter().filter(|target| g.allowed(&small_chat(), *target)).collect();
         assert_eq!(got.len(), DESK_CHAT_COMMANDS.len() + DESK_CHAT_PORTS.len(), "a name of the list is not in the contract");
-        for refused in
-            ["state:load", "fs:readProjectFile", "chat:setPermission", "chat:setModel", "chat:trust:add", "chat:stopAll"]
-        {
+        for refused in [
+            "state:load",
+            "fs:readProjectFile",
+            "fs:pathKinds",
+            "clipboard:read",
+            "shell:openPath",
+            "chat:setPermission",
+            "chat:setModel",
+            "chat:trust:add",
+            "chat:stopAll",
+            "chat:diagnostics",
+            "chat:media:keepDrafts",
+            "behaviour:set",
+            "desk:takeHandover",
+        ] {
             assert!(contract.channel(refused).is_some(), "{refused}");
             assert!(!g.allowed(&small_chat(), Target::Command(refused)), "{refused}");
         }

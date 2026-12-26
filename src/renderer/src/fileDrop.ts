@@ -1,25 +1,14 @@
 // Files dropped to be seen, not typed (1.2.8): on the tab strip they open as tabs, on the zone at the grid's edge the last one
 // shows beside the grid. Drops on a cell stay in pathDrop.ts. The decisions are in shared/fileDrop.ts.
-import { fileDragSource, planFileOpen, type FileOpenPlan } from '../../shared/fileDrop';
-import { capItems, MAX_DROP_ITEMS, PATH_MIME, type PathItem } from '../../shared/pathDrop';
+import { planFileOpen, type FileOpenPlan } from '../../shared/fileDrop';
+import { capItems, MAX_DROP_ITEMS, type PathItem } from '../../shared/pathDrop';
+import { readDroppedPaths, type FileDrop } from './droppedFiles';
 import { openFile, openLocalFile } from './files';
 import { tr } from './i18n';
-import { readDroppedPaths } from './pathDrop';
 import { openBesideGrid } from './splitView';
 import { getS, toast, update } from './store';
 
-/** What a drop carried, read while the event lasts (the DataTransfer is empty once the handler returns). */
-export type FileDrop = { source: 'tree'; raw: string } | { source: 'os'; files: File[]; isPaste?: true };
-
-/** True for a drag of files (Files tree or system file manager); usable during dragover. */
-export const isFileDrag = (dataTransfer: DataTransfer): boolean => fileDragSource(dataTransfer.types) !== null;
-
-export function readFileDrop(dataTransfer: DataTransfer): FileDrop | null {
-  const source = fileDragSource(dataTransfer.types);
-  if (source === 'tree') return { source, raw: dataTransfer.getData(PATH_MIME) };
-  if (source === 'os' && dataTransfer.files.length) return { source, files: [...dataTransfer.files] };
-  return null;
-}
+export { isFileDrag, readFileDrop, type FileDrop } from './droppedFiles';
 
 function report(plan: FileOpenPlan<unknown>, rejected: number): void {
   if (plan.cut) toast(tr('Otwarto pierwsze {count} plików', { count: MAX_DROP_ITEMS }));

@@ -11,7 +11,7 @@ import { openMenu, openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
 import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
-import { branchThread, useAgent } from '../agentUi';
+import { chatHost } from '../chatHost';
 import { modelText, stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
@@ -19,6 +19,7 @@ import { turnCostText } from '../costText';
 import { useDay } from '../ledgerCosts';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
+import { useAgent } from '../useAgent';
 import { isSameRow, type ChatRow, type Entry, type ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -158,7 +159,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void branchThread(threadId, itemId) }] : []),
+      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void chatHost().branchThread(threadId, itemId) }] : []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {

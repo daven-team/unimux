@@ -7,13 +7,13 @@ import { claudeLoginActions, type ProviderUsage, type UsageProvider } from '../.
 import { useI18n } from '../../i18n';
 import { StatusMark } from '../../components/StatusMark';
 import { useLimitsHeardAt, useProviderLimits } from '../../shell/extraLimits';
-import { useAccountActions } from '../../shell/usageActions';
 import { useStore } from '../../store';
 import { Problem, type ProblemProps } from '../../ui/Problem';
 import type { Action } from '../../ui/types';
 import { useUsage } from '../../usage';
-import { useWaitClock } from '../../waiting';
+import { useWaitClock } from '../../waitClock';
 import { chatFailure } from '../chatCall';
+import { chatHost } from '../chatHost';
 import { limitResetAt, limitTimeParts, RESUME_RESERVE_MS, windowsNow } from '../nextStep';
 import { changeContent } from '../composerContent';
 import { useThread } from '../threadIndex';
@@ -24,7 +24,7 @@ const isUsageProvider = (provider: ProviderId): provider is UsageProvider => pro
 
 /** The other account the user can switch to, the one with the most room; `null` without one. */
 function useSwitchTo(provider: ProviderId, now: number): ProviderUsage | null {
-  const { providers } = useUsage();
+  const { providers } = useUsage(chatHost().useAccountSwitch !== undefined);
   const settings = useStore((st) => st.s.settings.accountSwitch);
   if (!isUsageProvider(provider) || provider === 'claude' && !claudeLoginActions(window.mc.platform, true).managedAccounts) return null;
   return manualCandidates(providers, provider, settings, now)[0] ?? null;
@@ -54,7 +54,7 @@ function useLimit(provider: ProviderId, model: string | null): { now: number; at
   const clock = useWaitClock(true);
   const [passed, setPassed] = useState(0);
   const now = Math.max(clock, passed);
-  const usage = useUsage();
+  const usage = useUsage(chatHost().useAccountSwitch !== undefined);
   const limits = useProviderLimits()[provider];
   const heardAt = useLimitsHeardAt(provider);
   const windows = windowsNow(usage, provider, limits, heardAt);
@@ -79,7 +79,8 @@ function LastLimit({ threadId, provider, model, again, ...common }: LimitRowProp
   const [isBusy, setBusy] = useState(false);
   const { now, at, isFree } = useLimit(provider, model);
   const switchTo = useSwitchTo(provider, now);
-  const { makeMain, swapping } = useAccountActions();
+  // The host of a window never changes, so neither do the hooks of this row.
+  const account = chatHost().useAccountSwitch?.();
   const turned = useRef({ isArmed, at: 0 });
   if (turned.current.isArmed !== isArmed) turned.current = { isArmed, at: Date.now() };
   const settled = (action: Action): Action => ({ ...action, onClick: (e) => { if (Date.now() - turned.current.at >= SETTLE_MS) action.onClick(e); } });
@@ -109,7 +110,7 @@ function LastLimit({ threadId, provider, model, again, ...common }: LimitRowProp
   }
   // Without a time, and once it is over, only another try tells.
   if (at === null) return row(tr('Osiągnięto limit użycia'), settled(again));
-  const change: Action | undefined = switchTo ? { label: tr('Przełącz konto'), loading: swapping !== null, testId: 'chat-limit-switch', onClick: () => void makeMain(switchTo) } : undefined;
+  const change: Action | undefined = account && switchTo ? { label: tr('Przełącz konto'), loading: account.isBusy, testId: 'chat-limit-switch', onClick: () => account.switchTo(switchTo) } : undefined;
   return row(
     whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at),
     timer(whenText('Wznów o {time}', 'Wznów {day} o {time}', at), 'chat-limit-resume', () => window.mc.chat.resumeAtReset(threadId)),

@@ -1,12 +1,11 @@
 /** What is said in a thread, or in the draft of one, what waits for the user and the composer: the chat without its head. */
-import { useCallback } from 'react';
-import type { ChatThread } from '../../../shared/chat';
-import { startFromDraft, type DraftThread } from './agentUi';
+import { useCallback, type ReactNode } from 'react';
+import type { ChatThread, UserInput } from '../../../shared/chat';
 import { ChatRowView } from './cards/ChatRowView';
 import { CompactChat } from './cards/threadContext';
 import { ChatStart, FirstSendRequest } from './ChatWelcome';
 import { Composer } from './Composer';
-import { draftKey } from './composerContent';
+import { draftKey, type DraftThread } from './composerContent';
 import { MessageList } from './MessageList';
 import { PendingApprovals } from './PendingApprovals';
 import { ReadFailureNote } from './ReadFailureNote';
@@ -36,13 +35,26 @@ function ThreadMessages({ thread }: { thread: ChatThread }) {
   );
 }
 
-/** One of `thread` and `draft` is set. `isCompact`: in a small window. */
-export function ChatConversation({ thread, draft, isCompact = false }: { thread: ChatThread | null; draft: DraftThread | null; isCompact?: boolean }) {
+interface ChatConversationProps {
+  /** One of the two is set. */
+  thread: ChatThread | null;
+  draft: DraftThread | null;
+  /** Starts the thread of the draft; `onOpen` hears once that it has the message (`startThread`). */
+  onFirstSend(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void): Promise<string>;
+  /** In a small window. */
+  isCompact?: boolean;
+  /** Stands in the place of the composer when nobody can write here. */
+  closed?: ReactNode;
+}
+
+export function ChatConversation({ thread, draft, onFirstSend, isCompact = false, closed }: ChatConversationProps) {
   const threadId = thread?.id ?? null;
   return (
-    <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
-      {thread ? <CompactChat value={isCompact}><ThreadMessages thread={thread} /></CompactChat> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} />}
-      <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
-    </div>
+    <CompactChat value={isCompact}>
+      <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
+        {thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} />}
+        {closed ?? <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => onFirstSend(draft!, input, onOpen)} />}
+      </div>
+    </CompactChat>
   );
 }

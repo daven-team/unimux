@@ -1,7 +1,7 @@
 // "Poproś agenta o zmianę": brings the owner of a card or page to the front with the user's request in its input, ready to be sent.
 import type { Card, Page } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
-import { openAgentDraft } from '../agent/threadStore';
+import { openAgentDraft } from '../agent/agentDraft';
 import { tr } from '../i18n';
 import { cellRefusesPaths } from '../pathDrop';
 import { terminals } from '../terminals/TerminalManager';

@@ -97,7 +97,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 350);
+        assert_eq!(report.len(), 357);
         // Their handlers come with the start with the system (`background`).
         for channel in ["computer:get", "computer:setStartWithSystem", "computer:restart"] {
             assert_eq!(report[channel], Status::NotYet, "{channel}");

@@ -6,7 +6,7 @@ import { useStore } from '../../store';
 import { Button } from '../../ui/Button';
 import { AgentAvatarRow } from '../AgentAvatar';
 import { agentStatus, moodOf, unlistedAgent, useDirectory, type AgentStatus, type AgentSummary } from '../agentDirectory';
-import { openThread } from '../agentUi';
+import { chatHost } from '../chatHost';
 import { helperWord, useDoing } from '../helpers';
 import { getThread, useThread, useThreadsValue } from '../threadIndex';
 import { StatusMark } from '../threadMarks';
@@ -37,7 +37,7 @@ function Helper({ id, name }: { id: string; name: string }) {
   const { status, word } = useDoing(thread);
   if (!thread) return null;
   return (
-    <Button className="chat-helper" variant="ghost" size="md" testId={`chat-helper-${id}`} onClick={() => openThread(id)}>
+    <Button className="chat-helper" variant="ghost" size="md" testId={`chat-helper-${id}`} onClick={() => chatHost().openThread(id)}>
       <span className="chat-helper__name">{name}:</span>
       <span className="chat-helper__doing">{'text' in word ? word.text : tr(word.key, word.params)}</span>
       <StatusMark status={status} threads={[thread]} isSaid />

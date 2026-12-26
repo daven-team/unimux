@@ -10,12 +10,12 @@ import { Field } from '../../ui/Field';
 import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { defaultDeny, questionDecision } from '../approvalKeys';
-import { withFolderTrust } from '../folderTrust';
+import { chatHost } from '../chatHost';
 import { changeContent, contentOf, returnToContent } from '../composerContent';
 import { composerField } from '../composerField';
-import { answerInField, setWordsAside, useFieldCard, useHasWords, wordsFor, writing } from '../questionAnswer';
+import { answerInField, setWordsAside, useFieldCard, useHasWords, useNoteBegun, wordsFor, writing } from '../questionAnswer';
 import {
-  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasChoices, inWords, isDone, isWritten, keepDraft, letterOf, NO_ANSWER, picking, takesOwn,
+  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasAnswer, hasChoices, inWords, isDone, isWritten, keepDraft, letterOf, NO_ANSWER, onDraft, picking, takesOwn,
   type AnswerDraft, type QuestionsDraft,
 } from '../questionDraft';
 import type { OpenQuestion } from '../threadStore';
@@ -133,6 +133,8 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
   const threadId = useRowThread();
   const key = draftKey(threadId, questions);
   const [draft, setDraft] = useState(() => draftFor(key));
+  useEffect(() => onDraft((other, next, isPut) => { if (isPut && other === key) setDraft(next); }), [key]);
+  useNoteBegun(key, hasAnswer(draft));
   const form = useRef<HTMLFormElement>(null);
   const shownStep = useRef(draft.step);
   /** When the user went on or back to this question, until they answer it. */
@@ -370,7 +372,7 @@ export function OpenQuestionCard({ item, isShown }: ShownProps & { item: OpenQue
   const threadId = useRowThread();
   const { sending, send } = useSendAnswer();
   // The answer may have to start the agent, like any message.
-  const answer = (answers: Answers | null) => send(() => withFolderTrust(() => window.mc.chat.answerQuestion(threadId, item.id, answers)));
+  const answer = (answers: Answers | null) => send(() => chatHost().withFolderTrust(() => window.mc.chat.answerQuestion(threadId, item.id, answers)));
   const dismiss = async () => { if (await answer(null)) dropDraft(draftKey(threadId, item.questions)); };
   return (
     <QuestionsCard id={item.id} options={[]} questions={item.questions} summary="" isShown={isShown} sending={sending} onAnswer={answer} onPick={() => undefined} onSkip={() => void dismiss()}>

@@ -44,6 +44,51 @@ beforeEach(async () => {
   await start();
 });
 
+it('keeps what is on its way to the other window until that one has it', async () => {
+  content.changeContent('t9', { text: 'added', leaving: { text: 'on its way', attachments: [] } });
+  expect(content.isEmptyContent('t9')).toBe(false);
+  drafts.flushComposerDrafts();
+  expect(saved().t9.text).toBe('on its way\nadded');
+  content.changeContent('t9', { text: '', leaving: undefined });
+  drafts.flushComposerDrafts();
+  expect(saved().t9).toBeUndefined();
+});
+
+describe('drafts of the two windows', () => {
+  const SMALL = 'unimux.composerDrafts.small';
+  const draftWith = (text: string, draft: string) => ({ text, attachments: [{ ...picture, draft }], at: 1 });
+  const page = (path: string) => window.history.replaceState(null, '', path);
+  beforeEach(() => {
+    localStorage.setItem(KEY, JSON.stringify({ t1: draftWith('main', 'd1'), 'draft:a:p': draftWith('empty chat', 'd2') }));
+    localStorage.setItem(SMALL, JSON.stringify({ t2: draftWith('small', 'd3') }));
+  });
+
+  it('are kept apart, and neither window writes over the other', async () => {
+    page('/desk/desk-chat.html');
+    try {
+      await start();
+      expect([content.contentOf('t2').text, content.contentOf('t1').text]).toEqual(['small', '']);
+      content.changeContent('t2', { text: 'small, longer' });
+      drafts.flushComposerDrafts();
+      expect(JSON.parse(localStorage.getItem(SMALL)!).t2.text).toBe('small, longer');
+      expect(saved().t1.text).toBe('main');
+      expect(draftThreads).toHaveBeenLastCalledWith(['t1', 't2']);
+    } finally {
+      page('/');
+    }
+  });
+
+  it('have their pictures kept by the main window, which reads both', async () => {
+    await start();
+    await content.keepLastDrafts();
+    expect(keepDrafts.mock.calls).toEqual([[['d1', 'd2', 'd3']]]);
+    content.changeContent('t1', { text: '', attachments: [] });
+    drafts.flushComposerDrafts();
+    expect(draftThreads, 'a chat with a text in the small window is not put away either').toHaveBeenLastCalledWith(['t2']);
+    expect(JSON.parse(localStorage.getItem(SMALL)!)).toHaveProperty('t2');
+  });
+});
+
 describe('drafts of the composers', () => {
   it('come back after a restart, with their pictures', async () => {
     vi.useFakeTimers();

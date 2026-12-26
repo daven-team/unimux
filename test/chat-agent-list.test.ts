@@ -77,7 +77,7 @@ beforeAll(async () => {
   ({ ChatTab } = await load('shell/ChatTab'));
   ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
   ({ RightPanel } = await load('shell/RightPanel'));
-  ({ openAgentDraft } = await load('agent/threadStore'));
+  ({ openAgentDraft } = await load('agent/agentDraft'));
   await (await load('features')).loadFeatures();
 });
 

@@ -1,9 +1,10 @@
 /** What is written in the composers survives a restart: it lies in the storage of the window. Of a picture only its name in the
  *  app (`Attachment.media`, `draft`) is saved. A message that the service has is not saved: it would come back after it was sent. */
 import { getS, useStore } from '../store';
-import { DRAFTS_KEY, joinMessages, lastDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
+import { joinMessages, lastDrafts, otherDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
+import { DRAFTS_KEY } from './draftsPlace';
 import { dropPictures } from './pictureCopy';
-import { useTrustQuestion } from './folderTrust';
+import { useTrustQuestion } from './trustQuestion';
 import { getThread } from './threadIndex';
 
 const DELAY_MS = 500;
@@ -18,6 +19,8 @@ let timer: number | undefined;
 /** The threads with something written, as the service knows them. */
 let told: string | undefined;
 
+const threadsOf = (drafts: object): string[] => Object.keys(drafts).filter((key) => !key.startsWith('draft:'));
+
 /** The newest drafts that fit. */
 export function fitDrafts(drafts: Drafts): Drafts {
   let room = MAX_CHARS;
@@ -26,8 +29,9 @@ export function fitDrafts(drafts: Drafts): Drafts {
 }
 
 /** What of a composer is only in this window; `isAsking`: a message on its way waits for the answer about its folder. */
-export function unsentOf({ text, attachments, quotes, starting, sending }: ComposerContent, isAsking: boolean): ComposerMessage {
-  const written: ComposerMessage = starting && !isAsking ? { text: '', attachments: [] } : { text, attachments, quotes };
+export function unsentOf({ text, attachments, quotes, starting, sending, leaving }: ComposerContent, isAsking: boolean): ComposerMessage {
+  const here: ComposerMessage = starting && !isAsking ? { text: '', attachments: [] } : { text, attachments, quotes };
+  const written = leaving ? joinMessages(leaving, here) : here;
   return sending && isAsking ? joinMessages(sending, written) : written;
 }
 
@@ -45,7 +49,8 @@ export function flushComposerDrafts(): void {
     next[key] = before?.text === text && before.attachments === attachments && before.quotes === quotes ? before : { text, attachments, quotes, at: Date.now() };
   }
   const keys = Object.keys(next);
-  void tellThreads(keys.filter((key) => !key.startsWith('draft:')));
+  // Each window says the threads of both: the service knows one list, and the other window may not be open.
+  void tellThreads([...new Set([...threadsOf(next), ...threadsOf(otherDrafts())])]);
   if (keys.length === Object.keys(saved).length && keys.every((key) => next[key] === saved[key])) return;
   saved = next;
   try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(fitDrafts(next))); } catch { /* full: the text stays in this run */ }

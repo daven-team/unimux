@@ -4,7 +4,6 @@ import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { getLibraryChatTarget } from '../library/chatTarget';
-import { startProviderSignIn } from '../providers/signIn';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
@@ -12,16 +11,18 @@ import { ExampleList } from '../ui/ExampleRow';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf, type AgentSummary } from './agentDirectory';
 import { MAX_STARTERS } from './agentFace';
-import { useAgent, useAgentUi } from './agentUi';
+import { useAgentUi } from './chatUi';
+import { chatHost } from './chatHost';
 import { fileName } from './chatText';
 import { UserText } from './cards/UserText';
 import { TWICE_MS } from './cards/RequestCard';
 import { contentOf, isEmptyContent, useComposerContent, type ComposerMessage } from './composerContent';
 import { composerField } from './composerField';
-import { useFirstSendCards, type FirstSendCard } from './firstSend';
+import { useFirstSendCards, type FirstSendCard } from './firstSendCards';
 import { FolderTrustQuestion } from './FolderTrustQuestion';
 import { hasUnimuxTools } from './headerLogic';
 import { useProviderView } from './providerReady';
+import { useAgent } from './useAgent';
 import './cards/cards.css';
 import './cards/requests.css';
 
@@ -61,7 +62,7 @@ function SignInLine({ provider }: { provider: ProviderId }) {
   return (
     <div className="chat-welcome__sign-in" data-testid="chat-sign-in-line">
       <span>{tr('Zaloguj się do {provider}, żeby zacząć.', { provider: providerDisplayName(provider, settings) })}</span>
-      <Button size="sm" testId="chat-welcome-sign-in" onClick={(e) => startProviderSignIn(e.currentTarget, provider, methods)}>{tr('Zaloguj się')}</Button>
+      <Button size="sm" testId="chat-welcome-sign-in" onClick={(e) => chatHost().fixProvider(e.currentTarget, 'signIn', provider, () => {})}>{tr('Zaloguj się')}</Button>
     </div>
   );
 }
@@ -94,7 +95,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
         onSend={send}
         onFill={fill}
       />
-      <SignInLine provider={provider ?? agent.provider} />
+      {!chatHost().isSmall && <SignInLine provider={provider ?? agent.provider} />}
     </div>
   );
 }

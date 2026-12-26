@@ -62,7 +62,7 @@ const KEEP_BATCHES = `(() => {
   });
 })()`;
 
-/** Starts the app on `seed` and waits until its page can chat; `onChild` gets the process before anything can fail. */
+/** Starts the app on `seed` and waits until its page can chat; `port` is the one of its DevTools; `onChild` gets the process before anything can fail. */
 export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) {
   const fakes = await fakeProvidersDir();
   const port = await freePort();
@@ -79,7 +79,7 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   await waitFor(page, `document.readyState === 'complete' && !!window.mc`, 60000, 'the first page of the app');
   await page.send('Page.reload');
   await waitFor(page, 'window.__chatPort === true && window.__mc?.useStore?.getState?.().ready === true', 60000, 'the chat port of the page');
-  return { child, page, chat: chatOf(page, seed.projectId), ui: uiOf(page) };
+  return { child, port, page, chat: chatOf(page, seed.projectId), ui: uiOf(page) };
 }
 
 /** `window.mc.chat` from here. `call` throws the error of an answer that is not `ok`. */
@@ -109,7 +109,7 @@ function chatOf(page, projectId) {
 }
 
 /** The chat as the user works with it: clicks, keys and text on the page, and the model behind the messages (`threadModel.ts`). */
-function uiOf(page) {
+export function uiOf(page) {
   const has = (selector) => `!!document.querySelector(${js(selector)})`;
   const ui = {
     see: (selector, label, timeoutMs = 15000) => waitFor(page, has(selector), timeoutMs, label),
