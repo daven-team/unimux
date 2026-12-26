@@ -224,11 +224,8 @@ try {
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '').includes('"a": 1')`, 'json view');
   await setValue('[data-testid="redis-string-text"]', '{\n  "a": 5\n}');
   await click('[data-testid="redis-save"]');
-  await until(`(document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent ?? '').includes('JSON')`, 'json style question');
-  check(true, 'saving JSON that has its own formatting asks: formatted or compact');
-  await confirmDialog('Kompaktowy');
-  await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['GET', 'json:spaced'] }); return r.ok && r.value.reply.v === '{"a":5}'; })()`, 'json compact saved');
-  check(true, 'the chosen JSON style is saved');
+  await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['GET', 'json:spaced'] }); return r.ok && r.value.reply.v === '{"a": 5}'; })()`, 'json saved');
+  check(true, 'saving JSON keeps the form it is stored in, without a question');
 
   // ── final review: an unsaved value survives a tab switch (click and Mod+Tab); closing its tab asks ──
   const key = async (code, keyName, vk, modifiers) => {

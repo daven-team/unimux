@@ -143,7 +143,7 @@ async fn a_thread_list_that_is_gone_is_told_once_without_the_chat_service() {
         let why = open_threads(&ctx, "en").await.unwrap_err();
         assert!(why.contains("may be missing") && why.contains(&*dirs.root.to_string_lossy()), "{why}");
         let told = ctx.take_notices("main", 9);
-        assert_eq!(told.iter().filter(|text| text.contains("list of threads was missing")).count(), times_told, "{told:?}");
+        assert_eq!(told.iter().filter(|text| text.contains("list of chats was missing")).count(), times_told, "{told:?}");
     }
     // As the text says.
     for file in std::fs::read_dir(&dirs.root).unwrap().flatten() {

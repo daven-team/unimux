@@ -456,7 +456,7 @@ mod tests {
         std::fs::write(&queue, "{}").unwrap();
         crate::chat_wiring::ensure_chat(&ctx);
         let told = ctx.take_notices("main", 9);
-        assert!(told.len() == 1 && told[0].contains("list of threads was missing"), "{told:?}");
+        assert!(told.len() == 1 && told[0].contains("list of chats was missing"), "{told:?}");
         assert!(queue.exists());
     }
 
