@@ -175,7 +175,7 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
             <datalist id={groupsId}>{groups.map((group) => <option key={group} value={group} />)}</datalist>
           </Field>
           {!isFile && <>
-            <Field label={tr('Przez SSH')} hint={hosts.length ? undefined : tr('Najpierw dodaj host w widoku SSH')}>
+            <Field label={tr('Przez SSH')} hint={hosts.length ? undefined : tr('Najpierw dodaj host w panelu SSH')}>
               <Select testId="db-field-sshHost" value={draft.sshHostId ?? ''} disabled={isBusy} onChange={(e) => set(withTunnel(draft, e.target.value || null))}>
                 <option value="">{tr('Nie')}</option>
                 {hosts.map((host) => <option key={host.id} value={host.id}>{`${host.label} (${host.username}@${host.address})`}</option>)}
