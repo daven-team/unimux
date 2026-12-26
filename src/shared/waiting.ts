@@ -40,7 +40,12 @@ export const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_li
 export interface WaitState { kind: WaitKind; tool?: string; error?: string; code?: number }
 
 /** One cell's wait: what for, since when (ms since the epoch) and when the user looked at it (absent: not yet). */
-export interface WaitMark extends WaitState { since: number; seenAt?: number }
+export interface WaitMark extends WaitState {
+  since: number;
+  seenAt?: number;
+  /** A window of its own has the cell in front of the user now; the main window hears so. */
+  inFront?: true;
+}
 
 /**
  * What a cell waits for, or null when it does not need the user. `failure` is the code of a turn that ended with an error
@@ -64,7 +69,7 @@ export function waitKindOf(status: CellStatus, detail: StatusDetail | undefined,
 const sameState = (a: WaitState, b: WaitState): boolean => a.kind === b.kind && a.tool === b.tool && a.error === b.error && a.code === b.code;
 
 export function sameMark(a: WaitMark | undefined, b: WaitMark | undefined): boolean {
-  return a === b || (!!a && !!b && sameState(a, b) && a.since === b.since && a.seenAt === b.seenAt);
+  return a === b || (!!a && !!b && sameState(a, b) && a.since === b.since && a.seenAt === b.seenAt && a.inFront === b.inFront);
 }
 
 /**
@@ -103,6 +108,7 @@ export function normalizeWaitMark(raw: unknown): WaitMark | null {
   if (typeof raw.error === 'string' && SAFE_TEXT.test(raw.error)) mark.error = raw.error;
   if (typeof raw.code === 'number' && Number.isSafeInteger(raw.code)) mark.code = raw.code;
   if (typeof raw.seenAt === 'number' && Number.isFinite(raw.seenAt)) mark.seenAt = raw.seenAt;
+  if (raw.inFront === true) mark.inFront = true;
   return mark;
 }
 
@@ -169,18 +175,14 @@ export function stepWaiting(
 
 export interface WaitText { key: MessageKey; params?: MessageParams }
 
-/** What the cell waits for, as the list shows it ("czeka na zgodę: Bash", "pyta Cię o coś"); a limit in the words of a chat. */
+/** What the cell waits for, in the one language of states: the words of a chat in the same state. An error says which. */
 export function waitText(mark: WaitState): WaitText {
   switch (mark.kind) {
-    case 'permission': return mark.tool ? { key: 'czeka na zgodę: {tool}', params: { tool: mark.tool } } : { key: 'czeka na zgodę' };
-    case 'question': return { key: 'pyta Cię o coś' };
-    case 'elicitation': return { key: 'serwer MCP prosi o dane' };
-    case 'input': return { key: 'czeka na Twoją odpowiedź' };
-    case 'limit': return wordOf('limit')!;
-    case 'error': return { key: errorPhrase(mark.error) };
-    case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : { key: 'zakończony' };
-    case 'interrupted': return { key: 'przerwane' };
-    default: return { key: 'skończył, nieprzeczytane' };
+    case 'error': return { key: mark.error === 'authentication_failed' ? 'Wymagane logowanie u dostawcy' : errorPhrase(mark.error) };
+    case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : wordOf('failed')!;
+    // Outside this list who interrupted it knows.
+    case 'interrupted': return wordOf('cutOff')!;
+    default: return wordOf(waitState(mark.kind), { what: mark.tool })!;
   }
 }
 

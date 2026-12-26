@@ -1,8 +1,9 @@
 // OS notifications of agent events, named after the agent and combined in bursts: several agents that finish within about a
-// second raise one notification ("3 agents finished in Project X: a, b, c") instead of a stack of toasts.
+// second raise one notification ("Project X", "Done (3): a, b, c") instead of a stack of toasts.
 import { errorPhrase, type AlertEventId } from './alerts';
 import { namesList } from './agentWork';
 import type { MessageKey, MessageParams } from './i18n';
+import { wordOf } from './stateMarks';
 import { turnDuration } from './turnTimer';
 
 export type Translate = (key: MessageKey, params?: MessageParams) => string;
@@ -15,6 +16,8 @@ export interface AlertItem {
   threadId?: string;
   /** The cell's own label (see cellLabel), of a chat the name of its agent. */
   label: string;
+  /** Of a chat: what tells it from another one of the same agent. */
+  title?: string;
   projectId: string;
   projectName: string;
   tabId: string;
@@ -22,6 +25,8 @@ export interface AlertItem {
   errorCode?: string;
   /** Of a chat: what its agent asks, or how its answer begins. */
   text?: string;
+  /** Of a chat that asks: for a yes or with a question; absent when the list does not say. */
+  asks?: 'permission' | 'question';
   /** How long the finished turn took (ms), when known. */
   took?: number;
 }
@@ -42,10 +47,12 @@ export function alertBody(t: Translate, event: AlertEventId, name: string, error
 }
 
 /** A notification of one chat speaks like its row in the list: who and where, then what it asks or said. */
-function chatNotice(t: Translate, { event, label, projectName, text, errorCode }: AlertItem): Pick<AlertNotice, 'title' | 'body'> {
+function chatNotice(t: Translate, { event, label, projectName, text, asks, errorCode }: AlertItem): Pick<AlertNotice, 'title' | 'body'> {
   const title = projectName ? `${label} · ${projectName}` : label;
   if (event === 'error') return { title, body: t(errorPhrase(errorCode)) };
-  return { title, body: text || t(event === 'attention' ? 'Agent czeka na Twoją odpowiedź' : 'Gotowe') };
+  if (text && asks !== 'permission') return { title, body: text };
+  const word = wordOf(event === 'attention' ? asks ?? 'question' : 'done', { what: text || undefined })!;
+  return { title, body: t(word.key, word.params) };
 }
 
 const sourceOf = ({ cellId, threadId }: AlertItem): string => (threadId === undefined ? cellId : `thread:${threadId}`);
@@ -63,11 +70,19 @@ export function groupAlerts(items: readonly AlertItem[]): AlertItem[][] {
   return [...groups.values()];
 }
 
-const COMBINED: Record<AlertEventId, { inProject: MessageKey; anywhere: MessageKey }> = {
-  done: { inProject: 'Zakończone tury w {project} ({count}): {names}', anywhere: 'Zakończone tury ({count}): {names}' },
-  attention: { inProject: 'Czekają na Ciebie w {project} ({count}): {names}', anywhere: 'Czekają na Ciebie ({count}): {names}' },
-  error: { inProject: 'Błędy agentów w {project} ({count}): {names}', anywhere: 'Błędy agentów ({count}): {names}' },
+const COMBINED: Record<AlertEventId, MessageKey> = {
+  done: 'Gotowe ({count}): {names}', attention: 'Potrzebują Cię ({count}): {names}', error: 'Błąd ({count}): {names}',
 };
+
+/** What to call each of a burst: a chat by its title when its agent stands there more than once; the same name twice is one with a number. */
+function burstNames(group: readonly AlertItem[]): string[] {
+  const isTwice = ({ label }: AlertItem): boolean => group.filter((item) => item.label === label).length > 1;
+  const names = group.map((item) => (isTwice(item) && item.title) || item.label);
+  return [...new Set(names)].map((name) => {
+    const count = names.filter((other) => other === name).length;
+    return count > 1 ? `${name} (${count})` : name;
+  });
+}
 
 /**
  * One notification for a group of the same event. The title names the project and tab (never a slot number, which changes when
@@ -82,9 +97,7 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   const opens = cellId || first.threadId === undefined ? { cellId } : { cellId, threadId: first.threadId };
   if (group.length === 1 && first.threadId !== undefined) return { ...chatNotice(t, first), ...opens };
   if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens };
-  const keys = COMBINED[first.event];
-  const params = { project: first.projectName, count: group.length, names: namesList(group.map((item) => item.label)) };
-  return { title, body: t(oneProject ? keys.inProject : keys.anywhere, params), ...opens };
+  return { title, body: t(COMBINED[first.event], { count: group.length, names: namesList(burstNames(group)) }), ...opens };
 }
 
 export interface BurstTimers { setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }

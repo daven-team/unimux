@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatThread } from '../src/shared/chat';
 import {
-  archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, lineOf, listRows, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, timeLabel, timeWords,
+  archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, lineOf, listRows, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, spokenFor, timeLabel, timeWords,
   unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type NeedsGroup, type NeedsInput,
 } from '../src/shared/chatList';
+import { chatListMessages } from '../src/shared/chatListMessages';
 import type { ConductorChannel } from '../src/shared/conductor';
 import { translate } from '../src/shared/i18n';
 
@@ -98,6 +99,49 @@ describe('the group on top', () => {
     expect(group({ threads: [cut('one')] }).rows).toMatchObject([{ kind: 'chat', id: 'thread:one' }]);
   });
 
+  it('keeps the places of the others when somebody is answered, in the moment after it and under the pointer', () => {
+    const six = ['t1', 't2', 't3', 't4', 't5', 't6'].map((id, i) => thread(id, { ...asking, updatedAt: i + 2 }));
+    const cells = [cell('first', {}, 1), cell('last', {}, 20)];
+    const places = group({ threads: six, cells }).places;
+    const before = ['cell:first', ...six.map((t) => `thread:${t.id}`), 'cell:last'];
+    // An answered chat is touched now, and an answered cell waits since nothing.
+    const threads = six.map((t) => (['t1', 't6'].includes(t.id) ? thread(t.id, { status: 'working', updatedAt: 99 }) : t));
+    const answered = cells.map((c) => cell(c.cellId, { status: 'working', wait: undefined }, 0));
+    for (const isStill of [false, true]) expect(group({ threads, cells: answered, places, isStill }).rows.map((row) => row.id), String(isStill)).toEqual(before);
+    // One that asks again while the pointer is there stays too, and goes to its new place after.
+    const again = six.map((t) => (t.id === 't1' ? { ...t, updatedAt: 50 } : t));
+    const still = group({ threads: again, cells, places, isStill: true });
+    expect(still.rows.map((row) => row.id)).toEqual(before);
+    expect(group({ threads: again, cells, places: still.places }).rows.at(-1)!.id).toBe('thread:t1');
+  });
+
+  it('opens the helper that still asks when another one of the same chat was answered', () => {
+    const helper = (id: string, updatedAt: number, over: Partial<ChatThread> = asking) => thread(id, { spawn: { byThreadId: 'boss', depth: 1, at: 1 }, updatedAt, ...over });
+    const { places } = group({ threads: [thread('boss'), helper('h1', 2), helper('h2', 3)] });
+    const { rows: found } = group({ threads: [thread('boss'), helper('h1', 9, { status: 'working' }), helper('h2', 3)], places });
+    expect(found).toMatchObject([{ id: 'thread:boss', opens: { id: 'h2' } }]);
+  });
+
+  it('gives a cut off chat that went on no row of its own: it leaves with the one it stood in', () => {
+    const cut = (id: string) => thread(id, { status: 'stopped', standstill: 'cut-off' });
+    const five = ['a', 'b', 'c', 'd', 'e'].map(cut);
+    const went = (...ids: string[]) => five.map((t) => (ids.includes(t.id) ? thread(t.id, { status: 'working', updatedAt: 9 }) : t));
+    const shape = ({ rows: found }: NeedsGroup) => found.map((row) => (row.kind === 'cutOff' ? [row.id, row.threads.length, row.left.length] : [row.id]));
+    const { places } = group({ threads: five });
+    for (const isStill of [false, true]) {
+      expect(shape(group({ threads: went('a', 'b'), places, isStill })), String(isStill)).toEqual([['cut-off', 5, 3]]);
+      // The last one keeps the row, with its button, and so does the moment after it.
+      expect(shape(group({ threads: went('a', 'b', 'c', 'd'), places, isStill })), String(isStill)).toEqual([['cut-off', 5, 1]]);
+      expect(shape(group({ threads: went('a', 'b', 'c', 'd', 'e'), places, isStill })), String(isStill)).toEqual([['cut-off', 5, 0]]);
+    }
+    const all = group({ threads: went('a', 'b', 'c', 'd', 'e'), places });
+    expect(group({ threads: went('a', 'b', 'c', 'd', 'e'), places: all.places, now: NOW + STAYS_MS }).rows).toEqual([]);
+    // One that asks after it went on needs a row of its own, once nothing holds the list.
+    const asks = [...went('a', 'b', 'c', 'd').slice(1), thread('a', { ...asking, updatedAt: 9 })];
+    expect(shape(group({ threads: asks, places, isStill: true }))).toEqual([['cut-off', 5, 1]]);
+    expect(shape(group({ threads: asks, places }))).toEqual([['cut-off', 4, 1], ['thread:a']]);
+  });
+
   it('lists a muted cell without counting it', () => {
     const { rows: found, count } = group({ cells: [cell('c', { muted: true })] });
     expect([found.map((row) => row.id), count]).toEqual([[cellKey('c')], 0]);
@@ -154,12 +198,35 @@ describe('who is in the list', () => {
     expect(chatToOpen([thread('away', { archived: true })])).toBe(null);
   });
 
+  it('opens the chat whose wait or failure the row tells of', () => {
+    const bad = thread('bad', { ...said(1), unseenFailure: 'provider' });
+    const [good, unread] = [thread('good', said(9)), thread('unread', { ...said(8), unread: 2 })];
+    const asks = [thread('ask2', { ...asking, updatedAt: 8 }), thread('ask1', { ...asking, updatedAt: 2 })];
+    for (const [chats, id] of [[[good, bad], 'bad'], [[good, unread, bad], 'bad'], [[good, bad, ...asks], 'ask1']] as const) {
+      expect([chatToOpen(chats, ['good'])!.id, spokenFor(chats)!.id]).toEqual([id, id]);
+    }
+    // A limit passes by itself.
+    expect(chatToOpen([good, { ...bad, unseenFailure: 'limit' }])!.id).toBe('good');
+  });
+
   it('shows under an open agent what has news, three more and always the open one', () => {
     const chats = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => thread(id, said(9 - i)));
     chats[5] = { ...chats[5], unread: 1 };
     const { shown, older } = chatsUnder(chats, 'e');
     expect([shown.map((t) => t.id), older.map((t) => t.id)]).toEqual([['f', 'a', 'b', 'c', 'e'], ['d']]);
     expect(chatsUnder(chats.slice(0, 1), 'a').shown).toEqual([]);
+  });
+
+  it('keeps the chats under an open agent in their places under the pointer', () => {
+    const chats = ['a', 'b', 'c', 'd'].map((id, i) => thread(id, said(9 - i)));
+    const before = chatsUnder(chats, null);
+    const later = [thread('new', said(20)), ...chats.map((t) => (t.id === 'c' || t.id === 'd' ? { ...t, unread: 1, ...said(15) } : t))];
+    const ids = ({ shown, older }: ReturnType<typeof chatsUnder>) => [shown.map((t) => t.id), older.map((t) => t.id)];
+    expect(ids(chatsUnder(later, 'd', before))).toEqual([['a', 'b', 'c', 'new'], ['d']]);
+    expect(chatsUnder(later, null, before).shown[2].unread).toBe(1);
+    expect(ids(chatsUnder(later, null))).toEqual([['c', 'd', 'new', 'a', 'b'], []]);
+    // An agent of one chat had no rows under it.
+    expect(ids(chatsUnder(chats, null, chatsUnder(chats.slice(0, 1), null)))).toEqual([[], []]);
   });
 
   it('offers a new chat with the last used first and those to sign in to last, at most eight', () => {
@@ -188,6 +255,8 @@ describe('who is in the list', () => {
     const threads = [news('a', 1), news('b', 2), news('away', 3, { projectId: 'q' }), news('put', 4, { archived: true }), news('helper', 5, { spawn: { byThreadId: 'a', depth: 1, at: 1 } }), thread('read', said(6))];
     expect(unreadChats('p', threads, []).map((t) => t.id)).toEqual(['b', 'a']);
     expect(unreadChats('p', threads, [], new Set(['read'])).map((t) => t.id)).toEqual(['read', 'b', 'a']);
+    // Under the pointer they stay, and a new one comes last.
+    expect(unreadChats('p', threads, [], new Set(['a', 'read']), true).map((t) => t.id)).toEqual(['a', 'read', 'b']);
     expect(archivedChats('p', 'builtin:claude', threads).map((t) => t.id)).toEqual(['put']);
   });
 
@@ -207,13 +276,15 @@ describe('the second line', () => {
   };
   it.each([
     ['a question in a dialog', words({ status: 'working' }, { question: 'Pokazać plik?' }), ['Pokazać plik?', 'attention']],
-    ['a permission', words({ ...asking, asks: { kind: 'permission', text: 'npm run test' } }), ['npm run test', 'attention']],
+    ['a permission', words({ ...asking, asks: { kind: 'permission', text: 'npm run test' } }), ['Czeka na zgodę: npm run test', 'attention']],
+    ['a question', words({ ...asking, asks: { kind: 'question', text: 'Która gałąź?' } }), ['Która gałąź?', 'attention']],
     ['a permission without words', words({ ...asking, asks: { kind: 'permission', text: '' } }), ['Czeka na zgodę', 'attention']],
     ['a question without words', words({ needsYou: true, openQuestions: 1 }), ['Ma pytanie', 'attention']],
-    ['an answer that is a secret', words(asking), ['Agent czeka na Twoją odpowiedź', 'attention']],
+    ['an answer that is a secret', words(asking), ['Ma pytanie', 'attention']],
     ['nobody answered in time', words({ missed: { text: 'npm publish', at: 1 } }), ['Nie doczekał się zgody: npm publish', 'attention']],
     ['nobody answered in time, nothing known', words({ missed: { text: '', at: 1 } }), ['Przerwane', 'attention']],
     ['a failure nobody saw', words({ unseenFailure: 'auth' }), ['Wymagane logowanie u dostawcy', 'danger']],
+    ['a program that ended', words({ unseenFailure: 'process-exited' }), ['Agent niespodziewanie się zamknął', 'danger']],
     ['a limit that ends by itself', words({ standstill: 'limit', resumeAt: 9 }), ['Limit do 14:30', undefined]],
     ['a limit', words({ standstill: 'limit', unseenFailure: 'limit' }), ['Osiągnięto limit użycia', undefined]],
     ['works', words({ status: 'working', ...said(1) }), ['Pracuje', undefined]],
@@ -233,12 +304,21 @@ describe('the second line', () => {
     expect(workingHelpers('a', [helper('1', { status: 'working' }), helper('2', { status: 'starting' }), helper('3', {}), thread('4', { status: 'working' })])).toBe(2);
   });
 
+  it('has one word for a chat in French and Portuguese', () => {
+    expect(Object.values(chatListMessages).flatMap(([, , , fr, pt]) => [fr, pt]).filter((text) => /discussion|conversa/i.test(text))).toEqual([]);
+  });
+
   it('says when in a word that fits', () => {
     const at = (ms: number, language = 'pl') => timeLabel(ms, NOW, language, (key, params) => translate(language as 'pl', key, params));
     expect([at(NOW), at(NOW - 5 * MIN), at(NOW - 180 * MIN), at(NOW - 24 * 60 * MIN)]).toEqual(['teraz', '5 min', '09:00', 'wczoraj']);
     expect(at(NOW - 24 * 60 * MIN, 'de')).toBe('gestern');
     expect(at(NOW - 5 * 24 * 60 * MIN)).toMatch(/^pt/);
     expect(at(new Date(2025, 11, 12).getTime())).toContain('2025');
-    expect(timeWords(NOW - 2 * MIN, NOW, 'pl', (key) => translate('pl', key))).toBe('2 minuty temu');
+    const spoken = (ms: number, now = NOW) => timeWords(ms, now, 'pl', (key) => translate('pl', key));
+    expect([spoken(NOW - 2 * MIN), spoken(NOW - 180 * MIN)]).toEqual(['2 minuty temu', '3 godziny temu']);
+    // Less than two days, but two by the calendar, as the eye sees it; the evening before is not today.
+    expect([spoken(NOW - 46 * 60 * MIN), spoken(NOW - 24 * 60 * MIN)]).toEqual(['przedwczoraj', 'wczoraj']);
+    const night = new Date(2026, 5, 10, 1, 0).getTime();
+    expect(spoken(night - 180 * MIN, night)).toBe('wczoraj');
   });
 });

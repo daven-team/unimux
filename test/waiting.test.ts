@@ -77,6 +77,8 @@ describe('since when it waits and whether it was seen', () => {
   });
 
   it('checks a mark reported by another window field by field', () => {
+    expect(normalizeWaitMark({ kind: 'question', since: 5, inFront: true })).toEqual({ kind: 'question', since: 5, inFront: true });
+    expect(normalizeWaitMark({ kind: 'question', since: 5, inFront: 1 })).toEqual({ kind: 'question', since: 5 });
     expect(normalizeWaitMark({ kind: 'permission', since: 5, tool: 'Bash', seenAt: 7 })).toEqual({ kind: 'permission', since: 5, tool: 'Bash', seenAt: 7 });
     expect(normalizeWaitMark({ kind: 'failed', since: 5, code: 3, extra: 'x' })).toEqual({ kind: 'failed', since: 5, code: 3 });
     expect(normalizeWaitMark({ kind: 'permission', since: 5, tool: '<script>' })).toEqual({ kind: 'permission', since: 5 });
@@ -144,13 +146,14 @@ describe('the list across grids', () => {
 
 describe('texts of the list', () => {
   it('says what the cell waits for', () => {
-    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'czeka na zgodę: {tool}', params: { tool: 'Bash' } });
-    expect(waitText({ kind: 'question' }).key).toBe('pyta Cię o coś');
+    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: 'Bash' } });
+    // The words of a chat in the same state, whatever asks inside the cell.
+    for (const kind of ['question', 'elicitation', 'input'] as const) expect(waitText({ kind }).key, kind).toBe('Ma pytanie');
     // As a chat says it.
     expect(waitText({ kind: 'limit', error: 'usage-limit' }).key).toBe('Osiągnięto limit użycia');
     expect(waitText({ kind: 'limit' }).key).toBe('Osiągnięto limit użycia');
     expect(waitText({ kind: 'failed', code: 3 })).toEqual({ key: 'kod wyjścia {code}', params: { code: 3 } });
-    expect(translate('en', waitText({ kind: 'done' }).key)).toBe('finished, not seen yet');
+    expect(translate('en', waitText({ kind: 'done' }).key)).toBe('Done');
   });
 
   it('says how long, short', () => {

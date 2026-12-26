@@ -12,7 +12,7 @@ const withProject: PanelContext = { hasProject: true, platform: 'win32' };
 const noProject: PanelContext = { hasProject: false, platform: 'win32' };
 const defs: PanelDef[] = [
   { id: 'projects' },
-  { id: 'files', unavailableReason: (ctx) => (ctx.hasProject ? null : 'Najpierw dodaj projekt') },
+  { id: 'files', unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
   { id: 'git', available: () => false },
   { id: 'ssh', available: (ctx) => ctx.platform !== 'darwin' },
 ];
@@ -82,7 +82,7 @@ describe('git and terminal tiles', () => {
     expect(gitPanelReason({ ...base, git: null })).toBeNull();
     expect(gitPanelReason({ ...base, git: 'no-repo' })).toBeNull();
     expect(gitPanelReason({ ...base, git: 'no-git' })).toBeNull();
-    expect(gitPanelReason({ hasProject: false, platform: 'win32', git: 'repo' })).toBe('Najpierw dodaj projekt');
+    expect(gitPanelReason({ hasProject: false, platform: 'win32', git: 'repo' })).toBe('Wybierz folder, w którym mają pracować agenci');
   });
 
   it('keeps the Git tile openable without a repository, and disabled only without a project', () => {

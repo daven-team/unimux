@@ -65,11 +65,26 @@ describe('notifications of chat threads', () => {
     const body = (extra: Partial<AlertItem>) => alertNotice(say, [item('a', extra)]).body;
     expect(body({ text: 'All 42 tests pass' })).toBe('All 42 tests pass');
     expect(body({ event: 'attention', text: 'Delete the old migrations?' })).toBe('Delete the old migrations?');
-    expect(body({ event: 'attention' })).toBe('The agent waits for your answer');
+    // A command that waits for a yes does not read like an answer.
+    expect(body({ event: 'attention', asks: 'permission', text: 'npm run build' })).toBe('Needs approval: npm run build');
+    expect([body({ event: 'attention', asks: 'permission', text: '' }), body({ event: 'attention' })]).toEqual(['Needs approval', 'Has a question']);
     // What it said before it failed is not why.
     expect(body({ event: 'error', errorCode: 'rate_limit', text: 'All 42 tests pass' })).not.toContain('42');
     expect(alertNotice(say, [item('a'), item('b')])).toMatchObject({ cellId: '', threadId: 'a' });
     expect(alertNotice(say, [item('a'), cell])).not.toHaveProperty('threadId');
+  });
+});
+
+describe('a burst of chats', () => {
+  const pl = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate('pl', key, params);
+  const chat = (threadId: string, label: string, title: string, event: AlertItem['event'] = 'done'): AlertItem => ({ event, cellId: '', threadId, label, title, projectId: 'p1', projectName: 'sklep', tabId: '', tabName: '' });
+  it('names those of one agent by their titles, and the others by their agent', () => {
+    expect(alertNotice(pl, [chat('a', 'Claude Code', 'Koszyk'), chat('b', 'Claude Code', 'Cennik'), chat('c', 'Codex', 'Opis')])).toMatchObject({ title: 'sklep', body: 'Gotowe (3): Koszyk, Cennik, Codex' });
+    expect(alertNotice(pl, [chat('a', 'Claude Code', ''), chat('b', 'Claude Code', '')]).body).toBe('Gotowe (2): Claude Code (2)');
+  });
+  it('says it in the words of the states', () => {
+    const body = (event: AlertItem['event']) => alertNotice(pl, [chat('a', 'A', 'x', event), chat('b', 'B', 'y', event)]).body;
+    expect([body('attention'), body('error')]).toEqual(['Potrzebują Cię (2): A, B', 'Błąd (2): A, B']);
   });
 });
 
@@ -96,13 +111,14 @@ describe('the alerts of the chat stream', () => {
     id, title: id, projectId: 'p1', agentRef: 'unimux:tester', status: 'idle', asks: { kind: 'question', text: 'Which branch?', since: 1 }, lastMessage: { from: 'agent', text: 'All green', at: 1 }, ...more,
   }) as ChatThread;
   const list = vi.fn(async () => [thread('a'), thread('helper', { spawn: { by: 'a' } as never })]);
+  const agentFiles = vi.fn(async (): Promise<object[]> => []);
   const done = (turnId: string): ThreadEvent => ({ type: 'turnEnded', turnId, status: { status: 'completed' }, durationMs: 4000 });
   let seq = 0;
   const stream = (threadId: string, ...events: ThreadEvent[]) => port.onmessage?.({ data: { seq: ++seq, threads: [{ threadId, events }] } });
 
   beforeAll(async () => {
     vi.stubGlobal('document', { hasFocus: () => app.focused });
-    vi.stubGlobal('window', { mc: { on: (_event: string, _fn: (change: ThreadsChange) => void) => () => {}, chat: { list } } });
+    vi.stubGlobal('window', { mc: { on: (_event: string, _fn: (change: ThreadsChange) => void) => () => {}, chat: { list }, catalog: { list: agentFiles } } });
     // No frame is ever drawn, as in a minimized window.
     vi.stubGlobal('requestAnimationFrame', () => 0);
     vi.stubGlobal('cancelAnimationFrame', () => undefined);
@@ -117,6 +133,7 @@ describe('the alerts of the chat stream', () => {
     vi.doMock('../src/renderer/src/turnRefresh', () => ({ noteThreadTurnEnd: refreshed }));
     vi.doMock('../src/renderer/src/i18n', () => ({ tr: (key: string) => key }));
     const { installChatAlerts } = await load('agent/chatAlertHook');
+    (await load('agent/agentDirectory')).rememberLooks([{ agentRef: 'unimux:tester', name: 'tester', face: 'cat', color: '#888' }]);
     await Promise.all([installChatAlerts(), installChatAlerts()]);
   });
   beforeEach(() => {
@@ -132,7 +149,7 @@ describe('the alerts of the chat stream', () => {
     expect(raised.mock.calls).toEqual([[
       {
         event: 'done', cellId: '', threadId: 'a', label: 'tester', projectId: 'p1', projectName: 'Project X', tabId: '', tabName: '',
-        errorCode: undefined, took: 4000, text: 'All green',
+        errorCode: undefined, took: 4000, text: 'All green', title: 'a', asks: undefined,
       },
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
@@ -140,7 +157,7 @@ describe('the alerts of the chat stream', () => {
   it('tells of a question the agent leaves open, but not again of one whose request ran out', () => {
     const question = { type: 'itemStarted', item: { id: 'q', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } } as never;
     stream('a', question);
-    expect(raised.mock.calls.map(([item]) => [item.event, item.text])).toEqual([['attention', 'Which branch?']]);
+    expect(raised.mock.calls.map(([item]) => [item.event, item.text, item.asks])).toEqual([['attention', 'Which branch?', 'question']]);
     raised.mockClear();
     stream('a', { type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'timeout' } } as never, question);
     expect(raised).not.toHaveBeenCalled();
@@ -222,6 +239,23 @@ describe('the alerts of the chat stream', () => {
     // The words of its answer may still come: it does not wait for them long.
     await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1), 2000);
     expect(raised.mock.calls[0][0]).toMatchObject({ threadId: 'new', label: 'tester', text: undefined });
+  });
+  it('reads the name of an own agent that nothing in CLI mode has read, and does not wait for it long', async () => {
+    const own = (id: string, name: string) => [thread(id, { agentRef: `unimux:${name}` })];
+    list.mockResolvedValueOnce(own('cli', 'recenzent-kodu')).mockResolvedValueOnce(own('cli', 'recenzent-kodu'));
+    agentFiles.mockResolvedValueOnce([{
+      agentRef: 'unimux:recenzent-kodu', scope: 'unimux', projectId: null, path: null, hash: '', readByClaude: false, problems: [], editable: true,
+      def: { name: 'recenzent-kodu', description: '', color: null, unimux: { provider: null, displayName: 'Recenzent kodu' } },
+    }]);
+    stream('cli', approval('command'));
+    await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1), 2000);
+    expect(raised.mock.calls[0][0].label).toBe('Recenzent kodu');
+    raised.mockClear();
+    list.mockResolvedValueOnce(own('slow', 'inny')).mockResolvedValueOnce(own('slow', 'inny'));
+    agentFiles.mockImplementationOnce(() => new Promise(() => undefined));
+    stream('slow', approval('command'));
+    await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1), 2000);
+    expect(raised.mock.calls[0][0].label).toBe('inny');
   });
   it('says nothing of the answer of a helper, but of its question and its failure', () => {
     stream('helper', done('h:1'));

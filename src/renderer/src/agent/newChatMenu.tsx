@@ -14,6 +14,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { agentRefSlug, listAgents, type AgentSummary } from './agentDirectory';
 import { editGroup, searchInList } from './agentListUi';
 import { openDraft } from './agentUi';
+import { obstacle } from './startRequest';
 import { listThreads } from './threadIndex';
 
 /** An empty chat with an agent, from wherever the user is. */
@@ -22,7 +23,7 @@ export function newChat(agentRef: string, projectId: string): void {
   openDraft(agentRef, projectId);
 }
 
-/** The menu does not wait longer for the providers, which say what one that is not ready needs. */
+/** The menu does not wait longer for the providers, which say who can start and what the others need. */
 const PROVIDERS_WAIT_MS = 500;
 
 async function readProviders(): Promise<readonly ProviderView[]> {
@@ -30,9 +31,17 @@ async function readProviders(): Promise<readonly ProviderView[]> {
   return Promise.race([window.mc.providers.list(), late]).catch(() => []);
 }
 
-function agentItem(agent: AgentSummary, all: readonly AgentSummary[], views: readonly ProviderView[], projectId: string, button: HTMLElement): MenuItem {
-  const { agentRef, provider, ready } = agent;
-  const isSignedOut = !ready && views.find((view) => view.id === provider)?.signedIn === false;
+/** `ready`: a chat can start with it now, which its version alone does not say. */
+type Candidate = AgentSummary & { isSignedOut: boolean };
+
+function candidate(agent: AgentSummary, views: readonly ProviderView[]): Candidate {
+  const view = views.find(({ id }) => id === agent.provider);
+  const reason = view?.enabled ? obstacle(view) : null;
+  return { ...agent, ready: view?.enabled ? reason === null : agent.ready, isSignedOut: reason === 'signedOut' };
+}
+
+function agentItem(agent: Candidate, all: readonly AgentSummary[], projectId: string, button: HTMLElement): MenuItem {
+  const { agentRef, provider, ready, isSignedOut } = agent;
   return {
     id: agentRef,
     label: agentLabel(agent, all, tr),
@@ -50,12 +59,12 @@ function agentItem(agent: AgentSummary, all: readonly AgentSummary[], views: rea
 /** Opens it under the plus. */
 export async function openNewChatMenu(button: HTMLElement, projectId: string): Promise<void> {
   const agents = listAgents();
-  const { rows, hasMore } = newChatRows(agents, listThreads({ projectId, includeArchived: true }), projectId);
-  const views = rows.every((agent) => agent.ready) ? [] : await readProviders();
+  const views = agents.length > 0 ? await readProviders() : [];
+  const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ projectId, includeArchived: true }), projectId);
   openMenuAt(button, [
     ...(rows.length > 0 ? [
       { header: tr('Nowy czat z') },
-      ...rows.map((agent) => agentItem(agent, agents, views, projectId, button)),
+      ...rows.map((agent) => agentItem(agent, agents, projectId, button)),
       ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
       { separator: true } as const,
     ] : []),

@@ -61,7 +61,7 @@ export function ProjectsPanelActions() {
   const toggleLabel = anyOpen ? tr('Zwiń wszystkie foldery') : tr('Rozwiń wszystkie foldery');
   return (
     <div className="projects-head-actions">
-      <IconButton testId="project-add" icon="plus" size="sm" label={tr('Dodaj projekt')} onClick={() => void createProject()} />
+      <IconButton testId="project-add" icon="plus" size="sm" label={tr('Otwórz folder')} onClick={() => void createProject()} />
       <IconButton icon="folder-plus" size="sm" label={titleWithShortcut(tr('Nowy folder'), 'folder.new')} onClick={() => void createProjectFolder()} />
       {!!folders?.length && (
         <IconButton icon={anyOpen ? 'collapse-all' : 'expand-all'} size="sm" label={toggleLabel} onClick={() => update((st) => setFoldersCollapsed(st, anyOpen))} />
@@ -182,7 +182,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     e.preventDefault();
     // 1.2.5: Cursor-like menus here: no title row, no icons, shortcuts at the right.
     openMenu(e.clientX, e.clientY, [
-      { id: 'add-project', label: tr("Dodaj projekt") + '…', onSelect: () => void createProject() },
+      { id: 'add-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },
       { id: 'new-folder', label: tr("Nowy folder") + '…', shortcut: shortcutText('folder.new') || undefined, onSelect: () => void createProjectFolder() },
       ...(project ? [
         { id: 'new-grid', label: tr("Nowa siatka") + '…', shortcut: shortcutText('grid.new') || undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
@@ -295,7 +295,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     e.stopPropagation();
     openMenu(e.clientX, e.clientY, [
       { id: 'fold', label: folder.collapsed ? tr("Rozwiń folder") : tr("Zwiń folder"), onSelect: () => update((st) => updateFolder(st, folder.id, { collapsed: !folder.collapsed })) },
-      { id: 'add-project', label: tr("Dodaj projekt") + '…', onSelect: async () => {
+      { id: 'add-project', label: tr('Otwórz folder') + '…', onSelect: async () => {
         const path = await window.mc.pickFolder();
         if (!path) return;
         const id = addProjectFolder(path);
@@ -405,7 +405,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
       >
         {needs.rows.length > 0 && (
           <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} className="projects-needs">
-            <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(_, n) => tr('jeszcze {n}', { n })} />
+            <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(n) => tr('jeszcze {n}', { n })} />
           </PanelList>
         )}
         {tree.length > 0 && (

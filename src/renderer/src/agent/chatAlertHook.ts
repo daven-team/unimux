@@ -4,9 +4,10 @@ import { createAlertSoundThrottle, createTurnDedupe, type AlertDecision } from '
 import type { ChatThread } from '../../../shared/chat';
 import { chatAlertOf, decideChatAlert, tellsDone, type ChatAlert } from '../../../shared/chatAlerts';
 import { raiseAgentAlert } from '../alerts';
+import { readAgentLooks } from '../catalog/agentLooks';
 import { getS } from '../store';
 import { noteThreadTurnEnd } from '../turnRefresh';
-import { nameOfAgent } from './agentDirectory';
+import { isNameKnown, nameOfAgent } from './agentDirectory';
 import { isThreadInFront } from './agentUi';
 import { getThread, initThreadIndex, whenThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
@@ -45,24 +46,32 @@ function hasWords(t: ChatThread | undefined, event: ChatAlert['event']): t is Ch
 
 /** The thread once the list has the words, or as it is after a while. */
 async function threadWith(threadId: string, event: ChatAlert['event']): Promise<ChatThread | undefined> {
-  const isLate = new Promise<void>((resolve) => { setTimeout(resolve, WORDS_WAIT_MS); });
-  await Promise.race([whenThread(threadId, (t) => hasWords(t, event)), isLate]);
+  await whenThread(threadId, (t) => hasWords(t, event), WORDS_WAIT_MS);
   return getThread(threadId) ?? await findThread(threadId);
 }
 
+/** The name of an own agent is in its file, which nothing has read yet when unimux started in CLI mode. */
+const readName = (agentRef: string): Promise<void> =>
+  Promise.race([readAgentLooks([agentRef]), new Promise<void>((resolve) => { setTimeout(resolve, WORDS_WAIT_MS); })]).catch(() => undefined);
+
 function itemOf(thread: ChatThread, { event, errorCode, tookMs }: ChatAlert): AlertItem {
-  const { id, agentRef, projectId, asks, lastMessage } = thread;
+  const { id, title, agentRef, projectId, asks, lastMessage } = thread;
   const projectName = getS().projects.find((p) => p.id === projectId)?.name ?? '';
   return {
-    event, cellId: '', threadId: id, label: nameOfAgent(agentRef), projectId, projectName, tabId: '', tabName: '',
+    event, cellId: '', threadId: id, label: nameOfAgent(agentRef), title, projectId, projectName, tabId: '', tabName: '',
     errorCode, took: tookMs, text: event === 'attention' ? asks?.text : lastMessage?.from === 'agent' ? lastMessage.text : undefined,
+    asks: event === 'attention' ? asks?.kind : undefined,
   };
 }
 
 async function raise(threadId: string, alert: ChatAlert, decision: AlertDecision): Promise<void> {
   const known = getThread(threadId);
+  const naming = known && !isNameKnown(known.agentRef) ? readName(known.agentRef) : null;
   const thread = hasWords(known, alert.event) ? known : await threadWith(threadId, alert.event);
-  if (thread && (alert.event !== 'done' || tellsDone(thread))) raiseAgentAlert(itemOf(thread, alert), decision);
+  if (!thread || alert.event === 'done' && !tellsDone(thread)) return;
+  if (naming) await naming;
+  else if (!isNameKnown(thread.agentRef)) await readName(thread.agentRef);
+  raiseAgentAlert(itemOf(thread, alert), decision);
 }
 
 /** Alerts as the settings say; whether the user gets to see or hear it. */

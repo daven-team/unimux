@@ -277,7 +277,6 @@ const ownMessages = {
   'Projekt: {name}': ['Project: {name}', 'Projekt: {name}', 'Proyecto: {name}', 'Projet : {name}', 'Projeto: {name}'],
   'Pliki': ['Files', 'Dateien', 'Archivos', 'Fichiers', 'Ficheiros'],
   'Nowy projekt': ['New project', 'Neues Projekt', 'Nuevo proyecto', 'Nouveau projet', 'Novo projeto'],
-  'Dodaj projekt': ['Add project', 'Projekt hinzufügen', 'Añadir proyecto', 'Ajouter un projet', 'Adicionar projeto'],
   'Nowy folder': ['New folder', 'Neuer Ordner', 'Nueva carpeta', 'Nouveau dossier', 'Nova pasta'],
   'Nazwa folderu': ['Folder name', 'Ordnername', 'Nombre de la carpeta', 'Nom du dossier', 'Nome da pasta'],
   'Wyjmij z folderu': ['Take out of the folder', 'Aus dem Ordner nehmen', 'Sacar de la carpeta', 'Sortir du dossier', 'Tirar da pasta'],

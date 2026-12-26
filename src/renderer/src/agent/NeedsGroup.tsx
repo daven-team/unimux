@@ -89,13 +89,15 @@ interface NeedsGroupProps {
   /** So many rows show; the others wait behind a button. */
   limit: number;
   /** What that button says. */
-  more: (all: number, hidden: number) => string;
+  more: (hidden: number) => string;
 }
 
 export function NeedsGroup({ needs: { rows, count, threads, questions }, now, limit, more }: NeedsGroupProps) {
   const { tr } = useI18n();
   const [isAll, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // Those who come after them are again behind the button.
+  if (isAll && rows.length <= limit) setAll(false);
   if (rows.length === 0) return null;
   const shown = isAll ? rows : rows.slice(0, limit);
   /** The keyboard goes on with the first of the others. */
@@ -110,14 +112,14 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
         {shown.map((row) => {
           switch (row.kind) {
             case 'chat': return <NeedChatRow key={row.id} row={row} threads={threads} questions={questions} now={now} />;
-            case 'cutOff': return <CutOffRow key={row.id} threads={row.threads} now={now} />;
+            case 'cutOff': return <CutOffRow key={row.id} threads={row.threads} left={row.left} now={now} />;
             case 'cell': return <CellRow key={row.id} row={row} now={now} />;
             case 'run': return <RunRow key={row.id} row={row} now={now} />;
           }
         })}
       </Suspense>
       {shown.length < rows.length && (
-        <Item className="list-sub" testId="needs-more" title={more(rows.length, rows.length - shown.length)} onClick={showAll} />
+        <Item className="list-sub" testId="needs-more" title={more(rows.length - shown.length)} onClick={showAll} />
       )}
     </div>
   );

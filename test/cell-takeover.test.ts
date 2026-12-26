@@ -35,7 +35,7 @@ async function load(): Promise<void> {
   notify.mockClear();
   wait.mockClear();
   const mc: Record<string, unknown> = {
-    platform: 'win32', setQuitGuard, notify, detach: { waits: () => waits(), wait, works: async () => [] }, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', setQuitGuard, notify, detach: { waits: () => waits(), wait, works: async () => [], revealCell: () => undefined }, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
     on: (channel: string, cb: () => void) => { handlers.set(channel, [...(handlers.get(channel) ?? []), cb]); return () => undefined; },
     cellSignals: (id: string, look?: boolean) => Promise.resolve(signals[id] ?? null).then((known) => (look && known ? { ...known, missed: undefined } : known)),
   };
@@ -416,6 +416,41 @@ describe('a grid that was in its own window', () => {
     expect(page.getUi().waits).toEqual(marks);
     expect(states()).toMatchObject({ needsYou: 1, limit: 0, unread: 0 });
   });
+});
+
+it('goes past a muted cell on the way to the next one that waits', async () => {
+  signals = Object.fromEntries(['a', 'b', 'c'].map((id) => [id, { up: true, hooked: true, status: 'waiting', reason: 'attention' }]));
+  waits = () => Promise.resolve(['a', 'b', 'c'].map((cellId, i) => ({ cellId, mark: { kind: 'question', since: 1000 + i } })));
+  await boot({ a: { items: [] }, b: { items: [] }, c: { items: [] } });
+  page.update((s: any) => ({ ...s, projects: s.projects.map((p: any) => ({ ...p, tabs: p.tabs.map((t: any) => ({ ...t, cells: t.cells.map((c: any) => (c.id === 'b' ? { ...c, muted: true } : c)) })) })) }));
+  page.initWaitTracking();
+  await run(100);
+  page.setUi({ focusedCellId: 'a' });
+  const steps = [1, 1, -1].map((dir) => { page.stepToWaiting(dir); return page.getUi().focusedCellId; });
+  expect(steps).toEqual(['c', 'a', 'c']);
+});
+
+it('a window of its own says which of its cells are in front of the user, and that they no longer are', async () => {
+  window.history.replaceState({}, '', '?detached=w1');
+  try {
+    await load();
+    signals = Object.fromEntries(['x', 'y'].map((id) => [id, { up: true, hooked: true, status: 'waiting', reason: 'attention' }]));
+    const mark = { kind: 'question', since: 1000 };
+    waits = () => Promise.resolve(['x', 'y'].map((cellId) => ({ cellId, mark })));
+    await boot({ x: { items: [] }, y: { items: [] } });
+    page.update((s: object) => ({ ...s, detachedWindows: [{ id: 'w1', target: { kind: 'grid', projectId: 'p', tabId: 't' } }] }));
+    page.initWaitTracking();
+    await run(10);
+    expect(wait.mock.calls).toEqual([]);
+    // Pages of other tests may still listen to this window: only its own cells are looked at.
+    const said = async (change: () => void) => { wait.mockClear(); change(); await run(10); return Object.fromEntries(wait.mock.calls.filter(([id]) => 'xy'.includes(id)).map(([id, told]) => [id, told?.inFront === true])); };
+    const focus = (has: boolean) => () => { vi.mocked(document.hasFocus).mockReturnValue(has); window.dispatchEvent(new Event(has ? 'focus' : 'blur')); };
+    expect(await said(focus(true))).toEqual({ x: true, y: true });
+    expect(await said(() => page.setUi({ maximizedCellId: 'y' }))).toEqual({ x: false });
+    expect(await said(focus(false))).toEqual({ y: false });
+  } finally {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
 });
 
 it('follows the waits also when the backend does not say what it kept', async () => {

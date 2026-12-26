@@ -143,7 +143,7 @@ export async function saveChannel(channel: ConductorChannel): Promise<string | n
 export async function removeChannel({ id, projectId }: ConductorChannel): Promise<void> {
   const threads = listThreads({ projectId }).filter((t) => t.channelId === id);
   const failure = await chatFailure(() => window.mc.chat.channels.remove(id));
-  if (failure) return toast(tr('Nie udało się usunąć kanału: {error}', { error: reason(failure) }), 'error');
+  if (failure) return toast(tr('Nie udało się usunąć grupy: {error}', { error: reason(failure) }), 'error');
   setChannels((all) => all.filter((c) => c.id !== id));
   for (const thread of threads) closeTab(thread.id);
 }

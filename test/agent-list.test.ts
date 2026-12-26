@@ -204,6 +204,62 @@ describe('the rows', () => {
     expect(agents()).toEqual(keyed);
   });
 
+  it('is held by a key only for a while, and never by typing in the search', async () => {
+    await have(chat('t', said('Raz', 10)));
+    await show();
+    const input = q('agent-search').querySelector('input')!;
+    await act(async () => input.focus());
+    await press(input, 'a');
+    await have(chat('m', asks('Mogę?')));
+    expect(q('needs-group')).not.toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await press(q('agent-item-unimux-tester'), 'ArrowDown');
+      await have(chat('n', { agentRef: 'unimux:autor', ...asks('A ja?') }));
+      expect(q('thread-item-n')).toBeNull();
+      await act(async () => { vi.advanceTimersByTime(5100); });
+      expect(q('thread-item-n')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the chats under an open agent and the unread ones where they are under the pointer', async () => {
+    await have(...['a', 'b', 'c'].map((id, i) => chat(id, { ...said(id, i + 1), unread: 1 })));
+    await show();
+    await press(q('agent-item-unimux-tester'), 'ArrowRight');
+    await blur(q('agent-item-unimux-tester'));
+    const ids = () => rows().filter((id) => id.startsWith('thread-item-'));
+    expect(ids()).toEqual(['thread-item-a', 'thread-item-b', 'thread-item-c']);
+    await moved(q('thread-item-a'));
+    await have(chat('c', { ...said('Nowe', 0), unread: 2 }));
+    expect(ids()).toEqual(['thread-item-a', 'thread-item-b', 'thread-item-c']);
+    await left(q('agent-list').querySelector('[data-panel-scroll]')!);
+    expect(ids()).toEqual(['thread-item-c', 'thread-item-a', 'thread-item-b']);
+
+    await click(q('list-tab-unread'));
+    await moved(q('thread-item-c'));
+    await have(chat('b', { ...said('Nowsze', 0), updatedAt: Date.now() + 5, unread: 2 }), chat('d', { ...said('Najnowsze', 0), unread: 1 }));
+    expect(ids()).toEqual(['thread-item-c', 'thread-item-a', 'thread-item-b', 'thread-item-d']);
+    // Rows of one agent are told apart by their titles.
+    expect([q('thread-item-a').querySelector('.list-row__name')!.textContent, q('thread-item-a').getAttribute('aria-label')]).toEqual(['tester a', expect.stringMatching(/^tester, a, /)]);
+  });
+
+  it('tells of a failure with its time, and the click opens that chat', async () => {
+    await have(chat('bad', { ...said('Zaczynam', 120), unseenFailure: 'provider' }), chat('good', said('Gotowe', 1)));
+    await show();
+    expect(q('agent-item-unimux-tester').getAttribute('aria-label')).toBe('tester, Błąd dostawcy, 2 godziny temu');
+    await click(q('agent-item-unimux-tester'));
+    expect(shown()).toBe('bad');
+  });
+
+  it('says the day of a limit that ends on another one', async () => {
+    const at = new Date(Date.now() + 3 * 24 * 60 * MIN);
+    await have(chat('t', { ...said('Raz', 1), standstill: 'limit', resumeAt: at.getTime() }));
+    await show();
+    expect(line('agent-item-unimux-tester')).toBe(`Limit do ${at.toLocaleDateString('pl', { day: 'numeric', month: 'long' })}, ${at.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}`);
+  });
+
   it('says of the one that started helpers how many work, and lifts it when one of them asks', async () => {
     const helper = (id: string, o: object = {}) => chat(id, { agentRef: 'unimux:recenzent', spawn: { byThreadId: 'boss', depth: 1, at: 1 }, status: 'working', ...o });
     await have(chat('boss', { ...said('Dzielę pracę', 1), status: 'working' }), helper('h1'), helper('h2'));
@@ -252,14 +308,14 @@ describe('the group on top', () => {
     );
     expect(hidden()).toBe(5);
     expect(rows().slice(0, 5)).toEqual(['need-cell-x', 'thread-item-d', 'thread-item-c', 'thread-item-b', 'thread-item-a']);
-    expect(line('need-cell-x')).toBe('blog · czeka na zgodę: Bash');
+    expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: Bash');
     expect(line('thread-item-d')).toBe('blog · Pytanie d');
     expect(line('thread-item-a')).toBe('Pytanie a');
     runs.mockResolvedValue([run]);
     await emit('workflows:run', run);
     await settle();
     expect(q('needs-count').textContent).toBe('6');
-    expect(q('needs-more').textContent).toBe('Pokaż wszystkie (6)');
+    expect(q('needs-more').textContent).toBe('Pokaż wszystkie');
     await click(q('needs-more'));
     expect([hidden(), line('need-run-r')]).toEqual([6, 'blog · Opublikować?']);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
@@ -290,11 +346,47 @@ describe('the group on top', () => {
     await have(chat(first, said('Gotowe', 0)));
     await settle();
     expect(goOn).toHaveBeenCalledTimes(3);
-    for (let i = 1; i < 6; i++) await have(chat(`c${i}`, said('Gotowe', 0)));
-    await settle();
-    for (let i = 1; i < 6; i++) await have(chat(`c${i}`, said('Gotowe', 0)));
-    await settle();
+    for (let i = 1; i < 5; i++) {
+      await have(chat(goOn.mock.calls[i]![0], said('Gotowe', 0)));
+      await settle();
+    }
     expect(new Set(goOn.mock.calls.map(([id]) => id)).size).toBe(5);
+  });
+
+  it('stays one row that only counts down, with its button, while they go on under the pointer', async () => {
+    await have(...[1, 2, 3].map((i) => chat(`c${i}`, { ...cutOff, projectId: i === 3 ? 'q' : 'p', updatedAt: ago(i) })), chat('t', { agentRef: 'unimux:recenzent', ...said('Tak', 9) }));
+    await show();
+    await moved(q('need-cut-off'));
+    const before = rows();
+    const name = () => q('need-cut-off').querySelector('.list-row__name')!.textContent;
+    await have(chat('c1', { status: 'working' }));
+    expect([rows(), name()]).toEqual([before, 'Przerwane: 2']);
+    await have(chat('c2', { status: 'working' }));
+    expect([rows(), name(), !!q('need-cut-off-continue')]).toEqual([before, 'Przerwane: 1', true]);
+    // Behind the click each says whose it is and of which project.
+    await click(q('need-cut-off'));
+    expect([q('thread-item-c1').textContent, q('thread-item-c3').getAttribute('aria-label')]).toEqual(['tester: c1', expect.stringMatching(/^blog · tester: c3, Przerwane/)]);
+    await have(chat('c3', { status: 'working', projectId: 'q' }));
+    expect([rows().filter((id) => !id.startsWith('thread-item-')), name(), q('need-cut-off-continue')]).toEqual([before, 'Przerwane: 0', null]);
+  });
+
+  it('waits for a free session instead of failing, and tells once whom it could not continue and why', async () => {
+    const busy = (id: string) => chat(id, { status: 'working', agentRef: 'unimux:recenzent' });
+    await have(busy('b1'), busy('b2'), ...[1, 2, 3].map((i) => chat(`c${i}`, { ...cutOff, updatedAt: ago(i) })));
+    await show();
+    await click(q('need-cut-off-continue'));
+    await settle();
+    expect(goOn).not.toHaveBeenCalled();
+    // The service knows better: it has no place yet.
+    goOn.mockResolvedValueOnce({ ok: false, code: 'capReached' }).mockResolvedValue({ ok: false, code: 'signedOut' });
+    await have(chat('b1', { agentRef: 'unimux:recenzent' }));
+    await settle();
+    expect([goOn.mock.calls.length, document.body.textContent!.includes('Nie udało się wznowić')]).toEqual([1, false]);
+    await have(chat('b2', { agentRef: 'unimux:recenzent' }));
+    await settle();
+    expect(new Set(goOn.mock.calls.map(([id]) => id))).toEqual(new Set(['c1', 'c2', 'c3']));
+    const told = [...document.querySelectorAll('[data-testid="toast"]')].map((el) => el.textContent).filter((text) => text!.includes('Nie udało się wznowić'));
+    expect(told).toEqual([expect.stringMatching(/Nie udało się wznowić: c\d, c\d, c\d\. Zaloguj się u dostawcy/)]);
   });
 
   it('names a chat with an open question or full access before it goes on', async () => {
@@ -373,9 +465,11 @@ describe('the head', () => {
   });
 
   it('starts a chat with whom the user talked last, an agent or a group', async () => {
-    directory.setProviderViews([{ id: 'claude', displayName: 'Claude Code', enabled: true, agentReady: true }, { id: 'codex', displayName: 'Codex', enabled: true, agentReady: false }]);
-    (window as any).mc.providers.list = async () => [{ id: 'codex', signedIn: false }];
-    await have(chat('m', { agentRef: 'unimux:recenzent', ...said('Tak', 1) }));
+    // Signed out is no matter of the version: the program itself is ready.
+    const views = [{ id: 'claude', displayName: 'Claude Code', enabled: true, agentReady: true, version: '2.0.0' }, { id: 'codex', displayName: 'Codex', enabled: true, agentReady: true, version: '9.0.0', signedIn: false, status: 'signedOut' }];
+    directory.setProviderViews(views);
+    (window as any).mc.providers.list = async () => views;
+    await have(chat('m', { agentRef: 'unimux:recenzent', ...said('Tak', 2) }), chat('x', { agentRef: 'builtin:codex', provider: 'codex', ...said('Ok', 1) }));
     await show();
     const open = async () => { await click(q('list-new')); await settle(); };
     await open();
@@ -399,5 +493,12 @@ describe('the head', () => {
     expect(document.querySelectorAll('[data-testid^="list-new-chat-"]')).toHaveLength(8);
     await click(q('list-new-more'));
     expect(document.activeElement).toBe(q('agent-search').querySelector('input'));
+    // Once: the next list leaves the focus where the user writes.
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.focus();
+    await act(async () => store.update((s: any) => ({ ...s, activeProjectId: 'q' })));
+    await settle();
+    expect([store.getS().activeProjectId, document.activeElement]).toEqual(['q', field]);
+    field.remove();
   });
 });

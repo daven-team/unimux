@@ -169,8 +169,8 @@ try {
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
   check(await main.evaluate(badge) === '2', 'the tile of the projects counts 2');
   check(await main.evaluate(`document.querySelector(${js(tid('needs-count'))})?.textContent`) === '2', 'the group counts the same');
-  check(byCell[ids.perm]?.what === 'Atlas · czeka na zgodę: Bash', 'permission with its project and tool', byCell[ids.perm]?.what);
-  check(byCell[ids.ask]?.what === 'Atlas · pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
+  check(byCell[ids.perm]?.what === 'Atlas · Czeka na zgodę: Bash', 'permission with its project and tool', byCell[ids.perm]?.what);
+  check(byCell[ids.ask]?.what === 'Atlas · Ma pytanie', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
   check(byCell[ids.perm]?.where === 'Agenci · Atlas', 'grid and project of a row', byCell[ids.perm]?.where);
   check(list.every((r) => r.age === 'teraz' || /^[1-9] min$/.test(r.age)), 'fresh waits say how long');
   const sinces = await main.evaluate(`${rows}.map((r) => ${store}.ui.waits[r.cell].since)`);
@@ -220,7 +220,7 @@ try {
   // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
-  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return !!r?.what.endsWith('czeka na zgodę: Edit'); })()`, 'the detached permission reaches the main list', 20000)
+  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return !!r?.what.endsWith('Czeka na zgodę: Edit'); })()`, 'the detached permission reaches the main list', 20000)
     && check(true, 'a permission asked in the detached window shows above the projects');
   await main.shot('03-detached-rows');
   await side.shot('04-detached-window');

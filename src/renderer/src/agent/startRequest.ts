@@ -12,7 +12,7 @@ import { requestProvider } from './requestProvider';
  * Why no chat can start with a provider, `null` when one can. `agentReady` tells of the version alone, never of the sign-in. As
  * long as the version is not known the service decides: it waits for the search and has the words for what it finds.
  */
-function obstacle({ status, version, agentReady, signedIn }: ProviderView): ChatErrorCode | null {
+export function obstacle({ status, version, agentReady, signedIn }: ProviderView): ChatErrorCode | null {
   if (status === 'notInstalled') return 'notInstalled';
   if (version !== undefined && !agentReady) return 'versionTooOld';
   return signedIn === false ? 'signedOut' : null;

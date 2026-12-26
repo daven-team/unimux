@@ -141,7 +141,7 @@ export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProp
         <Field inline label={tr('Najwięcej przydziałów na prośbę')}>
           <NumberField testId="channel-max-assignments" className="channel-form__number" value={maxAssignments} min={MIN_ASSIGNMENTS} max={MAX_ASSIGNMENTS} onChange={setMaxAssignments} />
         </Field>
-        {error !== null && <Callout tone="danger">{tr('Nie udało się zapisać kanału: {error}', { error })}</Callout>}
+        {error !== null && <Callout tone="danger">{tr('Nie udało się zapisać grupy: {error}', { error })}</Callout>}
       </div>
     </Dialog>
   );

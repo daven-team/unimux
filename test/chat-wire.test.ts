@@ -232,7 +232,7 @@ describe('thread index', () => {
     let answer!: (threads: ChatThread[]) => void;
     const list = vi.fn(() => new Promise<ChatThread[]>((resolve) => { answer = resolve; }));
     vi.stubGlobal('window', { mc: { chat: { list }, on: (_: string, cb: typeof emit) => { emit = cb; return () => {}; } } });
-    const { getThread, initThreadIndex, listThreads } = await import('../src/renderer/src/agent/threadIndex');
+    const { getThread, initThreadIndex, listThreads, whenThread } = await import('../src/renderer/src/agent/threadIndex');
     const ready = initThreadIndex();
     // Changes during the read win over its answer.
     emit({ upserts: [thread('a', 5, { title: 'newer' })], removed: ['gone'] });
@@ -249,5 +249,18 @@ describe('thread index', () => {
     expect(listThreads({ projectId: 'p2' })).toBe(p2);
     emit({ upserts: [], removed: ['b'] });
     expect(listThreads({ projectId: 'p2' })).toEqual([]);
+
+    // A wait with an end listens no longer than that.
+    const looks = vi.fn(() => false);
+    await whenThread('a', looks, 5);
+    const { length } = looks.mock.calls;
+    emit({ upserts: [thread('a', 7)], removed: [] });
+    expect([length > 0, looks.mock.calls.length]).toEqual([true, length]);
+    const heard = vi.fn((t: ChatThread | undefined) => t?.title === 'x');
+    const wait = whenThread('a', heard, 5000);
+    emit({ upserts: [thread('a', 8, { title: 'x' })], removed: [] });
+    await wait;
+    emit({ upserts: [thread('a', 9)], removed: [] });
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

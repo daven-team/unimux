@@ -101,9 +101,9 @@ describe('agent notifications', () => {
 
   it('combines a burst into one notification that focuses the first cell', () => {
     const notice = alertNotice(en, [item('a', 'a'), item('b', 'b', { tabId: 't2', tabName: 'Other' }), item('c', 'c')]);
-    expect(notice).toEqual({ title: 'Project X', body: '3 agents finished in Project X: a, b, c', cellId: 'a' });
+    expect(notice).toEqual({ title: 'Project X', body: 'Done (3): a, b, c', cellId: 'a' });
     const across = alertNotice(en, [item('a', 'a'), item('z', 'z', { projectId: 'p2', projectName: 'Y' })]);
-    expect(across).toEqual({ title: 'unimux', body: '2 agents finished: a, z', cellId: 'a' });
+    expect(across).toEqual({ title: 'unimux', body: 'Done (2): a, z', cellId: 'a' });
   });
 
   it('groups by event and counts each cell once', () => {

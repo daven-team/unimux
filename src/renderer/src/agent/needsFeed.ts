@@ -4,7 +4,7 @@ import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../s
 import { cellKey, factsOfCell, needsGroup, threadKey, type ListedCell, type NeedsGroup, type Places } from '../../../shared/chatList';
 import { threadIdOf } from '../../../shared/conductor';
 import { cellOwners } from '../../../shared/detached';
-import { activeProject, activeTab, getProfile } from '../../../shared/state';
+import { getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
 import { useI18n } from '../i18n';
 import { questionText, useMcpDialogs } from '../mcpDialogs';
@@ -12,6 +12,7 @@ import { useWaitingRuns } from '../routines/approvals';
 import { useAppMode } from '../shell/appModeActions';
 import { useFrame } from '../shell/rightPanelStore';
 import { useStore } from '../store';
+import { cellsInFront } from '../waiting';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { useAllChannels } from './channelIndex';
 import { initThreadIndex, useThreadOnScreen, useThreads } from './threadIndex';
@@ -43,12 +44,12 @@ const isLooking = (): boolean => document.hasFocus() && isWindowShown();
 /** The user looks at this window. */
 export const useIsLooking = (): boolean => useSyncExternalStore(subscribeLook, isLooking, isLooking);
 
-/** The cells of the grid in front, as one text. */
-function cellsInFront(s: AppState, ui: Ui): string {
-  const cells = activeTab(activeProject(s))?.cells.map((c) => c.id) ?? [];
+/** The cells that a window of their own has in front of the user, as one text. */
+function cellsInOtherWindows(s: AppState, { waits }: Ui): string {
+  const said = Object.keys(waits).filter((id) => waits[id].inFront);
+  if (said.length === 0) return '';
   const owners = cellOwners(s);
-  const max = ui.maximizedCellId;
-  return cells.filter((id) => (!max || max === id || !cells.includes(max)) && !owners.has(id)).join('\n');
+  return said.filter((id) => owners.has(id)).join('\n');
 }
 
 /** Whether the user has a chat or a cell in front of them, by its key. */
@@ -56,11 +57,12 @@ function useIsShown(): (key: string) => boolean {
   const looks = useIsLooking();
   const threadId = useThreadOnScreen();
   const hasGrid = useFrame((frame) => frame.surface === 'grid' || frame.surface === 'split');
-  const cells = useStore((st) => (looks && hasGrid ? cellsInFront(st.s, st.ui) : ''));
+  const cells = useStore((st) => (looks && hasGrid ? cellsInFront(st.s, st.ui).join('\n') : ''));
+  const elsewhere = useStore((st) => cellsInOtherWindows(st.s, st.ui));
   return useMemo(() => {
-    const keys = new Set([...(looks && threadId !== null ? [threadKey(threadId)] : []), ...cells.split('\n').filter(Boolean).map(cellKey)]);
+    const keys = new Set([...(looks && threadId !== null ? [threadKey(threadId)] : []), ...`${cells}\n${elsewhere}`.split('\n').filter(Boolean).map(cellKey)]);
     return (key) => keys.has(key);
-  }, [looks, threadId, cells]);
+  }, [looks, threadId, cells, elsewhere]);
 }
 
 /** The agent cells that need the user, and those of `places` that did a moment ago, as one text: nothing is drawn again for the others. */

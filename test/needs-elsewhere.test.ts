@@ -65,6 +65,19 @@ it('says a waiting cell of another project on the tile while the panel is folded
   expect(vi.mocked(Element.prototype.scrollTo).mock.contexts).toContain(document.querySelector('[data-panel-scroll]'));
 });
 
+it('does not count a cell that a window of its own has in front of the user', async () => {
+  const { waits: marks, statuses } = waits('a', 'b');
+  const detachedWindows = [{ id: 'w1', target: { kind: 'grid', projectId: 'q', tabId: 'h' } }];
+  await show('Sidebar', 'cli', { statuses, waits: marks }, { detachedWindows });
+  const badge = () => q('rail-tile-projects')!.querySelector('.rail-badge')?.textContent;
+  expect(badge()).toBe('2');
+  await act(async () => store.setUi({ waits: { ...marks, a: { ...marks.a, inFront: true } } }));
+  expect(badge()).toBe('1');
+  // Its grid is back here, in a project that is not in front.
+  await act(async () => store.update((s: any) => ({ ...s, detachedWindows: [] })));
+  expect(badge()).toBe('2');
+});
+
 describe('the Projects panel', () => {
   it('has three rows of the group over the projects, then the others behind one click', async () => {
     await show('ProjectsPanel', 'cli', waits('a', 'b', 'c', 'd', 'e'));
@@ -81,6 +94,21 @@ describe('the Projects panel', () => {
     await press(q('need-cell-a')!, 'ArrowDown');
     await act(async () => store.setUi(waits('b', 'c', 'd', 'e')));
     expect([rows().length, q('needs-count')!.textContent]).toEqual([5, '4']);
+  });
+
+  it('folds the group again once it had room, for those who come after', async () => {
+    await show('ProjectsPanel', 'cli', waits('a', 'b', 'c', 'd'));
+    await act(async () => q('needs-more')!.click());
+    expect(q('needs-more')).toBeNull();
+    await act(async () => { store.setUi(waits('a', 'b')); await new Promise((done) => { setTimeout(done, 2100); }); });
+    expect(q('needs-group')!.querySelectorAll('.list-row')).toHaveLength(2);
+    await act(async () => store.setUi(waits('a', 'b', 'c', 'd', 'e')));
+    expect([q('needs-group')!.querySelectorAll('.list-row').length, q('needs-more')!.textContent]).toEqual([3, 'jeszcze 2']);
+  });
+
+  it('opens a folder in the words of the list of agents', async () => {
+    await show('ProjectsPanelActions', 'cli', {});
+    expect(q('project-add')!.getAttribute('aria-label')).toBe('Otwórz folder');
   });
 
   it('asks nothing about chats for who has never used them, and lists them for who has', async () => {

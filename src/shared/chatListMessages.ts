@@ -5,12 +5,13 @@ export const chatListMessages = {
   'Ty: {text}': ['You: {text}', 'Du: {text}', 'Tú: {text}', 'Vous : {text}', 'Você: {text}'],
   'Pracuje z {n} agentami': ['Working with {n} agents', 'Arbeitet mit {n} Agenten', 'Trabaja con {n} agentes', 'Travaille avec {n} agents', 'A trabalhar com {n} agentes'],
   'Pracuje z 1 agentem': ['Working with 1 agent', 'Arbeitet mit 1 Agenten', 'Trabaja con 1 agente', 'Travaille avec 1 agent', 'A trabalhar com 1 agente'],
+  'Agent niespodziewanie się zamknął': ['The agent closed unexpectedly', 'Der Agent wurde unerwartet beendet', 'El agente se cerró inesperadamente', 'L’agent s’est fermé de façon inattendue', 'O agente fechou-se inesperadamente'],
   // The name of a row for screen readers.
   '{name}, potrzebuje Ciebie': ['{name}, needs you', '{name}, braucht dich', '{name}, te necesita', '{name}, a besoin de vous', '{name}, precisa de si'],
   'Utwórz pierwszego agenta': ['Create your first agent', 'Ersten Agenten erstellen', 'Crea tu primer agente', 'Créer votre premier agent', 'Criar o primeiro agente'],
   'Starsze ({count})': ['Older ({count})', 'Ältere ({count})', 'Anteriores ({count})', 'Plus anciens ({count})', 'Mais antigos ({count})'],
   'Archiwum ({count})': ['Archive ({count})', 'Archiv ({count})', 'Archivo ({count})', 'Archives ({count})', 'Arquivo ({count})'],
-  'Pokaż wszystkie ({count})': ['Show all ({count})', 'Alle anzeigen ({count})', 'Mostrar todos ({count})', 'Tout afficher ({count})', 'Mostrar todos ({count})'],
+  'Pokaż wszystkie': ['Show all', 'Alle anzeigen', 'Mostrar todos', 'Tout afficher', 'Mostrar todos'],
   'jeszcze {n}': ['{n} more', '{n} weitere', '{n} más', '{n} de plus', 'mais {n}'],
   'Wszystko przeczytane': ['All caught up', 'Alles gelesen', 'Todo leído', 'Tout est lu', 'Tudo lido'],
   'Oznacz wszystkie jako przeczytane': ['Mark all as read', 'Alle als gelesen markieren', 'Marcar todos como leídos', 'Tout marquer comme lu', 'Marcar todos como lidos'],
@@ -22,7 +23,7 @@ export const chatListMessages = {
   'Edytuj grupę': ['Edit group', 'Gruppe bearbeiten', 'Editar grupo', 'Modifier le groupe', 'Editar grupo'],
   'Prowadzący tej grupy jest niedostępny. Wybierz innego.': ['The lead of this group is unavailable. Pick another one.', 'Die Leitung dieser Gruppe ist nicht verfügbar. Wähle eine andere.', 'Quien dirige este grupo no está disponible. Elige a otro.', 'Celui qui dirige ce groupe n’est pas disponible. Choisissez-en un autre.', 'Quem dirige este grupo não está disponível. Escolha outro.'],
   'Usunąć grupę „{name}”?': ['Remove the group “{name}”?', 'Gruppe „{name}“ entfernen?', '¿Eliminar el grupo «{name}»?', 'Supprimer le groupe « {name} » ?', 'Remover o grupo “{name}”?'],
-  'Jej czaty trafią do archiwum.': ['Its chats go to the archive.', 'Ihre Chats kommen ins Archiv.', 'Sus chats irán al archivo.', 'Ses discussions iront dans les archives.', 'As suas conversas vão para o arquivo.'],
+  'Jej czaty trafią do archiwum.': ['Its chats go to the archive.', 'Ihre Chats kommen ins Archiv.', 'Sus chats irán al archivo.', 'Ses chats iront dans les archives.', 'Os seus chats vão para o arquivo.'],
   // The chats that the end of unimux cut off.
   'Przerwane: {count}': ['Interrupted: {count}', 'Unterbrochen: {count}', 'Interrumpidos: {count}', 'Interrompus : {count}', 'Interrompidos: {count}'],
   'Kontynuuj wszystkie': ['Continue all', 'Alle fortsetzen', 'Continuar todos', 'Tout reprendre', 'Continuar todos'],
@@ -35,7 +36,7 @@ export const chatListMessages = {
   'Nowy czat z: {agent}': ['New chat with: {agent}', 'Neuer Chat mit: {agent}', 'Nuevo chat con: {agent}', 'Nouveau chat avec : {agent}', 'Novo chat com: {agent}'],
   // The agents that other agents started, from the menu and the palette.
   'Zatrzymaj agentów uruchomionych przez agentów': ['Stop agents started by agents', 'Von Agenten gestartete Agenten stoppen', 'Detener los agentes iniciados por agentes', 'Arrêter les agents lancés par des agents', 'Parar os agentes iniciados por agentes'],
-  'Twoje czaty i komórki pracują dalej.': ['Your own chats and cells keep working.', 'Deine eigenen Chats und Zellen arbeiten weiter.', 'Tus propios chats y celdas siguen trabajando.', 'Vos propres discussions et cellules continuent.', 'Os seus próprios chats e células continuam a trabalhar.'],
+  'Twoje czaty i komórki pracują dalej.': ['Your own chats and cells keep working.', 'Deine eigenen Chats und Zellen arbeiten weiter.', 'Tus propios chats y celdas siguen trabajando.', 'Vos propres chats et cellules continuent.', 'Os seus próprios chats e células continuam a trabalhar.'],
   // Archiving by hand.
   'Zarchiwizowano': ['Archived', 'Archiviert', 'Archivado', 'Archivé', 'Arquivado'],
   // The dots of the Agent / CLI switch.

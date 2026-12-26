@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { agentMark } from '../../../shared/agentNames';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
-import { archivedChats, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type ListRow as Row } from '../../../shared/chatList';
+import { archivedChats, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type ListRow as Row, type SubChats } from '../../../shared/chatList';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { agentMenu, goneMenu, KEPT_IN } from '../catalog/agentActions';
@@ -54,13 +54,15 @@ interface AgentRowsProps {
   now: number;
   /** The chats of a search all show. */
   isSearch: boolean;
+  /** The pointer or a key is in the list: the chats keep their places. */
+  isStill: boolean;
   isOpen: boolean;
   onFold: (open: boolean) => void;
   /** It was opened: only its chats show now. */
   onOpen: () => void;
 }
 
-function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSearch, isOpen, onFold, onOpen }: AgentRowsProps) {
+function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
   const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const confirm = useConfirm();
@@ -72,7 +74,13 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
   const [isOlderOpen, setOlderOpen] = useState(false);
   const [isArchiveOpen, setArchiveOpen] = useState(false);
 
-  const { shown, older } = isSearch ? { shown: chats, older: [] } : chatsUnder(chats, visibleId);
+  /** The chats as they stood before the pointer came. */
+  const before = useRef<SubChats | null>(null);
+  const under = isSearch ? { shown: chats, older: [] } : chatsUnder(chats, visibleId, isStill ? before.current : null);
+  const { shown, older } = under;
+  useLayoutEffect(() => {
+    if (!isSearch) before.current = under;
+  });
   const canFold = shown.length > 0 && !isSearch;
   const isUnfolded = isSearch || isOpen;
   const archived = canFold && isOpen ? archivedChats(projectId, agentRef, threads) : [];
@@ -153,7 +161,7 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
         mark={mark}
         about={about}
         line={line}
-        at={chats[0] ? saidAt(chats[0]) : 0}
+        at={speaker ? saidAt(speaker) : 0}
         now={now}
         asks={spoken?.tone === 'attention'}
         unread={open.reduce((sum, t) => sum + t.unread, 0)}
@@ -226,7 +234,7 @@ function GroupRow({ row: { channel, chats }, threads, now }: { row: Extract<Row,
       media={<AgentAvatarPair agents={[lead, member]} size="md" />}
       name={name}
       line={{ text, tone: spoken?.tone }}
-      at={chats[0] ? saidAt(chats[0]) : 0}
+      at={speaker ? saidAt(speaker) : 0}
       now={now}
       asks={spoken?.tone === 'attention'}
       unread={chats.find((t) => t.agentRef === leadAgentRef)?.unread}
@@ -268,7 +276,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const selected = useAgentUi((ui) => ui.selectedAgentRef);
   const draftRef = useAgentUi((ui) => (ui.draft?.projectId === projectId ? ui.draft.agentRef : null));
   const leaving = useAgentUi((ui) => ui.leavingAgents);
-  const searchWanted = useAgentListUi((ui) => ui.searchWanted);
+  const isSearchWanted = useAgentListUi((ui) => ui.isSearchWanted);
   const now = useWaitClock(true);
   const { isStill, stillProps } = useStill();
   const needs = useNeeds(isStill);
@@ -280,7 +288,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const search = useRef<HTMLInputElement>(null);
   /** The rows as they stood before the pointer came. */
   const order = useRef<readonly string[]>([]);
-  /** The chats the tab of the unread showed since it was opened. */
+  /** The chats the tab of the unread showed since it was opened, in their order. */
   const kept = useRef<ReadonlySet<string>>(new Set());
 
   const isSearch = query.trim() !== '';
@@ -292,14 +300,16 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const rows = isSearch ? searchRows({ projectId, agents: listed, threads, channels }, query)
     : listRows({ projectId, agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null });
   const unread = unreadChats(projectId, threads, channels);
-  const inTab = tab === 'unread' ? unreadChats(projectId, threads, channels, kept.current) : [];
+  const inTab = tab === 'unread' ? unreadChats(projectId, threads, channels, kept.current, isStill) : [];
   useLayoutEffect(() => {
     if (isAll && !isStill) order.current = rows.map((row) => row.id);
     kept.current = new Set(inTab.map((t) => t.id));
   });
   useEffect(() => {
-    if (searchWanted > 0) search.current?.focus();
-  }, [searchWanted]);
+    if (!isSearchWanted) return;
+    search.current?.focus();
+    useAgentListUi.setState({ isSearchWanted: false });
+  }, [isSearchWanted]);
 
   const isReading = !isDirectoryRead || indexState === 'reading';
   const isSlow = useAfter(200, isReading && own.length === 0);
@@ -317,6 +327,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
         threads={threads}
         now={now}
         isSearch={isSearch}
+        isStill={isStill}
         isOpen={open[row.id] ?? row.id === selected}
         onFold={(next) => setOpen((all) => ({ ...all, [row.id]: next }))}
         onOpen={() => setOpen({})}
@@ -365,7 +376,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
       )}
       {isAll && hasRows && (
         <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">
-          <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(count) => tr('Pokaż wszystkie ({count})', { count })} />
+          <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
           {agentRows}
           {isFirst && (
             <ListRow
@@ -383,7 +394,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
       {isSearch && rows.length > 0 && <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">{agentRows}</PanelList>}
       {!isSearch && inTab.length > 0 && (
         <PanelList role="tree" ariaLabel={tr('Nieprzeczytane')} className="agent-list__rows">
-          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} threads={threads} question={needs.questions.get(thread.id)} now={now} />)}
+          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} now={now} />)}
         </PanelList>
       )}
       {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}

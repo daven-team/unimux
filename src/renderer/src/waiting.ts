@@ -5,7 +5,9 @@
 // window that has it. A window that just took a grid (or reloaded) starts from the marks main kept, so the times stay.
 import { useEffect, useState } from 'react';
 import { cellOwners, ownsCell } from '../../shared/detached';
-import { ATTENTION_KINDS, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
+import { activeProject, activeTab } from '../../shared/state';
+import type { AppState } from '../../shared/types';
+import { ATTENTION_KINDS, nextMark, normalizeWaitMark, sameMark, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, setUi, toast, useStore } from './store';
@@ -50,6 +52,13 @@ function saysLess(cellId: string, mark: WaitMark | undefined, came: WaitMark | u
 /** The user is looking at this window: it has the keyboard focus and is not minimized. */
 const looking = (): boolean => document.hasFocus() && isWindowShown();
 
+/** The cells of the grid in front that this window shows, all or the maximized one. */
+export function cellsInFront(s: AppState, { maximizedCellId: max }: Pick<ReturnType<typeof getUi>, 'maximizedCellId'>): string[] {
+  const cells = activeTab(activeProject(s))?.cells.map((c) => c.id) ?? [];
+  const owners = cellOwners(s);
+  return cells.filter((id) => (!max || max === id || !cells.includes(max)) && ownsCell(owners, detachedId, id));
+}
+
 /** Recomputes the marks of this window's cells; called (batched) after every status, detail, focus or layout change. */
 function recompute(): void {
   queued = false;
@@ -57,6 +66,8 @@ function recompute(): void {
   const now = Date.now();
   const owners = cellOwners(s);
   const seenCell = looking() ? ui.focusedCellId : null;
+  // The main window sees its own grid; of the others it knows only what they say.
+  const front = new Set(detachedId !== null && looking() ? cellsInFront(s, ui) : []);
   const known = new Set<string>();
   let next: Record<string, WaitMark> | null = null;
   const put = (cellId: string, mark: WaitMark | undefined) => {
@@ -73,9 +84,13 @@ function recompute(): void {
     let mark = statusKnown || !prev ? nextMark(prev, ui.statuses[c.id] ?? 'idle', ui.statusDetails[c.id], ui.failures[c.id], now) : prev;
     if (mark !== prev && !(kept.has(c.id) && saysLess(c.id, mark, prev))) kept.delete(c.id);
     else mark = prev;
+    if (mark?.inFront) {
+      const { inFront: _old, ...own } = mark;
+      mark = own;
+    }
     if (mark && seenCell === c.id) mark = seeMark(mark, now);
     if (mark !== prev) put(c.id, mark);
-    report(c.id, mark, statusKnown);
+    report(c.id, mark && front.has(c.id) ? { ...mark, inFront: true } : mark, statusKnown);
   }
   for (const id of Object.keys(ui.waits)) if (!known.has(id)) put(id, undefined);
   if (next) setUi({ waits: next });
@@ -87,7 +102,7 @@ const sent = new Map<string, WaitMark | null>();
 /** Reports a cell's mark to main when it changed; "nothing" is not reported for a cell this window knows nothing about yet. */
 function report(cellId: string, mark: WaitMark | undefined, known: boolean): void {
   const value = mark ?? null;
-  if (sent.has(cellId) ? sent.get(cellId) === value : !value && !known) return;
+  if (sent.has(cellId) ? sameMark(sent.get(cellId) ?? undefined, mark) : !value && !known) return;
   sent.set(cellId, value);
   window.mc.detach.wait(cellId, value);
 }
@@ -109,15 +124,17 @@ export function initWaitTracking(): void {
       if ((a.statuses[id] ?? 'waiting') !== 'waiting' || (b.statusDetails[id] && !a.statusDetails[id]) || (id in b.failures && !(id in a.failures))) kept.delete(id);
     }
     if (a.statuses !== b.statuses || a.statusDetails !== b.statusDetails || a.failures !== b.failures || a.focusedCellId !== b.focusedCellId
-      || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
+      || a.maximizedCellId !== b.maximizedCellId || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
     // The user moved to another cell: "next" goes on from there.
     if (a.focusedCellId !== b.focusedCellId && a.focusedCellId && a.focusedCellId !== cursor) setCursor(a.focusedCellId, a.waits);
   });
-  // Coming back to the window: the focused cell has been seen.
+  // Coming back to the window: the focused cell has been seen. Leaving it: its cells are not in front of the user any more.
   window.addEventListener('focus', schedule);
+  window.addEventListener('blur', schedule);
   onWindowShown(schedule);
   const take = (cellId: string, raw: unknown) => {
     const mark = raw === null ? null : normalizeWaitMark(raw);
+    sent.set(cellId, mark);
     setUi((ui) => {
       if (!mark) {
         if (!(cellId in ui.waits)) return {};
@@ -175,7 +192,6 @@ export function useWaitClock(active: boolean): number {
 
 // ── navigation ───────────────────────────────────────────────────────────────
 
-
 /** Shows a cell of the list; "next / previous waiting cell" goes on from it. */
 export function revealWaiting(cellId: string): void {
   setCursor(cellId, getUi().waits);
@@ -214,7 +230,8 @@ function flashCard(cellId: string): void {
 /** "Next / previous waiting cell": in a detached window the main window (which has every window's list) decides. */
 export function stepToWaiting(dir: 1 | -1): void {
   if (detachedId !== null) { window.mc.detach.waitStep(dir); return; }
-  const list = currentWaiting();
+  // A muted cell counts nowhere, so it is no stop on the way either.
+  const list = currentWaiting().filter((entry) => !entry.muted);
   const target = cursor ? stepWaiting(list, cursor, dir, cursorSince, cursorOrder) : stepWaiting(list, getUi().focusedCellId, dir);
   if (!target) { toast(tr('Nic na Ciebie nie czeka.')); return; }
   revealWaiting(target);

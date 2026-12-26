@@ -46,7 +46,7 @@ export const DEFAULT_PANEL = 'projects';
 
 /** The Git tile needs a project; without a repository (or without git) the panel itself offers `git init` / installing Git. */
 export function gitPanelReason(ctx: PanelContext): MessageKey | null {
-  return ctx.hasProject ? null : 'Najpierw dodaj projekt';
+  return ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci';
 }
 
 export function visiblePanels<T extends PanelDef>(defs: readonly T[], ctx: PanelContext): T[] {

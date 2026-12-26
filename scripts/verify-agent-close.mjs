@@ -98,7 +98,7 @@ try {
   await main.hook(ids.b, 'stop');
   await sleep(2000);
   const combined = await main.notes();
-  if (combined.length !== 1 || combined[0].body !== '2 agents finished in Project X: Reviewer, Fake agent' || combined[0].cellId !== ids.a) throw new Error(`combined notification: ${JSON.stringify(combined)}`);
+  if (combined.length !== 1 || combined[0].body !== 'Done (2): Reviewer, Fake agent' || combined[0].cellId !== ids.a) throw new Error(`combined notification: ${JSON.stringify(combined)}`);
   ok(`a burst is one notification: "${combined[0].body}"`);
 
   // 4. "Do not ask again" + Close anyway closes the tab and turns the question off.

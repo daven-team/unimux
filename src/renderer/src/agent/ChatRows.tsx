@@ -2,6 +2,7 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { factsOfThread, hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
+import type { Language } from '../../../shared/languages';
 import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
@@ -15,16 +16,23 @@ import { moodOf, nameOfAgent } from './agentDirectory';
 import { openThread, renameThread, useAgent, useAgentUi } from './agentUi';
 import { ListRow, RowState } from './ListRow';
 import { useInProject } from './NeedsGroup';
+import { limitTimeParts } from './nextStep';
 import { RenameField } from './RenameField';
 import { useThreadTitle } from './threadMarks';
 import { archiveItem } from './threadMenu';
+
+/** When a limit ends, with the day when it is another one, as the chat itself says it. */
+function limitTimeText(at: number, language: Language): string {
+  const { day, time } = limitTimeParts(at, Date.now(), language);
+  return day === undefined ? time : `${day}, ${time}`;
+}
 
 /** What a chat says in one line. `threads`: all of them, for the helpers it started; `question`: what its agent asks in a dialog. */
 export function useSaid(): (thread: ChatThread, threads: readonly ChatThread[], question?: string) => ListLine & { words: string } | null {
   const { tr, language } = useI18n();
   return (thread, threads, question) => {
     const line = lineOf(thread, {
-      question, helpers: workingHelpers(thread.id, threads), timeOf: (at) => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }),
+      question, helpers: workingHelpers(thread.id, threads), timeOf: (at) => limitTimeText(at, language),
     });
     if (!line) return null;
     const text = 'key' in line ? tr(line.key, line.params) : line.text;
@@ -53,11 +61,13 @@ interface ChatRowProps {
   thread: ChatThread;
   threads: readonly ChatThread[];
   question?: string;
+  /** Its agent has another row beside it: the title tells them apart. */
+  hasTitle?: boolean;
   now: number;
 }
 
 /** A chat by itself: the one of an unread answer. */
-export function ChatRow({ thread, threads, question, now }: ChatRowProps) {
+export function ChatRow({ thread, threads, question, hasTitle = false, now }: ChatRowProps) {
   const agent = useAgent(thread.agentRef, thread.provider);
   const title = useThreadTitle()(thread);
   const line = useSaid()(thread, threads, question);
@@ -68,6 +78,7 @@ export function ChatRow({ thread, threads, question, now }: ChatRowProps) {
       aria-level={1}
       media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="md" mark={faceMark(line)} />}
       name={agent.name}
+      mark={hasTitle ? title : null}
       about={title}
       line={line && { text: line.words, tone: line.tone }}
       at={saidAt(thread)}
@@ -87,17 +98,17 @@ export function NeedChatRow({ row, threads, questions, now }: {
   row: Extract<NeedRow, { kind: 'chat' }>; threads: readonly ChatThread[]; questions: ReadonlyMap<string, string>; now: number;
 }) {
   const { host, channel, opens, projectId, at } = row;
-  const { tr } = useI18n();
   const shown = host ?? opens;
   const agent = useAgent(shown.agentRef, shown.provider);
   const lead = useAgent(channel?.leadAgentRef ?? shown.agentRef);
   const member = useAgent(channel?.memberAgentRefs.find((ref) => ref !== channel.leadAgentRef) ?? opens.agentRef);
   const title = useThreadTitle()(shown);
+  const opensTitle = useThreadTitle()(opens);
   const line = useSaid()(opens, threads, questions.get(opens.id));
   const inProject = useInProject();
   const isSelected = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
   useAgentLooks([shown, opens]);
-  const words = line?.words ?? tr('Agent czeka na Twoją odpowiedź');
+  const words = line?.words ?? opensTitle;
   const said = opens === host ? words : `${nameOfAgent(opens.agentRef)}: ${words}`;
   // The row stands a moment longer than the question.
   const { needs } = factsOfThread(opens);
@@ -122,10 +133,13 @@ export function NeedChatRow({ row, threads, questions, now }: {
   );
 }
 
-/** One chat of an agent that has several, or of those behind a click. */
-export function SubChatRow({ thread, now, level = 2 }: { thread: ChatThread; now: number; level?: 2 | 3 }) {
+/** One chat of an agent that has several, or of those behind a click. `isAlone`: it does not stand under its agent, so it says whose it is and of which project. */
+export function SubChatRow({ thread, now, level = 2, isAlone = false }: { thread: ChatThread; now: number; level?: 2 | 3; isAlone?: boolean }) {
   const { tr, language } = useI18n();
   const title = useThreadTitle()(thread);
+  const agent = useAgent(thread.agentRef, thread.provider);
+  const inProject = useInProject();
+  const shownTitle = isAlone ? inProject(thread.projectId, `${agent.name}: ${title}`) : title;
   const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
   const line = useSaid()(thread, []);
   const row = useRef<HTMLDivElement>(null);
@@ -133,7 +147,7 @@ export function SubChatRow({ thread, now, level = 2 }: { thread: ChatThread; now
   const mark = faceMark(line);
   const at = saidAt(thread);
   const isWorking = line?.state === 'working';
-  const label = [title, ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
+  const label = [shownTitle, ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
   return (
     <Item
       ref={row}
@@ -157,7 +171,7 @@ export function SubChatRow({ thread, now, level = 2 }: { thread: ChatThread; now
             />
           </span>
         )
-        : <span title={title}>{title}</span>}
+        : <span title={shownTitle}>{shownTitle}</span>}
       meta={isRenaming ? undefined
         : mark ? <StatusMark kind={mark} />
           : thread.unread > 0 || isWorking ? <RowState unread={thread.unread} isWorking={isWorking} />

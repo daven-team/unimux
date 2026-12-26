@@ -110,8 +110,16 @@ export const cellKey = (id: string): string => `cell:${id}`;
 export const runKey = (id: string): string => `run:${id}`;
 const CUT_OFF_ROW = 'cut-off';
 
-/** What stands in the group: null while it needs the user, else since when it does not. */
-export type Places = ReadonlyMap<string, number | null>;
+export interface Place {
+  /** Null while it needs the user, else since when it does not. */
+  over: number | null;
+  /** Where it stands: since when it waited, also once it was answered. */
+  at: number;
+  /** It is one of the chats in the row of those that were cut off. */
+  isJoined?: boolean;
+}
+/** What stands in the group. */
+export type Places = ReadonlyMap<string, Place>;
 
 export type NeedRow =
   /**
@@ -121,8 +129,8 @@ export type NeedRow =
   | { kind: 'chat'; id: string; projectId: string; host: ChatThread | null; channel?: ConductorChannel; opens: ChatThread; at: number }
   | { kind: 'cell'; id: string; projectId: string; cell: ListedCell; at: number }
   | { kind: 'run'; id: string; projectId: string; run: WaitingRun; at: number }
-  /** Several chats that the end of unimux cut off. */
-  | { kind: 'cutOff'; id: string; threads: readonly ChatThread[]; at: number };
+  /** Several chats that the end of unimux cut off. `threads`: also those that just went on; `left`: those that still wait. */
+  | { kind: 'cutOff'; id: string; threads: readonly ChatThread[]; left: readonly ChatThread[]; at: number };
 
 export interface NeedsInput {
   threads: readonly ChatThread[];
@@ -178,49 +186,70 @@ function hostOf(thread: ChatThread, threads: Threads, channels: Channels): { hos
   }
 }
 
+const byPlace = (a: { id: string; place: Pick<Place, 'at'> }, b: { id: string; place: Pick<Place, 'at'> }): number => a.place.at - b.place.at || (a.id < b.id ? -1 : 1);
+
 /** The group on top of the lists, over every project. `threads`: the archived ones may be among them. */
 export function needsGroup({ threads, cells, runs, channels, isShown, places, now, isStill = false }: NeedsInput): NeedsGroup {
-  const next = new Map<string, number | null>();
+  const next = new Map<string, Place>();
   const counted = { chats: 0, cells: 0, runs: 0 };
   const byProject = new Map<string, number>();
   let nextAt: number | null = null;
-  function isIn(kind: Counted, key: string, projectId: string, facts: Facts): boolean {
-    const inGroup = places.has(key);
-    const over = facts.needs || !inGroup ? null : places.get(key) ?? now;
-    const { section, counts } = placed(facts, { shown: isShown(key), inGroup, overFor: over === null ? undefined : now - over });
+  /** Its place in the group; null when it does not stand there. */
+  function placeOf(kind: Counted, key: string, projectId: string, facts: Facts, since: number): Place | null {
+    const before = places.get(key);
+    const over = facts.needs || !before ? null : before.over ?? now;
+    const { section, counts } = placed(facts, { shown: isShown(key), inGroup: before !== undefined, overFor: over === null ? undefined : now - over });
     if (counts) {
       counted[kind]++;
       byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
     }
-    if (isStill ? !inGroup || facts.rest === null && !facts.needs : section !== 'needsYou') return false;
-    next.set(key, over);
+    if (isStill ? !before || facts.rest === null && !facts.needs : section !== 'needsYou') return null;
+    const place = { over, at: before && (isStill || !facts.needs) ? before.at : since, isJoined: before?.isJoined };
+    next.set(key, place);
     if (over !== null) nextAt = Math.min(nextAt ?? Infinity, over + STAYS_MS);
-    return true;
+    return place;
   }
 
   const [threadsById, channelsById] = [byId(threads), byId(channels)];
-  const waiting = threads.filter((t) => isIn('chats', threadKey(t.id), t.projectId, factsOfThread(t))).sort((a, b) => waitsSince(a) - waitsSince(b));
-  const cutOff = waiting.filter(isOnlyCutOff);
-  const isOneRow = cutOff.length > 1;
-  const rows = new Map<string, NeedRow>();
-  for (const thread of waiting) {
-    if (isOneRow && cutOff.includes(thread)) continue;
+  const waiting = threads.flatMap((thread) => {
+    const place = placeOf('chats', threadKey(thread.id), thread.projectId, factsOfThread(thread), waitsSince(thread));
+    return place ? [{ id: thread.id, thread, place }] : [];
+  }).sort(byPlace);
+  const isSeveral = waiting.filter(({ thread }) => isOnlyCutOff(thread)).length > 1;
+  const rows = new Map<string, { id: string; row: NeedRow; place: Place }>();
+  const joined: typeof waiting = [];
+  for (const one of waiting) {
+    const { thread, place } = one;
+    const isCut = isOnlyCutOff(thread);
+    // One that went on leaves with the row it stood in: it never gets a row of its own under the button.
+    place.isJoined = place.isJoined ? isStill || isCut || place.over !== null : isCut && isSeveral && !isStill;
+    if (place.isJoined) {
+      joined.push(one);
+      continue;
+    }
     const { host, channel } = hostOf(thread, threadsById, channelsById);
     const id = channel ? `channel:${channel.id}` : threadKey(host!.id);
-    // Two helpers of one chat are one row, with the longer wait.
-    if (!rows.has(id)) rows.set(id, { kind: 'chat', id, projectId: thread.projectId, host, channel, opens: thread, at: waitsSince(thread) });
+    const known = rows.get(id);
+    // Two helpers of one chat are one row, with the longer wait; one that was answered gives way to the other.
+    if (known && (known.place.over === null || place.over !== null)) continue;
+    rows.set(id, { id, row: { kind: 'chat', id, projectId: thread.projectId, host, channel, opens: thread, at: waitsSince(thread) }, place: { ...place, at: known?.place.at ?? place.at } });
   }
-  if (isOneRow) rows.set(CUT_OFF_ROW, { kind: 'cutOff', id: CUT_OFF_ROW, threads: cutOff, at: waitsSince(cutOff[0]) });
+  if (joined.length > 0) {
+    const all = joined.map(({ thread }) => thread);
+    rows.set(CUT_OFF_ROW, { id: CUT_OFF_ROW, row: { kind: 'cutOff', id: CUT_OFF_ROW, threads: all, left: all.filter(isOnlyCutOff), at: waitsSince(all[0]) }, place: joined[0].place });
+  }
   for (const cell of cells) {
     const id = cellKey(cell.cellId);
-    if (isIn('cells', id, cell.projectId, factsOfCell(cell.facts))) rows.set(id, { kind: 'cell', id, projectId: cell.projectId, cell, at: cell.at });
+    const place = placeOf('cells', id, cell.projectId, factsOfCell(cell.facts), cell.at);
+    if (place) rows.set(id, { id, row: { kind: 'cell', id, projectId: cell.projectId, cell, at: cell.at }, place });
   }
   for (const run of runs) {
     const id = runKey(run.runId);
-    if (isIn('runs', id, run.projectId, factsOfRun({ status: 'waitingApproval' }))) rows.set(id, { kind: 'run', id, projectId: run.projectId, run, at: run.at });
+    const place = placeOf('runs', id, run.projectId, factsOfRun({ status: 'waitingApproval' }), run.at);
+    if (place) rows.set(id, { id, row: { kind: 'run', id, projectId: run.projectId, run, at: run.at }, place });
   }
   const count = counted.chats + counted.cells + counted.runs;
-  return { rows: [...rows.values()].sort((a, b) => a.at - b.at), count, counts: counted, byProject, places: next, nextAt };
+  return { rows: [...rows.values()].sort(byPlace).map(({ row }) => row), count, counts: counted, byProject, places: next, nextAt };
 }
 
 // ── who is in the list ───────────────────────────────────────────────────────
@@ -240,22 +269,30 @@ const bySaid = (a: ChatThread, b: ChatThread): number => saidAt(b) - saidAt(a) |
 /** The most urgent first: what a row speaks for when it stands for several chats. */
 function urgency(t: ChatThread): number {
   if (isAsking(t)) return 0;
-  if (t.unseenFailure && t.unseenFailure !== 'limit') return 1;
+  if (hasFailed(t)) return 1;
   if (isWorking(t)) return 2;
   if (t.missed || t.standstill) return 3;
   return t.unread > 0 ? 4 : 5;
 }
 export const hasNews = (t: ChatThread): boolean => urgency(t) < 5;
 const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
-export const spokenFor = (chats: readonly ChatThread[]): ChatThread | null => [...chats].sort(byUrgency)[0] ?? null;
+/** The one of them that has waited for the user the longest. */
+const longestWait = (chats: readonly ChatThread[]): ChatThread | undefined =>
+  chats.filter((t) => factsOfThread(t).needs).sort((a, b) => waitsSince(a) - waitsSince(b))[0];
+const hasFailed = (t: ChatThread): boolean => t.unseenFailure !== undefined && t.unseenFailure !== 'limit';
 
-/** The chat a click on an agent opens: the longest wait, else the newest unread answer, else the one shown last (`shown`, the latest first), else the last used. */
+/** Whose line stands in a row of several chats. What it says of a wait or a failure is of the chat a click opens (`chatToOpen`). */
+export const spokenFor = (chats: readonly ChatThread[]): ChatThread | null => longestWait(chats) ?? [...chats].sort(byUrgency)[0] ?? null;
+
+/**
+ * The chat a click on an agent opens: the longest wait, else the newest news (a failure nobody saw before an unread answer), else the
+ * one shown last (`shown`, the latest first), else the last used.
+ */
 export function chatToOpen(chats: readonly ChatThread[], shown: readonly string[] = []): ChatThread | null {
   const open = chats.filter((t) => !t.archived);
-  const waiting = open.filter((t) => factsOfThread(t).needs).sort((a, b) => waitsSince(a) - waitsSince(b));
   const newest = [...open].sort(bySaid);
   const last = shown.flatMap((id) => open.find((t) => t.id === id) ?? []);
-  return waiting[0] ?? newest.find((t) => t.unread > 0) ?? last[0] ?? newest[0] ?? null;
+  return longestWait(open) ?? newest.find(hasFailed) ?? newest.find((t) => t.unread > 0) ?? last[0] ?? newest[0] ?? null;
 }
 
 /** An agent as the list needs it (`AgentSummary`). */
@@ -302,10 +339,17 @@ export function listedChats(projectId: string, threads: readonly ChatThread[], c
 export const archivedChats = (projectId: string, agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
   threads.filter((t) => t.archived && t.projectId === projectId && t.agentRef === agentRef && isListed({ ...t, archived: false }, true)).sort(bySaid);
 
-/** The chats of a project with an answer nobody read, also those of its groups. `kept`: read since the tab was opened, they stay. */
-export function unreadChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[], kept: ReadonlySet<string> = new Set()): ChatThread[] {
+/** The rows under a pointer: those of `order` keep their places, the others come after them. */
+function inOrder<T extends { id: string }>(rows: readonly T[], order: readonly string[]): T[] {
+  const placeOf = ({ id }: T): number => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...rows].sort((a, b) => placeOf(a) - placeOf(b));
+}
+
+/** The chats of a project with an answer nobody read, also those of its groups. `kept`: those shown since the tab was opened, in their order: they stay when they are read, and in their places while the list `isStill`. */
+export function unreadChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[], kept: ReadonlySet<string> = new Set(), isStill = false): ChatThread[] {
   const leads = channels.flatMap((channel) => (channel.projectId === projectId ? leadOf(channel, threads) ?? [] : []));
-  return [...listedChats(projectId, threads, channels), ...leads].filter((t) => t.unread > 0 || kept.has(t.id)).sort(bySaid);
+  const found = [...listedChats(projectId, threads, channels), ...leads].filter((t) => t.unread > 0 || kept.has(t.id)).sort(bySaid);
+  return isStill ? inOrder(found, [...kept]) : found;
 }
 
 /** The agents and the groups of a project, the last message first; those without one follow by name. */
@@ -332,9 +376,7 @@ export function listRows<A extends ListedAgent>({ projectId, agents, threads, ch
   }
   const nameOf = (row: ListRow<A>): string => (row.kind === 'agent' ? row.agent.name : row.channel.name);
   rows.sort((a, b) => b.at - a.at || nameOf(a).localeCompare(nameOf(b)));
-  if (order === null) return rows;
-  const placeOf = (row: ListRow<A>): number => (order.includes(row.id) ? order.indexOf(row.id) : order.length);
-  return rows.sort((a, b) => placeOf(a) - placeOf(b));
+  return order === null ? rows : inOrder(rows, order);
 }
 
 /** What a search finds: the agents and groups by name, file and job, and the chats by title and last message, also those that are put away. `chats` are those to list. */
@@ -360,8 +402,18 @@ export function searchRows<A extends ListedAgent & { job?: string }>(
 /** At most so many finished chats show under an open agent; the others are one row. */
 export const LAST_CHATS = 3;
 
-/** The chats under an open agent: those with something to say, the last ones and always the one on the screen. One chat needs no row: its agent is the row. */
-export function chatsUnder(chats: readonly ChatThread[], visibleId: string | null): { shown: ChatThread[]; older: ChatThread[] } {
+export interface SubChats { shown: readonly ChatThread[]; older: readonly ChatThread[] }
+
+/**
+ * The chats under an open agent: those with something to say, the last ones and always the one on the screen. One chat needs no
+ * row: its agent is the row. `before`: the rows as they stood when the pointer came into the list; they stay, and a new chat comes last.
+ */
+export function chatsUnder(chats: readonly ChatThread[], visibleId: string | null, before: SubChats | null = null): SubChats {
+  if (before) {
+    const still = (rows: readonly ChatThread[]): ChatThread[] => rows.flatMap(({ id }) => chats.find((t) => t.id === id) ?? []);
+    const known = new Set([...before.shown, ...before.older].map((t) => t.id));
+    return { shown: known.size > 0 ? [...still(before.shown), ...chats.filter((t) => !known.has(t.id))] : [], older: still(before.older) };
+  }
   if (chats.length < 2) return { shown: [], older: [] };
   const news = chats.filter(hasNews).sort(byUrgency);
   const quiet = chats.filter((t) => !hasNews(t));
@@ -372,7 +424,7 @@ export function chatsUnder(chats: readonly ChatThread[], visibleId: string | nul
 /** At most so many agents stand in the menu of a new chat. */
 export const MAX_NEW_CHATS = 8;
 
-/** Whom a new chat can be with: the last used first, then the others that can start, last those that need a sign-in. */
+/** Whom a new chat can be with: the last used first, then the others that can start (`ready`), last those that need a sign-in. */
 export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], projectId: string): { rows: A[]; hasMore: boolean } {
   const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.projectId === projectId && t.agentRef === agent.agentRef && !t.automation && !t.spawn).map(saidAt));
   const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
@@ -384,11 +436,11 @@ export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads
 // ── what a row says ──────────────────────────────────────────────────────────
 
 const FAIL_TEXTS: Record<FailKind, MessageKey> = {
-  'process-exited': 'Proces dostawcy zakończył się w trakcie tury',
+  'process-exited': 'Agent niespodziewanie się zamknął',
   limit: 'Osiągnięto limit użycia',
   auth: 'Wymagane logowanie u dostawcy',
   version: 'Ta wersja dostawcy nie działa w trybie Agent',
-  protocol: 'Błąd protokołu dostawcy',
+  protocol: 'Błąd dostawcy',
   provider: 'Błąd dostawcy',
 };
 
@@ -406,13 +458,14 @@ export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineCon
   const word = (state: AppState, about?: { what?: string; time?: string }) => ({ state, ...wordOf(state, about)! });
   if (question) return { state: 'question', tone: 'attention', text: question };
   if (isAsking(t)) {
-    const state = t.asks?.kind ?? (t.openQuestions || t.status !== 'needsYou' ? 'question' : 'permission');
-    if (t.asks?.text) return { state, tone: 'attention', text: t.asks.text };
-    return { tone: 'attention', ...(t.asks || t.openQuestions ? word(state) : { state, key: 'Agent czeka na Twoją odpowiedź' as const }) };
+    const kind = t.asks?.kind ?? 'question';
+    const text = t.asks?.text || undefined;
+    // Only the words tell a command that waits for a yes from one that was run.
+    return { tone: 'attention', ...(kind === 'question' && text ? { state: kind, text } : word(kind, { what: text })) };
   }
   if (isWorking(t)) return helpers > 0 ? helpersLine(helpers) : word('working');
   if (t.missed) return { tone: 'attention', ...word('missed', { what: t.missed.text || undefined }) };
-  if (t.unseenFailure && t.unseenFailure !== 'limit') return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
+  if (t.unseenFailure && hasFailed(t)) return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
   if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt) });
   if (t.standstill === 'cut-off') return { tone: 'attention', ...word('cutOff') };
   if (t.standstill === 'queue') return { state: 'cutOff', tone: 'attention', key: 'Kolejka czeka na Ciebie' };
@@ -433,14 +486,17 @@ export const workingHelpers = (threadId: string, threads: readonly ChatThread[])
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
+/** How many days ago by the calendar; 0 is today. */
+const daysSince = (at: number, now: number): number => Math.max(0, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY));
+
 /** When something was said, short: "teraz", "5 min", "12:40", "wczoraj", "pon.", "12 gru". */
 export function timeLabel(at: number, now: number, language: string, tr: (key: MessageKey, params?: MessageParams) => string): string {
   const minutes = Math.floor(Math.max(0, now - at) / MINUTE);
   if (minutes < 1) return tr('teraz');
   if (minutes < 60) return tr('{n} min', { n: minutes });
   const date = new Date(at);
-  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
-  if (days <= 0) return date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  const days = daysSince(at, now);
+  if (days === 0) return date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   if (days === 1) return new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(-1, 'day');
   if (days < 7) return date.toLocaleDateString(language, { weekday: 'short' });
   return date.toLocaleDateString(language, { day: 'numeric', month: 'short', ...(date.getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) });
@@ -452,6 +508,6 @@ export function timeWords(at: number, now: number, language: string, tr: (key: M
   if (minutes < 1) return tr('teraz');
   const ago = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
   if (minutes < 60) return ago.format(-minutes, 'minute');
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? ago.format(-hours, 'hour') : ago.format(-Math.floor(hours / 24), 'day');
+  const days = daysSince(at, now);
+  return days === 0 ? ago.format(-Math.floor(minutes / 60), 'hour') : ago.format(-days, 'day');
 }

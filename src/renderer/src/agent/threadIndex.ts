@@ -96,19 +96,23 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Resolves once `done` holds for a thread (`undefined`: it is gone). */
-export function whenThread(threadId: string, done: (thread: ChatThread | undefined) => boolean): Promise<void> {
+/** Resolves once `done` holds, looked at with every change of the index, or after `within` ms. */
+export function whenIndex(done: () => boolean, within?: number): Promise<void> {
   return new Promise((resolve) => {
-    let off = () => {};
-    const check = (): boolean => {
-      if (!done(getThread(threadId))) return false;
+    if (done()) return resolve();
+    const stop = (): void => {
       off();
+      clearTimeout(timer);
       resolve();
-      return true;
     };
-    if (!check()) off = subscribe(check);
+    const off = subscribe(() => { if (done()) stop(); });
+    const timer = within === undefined ? undefined : setTimeout(stop, within);
   });
 }
+
+/** The same for one thread (`undefined`: it is gone). */
+export const whenThread = (threadId: string, done: (thread: ChatThread | undefined) => boolean, within?: number): Promise<void> =>
+  whenIndex(() => done(getThread(threadId)), within);
 
 /** `read` picks a plain value: only another one renders again. */
 export const useThreadsValue = <T extends string | number | boolean>(read: () => T): T => useSyncExternalStore(subscribe, read, read);
