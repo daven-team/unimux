@@ -292,10 +292,19 @@ impl CatalogStore {
 
     /// The built-in agents, then those of the unimux folder, of the user and of the project, each by name.
     pub fn list_agents(&self, project_id: Option<&str>) -> Vec<AgentEntry> {
+        self.agents_of(&self.view(), project_id)
+    }
+
+    /// The agents of every project together with those of no project, each file read once.
+    pub fn list_every_agent(&self) -> Vec<AgentEntry> {
         let view = self.view();
+        self.agents_of(&view, view.roots.projects.iter().map(|(id, _)| id.as_str()))
+    }
+
+    fn agents_of<'a>(&self, view: &'a View, projects: impl IntoIterator<Item = &'a str>) -> Vec<AgentEntry> {
         let mut list: Vec<AgentEntry> = view.context.builtin_agents.iter().map(builtin_entry).collect();
-        let project = project_id.map(|id| (AgentScope::Project, Some(id)));
-        for (scope, project) in [(AgentScope::Unimux, None), (AgentScope::User, None)].into_iter().chain(project) {
+        let projects = projects.into_iter().map(|id| (AgentScope::Project, Some(id)));
+        for (scope, project) in [(AgentScope::Unimux, None), (AgentScope::User, None)].into_iter().chain(projects) {
             let Some(dir) = view.dir(scope, project) else { continue };
             let known = view.known_names(scope, project);
             // A file that is gone again is no entry.

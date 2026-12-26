@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
-use unimux_catalog::AgentScope;
 
 use crate::catalog_wiring::ensure_catalog;
 use crate::context::AppContext;
@@ -32,11 +31,7 @@ fn of_state(state: &Value) -> Map<String, Value> {
 pub fn read(ctx: &Arc<AppContext>) -> Value {
     let state = ctx.state.get();
     let mut out = of_state(&state);
-    let catalog = ensure_catalog(ctx);
-    let mut agents = catalog.list_agents(None);
-    for project in state["projects"].as_array().into_iter().flatten().filter_map(|p| p["id"].as_str()) {
-        agents.extend(catalog.list_agents(Some(project)).into_iter().filter(|agent| agent.scope == AgentScope::Project));
-    }
+    let agents = ensure_catalog(ctx).list_every_agent();
     let agents: Vec<Value> = agents.iter().map(|agent| agent_json(ctx, &agent.agent_ref, &agent.def)).collect();
     out.insert("agents".into(), json!(agents));
     let providers = ProviderService::get(ctx).views(&|_| Vec::new());

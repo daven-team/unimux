@@ -81,6 +81,10 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
     if let Some(conductor) = ctx.conductor.get().filter(|_| is_new).cloned() {
         tokio::spawn(async move { conductor.tasks_changed().await });
     }
+    if is_new {
+        // Its chats of the last run are there now, and nothing about them changes.
+        ctx.desk.app_changed();
+    }
     chat
 }
 

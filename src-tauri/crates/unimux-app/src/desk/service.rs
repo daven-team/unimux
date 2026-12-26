@@ -115,6 +115,11 @@ impl DeskService {
         }
     }
 
+    /// Something the desktop shows is there now or changed, and no event says so.
+    pub fn app_changed(&self) {
+        self.note(Note::Changed);
+    }
+
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
     pub fn main_shown(&self) {
         self.note(Note::MainShown);
@@ -174,12 +179,32 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
         now: unimux_core::time::now_ms(),
         language: state["settings"]["language"].as_str().unwrap_or("en").to_string(),
         threads: chat.as_ref().map(|chat| chat.list(&Default::default())).unwrap_or_default(),
-        agents: ctx.catalog.get().map(|c| c.list_agents(None).into_iter().map(agent).collect()).unwrap_or_default(),
+        agents: ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default(),
         terminals: ctx.os.get().map(|os| os.taskbar.counts()).unwrap_or_default(),
         limits: chat.map(|chat| chat.limits()).unwrap_or_default(),
         is_in_front,
         behaviour,
     }
+}
+
+/// What the models are asked with. The app is read again only for a round that `looks` at it; the time, the choices and the
+/// window in front change without it, so they are those of now in every round.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn refresh<'a>(
+    facts: &'a mut Option<Facts>,
+    ctx: &AppContext,
+    looks: bool,
+    behaviour: &Behaviour,
+    is_in_front: bool,
+) -> &'a mut Facts {
+    if looks {
+        *facts = None;
+    }
+    let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front));
+    facts.now = unimux_core::time::now_ms();
+    facts.behaviour = behaviour.clone();
+    facts.is_in_front = is_in_front;
+    facts
 }
 
 /// Follows the app. Called with the main window; the first window on the desktop comes seconds later at the earliest.
@@ -467,13 +492,9 @@ mod run {
             if looks && std::mem::take(&mut self.is_chat_state_due) {
                 send_chat_state(ctx, &mut self.chat_state);
             }
-            if self.facts.is_none() || (looks && std::mem::take(&mut self.is_stale)) {
-                self.facts = Some(collect(ctx, behaviour.clone(), native_win::is_in_front()));
-            }
             let sky = self.sky(ctx);
-            let facts = self.facts.get_or_insert_default();
-            facts.now = unimux_core::time::now_ms();
-            facts.behaviour = behaviour.clone();
+            let reads = looks && std::mem::take(&mut self.is_stale);
+            let facts = refresh(&mut self.facts, ctx, reads, &behaviour, native_win::is_in_front());
             let now = self.began.elapsed().as_millis() as i64;
             let (orders, next) = self.life.round(now, now - native_win::since_input(), &behaviour, &sky, |dock, island| {
                 #[cfg(all(windows, feature = "test-bridge"))]
@@ -561,6 +582,55 @@ mod tests {
         let facts = collect(&ctx, Behaviour::default(), false);
         assert!(ctx.chat.get().is_none() && ctx.catalog.get().is_none());
         assert_eq!((facts.language.as_str(), facts.threads.len(), facts.agents.len()), ("pl", 0, 0));
+    }
+
+    /// Another window came to the front and nothing happened in the app.
+    #[test]
+    fn the_window_in_front_is_that_of_now_without_a_look_at_the_app() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        let (mut facts, behaviour) = (None, Behaviour::default());
+        assert!(refresh(&mut facts, &ctx, true, &behaviour, true).is_in_front);
+        facts.as_mut().unwrap().language = "as read before".into();
+        for is_in_front in [false, true] {
+            let asked = refresh(&mut facts, &ctx, false, &behaviour, is_in_front);
+            assert_eq!((asked.is_in_front, asked.language.as_str()), (is_in_front, "as read before"));
+        }
+        assert_eq!(refresh(&mut facts, &ctx, true, &behaviour, false).language, "pl");
+    }
+
+    /// The first round finds neither: the main page asks for its chats and agents seconds later, and that is no event.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn it_hears_when_the_chats_and_the_agents_are_there() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        ctx.desk.runs.store(true, Ordering::Release);
+        let heard = || std::mem::take(&mut *ctx.desk.notes.lock()).iter().any(|note| matches!(note, Note::Changed));
+        crate::catalog_wiring::ensure_catalog(&ctx);
+        assert!(heard(), "the agents");
+        crate::chat_wiring::ensure_chat(&ctx);
+        assert!(heard(), "the chats");
+        crate::catalog_wiring::ensure_catalog(&ctx);
+        crate::chat_wiring::ensure_chat(&ctx);
+        assert!(!heard(), "nothing new");
+    }
+
+    /// Two agents of one name in two projects are two agents, for the models as for the small chat.
+    #[test]
+    fn the_agents_of_every_project_are_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = ["p1", "p2"].map(|id| {
+            let agents = dir.path().join(id).join(".claude/agents");
+            std::fs::create_dir_all(&agents).unwrap();
+            std::fs::write(agents.join("bada.md"), "---\nname: bada\ndescription: d\n---\nRead.\n").unwrap();
+            json!({ "id": id, "name": id, "path": dir.path().join(id) })
+        });
+        let state = json!({ "projects": projects, "settings": { "language": "pl" } });
+        let (_data, ctx, _router) = crate::cells::test_ctx_with(DevOverrides::default(), state);
+        let small = super::super::chat_state::read(&ctx);
+        let small: Vec<&str> = small["agents"].as_array().unwrap().iter().filter_map(|a| a["agentRef"].as_str()).collect();
+        let facts = collect(&ctx, Behaviour::default(), false);
+        let known: Vec<&str> = facts.agents.iter().map(|agent| agent.agent_ref.as_str()).collect();
+        assert!(known.contains(&"project:p1:bada") && known.contains(&"project:p2:bada"), "{known:?}");
+        assert_eq!(known, small);
     }
 
     #[test]
