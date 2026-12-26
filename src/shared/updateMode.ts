@@ -1,6 +1,6 @@
 /**
  * How updates are handled at app start. An update is never installed without an explicit click:
- * - manual: no startup window; the background check shows a status bar button the user clicks to install
+ * - manual: no startup window; the background check shows a button in the title bar the user clicks to install
  * - ask: the startup check asks "Install now / Later" when an update exists (shown as "Automatic" in the settings)
  */
 export type UpdateMode = 'manual' | 'ask';

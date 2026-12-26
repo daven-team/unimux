@@ -722,30 +722,6 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 CL-2.4: the status bar (version, update state, background loading, "What's new") on the chrome surface with
-    // its subtle top line.
-    id: 'statusbar',
-    root: tid('statusbar'),
-    async open(page) {
-      await openApp(page);
-      await waitFor(page, `!!document.querySelector(${js(tid('status-version'))})`, 30000, 'the version in the status bar');
-      await settle(page);
-    },
-    async check(page) {
-      return page.evaluate(`(() => {
-        ${TOKEN_PROBE}
-        const out = [];
-        const bar = document.querySelector('[data-testid="statusbar"]');
-        if (!bar) return ['the status bar is missing'];
-        const css = getComputedStyle(bar);
-        if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
-        if (css.borderTopColor !== token('--border-subtle')) out.push('the status bar line is ' + css.borderTopColor + ', --border-subtle is ' + token('--border-subtle'));
-        if (bar.getBoundingClientRect().bottom > innerHeight + 0.5) out.push('the status bar ends below the window');
-        return out;
-      })()`);
-    },
-  },
-  {
     // Plan 02 DS-6.1: the Projects panel with the seeded project and, only in the window's copy of the state, a folder of two more.
     // The project icons show the users' own colours ([data-user-color]); the masks of the status marks hold luminance, not paint.
     id: 'projects',

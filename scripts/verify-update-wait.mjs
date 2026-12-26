@@ -1,7 +1,7 @@
 // Real-app check of 1.1.2 "update while agents work" (npm run build:check first). No real Claude or Codex and no real update: the grids
 // hold shell cells whose profile is switched to "claude" in Settings after they started, the agent status is faked with the
 // 'cell:hook' event main sends for a real hook (prompt = working, stop = turn finished), and the update is faked from the main
-// side (real-app.mjs mainControl): the status bar is told an update is ready, and 'update:install' (the hand-over to the update window) is
+// side (real-app.mjs mainControl): the window is told an update is ready, and 'update:install' (the hand-over to the update window) is
 // replaced by a recorder. One grid lives in a detached window.
 // Checks: a click on the update button while agents work shows the dialog (listing both agents, the detached one too) and does not
 // hand over; "Update when they finish" shows the waiting state and hands over only after both turns ended; the X cancels the
@@ -61,7 +61,9 @@ try {
   // The hand-overs so far (the recorded update:install calls, counted up).
   let installCount = 0;
   const installs = async () => (installCount += (await main.recorded('update:install')).length);
-  const updateButton = `[...document.querySelectorAll(${js(`${tid('statusbar')} ${tid('status-update-action')}`)})].find((b) => b.textContent.includes('9.9.9'))`;
+  const updateButton = `document.querySelector(${js(`${tid('titlebar')} ${tid('status-update-action')}`)})`;
+  // The chip says that it waits; its tooltip says for what.
+  const waitsFor = (text) => `document.querySelector(${js(`${WAIT} [data-update-wait]`)})?.title.includes(${js(text)})`;
 
   await app.until(`document.querySelectorAll('.xterm').length >= 2`, 'terminals');
   const windows = (await main.windows()).length;
@@ -109,13 +111,13 @@ try {
   await app.evaluate(`(${updateButton}).click(), true`);
   await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog 2');
   await clickDialog('Update when they finish');
-  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (2)')`, 'waiting state (2)');
+  await app.until(waitsFor('Update after the agents finish (2)'), 'waiting state (2)');
   await shot('2-waiting-state.png');
   await hook(ids.a, 'stop');
-  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (1)')`, 'waiting state (1)');
+  await app.until(waitsFor('Update after the agents finish (1)'), 'waiting state (1)');
   // A new prompt is allowed while waiting and holds the update again.
   await hook(ids.b, 'prompt');
-  await app.until(`document.querySelector(${js(WAIT)})?.textContent.includes('Update after the agents finish (2)')`, 'waiting state with a new prompt');
+  await app.until(waitsFor('Update after the agents finish (2)'), 'waiting state with a new prompt');
   await sleep(5000);
   if (await installs()) throw new Error('handed over while agents still worked');
   // The click on the waiting state says what it waits for.

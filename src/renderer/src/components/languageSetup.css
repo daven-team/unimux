@@ -3,7 +3,7 @@
 /* Room for the traffic lights of macOS. */
 html[data-platform="darwin"] .titlebar.language-titlebar { padding-left: calc(84px / var(--ui-zoom, 1)); }
 .language-setup { display: grid; place-items: center; padding: var(--space-8); overflow-y: auto; background: var(--surface-page); }
-/* A notice at the start (damaged data) stands under the card, not over its button. There is no status bar here to stay above. */
+/* A notice at the start (damaged data) stands under the card, not over its button. */
 :root:has(.language-setup) .ui-toast-host { bottom: var(--space-4); }
 @media (max-height: 640px) {
   :root:has(.ui-toast--sticky) .language-setup { padding-block: var(--space-4) 120px; }

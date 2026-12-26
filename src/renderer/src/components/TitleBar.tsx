@@ -20,6 +20,7 @@ import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { MenuBar } from './MenuBar';
+import { UpdateChip } from './UpdateChip';
 import { ModeSwitch } from '../shell/ModeSwitch';
 import { AgentStripSlot } from '../shell/AgentStripSlot';
 import { useAppMode } from '../shell/appModeActions';
@@ -71,6 +72,7 @@ export const TitleBar = memo(function TitleBar() {
       <div className="titlebar-spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
+      <UpdateChip />
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />

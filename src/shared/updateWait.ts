@@ -165,7 +165,7 @@ export function stepUpdateWait(
 
 export interface UpdateText { key: MessageKey; params?: MessageParams }
 
-/** The status bar text of a waiting update: the agents it waits for, else the other work, else "in a moment". */
+/** What a waiting update waits for: the agents it waits for, else the other work, else "in a moment". */
 export function pendingText(blockers: readonly Blocker[]): UpdateText {
   const agents = new Set(blockers.filter((b) => b.cellId).map((b) => b.cellId)).size;
   if (agents) return { key: 'Aktualizacja po zakończeniu pracy agentów ({count})', params: { count: agents } };

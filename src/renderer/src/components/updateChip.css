@@ -1,0 +1,12 @@
+/* The chip of an update in the title bar (UpdateChip.tsx). It grows to the left, so the buttons on its right stay where they are. */
+.update-chip { flex: none; display: flex; align-items: center; border-radius: var(--radius-pill); background: var(--surface-field); color: var(--text-secondary); }
+.update-chip--accent { background: var(--accent-soft); color: var(--accent-text); }
+.update-chip--danger { background: var(--status-danger-soft); color: var(--status-danger); }
+.titlebar .update-chip .ui-button, .titlebar .update-chip .ui-icon-button { border-radius: inherit; color: inherit; }
+.titlebar .update-chip .update-chip__button { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.titlebar .update-chip .update-chip__button:disabled { opacity: 1; }
+
+@media (max-width: 899px) {
+  .update-chip .ui-button__label { display: none; }
+  .titlebar .update-chip .update-chip__button { width: var(--control-h-sm); padding: 0; }
+}

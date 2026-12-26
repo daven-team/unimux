@@ -138,7 +138,7 @@ export type ToastHostProps = CommonProps;
 
 const currentHosts = () => hosts;
 
-/** The stack of toasts at the bottom right, above the status bar; one per window (a second one mounted stays empty). */
+/** The stack of toasts at the bottom right; one per window (a second one mounted stays empty). */
 export function ToastHost({ testId, className }: ToastHostProps) {
   const [me] = useState(() => ({}));
   useLayoutEffect(() => {

@@ -29,6 +29,7 @@ import {
   Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, Tabs,
 } from '../ui';
 import './modals.css';
+import './updater.css';
 
 /** A named group of controls in a dialog (a palette, a preview); `end` sits at the right of the name. */
 function Group({ label, end, children }: { label: string; end?: ReactNode; children: ReactNode }) {
