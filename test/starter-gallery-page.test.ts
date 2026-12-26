@@ -283,6 +283,15 @@ describe('the gallery page', () => {
     expect([...skills.keys()]).toEqual(['user:release-checklist', 'user:commit-message']);
   });
 
+  it('leads from an added agent to all of its settings, beside a chat with it', async () => {
+    const right = await load('shell/rightPanelStore');
+    await show('agents', 'release-assistant');
+    await click('gallery-add');
+    await click('gallery-edit');
+    expect([agentUi.useAgentUi.getState().draft?.agentRef, store.getS().settings.appMode, right.useRightPanel.getState().tab]).toEqual(['unimux:release-assistant', 'agent', 'agent']);
+    expect([store.getUi().railView, q('gallery-preview')]).toEqual([null, null]);
+  });
+
   it('adds a skill for every project or for this one, under a free name that its file has too', async () => {
     await page.unmount();
     skills.set('project:p:bug-report', { entry: skillEntry('project:p:bug-report', 'mine'), text: 'mine' });

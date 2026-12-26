@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, refForForm, skillNotes, STARTERS_PROBLEM, withModel, withProvider, type AgentForm,
+  agentModel, copyName, definitionFromForm, formFromEntry, formProblems, permissionOptions, purposeOf, refForForm, skillNotes, STARTERS_PROBLEM, withModel, withProvider, withPurpose, type AgentForm,
 } from '../src/renderer/src/catalog/agentForm';
 import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
 import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
@@ -89,6 +89,13 @@ describe('agent form', () => {
     const form = formFromEntry(entry(d, { scope: 'project', agentRef: 'project:p:a' }), DEFAULTS);
     expect(form.permission).toBe('ask');
     expect(definitionFromForm(form, d, DEFAULTS)).toEqual(d);
+    // As every level the user did not touch.
+    for (const [permission, scope] of [['full', 'project'], ['root', 'unimux']] as const) {
+      const base = def({ unimux: fields({ permission }) });
+      const shown = formFromEntry(entry(base, { scope }), DEFAULTS);
+      expect(definitionFromForm({ ...shown, description: 'x' }, base, DEFAULTS).unimux?.permission).toBe(permission);
+      expect(definitionFromForm({ ...shown, permission: 'auto' }, base, DEFAULTS).unimux?.permission).toBe('auto');
+    }
   });
   it('takes the name from the file, not from what it says', () => {
     expect(formFromEntry(entry(def({ name: 'other' }), { agentRef: 'project:p:real' }), DEFAULTS).name).toBe('real');
@@ -105,6 +112,19 @@ describe('agent form', () => {
     const codex = withProvider({ ...F, claudeModel: 'sonnet' }, 'codex');
     expect([agentModel(codex), codex.claudeModel]).toEqual(['', 'sonnet']);
     expect(withModel(codex, 'gpt-5')).toMatchObject({ claudeModel: 'sonnet', model: 'gpt-5' });
+  });
+  it('writes the effort beside the model, and drops both for another provider', () => {
+    const base = def({ unimux: fields({ provider: 'codex', model: 'gpt-5', effort: 'high' }) });
+    const f = formFromEntry(entry(base), DEFAULTS);
+    const effort = (form: AgentForm) => [definitionFromForm(form, base, DEFAULTS).unimux?.model, definitionFromForm(form, base, DEFAULTS).unimux?.effort];
+    expect([effort(f), effort(withModel(f, 'gpt-5', 'low')), effort(withModel(f, 'gpt-6')), effort(withProvider(f, 'gemini'))]).toEqual([['gpt-5', 'high'], ['gpt-5', 'low'], ['gpt-6', null], [null, null]]);
+  });
+  it('changes the one sentence where it was read from, and instructions that said the same', () => {
+    const f = { ...F, description: 'Reads diffs', instructions: 'Reads diffs\n' };
+    expect(withPurpose(f, ' Reads code ')).toMatchObject({ title: '', description: 'Reads code', instructions: 'Reads code' });
+    const titled = { ...f, title: 'Reviewer' };
+    expect(purposeOf(titled)).toBe('Reviewer');
+    expect(withPurpose(titled, 'Tester')).toMatchObject({ title: 'Tester', description: 'Reads diffs', instructions: 'Reads diffs\n' });
   });
   it('says which chosen skills an agent does not get, or not everywhere', () => {
     const skill = (skillRef: string, o: Partial<SkillEntry> = {}): SkillEntry => {

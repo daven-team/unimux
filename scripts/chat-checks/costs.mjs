@@ -99,7 +99,8 @@ export async function checkCosts(page, { home }) {
     // The ledger's line below the total; an estimate can be under a cent.
     const amount = counted.usd < 0.01 ? `<${money(0.01)}` : money(counted.usd);
     await openRight(page, 'agent');
-    await waitFor(page, `(() => { const lines = ${element(tid('chat-details-cost'))}?.children; return lines?.[0].textContent === ${js(money(costUsd))} && !!lines[1]?.textContent.endsWith(${js(amount)}); })()`, 15000, `${money(costUsd)} and ${amount} in the details`);
+    // The total is a button once the ledger knows more of the chat.
+    await waitFor(page, `(() => { const total = ${element(tid('chat-usage'))}; if (total?.getAttribute('aria-expanded') === 'false') total.click(); return total?.textContent.startsWith(${js(money(costUsd))}) && ${element(`${tid('chat-details-cost')} .thread-cost__lines > div`)}?.textContent.endsWith(${js(amount)}); })()`, 15000, `${money(costUsd)} and ${amount} in the details`);
     await closeRight(page);
 
     // `ledger:changed` comes at most once in 15 s.

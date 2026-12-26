@@ -500,6 +500,9 @@ export const AGENT_SCREENS = [
     })()`);
     await app.until(has(tid('agent-menu-open')), 'the menu of the agent');
     await app.click(tid('agent-menu-open'));
+    await app.until(has(tid('agent-panel-advanced')), 'the agent in the right panel');
+    await app.click(tid('agent-panel-advanced'));
+    await app.click(tid('agent-panel-editor'));
     await app.until(has(tid('agent-editor')), 'the agent editor');
     await sleep(1000);
   }, async (app) => { if (await app.evaluate(has(tid('agent-editor-cancel')))) await app.click(tid('agent-editor-cancel')); }),

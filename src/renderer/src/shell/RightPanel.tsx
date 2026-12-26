@@ -91,7 +91,9 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
     wantedFocus.current = focusSeq;
     let frame = 0;
     const look = (left: number): void => {
-      if (focusFirst(panel.current?.querySelectorAll<HTMLElement>(`.right-panel__content:not([hidden]) :is(${FIELDS})`) ?? [])) return;
+      const found = (fields: string) => panel.current?.querySelectorAll<HTMLElement>(`.right-panel__content:not([hidden]) :is(${fields})`) ?? [];
+      // The one that says what the tab is about, else the first.
+      if (focusFirst(found('[data-first-focus]')) || focusFirst(found(FIELDS))) return;
       if (left > 0) frame = requestAnimationFrame(() => look(left - 1));
       else panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .right-panel__close')?.focus();
     };

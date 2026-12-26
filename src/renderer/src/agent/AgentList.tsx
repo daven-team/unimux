@@ -36,6 +36,7 @@ import { ListRow } from './ListRow';
 import { useNeeds } from './needsFeed';
 import { NeedsGroup } from './NeedsGroup';
 import { newChat } from './newChatMenu';
+import { openAgentSettings } from './openAgentSettings';
 import { listThreads, initThreadIndex, useIndexState } from './threadIndex';
 import { useStill } from './useStill';
 import './agentList.css';
@@ -142,7 +143,7 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
     return [
       ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'plus', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef, projectId) } satisfies MenuItem]),
       ...agentMenu({ scope: scope ?? 'builtin', broken }, {
-        open: () => openAgentEditor({ agentRef, projectId }),
+        open: () => openAgentSettings(agentRef, projectId),
         startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
         duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
         remove,

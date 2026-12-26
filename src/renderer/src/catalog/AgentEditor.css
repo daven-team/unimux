@@ -11,12 +11,6 @@
 .catalog-editor__stack { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
 .catalog-editor__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .catalog-editor__switch-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.catalog-editor__names { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
-.catalog-editor__problems { margin: 0; padding-left: var(--space-6); }
-.catalog-editor__problems > li:only-child { margin-left: calc(-1 * var(--space-6)); list-style: none; }
-
-.catalog-editor__file { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
-.catalog-editor__file > code { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; user-select: text; }
 
 .catalog-editor__claude > summary { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
 .catalog-editor__claude > .ui-field { margin-top: var(--space-4); }

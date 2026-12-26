@@ -465,8 +465,8 @@ describe('agent editor', () => {
     expect(q('agent-editor')).toBeNull();
   });
 
-  it('gives an agent a name to show, a job, first tasks and a face, and takes the face back', async () => {
-    await open({ agentRef: 'unimux:reviewer' });
+  it('gives a new agent a name to show, a job, first tasks and a face', async () => {
+    await open({ duplicateOf: 'unimux:reviewer' });
     const face = () => document.querySelector('.catalog-editor__face [data-agent-icon]')!.getAttribute('data-agent-icon');
     const chosen = () => [...document.querySelectorAll('.catalog-editor__face [aria-checked="true"]')].map((el) => el.getAttribute('aria-label'));
     // What fits the name is shown as chosen, and a click on it keeps it.
@@ -474,9 +474,6 @@ describe('agent editor', () => {
     await click(q('face-bear'));
     await click(q('face-color-3'));
     expect([face(), chosen()]).toEqual(['bear', ['Bear', 'Color 3']]);
-    await click(q('agent-editor-face-auto'));
-    expect([face(), (q('agent-editor-face-auto') as HTMLButtonElement).disabled]).toEqual(['owl', true]);
-    await click(q('face-owl'));
     await typeInto(field('agent-editor-display-name'), 'My reviewer');
     await typeInto(field('agent-editor-job'), 'Reads diffs');
     await typeInto(field('agent-editor-starters'), '1\n2\n3\n4');
@@ -486,7 +483,7 @@ describe('agent editor', () => {
     await typeInto(field('agent-editor-starters'), 'Check my changes\n\nCheck the branch\n');
     await click(q('agent-editor-save'));
     expect(save.mock.calls[0][1]).toEqual({
-      ...files[0].def, unimux: { ...files[0].def.unimux, icon: 'owl', displayName: 'My reviewer', title: 'Reads diffs', starters: ['Check my changes', 'Check the branch'] },
+      ...files[0].def, name: 'reviewer-2', unimux: { ...files[0].def.unimux, icon: 'bear', color: expect.any(String), displayName: 'My reviewer', title: 'Reads diffs', starters: ['Check my changes', 'Check the branch'] },
     });
   });
 
@@ -495,6 +492,36 @@ describe('agent editor', () => {
     await open({ duplicateOf: 'unimux:reviewer' });
     expect(field('agent-editor-display-name').value).toBe('My reviewer (2)');
     expect(field('agent-editor-starters').value).toBe('x');
+  });
+
+  it('leaves what the panel beside the chat changes to the panel', async () => {
+    const shown = () => ['agent-editor-provider', 'agent-editor-model', 'agent-editor-permission-ask', 'agent-editor-skills', 'face-bear'].filter(q);
+    await open({ agentRef: 'unimux:reviewer' });
+    const labels = () => [...q('agent-editor').querySelectorAll('.catalog-editor__fields > .ui-field > .ui-field__label')].slice(0, 3).map((el) => el.textContent);
+    // Each value has the name it has in the panel.
+    expect([shown(), labels(), !!q('agent-editor-mcp')]).toEqual([[], ['What it helps with', 'Name', 'What it does'], true]);
+    await click(q('agent-editor-cancel'));
+    files.push(entry('unimux:titled', {}, { unimux: fields({ title: 'Reviews' }) }));
+    await open({ agentRef: 'unimux:titled' });
+    expect(labels()).toEqual(['Description for other agents', 'Name', 'What it helps with']);
+    await click(q('agent-editor-cancel'));
+    // The panel writes no model and no permissions into the file of a project.
+    files.push(entry('project:p:deploy'));
+    await open({ agentRef: 'project:p:deploy' });
+    expect(shown()).toEqual(['agent-editor-provider', 'agent-editor-model', 'agent-editor-permission-ask']);
+    await click(q('agent-editor-cancel'));
+    await open({ duplicateOf: 'unimux:reviewer' });
+    expect(shown()).toHaveLength(5);
+  });
+
+  it('speaks of servers only to a user who has some', async () => {
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, mcpServers: [] } })));
+    files.push(entry('unimux:old', {}, { unimux: fields({ mcpServers: ['github'] }) }));
+    await open({ agentRef: 'unimux:reviewer' });
+    expect([q('agent-editor-mcp'), q('agent-editor').textContent!.includes('MCP')]).toEqual([null, false]);
+    await click(q('agent-editor-cancel'));
+    await open({ agentRef: 'unimux:old' });
+    expect(q('agent-editor-mcp').textContent).toContain('github');
   });
 
   it('saves an edited file with its hash and everything it does not show', async () => {
@@ -524,14 +551,14 @@ describe('agent editor', () => {
   it('marks only the skills the catalog does not know, not those of another project', async () => {
     const problems = [{ code: 'unknownSkill' as const, field: 'unimux.skills', detail: 'gone' }];
     files = [entry('unimux:reviewer', { problems }, { unimux: fields({ skills: ['lint', 'of-project-b', 'gone'] }) })];
-    await open({ agentRef: 'unimux:reviewer' });
+    await open({ duplicateOf: 'unimux:reviewer' });
     const marked = [...q('agent-editor-skills').querySelectorAll('[title^="Not found"]')].map((el) => el.getAttribute('title'));
     expect(marked).toEqual(['Not found: gone']);
   });
 
   it('says what the chosen skills mean, and which of them the agent does not get', async () => {
     files = [entry('unimux:reviewer', {}, { unimux: fields({ skills: ['lint', 'off', 'of-project-b'] }) })];
-    await open({ agentRef: 'unimux:reviewer' });
+    await open({ duplicateOf: 'unimux:reviewer' });
     const hint = () => q('agent-editor-skills').querySelector('.ui-field__hint')!;
     expect(hint().textContent).toBe('The agent gets the list of them when a new conversation starts and uses them when they fit the task. It may see other skills too. '
       + 'Disabled, so the agent does not get them: off. Not available here: of-project-b. The agent gets them in projects that have skills with these names.');
@@ -587,7 +614,7 @@ describe('agent editor', () => {
   });
 
   it('asks before full access, and gives an agent of the project no more than the default', async () => {
-    await open({ agentRef: 'unimux:reviewer' });
+    await open({ duplicateOf: 'unimux:reviewer' });
     await click(q('agent-editor-permission-full'));
     expect(document.activeElement).toBe(q('confirm-cancel'));
     await click(q('confirm-cancel'));

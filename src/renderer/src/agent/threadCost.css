@@ -1,0 +1,8 @@
+/* What a chat used (ThreadCost.tsx). */
+.thread-cost { min-width: 0; font-variant-numeric: tabular-nums; }
+.thread-cost__total.ui-button { max-width: 100%; color: inherit; white-space: normal; text-align: start; }
+.thread-cost__sign { margin-left: var(--space-2); color: var(--text-secondary); vertical-align: -1px; }
+.thread-cost__sign.is-open { transform: rotate(90deg); }
+.thread-cost__lines { margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.thread-cost__lines > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.thread-cost__lines > div > span + span { flex: none; }

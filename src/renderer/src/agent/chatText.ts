@@ -89,5 +89,11 @@ export function formatTokens(t: TokenCounts, language: Language = 'en'): string 
     .join(' · ');
 }
 
+/** All of them in one number ("43k"); '' when none was reported. */
+export function formatTokenTotal(t: TokenCounts, language: Language = 'en'): string {
+  const all = sum(t.inputUncached, t.cacheWrite5m, t.cacheWrite1h, t.inputCached, t.output, t.reasoning);
+  return all === null ? '' : new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(all);
+}
+
 /** Why a turn failed. */
 export { failText } from '../../../shared/chatList';

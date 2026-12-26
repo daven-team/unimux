@@ -130,6 +130,7 @@ it('the details of a chat delete only what that chat keeps', async () => {
   const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
   useAgentUi.setState({ visibleThreadId: 't1' });
   await show(React.createElement(AgentTab, { key: 'h' }));
+  await click(q('agent-panel-advanced'));
   expect(q('chat-delete-media').textContent).toContain('Delete pictures and files of this chat');
   await click(q('chat-delete-media'));
   expect(q('dialog-confirm').textContent).toContain('Delete the pictures and files of this chat?');

@@ -106,6 +106,15 @@ const fill = async (testId, value) => {
     return true;
   })()`);
 };
+/** The whole editor of an agent: under the last row of its tab in the right panel. */
+const openEditor = async (row) => {
+  await menuOf(row);
+  await click('agent-menu-open');
+  await until(isShown('agent-panel-advanced'), 'the agent in the right panel');
+  if (!(await page.evaluate(isShown('agent-panel-editor')))) await click('agent-panel-advanced');
+  await click('agent-panel-editor');
+  await until(isShown('agent-editor'), 'the editor of the agent');
+};
 const valueOf = (testId) => `document.querySelector(${js(tid(testId))})?.value`;
 const textOf = (testId) => page.evaluate(`document.querySelector(${js(tid(testId))})?.textContent ?? ''`);
 /** The instructions the stand-in `claude` was started with, start by start. */
@@ -159,8 +168,7 @@ try {
 
   // 2. Copies Claude Code reads, made in the editor of the agent.
   for (const [where, dir, note] of [['user', FOR_ME, 'in all your sessions'], ['project', IN_PROJECT, 'in every session in this project']]) {
-    await menuOf('agent-item-unimux-reviewer');
-    await click('agent-menu-open');
+    await openEditor('agent-item-unimux-reviewer');
     await click('agent-editor-menu');
     await click(`agent-menu-save-${where}`);
     await until(isShown('confirm-ok'), 'the note about Claude Code');

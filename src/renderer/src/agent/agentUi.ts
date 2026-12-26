@@ -88,10 +88,10 @@ export function permissionOfDraft({ agentRef, permission }: DraftThread): Permis
 }
 
 /** `permissionOfDraft`, following the agents and the settings. */
-export function useDraftPermission(draft: DraftThread): PermissionLevel | null {
+export function useDraftPermission(draft: DraftThread | null): PermissionLevel | null {
   useAgentDirectory();
   useStore((st) => st.s.settings);
-  return permissionOfDraft(draft);
+  return draft && permissionOfDraft(draft);
 }
 
 /** What the user picked for a draft; `null`: nothing, then their last choice with the agent counts, and after it its file. */
