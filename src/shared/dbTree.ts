@@ -68,7 +68,7 @@ export type DbTreeRow = { key: string; depth: number; auto?: boolean } & (
   | { type: 'index'; index: DbIndexInfo }
   /** `unmatched`: the filter leaves nothing of the whole tree. */
   | { type: 'status'; status: 'loading' | 'error' | 'empty'; message?: string; retry?: string; unmatched?: true }
-  | { type: 'redisDb'; connectionId: string; db: number; keys: number }
+  | { type: 'redisDb'; connectionId: string; db: number; /** null: the server does not say. */ keys: number | null }
 );
 
 export interface DbTreeInput {
@@ -191,12 +191,13 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     if (!load || load.status !== 'ready') return;
     const list = load.value as RedisDbList;
     const current = c.dbIndex ?? 0;
-    const count = Math.min(REDIS_MAX_DBS, Math.max(list.count ?? REDIS_DEFAULT_DBS, current + 1, ...list.dbs.map((d) => d.index + 1)));
+    const count = Math.min(REDIS_MAX_DBS, Math.max(list.count ?? REDIS_DEFAULT_DBS, current + 1, ...(list.dbs ?? []).map((d) => d.index + 1)));
     const all = opened(nodeKey.system(c.id));
     for (let db = 0; db < count; db++) {
-      const keys = list.dbs.find((d) => d.index === db)?.keys ?? 0;
+      const keys = list.dbs && (list.dbs.find((d) => d.index === db)?.keys ?? 0);
       // Every server has 16 of them and uses one or two: an empty one shows when it is asked for, in the menu or by its name.
-      if (!keys && db !== current && !all && !filter) continue;
+      // One the server says nothing about is not called empty: it shows.
+      if (keys === 0 && db !== current && !all && !filter) continue;
       const name = `db${db}`;
       if (matches(name)) rows.push({ key: nodeKey.redisDb(c.id, db), depth, type: 'redisDb', connectionId: c.id, db, keys });
     }

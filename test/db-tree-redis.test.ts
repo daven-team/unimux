@@ -31,6 +31,11 @@ describe('Redis in the database tree', () => {
     expect(tree([], loads([]), 'nothing').rows.map((r) => r.type === 'status' && r.unmatched)).toEqual([true]);
   });
 
+  it('shows every DB without a number when the server keeps the counts to itself', () => {
+    const unknown = { [loadKey.redisDbs(ID)]: { status: 'ready', value: { count: 3, current: 0, dbs: null } } } as Record<string, DbLoad>;
+    expect(dbs(tree([], unknown).rows)).toEqual([[0, null], [1, null], [2, null]]);
+  });
+
   it('reads what 1.2.8 remembered of open DBs and folders without showing it', () => {
     const old = [JSON.stringify(['rd', ID, 2]), JSON.stringify(['rf', ID, 0, 'user:'])];
     expect(dbs(tree(old, loads([[2, 7]])).rows)).toEqual([[0, 0], [2, 7]]);

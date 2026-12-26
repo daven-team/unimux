@@ -708,7 +708,7 @@ export function dbErrorText(code: DbErrorCode, ssh: { host: string; endpoint: st
     case 'wrongType': return { key: 'Klucz ma inny typ niż oczekiwany' };
     case 'needsConfirm': return { key: 'To polecenie wymaga potwierdzenia' };
     case 'blockingCommand': return { key: 'Polecenia blokujące połączenie nie działają w konsoli' };
-    case 'subscribeCommand': return { key: 'Subskrypcje działają w zakładce Pub/Sub, nie w konsoli' };
+    case 'subscribeCommand': return { key: 'Subskrypcje działają w Pub/Sub, nie w konsoli' };
     case 'consoleUnsupported': return { key: 'Tego polecenia nie można użyć w konsoli' };
     case 'staleToken': return { key: 'Policz klucze ponownie przed usunięciem' };
     case 'busy': return { key: 'Połączenie jest zajęte - poczekaj na koniec zapytania' };

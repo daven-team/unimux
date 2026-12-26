@@ -97,13 +97,6 @@ const until = async (check: () => unknown) => {
   expect(check()).toBeTruthy();
 };
 const openPanel = async () => { mounted = await mount(h('div', null, h(GitPanel), h(ContextMenuHost))); };
-/** An item of the "..." of the panel. */
-const choose = async (id: string) => {
-  await click(tid('git-more')!);
-  const item = () => document.querySelector(`[role^="menuitem"][data-action="${id}"]`);
-  await until(item);
-  await click(item()!);
-};
 const openFromMenu = async (item: string) => {
   await openPanel();
   await until(() => tid('git-more'));

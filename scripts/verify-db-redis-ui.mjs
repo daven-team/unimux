@@ -87,7 +87,7 @@ try {
   };
 
   // ── key browser ──
-  await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
+  await openPalette('Redis', 'local redis: Klucze');
   await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser connected with keys', 30000);
   check((await textOf('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-db-kind="redis"]')).includes('local redis'), 'the key browser opens as a tab of the top strip with the connection name');
   check((await textOf('[data-testid="redis-head"]')).includes('db0'), 'the head names the DB');
@@ -222,7 +222,7 @@ try {
   const key = async (code, keyName, vk, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
   };
-  const browserTab = `[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-db-kind="redis"]')].find((t) => t.querySelector('[data-testid="tab-host-tag"]')?.textContent === 'DB 0')`;
+  const browserTab = `[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-db-kind="redis"]')].find((t) => t.querySelector('[data-testid="tab-host-tag"]')?.textContent === 'db0')`;
   const shownText = `(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '')`;
   // The question below counts 2: this string edit and the sorted-set add form that stayed open after its refused NX add above.
   await cmd('SET', 'draft:1', 'original');
@@ -259,7 +259,7 @@ try {
   await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['GET', 'draft:1'] }); return r.ok && r.value.reply.v === 'edited, not saved'; })()`, 'draft saved on close');
   await until(`!(${browserTab})`, 'tab closed after save');
   check(true, 'Save on the close question writes the value and closes the tab');
-  await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
+  await openPalette('Redis', 'local redis: Klucze');
   await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser again', 30000);
 
   // ── binary string ──
@@ -319,7 +319,7 @@ try {
   await until(`document.querySelector('[data-testid="redis-pattern-input"]')?.value === 'a\\\\[1\\\\]:*'`, 'escaped pattern prefilled');
   await click('[data-testid="redis-pattern-run"]');
   await until(`(document.querySelector('[data-testid="redis-pattern-run"]')?.textContent ?? '').includes(' 1 ')`, 'folder count 1');
-  check(await evaluate(`(document.querySelector('[data-testid="redis-where"]')?.textContent ?? '').includes('local redis · DB 0')`), 'the pattern delete names the connection and DB');
+  check(await evaluate(`(document.querySelector('[data-testid="redis-where"]')?.textContent ?? '').includes('local redis · db0')`), 'the pattern delete names the connection and DB');
   await click('[data-testid="redis-pattern-run"]');
   await until(`(async () => { const a = await window.mc.db.redis.command(${j(probe)}, { argv: ['EXISTS', 'a[1]:x'] }); const b = await window.mc.db.redis.command(${j(probe)}, { argv: ['EXISTS', 'a1:x'] }); return a.ok && b.ok && a.value.reply.v === '0' && b.value.reply.v === '1'; })()`, 'folder delete');
   check(true, 'deleting folder a[1]: removes only its key, not a1:x (glob characters escaped)');
@@ -366,7 +366,7 @@ try {
   await run('AUTH secret-pw-xyz');
   await run('CONFIG SET requirepass hunter2-xyz');
   await until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'config set asks');
-  check(await evaluate(`(document.querySelector('[data-testid="dialog-confirm-body"]')?.textContent ?? '').includes('local redis · DB 0')`), 'a dangerous command names the connection and DB');
+  check(await evaluate(`(document.querySelector('[data-testid="dialog-confirm-body"]')?.textContent ?? '').includes('local redis · db0')`), 'a dangerous command names the connection and DB');
   await click('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
   await until(`[...document.querySelectorAll('[data-testid="redis-console-cmd"]')].some((e) => e.textContent.includes('requirepass ***'))`, 'masked line');
   const stored = await evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('mc-redis-history')).map((k) => localStorage.getItem(k)).join('\\n')`);
@@ -430,7 +430,7 @@ try {
   await evaluate(`(() => { const r = ${vpsRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
   await until(`[...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.includes('Konsola'))`, 'Redis entries in the connection menu');
   check(true, 'the connections panel offers the Redis views in the connection menu');
-  await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.includes('Otwórz przeglądarkę kluczy')).click(), true`);
+  await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.includes('Otwórz klucze')).click(), true`);
   await until(`!!document.querySelector('[data-testid="redis-card"] input[type=password]')`, 'SSH password prompt in the tab', 30000);
   await shot('login');
   await setValue('[data-testid="redis-card"] input[type=password]', ssh.password);

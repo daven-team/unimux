@@ -293,8 +293,8 @@ export const REDIS_EDITABLE_TYPES = ['string', 'hash', 'list', 'set', 'zset', 's
 export type RedisEditableType = (typeof REDIS_EDITABLE_TYPES)[number];
 
 export interface RedisDbInfo { index: number; keys: number; expires: number; avgTtlMs: number }
-/** count: CONFIG GET databases (null: not allowed, the UI offers 0-15); dbs: the databases that hold keys (INFO keyspace). */
-export interface RedisDbList { count: number | null; current: number; dbs: RedisDbInfo[] }
+/** count: CONFIG GET databases (null: not allowed, the UI offers 0-15); dbs: the databases that hold keys (INFO keyspace; null: not allowed or no answer). */
+export interface RedisDbList { count: number | null; current: number; dbs: RedisDbInfo[] | null }
 
 export interface RedisScanRequest {
   /** "0" starts; the previous page's cursor goes on. */

@@ -206,6 +206,8 @@ export default function RedisKeyBrowser({ tabId, ref, readOnly }: RedisViewProps
   /** The arrows show each key they pass, but not where its value would lie over the list. */
   const moveTo = (row: RedisKeyRow, isExtending: boolean) => {
     if (isExtending && !readOnly) selectTo(row.id);
+    // While something is chosen the arrows only walk: Space adds the next one, Escape lets all of it go.
+    else if (b.selected.length) patchB(tabId, { active: row.id });
     else if (hasRoomBeside()) activate(row);
     else patchB(tabId, { active: row.id, anchor: row.id, selected: [] });
   };

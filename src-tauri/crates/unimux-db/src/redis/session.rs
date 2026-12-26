@@ -639,7 +639,8 @@ impl RedisSession {
                 count = num(n);
             }
         }
-        let mut dbs = Vec::new();
+        // INFO not allowed: which DBs hold keys stays unknown, that is not "none"
+        let mut dbs = Value::Null;
         if let Ok(r) = self.cmd(&[b"info", b"keyspace"]).await {
             dbs = parse_keyspace(&parse_info(&text(&r)))
                 .into_iter()

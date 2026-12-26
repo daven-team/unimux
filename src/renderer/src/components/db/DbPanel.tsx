@@ -6,10 +6,11 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Keybo
 import { openRedisTab, viewLabel } from '../../redis/redisClient';
 import { dbDefaultDatabase, dbEndpoint, dbKindLabel, isSqlKind, setDbGroupColor, type DbConnection, type DbSessionState } from '../../../../shared/db';
 import { PROJECT_COLORS } from '../../../../shared/state';
-import { buildDbTree, nodeKey, toggleNode, type DbFolder, type DbPart, type DbTreeRow } from '../../../../shared/dbTree';
+import { buildDbTree, loadKey, nodeKey, toggleNode, type DbFolder, type DbPart, type DbTreeRow } from '../../../../shared/dbTree';
 import { hasRows, type DbTabRef } from '../../../../shared/dbTabs';
 import { quoteIdent } from '../../../../shared/dbSql';
 import { variableRowWindow } from '../../../../shared/virtualRows';
+import type { RedisDbList } from '../../../../shared/dbRedis';
 import type { MessageKey } from '../../../../shared/i18n';
 import type { RedisTabRef } from '../../../../shared/redisView';
 import type { OpenMode } from '../../../../shared/previewTabs';
@@ -119,6 +120,10 @@ export const DbPanel = memo(function DbPanel() {
     else setOpen(toggleNode(open, row));
   };
 
+  const knowsCounts = (id: string) => {
+    const load = loads[loadKey.redisDbs(id)];
+    return load?.status !== 'ready' || (load.value as RedisDbList).dbs !== null;
+  };
   const connectionMenu = (c: DbConnection, x: number, y: number) => {
     const isOn = live(c.id);
     openMenu(x, y, [
@@ -133,9 +138,10 @@ export const DbPanel = memo(function DbPanel() {
         // Disconnecting ends the sessions of its tabs (they offer to connect again).
         isOn ? { id: 'disconnect', label: tr('Rozłącz'), onSelect: () => void disconnectAsking(c.id, c.name) } : { id: 'connect', label: tr('Połącz'), onSelect: () => void connect(c) },
         ...(isOn ? [{ id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === c.id) }] : []),
-        ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ id: `redis-${view}`, label: view === 'keys' ? tr('Otwórz przeglądarkę kluczy') : viewLabel(view), onSelect: () => { openRedisTab(c.id, view); } })),
+        ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ id: `redis-${view}`, label: view === 'keys' ? tr('Otwórz klucze') : viewLabel(view), onSelect: () => { openRedisTab(c.id, view); } })),
         { separator: true } as MenuItem,
-        ...(isOn ? [{ id: 'system', label: tr('Pokaż puste bazy'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
+        // With counts that the server keeps to itself every DB shows already.
+        ...(isOn && knowsCounts(c.id) ? [{ id: 'system', label: tr('Pokaż puste bazy'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
       ] : []),
       ...(isOn && isSqlKind(c.kind) && c.kind !== 'sqlite'
         ? [{ id: 'system', label: tr('Pokaż schematy systemowe'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
@@ -164,7 +170,7 @@ export const DbPanel = memo(function DbPanel() {
     if (row.type === 'redisDb') {
       openMenu(x, y, [
         { header: `db${row.db}` },
-        { id: 'open-keys', label: tr('Otwórz przeglądarkę kluczy'), onSelect: () => activate(row, 'keep') },
+        { id: 'open-keys', label: tr('Otwórz klucze'), onSelect: () => activate(row, 'keep') },
         { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === row.connectionId) },
       ]);
       return;
@@ -321,7 +327,7 @@ export const DbPanel = memo(function DbPanel() {
       }
       case 'constraint': return { name: row.constraint.name, title: row.constraint.definition, remark: <span data-testid="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span> };
       case 'index': return { name: row.index.name, title: row.index.definition, remark: row.index.unique ? <span data-testid="db-type">UNIQUE</span> : undefined };
-      case 'redisDb': return { name: `db${row.db}`, icon: <Icon name="database" size={14} />, state: row.keys ? new Intl.NumberFormat(language).format(row.keys) : undefined, isDim: !row.keys };
+      case 'redisDb': return { name: `db${row.db}`, icon: <Icon name="database" size={14} />, state: row.keys ? new Intl.NumberFormat(language).format(row.keys) : undefined, isDim: row.keys === 0 };
       case 'status': return {
         name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.unmatched ? 'Nic nie pasuje' : 'Brak obiektów')
           : <>{tr(rows.some((r) => r.type === 'connection' && r.key === row.retry) ? 'Nie udało się połączyć' : 'Nie udało się wczytać')} · <span className="db-retry">{tr('Ponów')}</span></>,

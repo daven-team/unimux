@@ -380,15 +380,17 @@ export function HashView(p: ValueProps) {
   };
   useEffect(() => { void load(true, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const closeAdd = () => { setAdding(false); putDraft(p.tabId, addSlot, null); };
+  /** What was typed for a new one waits behind its "+". */
+  const pick = (i: number) => { setSel(i); setAdding(false); };
   return (
     <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={entries.length} more={cursor !== null && cursor !== '0'} onMore={() => void load(false)} empty={tr(searched ? 'Nic nie pasuje' : 'Brak pól')}
-      sel={sel} onSel={(i) => { setSel(i); closeAdd(); }} label={tr('Pole')}
+      sel={sel} onSel={pick} label={tr('Pole')}
       search={(p.length >= LONG || search !== '') && <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, false, q)} label={tr('Szukaj pól')} />}
       end={!p.readOnly && <AddButton label={tr('Pole')} title={tr('Dodaj pole')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => {
         const e = entries[i];
         return (
-          <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
+          <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
             <DataText data={e.field} className="redis-item-field" />
             <span data-testid="redis-entry-value" className="redis-item-value">{preview(e.value.data)}{e.value.truncated ? <span className="redis-cut"> ({formatBytes(e.value.bytes)})</span> : null}</span>
           </div>
@@ -498,7 +500,8 @@ export function ListView(p: ValueProps) {
     if (await write(p.tabId, { op, key: p.keyName, items: [push], existing: true }, p, tr)) { clearPush(); setOpened(null); void load(true); }
   };
   const current = sel !== null ? items[sel] : undefined;
-  const pick = (i: number) => { setSel(i); clearPush(); setOpened(null); };
+  /** What was typed for a new one waits behind its "+": only the cross and a write let it go. */
+  const pick = (i: number) => { setSel(i); setOpened(null); };
   return (
     <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={items.length} more={items.length < length} onMore={() => void load(false)} empty={tr('Lista jest pusta')}
       sel={sel} onSel={pick} label={tr('Element')}
@@ -610,7 +613,8 @@ export function SetView(p: ValueProps) {
   };
   useEffect(() => { void load(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const closeAdd = () => { clearAdd(); setAdding(false); };
-  const pick = (i: number) => { setSel(i); closeAdd(); };
+  /** What was typed for a new one waits behind its "+". */
+  const pick = (i: number) => { setSel(i); setAdding(false); };
   const doAdd = async () => {
     if (!add) return;
     const r = await write(p.tabId, { op: 'sadd', key: p.keyName, members: [add], existing: true }, p, tr);
@@ -676,13 +680,15 @@ export function ZsetView(p: ValueProps) {
   };
   useEffect(() => { void load(true, rev, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const closeAdd = () => { setAdding(false); putDraft(p.tabId, addSlot, null); };
+  /** What was typed for a new one waits behind its "+". */
+  const pick = (i: number) => { setSel(i); setAdding(false); };
   return (
     <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={entries.length} more={entries.length < length} onMore={() => void load(false)} empty={tr('Zbiór jest pusty')}
-      sel={sel} onSel={(i) => { setSel(i); closeAdd(); }} label={tr('Element')}
+      sel={sel} onSel={pick} label={tr('Element')}
       menu={[{ id: 'redis-sort', label: tr('Wynik: malejąco'), checked: rev, onSelect: () => { setRev(!rev); void load(true, !rev); } }]}
       end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} data-kind="zset" className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
+        <div data-testid={`redis-item-${i}`} data-kind="zset" className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
           <span className="redis-item-index">{rev ? length - 1 - i : i}</span>
           <DataText data={entries[i].member} testId="redis-entry-value" className="redis-item-value" />
           <span className="redis-item-score">{entries[i].score}</span>

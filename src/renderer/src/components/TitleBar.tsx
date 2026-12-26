@@ -490,7 +490,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
                   <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><DbKindIcon kind="redis" /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
-                  <Badge testId="tab-host-tag" className="workspace-tab-tag">{doc.redis.view === 'keys' ? `DB ${doc.redis.db}` : viewLabel(doc.redis.view)}</Badge>
+                  <Badge testId="tab-host-tag" className="workspace-tab-tag">{doc.redis.view === 'keys' ? `db${doc.redis.db}` : doc.redis.view === 'console' ? `${viewLabel('console')} db${doc.redis.db}` : viewLabel(doc.redis.view)}</Badge>
                   {closeButton(() => void closeFile(doc.id))}
                 </div>
               );

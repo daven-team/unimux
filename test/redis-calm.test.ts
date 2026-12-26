@@ -19,6 +19,8 @@ beforeAll(async () => {
     databases: async () => ok({ count: 16, current: 0, dbs: [{ index: 0, keys: keys.length, expires: 0, avgTtlMs: 0 }] }),
     keyInfo: async (_: string, names: string[]) => ok(names.map((name) => keys.find((k) => k.key === name) ?? null)),
     read: async (_: string, req: any) => ok(req.type === 'string' ? { type: 'string', value: blob('{"a":1}') }
+      : req.type === 'list' ? { type: 'list', items: [blob('a')], length: 1 } : req.type === 'set' ? { type: 'set', members: ['a'], cursor: '0' }
+      : req.type === 'zset' ? { type: 'zset', entries: [{ member: 'a', score: '1' }], cursor: '0' }
       : { type: 'hash', entries: Array.from({ length: fields }, (_x, i) => ({ field: `f${i}`, value: blob(`v${i}`) })), cursor: '0' }),
     write: async (_: string, w: any) => { writes.push(w); if (w.op === 'delete') keys = keys.filter((k) => !w.keys.includes(k.key)); return ok({ changed: w.op === 'delete' ? w.keys.length : 1 }); },
     countPattern: async (...args: unknown[]) => { counted.push(['count', ...args.slice(1)]); return ok({ token: 'T', count: 3, complete: true }); },
@@ -138,6 +140,24 @@ describe('the keys', () => {
     expect(at.dataset.testid).toBe('redis-key-user:3');
   });
 
+  it('are chosen with Space one by one: the arrows between them let nothing go and open nothing', async () => {
+    await open();
+    await click(get('redis-folder-user:')!);
+    const list = get('redis-keys-list')!;
+    const at = () => document.getElementById(list.getAttribute('aria-activedescendant')!)?.dataset.testid;
+    list.focus();
+    while (at() !== 'redis-key-user:1') await press(list, at() === 'redis-folder-user:' ? 'ArrowDown' : 'ArrowUp');
+    await press(list, ' ');
+    await press(list, 'ArrowDown');
+    await press(list, 'ArrowDown');
+    expect(get('redis-foot')!.textContent).toContain('Zaznaczono: 1');
+    await press(list, ' ');
+    expect(get('redis-foot')!.textContent).toContain('Zaznaczono: 2');
+    expect(['user:1', 'user:2', 'user:3'].map((name) => row(name).getAttribute('aria-selected'))).toEqual(['true', 'false', 'true']);
+    await press(list, 'Escape');
+    expect(get('redis-foot')!.textContent).not.toContain('Zaznaczono');
+  });
+
   it('go by a pattern only after a count, with its token and a second press', async () => {
     await open();
     await choose('redis-more', 'redis-pattern-delete');
@@ -210,7 +230,7 @@ describe('a value', () => {
     expect(writes).toEqual([{ op: 'delete', keys: ['cfg'] }]);
   });
 
-  it('keeps what was typed while the connection is away, and says that saving waits', async () => {
+  it('keeps what was typed while the connection is away, and says so', async () => {
     await open();
     await show('user:1');
     await until(() => get('redis-item-0'));
@@ -219,13 +239,41 @@ describe('a value', () => {
     await typeInto(get('redis-value-text') as HTMLInputElement, 'typed');
     expect(get('redis-save')).toHaveProperty('disabled', false);
     await session({ state: 'connecting', reconnecting: 1 });
-    expect(get('redis-reconnecting')!.textContent).toBe('Łączę ponownie, zapis czeka');
+    expect(get('redis-reconnecting')!.textContent).toBe('Łączę ponownie, zmiany są zachowane');
     expect([get('redis-save'), get('redis-value-text'), get('redis-new-key')].map((e: any) => (e.tagName === 'TEXTAREA' ? e.value : e.disabled))).toEqual([true, 'typed', true]);
     await session();
     expect(get('redis-reconnecting')).toBeNull();
     await click(get('redis-save')!);
     await until(() => writes.length);
     expect(writes[0]).toMatchObject({ op: 'hset', field: 'f0', value: 'typed' });
+  });
+
+  it('says only that it connects again when nothing was typed', async () => {
+    await open();
+    await session({ state: 'connecting', reconnecting: 1 });
+    expect(get('redis-reconnecting')!.textContent).toBe('Łączę ponownie…');
+  });
+
+  it('keeps a new item that is half typed when another row is looked at; the cross drops it', async () => {
+    for (const [name, field] of [['user:1', 'redis-add-first'], ['alist', 'redis-push-input'], ['aset', 'redis-add-member'], ['azset', 'redis-add-first']]) {
+      if (name !== 'user:1') keys = [{ key: name, type: name.slice(1), ttlMs: null, length: 1, memory: 9 }];
+      await open();
+      const { redisDraftCount } = await load('redis/redisDrafts');
+      await show(name);
+      await until(() => get('redis-item-0'));
+      await click(get('redis-add')!);
+      await until(() => get(field));
+      await typeInto(get(field) as HTMLInputElement, 'half');
+      await click(get('redis-item-0')!);
+      expect([get(field), redisDraftCount(`t${n}`)], name).toEqual([null, 1]);
+      await click(get('redis-editor')!.querySelector('[aria-label="Zamknij"]')!);
+      await click(get('redis-add')!);
+      expect((get(field) as HTMLInputElement).value, name).toBe('half');
+      await click(get('redis-editor')!.querySelector('[aria-label="Zamknij"]')!);
+      expect([get(field), redisDraftCount(`t${n}`)], name).toEqual([null, 0]);
+      await m.unmount();
+    }
+    await open();
   });
 
   it('of a read-only connection has nothing that writes', async () => {
@@ -261,5 +309,34 @@ describe('the other views', () => {
     await until(() => get('redis-server'));
     expect(get('redis-head')!.querySelector('h2')!.textContent).toBe('cacheSerwer');
     expect(files.useFileStore.getState().activeFileId).not.toBe(id);
+  });
+
+  it('open the console of the DB that is on the screen, not of another one', async () => {
+    await open();
+    await act(async () => { client.openRedisTab(ID, 'console', 0); client.openRedisTab(ID, 'console', 3); });
+    const at = () => { const st = files.useFileStore.getState(); const d = st.documents.find((x: any) => x.id === st.activeFileId); return [d.redis.view, d.redis.db, d.relativePath]; };
+    expect(at()).toEqual(['console', 3, 'cache · Konsola · db3']);
+    await act(async () => { client.openRedisTab(ID, 'console', 0); });
+    expect(at()).toEqual(['console', 0, 'cache · Konsola · db0']);
+    expect(files.useFileStore.getState().documents.filter((d: any) => d.redis.view === 'console')).toHaveLength(2);
+    // Pub/Sub and the server are of the connection.
+    await act(async () => { client.openRedisTab(ID, 'pubsub', 0); client.openRedisTab(ID, 'pubsub', 3); });
+    expect(files.useFileStore.getState().documents.filter((d: any) => d.redis.view === 'pubsub')).toHaveLength(1);
+  });
+
+  it('lead from both refusals of the console to Pub/Sub', async () => {
+    for (const command of ['SUBSCRIBE a', 'BLPOP a 0']) {
+      await open({}, 'console');
+      await until(() => get('redis-console-line'));
+      await typeInto(get('redis-console-line') as HTMLInputElement, command);
+      await press(get('redis-console-line')!, 'Enter');
+      const button = () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Otwórz Pub/Sub');
+      await until(button);
+      expect(document.body.textContent).not.toContain('zakład');
+      await click(button()!);
+      expect(files.useFileStore.getState().documents.some((d: any) => d.redis.view === 'pubsub'), command).toBe(true);
+      await m.unmount();
+    }
+    await open();
   });
 });

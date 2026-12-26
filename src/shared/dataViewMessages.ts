@@ -59,7 +59,8 @@ export const dataViewMessages = {
   'Szukaj: {example}': ['Search: {example}', 'Suchen: {example}', 'Buscar: {example}', 'Rechercher : {example}', 'Procurar: {example}'],
   'Typ klucza': ['Key type', 'Schlüsseltyp', 'Tipo de clave', 'Type de clé', 'Tipo de chave'],
   'Łączę ponownie…': ['Reconnecting…', 'Verbindung wird wiederhergestellt…', 'Volviendo a conectar…', 'Reconnexion…', 'A ligar de novo…'],
-  'Łączę ponownie, zapis czeka': ['Reconnecting, saving waits', 'Verbindung wird wiederhergestellt, Speichern wartet', 'Volviendo a conectar, el guardado espera', 'Reconnexion, l’enregistrement attend', 'A ligar de novo, a gravação espera'],
+  'Łączę ponownie, zmiany są zachowane': ['Reconnecting, your changes are kept', 'Verbindung wird wiederhergestellt, deine Änderungen bleiben erhalten', 'Volviendo a conectar, tus cambios se conservan', 'Reconnexion, vos modifications sont conservées', 'A ligar de novo, as tuas alterações mantêm-se'],
+  'Otwórz klucze': ['Open the keys', 'Schlüssel öffnen', 'Abrir las claves', 'Ouvrir les clés', 'Abrir as chaves'],
   'Subskrybuj': ['Subscribe', 'Abonnieren', 'Suscribirse', 'S’abonner', 'Subscrever'],
 
   'Zapisuj historię': ['Keep the history', 'Verlauf speichern', 'Guardar el historial', 'Conserver l’historique', 'Guardar o histórico'],

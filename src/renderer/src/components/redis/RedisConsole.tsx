@@ -62,7 +62,7 @@ export default function RedisConsole({ tabId, ref }: RedisViewProps) {
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [output.length]);
   useEffect(() => setPick(0), [line]);
-  /** "local redis · DB 0 · 127.0.0.1:6379" for dangerous confirmations. */
+  /** "local redis · db0 · 127.0.0.1:6379" for dangerous confirmations. */
   const where = () => { const c = connectionOf(ref.connectionId); return [whereText(tabId), c ? dbEndpoint(c).replace(/\/\d+$/, '') : ''].filter(Boolean).join(' · '); };
 
   const send = async (argv: RedisData[], text: string, opts: { confirmed?: boolean; readWrite?: boolean } = {}) => {
@@ -112,8 +112,9 @@ export default function RedisConsole({ tabId, ref }: RedisViewProps) {
     if (!parsed.ok) { push(tabId, { kind: 'note', tone: 'error', text: parsed.error === 'unbalancedQuotes' ? tr('Niezamknięty cudzysłów') : tr('Puste polecenie') }); return; }
     const route = consoleRoute(parsed.argv);
     if (route.kind === 'refuse') {
-      if (route.why === 'subscribe') push(tabId, { kind: 'note', tone: 'error', text: tr('Subskrypcje działają w zakładce Pub/Sub, nie w konsoli'), action: { label: tr('Otwórz Pub/Sub'), run: () => { openRedisTab(ref.connectionId, 'pubsub', ref.db); } } });
-      else if (route.why === 'blocking') push(tabId, { kind: 'note', tone: 'error', text: tr('{command} blokuje połączenie i nie działa w konsoli. Do śledzenia wiadomości użyj zakładki Pub/Sub.', { command: redisCommandName(parsed.argv) }) });
+      const action = { label: tr('Otwórz Pub/Sub'), run: () => { openRedisTab(ref.connectionId, 'pubsub', ref.db); } };
+      if (route.why === 'subscribe') push(tabId, { kind: 'note', tone: 'error', text: tr('Subskrypcje działają w Pub/Sub, nie w konsoli'), action });
+      else if (route.why === 'blocking') push(tabId, { kind: 'note', tone: 'error', text: tr('{command} blokuje połączenie i nie działa w konsoli. Wiadomości śledzisz w Pub/Sub.', { command: redisCommandName(parsed.argv) }), action });
       else push(tabId, { kind: 'note', tone: 'error', text: tr('Tego polecenia nie można użyć w konsoli') });
       return;
     }
