@@ -1,4 +1,4 @@
-/** What the Workflows page does with workflows and their runs. */
+/** What the page of the automations does with the flows of steps and their runs. */
 import type { Workflow } from '../../../shared/workflows';
 import { tr } from '../i18n';
 import { errorOf, told } from './routineActions';

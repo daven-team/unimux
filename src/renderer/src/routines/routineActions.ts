@@ -1,4 +1,4 @@
-/** What the Schedule page and its settings do with routines, and the list of them. */
+/** What the page of the automations does with the tasks that have a clock, and the list of them. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Routine, RoutineView } from '../../../shared/routines';

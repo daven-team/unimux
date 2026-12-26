@@ -5,6 +5,7 @@ import type { AgentEntry } from '../../../shared/catalog';
 import type { ProviderNameSource } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { useI18n } from '../i18n';
+import { effortName, modelName } from '../models/modelNames';
 import { getS, useStore } from '../store';
 import { Select } from '../ui';
 import { providerOf } from './routineForm';
@@ -60,14 +61,43 @@ export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & {
   );
 }
 
-export function ProfileSelect({ value, onChange, testId }: ChoiceProps) {
+/** Whom a task or a step gives its prompt. */
+export type Who = { kind: 'agent'; agentRef: string } | { kind: 'cell'; profileId: string };
+
+const CELL = 'cell:';
+
+/** Agents of a chat and the programs of a terminal cell in one list, each group under its name. */
+export function WhoSelect({ agents, value, onChange, testId }: { agents: readonly AgentEntry[] | null; value: Who; onChange: (who: Who) => void; testId: string }) {
   const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
   const all = useStore((st) => st.s.profiles);
   const profiles = all.filter(isAgentProfile);
+  const named = agents?.map((entry) => namedAgent(entry, settings as ProviderNameSource)) ?? [];
+  const chosen = value.kind === 'agent' ? value.agentRef : CELL + value.profileId;
+  const isKnown = value.kind === 'agent' ? agents?.some(({ agentRef }) => agentRef === value.agentRef) : profiles.some(({ id }) => id === value.profileId);
+  // Not read yet, or gone: the choice stays until the user makes another one.
+  let unknown: string;
+  if (value.kind === 'cell') unknown = all.find(({ id }) => id === value.profileId)?.name ?? tr(value.profileId ? 'Usunięty profil' : 'Wybierz agenta');
+  else {
+    const name = value.agentRef.slice(value.agentRef.lastIndexOf(':') + 1);
+    unknown = !name ? tr('Wybierz agenta') : agents ? tr('{name} (niedostępny)', { name }) : name;
+  }
   return (
-    <Select value={value} testId={testId} onChange={(e) => onChange(e.target.value)}>
-      {!profiles.some((p) => p.id === value) && <option value={value}>{all.find((p) => p.id === value)?.name ?? tr(value ? 'Usunięty profil' : 'Wybierz profil')}</option>}
-      {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+    <Select value={chosen} testId={testId} onChange={(e) => onChange(e.target.value.startsWith(CELL) ? { kind: 'cell', profileId: e.target.value.slice(CELL.length) } : { kind: 'agent', agentRef: e.target.value })}>
+      {!isKnown && <option value={chosen}>{unknown}</option>}
+      {named.length > 0 && <optgroup label={tr('Agenci')}>{named.map((agent) => <option key={agent.agentRef} value={agent.agentRef}>{agentLabel(agent, named, tr)}</option>)}</optgroup>}
+      {profiles.length > 0 && <optgroup label={tr('W terminalu')}>{profiles.map(({ id, name }) => <option key={id} value={CELL + id}>{name}</option>)}</optgroup>}
     </Select>
   );
+}
+
+/** What the file of the agent says about its model and its effort, in one quiet line; nothing when it says nothing. */
+export function ModelLine({ agent, testId }: { agent: AgentEntry | undefined; testId?: string }) {
+  if (!agent) return null;
+  const provider = providerOf(agent);
+  const { model, unimux } = agent.def;
+  // As a session of the agent takes them: Claude reads the key of the file itself first.
+  const chosen = [provider === 'claude' ? model : null, unimux?.model].find((name) => name && name !== 'inherit');
+  const text = [chosen && modelName(provider, chosen), unimux?.effort && effortName(unimux.effort)].filter(Boolean).join(' \u00b7 ');
+  return text ? <p className="automation-quiet" data-testid={testId}>{text}</p> : null;
 }

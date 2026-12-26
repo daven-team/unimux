@@ -169,12 +169,19 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'threads', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'dashboard', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'dashboard' },
   { id: 'usage', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'usageLedger' },
-  { id: 'schedule', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  // The tasks with a clock are on the page `workflows` (`PAGE_NOW`); saved pins keep the id.
+  { id: 'schedule', group: null, mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
   { id: 'workflows', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
   { id: 'skills', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
   { id: 'gallery', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'mcpServers', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
 ];
+
+/** The pages that went into another one: whoever asks for the old id gets the page that has it now, and a pin of either counts. */
+const PAGE_NOW: Readonly<Record<string, string>> = { schedule: 'workflows' };
+export const railPageNow = (id: string): string => (Object.hasOwn(PAGE_NOW, id) ? PAGE_NOW[id] : id);
+/** The page itself and the ones that went into it. */
+const pageIds = (id: string): string[] => [id, ...Object.keys(PAGE_NOW).filter((old) => PAGE_NOW[old] === id)];
 
 /** `settings.railPins`: the user's pin choices per mode (page id -> pinned); absent = the page's default. */
 export interface RailPins { cli?: Record<string, boolean>; agent?: Record<string, boolean> }
@@ -223,8 +230,10 @@ export function normalizeRailPins(v: unknown, sidePanels: Partial<Record<Optiona
 export function resolvePinned(page: RailPage, mode: AppMode, pins: RailPins | undefined): boolean {
   if (!inMode(page, mode)) return false;
   if (page.id === railHome(mode)) return true;
-  const choice = own(pins?.[mode], page.id);
-  return typeof choice === 'boolean' ? choice : page.defaultPinned[mode];
+  return pageIds(page.id).some((id) => {
+    const choice = own(pins?.[mode], id);
+    return typeof choice === 'boolean' ? choice : RAIL_PAGES.find((p) => p.id === id)?.defaultPinned[mode] === true;
+  });
 }
 
 const featureOn = (page: RailPage, ctx: PanelContext): boolean => !page.feature || ctx.features?.[page.feature] === true;
@@ -244,6 +253,6 @@ export function pinnedPages(mode: AppMode, pins: RailPins | undefined, ctx: Pane
 /** Pins or unpins a page in a mode; in CLI mode Monitor and Waiting write `sidePanels` in sync (1.2.8 reads it). */
 export function withRailPin(s: Pick<Settings, 'railPins' | 'sidePanels'>, mode: AppMode, id: string, pinned: boolean): Pick<Settings, 'railPins' | 'sidePanels'> {
   const sidePanels = isSidePanel(mode, id) ? normalizeSidePanels({ ...s.sidePanels, [id]: pinned }) : s.sidePanels;
-  const raw = { ...s.railPins, [mode]: { ...s.railPins?.[mode], [id]: pinned } };
+  const raw = { ...s.railPins, [mode]: { ...s.railPins?.[mode], ...Object.fromEntries(pageIds(id).map((page) => [page, pinned])) } };
   return { railPins: normalizeRailPins(raw, sidePanels), sidePanels };
 }

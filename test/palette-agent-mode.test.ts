@@ -102,9 +102,10 @@ describe('the palette in 1.3.0', () => {
   it('opens a page that is not pinned, one of the other mode in its mode', async () => {
     await open();
     await search('harmon');
-    expect(titles()[0]).toBe('Harmonogram');
+    // Under its old name too.
+    expect(titles()[0]).toBe('Automatyzacje');
     await press(input(), 'Enter');
-    expect([store.getUi().railView, mode(), store.getUi().palette]).toEqual(['schedule', 'cli', false]);
+    expect([store.getUi().railView, mode(), store.getUi().palette]).toEqual(['workflows', 'cli', false]);
     await act(async () => { store.setUi({ palette: true }); });
     await search('galeria');
     expect(row('Galeria').textContent).toContain('W trybie Agent');
@@ -122,7 +123,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Galeria', 'Serwery MCP']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Galeria', 'Serwery MCP']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 

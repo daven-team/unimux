@@ -98,7 +98,7 @@ describe('git and terminal tiles', () => {
   it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Agenci, Użycie, Pulpit, Umiejętności and Serwery MCP (1.3.0), without the Library, and the SSH tile always available', () => {
     const source = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     const entries = source.split(/\r?\n/).filter((line) => /^\s*\{ id: '/.test(line));
-    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'agents', 'usage', 'dashboard', 'skills', 'gallery', 'mcpServers', 'schedule', 'workflows']);
+    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'agents', 'usage', 'dashboard', 'skills', 'gallery', 'mcpServers', 'workflows']);
     const ssh = entries.find((line) => line.includes("id: 'ssh'"))!;
     expect(ssh).toContain("label: 'SSH'");
     expect(ssh).not.toContain('unavailableReason');
@@ -223,8 +223,8 @@ describe('one rule for the rail: tools beside the work, pages on the whole width
   it('has every tool before every page, SSH among the tools, and no tile for the Library', () => {
     const of = (group: string | null) => RAIL_PAGES.filter((p) => p.group === group).map((p) => p.id);
     expect(of('tools')).toEqual(['projects', 'agents', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting']);
-    expect(of('pages')).toEqual(['threads', 'dashboard', 'usage', 'schedule', 'workflows', 'skills', 'gallery', 'mcpServers']);
-    expect(of(null)).toEqual(['library']);
+    expect(of('pages')).toEqual(['threads', 'dashboard', 'usage', 'workflows', 'skills', 'gallery', 'mcpServers']);
+    expect(of(null)).toEqual(['library', 'schedule']);
     const drawn = RAIL_PAGES.filter((p) => p.group !== null).map((p) => p.group);
     expect(drawn.lastIndexOf('tools')).toBeLessThan(drawn.indexOf('pages'));
   });

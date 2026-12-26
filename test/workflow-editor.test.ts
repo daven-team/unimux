@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// The Workflows page, the editor of a workflow and the view of a run (1.3.0, plan 10).
+// The flows with steps on the page of the automations, their editor and the view of a run (1.3.0).
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEntry } from '../src/shared/catalog';
 import { translate } from '../src/shared/i18n';
-import type { PromptTarget, Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
+import type { Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
@@ -23,6 +23,11 @@ const workflows = {
   cancel: vi.fn<(runId: string) => Promise<Answer>>(),
   answerApproval: vi.fn<(runId: string, stepId: string, approve: boolean, note?: string) => Promise<Answer>>(),
 };
+const nightly = {
+  id: 'r1', name: 'Nightly', enabled: false, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: 'p' }, prompt: 'x', schedule: { kind: 'daily', time: '09:00' }, timezone: 'local',
+  missedPolicy: 'skip', limitPolicy: 'waitForReset', quiet: false, maxRunsPerDay: 24, createdAt: 1, updatedAt: 1, nextRuns: [], lastRun: null,
+};
+let routines: object[] = [nightly];
 const listeners = new Map<string, Set<() => void>>();
 const agents = [
   { agentRef: 'builtin:claude', scope: 'builtin', problems: [], editable: false, def: { name: 'claude' } },
@@ -31,7 +36,8 @@ const agents = [
 const mc: Record<string, unknown> = {
   platform: 'win32',
   workflows,
-  routines: { list: async () => [{ id: 'r1', name: 'Nightly' }] },
+  routines: { list: async () => routines, history: async () => [] },
+  waits: { list: async () => [] },
   chat: { list: async () => [] },
   catalog: { list: async () => agents },
   applyStateEdit: () => new Promise(() => undefined),
@@ -62,12 +68,13 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [form, page, editor, ui, store, toasts] = await Promise.all(['routines/workflowForm', 'routines/WorkflowsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast'].map(load));
+  [form, page, editor, ui, store, toasts] = await Promise.all(['routines/workflowForm', 'routines/AutomationsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast'].map(load));
   h = (await import('react')).createElement;
 }, 60000);
 
 let mounted: Mounted | null = null;
 beforeEach(() => {
+  routines = [nightly];
   for (const call of [workflows.list, workflows.runs, workflows.versions]) call.mockReset().mockResolvedValue([]);
   for (const call of [workflows.save, workflows.remove, workflows.run, workflows.cancel, workflows.answerApproval]) call.mockReset().mockResolvedValue({ ok: true });
   store.useStore.setState((st: any) => ({
@@ -143,6 +150,20 @@ describe('form of a workflow', () => {
     expect(saved.steps[0]).toEqual({ kind: 'script', id: 's', title: 'S', script: { argv: ['node', 'a b.js'], projectId: 'p' } });
     expect(saved.steps[1]).toMatchObject({ outputs: '' });
   });
+  it('finds the variables that no earlier step gives, and keeps the order of the saved ones', () => {
+    const ask = (id: string, template: string, outputs = ''): Step => ({ kind: 'prompt', id, title: '', template, outputs, target: { kind: 'agent', agentRef: 'x' } });
+    const script: Step = { kind: 'script', id: 's', title: '', script: { argv: ['node'], projectId: 'p' }, output: 'count' };
+    const steps = [ask('a', 'Look at {{branch}}, {{ risk }} and {{not}} {{ 1x }}.', 'risk: low|high\nsummary?: text'), script, branch('b', [notify('c', '{{risk}} {{summary}} {{count}} {{who}}')])];
+    expect(form.foundVariables(steps)).toEqual(['branch', 'risk', 'who']);
+    const { workflow: saved } = made({ steps, inputs: ['old', 'who', 'gone'] }, { inputs: 'old, extra' });
+    expect(saved.inputs).toEqual(['old', 'who', 'branch', 'risk', 'extra']);
+    // Untouched, the ones that no step says stay too.
+    expect(form.formFromWorkflow(workflow({ steps, inputs: ['old', 'who'] })).inputs).toBe('old');
+    expect(made({ steps, inputs: ['who', 'old', 'risk', 'branch'] }).workflow.inputs).toEqual(['who', 'old', 'risk', 'branch']);
+  });
+  it('takes its name from the first request when it has none', () => {
+    expect(made({ name: '', steps: [{ kind: 'prompt', id: 'a', title: '', template: 'review my changes, please', outputs: '', target: { kind: 'agent', agentRef: 'x' } }] }).workflow.name).toBe('Review my changes, please');
+  });
   it('saves no variables that the form does not show for its trigger', () => {
     const { workflow: saved } = made({ inputs: ['branch'] }, { trigger: 'wait', waitName: ' deploy ', inputs: 'not-a name!' });
     expect(saved).toMatchObject({ trigger: 'wait:deploy', inputs: [] });
@@ -186,43 +207,33 @@ describe('workflow editor', () => {
 
   it('saves the wish for the project folder', async () => {
     await open();
+    expect($('workflow-in-folder')).toBeNull();
+    await click('workflow-more');
     await click('workflow-in-folder');
     await click('workflow-save');
     expect(onSave.mock.calls[0][0]).toMatchObject({ inProjectFolder: true });
   });
 
-  it('hides outputs for CLI cell targets', async () => {
-    await open({ steps: [{ kind: 'prompt', id: 'p', title: 'P', template: '', outputs: '', target: { kind: 'cell', profileId: 'c1' } }] });
-    await click('workflow-step-p');
-    expect($('workflow-profile')!.textContent).toContain('Claude CLI');
+  it('has agents and terminals in one choice, and no answers for a terminal', async () => {
+    await open({ steps: [{ kind: 'prompt', id: 'p', title: 'P', template: 'x', outputs: '', target: { kind: 'cell', profileId: 'c1' } }] });
+    expect($('workflow-agent')!.textContent).toContain('Claude CLI');
+    await click('workflow-step-more');
     expect($('workflow-outputs')).toBeNull();
-    await click('workflow-target-agent');
-    expect($('workflow-outputs')).not.toBeNull();
+    await click('workflow-agent');
+    const groups = [...document.querySelectorAll('[role="listbox"] [role="group"]')];
+    expect(groups.map((group) => [group.getAttribute('aria-label'), group.querySelectorAll('[role="option"]').length])).toEqual([[en('Agenci'), 2], ['In a terminal', 2]]);
+    await click('select-option-unimux:reviewer');
     expect($('workflow-form-step')!.textContent).toContain(en('Odpowiedzi (nazwa: typ)'));
-  });
-
-  it('keeps the chosen agent and profile over a look at the other kind', async () => {
-    const prompt = (id: string, target: PromptTarget): Step => ({ kind: 'prompt', id, title: id, template: 'x', outputs: '', target });
-    const reviewer: PromptTarget = { kind: 'agent', agentRef: 'unimux:reviewer' };
-    const codex: PromptTarget = { kind: 'cell', profileId: 'x9' };
-    await open({ steps: [prompt('p', reviewer), prompt('q', codex)] });
-    await click('workflow-target-cell');
-    // Also when another step was chosen meanwhile, which has its own.
-    await click('workflow-step-q');
-    await click('workflow-target-agent');
-    await click('workflow-target-cell');
-    await click('workflow-step-p');
-    await click('workflow-target-agent');
-    expect((await saved()).steps.map((step: any) => step.target)).toEqual([reviewer, codex]);
+    expect((await saved()).steps[0]).toMatchObject({ target: { kind: 'agent', agentRef: 'unimux:reviewer' } });
   });
 
   it('builds a workflow with steps inside a branch', async () => {
     await open({ steps: [], name: '' });
     await typeInto(field('workflow-name'), 'Review');
-    await typeInto(field('workflow-inputs'), 'branch');
     await click('workflow-add');
     await click('workflow-add-prompt');
     await typeInto(field('workflow-template'), 'Review {{branch}}.');
+    await click('workflow-step-more');
     await typeInto(field('workflow-outputs'), 'risk: low|high');
     await click('workflow-add');
     await click('workflow-add-branch');
@@ -242,19 +253,21 @@ describe('workflow editor', () => {
 
   it('asks before it deletes a branch with steps in it', async () => {
     await open({ steps: [notify('a'), branch('b', [notify('c')])] });
-    await click('workflow-remove-b');
+    await click('workflow-step-b');
+    await click('workflow-step-remove');
     expect($('workflow-step-b')).not.toBeNull();
     await click('confirm-ok');
     await settle();
     expect($('workflow-step-b')).toBeNull();
-    await click('workflow-remove-a');
+    await click('workflow-step-a');
+    await click('workflow-step-remove');
     expect((await saved()).steps).toEqual([]);
   });
 
   it('keeps the focus in the list after a step was added or removed', async () => {
     await open({ steps: [notify('a'), branch('b', [notify('c')]), notify('d')] });
     const isFocused = (id: string) => { expect(document.activeElement).toBe($(id)); };
-    const remove = async (id: string) => { $(`workflow-remove-${id}`)!.focus(); await click(`workflow-remove-${id}`); };
+    const remove = async (id: string) => { await click(`workflow-step-${id}`); $('workflow-step-remove')!.focus(); await click('workflow-step-remove'); };
     await click('workflow-add');
     await click('workflow-add-notify');
     const added = $('workflow-form-step') && document.querySelector<HTMLElement>('[data-step][aria-current="true"]')!;
@@ -289,15 +302,26 @@ describe('workflow editor', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('tells that a trigger needs the schedule', async () => {
+  it('the first flow that starts by itself lets them run, and says so before', async () => {
+    const isOn = () => store.getS().settings.routinesEnabled === true;
     await open();
-    expect($('workflow-opt-in')).toBeNull();
+    expect($('automation-wakes')).toBeNull();
     await choose('workflow-trigger', 'routine');
     await choose('workflow-routine', 'r1');
-    expect($('workflow-opt-in')!.textContent).toContain('uses your subscription');
-    await click('workflow-turn-on');
-    expect($('workflow-opt-in')).toBeNull();
+    expect($('automation-wakes')!.textContent).toContain('uses your subscription');
+    expect(isOn()).toBe(false);
     expect((await saved()).trigger).toBe('routine:r1');
+    expect(isOn()).toBe(true);
+  });
+
+  it('wakes nothing beside others that are paused', async () => {
+    routines = [{ ...nightly, enabled: true }];
+    await open();
+    await choose('workflow-trigger', 'routine');
+    await choose('workflow-routine', 'r1');
+    expect($('automation-wakes')).toBeNull();
+    await saved();
+    expect(store.getS().settings.routinesEnabled).toBeUndefined();
   });
 
   it('asks before it drops changes', async () => {
@@ -314,32 +338,35 @@ describe('workflow editor', () => {
   });
 });
 
-describe('Workflows page', () => {
+describe('flows on the page of the automations', () => {
   async function show(list: Workflow[], runs: WorkflowRunState[] = []) {
     workflows.list.mockResolvedValue(list);
     workflows.runs.mockResolvedValue(runs);
-    mounted = await mount(h('div', null, h(page.WorkflowsPage), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
+    routines = list.length > 0 ? [nightly] : [];
+    mounted = await mount(h('div', null, h(page.AutomationsPage), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
     await settle();
   }
 
-  it('lists the workflows of the active project with their trigger and last run', async () => {
+  it('lists the workflows with their trigger, steps and last run', async () => {
     await show(
       [workflow(), workflow({ id: 'v', name: 'Nightly check', trigger: 'routine:r1' }), workflow({ id: 'u', name: 'After CI', trigger: 'wait:ci' })],
       [runOf({ runId: 'new', status: 'stopped' }), runOf({ runId: 'old' })],
     );
-    expect(workflows.list).toHaveBeenCalledWith('p');
-    expect($('workflow-row-w')!.textContent).toContain('Manual');
-    expect($('workflow-row-v')!.textContent).toContain('After the routine Nightly');
-    expect($('workflow-row-u')!.textContent).toContain('After the wait ci');
-    expect($('workflow-status-w')!.textContent).toBe('Stopped');
+    expect($('workflow-row-w')!.textContent).toContain('Manual \u00b7 Steps: 2');
+    expect($('workflow-row-v')!.textContent).toContain('After: Nightly');
+    expect($('workflow-row-u')!.textContent).toContain('After the event: ci');
+    expect($('workflow-status-w')!.textContent).toContain(en('Gotowe'));
     expect($('workflow-status-v')).toBeNull();
-    expect($('workflows-opt-in')).not.toBeNull();
+    expect($('automations-paused')).not.toBeNull();
+    await click('workflow-open-w');
     expect(document.querySelectorAll('[data-testid^="workflow-run-row-"]')).toHaveLength(2);
     expect(await axeViolations(mounted!.container)).toEqual([]);
   });
 
   it('runs a workflow, with a question for its variables', async () => {
     await show([workflow({ inputs: ['branch'], steps: [notify('a', 'The branch to build: {{branch}}')] }), workflow({ id: 'v', name: 'Plain' })]);
+    await click('workflow-open-w');
+    await click('workflow-open-v');
     await click('workflow-run-v');
     expect(workflows.run).toHaveBeenCalledWith('v', {});
     await click('workflow-run-w');
@@ -374,11 +401,8 @@ describe('Workflows page', () => {
     expect(step('p')!.textContent).toContain('files: a, b');
     expect(step('q')!.textContent).toContain('Risk high?');
     // The step says what the run says: it waits for the user, it does not work.
-    expect(step('q')!.querySelector('.ui-badge')!.textContent).toBe(en('Czeka na Ciebie'));
-    // The accent needs the user, the warning tone works: as for threads.
-    expect(step('q')!.querySelector('.ui-badge')!.classList.contains('ui-chip--accent')).toBe(true);
-    const { runLook } = await import(/* @vite-ignore */ `${base}routines/runText`);
-    expect(runLook(runOf({ status: 'waitingTurn' })).tone).toBe('warning');
+    expect(step('q')!.querySelector('.automation-state')!.textContent).toBe(en('Czeka na zgodę'));
+    expect(step('q')!.querySelector<HTMLElement>('[data-testid="state-mark"]')!.dataset.state).toBe('ask');
     expect(step('never')).toBeNull();
     expect(step('n')!.dataset.status).toBe('pending');
     expect($('workflow-thread-x-p')).not.toBeNull();
@@ -403,6 +427,7 @@ describe('Workflows page', () => {
       status: 'failed', endedAt: 2, error: 'Agent nie podał odpowiedzi w oczekiwanym formacie.', log: [{ stepId: 'p', status: 'failed', startedAt: 1, endedAt: 2, notified: false, note }],
     });
     await show([workflow()], [failed]);
+    await click('workflow-open-w');
     expect($('workflow-run-step-x-p')!.textContent).toContain('problems: no answer (expected: a whole number)\nrisk: wrong answer (expected: one of: low, high)\nsomething else');
     const pl = (key: string, params: Record<string, string> = {}) => key.replace(/\{(\w+)\}/g, (_all, name) => params[name]);
     expect(answerProblems(note, pl)).toBe('problems: brak odpowiedzi (oczekiwano: liczba całkowita)\nrisk: zła odpowiedź (oczekiwano: jedno z: low, high)\nsomething else');
@@ -420,14 +445,14 @@ describe('Workflows page', () => {
     const waiting = runOf({ runId: 'old', workflowId: 'v', steps, status: 'waitingApproval', currentStep: 'q', log: [{ stepId: 'q', status: 'running', startedAt: 3, notified: true, output: 'Go?' }] });
     store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'z', projects: [...st.s.projects, { ...st.s.projects[0], id: 'z', name: 'Other' }] } }));
     openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'old' });
-    expect([store.getS().activeProjectId, store.getUi().railView]).toEqual(['p', 'workflows']);
+    expect([store.getS().activeProjectId, store.getUi().railView]).toEqual(['z', 'workflows']);
     await show([workflow(), workflow({ id: 'v', name: 'Release' })], [runOf({ runId: 'new' }), waiting]);
-    expect($('workflow-pick-v')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('workflow-open-v')!.getAttribute('aria-expanded')).toBe('true');
     // The question has the keyboard, so Enter decides nothing.
     expect(document.activeElement).toBe($('workflow-approval-old-q')!.querySelector('.workflow-approval__text'));
     expect(workflows.answerApproval).not.toHaveBeenCalled();
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'w' }); });
-    expect(document.activeElement).toBe($('workflow-pick-w'));
+    expect(document.activeElement).toBe($('workflow-open-w'));
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'w', runId: 'gone' }); });
     expect(toasts.toastRows().at(-1).text).toBe('This run no longer exists.');
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'gone', workflowId: 'w' }); });
@@ -436,38 +461,33 @@ describe('Workflows page', () => {
     const dialog = await mount(h(ui.Dialog, { open: true, title: 'Form', onClose: () => undefined }, h('input', { 'data-testid': 'form-field' })));
     $('form-field')!.focus();
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'old' }); });
-    expect($('workflow-pick-v')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('workflow-open-v')!.getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe($('form-field'));
     await dialog.unmount();
     forgetWanted();
   });
 
-  it('tells of a wanted workflow that was removed, once the workflows of its project are there', async () => {
+  it('tells of a wanted workflow that was removed, once the list is there', async () => {
     mc.features = async () => ({ agentMode: true });
     await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
     const { openNotice } = await import(/* @vite-ignore */ `${base}openNotice`);
-    store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'z', projects: [...st.s.projects, { ...st.s.projects[0], id: 'z', name: 'Other' }] } }));
-    await show([]);
+    const gone = ['This automation no longer exists.'];
     let answer = (_list: Workflow[]) => {};
     workflows.list.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    mounted = await mount(h('div', null, h(page.AutomationsPage)));
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v' }); });
-    // The list of the project before says nothing about it.
     expect(toasts.toastRows()).toEqual([]);
     await act(async () => { answer([workflow(), workflow({ id: 'v' })]); });
-    expect(document.activeElement).toBe($('workflow-pick-v'));
+    await settle();
+    expect(document.activeElement).toBe($('workflow-open-v'));
     expect(toasts.toastRows()).toEqual([]);
-    workflows.list.mockResolvedValue([workflow()]);
-    await announce('routines:changed');
-    await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v' }); });
-    expect(toasts.toastRows().map((row: any) => row.text)).toEqual(['This workflow no longer exists.']);
     // Also by the notification of a run that ended, which the page still has in its list.
     await mounted!.unmount();
-    toasts.clearToasts();
     await show([workflow(), workflow({ id: 'v' })], [runOf({ runId: 'done', workflowId: 'v', status: 'completed' })]);
     workflows.list.mockResolvedValue([workflow()]);
     await announce('routines:changed');
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'v', runId: 'done' }); });
-    expect(toasts.toastRows().map((row: any) => row.text)).toEqual(['This workflow no longer exists.']);
+    expect(toasts.toastRows().map((row: any) => row.text)).toEqual(gone);
     // It is asked for no more.
     await mounted!.unmount();
     toasts.clearToasts();
@@ -490,6 +510,7 @@ describe('Workflows page', () => {
     const steps: Step[] = [{ kind: 'script', id: 's', title: '', script: { argv: ['node'], projectId: 'p' } }];
     const log = [{ stepId: 's', status: 'completed' as const, startedAt: 1, endedAt: 2, notified: false, folder: 'C:/shop' }];
     await show([workflow()], [runOf({ steps, log, worktree: 'C:/shop-wt' })]);
+    await click('workflow-open-w');
     expect($('workflow-run-folder-x-s')!.textContent).toBe('The script ran in the folder C:/shop.');
   });
 
@@ -499,9 +520,11 @@ describe('Workflows page', () => {
       runOf({ runId: 'limited', status: 'waitingTurn', waitsFor: { kind: 'limitReset', at } }),
       runOf({ runId: 'paused', status: 'running', waitsFor: { kind: 'pauseEnd' } }),
     ]);
-    expect($('workflow-run-status-limited')!.textContent).toBe('Waiting for the limit reset');
-    expect($('workflow-run-row-limited')!.textContent).toContain('Resumes:');
-    expect($('workflow-run-status-paused')!.textContent).toBe('Waiting for the automation pause to end');
+    await click('workflow-open-w');
+    expect($('workflow-run-status-limited')!.textContent).toMatch(/Limit until /);
+    // Nobody works on the other one.
+    expect($('workflow-run-status-paused')!.querySelector('[data-testid="state-mark"]')).toBeNull();
+    expect($('workflow-run-row-paused')!.textContent).toContain('Waiting for the automation pause to end');
     await click('workflow-cancel-paused');
     expect(workflows.cancel).toHaveBeenCalledWith('paused');
   });
@@ -516,6 +539,7 @@ describe('Workflows page', () => {
       return { s: { ...st.s, projects: [{ ...project, tabs }, ...others] }, ui: { ...st.ui, statuses: { k: status } } };
     }));
     await show([workflow()], [runOf({ steps, status: 'waitingTurn', currentStep: 'c', threadIds: { c: 'cell:k' }, log })]);
+    await click('workflow-open-w');
     const note = () => $('workflow-run-cell-x-c')?.textContent;
     await cell({ promptQueue: { items: [{ id: 'q', text: 'Go.', auto: true }] } }, 'working');
     expect(note()).toBe(en('Polecenie czeka w komórce, aż agent będzie mógł je przyjąć.'));
@@ -532,6 +556,9 @@ describe('Workflows page', () => {
 
   it('offers nothing in a run of a newer unimux', async () => {
     await show([workflow()], [runOf({ status: 'waitingApproval', currentStep: 'a', readOnly: true })]);
+    // It asks for nothing that could be answered here, so it does not open by itself.
+    expect($('workflow-run-row-x')).toBeNull();
+    await click('workflow-open-w');
     expect($('workflow-approve-x-a')).toBeNull();
     expect($('workflow-cancel-x')).toBeNull();
   });
@@ -559,17 +586,17 @@ describe('Workflows page', () => {
     expect(workflows.remove).toHaveBeenCalledWith('w');
   });
 
-  it('opens the editor and follows changes made elsewhere', async () => {
+  it('opens the editor with one of the ready flows, and follows changes made elsewhere', async () => {
     await show([]);
-    expect($('workflows-empty')).not.toBeNull();
-    for (const link of ['workflows-gallery', 'workflows-empty-gallery']) {
-      store.setUi({ railView: 'workflows' });
-      await click(link);
-      expect(store.getUi().railView).toBe('gallery');
-    }
-    await click('workflow-new');
-    expect($('workflow-editor')).not.toBeNull();
-    await click('workflow-cancel-edit');
+    await click('automation-new');
+    await vi.waitFor(() => expect($('automation-new-review-before-commit')).not.toBeNull(), { timeout: 20_000 });
+    await click('automation-new-review-before-commit');
+    await settle();
+    expect(field('workflow-name').value).toBe('Review before a commit');
+    expect(document.querySelectorAll('[data-step]').length).toBeGreaterThan(2);
+    await click('workflow-save');
+    await settle();
+    expect(workflows.save).toHaveBeenCalledWith(expect.objectContaining({ id: '', projectId: 'p', name: 'Review before a commit', trigger: 'manual' }));
     workflows.list.mockResolvedValue([workflow()]);
     await announce('routines:changed');
     expect($('workflow-row-w')).not.toBeNull();

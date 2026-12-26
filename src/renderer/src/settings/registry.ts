@@ -175,7 +175,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', keywords: ['Linki otwierane bez pytania'], isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
       { id: 'scripts', page: 'scripts', titleKey: 'Skrypty kart', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Skrypty odświeżania'], feature: 'dashboard' },
       { id: 'scriptsPaused', page: 'scripts', titleKey: 'Wstrzymaj wszystkie skrypty', keywords: ['Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard' },
-      { id: 'routinesEnabled', titleKey: 'Uruchamiaj zadania z harmonogramu', keywords: ['Harmonogram'], feature: 'agentMode' },
+      { id: 'routinesEnabled', titleKey: 'Automatyzacje', keywords: ['Uruchamiaj zadania z harmonogramu', 'Harmonogram', 'Przepływy pracy'], feature: 'agentMode', open: () => void import('../shell/railView').then((m) => m.openRailView('workflows')) },
       { id: 'skills', titleKey: 'Umiejętności', keywords: ['Kopie dla innych CLI'], feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
       { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają', keywords: ['Funkcje PostgreSQL, które zawsze pytają o zgodę', 'Baza danych', 'Bazy danych'] },
       { id: 'scrollback', titleKey: 'Historia terminala (wiersze)', keywords: ['Historia przewijania terminala', 'scrollback'] },

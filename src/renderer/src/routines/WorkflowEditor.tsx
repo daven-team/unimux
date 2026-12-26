@@ -1,25 +1,29 @@
-/** The dialog of one workflow: its steps with their blocks at the left, the form of the chosen step at the right. */
+/** The dialog of one flow with steps: its steps with their blocks at the left, the form of the chosen step at the right. */
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { insertStep, moveStep, newStep, removeStep, type Step, type StepKind, type StepPath, type Workflow } from '../../../shared/workflows';
 import { dropEdge, scrollDragList } from '../components/listDrag';
 import { useI18n } from '../i18n';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
-import { Button, Callout, Checkbox, Dialog, Field, Icon, IconButton, Input, openMenuAt, Select, useConfirm } from '../ui';
+import { Button, Callout, Checkbox, Dialog, Field, Icon, Input, openMenuAt, Select, useConfirm } from '../ui';
+import { FormMore } from '../ui/DetailForm';
+import type { MenuItem } from '../ui/types';
 import { useAgents } from './agentChoice';
-import { setRoutinesOn, useRoutineData, useRoutinesOn } from './routineActions';
-import { StepForm, usualTarget, type LastTargets } from './StepForm';
+import { useWakes } from './automations';
+import { setRoutinesOn, useRoutineData } from './routineActions';
+import { StepForm, usualTarget } from './StepForm';
+import { WakesNote } from './WakesNote';
 import {
-  formFromWorkflow, nextPlace, pathOf, replaceStep, scriptText, stepAt, STEP_KINDS, workflowFromForm, type TriggerKind, type WorkflowForm,
+  formFromWorkflow, foundVariables, nextPlace, pathOf, replaceStep, scriptText, stepAt, STEP_KINDS, STEP_MENU, suggestedName, workflowFromForm, type TriggerKind, type WorkflowForm,
 } from './workflowForm';
-import './routines.css';
+import './automations.css';
 
 const STEP_MIME = 'application/x-unimux-workflow-step';
 const NOT_SAVED: MessageKey = 'Nie udało się zapisać przepływu pracy.';
 const TRIGGERS: readonly { value: TriggerKind; label: MessageKey }[] = [
   { value: 'manual', label: 'Ręcznie' },
-  { value: 'routine', label: 'Po zadaniu harmonogramu' },
-  { value: 'wait', label: 'Po oczekiwaniu' },
+  { value: 'routine', label: 'Po innym zadaniu' },
+  { value: 'wait', label: 'Po zdarzeniu' },
 ];
 
 const samePlace = (a: StepPath | null, b: StepPath): boolean => a !== null && a.length === b.length && a.every((part, i) => part === b[i]);
@@ -43,7 +47,6 @@ interface Board {
   drop: StepPath | null;
   onSelect: (id: string) => void;
   onMove: (path: StepPath, direction: 'up' | 'down') => void;
-  onRemove: (step: Step, path: StepPath) => void;
   /** Adds a step at `path`, the end of its block. */
   onAdd: (button: HTMLElement, path: StepPath) => void;
   onDrag: (id: string | null) => void;
@@ -104,7 +107,6 @@ function StepRow({ step, path, board }: { step: Step; path: StepPath; board: Boa
           {summary && <span className="workflow-step__summary">{summary}</span>}
         </span>
       </button>
-      <IconButton icon="trash" size="sm" label={tr('Usuń: {name}', { name: title })} testId={`workflow-remove-${step.id}`} onClick={() => board.onRemove(step, path)} />
     </div>
   );
 }
@@ -148,7 +150,6 @@ export interface WorkflowEditorProps {
 export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProps) {
   const { tr, errorText } = useI18n();
   const confirm = useConfirm();
-  const areRoutinesOn = useRoutinesOn();
   const agents = useAgents(workflow.projectId);
   const { data: routines } = useRoutineData(() => window.mc.routines.list(), '');
   const [start] = useState(() => formFromWorkflow(workflow));
@@ -160,11 +161,13 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   const [drop, setDrop] = useState<StepPath | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
-  const lastTargets = useRef<LastTargets>(new Map());
   /** What the next change of the steps gives the focus to, as the element that had it may be gone or a new one then. */
   const nextFocus = useRef<{ stepId: string } | { endOf: StepPath } | null>(null);
 
   const { steps } = form;
+  const suggested = suggestedName(steps);
+  const found = foundVariables(steps);
+  const wakes = useWakes({ id: workflow.id, startsItself: form.trigger !== 'manual' });
   const selectedPath = selectedId === null ? null : pathOf(steps, selectedId);
   const selected = selectedPath && stepAt(steps, selectedPath);
 
@@ -188,7 +191,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
 
   function add(path: StepPath, kind: StepKind): void {
     const empty = newStep(kind, workflow.projectId);
-    const step = empty.kind === 'prompt' ? { ...empty, target: usualTarget('agent', agents) } : empty;
+    const step = empty.kind === 'prompt' ? { ...empty, target: usualTarget(agents) } : empty;
     nextFocus.current = { stepId: step.id };
     change({ steps: insertStep(steps, path, step) });
     setSelectedId(step.id);
@@ -206,6 +209,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
     const neighbour = stepAt(steps, [...block, index + 1]) ?? stepAt(steps, [...block, index - 1]);
     nextFocus.current = neighbour ? { stepId: neighbour.id } : { endOf: block };
     change({ steps: removeStep(steps, path) });
+    setSelectedId(neighbour?.id ?? null);
   }
 
   const board: Board = {
@@ -220,10 +224,10 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       nextFocus.current = moved ? { stepId: moved.id } : null;
       change({ steps: moveStep(steps, path, to) });
     },
-    onRemove: (step, path) => void remove(step, path),
-    onAdd: (button, path) => openMenuAt(button, (Object.keys(STEP_KINDS) as StepKind[]).map((kind) => (
-      { id: kind, label: tr(STEP_KINDS[kind].label), icon: STEP_KINDS[kind].icon, testId: `workflow-add-${kind}`, onSelect: () => add(path, kind) }
-    ))),
+    onAdd: (button, path) => openMenuAt(button, STEP_MENU.flatMap((kinds, i): MenuItem[] => [
+      ...(i > 0 ? [{ separator: true } as const] : []),
+      ...kinds.map((kind) => ({ id: kind, label: tr(STEP_KINDS[kind].label), icon: STEP_KINDS[kind].icon, testId: `workflow-add-${kind}`, onSelect: () => add(path, kind) })),
+    ])),
     onDrag: (id) => { setDraggedId(id); setDrop(null); },
     onOver: (path) => { if (!samePlace(drop, path)) setDrop(path); },
   };
@@ -253,6 +257,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
     setBusy(true);
     const answer = await onSave(made.workflow).catch(() => ({ ok: false, error: NOT_SAVED }));
     if (answer.ok) {
+      if (wakes) setRoutinesOn(true);
       onClose();
       return;
     }
@@ -277,33 +282,29 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       size="xl"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={tr(workflow.version > 0 ? 'Edytuj przepływ pracy' : 'Nowy przepływ pracy')}
+      title={form.name.trim() || suggested || tr('Nowa automatyzacja')}
       testId="workflow-editor"
       className="workflow-editor"
       footer={(
         <>
+          {wakes && <WakesNote />}
           <Button disabled={isBusy} testId="workflow-cancel-edit" onClick={() => void close()}>{tr('Anuluj')}</Button>
           <Button variant="primary" loading={isBusy} testId="workflow-save" onClick={() => void save()}>{tr('Zapisz')}</Button>
         </>
       )}
     >
       <div className="workflow-editor__head">
-        <div className="routine-form__row">
+        <div className="automation-form__row">
           <Field label={tr('Nazwa')}>
-            <Input value={form.name} maxLength={120} testId="workflow-name" onChange={(name) => change({ name })} />
+            <Input value={form.name} maxLength={120} placeholder={suggested} testId="workflow-name" onChange={(name) => change({ name })} />
           </Field>
           <Field label={tr('Co uruchamia')}>
             <Select value={form.trigger} testId="workflow-trigger" onChange={(e) => change({ trigger: e.target.value as TriggerKind })}>
               {TRIGGERS.map(({ value, label }) => <option key={value} value={value}>{tr(label)}</option>)}
             </Select>
           </Field>
-          {form.trigger === 'manual' && (
-            <Field label={tr('Zmienne na start (opcjonalne)')} hint={tr('Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.')}>
-              <Input className="routine-form__mono" value={form.inputs} spellCheck={false} testId="workflow-inputs" onChange={(inputs) => change({ inputs })} />
-            </Field>
-          )}
           {form.trigger === 'routine' && (
-            <Field label={tr('Zadanie z harmonogramu')}>
+            <Field label={tr('Które zadanie')}>
               <Select value={form.routineId} testId="workflow-routine" onChange={(e) => change({ routineId: e.target.value })}>
                 {!routines?.some((routine) => routine.id === form.routineId) && <option value={form.routineId}>{tr(form.routineId ? 'Usunięte zadanie' : 'Wybierz zadanie')}</option>}
                 {routines?.map((routine) => <option key={routine.id} value={routine.id}>{routine.name}</option>)}
@@ -311,22 +312,24 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
             </Field>
           )}
           {form.trigger === 'wait' && (
-            <Field label={tr('Nazwa oczekiwania')} hint={tr('Ta, którą agent podaje, gdy zaczyna czekać na zdarzenie. Treść zdarzenia jest w zmiennej {example}.', { example: '{{payload}}' })}>
+            <Field label={tr('Nazwa zdarzenia')} hint={tr('Ta, którą agent podaje, gdy zaczyna czekać na zdarzenie. Treść zdarzenia jest w zmiennej {example}.', { example: '{{payload}}' })}>
               <Input value={form.waitName} maxLength={120} testId="workflow-wait" onChange={(waitName) => change({ waitName })} />
             </Field>
           )}
         </div>
-        <Checkbox
-          checked={form.inProjectFolder}
-          label={tr('Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie')}
-          testId="workflow-in-folder"
-          onChange={(inProjectFolder) => change({ inProjectFolder })}
-        />
-        {form.trigger !== 'manual' && !areRoutinesOn && (
-          <Callout tone="warning" testId="workflow-opt-in" actions={<Button testId="workflow-turn-on" onClick={() => setRoutinesOn(true)}>{tr('Włącz harmonogram')}</Button>}>
-            {tr('Bez harmonogramu ten przepływ pracy nie uruchomi się sam.')} {tr('Harmonogram uruchamia agentów bez Ciebie i zużywa Twoją subskrypcję.')}
-          </Callout>
-        )}
+        <FormMore changed={start.inProjectFolder || start.inputs !== ''} testId="workflow-more">
+          {form.trigger === 'manual' && (
+            <Field label={tr('Zmienne na start (opcjonalne)')} hint={found.length > 0 ? tr('Z kroków: {names}', { names: found.join(', ') }) : tr('Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.')}>
+              <Input className="automation-form__mono" value={form.inputs} spellCheck={false} testId="workflow-inputs" onChange={(inputs) => change({ inputs })} />
+            </Field>
+          )}
+          <Checkbox
+            checked={form.inProjectFolder}
+            label={tr('Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie')}
+            testId="workflow-in-folder"
+            onChange={(inProjectFolder) => change({ inProjectFolder })}
+          />
+        </FormMore>
       </div>
       <div className="workflow-editor__columns">
         <div ref={list} className="workflow-editor__steps" onDragOver={onDragOver} onDrop={onDrop}>
@@ -334,9 +337,9 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
         </div>
         <section className="workflow-editor__form" data-testid="workflow-form-step" aria-label={tr('Ustawienia kroku')}>
           {error !== null && <div ref={alert}><Callout tone="danger" testId="workflow-error">{errorText(error)}</Callout></div>}
-          {selected
-            ? <StepForm key={selected.id} step={selected} agents={agents} lastTargets={lastTargets.current} onChange={(step) => change({ steps: replaceStep(steps, step) })} />
-            : <p className="schedule-note">{tr(steps.length > 0 ? 'Wybierz krok z listy.' : 'Dodaj pierwszy krok.')}</p>}
+          {selected && selectedPath
+            ? <StepForm key={selected.id} step={selected} agents={agents} onChange={(step) => change({ steps: replaceStep(steps, step) })} onRemove={() => void remove(selected, selectedPath)} />
+            : <p className="automation-quiet">{tr(steps.length > 0 ? 'Wybierz krok z listy.' : 'Dodaj pierwszy krok.')}</p>}
         </section>
       </div>
     </Dialog>

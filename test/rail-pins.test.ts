@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
 import { railLayout } from '../src/shared/railLayout';
-import { RAIL_PAGES, normalizeRailPins, pinnedPages, railHome, railPagesFor, resolvePinned, withRailPin, type PanelContext } from '../src/shared/sidebarPanels';
+import { RAIL_PAGES, normalizeRailPins, pinnedPages, railHome, railPageNow, railPagesFor, resolvePinned, withRailPin, type PanelContext } from '../src/shared/sidebarPanels';
 import { defaultState, normalizeState } from '../src/shared/state';
 
 const all: PanelContext = { hasProject: true, platform: 'win32', features: { agentMode: true, library: true, dashboard: true, usageLedger: true } };
@@ -36,7 +36,7 @@ describe('rail pins', () => {
   });
   it('lists the home first and hides pages whose feature is off', () => {
     expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
-    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'db', 'dashboard', 'schedule', 'workflows', 'skills']);
+    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'db', 'dashboard', 'workflows', 'skills']);
     expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
     expect(railPagesFor('agent', all)[0].id).toBe('agents');
     expect(railPagesFor('agent', all).map((p) => p.id)).not.toContain('monitor');
@@ -48,6 +48,18 @@ describe('rail pins', () => {
     expect(withRailPin({ railPins: stored }, 'cli', 'git', false).railPins).toEqual({ cli: { git: false, library: true, usage: true }, agent: { library: false } });
     expect(railPagesFor('cli', all).map((p) => p.id)).not.toContain('library');
     expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'usage']);
+  });
+  it('counts a pin of the schedule for the page that has it now, and pins both', () => {
+    const has = (mode: 'cli' | 'agent', pins: Parameters<typeof pinnedPages>[1]) => pinnedPages(mode, pins, all).some((p) => p.id === 'workflows');
+    expect(has('cli', { cli: { schedule: true } })).toBe(true);
+    expect(has('cli', { cli: { schedule: true, workflows: false } })).toBe(true);
+    expect(has('agent', { agent: { workflows: false } })).toBe(true);
+    expect(has('agent', { agent: { schedule: false, workflows: false } })).toBe(false);
+    expect(railPagesFor('agent', all).map((p) => p.id)).not.toContain('schedule');
+    const off = withRailPin({}, 'agent', 'workflows', false).railPins;
+    expect(off).toEqual({ agent: { schedule: false, workflows: false } });
+    expect(has('agent', off)).toBe(false);
+    expect([railPageNow('schedule'), railPageNow('workflows'), railPageNow('usage')]).toEqual(['workflows', 'workflows', 'usage']);
   });
   it('writes sidePanels in sync for monitor and waiting', () => {
     expect(withRailPin({}, 'cli', 'monitor', true)).toEqual({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } });

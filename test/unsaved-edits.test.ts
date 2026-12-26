@@ -47,8 +47,7 @@ beforeAll(async () => {
   switcher = await load('tabSwitcher');
   updates = await load('updateGuard');
   pages = [
-    { id: 'workflows', view: (await load('routines/WorkflowsPage')).default },
-    { id: 'schedule', view: (await load('routines/SchedulePage')).default },
+    { id: 'workflows', view: (await load('routines/AutomationsPage')).default },
     { id: 'skills', view: (await load('catalog/SkillsPage')).default },
     { id: 'mcpServers', view: (await load('catalog/McpServersPage')).default },
   ];
@@ -72,20 +71,28 @@ afterEach(async () => { await mounted?.unmount(); mounted = null; });
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`);
 const click = (id: string) => act(async () => { $(id)!.click(); });
-const field = (id: string) => ($(id)!.matches('input') ? $(id)! : $(id)!.querySelector('input')!) as HTMLInputElement;
-const shown = (active: string | null) => h('div', null, h(Host, { active, pages }), h(ui.ConfirmHost));
+const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id)!.querySelector('input, textarea')!) as HTMLInputElement;
+const shown = (active: string | null) => h('div', null, h(Host, { active, pages }), h(ui.ContextMenuHost), h(ui.ConfirmHost));
 
 const FORMS = [
-  ['workflows', 'workflow-new', 'workflow-name', 'workflow-cancel-edit'],
-  ['schedule', 'routine-new', 'routine-name', 'routine-cancel'],
+  ['workflows', 'automation-new-steps', 'workflow-name', 'workflow-cancel-edit'],
+  ['workflows', 'automation-new-task', 'routine-prompt', 'routine-cancel'],
   ['skills', 'skill-new', 'skill-editor-name', 'skill-editor-cancel'],
   ['mcpServers', 'mcp-server-add', 'mcp-server-name', 'mcp-server-cancel'],
 ] as const;
+/** Both forms of the automations are behind the plus of their page. */
+async function openForm(add: string): Promise<void> {
+  if (add.startsWith('automation-new-')) {
+    await click('automation-new');
+    await vi.waitFor(() => expect($(add)).not.toBeNull(), { timeout: 20_000 });
+  }
+  await click(add);
+}
 
 describe('a form of a rail view that leaves the front', () => {
   it.each(FORMS)('stays open with its edits, and still asks before it drops them (%s)', async (view, add, name, cancel) => {
     mounted = await mount(shown(view));
-    await click(add);
+    await openForm(add);
     await typeInto(field(name), 'typed');
     await mounted.rerender(shown(null));
     expect(field(name).value).toBe('typed');
@@ -107,7 +114,7 @@ describe('a form of a rail view that leaves the front', () => {
 
   it.each(FORMS)('stays open also when its edits are taken back, until it closes (%s)', async (view, add, name, cancel) => {
     mounted = await mount(shown(view));
-    await click(add);
+    await openForm(add);
     const before = field(name).value;
     await typeInto(field(name), 'typed');
     await mounted.rerender(shown(null));
@@ -123,7 +130,7 @@ describe('a form of a rail view that leaves the front', () => {
 
   it('goes with its view while nothing was typed', async () => {
     mounted = await mount(shown('workflows'));
-    await click('workflow-new');
+    await openForm('automation-new-steps');
     await mounted.rerender(shown(null));
     expect($('workflow-name')).toBeNull();
   });
@@ -131,7 +138,7 @@ describe('a form of a rail view that leaves the front', () => {
   it('holds a waiting update', async () => {
     mounted = await mount(shown('workflows'));
     expect((await updates.currentUpdateWork()).saving).toBe(0);
-    await click('workflow-new');
+    await openForm('automation-new-steps');
     await typeInto(field('workflow-name'), 'typed');
     expect((await updates.currentUpdateWork()).saving).toBe(1);
   });

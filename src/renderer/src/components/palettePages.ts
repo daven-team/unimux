@@ -11,8 +11,11 @@ import type { PaletteEntry } from './CommandPalette';
 /** The others have an action of their own in the palette ("Panel: Git", "SSH: hosty i klucze" and so on). */
 const ICONS: Readonly<Record<string, IconName>> = {
   projects: 'projects', agents: 'agent', files: 'folder', monitor: 'monitor', dashboard: 'dashboard', usage: 'usage',
-  schedule: 'schedule', workflows: 'workflows', skills: 'skills', gallery: 'layout', mcpServers: 'server',
+  workflows: 'workflows', skills: 'skills', gallery: 'layout', mcpServers: 'server',
 };
+
+/** The names a page had before it took another one in; they still find it. */
+const OLD_NAMES: Readonly<Record<string, readonly MessageKey[]>> = { workflows: ['Harmonogram', 'Przepływy pracy'] };
 
 /** Every page that can open now. One of the other mode only says so, as opening it changes the mode. */
 export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => string): PaletteEntry[] {
@@ -26,6 +29,7 @@ export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => str
     return [{
       kind: tr(page.group === 'tools' ? 'Panel' : 'Strona'), title: tr(panel.label), icon: ICONS[page.id],
       desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,
+      find: OLD_NAMES[page.id]?.map((key) => tr(key)).join(' '),
       run: () => { openRailPage(page.id); },
     }];
   });

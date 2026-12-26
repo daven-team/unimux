@@ -1,4 +1,4 @@
-import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { useFieldControl } from './Field';
 import { Icon } from './Icon';
@@ -13,7 +13,7 @@ export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChang
   /** A line above the options that says what is chosen here; it names the list. */
   heading?: string;
 };
-type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string };
+type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string; group?: string };
 
 /** Height of one option row (--control-h-md), for the first placement guess before the list is measured. */
 const OPTION_H = 28;
@@ -21,7 +21,7 @@ const OPTION_H = 28;
 const LIST_MAX_H = 260;
 
 /**
- * Shared, keyboard-accessible listbox with the same controlled value API as a select. Inside a Field it takes the Field's
+ * Shared, keyboard-accessible listbox with the same controlled value API as a select; an `optgroup` gets a small heading. Inside a Field it takes the Field's
  * id, hint and error. The trigger keeps the `styled-select` class as a hook for the 1.2.8 layout rules in styles.css until those
  * surfaces move to the design system.
  */
@@ -29,12 +29,18 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
   const field = useFieldControl({ id: ownId, describedBy: props['aria-describedby'] });
   const id = field.id;
   const options: Option[] = [];
-  const collect = (nodes: ReactNode) => Children.forEach(nodes, (node) => {
-    if (!isValidElement<{ value?: string | number; children?: ReactNode; disabled?: boolean; title?: string; lang?: string }>(node)) return;
-    if (node.type === 'option') options.push({ value: String(node.props.value ?? ''), label: node.props.children, disabled: node.props.disabled, title: node.props.title, lang: node.props.lang });
-    else collect(node.props.children);
+  const collect = (nodes: ReactNode, group?: string) => Children.forEach(nodes, (node) => {
+    if (!isValidElement<{ value?: string | number; label?: string; children?: ReactNode; disabled?: boolean; title?: string; lang?: string }>(node)) return;
+    if (node.type === 'option') options.push({ value: String(node.props.value ?? ''), label: node.props.children, disabled: node.props.disabled, title: node.props.title, lang: node.props.lang, group });
+    else collect(node.props.children, node.type === 'optgroup' ? node.props.label : group);
   });
   collect(children);
+  /** The options in runs of one group; those outside an `optgroup` have none. */
+  const groups = options.reduce<{ label?: string; from: number; options: Option[] }[]>((all, option, index) => {
+    if (index > 0 && option.group === options[index - 1].group) all[all.length - 1].options.push(option);
+    else all.push({ label: option.group, from: index, options: [option] });
+    return all;
+  }, []);
   const selected = options.findIndex((option) => option.value === String(value));
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -57,7 +63,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
     const bounds = trigger.current!.getBoundingClientRect();
     const longest = Math.max(0, ...Array.from(popup.current?.querySelectorAll<HTMLElement>('.ui-select__option-label') ?? []).map((label) => label.scrollWidth));
     const width = Math.min(Math.max(bounds.width, 200, longest + 60), window.innerWidth - 16);
-    const height = Math.min(LIST_MAX_H, (options.length + (heading ? 1 : 0)) * OPTION_H + 12);
+    const height = Math.min(LIST_MAX_H, (options.length + (heading ? 1 : 0) + groups.filter((group) => group.label).length) * OPTION_H + 12);
     const below = window.innerHeight - bounds.bottom - 12;
     const above = below < height && bounds.top > below;
     const maxHeight = Math.min(LIST_MAX_H, above ? bounds.top - 12 : below);
@@ -108,11 +114,18 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
         }
       }}>
       {heading && <div className="ui-select__heading" aria-hidden="true">{heading}</div>}
-      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-state={index === active ? 'focused' : undefined}
-        className={cx('ui-select__option', index === active && 'is-focused')} title={option.title} lang={option.lang}
-      onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
-        <span data-testid="select-label" className="ui-select__option-label">{option.label}</span><span className="ui-select__check" aria-hidden="true">{index === selected ? <Icon name="check" size={12} /> : null}</span>
-      </div>)}
+      {groups.map((group) => {
+        const rows = group.options.map((option, i) => {
+          const index = group.from + i;
+          return <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-state={index === active ? 'focused' : undefined}
+            className={cx('ui-select__option', index === active && 'is-focused')} title={option.title} lang={option.lang}
+            onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
+            <span data-testid="select-label" className="ui-select__option-label">{option.label}</span><span className="ui-select__check" aria-hidden="true">{index === selected ? <Icon name="check" size={12} /> : null}</span>
+          </div>;
+        });
+        if (!group.label) return <Fragment key={group.from}>{rows}</Fragment>;
+        return <div key={group.from} role="group" aria-label={group.label}><div className="ui-select__heading" aria-hidden="true">{group.label}</div>{rows}</div>;
+      })}
     </div>, host)}
   </>;
 }

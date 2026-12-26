@@ -33,30 +33,32 @@ const en = (key: string) => translate('en', key as never);
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let WaitsList: any; let toasts: any; let h: any;
+let List: any; let toasts: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [{ WaitsList }, toasts] = await Promise.all([load('routines/WaitsList'), load('ui/Toast')]);
+  let waitsList: any;
+  [waitsList, toasts] = await Promise.all([load('routines/WaitsList'), load('ui/Toast')]);
   h = (await import('react')).createElement;
+  List = () => h(waitsList.WaitsList, { waits: waitsList.useOpenWaits() });
 }, 60000);
 
 let mounted: Mounted | null = null;
 beforeEach(() => { list.mockReset(); close.mockReset().mockResolvedValue({ ok: true }); off.mockReset(); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; toasts.clearToasts(); });
 
-const show = async (waits: Wait[], props: object = {}) => {
+const show = async (waits: Wait[]) => {
   list.mockResolvedValue(waits);
-  mounted = await mount(h(WaitsList, props));
+  mounted = await mount(h(List));
 };
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid^="wait-row-"]')];
 const names = () => rows().map((row) => row.dataset.testid!.slice('wait-row-'.length));
 
 describe('waits list', () => {
-  it('shows the open waits of the project with who waits, and closes one', async () => {
+  it('shows the open waits with who waits, and closes one', async () => {
     await show([
-      wait('ci', { owner: { kind: 'thread', threadId: 't1' } }), wait('done', { status: 'notified' }), wait('other', { projectId: 'q' }),
-    ], { projectId: 'p' });
+      wait('ci', { owner: { kind: 'thread', threadId: 't1' } }), wait('done', { status: 'notified' }),
+    ]);
     expect(names()).toEqual(['ci']);
     expect(rows()[0].textContent).toContain('Release');
     expect(rows()[0].textContent).toContain('Until ');
@@ -73,7 +75,7 @@ describe('waits list', () => {
     list.mockResolvedValue([]);
     await act(async () => { changed(); });
     expect(names()).toEqual([]);
-    expect(document.querySelector('[data-testid="waits-list"]')!.textContent).toBe('No agent is waiting for an event');
+    expect(mounted!.container.textContent).toBe('');
     await mounted!.unmount();
     mounted = null;
     expect(off).toHaveBeenCalledOnce();

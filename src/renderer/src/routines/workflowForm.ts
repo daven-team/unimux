@@ -3,16 +3,18 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { ScriptRef } from '../../../shared/routines';
 import type { Step, StepKind, StepPath, Workflow, WorkflowTrigger } from '../../../shared/workflows';
 import type { IconName } from '../ui/types';
+import { nameFromPrompt } from './routineForm';
 
-/** In the order of the menu. */
 export const STEP_KINDS: Readonly<Record<StepKind, { label: MessageKey; icon: IconName }>> = {
-  prompt: { label: 'Polecenie dla agenta', icon: 'agent' },
-  condition: { label: 'Warunek', icon: 'ok' },
-  approval: { label: 'Zatwierdzenie', icon: 'user' },
+  prompt: { label: 'Agent', icon: 'agent' },
+  approval: { label: 'Moja zgoda', icon: 'user' },
   notify: { label: 'Powiadomienie', icon: 'bell' },
-  script: { label: 'Skrypt', icon: 'terminal' },
+  condition: { label: 'Jeśli', icon: 'ok' },
   branch: { label: 'Rozgałęzienie', icon: 'branch' },
+  script: { label: 'Skrypt', icon: 'terminal' },
 };
+/** The groups of the menu that adds a step: what most need, then the rest. */
+export const STEP_MENU: readonly (readonly StepKind[])[] = [['prompt', 'approval', 'notify'], ['condition', 'branch', 'script']];
 
 export type TriggerKind = 'manual' | 'routine' | 'wait';
 
@@ -22,7 +24,7 @@ export interface WorkflowForm {
   trigger: TriggerKind;
   routineId: string;
   waitName: string;
-  /** The names of the variables, separated by commas. Only a start by hand asks for them, so only then they are saved. */
+  /** Names of start variables that no step says (`foundVariables` has those), separated by commas. */
   inputs: string;
   inProjectFolder: boolean;
   steps: Step[];
@@ -41,10 +43,39 @@ export function formFromWorkflow(workflow: Workflow): WorkflowForm {
     trigger: kind,
     routineId: kind === 'routine' ? name : '',
     waitName: kind === 'wait' ? name : '',
-    inputs: workflow.inputs.join(', '),
+    inputs: workflow.inputs.filter((name) => !foundVariables(workflow.steps).includes(name)).join(', '),
     inProjectFolder: workflow.inProjectFolder === true,
     steps: workflow.steps,
   };
+}
+
+const PLACE = /\{\{ *([A-Za-z_][A-Za-z0-9_]*) *\}\}/g;
+/** Words of the language of the conditions, which cannot name a variable (`is_variable_name` in `unimux-routines/src/condition.rs`). */
+const RESERVED = new Set(['and', 'or', 'not', 'contains', 'yes', 'no', 'true', 'false']);
+
+/** The names of the answers that a step declares. */
+const answersOf = (step: Step): string[] => {
+  if (step.kind === 'script') return step.output?.trim() ? [step.output.trim()] : [];
+  if (step.kind !== 'prompt' || step.target.kind === 'cell') return [];
+  return step.outputs.split('\n').flatMap((line) => { const name = line.split(':')[0].trim().replace(/\s*\?$/, ''); return line.includes(':') && name ? [name] : []; });
+};
+
+/** The variables that the texts of the steps want and no step before gives: a start by hand asks for them. */
+export function foundVariables(steps: readonly Step[]): string[] {
+  const given = new Set<string>();
+  const found = new Set<string>();
+  for (const { step } of allSteps(steps)) {
+    const text = step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '';
+    for (const [, name] of text.matchAll(PLACE)) if (!given.has(name) && !RESERVED.has(name.toLowerCase())) found.add(name);
+    for (const name of answersOf(step)) given.add(name);
+  }
+  return [...found];
+}
+
+/** What a start by hand asks for: the found ones and the ones named besides; those that were there keep their places. */
+export function startVariables(steps: readonly Step[], typed: string, old: readonly string[]): string[] {
+  const all = new Set([...foundVariables(steps), ...typed.split(/[\s,]+/).filter(Boolean)]);
+  return [...old.filter((name) => all.has(name)), ...[...all].filter((name) => !old.includes(name))];
 }
 
 /** Every step with its place, in the order they are shown. */
@@ -137,7 +168,7 @@ function missingIn(step: Step): MessageKey | null {
  * by the app when it saves.
  */
 export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow: Workflow } | { error: MessageKey; stepId?: string } {
-  const name = form.name.trim();
+  const name = form.name.trim() || suggestedName(form.steps);
   if (!name) return { error: 'Nazwa jest wymagana.' };
   let trigger: WorkflowTrigger = 'manual';
   if (form.trigger === 'routine') {
@@ -153,9 +184,15 @@ export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow:
     const error = missingIn(step);
     if (error) return { error, stepId: step.id };
   }
-  const inputs = form.trigger === 'manual' ? [...new Set(form.inputs.split(/[\s,]+/).filter(Boolean))] : [];
+  const inputs = form.trigger === 'manual' ? startVariables(steps, form.inputs, old.inputs) : [];
   const { inProjectFolder: _, ...rest } = old;
   return { workflow: { ...rest, name, trigger, inputs, steps, ...(form.inProjectFolder ? { inProjectFolder: true as const } : {}) } };
+}
+
+/** The first words that an agent gets, as the name of a flow that has none. */
+export function suggestedName(steps: readonly Step[]): string {
+  const first = allSteps(steps).find(({ step }) => step.kind === 'prompt')?.step;
+  return first?.kind === 'prompt' ? nameFromPrompt(first.template) : '';
 }
 
 const MAX_HINT = 160;

@@ -1,7 +1,6 @@
-/** Opens one routine, or one run of a workflow, on its page; the page brings it up and then forgets that it was asked for. */
+/** Opens one automation, or one run of it, on the page of the automations; the page brings it up and then forgets that it was asked for. */
 import { useEffect, type RefObject } from 'react';
 import { create } from 'zustand';
-import { switchProject } from '../actions';
 import { tr } from '../i18n';
 import { openRailPage } from '../shell/railPins';
 import { getS, toast } from '../store';
@@ -17,28 +16,28 @@ export interface WantedRun {
 interface Wanted {
   routineId: string | null;
   run: WantedRun | null;
+  /** The field for a new one. */
+  isNew: boolean;
 }
 
-const NOTHING: Wanted = { routineId: null, run: null };
+const NOTHING: Wanted = { routineId: null, run: null, isNew: false };
 const useWanted = create<Wanted>(() => NOTHING);
 
 export const useWantedRoutine = (): string | null => useWanted((s) => s.routineId);
 export const useWantedRun = (): WantedRun | null => useWanted((s) => s.run);
+export const useWantsNew = (): boolean => useWanted((s) => s.isNew);
 export const forgetWanted = (): void => useWanted.setState(NOTHING);
 
-export function openRoutine(routineId: string): void {
-  if (openRailPage('schedule')) useWanted.setState({ ...NOTHING, routineId });
-}
+const open = (wanted: Partial<Wanted>): void => { if (openRailPage('workflows')) useWanted.setState({ ...NOTHING, ...wanted }); };
 
-/** The page shows the workflows of the active project, so the project of the run becomes the active one. */
+export const openRoutine = (routineId: string): void => open({ routineId });
+
+/** The page with the field for a new automation. */
+export const openNewAutomation = (): void => open({ isNew: true });
+
 export function openWorkflowRun(run: WantedRun): void {
-  const { projects, activeProjectId } = getS();
-  if (!projects.some((project) => project.id === run.projectId)) {
-    toast(tr('Projekt tego przepływu pracy już nie istnieje.'), 'error');
-    return;
-  }
-  if (run.projectId !== activeProjectId) switchProject(run.projectId);
-  if (openRailPage('workflows')) useWanted.setState({ ...NOTHING, run });
+  if (getS().projects.some((project) => project.id === run.projectId)) open({ run });
+  else toast(tr('Projekt tego przepływu pracy już nie istnieje.'), 'error');
 }
 
 /**
