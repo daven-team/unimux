@@ -93,7 +93,8 @@ export function UsagePageView({ limits, report, isWaiting = false, onRetry, stat
     ]),
     // A filter that is on is never hidden, so there is nothing to turn off then.
     ...(canFilter && !isFiltered ? [{ id: 'filter', label: tr('Filtruj'), checked: isFiltering, testId: 'usage-filter', onSelect: () => setFiltering(!isFiltering) }] : []),
-    { id: 'about', label: tr('O tych kwotach'), testId: 'usage-about-open', onSelect: () => setAbout(true) },
+    // Off while its numbers are on their way: a press then would open it later, by itself.
+    { id: 'about', label: tr('O tych kwotach'), testId: 'usage-about-open', disabled: isWaiting, onSelect: () => setAbout(true) },
   ];
 
   const body = () => {
@@ -148,7 +149,7 @@ export function UsagePageView({ limits, report, isWaiting = false, onRetry, stat
           {isWaiting ? <div className="usage-wait"><Skeleton height={64} width={220} radius="lg" testId="usage-waiting" /></div> : null}
         </div>
       </section>
-      {isAbout && report && !isWaiting ? <UsageAbout report={report} historyFrom={historyFrom} providerName={providerName} onOpenSource={onOpenSource} onClose={() => setAbout(false)} /> : null}
+      {isAbout && report ? <UsageAbout report={report} historyFrom={historyFrom} providerName={providerName} onOpenSource={onOpenSource} onClose={() => setAbout(false)} /> : null}
     </PageFrame>
   );
 }

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
-import { hasUsageFilter, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
+import { hasUsageFilter, isSameUsageQuery, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { useUiText } from '../ui/text';
@@ -29,11 +29,11 @@ export default function UsagePage() {
   const projects = useStore((st) => st.s.projects);
   const [query, setQuery] = useState<ReportQuery>({ days: 30 });
   const [metric, setMetric] = useState<UsageMetric>('cost');
-  /** The last answer with the query it belongs to: under another one its numbers are not shown. */
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  /** The last answer of every query asked while the page is open, the newest last. A choice made before shows its numbers at once. */
+  const [answers, setAnswers] = useState<readonly Answer[]>([]);
   const [status, setStatus] = useState<LedgerStatus>(NO_STATUS);
-  /** The query whose last read failed. */
-  const [failed, setFailed] = useState<ReportQuery | null>(null);
+  /** The last read of the query failed. */
+  const [isFailed, setFailed] = useState(false);
   const reader = useRef<Reader | null>(null);
 
   useEffect(() => {
@@ -43,17 +43,22 @@ export default function UsagePage() {
       return { answer: { query, report, unfiltered }, now };
     };
     const current = readAgain(read, ({ answer: next, now }) => {
-      setAnswer(next);
+      setAnswers((old) => [...old.filter((a) => !isSameUsageQuery(a.query, next.query)), next]);
       setStatus(now);
-      setFailed(null);
-    }, () => setFailed(query));
+      setFailed(false);
+    }, () => setFailed(true));
     reader.current = current;
     const off = window.mc.on('ledger:changed', () => current.again());
     return () => { current.stop(); off(); };
   }, [query]);
 
-  const isCurrent = answer?.query === query;
-  const hasFailed = failed === query && !isCurrent;
+  const own = answers.find((a) => isSameUsageQuery(a.query, query));
+  // Under a query not read yet the newest answer only holds the place: its numbers are not shown.
+  const answer = own ?? answers.at(-1) ?? null;
+  const hasFailed = isFailed && !own;
+  const ask = (next: ReportQuery) => { setFailed(false); setQuery(next); };
+  // The message goes with the press, so a second failure is seen and read out again.
+  const retry = () => { setFailed(false); reader.current?.again(); };
 
   // The end of the history does not always change a record, so no event tells about it: follow the progress until then.
   useEffect(() => {
@@ -113,12 +118,12 @@ export default function UsagePage() {
     <UsagePageView
       limits={<LimitsSection />}
       report={hasFailed ? null : answer?.report ?? null}
-      isWaiting={answer !== null && !isCurrent && !hasFailed}
-      onRetry={hasFailed ? () => reader.current?.again() : undefined}
+      isWaiting={answer !== null && !own && !hasFailed}
+      onRetry={hasFailed ? retry : undefined}
       status={status}
       query={query}
       metric={metric}
-      onQuery={setQuery}
+      onQuery={ask}
       onChoosePlan={() => openSettings('usage', { row: 'plans' })}
       onMetric={setMetric}
       filterOptions={filterOptions}
