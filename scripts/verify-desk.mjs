@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { seedThread } from './chat-seed.mjs';
 import { DeskRun, middle, shot, until } from './desk-app.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
 
 const js = JSON.stringify;
 const WM = { move: 0x200, down: 0x201, up: 0x202 };
@@ -148,6 +149,9 @@ async function menus(run, page) {
     await until(async () => { rows.push(...(await run.desk({ take: true })).menus); return rows; }, (all) => all.length > 0, 5000);
     return rows[0] ?? [];
   };
+  // It was just switched on: its window may still come out.
+  await until(() => modeOf(page), (mode) => mode === 'out', 5000);
+  await sleep(1000);
   const rows = await pick(null, await page.evaluate(seat(0)));
   expect(rows.length === 5 && rows[2] === null, `the right button on a face opens its menu (${js(rows)})`);
   const plain = await pick(null, await page.evaluate(middle('[data-testid="desk-new"]')));
@@ -240,8 +244,11 @@ async function somebodyWaits(run) {
   const point = [dock.rect[2] - 16 * dock.scale, at[1]];
   expect(await run.desktop.ask('hit', x + point[0], y + point[1]) === dock.window, 'and the pointer finds it');
   await run.desktop.ask('click', dock.window, ...point);
-  const shown = `window.__mc.useStore.getState().s.settings.agentMode?.shownThreads?.[0] ?? null`;
-  expect(await until(() => run.page.evaluate(shown), (id) => id === 'chat-codex', 8000) === 'chat-codex', 'a click opens its chat');
+  const chat = await run.pageOf('desk-chat.html');
+  const head = await until(() => chat.evaluate(`document.querySelector(${js(tid('small-chat-head'))})?.textContent ?? ''`), (text) => text.includes('Second'), 15000);
+  expect(/Codex/.test(head) && head.includes('Second'), `a click opens its chat in the small window (${js(head)})`);
+  await shot(chat, 'dock-chat.png');
+  chat.close();
   page.close();
 }
 

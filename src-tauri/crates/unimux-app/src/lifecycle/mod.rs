@@ -532,7 +532,7 @@ pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
     if matches!(source, QuitSource::WindowClose | QuitSource::Outside)
         && let Some(window) = main_window(ctx)
     {
-        let _ = window.hide();
+        crate::windows::hide(&window);
     }
     // However the wind-down goes, the process must end: a running installer waits for it. The tokio limit covers a slow
     // step; this thread covers a runtime that no longer runs at all.

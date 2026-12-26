@@ -307,6 +307,20 @@ pub(crate) fn show_without_focus(window: &WebviewWindow) {
     let _ = window.show();
 }
 
+/// Hides a window however it was shown: tao does not know about one shown by [`show_without_focus`], so its own hide() alone
+/// would do nothing.
+pub(crate) fn hide(window: &WebviewWindow) {
+    let _ = window.hide();
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+        // SAFETY: the window's own handle.
+        unsafe {
+            let _ = ShowWindow(windows::Win32::Foundation::HWND(hwnd.0), SW_HIDE);
+        }
+    }
+}
+
 /// Off-screen runs only (MC_OFFSCREEN): parks the window off every monitor, turns its DWM transitions off (a minimize or
 /// restore animation would otherwise draw on the user's monitor) and shows it without activating it. The builder's
 /// position(-6000, 0) does not survive the creation (tao puts the window at the cascade position), so the park happens

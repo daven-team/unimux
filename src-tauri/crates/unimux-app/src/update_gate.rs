@@ -173,7 +173,7 @@ impl GateWindow {
     pub fn hide(&self) {
         self.hidden.store(true, Ordering::SeqCst);
         if let Some(window) = self.window() {
-            hide_window(&window);
+            crate::windows::hide(&window);
         }
     }
 
@@ -212,24 +212,6 @@ impl GateWindow {
             self.handle.install();
         }
     }
-}
-
-/// tao does not know about a window shown with SW_SHOWNOACTIVATE (its visible flag stays false), so its own hide() could do
-/// nothing; hide through the handle.
-#[cfg(windows)]
-fn hide_window(window: &WebviewWindow) {
-    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
-    if let Ok(hwnd) = window.hwnd() {
-        // SAFETY: the window's own handle.
-        unsafe {
-            let _ = ShowWindow(windows::Win32::Foundation::HWND(hwnd.0), SW_HIDE);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn hide_window(window: &WebviewWindow) {
-    let _ = window.hide();
 }
 
 /// Whether a full-screen app (a game, a presentation) is in front: the window then appears without taking the focus.

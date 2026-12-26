@@ -209,7 +209,7 @@ pub fn hide(ctx: &Arc<AppContext>) {
         let Some(window) = main_window(ctx).filter(|_| !ctx.lifecycle.is_quitting()) else { return };
         ctx.background.presence.lock().is_away = true;
         if update_icon(ctx) {
-            let _ = window.hide();
+            crate::windows::hide(&window);
         } else {
             ctx.background.presence.lock().is_away = false;
             let _ = window.minimize();
@@ -384,7 +384,10 @@ fn next_routine(ctx: &AppContext) -> Option<i64> {
 /// the pause of the automations does not hold them. Nothing is started to find out.
 fn resumes(ctx: &AppContext) -> Vec<(i64, String)> {
     let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
-    let mut found: Vec<_> = threads.into_iter().filter_map(|thread| Some((thread.resume_at?, unimux_chat::thread_rules::shown_title(&thread).to_string()))).collect();
+    let mut found: Vec<_> = threads
+        .into_iter()
+        .filter_map(|thread| Some((thread.resume_at?, unimux_chat::thread_rules::shown_title(&thread).to_string())))
+        .collect();
     found.sort_by_key(|(at, _)| *at);
     found
 }

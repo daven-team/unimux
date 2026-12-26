@@ -277,6 +277,9 @@ async fn call_tool_over_a_scripted_service_matches_1_1_4() {
             if let Some(answers) = &answers {
                 let (answers, elicits) = (answers.clone(), elicits.clone());
                 let elicit: Elicit = Arc::new(move |message: String, schema: Value| {
+                    // The English texts quote with “ ” since 1.3.0, the golden is of 1.1.4.
+                    let is_english = !message.contains('„');
+                    let message = if is_english { message.replace(['“', '”'], "\"") } else { message };
                     elicits.lock().push(json!({ "message": message, "schema": schema }));
                     let next = {
                         let mut a = answers.lock();

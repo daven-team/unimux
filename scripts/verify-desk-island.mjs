@@ -13,7 +13,7 @@ import { pacedScenario } from './chat-app.mjs';
 import { DeskRun, middle, shot, until } from './desk-app.mjs';
 import { cost } from './desk-cost.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
-import { mainControl } from './real-app.mjs';
+import { bridgeCall, mainControl } from './real-app.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 import views from '../test/fixtures/desk-views.json' with { type: 'json' };
@@ -328,8 +328,9 @@ async function menu(run) {
 /** The window of the island keeps nothing open. */
 async function end(run) {
   const isRunning = () => { try { process.kill(run.app, 0); return true; } catch { return false; } };
-  await run.main.requestClose().catch(() => undefined);
-  expect(await until(isRunning, (is) => !is, 20000) === false, 'the app ends with its main window');
+  // Closing the main window alone would leave it in the background, and a quit of the user asks about the cell that works.
+  await bridgeCall(run.page.evaluate, 'quit').catch(() => undefined);
+  expect(await until(isRunning, (is) => !is, 20000) === false, 'the app ends when it is told to');
 }
 
 const REST = 60000;
