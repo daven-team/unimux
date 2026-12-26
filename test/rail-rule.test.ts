@@ -398,6 +398,19 @@ describe('the tasks of the agents', () => {
     expect([tabs().includes('team'), $('team-count')], 'never a zero').toEqual([true, null]);
   });
 
+  it('do not take the button of the panel once they are done: it opens the first tab, over a query its history', async () => {
+    await give([task('c', 'completed')]);
+    await click('titlebar-right-panel');
+    expect([tabs().includes('team'), right.frameNow().view.tab]).toEqual([true, tabs()[0]]);
+    expect(tabs()[0]).toBe('library');
+    await run(() => right.closeRight());
+    await run(() => right.setSlot(right.HISTORY_SLOT, document.createElement('div')));
+    try {
+      await click('titlebar-right-panel');
+      expect(right.frameNow().view.tab).toBe('history');
+    } finally { await run(() => right.setSlot(right.HISTORY_SLOT, null)); }
+  });
+
   it('open from the menu before there is one, in the project they were opened in, and are gone once they are closed', async () => {
     await run(() => right.toggleTeam());
     expect(right.frameNow()).toMatchObject({ left: 228, right: 280, view: { tab: 'team' } });

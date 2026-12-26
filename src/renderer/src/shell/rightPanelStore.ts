@@ -13,7 +13,7 @@ import {
 import { sidePanelFolded } from '../../../shared/sidebarPanels';
 import { SFTP_BOTH_SIDES } from '../../../shared/sftpView';
 import { splitFits } from '../../../shared/splitView';
-import { hasTeamWork } from '../../../shared/teamPanel';
+import { hasTeamWork, openTaskCount } from '../../../shared/teamPanel';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
@@ -258,8 +258,9 @@ export function toggleRightPanel(isByKey = false): void {
   const { view, work } = frameNow();
   if (view.isOpen) { raiseRight(isByKey); return; }
   const { chatTab } = useRightPanel.getState();
-  // The button counts the tasks, so it leads to them.
-  const tab = work.team ? 'team' : work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
+  // While the button counts tasks it leads to them.
+  const { automation, activeProjectId } = getS();
+  const tab = work.team && openTaskCount(automation.tasks, activeProjectId) > 0 ? 'team' : work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
   if (tab) openRight(tab, isByKey);
 }
 
