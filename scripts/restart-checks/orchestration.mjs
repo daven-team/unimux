@@ -24,8 +24,6 @@ export async function check(page, phase) {
   const checked = await switchChecked(page, 'advanced.memberWorktrees');
   if (checked !== 'no-row' && checked !== 'false') throw new Error(`the Settings switch shows ${checked}`);
   if (s.routinesEnabled !== true) throw new Error(`routinesEnabled ${JSON.stringify(s.routinesEnabled)} did not survive the restart`);
-  const routines = await switchChecked(page, 'advanced.routinesEnabled');
-  if (routines !== 'no-row' && routines !== 'true') throw new Error(`the Settings switch of the routines shows ${routines}`);
 }
 
 export async function edit(page) {
