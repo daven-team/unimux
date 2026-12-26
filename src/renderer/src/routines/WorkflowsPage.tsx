@@ -218,7 +218,8 @@ export function WorkflowsPage() {
     <div className="schedule-page" data-testid="workflows-page">
       <header className="schedule-head">
         <h1 className="schedule-title">{tr('Przepływy pracy')}</h1>
-        <Button icon="layout" testId="workflows-gallery" onClick={() => openGallery('workflows')}>{tr('Gotowe przepływy pracy')}</Button>
+        {/* An empty page has it in the middle. */}
+        {workflows?.length !== 0 && <Button icon="layout" testId="workflows-gallery" onClick={() => openGallery('workflows')}>{tr('Gotowe przepływy pracy')}</Button>}
         <Button
           variant="primary"
           icon="plus"

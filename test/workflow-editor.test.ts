@@ -562,17 +562,21 @@ describe('Workflows page', () => {
   it('opens the editor and follows changes made elsewhere', async () => {
     await show([]);
     expect($('workflows-empty')).not.toBeNull();
-    for (const link of ['workflows-gallery', 'workflows-empty-gallery']) {
+    const opens = async (link: string) => {
       await click(link);
       await vi.waitFor(async () => { await settle(); expect($('shelf')).not.toBeNull(); }, 20000);
       expect(store.getUi().railView).toBe('workflows');
       await click('shelf-close');
-    }
+    };
+    // The empty page has the button once.
+    expect($('workflows-gallery')).toBeNull();
+    await opens('workflows-empty-gallery');
     await click('workflow-new');
     expect($('workflow-editor')).not.toBeNull();
     await click('workflow-cancel-edit');
     workflows.list.mockResolvedValue([workflow()]);
     await announce('routines:changed');
     expect($('workflow-row-w')).not.toBeNull();
+    await opens('workflows-gallery');
   });
 });
