@@ -121,11 +121,29 @@ export interface ApprovalQuestion {
 export type Answers = Record<string, string | string[]>;
 /** `closed`: the user wrote something else, or said that it needs no answer. */
 export type QuestionState = 'open' | 'answered' | 'closed';
+export interface AppAskLine {
+  key: string;
+  params: Record<string, string>;
+}
+export interface AppAskFile {
+  path: string;
+  /** Its start when `truncated`, nothing when `binary`. */
+  text: string;
+  /** The size of the whole file. */
+  bytes: number;
+  truncated: boolean;
+  binary: boolean;
+}
 /** A question of unimux itself: message keys and their values, never finished text. */
 export interface AppAsk {
   titleKey: string;
   params: Record<string, string>;
-  lines: { key: string; params: Record<string, string> }[];
+  /** More questions about the same act. */
+  lines: AppAskLine[];
+  /** What the user has to know beside the questions, a sentence each. */
+  notes?: AppAskLine[];
+  /** The files that would run, with what is in them. */
+  files?: AppAskFile[];
   /** The button that refuses has the focus. */
   cancelFirst: boolean;
   /** The change as a unified diff. */

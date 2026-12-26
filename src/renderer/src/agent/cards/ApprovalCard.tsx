@@ -1,5 +1,5 @@
 /** What an agent wants to do and waits to be allowed: a command, a change of files, a tool, a plan or a permission. */
-import { useMemo, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { InputFields, LongText, type InputField } from '../../components/InputFields';
@@ -12,7 +12,7 @@ import { dropConsent, useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
 import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
-import { AppQuestion, appQuestion, appTitle } from './AppQuestion';
+import { AppQuestion, appOutcome, appTitle } from './AppQuestion';
 import { ChangedFiles } from './FileChangeCard';
 import { InputLines, linesOf } from './InputLines';
 import { shownPath } from './paths';
@@ -42,6 +42,7 @@ function otherFields({ input, ...own }: Details, shown: readonly string[]): Inpu
 }
 
 function Command({ request, cwd }: RequestProps) {
+  const { tr } = useI18n();
   const details = detailsOf(request.details);
   const folder = shownPath(textOf(details.cwd), cwd);
   const said = reasonOf(request);
@@ -49,7 +50,7 @@ function Command({ request, cwd }: RequestProps) {
   const told = ['reason', 'description'].filter((name) => typeof details[name] === 'string' && (textOf(details[name]) === said || request.summary.includes(textOf(details[name]))));
   return (
     <>
-      <div className="chat-request__code" tabIndex={0}>
+      <div className="chat-request__code" role="group" aria-label={tr('Polecenie')} tabIndex={0}>
         {folder && folder !== '.' && <div className="chat-command__cwd">{visibleText(folder)}</div>}
         {/* The summary may be cut. */}
         <div>{visibleText(textOf(details.command) || request.summary)}</div>
@@ -71,7 +72,7 @@ function Files({ request, cwd }: RequestProps) {
     files = <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} expanded proposed /></Card>;
   } else {
     const names = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
-    files = <div className="chat-request__code" tabIndex={0}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</div>;
+    files = <div className="chat-request__code" role="group" aria-label={tr('Pliki')} tabIndex={0}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</div>;
   }
   return (
     <>
@@ -94,6 +95,7 @@ function shortTool(request: ApprovalRequest): string | null {
 }
 
 function ToolInput({ request }: RequestProps) {
+  const { tr } = useI18n();
   const input = useMemo(() => inputOf(detailsOf(request.details)), [request]);
   const lines = useMemo(() => linesOf(input), [input]);
   const text = useMemo(() => (input === undefined || lines ? '' : inputText(input)), [input, lines]);
@@ -101,7 +103,7 @@ function ToolInput({ request }: RequestProps) {
     <>
       {!shortTool(request) && <div className="chat-request__name">{visibleText(toolOf(request))}</div>}
       {lines && <InputLines lines={lines} />}
-      {text && <LongText className="chat-request__code" text={text} whole />}
+      {text && <LongText className="chat-request__code" label={tr('Dane od agenta')} text={text} whole />}
     </>
   );
 }
@@ -114,10 +116,10 @@ function Plan({ request, cwd }: RequestProps) {
   const plan = textOf(request.details) || request.summary;
   return (
     <>
-      <div className="chat-request__plan" tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
+      <div className="chat-request__plan" role="group" aria-label={tr('Plan')} tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
       {UNDRAWN.test(plan) && <>
         <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
-        <LongText className="chat-request__code" text={plan} whole />
+        <LongText className="chat-request__code" label={tr('Plan')} text={plan} whole />
       </>}
     </>
   );
@@ -141,7 +143,7 @@ function Permissions({ request, cwd }: RequestProps) {
   const here = shownPath(textOf(details.cwd), cwd) === '.';
   return (
     <>
-      <div className="chat-request__code" tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
+      <div className="chat-request__code" role="group" aria-label={tr('Uprawnienia')} tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
       <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} whole />
     </>
   );
@@ -203,6 +205,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   const threadId = useRowThread();
   const { options, app } = request;
   const isPlan = request.kind === 'plan';
+  const moreId = useId();
   const allow = isPlan ? planApproval(options) : defaultAllow(options);
   const deny = defaultDeny(options);
   // The two that answer stand last and together, what reaches further before them. To cancel is to refuse here: the stop button ends the turn.
@@ -227,9 +230,9 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   };
   const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={app?.cancelFirst} disabled={sending} onPick={pick} />;
   return (
-    <RequestCard request={request} title={titleOf(request, tr)} isCareful={app?.cancelFirst} onPick={pick}>
+    <RequestCard request={request} title={titleOf(request, tr)} describedBy={app && app.lines.length > 0 ? moreId : undefined} isCareful={app?.cancelFirst} onPick={pick}>
       <div className="chat-request__body">
-        {app ? <AppQuestion app={app} /> : <Body request={request} cwd={cwd} />}
+        {app ? <AppQuestion app={app} moreId={moreId} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       </div>
       <div className="chat-request__options">
@@ -256,7 +259,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const isLate = request.kind === 'question' && outcome.by !== 'user';
   // A question without any choice or field is a yes or no: its no is one.
   const isUnanswered = isLate || request.kind === 'question' && (request.questions?.length ?? 0) > 0 && (outcome.kind === 'deny' || outcome.kind === 'cancel');
-  const what = request.app ? appQuestion(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
+  const what = request.app ? appOutcome(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
   if (outcome.by === 'timeout' && !isUnanswered) {
     const missed = tr('Nie doczekał się zgody: {what}', { what });
     return <div className="chat-outcome"><span className="chat-outcome__what" title={missed}>{missed}</span></div>;

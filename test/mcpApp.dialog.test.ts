@@ -88,7 +88,7 @@ describe('McpAppDialog', () => {
   it('tells of a long command that expired in a few lines', async () => {
     const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');
-    queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}', target: 'shop', params: { project: 'Shop', launch: 'x', reasons: command } });
+    queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'wykonać w bazie {target} zapytanie, które zmienia dane: {command}', target: 'shop', params: { command } });
     queue.receiveDialog('confirm', { id: 'q', done: true, expired: true });
     const [{ text }] = toasts.toastRows();
     expect(text).toContain('shop');
@@ -133,11 +133,12 @@ describe('McpAppDialog', () => {
 
   it('shows the whole prompt of an agent that is started, and says when it is a part', () => {
     const body = (prompt: string) => html(react.createElement(dialog.ConfirmBody, {
-      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}',
-        target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask', reasons: 'why' }, prompt },
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch})',
+        target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask' }, notes: [{ key: 'Unimux pyta, bo: {reasons}.', params: { reasons: 'why' } }], prompt },
     }));
     const short = body('Review <it>.\nThen push\u202E.');
-    expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask): why');
+    expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask)');
+    expect(short).toContain('Unimux asks because of this: why.');
     expect(short).toContain('Review &lt;it&gt;.\nThen push&lt;U+202E&gt;.');
     expect(short).not.toContain('mcp-app-prompt-cut');
     const long = body(`${'a'.repeat(8000)}THE END`);

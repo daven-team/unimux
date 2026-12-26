@@ -85,6 +85,8 @@ interface RequestCardProps {
   request: Pick<ApprovalRequest, 'requestId' | 'options'>;
   /** The question itself, whole: it is what the user answers. */
   title: string;
+  /** The element with what else is asked, read out with the title. */
+  describedBy?: string;
   /** Who asks, when it is not the agent of the chat, in small letters above the title. */
   from?: string;
   /** Enter on the card itself answers nothing: only its buttons allow. */
@@ -97,7 +99,7 @@ interface RequestCardProps {
   children: ReactNode;
 }
 
-export function RequestCard({ request: { requestId, options }, title, from, isCareful = false, onPick, onKey, children }: RequestCardProps) {
+export function RequestCard({ request: { requestId, options }, title, describedBy, from, isCareful = false, onPick, onKey, children }: RequestCardProps) {
   const { tr } = useI18n();
   const place = useContext(CardPlace);
   const ref = useRef<HTMLDivElement>(null);
@@ -151,7 +153,7 @@ export function RequestCard({ request: { requestId, options }, title, from, isCa
   }
 
   return (
-    <div ref={ref} className="chat-request" role="group" aria-label={place ? `${title}, ${tr('{n} z {total}', { ...place })}` : title} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
+    <div ref={ref} className="chat-request" role="group" aria-label={place ? `${title}, ${tr('{n} z {total}', { ...place })}` : title} aria-describedby={describedBy} tabIndex={0} data-testid={`approval-card-${requestId}`} onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
       {from && <div className="chat-request__from">{from}</div>}
       <div className="chat-request__title" role="alert">{title}</div>
       {children}

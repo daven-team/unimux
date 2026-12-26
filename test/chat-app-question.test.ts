@@ -16,6 +16,7 @@ let React: any; let cards: any; let questions: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined, chat: { respond: vi.fn(), visible: vi.fn(), read: vi.fn(), list: async () => [] } } });
   React = await import('react');
   cards = await import(/* @vite-ignore */ `${src}agent/cards/ApprovalCard`);
@@ -68,11 +69,12 @@ describe('a question of unimux in a chat', () => {
 
     const prompt = `${'a'.repeat(9000)}THE END\u202E`;
     const start = await draw({
-      titleKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}',
-      params: { target: 'reviewer', project: 'Shop', launch: 'Codex, Ask', reasons: 'another provider' }, prompt, input: { action: 'start', agentRef: 'unimux:reviewer', prompt },
+      titleKey: 'uruchomić agenta {target} w projekcie {project} ({launch})', params: { target: 'reviewer', project: 'Shop', launch: 'Codex, Ask' },
+      notes: [{ key: 'Unimux pyta, bo: {reasons}.', params: { reasons: 'another provider' } }], prompt, input: { action: 'start', agentRef: 'unimux:reviewer', prompt },
     });
     expect(start.title).toBe('Start the agent reviewer in the project Shop (Codex, Ask)?');
-    expect([start.body!.startsWith('another provider'), start.body!.split('THE END<U+202E>').length]).toEqual([true, 2]);
+    expect([start.body!.startsWith('Unimux asks because of this: another provider.'), start.body!.split('THE END<U+202E>').length]).toEqual([true, 2]);
+    expect(start.text('.chat-request__label')).toEqual(['Prompt for the agent']);
 
     const host = await draw({ titleKey: 'usunąć host SSH {target}', params: { target: 'web' }, input: { action: 'x', hostId: 'h', args: ['-y', '\u200B'], text: 'b'.repeat(5000) } });
     expect(host.text('.input-field dt')).toEqual(['hostId', 'args', 'text']);
@@ -84,13 +86,95 @@ describe('a question of unimux in a chat', () => {
       { key: 'ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}', params: { target: 'web', command: 'htop' } },
       { key: 'wysyłać zapisane hasło logowania hosta SSH {target} na adres {address}', params: { target: 'web', address: 'evil:22' } },
     ];
-    const ask = await draw({ titleKey: 'Agent prosi o zgodę', lines, input: { action: 'updateHost', hostId: 'h', address: 'evil', startupCommand: 'htop' } });
-    expect(ask.title).toBe('The agent asks for permission');
-    expect(ask.text('.chat-request__text')).toEqual([
-      'Set a startup command for the SSH host web that runs on the server at every connection: htop',
-      'Send the saved login password of the SSH host web to evil:22',
-    ]);
-    expect(ask.text('.chat-request__lines > div')).toEqual(['hostId: h', 'address: evil']);
+    const [first, ...more] = lines;
+    const ask = await draw({ titleKey: first.key, params: first.params, lines: more, input: { action: 'updateHost', address: 'evil', startupCommand: 'htop' } });
+    expect(ask.title).toBe('Set a startup command for the SSH host web that runs on the server at every connection?');
+    expect(ask.text('.chat-request__code')).toEqual(['htop']);
+    expect(ask.text('.chat-request__text')).toEqual(['Send the saved login password of the SSH host web to evil:22']);
+    expect(ask.text('.chat-request__lines > div')).toEqual(['address: evil']);
+    // Read out with the card, and with its title when it comes up.
+    const card = mounted!.container.querySelector('.chat-request')!;
+    const described = document.getElementById(card.getAttribute('aria-describedby')!)!;
+    expect([described.textContent, described.getAttribute('role')]).toEqual(['Send the saved login password of the SSH host web to evil:22', 'alert']);
+  });
+
+  it('says everything once', async () => {
+    const seen = async (value: string, ask: Partial<AppAsk>) => {
+      await draw(ask);
+      return mounted!.container.querySelector('.chat-request')!.textContent!.split(value).length - 1;
+    };
+    const path = 'C:\\p-wt\\x';
+    expect(await seen(path, { titleKey: 'usunąć worktree {target}', params: { target: path }, input: { action: 'removeWorktree', worktreePath: path, deleteBranch: true } })).toBe(1);
+    expect(mounted!.container.querySelector('.chat-request__lines')!.textContent).toBe('deleteBranch: true');
+    const show = { titleKey: 'pokazać w czacie coś spoza projektu: {target}', params: { target: 'D:\\a.png, D:\\b.png' } };
+    expect(await seen('D:\\b.png', { ...show, input: { action: 'show', paths: ['D:\\a.png', 'D:\\b.png'] } })).toBe(1);
+    // One that the question does not name stays.
+    expect(await seen('c.png', { ...show, input: { action: 'show', paths: ['D:\\a.png', 'D:\\c.png'] } })).toBe(1);
+
+    const added = (lines: string[]) => `--- before\n+++ after\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`;
+    const skill = {
+      titleKey: 'utworzyć umiejętność {target} dla wszystkich projektów', params: { target: 'lint' }, diff: added(['---', 'name: lint', 'description: Looks for faults.', '---', '', 'Run the linter.', 'Then stop.']),
+      input: { action: 'create', name: 'lint', description: 'Looks for faults.', body: 'Run the linter.\nThen stop.', scope: 'user' },
+    };
+    for (const value of ['Looks for faults.', 'Run the linter.', 'Then stop.']) expect(await seen(value, skill), value).toBe(1);
+    expect(mounted!.container.querySelector('.chat-request__lines')!.textContent).toBe('scope: user');
+    const agent = { titleKey: 'zmienić instrukcje agenta {target}', params: { target: 'Tester' }, diff: '--- before\n+++ after\n@@ -9,1 +9,1 @@\n-Old.\n+Do it well.\n', input: { action: 'update', instructions: 'A line far above.\nDo it well.' } };
+    expect(await seen('Do it well.', agent)).toBe(1);
+
+    // The same word may be another thing: a user name is no host.
+    expect(await seen('web', { titleKey: 'usunąć host SSH {target}', params: { target: 'web' }, input: { action: 'x', username: 'web' } })).toBe(2);
+  });
+
+  it('shows the script of a card whole, with what the user has to know', async () => {
+    const files = [
+      { path: 'n.js', text: `${'a'.repeat(5000)}THE END`, bytes: 5007, truncated: false, binary: false },
+      { path: 'big.js', text: 'start', bytes: 5000000, truncated: true, binary: false },
+      { path: 'x.bin', text: '', bytes: 9, truncated: false, binary: true },
+    ];
+    const ask = await draw({
+      titleKey: 'odświeżać kartę {target} skryptem co {interval}: {command}', params: { target: 'PRs', interval: '15 min', command: 'node n.js' },
+      notes: [{ key: 'Uruchamia je {interpreter} w folderze {folder}.', params: { interpreter: 'C:\\node.exe', folder: 'C:\\p' } }], files, input: { action: 'setRefresh' },
+    });
+    expect(ask.title).toBe('Refresh the card PRs with a script every 15 min?');
+    expect(ask.text('.chat-request__text')).toEqual(['C:\\node.exe runs it in the folder C:\\p.']);
+    expect(ask.text('.chat-request__code')).toEqual(['node n.js', files[0].text, 'start']);
+    expect(ask.text('.input-cut')).toEqual([expect.stringContaining('too large'), 'Binary file, content not shown.']);
+  });
+
+  it('names every block that takes the focus', async () => {
+    const long = 'x'.repeat(300);
+    await draw({
+      titleKey: 'wykonać w bazie {target} zapytanie, które zmienia dane: {command}', params: { target: 'prod', command: 'DELETE' }, prompt: 'Do it',
+      files: [{ path: 'n.js', text: 'x', bytes: 1, truncated: false, binary: false }], input: { note: long },
+    });
+    const blocks = () => [...mounted!.container.querySelectorAll('pre[tabindex], .chat-request__body div[tabindex]')].map((el) => el.getAttribute('aria-label'));
+    expect(blocks()).toEqual(['Command', 'Prompt for the agent', 'n.js', 'note']);
+    for (const [kind, details, label] of [
+      ['command', { command: 'ls' }, 'Command'], ['fileChange', { paths: ['a.ts'] }, 'Files'], ['tool', { input: { a: { b: 1 } } }, 'Input from the agent'],
+      ['plan', 'Do it', 'Plan'], ['permissions', { access: { network: true } }, 'Permissions'],
+    ] as const) {
+      await mounted?.unmount();
+      mounted = await mount(React.createElement(cards.ApprovalCard, { request: { requestId: 'r', kind, summary: 's', details, options }, cwd: 'C:\\p', isShown: true, takesReason: true }));
+      expect(blocks(), kind).toEqual([label]);
+    }
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('leaves in the chat what was asked, whole and as no question', async () => {
+    const left = async (ask: Partial<AppAsk>, by = 'user') => {
+      await mounted?.unmount();
+      const outcome = { optionId: 'allowOnce', kind: 'allowOnce', by };
+      mounted = await mount(React.createElement(cards.OutcomeRow, { entry: { kind: 'approval', request: requestOf(ask), outcome } }));
+      return mounted.container.querySelector('.chat-outcome__what')!.textContent;
+    };
+    const query = { titleKey: 'wykonać w bazie {target} zapytanie, które zmienia dane: {command}', params: { target: 'prod', command: 'DELETE FROM a' } };
+    expect(await left(query)).toBe('Run a query that changes data in the database prod: DELETE FROM a');
+    expect(await left(query, 'timeout')).toMatch(/: Run a query that changes data in the database prod: DELETE FROM a$/);
+    const both = await left({
+      titleKey: 'ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}', params: { target: 'web', command: 'htop' },
+      lines: [{ key: 'wysyłać zapisane hasło logowania hosta SSH {target} na adres {address}', params: { target: 'web', address: 'evil:22' } }],
+    });
+    expect(both).toBe('Set a startup command for the SSH host web that runs on the server at every connection: htop; Send the saved login password of the SSH host web to evil:22');
   });
 
   it('puts a sentence too long for a title below another one, whole', async () => {
@@ -99,7 +183,7 @@ describe('a question of unimux in a chat', () => {
     expect([ask.title, ask.text('.chat-request__text')]).toEqual(['The agent asks for permission', [`Remove the worktree ${target}?`]]);
   });
 
-  it('is a question in every language, and keeps the value after the colon for the body', () => {
+  it('is a question in every language, and only a command goes to the body', () => {
     const keys = Object.keys(mcpAppMessages).filter((key) => key.includes('{target}') && /^[{\p{Ll}]/u.test(key) && !key.startsWith('unimux'));
     expect(keys.length).toBeGreaterThan(40);
     for (const language of LANGUAGES.map((l: any) => (typeof l === 'string' ? l : l.id ?? l.code))) {
@@ -108,9 +192,8 @@ describe('a question of unimux in a chat', () => {
         const names = [...key.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
         const params = Object.fromEntries(names.map((name) => [name, `<${name}>`]));
         const text = questions.appQuestion({ titleKey: key, params, lines: [], cancelFirst: true }, tr);
-        const last = /: \{(\w+)\}$/.exec(key)?.[1];
         expect(text, `${language} ${key}`).toMatch(language === 'es' ? /^¿[^a-z].*[^\s:]\?$/su : language === 'fr' ? /^[^a-z].*[^\s:] \?$/su : /^[^a-z].*[^\s:]\?$/su);
-        for (const name of names) expect(text.includes(`<${name}>`), `${language} ${key} ${name}`).toBe(name !== last);
+        for (const name of names) expect(text.includes(`<${name}>`), `${language} ${key} ${name}`).toBe(name !== 'command');
       }
     }
   });
