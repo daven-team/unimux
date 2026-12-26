@@ -19,7 +19,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -130,8 +130,12 @@ pub struct AppCall {
     pub unanswered: Arc<AtomicBool>,
     /// What the user wrote with a no to a question of this call ([`Said::Refused`]): the app sets it, for the agent.
     pub refusal: Arc<Mutex<Option<String>>>,
-    /// Fires when the client of an Agent mode thread gives up: the question that is open then goes with it. Never for a cell.
+    /// Fires when nobody waits for this call of an Agent mode thread any more: the question that is open then goes with it. Never
+    /// for a cell.
     pub gone: CancellationToken,
+    /// The user has to be asked before anything happens, whatever the settings and the handler say by now
+    /// ([`AppActions::owes_question`]); false again once they were.
+    pub owed: Arc<AtomicBool>,
 }
 
 /// What became of a question to the user. Only [`Said::Yes`] lets the action run.
@@ -183,6 +187,24 @@ pub struct ConfirmText {
     pub pinned: Value,
     /// The run asks this question itself, once it knows what to name in it, so it is not asked before the run.
     pub asked_by_run: bool,
+    /// The argument with the ID of what the question is about: a card names it and leaves the ID out.
+    pub about: Option<&'static str>,
+    /// What the user has to know beside the question, one sentence each: a key with its parameters.
+    pub notes: Vec<(&'static str, Vec<(&'static str, String)>)>,
+    /// The files the change runs, with what is in them.
+    pub files: Vec<AskedFile>,
+}
+
+/// A file of a question ([`ConfirmText::files`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AskedFile {
+    pub path: String,
+    /// Its start when `truncated`, nothing when `binary`.
+    pub text: String,
+    /// The size of the whole file.
+    pub bytes: u64,
+    pub truncated: bool,
+    pub binary: bool,
 }
 
 impl ConfirmText {
@@ -196,6 +218,9 @@ impl ConfirmText {
             input: Value::Null,
             pinned: Value::Null,
             asked_by_run: false,
+            about: None,
+            notes: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -220,6 +245,18 @@ impl ConfirmText {
     /// The arguments of the call ([`Self::input`]).
     pub fn with_input(mut self, input: Value) -> Self {
         self.input = input;
+        self
+    }
+
+    /// The argument with the ID of what `def` is about ([`Self::about`]): the first one it cannot go without.
+    pub fn of(mut self, def: &ActionDef) -> Self {
+        self.about = def.fields.iter().find(|(_, kind, required)| *required && *kind == FieldKind::Id).map(|(name, _, _)| *name);
+        self
+    }
+
+    /// One more sentence beside the question ([`Self::notes`]).
+    pub fn note<const N: usize>(mut self, key: &'static str, params: [(&'static str, String); N]) -> Self {
+        self.notes.push((key, params.into()));
         self
     }
 
@@ -257,6 +294,11 @@ pub trait AppActions: Send + Sync + 'static {
     /// the refusal is logged like its other ones (`agents start`: the limits for agents starting agents), or it is nothing
     /// the pause is about (`chat show`).
     fn checks_pause(&self, _def: &'static ActionDef) -> bool {
+        false
+    }
+    /// Whether the provider of an Agent mode thread left out its own question about this call because unimux would ask
+    /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call.
+    fn owes_question(&self, _call: &AppCall) -> bool {
         false
     }
     /// The project of an Agent mode thread (its token key); the state has only those of the cells.
@@ -383,6 +425,12 @@ const ANY_TARGET: [&str; 19] = [
 /// by its ID.
 fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let id = args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty())?;
+    Some(name_of(state, key, id).unwrap_or_else(|| id.to_string()))
+}
+
+/// What the state calls the item with the ID `id` in the argument `key`; `None` for one it does not know or that has no name.
+pub fn name_of(state: &Value, key: &str, id: &str) -> Option<String> {
+    let key = if key == "sshHostId" { "hostId" } else { key };
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
@@ -390,7 +438,7 @@ fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
         None if key == "itemId" => name_in(state, "notes", id, "name").or_else(|| name_in(state, "snippets", id, "name")),
         None => None,
     };
-    Some(named.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| id.to_string()))
+    named.filter(|name| !name.trim().is_empty())
 }
 
 /// The caller's own folder (git's default): its worktree, else its start folder, else its project's.
@@ -443,7 +491,37 @@ struct Entry {
     running: bool,
     /// A caller gave up before the answer: the outcome goes to [`AppActions::late`].
     abandoned: bool,
+    /// The callers that wait for the answer now.
+    waiting: usize,
+    /// [`AppCall::gone`], for a thread.
+    gone: Option<CancellationToken>,
     answer: Answer,
+}
+
+/// A caller that waits for the answer of an entry. An identical call may wait with it: only without any of them is the work
+/// abandoned and the question taken back.
+struct Waiting(Arc<Mutex<Entry>>);
+
+impl Waiting {
+    fn new(entry: Arc<Mutex<Entry>>) -> Self {
+        entry.lock().waiting += 1;
+        Self(entry)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let gone = {
+            let mut entry = self.0.lock();
+            entry.waiting -= 1;
+            let is_left = entry.waiting == 0 && entry.running;
+            entry.abandoned |= is_left;
+            entry.gone.clone().filter(|_| is_left)
+        };
+        if let Some(gone) = gone {
+            gone.cancel();
+        }
+    }
 }
 
 /// Who may use the app tools at all: a cell with MCP, or an Agent mode thread (its token ends with the thread).
@@ -562,17 +640,26 @@ impl AppTools {
             pinned: Value::Null,
             unanswered: Arc::default(),
             refusal: Arc::default(),
-            gone: if cell.starts_with(THREAD_ACTOR_PREFIX) { ctx.cancel.clone() } else { CancellationToken::new() },
+            gone: CancellationToken::new(),
+            owed: Arc::default(),
         };
+        let owed = self.app.owes_question(&call);
+        call.owed.store(owed, Ordering::SeqCst);
+        let is_thread = cell.starts_with(THREAD_ACTOR_PREFIX);
         if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
+            if is_thread {
+                call.gone = ctx.cancel.clone();
+            }
             let run = self.app.run(call, def).shared();
-            return self.wait(run, None, ctx).await;
+            return self.wait(run, ctx).await;
         }
-        let ask = asks(gate, &state);
+        // The settings may have changed since the provider left the question to unimux.
+        let ask = asks(gate, &state) || owed && matches!(gate, Gate::Confirm | Gate::AlwaysConfirm);
         let key = (def.idempotent || changes)
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
-        let entry = self.entry(key, def, call, target, ask);
+        let waiting = self.entry(key, def, call, target, ask, is_thread);
+        let entry = waiting.0.clone();
         let (answer, retry) = {
             let mut e = entry.lock();
             // A retry of a change still running after its first client gave up takes the outcome over for a while (no inbox
@@ -582,15 +669,14 @@ impl AppTools {
             (e.answer.clone(), retry)
         };
         if !retry {
-            return self.wait(answer, Some(entry), ctx).await;
+            return self.wait(answer, ctx).await;
         }
-        if let Ok(r) = tokio::time::timeout(self.retry_wait, self.wait(answer, Some(entry.clone()), ctx)).await {
+        if let Ok(r) = tokio::time::timeout(self.retry_wait, self.wait(answer, ctx)).await {
             return r;
         }
         let answer = {
-            let mut e = entry.lock();
+            let e = entry.lock();
             if e.running {
-                e.abandoned = true;
                 return Ok(json!({ "running": true, "note": STILL_RUNNING }));
             }
             e.answer.clone()
@@ -601,7 +687,15 @@ impl AppTools {
     /// The running or remembered entry of an identical change, else a new one whose work runs as its own task. A finished
     /// change is remembered only when its client gave up before the answer, and only for the first retry: a call whose
     /// answer arrived is never replayed (a second push after a new commit pushes again).
-    fn entry(&self, key: Option<String>, def: &'static ActionDef, call: AppCall, target: String, ask: bool) -> Arc<Mutex<Entry>> {
+    fn entry(
+        &self,
+        key: Option<String>,
+        def: &'static ActionDef,
+        call: AppCall,
+        target: String,
+        ask: bool,
+        is_thread: bool,
+    ) -> Waiting {
         let now = Instant::now();
         let mut book = self.book.lock();
         book.retain(|_, e| {
@@ -614,14 +708,16 @@ impl AppTools {
             if !found.lock().running {
                 book.remove(k);
             }
-            return found;
+            return Waiting::new(found);
         }
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<Value, OpError>>();
         let answer: Answer =
             async move { rx.await.unwrap_or_else(|_| Err(OpError::message("The operation ended before it answered."))) }
                 .boxed()
                 .shared();
-        let entry = Arc::new(Mutex::new(Entry { at: now, running: true, abandoned: false, answer }));
+        let gone = is_thread.then(|| call.gone.clone());
+        let entry = Arc::new(Mutex::new(Entry { at: now, running: true, abandoned: false, waiting: 0, gone, answer }));
+        let waiting = Waiting::new(entry.clone());
         if let Some(k) = &key {
             book.insert(k.clone(), entry.clone());
         }
@@ -650,12 +746,12 @@ impl AppTools {
             }
             let _ = tx.send(result);
         });
-        entry
+        waiting
     }
 
     /// Waits for an answer: progress while the client asked for it, the client's cancellation ends the wait (a change keeps
     /// running, its outcome then goes to [`AppActions::late`]).
-    async fn wait(&self, answer: Answer, entry: Option<Arc<Mutex<Entry>>>, ctx: &CallCtx) -> Result<Value, OpError> {
+    async fn wait(&self, answer: Answer, ctx: &CallCtx) -> Result<Value, OpError> {
         let started = Instant::now();
         let every = ctx.progress_every.max(Duration::from_millis(1));
         let mut tick = tokio::time::interval_at(started + every, every);
@@ -663,15 +759,7 @@ impl AppTools {
         loop {
             tokio::select! {
                 r = &mut answer => return r,
-                _ = ctx.cancel.cancelled() => {
-                    if let Some(e) = &entry {
-                        let mut e = e.lock();
-                        if e.running {
-                            e.abandoned = true;
-                        }
-                    }
-                    return Err(OpError::Aborted);
-                }
+                _ = ctx.cancel.cancelled() => return Err(OpError::Aborted),
                 _ = tick.tick() => {
                     if let Some(progress) = &ctx.progress {
                         // The user may take longer than any total named before.
@@ -710,7 +798,7 @@ async fn work(
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
     if ask && !text.asked_by_run {
-        let question = app.confirm(&cell, text.with_input(call.args.clone()));
+        let question = app.confirm(&cell, text.with_input(call.args.clone()).of(def));
         let said = tokio::select! {
             biased;
             said = question => said,
@@ -721,6 +809,7 @@ async fn work(
             app.record(&cell, &group, &action, &target, denied_outcome(&denial));
             return (target, Ok(denial));
         }
+        call.owed.store(false, Ordering::SeqCst);
     }
     let result = app.run(call, def).await;
     let outcome = match &result {

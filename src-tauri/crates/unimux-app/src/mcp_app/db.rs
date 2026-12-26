@@ -433,9 +433,11 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
         }
     }
     let input = input_of(bridge, call, existing.as_ref()).await?;
-    if let Some(old) = &existing
-        && !bridge.ask_all(call, Gate::AlwaysConfirm, change_questions(bridge, old, &input).await).await?
-    {
+    let questions = match &existing {
+        Some(old) => change_questions(bridge, old, &input).await,
+        None => Vec::new(),
+    };
+    if !bridge.ask_all(call, Gate::AlwaysConfirm, questions).await? {
         return Ok(json!({ "denied": true }));
     }
     // The password part: always "keep" (a new connection has none; the user saves one when the app asks for it).

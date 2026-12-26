@@ -8,13 +8,18 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use unimux_core::features::FeatureId;
+use unimux_dashboard::consent::ShownFile;
 use unimux_dashboard::model::{BodyFrom, Card, LIMITS, LastRefresh, Page, PageKind, RefreshSpec};
 use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
-use unimux_mcp::{AppCall, OpError};
+use unimux_mcp::approval::thread_of;
+use unimux_mcp::apptools::registry::CONFIRM_CARD_REFRESH;
+use unimux_mcp::apptools::{AskedFile, Gate};
+use unimux_mcp::{AppCall, ConfirmText, OpError};
 
 use super::skills::project_arg;
 use super::{AppBridge, not_implemented};
 use crate::dashboard::actor::{Owner, owner_of};
+use crate::dashboard::consent_flow::ConsentSubject;
 use crate::dashboard::{DashboardService, PageEdit, SetRefreshOutcome};
 
 pub const OFF: &str = "The dashboard is turned off in this build.";
@@ -23,6 +28,15 @@ const PENDING: &str = "The user has not answered yet; the refresh starts after t
 const FORMAT_FIXED: &str = "The format of a page cannot change: create another page.";
 const ONE_EDIT: &str = "Give content (the whole page) or replace (one part of it), not both.";
 const NOT_RUN: &str = "not run yet";
+// What the question about a script says beside it: `src/shared/mcpAppMessages.ts` has the first two, `dashboardMessages.ts` the
+// words of the window.
+const SCRIPT_PLACE: &str = "Uruchamia je {interpreter} w folderze {folder}.";
+const SCRIPT_CHANGED: &str = "Treść skryptu różni się od tej, na którą wcześniej się zgodzono.";
+const NO_FILES: &str = "To polecenie nie wskazuje żadnego pliku projektu. Zgoda obejmuje samo polecenie: zmiana tego, co ono uruchamia, nie zapyta ponownie.";
+const UNCOVERED: &str = "Polecenie wskazuje foldery: {folders}. Zgoda nie obejmuje ich zawartości poza pokazanymi plikami: jej zmiana nie zapyta ponownie.";
+const FULL_RIGHTS: &str = "Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.";
+const THIS_CONTENT: &str = "Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.";
+const THESE_FILES: &str = "Zgoda obejmuje tylko pokazane pliki. Innych plików, które skrypt wczytuje (na przykład importowanych z innych folderów), nie obejmuje: ich zmiana nie zapyta ponownie.";
 /// The bytes of a page in one answer of `read`, and the most characters they take in it: an escaped one takes more, and a
 /// whole answer has room for 60,000 (`MAX_RESULT_CHARS`).
 const PART_BYTES: usize = 30_000;
@@ -62,7 +76,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "move" => Change::Move { id: required(&call, "cardId")?, position: position(&call).ok_or_else(|| missing("position"))? },
         "resize" => Change::Resize { id: required(&call, "cardId")?, size: required(&call, "size")? },
         "remove" => Change::Remove { id: required(&call, "cardId")? },
-        "setRefresh" => return set_refresh(&service, &owner, &call).await,
+        "setRefresh" => return set_refresh(&bridge, &service, &owner, &call).await,
         "pages" => match arg(&call, "op").unwrap_or_default() {
             "list" => return Ok(json!({ "pages": pages(&service.snapshot(), &owner, project.as_deref()) })),
             "read" => return read_page(&service, &owner, &call),
@@ -113,22 +127,114 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
     Ok(json!({ "ok": true }))
 }
 
-/// The consent dialog of the service is this action's question, so the registry asks nothing.
-async fn set_refresh(service: &DashboardService, owner: &Owner, call: &AppCall) -> Result<Value, OpError> {
-    let id: String = required(call, "cardId")?;
-    let spec = match (call.args.get("argv"), call.args["clear"] == true) {
-        (None, true) => None,
-        (Some(_), true) => return Err(refused(&Refusal::Refresh("clear takes no argv".into()))),
-        (None, false) => return Err(missing("argv")),
+/// The refresh that a `setRefresh` gives its card; `None` when it takes it away.
+fn spec_of(call: &AppCall) -> Result<Option<RefreshSpec>, OpError> {
+    match (call.args.get("argv"), call.args["clear"] == true) {
+        (None, true) => Ok(None),
+        (Some(_), true) => Err(refused(&Refusal::Refresh("clear takes no argv".into()))),
+        (None, false) => Err(missing("argv")),
         (Some(argv), false) => {
             let every = call.args.get("everySeconds").ok_or_else(|| missing("everySeconds"))?;
             let parse = call.args.get("parse").cloned().unwrap_or(json!("auto"));
             let spec = RefreshSpec::deserialize(json!({ "argv": argv, "everySeconds": every, "parse": parse }));
-            Some(spec.map_err(|e| refused(&Refusal::Refresh(e.to_string())))?)
+            spec.map(Some).map_err(|e| refused(&Refusal::Refresh(e.to_string())))
         }
+    }
+}
+
+/// The question about a script in a chat, with all that the consent window of the Dashboard says to a cell.
+fn refresh_text(subject: ConsentSubject) -> ConfirmText {
+    let (script, card) = (subject.script, subject.card);
+    let (title, every) = card.map(|card| (card.title, card.every_seconds)).unwrap_or_default();
+    let interval = match every {
+        _ if every % 3600 == 0 => format!("{} h", every / 3600),
+        _ if every % 60 == 0 => format!("{} min", every / 60),
+        _ => format!("{every} s"),
     };
+    // Each argument can be told apart, like in the window.
+    let shown = |arg: &String| {
+        let is_plain = !arg.is_empty() && !arg.contains(|c: char| c.is_whitespace() || c == '"');
+        if is_plain { arg.clone() } else { json!(arg).to_string() }
+    };
+    let command: Vec<String> = script.argv.iter().map(shown).collect();
+    let text = ConfirmText::new(CONFIRM_CARD_REFRESH, title).with("interval", interval).with("command", command.join(" "));
+    let mut text = text.note(SCRIPT_PLACE, [("interpreter", script.interpreter), ("folder", script.project_root)]);
+    if subject.changed {
+        text = text.note(SCRIPT_CHANGED, []);
+    }
+    if script.files.is_empty() {
+        text = text.note(NO_FILES, []);
+    }
+    if !script.uncovered_folders.is_empty() {
+        text = text.note(UNCOVERED, [("folders", script.uncovered_folders.join(", "))]);
+    }
+    text = text.note(FULL_RIGHTS, []);
+    if !script.files.is_empty() {
+        text = text.note(THIS_CONTENT, []).note(THESE_FILES, []);
+    }
+    let files = script.files.into_iter();
+    text.files = files
+        .map(|ShownFile { path, text, bytes, truncated, binary }| AskedFile { path, text, bytes, truncated, binary })
+        .collect();
+    text
+}
+
+/// Whether a `setRefresh` of a chat asks the user: about a script they have not allowed for this card.
+pub(super) async fn refresh_asks(bridge: &AppBridge, call: &AppCall) -> bool {
+    let asks = async || {
+        let service = service_of(bridge).await?;
+        let (owner, _) = owner_of(bridge, call).await?;
+        let Some(spec) = spec_of(call)? else { return Ok(false) };
+        let id: String = required(call, "cardId")?;
+        let actor = service.read(|dashboard| owner.for_item(dashboard, &id));
+        let question = blocking(move || service.refresh_question(&id, &spec, &actor)).await?;
+        question.map(|question| question.is_some()).map_err(|refusal| refused(&refusal))
+    };
+    asks().await.unwrap_or(false)
+}
+
+/// Asks in the chat, before the card gets the refresh. A cell has no chat: there the window of the Dashboard asks.
+async fn set_in_chat(
+    bridge: &AppBridge,
+    service: &Arc<DashboardService>,
+    call: &AppCall,
+    id: &str,
+    spec: &RefreshSpec,
+    actor: &Actor,
+) -> Result<SetRefreshOutcome, OpError> {
+    let look = {
+        let (service, id, spec, actor) = (service.clone(), id.to_owned(), spec.clone(), actor.clone());
+        move || service.refresh_question(&id, &spec, &actor)
+    };
+    let question = blocking(look).await?.map_err(|refusal| refused(&refusal))?;
+    let agreed = question.as_ref().map(|question| question.script.hash.clone());
+    // The question has the command and the interval in words.
+    let mut shown = call.clone();
+    if let Some(args) = shown.args.as_object_mut().filter(|_| question.is_some()) {
+        args.retain(|name, _| name != "argv" && name != "everySeconds");
+    }
+    if !bridge.ask_if(&shown, Gate::AlwaysConfirm, question.map(refresh_text)).await? {
+        return Ok(SetRefreshOutcome::Denied);
+    }
+    let (service, id, spec, actor) = (service.clone(), id.to_owned(), spec.clone(), actor.clone());
+    let put = blocking(move || service.put_agreed(&id, &spec, &actor, agreed.as_deref())).await?;
+    put.map_err(|refusal| refused(&refusal))
+}
+
+/// The handler asks about the script itself, so the registry asks nothing.
+async fn set_refresh(
+    bridge: &AppBridge,
+    service: &Arc<DashboardService>,
+    owner: &Owner,
+    call: &AppCall,
+) -> Result<Value, OpError> {
+    let id: String = required(call, "cardId")?;
+    let spec = spec_of(call)?;
     let actor = service.read(|dashboard| owner.for_item(dashboard, &id));
-    let outcome = service.set_refresh(&id, spec.clone(), &actor).await.map_err(|refusal| refused(&refusal))?;
+    let outcome = match &spec {
+        Some(spec) if thread_of(&call.cell).is_some() => set_in_chat(bridge, service, call, &id, spec, &actor).await?,
+        _ => service.set_refresh(&id, spec.clone(), &actor).await.map_err(|refusal| refused(&refusal))?,
+    };
     Ok(match outcome {
         SetRefreshOutcome::Cleared => json!({ "ok": true, "cleared": true }),
         SetRefreshOutcome::Allowed => {

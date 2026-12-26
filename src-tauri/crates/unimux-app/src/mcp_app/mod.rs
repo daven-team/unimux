@@ -45,18 +45,22 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod usage_threads_tests;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::ThreadFilter;
 use unimux_core::i18n::translate;
 use unimux_ipc::{Call, Caller, Reply, Scope};
-use unimux_mcp::approval::thread_of;
-use unimux_mcp::apptools::registry::CONFIRM_PROJECT_REMOVE_WORKING;
-use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial};
+use unimux_mcp::approval::{thread_key, thread_of};
+use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
+use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial, find, target_of};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
+use unimux_mcp::unasked::OwnCall;
 use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
 
 use crate::commands::os::{NoticeKind, NoticeTarget, language};
@@ -75,6 +79,17 @@ pub enum Asking<'a> {
     /// So many questions are open now.
     Open(usize),
 }
+
+/// A call that Claude asked nothing about because unimux would, and when unimux said so.
+struct Promised {
+    actor: String,
+    group: String,
+    args: Value,
+    at: Instant,
+}
+
+/// Claude runs a call right after it heard that it may; the rest of a promise nobody came back for goes after this time.
+const PROMISE_KEPT: Duration = Duration::from_secs(60 * 60);
 
 /// Nobody answered a question in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +157,7 @@ pub struct AppBridge {
     pub spawns: spawn_ledger::SpawnLedger,
     /// Held while the caps of an `agents start` are checked and the thread is made.
     pub starts: tokio::sync::Mutex<()>,
+    promised: Mutex<Vec<Promised>>,
 }
 
 impl AppBridge {
@@ -159,6 +175,7 @@ impl AppBridge {
             dialogs: confirm::Dialogs::new(emit, attention),
             spawns: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
+            promised: Mutex::default(),
         })
     }
 
@@ -180,6 +197,14 @@ impl AppBridge {
 
     pub(crate) fn ctx(&self) -> Result<Arc<AppContext>, OpError> {
         self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
+    }
+
+    /// Unimux will ask about this call of the thread, so Claude did not: the call asks then, whatever changed before it came.
+    pub fn promise_question(&self, thread: &str, own: &OwnCall) {
+        let promise = Promised { actor: thread_key(thread), group: own.tool.clone(), args: own.args.clone(), at: Instant::now() };
+        let mut promised = self.promised.lock();
+        promised.retain(|p| p.at.elapsed() < PROMISE_KEPT);
+        promised.push(promise);
     }
 
     /// The current state (read fresh for every use).
@@ -225,26 +250,56 @@ impl AppBridge {
         self.ask_all(call, gate, vec![text]).await
     }
 
+    /// [`Self::ask_text`] for an act that needs a question only sometimes, called right before the act also without one: a call
+    /// that owes a question ([`AppCall::owed`]) then asks about itself.
+    pub async fn ask_if(&self, call: &AppCall, gate: Gate, text: Option<ConfirmText>) -> Result<bool, OpError> {
+        self.ask_all(call, gate, text.into_iter().collect()).await
+    }
+
     /// The user's own answer to a question that the pause and the settings do not touch.
     pub async fn user_says(&self, call: &AppCall, text: ConfirmText) -> Said {
         self.user_says_all(call, vec![text]).await
     }
 
     /// [`Self::ask_text`] about everything one act needs to be asked about: a chat has it all in one card, a cell in one dialog
-    /// after the other.
+    /// after the other. Without a question nobody is asked, unless the call owes one.
     pub async fn ask_all(&self, call: &AppCall, gate: Gate, texts: Vec<ConfirmText>) -> Result<bool, OpError> {
-        if texts.is_empty() || gate == Gate::Read {
+        let owed = call.owed.load(SeqCst);
+        if (texts.is_empty() || gate == Gate::Read) && !owed {
             return Ok(true);
         }
         let state = self.state();
         if model::paused(&state) {
             return Err(OpError::message("Automation is paused by the user."));
         }
-        Ok(!asks(gate, &state) || self.user_says_all(call, texts).await == Said::Yes)
+        if !owed && !asks(gate, &state) {
+            return Ok(true);
+        }
+        let texts = if texts.is_empty() { vec![self.plain_question(call).await] } else { texts };
+        let yes = self.user_says_all(call, texts).await == Said::Yes;
+        call.owed.store(false, SeqCst);
+        Ok(yes)
+    }
+
+    /// The question about a call that has none of its own by now.
+    async fn plain_question(&self, call: &AppCall) -> ConfirmText {
+        let name = format!("{} {}", call.group, call.action);
+        let Some(def) = find(&call.group, &call.action) else { return ConfirmText::new(CONFIRM_ANY, "").with("name", name) };
+        let text = ConfirmText::new(CONFIRM_ANY, target_of(&self.state(), &call.cell, def, &call.args));
+        let named = self.describe(call, def, text.clone()).await.unwrap_or(text);
+        ConfirmText::new(CONFIRM_ANY, named.target).with("name", name)
     }
 
     async fn user_says_all(&self, call: &AppCall, texts: Vec<ConfirmText>) -> Said {
-        let texts = texts.into_iter().map(|text| text.with_input(call.args.clone())).collect();
+        let def = find(&call.group, &call.action);
+        let texts = texts.into_iter().map(|text| {
+            let text = text.with_input(call.args.clone());
+            match def {
+                Some(def) => text.of(def),
+                None => text,
+            }
+        });
+        let texts = texts.collect();
         let said = tokio::select! {
             biased;
             said = self.confirm_texts(&call.cell, texts) => said,
@@ -315,6 +370,12 @@ impl AppBridge {
         }
         if text.input.is_object() {
             request.insert("input".into(), text.input);
+        }
+        if !text.notes.is_empty() {
+            let params =
+                |params: Vec<(&str, String)>| params.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<BTreeMap<_, _>>();
+            let notes = text.notes.into_iter().map(|(key, values)| json!({ "key": key, "params": params(values) }));
+            request.insert("notes".into(), notes.collect());
         }
         self.dialogs.confirm(Value::Object(request)).await
     }
@@ -389,6 +450,13 @@ impl AppActions for AppBridge {
         })
     }
 
+    fn owes_question(&self, call: &AppCall) -> bool {
+        let mut promised = self.promised.lock();
+        let is_it = |p: &Promised| p.actor == call.cell && p.group == call.group && p.args == call.args;
+        let found = promised.iter().position(|p| is_it(p) && p.at.elapsed() < PROMISE_KEPT);
+        found.map(|at| promised.remove(at)).is_some()
+    }
+
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
         match (def.group, def.action) {
             ("databases", "query") => db_query::changes(&self.state(), args),
@@ -427,17 +495,7 @@ impl AppActions for AppBridge {
                 list.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())).and_then(f)
             };
             let named = match (call.group.as_str(), call.action.as_str()) {
-                ("ssh", "removeKey") => {
-                    let info = me.core("ssh:vault:info", vec![]).await.unwrap_or(Value::Null);
-                    let keys = info.get("keys").and_then(Value::as_array).cloned().unwrap_or_default();
-                    found(keys, arg("keyId"), &|k| {
-                        let label = k.get("label")?.as_str()?;
-                        Some(match k.get("fingerprint").and_then(Value::as_str) {
-                            Some(f) => format!("{label} ({f})"),
-                            None => label.to_string(),
-                        })
-                    })
-                }
+                ("ssh", "removeKey") => ssh::key_name(&me, &arg("keyId")).await,
                 // The passwords that would go out with it stand in the same question.
                 ("ssh", "removeIdentity") => {
                     let asked_by_run = !guard::detach_questions(&me, &call).await.is_empty();
@@ -450,7 +508,10 @@ impl AppActions for AppBridge {
                 }
                 ("ssh", "installKey") => {
                     let state = me.state();
-                    unimux_ssh::session::find_host(&state, &arg("hostId")).map(|h| ssh_probe::endpoint_name(h, &state))
+                    let host = unimux_ssh::session::find_host(&state, &arg("hostId"));
+                    let target = host.map_or(text.target.clone(), |h| ssh_probe::endpoint_name(h, &state));
+                    let key = ssh::key_name(&me, &arg("keyId")).await.unwrap_or_else(|| arg("keyId"));
+                    return Ok(ConfirmText { target, ..text }.with("key", key));
                 }
                 ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
                 ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
@@ -483,7 +544,7 @@ impl AppActions for AppBridge {
     }
 
     fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {
-        let (me, actor) = (self.arc(), unimux_mcp::approval::thread_key(thread));
+        let (me, actor) = (self.arc(), thread_key(thread));
         Box::pin(async move {
             let c = caller::caller_of(&me, &actor).await?;
             let cwd = c.worktree.or(c.dir);

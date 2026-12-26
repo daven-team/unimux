@@ -130,6 +130,12 @@ async fn run(lab: &Lab, args: Value) -> Result<Value, OpError> {
 }
 
 /// Runs an action that asks: the question and the outcome after `allow`.
+/// Why unimux asks, as the note of a dialog or a card says it.
+fn reasons(question: &Value) -> Value {
+    assert_eq!(question["notes"][0]["key"], SPAWN_WHY);
+    question["notes"][0]["params"]["reasons"].clone()
+}
+
 async fn asked(lab: &Lab, actor: &str, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
     lab.sent.lock().clear();
     let (bridge, call) = (lab.bridge.clone(), call_of(actor, &args));
@@ -423,7 +429,7 @@ async fn start_from_a_depth_one_thread_asks() {
     let lab = lab();
     let (question, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
     assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_SPAWN), Some("reviewer")));
-    assert_eq!(question["params"]["reasons"], format!("{SPAWN_NON_ROOT}, {SPAWN_DEPTH_TWO}"));
+    assert_eq!(reasons(&question), SPAWN_NON_ROOT);
     assert_eq!((&question["params"]["project"], &question["params"]["launch"]), (&json!("Proj"), &json!("Claude Code, Pytaj")));
     assert_eq!(question["prompt"], "Review it.");
     assert_eq!(answer, Ok(json!({ "denied": true })));
@@ -466,7 +472,7 @@ async fn running_agent_cells_count_against_the_project_limit() {
 async fn other_provider_asks_and_paused_refuses() {
     let lab = lab();
     let (question, answer) = asked(&lab, "codex", start_args("unimux:reviewer"), false).await;
-    assert_eq!(question["params"]["reasons"], SPAWN_OTHER_PROVIDER);
+    assert_eq!(reasons(&question), SPAWN_OTHER_PROVIDER);
     assert_eq!(answer, Ok(json!({ "denied": true })));
     // The user's own full access is not an agent's to use, nor a provider that asks nobody.
     write(&lab, "root", &REVIEWER.replace("reviewer", "root").replace("ask", "full"));
@@ -489,7 +495,7 @@ async fn start_in_another_project_asks_and_shows_project_and_prompt() {
     let prompt = format!("Read it all.\n{}\nThen push.", "x".repeat(100_000));
     (args["projectId"], args["prompt"]) = (json!("q"), json!(prompt));
     let (question, answer) = asked(&lab, "plain", args.clone(), false).await;
-    assert_eq!((&question["params"]["reasons"], &question["params"]["project"]), (&json!(SPAWN_OTHER_PROJECT), &json!("Shop")));
+    assert_eq!((reasons(&question), &question["params"]["project"]), (json!(SPAWN_OTHER_PROJECT), &json!("Shop")));
     assert_eq!(question["prompt"], json!(prompt), "all of it");
     assert_eq!(answer, Ok(json!({ "denied": true })));
     // Its own project by its ID is no other one.
@@ -527,7 +533,7 @@ async fn a_cell_that_may_ask_does_not_start_a_freer_agent_unseen() {
     let lab = lab();
     write(&lab, "free", &REVIEWER.replace("reviewer", "free").replace("permission: ask", "permission: auto"));
     let (question, _) = asked(&lab, "plain", start_args("unimux:free"), false).await;
-    assert_eq!(question["params"]["reasons"], SPAWN_HIGHER_PERMISSION);
+    assert_eq!(reasons(&question), SPAWN_HIGHER_PERMISSION);
     change(&lab.ctx, |s| s["profiles"][0]["args"] = json!("--dangerously-skip-permissions"));
     lab.sent.lock().clear();
     run(&lab, start_args("unimux:reviewer")).await.unwrap();
@@ -663,8 +669,7 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
 
 #[test]
 fn the_reasons_are_translated() {
-    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_OTHER_PROJECT, SPAWN_TARGET]
-    {
+    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_OTHER_PROJECT, SPAWN_TARGET, SPAWN_WHY] {
         assert_ne!(translate("en", key, &[]), key);
     }
 }

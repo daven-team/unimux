@@ -36,7 +36,8 @@ pub trait ApprovalBridge: Send + Sync {
     /// future takes the question back.
     fn request(&self, thread_id: &str, input: Value) -> BoxFuture<'static, Value>;
     /// Whether `call` may go without this question: it surely goes to our own server, and what its [`crate::unasked::Pass`] says
-    /// holds for it. The user is asked unless the app says yes.
+    /// holds for it. The user is asked unless the app says yes, and a yes because unimux asks itself is a promise that it does
+    /// ([`crate::apptools::AppActions::owes_question`]).
     fn vouches(&self, _thread_id: &str, _call: OwnCall) -> BoxFuture<'static, bool> {
         Box::pin(async { false })
     }

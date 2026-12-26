@@ -100,7 +100,7 @@ static UNASKED: &[Unasked] = &[
     row("agents", &["delete"], Pass::AsksItself, "names the agent"),
     Unasked {
         only: Some(|args| args["clear"] != true),
-        ..row("dashboard", &["setRefresh"], Pass::AsksItself, "shows the script, once for each script and how often it runs")
+        ..row("dashboard", &["setRefresh"], Pass::MayAsk, "a script the user has not allowed for this card yet is shown whole")
     },
     row("routines", &["create", "update", "delete"], Pass::AsksItself, "shows the routine"),
     row("workflows", &["create"], Pass::AsksItself, "shows the workflow"),
@@ -252,8 +252,8 @@ mod tests {
         "projects open",
     ];
 
-    /// What asks itself without a gate in the registry: its handler, or a form that the user saves.
-    const ASKED_ELSEWHERE: &[&str] = &["dashboard setRefresh", "mcpServers requestAdd"];
+    /// What asks itself without a gate in the registry: a form that the user saves.
+    const ASKED_ELSEWHERE: &[&str] = &["mcpServers requestAdd"];
 
     /// The tools that are no groups and ask: they belong to a team of terminal cells, or the CLI itself calls them.
     const TOOLS_THAT_ASK: &[&str] = &[

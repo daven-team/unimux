@@ -116,6 +116,14 @@ pub const CHAT_GROUP: &str = "chat";
 /// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
 /// `git push`'s own question (its registry key): asked again by the handler when the first one could not name the branch.
 pub const CONFIRM_PUSH: &str = "wysłać (push) zmiany z {target}";
+/// The same with the number of commits the remote branch does not have yet (`{count}`), when it is known.
+pub const CONFIRM_PUSH_COUNT: &str = "wysłać (push) zmiany z {target}, liczba commitów: {count}";
+/// `ssh installKey`; `{key}` names the key.
+pub const CONFIRM_INSTALL_KEY: &str = "dopisać klucz publiczny {key} do ~/.ssh/authorized_keys na serwerze {target}";
+/// `dashboard setRefresh` of a chat (a cell has the window of the Dashboard): `{interval}`, `{command}`.
+pub const CONFIRM_CARD_REFRESH: &str = "odświeżać kartę {target} skryptem co {interval}: {command}";
+/// Any action (`{name}`) that would ask nothing by now, while Claude left its question to unimux.
+pub const CONFIRM_ANY: &str = "użyć narzędzia {name} ({target})";
 /// `git publish` of a private repository (the registry's own key, the default).
 pub const CONFIRM_PUBLISH: &str = "opublikować prywatne repozytorium {target} na GitHubie";
 pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane: {command}";
@@ -169,13 +177,13 @@ pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target
 /// always): the user picks an agent by them.
 pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
-/// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission,
-/// `{reasons}` are some of the five below, in the user's language.
-pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}";
+/// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission.
+pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch})";
+/// The note to it: why unimux asks. `{reasons}` are some of the four below, in the user's language.
+pub const SPAWN_WHY: &str = "Unimux pyta, bo: {reasons}.";
 pub const SPAWN_NON_ROOT: &str = "prosi agent uruchomiony przez innego agenta";
 pub const SPAWN_OTHER_PROVIDER: &str = "inny dostawca niż agent proszący";
 pub const SPAWN_HIGHER_PERMISSION: &str = "wyższe uprawnienia niż agent proszący";
-pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
@@ -248,6 +256,9 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_WORKFLOW_CREATE_FULL,
         CONFIRM_WORKFLOW_RUN_FULL,
         CONFIRM_PROJECT_REMOVE_WORKING,
+        CONFIRM_PUSH_COUNT,
+        CONFIRM_CARD_REFRESH,
+        CONFIRM_ANY,
     ]);
     keys
 }
@@ -458,7 +469,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         gate: Gate::AlwaysConfirm,
         idempotent: true,
         fields: &[req("hostId", Id), req("keyId", Id)],
-        confirm: Some("dopisać klucz publiczny do ~/.ssh/authorized_keys na serwerze {target}"),
+        confirm: Some(CONFIRM_INSTALL_KEY),
         // The server (the app adds its address and user).
         target: &["hostId"],
     },

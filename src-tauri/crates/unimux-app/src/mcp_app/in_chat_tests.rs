@@ -23,6 +23,7 @@ use crate::mcp_app::tests::{EVENT_WAIT, Member, Sent, bridge_over, last, sent_ev
 
 const MINE: &str = "11111111-1111-4111-8111-111111111111";
 const OTHER: &str = "22222222-2222-4222-8222-222222222222";
+const KEY: &str = "33333333-3333-4333-8333-333333333333";
 
 /// Waits in real time, also on a paused clock.
 async fn until(what: &str, mut is: impl FnMut() -> bool) {
@@ -56,7 +57,9 @@ pub(crate) async fn card(chat: &ChatService) -> OpenApproval {
 pub(crate) fn asked_of(card: &OpenApproval) -> Value {
     let ask = card.request.app.as_ref().expect("a question of unimux");
     let mut out = json!({ "actionKey": ask.title_key, "target": ask.params.get("target"), "params": ask.params });
-    for (name, value) in [("diff", json!(ask.diff)), ("prompt", json!(ask.prompt)), ("input", json!(ask.input))] {
+    for (name, value) in
+        [("diff", json!(ask.diff)), ("prompt", json!(ask.prompt)), ("input", json!(ask.input)), ("notes", json!(ask.notes))]
+    {
         out[name] = value;
     }
     out
@@ -83,6 +86,13 @@ fn sh(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// A vault with one key. It says nothing of saved passwords, so every login may have one.
+fn vault(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>) {
+    r.invoke("ssh:vault:info", |_| async {
+        Ok(json!({ "keys": [{ "id": KEY, "label": "laptop", "fingerprint": "SHA256:x" }] }))
+    });
+}
+
 /// A Claude thread that works in the project `p`, a git repository with one commit and the remote `origin`.
 async fn lab(settings: Value) -> Lab {
     let files = tempfile::tempdir().unwrap();
@@ -98,7 +108,8 @@ async fn lab(settings: Value) -> Lab {
         "dbConnections": [{ "id": "d", "name": "prod", "kind": "sqlite", "path": files.path().join("x.db") }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
         "settings": settings });
-    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
+    let ctx =
+        test_context_with(DevOverrides { features: Some("agentMode=on,dashboard=on".into()), ..DevOverrides::default() }, state);
     let thread = |id: &str, title: &str| {
         json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": project, "title": title,
         "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1 })
@@ -114,7 +125,10 @@ async fn lab(settings: Value) -> Lab {
     let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat.clone()).is_ok());
     works(&chat, &factory, MINE).await;
-    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::git::register, crate::commands::chat::register]);
+    let (bridge, sent) = bridge_over(
+        &ctx,
+        &[crate::commands::git::register, crate::commands::chat::register, crate::commands::catalog::register, vault],
+    );
     bridge.window_ready();
     let tools = Arc::new(AppTools::new(bridge.clone()));
     Lab { ctx, bridge, tools, sent, chat, factory, files }
@@ -265,9 +279,12 @@ async fn a_host_that_changes_in_two_ways_asks_in_one_card() {
     let ask = open.request.app.clone().unwrap();
     let keys: Vec<&str> = ask.lines.iter().map(|line| line.key.as_str()).collect();
     use unimux_mcp::apptools::registry::{CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP};
-    // The vault of a test cannot be read, so the host may have a password.
-    assert_eq!((ask.title_key.as_str(), keys), (ASKS, vec![CONFIRM_SSH_STARTUP, CONFIRM_SSH_SAVED_LOGIN]));
-    assert_eq!(ask.input, Some(args), "all the agent gave");
+    // The first question is the title, so what is left of the card in the chat says what it was about.
+    assert_eq!((ask.title_key.as_str(), keys), (CONFIRM_SSH_STARTUP, vec![CONFIRM_SSH_SAVED_LOGIN]));
+    let mut given = args;
+    given.as_object_mut().unwrap().remove("hostId");
+    assert_eq!(ask.input, Some(given), "all the agent gave, but the ID of what the question names");
+    assert!(open.request.summary.contains("htop") && open.request.summary.contains("other.example:22"), "{open:?}");
     answer(&lab.chat, &open, false, Some("ask me on Monday")).await;
     let told = update.await.unwrap().unwrap();
     assert_eq!(told["reason"], "The user denied this. The user's reason: ask me on Monday");
@@ -280,6 +297,7 @@ async fn a_text_for_another_chat_names_it_by_its_title() {
     let open = card(&lab.chat).await;
     let ask = asked_of(&open);
     assert_eq!((&ask["target"], &ask["params"]["item"]), (&json!("Review"), &json!("Deploy")));
+    assert_eq!(ask["input"], json!({ "action": "send", "threadId": "Review" }), "names, no IDs");
     answer(&lab.chat, &open, true, None).await;
     lab.window_answers().await;
     assert_eq!(sending.await.unwrap(), Ok(json!({ "done": true })));
@@ -390,4 +408,246 @@ async fn a_cell_keeps_the_dialog() {
     }
     lab.window_answers().await;
     assert_eq!(update.await.unwrap(), Ok(json!({ "done": true })));
+}
+
+/// The user is asked about a key by its name, never by the ID the agent has for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_for_a_server_is_named() {
+    let lab = lab(json!({})).await;
+    let installing = lab.call("ssh", json!({ "action": "installKey", "hostId": "h", "keyId": KEY }));
+    let open = card(&lab.chat).await;
+    let ask = asked_of(&open);
+    assert_eq!(ask["params"]["key"], "laptop (SHA256:x)");
+    assert!(ask["target"].as_str().unwrap().starts_with("web"), "{ask}");
+    assert!(!json!(open.request).to_string().contains(KEY), "{open:?}");
+    answer(&lab.chat, &open, false, None).await;
+    assert_eq!(installing.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
+/// The number of commits is what tells a push of one fix from one of a whole branch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_push_says_how_many_commits_go_out() {
+    use unimux_mcp::apptools::registry::{CONFIRM_PUSH, CONFIRM_PUSH_COUNT};
+    let lab = lab(json!({})).await;
+    let project = lab.repository();
+    let commit = |name: &str| sh(&project, &["commit", "-q", "--allow-empty", "-m", name]);
+    sh(&project, &["push", "-q", "-u", "origin", "main"]);
+    let push = json!({ "action": "push" });
+
+    let pushing = lab.call("git", push.clone());
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["actionKey"], CONFIRM_PUSH, "nothing to count");
+    answer(&lab.chat, &open, false, None).await;
+    pushing.await.unwrap().unwrap();
+
+    commit("two");
+    commit("three");
+    let pushing = lab.call("git", push.clone());
+    let open = card(&lab.chat).await;
+    let ask = asked_of(&open);
+    assert_eq!((&ask["actionKey"], &ask["params"]["count"]), (&json!(CONFIRM_PUSH_COUNT), &json!("2")));
+    // The user allows two, not the one that came while they read.
+    commit("four");
+    answer(&lab.chat, &open, true, None).await;
+    let refused = pushing.await.unwrap().unwrap_err().describe();
+    assert!(refused.contains("with 2 new commits, but this would push") && refused.contains("with 3 new commits"), "{refused}");
+
+    let pushing = lab.call("git", push);
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["params"]["count"], "3");
+    answer(&lab.chat, &open, true, None).await;
+    assert_eq!(pushing.await.unwrap().unwrap()["pushed"], true);
+}
+
+/// Claude dropped its card because unimux would ask. Then the reason of unimux went away, and nobody asked at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_without_the_card_of_claude_is_asked_about_whatever_changed_since() {
+    use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_PUSH, CONFIRM_SNIPPET_OVERWRITE};
+    let lab = lab(json!({})).await;
+    let project = lab.repository();
+    std::fs::write(project.join("a.txt"), "a").unwrap();
+    let checkout = json!({ "action": "checkout", "branch": "x", "create": true });
+    assert!(lab.passes("git", checkout.clone()).await);
+    std::fs::remove_file(project.join("a.txt")).unwrap();
+    let switching = lab.call("git", checkout.clone());
+    let open = card(&lab.chat).await;
+    let ask = asked_of(&open);
+    assert_eq!((&ask["actionKey"], &ask["params"]["name"]), (&json!(CONFIRM_ANY), &json!("git checkout")));
+    assert_eq!(ask["input"], checkout);
+    answer(&lab.chat, &open, false, None).await;
+    assert_eq!(switching.await.unwrap(), Ok(json!({ "denied": true })));
+    // It was owed once: this call had the card of Claude.
+    assert!(!lab.passes("git", checkout.clone()).await);
+    assert_eq!(lab.call("git", checkout).await.unwrap().unwrap()["created"], true);
+
+    // The user turns the questions of unimux off in between.
+    let push = json!({ "action": "push" });
+    let update = json!({ "action": "update", "itemId": "s", "text": "new" });
+    assert!(lab.passes("git", push.clone()).await);
+    assert!(lab.passes("library", update.clone()).await);
+    lab.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
+    for (group, args, key) in [("git", push, CONFIRM_PUSH), ("library", update, CONFIRM_SNIPPET_OVERWRITE)] {
+        let running = lab.call(group, args);
+        let open = card(&lab.chat).await;
+        assert_eq!(asked_of(&open)["actionKey"], key);
+        answer(&lab.chat, &open, false, None).await;
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+    }
+}
+
+/// The same for every action that asks only sometimes, with arguments it asks nothing about.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_action_that_asks_sometimes_asks_when_it_owes_a_question() {
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    lab.repository();
+    let (empty, new) = (lab.files.path().join("empty"), lab.files.path().join("new"));
+    std::fs::create_dir(&empty).unwrap();
+    for (tool, args) in [
+        ("databases", json!({ "action": "query", "connectionId": "d", "sql": "SELECT 1" })),
+        ("databases", json!({ "action": "update", "connectionId": "d", "group": "live" })),
+        ("ssh", json!({ "action": "updateHost", "hostId": "h", "label": "web 2" })),
+        ("library", json!({ "action": "update", "itemId": "s", "name": "New" })),
+        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE })),
+        ("grids", json!({ "action": "restore", "archivedId": "gone" })),
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" })),
+        ("agents", json!({ "action": "start", "agentRef": "builtin:claude", "prompt": "Go." })),
+        ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty })),
+        ("git", json!({ "action": "init", "dir": new })),
+        ("git", json!({ "action": "checkout", "branch": "x", "create": true })),
+    ] {
+        lab.bridge.promise_question(MINE, &OwnCall { tool: tool.into(), pass: Pass::MayAsk, args: args.clone() });
+        let running = lab.call(tool, args.clone());
+        until("a card", || running.is_finished() || !lab.chat.pending_all().is_empty()).await;
+        assert!(!running.is_finished(), "{tool} {args}: {:?}", running.await);
+        let open = card(&lab.chat).await;
+        let name = format!("{tool} {}", args["action"].as_str().unwrap());
+        assert_eq!(asked_of(&open)["params"]["name"], name);
+        answer(&lab.chat, &open, false, None).await;
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })), "{tool} {args}");
+    }
+    assert!(!new.exists());
+}
+
+/// The question about the trust in a folder says nothing of the act, so that one is still asked about.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_trust_in_a_folder_does_not_settle_the_question_about_the_act() {
+    use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_GIT_TRUST};
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    sh(&lab.repository(), &["config", "core.sshCommand", "calc"]);
+    let checkout = json!({ "action": "checkout", "branch": "x", "create": true });
+    lab.bridge.promise_question(MINE, &OwnCall { tool: "git".into(), pass: Pass::MayAsk, args: checkout.clone() });
+    let switching = lab.call("git", checkout);
+    let trust = card(&lab.chat).await;
+    assert_eq!(asked_of(&trust)["actionKey"], CONFIRM_GIT_TRUST);
+    answer(&lab.chat, &trust, true, None).await;
+    until("the next card", || lab.chat.pending_all().iter().any(|open| open.request.request_id != trust.request.request_id))
+        .await;
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["actionKey"], CONFIRM_ANY);
+    answer(&lab.chat, &open, false, None).await;
+    assert_eq!(switching.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
+mod dashboard {
+    use unimux_dashboard::model::{CardBody, CardSize, OwnerKind, PageKind};
+    use unimux_dashboard::{Actor, Change};
+    use unimux_mcp::apptools::registry::CONFIRM_CARD_REFRESH;
+
+    use super::*;
+    use crate::dashboard::DashboardService;
+    use crate::dashboard::tests::watched;
+
+    fn put(lab: &Lab, change: Change) {
+        let me = Actor::agent(OwnerKind::Thread, MINE);
+        DashboardService::get_or_start(&lab.ctx).unwrap().apply(change, &me).unwrap();
+    }
+
+    fn put_card(lab: &Lab, id: &str, project: Option<&str>) {
+        let body = CardBody::Text { markdown: "x".into() };
+        let project_id = project.map(str::to_string);
+        let (title, request) = (format!("Card {id}"), String::new());
+        put(lab, Change::Add { id: id.into(), project_id, title, request, size: CardSize::Small, body, position: None });
+    }
+
+    /// An agent has the same cards in each of its projects, and one of another project lost the card of Claude too.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_card_of_another_project_keeps_the_question_of_claude() {
+        let lab = lab(json!({})).await;
+        for (id, project) in [("own", Some("p")), ("none", None), ("other", Some("p2"))] {
+            put_card(&lab, id, project);
+            let (project_id, title) = (project.map(str::to_string), id.to_string());
+            let (page_kind, content) = (PageKind::Markdown, "x".to_string());
+            put(&lab, Change::PageCreate { id: format!("page-{id}"), project_id, title, page_kind, content, main: None });
+        }
+        for (id, passes) in [("own", true), ("none", true), ("other", false), ("gone", false)] {
+            for change in [
+                json!({ "action": "update", "cardId": id, "title": "x" }),
+                json!({ "action": "move", "cardId": id, "position": 0 }),
+                json!({ "action": "resize", "cardId": id, "size": "wide" }),
+                json!({ "action": "pages", "op": "read", "pageId": format!("page-{id}") }),
+            ] {
+                assert_eq!(lab.passes("dashboard", change.clone()).await, passes, "{change}");
+            }
+        }
+    }
+
+    /// The question about a script came as a window over a chat, and the card had the script before the answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_script_of_a_chat_is_asked_about_in_the_chat_before_anything_changes() {
+        let lab = lab(json!({ "dashboardScriptsPaused": true })).await;
+        let seen = watched(&lab.ctx);
+        let file = lab.files.path().join("project").join("n.js");
+        std::fs::write(&file, "console.log(1)").unwrap();
+        put_card(&lab, "c", Some("p"));
+        let refresh = || lab.ctx.dashboard.get().unwrap().snapshot().cards[0].refresh.clone();
+        let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js", "a b"], "everySeconds": 900 });
+
+        assert!(lab.passes("dashboard", args.clone()).await, "unimux asks itself");
+        let setting = lab.call("dashboard", args.clone());
+        let open = card(&lab.chat).await;
+        let ask = open.request.app.clone().unwrap();
+        assert_eq!((ask.title_key.as_str(), ask.params["target"].as_str()), (CONFIRM_CARD_REFRESH, "Card c"));
+        assert_eq!((ask.params["interval"].as_str(), ask.params["command"].as_str()), ("15 min", "node n.js \"a b\""));
+        let files: Vec<_> = ask.files.iter().map(|file| (file.path.as_str(), file.text.as_str())).collect();
+        assert_eq!(files, [("n.js", "console.log(1)")], "all that the user allows");
+        assert!(ask.notes[0].params["interpreter"].contains("node") && ask.notes[0].params["folder"].contains("project"));
+        assert!(ask.notes.iter().any(|note| note.key.starts_with("Skrypt działa z Twoimi pełnymi uprawnieniami")));
+        for note in &ask.notes {
+            assert_ne!(unimux_core::i18n::translate("en", &note.key, &[]), note.key);
+        }
+        assert_eq!(refresh(), None, "nothing changes before the answer");
+        answer(&lab.chat, &open, false, Some("no scripts")).await;
+        let told = setting.await.unwrap().unwrap();
+        assert_eq!(told["reason"], "The user denied this. The user's reason: no scripts");
+        assert_eq!(refresh(), None);
+
+        // The file changes while the user reads: they did not allow that.
+        let setting = lab.call("dashboard", args.clone());
+        let open = card(&lab.chat).await;
+        std::fs::write(&file, "console.log(2)").unwrap();
+        answer(&lab.chat, &open, true, None).await;
+        let refused = setting.await.unwrap().unwrap_err().describe();
+        assert!(refused.contains("the script changed while the user was asked"), "{refused}");
+        assert_eq!(refresh(), None);
+
+        let setting = lab.call("dashboard", args.clone());
+        let open = card(&lab.chat).await;
+        answer(&lab.chat, &open, true, None).await;
+        assert_eq!(setting.await.unwrap().unwrap()["consent"], "allowed");
+        assert_eq!(refresh().unwrap().every_seconds, 900);
+
+        // Allowed once, so unimux asks nothing more: the card of Claude is the question about this call.
+        assert!(!lab.passes("dashboard", args.clone()).await);
+        assert_eq!(lab.call("dashboard", args.clone()).await.unwrap().unwrap()["consent"], "allowed");
+        std::fs::write(&file, "console.log(3)").unwrap();
+        let setting = lab.call("dashboard", args);
+        let open = card(&lab.chat).await;
+        let notes = open.request.app.clone().unwrap().notes;
+        assert!(notes.iter().any(|note| note.key.starts_with("Treść skryptu różni się")), "{notes:?}");
+        answer(&lab.chat, &open, false, None).await;
+        assert_eq!(setting.await.unwrap(), Ok(json!({ "denied": true })));
+        assert_eq!(seen.of("dashboard:consent"), Vec::<Value>::new(), "never a window for a chat");
+    }
 }

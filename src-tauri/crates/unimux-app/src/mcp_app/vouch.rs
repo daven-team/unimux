@@ -9,6 +9,7 @@
 //! add (`permissions.additionalDirectories`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use unimux_catalog::{MAX_AGENT_FILE, frontmatter, parse_agent_ref, parse_skill_ref};
@@ -19,12 +20,13 @@ use unimux_mcp::unasked::{OwnCall, Pass};
 use super::git::project_of;
 use crate::catalog_wiring::{claude_dir, home_dir};
 use crate::context::AppContext;
+use crate::dashboard::DashboardService;
 
 /// Folders of agents deeper than this are not looked through, so they count as doubt.
 const MAX_DEPTH: usize = 6;
 
-/// Reads the agent files, so not on an async worker.
-pub fn vouches(ctx: &AppContext, thread: &ChatThread, call: &OwnCall) -> bool {
+/// Reads the agent files and the dashboard, so not on an async worker.
+pub fn vouches(ctx: &Arc<AppContext>, thread: &ChatThread, call: &OwnCall) -> bool {
     let state = ctx.state.get();
     if call.pass.is_change() && !agent_tools_of(&state["settings"]).asks {
         return false;
@@ -33,6 +35,9 @@ pub fn vouches(ctx: &AppContext, thread: &ChatThread, call: &OwnCall) -> bool {
         return false;
     }
     if call.pass == Pass::Harmless && !adds_to_project(&state, &thread.project_id, call) {
+        return false;
+    }
+    if call.tool == "dashboard" && !is_of_project(ctx, &thread.project_id, &call.args) {
         return false;
     }
     let root = project_of(&state, &thread.project_id).and_then(|p| p.get("path")?.as_str());
@@ -85,6 +90,23 @@ fn adds_to_project(state: &Value, own: &str, call: &OwnCall) -> bool {
     };
     let note = call.args["noteId"].as_str().and_then(of_note);
     stays_in_project(own, call) && note.is_none_or(|project| project == own)
+}
+
+/// Whether the card and the page that the call names are of the project `own` or of none. An agent owns the same cards in each of
+/// its projects. One nobody knows is doubt.
+fn is_of_project(ctx: &Arc<AppContext>, own: &str, args: &Value) -> bool {
+    let named = |key: &str| args.get(key).and_then(Value::as_str);
+    let (card, page) = (named("cardId"), named("pageId"));
+    if card.is_none() && page.is_none() {
+        return true;
+    }
+    let Some(service) = DashboardService::get_or_start(ctx) else { return false };
+    service.read(|dashboard| {
+        let is_own = |project: Option<Option<&str>>| project.is_some_and(|project| project.is_none_or(|project| project == own));
+        let of_card = |id: &str| dashboard.cards.iter().find(|card| card.id == id).map(|card| card.project_id.as_deref());
+        let of_page = |id: &str| dashboard.pages.iter().find(|page| page.id == id).map(|page| page.project_id.as_deref());
+        card.is_none_or(|id| is_own(of_card(id))) && page.is_none_or(|id| is_own(of_page(id)))
+    })
 }
 
 /// Whether the answer has only contents of the project `own` and of no project.

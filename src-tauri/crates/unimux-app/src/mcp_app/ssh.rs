@@ -95,6 +95,14 @@ fn key_answer(answer: Value) -> Result<Value, OpError> {
     }))
 }
 
+/// A key as the user knows it: its name and its fingerprint.
+pub async fn key_name(bridge: &AppBridge, key_id: &str) -> Option<String> {
+    let keys = vault_keys(bridge).await.ok()?;
+    let key = keys.iter().find(|key| key["id"] == key_id)?;
+    let label = key["label"].as_str()?;
+    Some(key["fingerprint"].as_str().map_or_else(|| label.to_string(), |print| format!("{label} ({print})")))
+}
+
 fn check_name(name: &str) -> Result<(), OpError> {
     if name.trim().is_empty() || chars(name.trim()) > KEY_NAME_MAX {
         return Err(OpError::message(format!("The key name must have 1-{KEY_NAME_MAX} characters.")));

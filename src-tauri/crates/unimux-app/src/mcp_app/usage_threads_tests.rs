@@ -194,6 +194,7 @@ fn call_of(actor: &str, group: &str, args: Value) -> AppCall {
         unanswered: Arc::default(),
         refusal: Arc::default(),
         gone: Default::default(),
+        owed: Default::default(),
     }
 }
 

@@ -14,7 +14,7 @@ use crate::adapter::ApprovalDecision;
 use crate::claude::approval::DENIED;
 use crate::event::{ApprovalKind, ApprovalOption, ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
 use crate::ids::{RequestId, ThreadId};
-use crate::thread::AppAsk;
+use crate::thread::{AppAsk, AppAskLine};
 use crate::{expired, notices};
 
 /// Called once per settled request, outside the broker's lock.
@@ -55,6 +55,12 @@ impl AppAnswer {
 
 const APP_ALLOWS: &str = "allowOnce";
 
+/// How many minutes a call of our tools may take when the user has `minutes` for a question: one call may ask two, one after the
+/// other (whether to trust a folder, then the act itself), and a minute more.
+pub(crate) fn question_minutes(minutes: u32) -> u64 {
+    2 * u64::from(minutes) + 1
+}
+
 /// The card of a question of unimux. `tr` translates a key with its values, for windows and builds that draw only the summary.
 pub(crate) fn app_request(ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> ApprovalRequest {
     let say = |key: &str, params: &BTreeMap<String, String>| {
@@ -62,12 +68,14 @@ pub(crate) fn app_request(ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> Str
     };
     let option =
         |id: &str, label: &str, kind| ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() };
-    let lines: Vec<String> = ask.lines.iter().map(|line| say(&line.key, &line.params)).collect();
+    let title = say(&ask.title_key, &ask.params);
+    let lines = |lines: &[AppAskLine]| lines.iter().map(|line| say(&line.key, &line.params)).collect::<Vec<String>>();
+    let questions: Vec<String> = [title].into_iter().chain(lines(&ask.lines)).collect();
     ApprovalRequest {
         request_id: RequestId(String::new()),
         kind: ApprovalKind::Tool,
-        summary: say(&ask.title_key, &ask.params),
-        details: serde_json::json!({ "input": lines }),
+        summary: questions.join("; "),
+        details: serde_json::json!({ "input": lines(&ask.notes) }),
         options: vec![option(APP_ALLOWS, notices::ALLOW, OptionKind::AllowOnce), option("deny", notices::DENY, OptionKind::Deny)],
         questions: None,
         app: Some(ask),

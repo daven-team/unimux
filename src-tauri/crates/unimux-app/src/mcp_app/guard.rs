@@ -20,6 +20,7 @@
 //!   question off).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 
 use serde_json::{Value, json};
 use unimux_mcp::approval::thread_key;
@@ -58,7 +59,7 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
                 "removeIdentity" => {
                     let mut questions = detach_questions(&bridge, &call).await;
                     // The registry left its own question to be asked with these.
-                    if call.pinned["askedByRun"] == true && confirm_on(&bridge.state()) {
+                    if call.pinned["askedByRun"] == true && (confirm_on(&bridge.state()) || call.owed.load(SeqCst)) {
                         questions.insert(0, removal_question(&bridge, &call));
                     }
                     questions
@@ -220,7 +221,7 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         Some(slots) => slots.cells.clone(),
         None => archived_team(&bridge.state(), &call.cell, id),
     };
-    if !team.is_empty() {
+    let question = (!team.is_empty()).then(|| {
         let state = bridge.state();
         let name = list(&state, "projects")
             .iter()
@@ -228,9 +229,10 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             .find(|t| s(t, "id") == id)
             .map_or(id, |t| s(t, "name"))
             .to_string();
-        if !bridge.ask(call, Gate::Confirm, CONFIRM_TEAM_CELLS, name).await? {
-            return Ok(json!({ "denied": true }));
-        }
+        ConfirmText::new(CONFIRM_TEAM_CELLS, name)
+    });
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     // What starts again, and who asked: looked up while the grid is still in the archive.
     let state = bridge.state();
@@ -281,11 +283,10 @@ fn overwritten<'a>(state: &'a Value, call: &AppCall) -> Option<&'a Value> {
 /// `library update`: asked when a caller that is not a coordinator replaces the text of a prompt (its name, tags, colour,
 /// project or pin, the same text again, and a note ask nothing). An unknown item is the window's to refuse.
 async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    if let Some(prompt) = overwritten(&bridge.state(), call) {
-        let question = ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, clip_name(item_name(prompt)));
-        if !bridge.ask_text(call, Gate::Confirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    let question = overwritten(&bridge.state(), call)
+        .map(|prompt| ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, clip_name(item_name(prompt))));
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     bridge.window(call).await
 }
@@ -305,7 +306,7 @@ fn receiver(call: &AppCall) -> Option<(&'static str, &str, String)> {
 /// unknown item) is the window's to refuse.
 async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let Some((kind, id, actor)) = receiver(call) else { return bridge.window(call).await };
-    if actor != call.cell {
+    let question = if actor != call.cell {
         let Some(to) = caller_of(bridge, &actor).await else {
             return Err(OpError::message(format!("{kind} not found: {id}.")));
         };
@@ -313,10 +314,12 @@ async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpErr
         let item_id = s(&call.args, "itemId");
         let found = ["snippets", "notes"].iter().flat_map(|key| list(&state, key)).find(|i| s(i, "id") == item_id);
         let item = found.map_or(item_id, item_name);
-        let text = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name)).with("item", clip_name(item));
-        if !bridge.ask_text(call, Gate::Confirm, text).await? {
-            return Ok(json!({ "denied": true }));
-        }
+        Some(ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name)).with("item", clip_name(item)))
+    } else {
+        None
+    };
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     bridge.window(call).await
 }

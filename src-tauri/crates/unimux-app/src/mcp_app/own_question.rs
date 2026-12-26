@@ -7,7 +7,7 @@ use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::unasked::OwnCall;
 
-use super::{AppBridge, agents, db, db_query, git, guard, routines, skills, workflows};
+use super::{AppBridge, agents, dashboard, db, db_query, git, guard, routines, skills, workflows};
 
 pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
     let action = own.args["action"].as_str().unwrap_or_default().to_string();
@@ -24,6 +24,7 @@ pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
         unanswered: Default::default(),
         refusal: Default::default(),
         gone: Default::default(),
+        owed: Default::default(),
     };
     match (call.group.as_str(), call.action.as_str()) {
         ("databases", "query") => db_query::changes(&bridge.state(), &call.args),
@@ -34,6 +35,7 @@ pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
         ("routines", _) => routines::run_asks(bridge, &call).await.unwrap_or(false),
         ("workflows", _) => workflows::run_asks(bridge, &call).await.unwrap_or(false),
         ("git", _) => git::asks_itself(bridge, &call).await,
+        ("dashboard", _) => dashboard::refresh_asks(bridge, &call).await,
         _ => false,
     }
 }

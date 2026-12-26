@@ -67,6 +67,7 @@ pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
         unanswered: Arc::default(),
         refusal: Arc::default(),
         gone: CancellationToken::new(),
+        owed: Default::default(),
     }
 }
 

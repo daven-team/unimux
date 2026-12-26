@@ -674,6 +674,52 @@ async fn a_repeat_after_the_answer_runs_again() {
     }
 }
 
+/// The first of two identical calls took the question of both with it, and the other one heard that nobody answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_goes_only_with_the_last_caller_that_waits_for_it() {
+    let (_, app, tools) = setup();
+    let answer = app.hold_answers();
+    let push = || {
+        let (tools, ctx) = (tools.clone(), plain_ctx("thread:t1", false));
+        let gone = ctx.cancel.clone();
+        (gone, tokio::spawn(async move { tools.call("git".into(), Some(json!({ "action": "push" })), ctx).await }))
+    };
+    let settle = || tokio::time::sleep(Duration::from_millis(50));
+    let (first_gone, first) = push();
+    settle().await;
+    let (second_gone, second) = push();
+    settle().await;
+    first_gone.cancel();
+    assert_eq!(first.await.unwrap(), Err(CallError::Aborted));
+    settle().await;
+    assert!(!second.is_finished());
+    answer.notify_one();
+    assert_eq!(second.await.unwrap(), Ok(json!({ "ran": "git.push" })));
+    assert_eq!((app.confirms().len(), app.runs().len()), (1, 1));
+
+    let (gone, last) = push();
+    settle().await;
+    gone.cancel();
+    assert_eq!(last.await.unwrap(), Err(CallError::Aborted));
+    settle().await;
+    assert_eq!(app.records().last().unwrap().4, super::UNANSWERED, "nobody waits: the question is taken back");
+    assert_eq!(app.runs().len(), 1);
+    drop(second_gone);
+}
+
+/// The provider asked nothing because unimux would, and then the user turned the questions of unimux off.
+#[tokio::test]
+async fn a_call_that_owes_a_question_asks_whatever_the_settings_say_by_now() {
+    let (automation, app, tools) = setup();
+    automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
+    app.allow(false);
+    let push = json!({ "action": "push" });
+    app.owe_a_question();
+    assert_eq!(call(&tools, "thread:t1", "git", push.clone()).await, Ok(json!({ "denied": true })));
+    assert_eq!((app.confirms().len(), app.runs().len()), (1, 0));
+    assert_eq!(call(&tools, "thread:t1", "git", push).await, Ok(json!({ "ran": "git.push" })), "it is owed once");
+}
+
 /// Review finding: a data-changing query ran on the read path (cut with its client, never recorded, re-run by a retry).
 #[tokio::test]
 async fn a_read_that_changes_runs_as_a_change() {

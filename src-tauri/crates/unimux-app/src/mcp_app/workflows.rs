@@ -61,22 +61,24 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 blocking(move || agreed::of_workflow(&ctx, &workflow)).await
             };
             let agreed = full().await?;
+            let mut question = None;
             if !agreed.full_access.is_empty() {
                 if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
                     return Err(english(BUSY));
                 }
                 let values = vars.iter().flat_map(|(name, value)| value_lines(name, value.as_str().unwrap_or_default(), 0));
                 let values: String = values.map(|line| line + "\n").collect();
-                let mut question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, workflow.name.clone());
+                let mut text = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, workflow.name.clone());
                 if !values.is_empty() {
-                    question = question.with_diff(CatalogStore::text_diff("", &values));
+                    text = text.with_diff(CatalogStore::text_diff("", &values));
                 }
-                if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
-                    return Ok(json!({ "denied": true }));
-                }
-                if existing(&service, &call, &project)? != workflow || full().await? != agreed {
-                    return Err(OpError::message(CHANGED));
-                }
+                question = Some(text);
+            }
+            if !bridge.ask_if(&call, Gate::AlwaysConfirm, question).await? {
+                return Ok(json!({ "denied": true }));
+            }
+            if !agreed.full_access.is_empty() && (existing(&service, &call, &project)? != workflow || full().await? != agreed) {
+                return Err(OpError::message(CHANGED));
             }
             let started = blocking(move || service.workflows.run_for_agent(&workflow.id, vars, vec![agreed])).await?;
             let run_id = started.map_err(|key| english(&key))?;

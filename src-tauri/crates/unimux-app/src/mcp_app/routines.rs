@@ -180,11 +180,10 @@ async fn agreed_to_run(
         blocking(move || agreed::of_routine(&ctx, &routine)).await
     };
     let own = now().await?;
-    if !own.full_access.is_empty() {
-        let question = ConfirmText::new(CONFIRM_ROUTINE_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(None);
-        }
+    let question = (!own.full_access.is_empty())
+        .then(|| ConfirmText::new(CONFIRM_ROUTINE_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt));
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(None);
     }
     let trigger = Trigger::Routine(routine.id.clone());
     let Some(mut agreed) = agreed_to_follow(bridge, call, service, project_of(routine), trigger).await? else {

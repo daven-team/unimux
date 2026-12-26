@@ -735,13 +735,12 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             )));
         }
         let reads = redis_only_reads(&argv);
-        if !reads {
-            if read_only_conn {
-                return Err(refuse_write());
-            }
-            if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, command)).await? {
-                return Ok(json!({ "denied": true }));
-            }
+        if !reads && read_only_conn {
+            return Err(refuse_write());
+        }
+        let question = (!reads).then(|| write_question(&name, command));
+        if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(json!({ "denied": true }));
         }
         let session = Session::open(bridge, call, &conn, reads).await?;
         let out = redis_command(bridge, &session, &argv, !reads, limit).await;
@@ -754,13 +753,12 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     // The user's list as it is now (the registry's [`changes`] read it the same way a moment before).
     let reads = sql_reads(sql, dialect_of(&kind), &ask_functions(&bridge.state()));
-    if !reads {
-        if read_only_conn {
-            return Err(refuse_write());
-        }
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, sql)).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    if !reads && read_only_conn {
+        return Err(refuse_write());
+    }
+    let question = (!reads).then(|| write_question(&name, sql));
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     let session = Session::open(bridge, call, &conn, reads).await?;
     let out = sql_query(bridge, call, &session, sql, limit, reads).await;

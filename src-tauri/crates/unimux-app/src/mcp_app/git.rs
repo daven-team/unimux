@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use unimux_git::paths::{resolve as resolve_path, same_path};
 use unimux_mcp::apptools::registry::{
     CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH,
-    CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH,
+    CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH, CONFIRM_PUSH_COUNT,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -184,7 +184,7 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
             // Without the branch (a folder the user has not trusted yet) the question would say too little: the handler asks
             // once it knows it.
             let asked_by_run = pin.get("local").is_none();
-            Ok(ConfirmText { target: push_words(&pin), asked_by_run, ..text }.pin(pin))
+            Ok(ConfirmText { asked_by_run, ..push_text(&pin) }.pin(pin))
         }
         "publish" => {
             let at = place(bridge, call).await?;
@@ -196,7 +196,8 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
 }
 
 /// What push and publish pin ([`ConfirmText::pinned`]): the folder and, when its status could be read, its branch
-/// (`local`) and the panel's push target (`remote`, `branch`, `urlId`).
+/// (`local`), the panel's push target (`remote`, `branch`, `urlId`) and how many commits the remote branch does not have
+/// (`ahead`, when git knows).
 fn pin_of(at: &Place, status: Option<&Value>) -> Value {
     let mut pin = json!({ "folder": at.folder() });
     let Some(s) = status else { return pin };
@@ -206,6 +207,10 @@ fn pin_of(at: &Place, status: Option<&Value>) -> Value {
     if let Some(target) = s.get("push").filter(|p| p.is_object()) {
         for k in ["remote", "branch", "urlId"] {
             pin[k] = target.get(k).cloned().unwrap_or(Value::Null);
+        }
+        // Git counts against the upstream, and none also for one it has not fetched.
+        if let Some(ahead) = s.get("ahead").and_then(Value::as_f64).filter(|n| *n > 0.0 && target["setUpstream"] != true) {
+            pin["ahead"] = json!(ahead as u64);
         }
     }
     pin
@@ -218,6 +223,15 @@ fn push_words(pin: &Value) -> String {
     match (text("local"), text("remote"), text("branch")) {
         (Some(local), Some(remote), Some(branch)) => format!("{folder} ({local} -> {remote}/{branch})"),
         _ => folder.to_string(),
+    }
+}
+
+/// The question of a push, with the number of its commits when that is known.
+fn push_text(pin: &Value) -> ConfirmText {
+    let target = push_words(pin);
+    match pin.get("ahead").and_then(Value::as_u64) {
+        Some(count) => ConfirmText::new(CONFIRM_PUSH_COUNT, target).with("count", count.to_string()),
+        None => ConfirmText::new(CONFIRM_PUSH, target),
     }
 }
 
@@ -374,7 +388,9 @@ async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, O
     use unimux_mcp::AppActions;
     let info = once(bridge, at, "git:trust", &json!({})).await?.map_err(|e| git_error(&e))?;
     let root = info.get("root").and_then(Value::as_str).unwrap_or(at.folder()).to_string();
-    if !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_GIT_TRUST, &root).await? {
+    // It says nothing of the act, so a question that is owed about that one is still owed.
+    let about_trust = AppCall { owed: Arc::default(), ..call.clone() };
+    if !bridge.ask(&about_trust, Gate::AlwaysConfirm, CONFIRM_GIT_TRUST, &root).await? {
         let outcome = if call.unanswered.load(SeqCst) { UNANSWERED } else { "denied" };
         bridge.record(&call.cell, "git", "trust", &root, outcome);
         return Ok(false);
@@ -617,7 +633,8 @@ async fn init(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let dir = absolute(str_arg(&call.args, "dir").unwrap_or_default())?;
     let d = dir.clone();
     let full = tokio::task::spawn_blocking(move || non_empty(&d)).await.unwrap_or(None);
-    if full == Some(true) && !bridge.ask(call, Gate::Confirm, CONFIRM_INIT_NONEMPTY, &dir).await? {
+    let question = (full == Some(true)).then(|| ConfirmText::new(CONFIRM_INIT_NONEMPTY, &dir));
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
         return Ok(denied());
     }
     let state = bridge.state();
@@ -655,10 +672,11 @@ async fn clone(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let dir = absolute(str_arg(&call.args, "dir").unwrap_or_default())?;
     let d = dir.clone();
     let full = tokio::task::spawn_blocking(move || non_empty(&d)).await.unwrap_or(None);
+    let question = (full == Some(true)).then(|| ConfirmText::new(CONFIRM_CLONE_NONEMPTY, &dir));
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+        return Ok(denied());
+    }
     let (parent, name) = if full == Some(true) {
-        if !bridge.ask(call, Gate::Confirm, CONFIRM_CLONE_NONEMPTY, &dir).await? {
-            return Ok(denied());
-        }
         (dir.clone(), unimux_git::shared::clone_folder_name(&url))
     } else {
         let path = std::path::Path::new(&dir);
@@ -780,22 +798,26 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let now = pin_of(&at, Some(&s));
     if call.pinned.is_object() {
         let pin = &call.pinned;
+        let words = |pin: &Value| match pin.get("ahead").and_then(Value::as_u64) {
+            Some(count) => format!("{} with {count} new commits", push_words(pin)),
+            None => push_words(pin),
+        };
         let changed = || {
             fail(format!(
                 "The user allowed pushing {}, but this would push {}. Nothing was pushed: call push again to ask the user \
                  about it.",
-                push_words(pin),
-                push_words(&now)
+                words(pin),
+                words(&now)
             ))
         };
         if moved_folder(pin, &at) {
             return changed();
         }
         if pin.get("local").is_some() {
-            if ["local", "remote", "branch", "urlId"].iter().any(|k| pin.get(*k) != now.get(*k)) {
+            if ["local", "remote", "branch", "urlId", "ahead"].iter().any(|k| pin.get(*k) != now.get(*k)) {
                 return changed();
             }
-        } else if !bridge.ask(call, Gate::Confirm, CONFIRM_PUSH, push_words(&now)).await? {
+        } else if !bridge.ask_text(call, Gate::Confirm, push_text(&now)).await? {
             // Nothing could name the branch before the run (the folder was not trusted yet): asked with it now.
             return Ok(denied());
         }
@@ -820,7 +842,8 @@ async fn checkout(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> 
     if tracked && !create {
         return fail("There are uncommitted changes to tracked files. Commit or stash them before switching branch.");
     }
-    if !files.is_empty() && !bridge.ask(call, Gate::Confirm, CONFIRM_CHECKOUT_DIRTY, &branch).await? {
+    let question = (!files.is_empty()).then(|| ConfirmText::new(CONFIRM_CHECKOUT_DIRTY, &branch));
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
         return Ok(denied());
     }
     let Some(list) = git(bridge, call, &at, "git:branches", json!({})).await? else { return Ok(denied()) };

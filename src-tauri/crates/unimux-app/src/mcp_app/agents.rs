@@ -22,8 +22,8 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO,
-    SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION,
+    SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET, SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::service::model;
@@ -390,13 +390,13 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
-    if privileged {
+    let question = privileged.then(|| {
         let diff = CatalogStore::text_diff("", &render_agent(&def));
         let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
-        let question = ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, with_file_name(shown, name, None)).with_diff(diff);
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+        ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, with_file_name(shown, name, None)).with_diff(diff)
+    });
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     save(bridge, &agent, &def, None).await
 }
@@ -470,11 +470,10 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
         return Ok(view(&entry));
     }
     check(bridge, agent, &def, &entry.problems).await?;
-    if let Some(key) = change_question(&entry, &def) {
-        let question = ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def));
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    let question = change_question(&entry, &def)
+        .map(|key| ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def)));
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     save(bridge, agent, &def, Some(&entry.hash)).await
 }
@@ -595,14 +594,16 @@ fn refusal(reason: RefuseReason, caps: &SpawnCaps) -> OpError {
     })
 }
 
-fn reason_key(reason: ConfirmReason) -> &'static str {
-    match reason {
+/// `None` for a reason that another one says.
+fn reason_key(reason: ConfirmReason) -> Option<&'static str> {
+    Some(match reason {
         ConfirmReason::NonRootRequester => SPAWN_NON_ROOT,
         ConfirmReason::OtherProvider => SPAWN_OTHER_PROVIDER,
         ConfirmReason::HigherPermission => SPAWN_HIGHER_PERMISSION,
-        ConfirmReason::DepthTwo => SPAWN_DEPTH_TWO,
+        // It comes only with `NonRootRequester`.
+        ConfirmReason::DepthTwo => return None,
         ConfirmReason::OtherProject => SPAWN_OTHER_PROJECT,
-    }
+    })
 }
 
 /// What the new thread runs on, with the permission it really gets.
@@ -641,9 +642,9 @@ async fn spawn_question(
     };
     let launch: Vec<String> =
         [Some(provider), launch.model.clone(), Some(translate(&language, permission, &[]))].into_iter().flatten().collect();
-    let reasons: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
+    let reasons: Vec<String> = reasons.iter().filter_map(|r| reason_key(*r)).map(|key| translate(&language, key, &[])).collect();
     let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("project", project);
-    Ok(question.with("launch", launch.join(", ")).with("reasons", reasons.join(", ")).with_prompt(prompt))
+    Ok(question.with("launch", launch.join(", ")).note(SPAWN_WHY, [("reasons", reasons.join(", "))]).with_prompt(prompt))
 }
 
 fn requester(caller: &Caller, target: &ProviderId) -> Requester {
@@ -751,6 +752,15 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                     return Ok(json!({ "denied": true }));
                 }
                 allowed = Some((launch, reasons));
+            }
+            CapDecision::Allow | CapDecision::Confirm(_) if call.owed.load(SeqCst) => {
+                drop(one);
+                if !bridge.ask_if(call, Gate::AlwaysConfirm, None).await? {
+                    let is_unanswered = call.unanswered.load(SeqCst);
+                    log(if is_unanswered { SpawnOutcome::Refused(UNANSWERED) } else { SpawnOutcome::Denied }).await;
+                    return Ok(json!({ "denied": true }));
+                }
+                allowed = Some((launch, Vec::new()));
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
                 let started = start_now(bridge, &caller, agent, prompt, &project, &launch).await;

@@ -43,6 +43,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "update" => update(&bridge, &call, skill).await,
         "enable" | "disable" => {
             let enabled = call.action == "enable";
+            let mut shown = None;
             if enabled && !in_own_project(&bridge, &call, skill).await {
                 let (entry, text) = read(&bridge, skill).await?;
                 if entry.hash.is_empty() {
@@ -51,14 +52,17 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 }
                 if !entry.enabled {
                     let question = ConfirmText::new(CONFIRM_SKILL_ENABLE_OUTSIDE, named(&bridge, skill).await?);
-                    let question = question.with_diff(CatalogStore::text_diff("", &text));
-                    if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
-                        return Ok(json!({ "denied": true }));
-                    }
-                    if read(&bridge, skill).await?.1 != text {
-                        return Err(OpError::message(CHANGED));
-                    }
+                    shown = Some((question.with_diff(CatalogStore::text_diff("", &text)), text));
                 }
+            }
+            let (question, text) = shown.unzip();
+            if !bridge.ask_if(&call, Gate::AlwaysConfirm, question).await? {
+                return Ok(json!({ "denied": true }));
+            }
+            if let Some(text) = text
+                && read(&bridge, skill).await?.1 != text
+            {
+                return Err(OpError::message(CHANGED));
             }
             checked(bridge.core("skills:setEnabled", vec![json!(skill), json!(enabled)]).await?, skill)?;
             Ok(json!({ "skillRef": skill, "enabled": enabled }))
@@ -212,6 +216,7 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     let keys = [("name", name), ("description", description)].map(|(key, value)| (key.to_string(), json!(value)));
     let text = file_text(&keys.into_iter().collect(), &tidy(arg(call, "body").unwrap_or_default()));
+    let mut question = None;
     if !in_own_project(bridge, call, &new_ref).await {
         // What the save would refuse is refused before the user is asked.
         check_description(description)?;
@@ -219,10 +224,10 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             return Err(exists(&new_ref));
         }
         let diff = CatalogStore::text_diff("", &text);
-        let question = ConfirmText::new(CONFIRM_SKILL_CREATE_USER, name).with_diff(diff);
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+        question = Some(ConfirmText::new(CONFIRM_SKILL_CREATE_USER, name).with_diff(diff));
+    }
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     let answer = bridge.core("skills:save", vec![json!(new_ref), json!(text), Value::Null]).await?;
     if answer["code"] == "notFound" {
@@ -285,12 +290,15 @@ async fn update(bridge: &AppBridge, call: &AppCall, skill: &str) -> Result<Value
         }
     };
 
-    if let Some((gate, key)) = update_gate(bridge, call, skill, &entry).await {
-        let question = ConfirmText::new(key, named(bridge, skill).await?);
-        let question = question.with_diff(CatalogStore::text_diff(&text, &next));
-        if !bridge.ask_text(call, gate, question).await? {
-            return Ok(json!({ "denied": true }));
+    let (gate, question) = match update_gate(bridge, call, skill, &entry).await {
+        Some((gate, key)) => {
+            let question = ConfirmText::new(key, named(bridge, skill).await?);
+            (gate, Some(question.with_diff(CatalogStore::text_diff(&text, &next))))
         }
+        None => (Gate::Confirm, None),
+    };
+    if !bridge.ask_if(call, gate, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     let answer = bridge.core("skills:save", vec![json!(skill), json!(next), json!(entry.hash)]).await?;
     Ok(view(&entry_of(checked(answer, skill)?["entry"].take())?))
