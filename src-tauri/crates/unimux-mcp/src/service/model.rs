@@ -228,10 +228,19 @@ fn new_cell(spec: &Value, color: Option<String>) -> Value {
     Value::Object(cell)
 }
 
-fn next_tab_name(project: &Value) -> String {
-    let used: HashSet<&str> =
-        list(project, "tabs").iter().chain(list(project, "archive")).filter_map(|t| text(t, "name")).collect();
-    (1..).map(|i| format!("Grid {i}")).find(|n| !used.contains(n.as_str())).expect("a free name")
+/// What a grid is called in the languages of the app (`GRID_WORDS` of src/shared/state.ts); before a choice it is English.
+const GRID_WORDS: [(&str, &str); 6] =
+    [("en", "Grid"), ("pl", "Siatka"), ("de", "Raster"), ("es", "Cuadrícula"), ("fr", "Grille"), ("pt", "Grelha")];
+
+/// "Siatka 3": in the language of the user, with a number no grid of the project has in any language.
+fn next_tab_name(project: &Value, language: Option<&str>) -> String {
+    let number =
+        |name: &str| GRID_WORDS.iter().find_map(|(_, word)| name.strip_prefix(word)?.strip_prefix(' ')?.parse::<u32>().ok());
+    let used: HashSet<u32> =
+        list(project, "tabs").iter().chain(list(project, "archive")).filter_map(|t| number(text(t, "name")?)).collect();
+    let word = GRID_WORDS.iter().find(|(code, _)| Some(*code) == language).unwrap_or(&GRID_WORDS[0]).1;
+    let free = (1..).find(|n| !used.contains(n)).expect("a free number");
+    format!("{word} {free}")
 }
 
 /// `addTab(s, projectId, {name, color, layout, cells})`: the new tab becomes the project's active one. Answers the new tab's id
@@ -245,6 +254,7 @@ pub fn add_tab(
     specs: &[Value],
 ) -> Option<String> {
     let count = layout.get("areas").and_then(Value::as_array).map_or(0, Vec::len);
+    let language = state.pointer("/settings/language").and_then(Value::as_str).map(str::to_string);
     let p = project_mut(state, project)?;
     let mut cells: Vec<Value> = Vec::with_capacity(count);
     let shell = json!({ "profileId": "shell" });
@@ -264,7 +274,7 @@ pub fn add_tab(
             &list(&project_value, "tabs").iter().map(|t| text(t, "color").map(str::to_string)).collect::<Vec<_>>(),
         ),
     };
-    let name = name.map_or_else(|| next_tab_name(&project_value), str::to_string);
+    let name = name.map_or_else(|| next_tab_name(&project_value, language.as_deref()), str::to_string);
     let tab_id = uid();
     let tab = json!({ "id": tab_id, "color": color, "name": name, "layout": layout, "cells": cells });
     match p.get_mut("tabs").and_then(Value::as_array_mut) {
@@ -602,6 +612,13 @@ pub fn cli_name(cli: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grid_without_a_name_gets_one_in_the_language_of_the_user() {
+        let project = json!({ "tabs": [{ "name": "Grid 1" }, { "name": "Siatka 2" }, { "name": "Grid x" }], "archive": [{ "name": "Raster 3" }] });
+        assert_eq!(next_tab_name(&project, Some("pl")), "Siatka 4", "the old names stay and their numbers are taken");
+        assert_eq!(next_tab_name(&json!({ "tabs": [] }), None), "Grid 1");
+    }
 
     #[test]
     fn notices_merge_until_five_then_say_several() {

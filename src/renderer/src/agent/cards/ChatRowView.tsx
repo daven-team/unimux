@@ -25,6 +25,7 @@ import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
 import { OutcomeRow, QuestionRow } from './ApprovalCard';
 import { AssistantRow } from './AssistantRow';
+import { AutomaticRow } from './AutomaticRow';
 import { ErrorRow } from './ErrorRow';
 import { FileChangeCard } from './FileChangeCard';
 import { HelpersRow } from './HelpersRow';
@@ -76,7 +77,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   if (row.kind === 'steps') return <StepLines entries={entries} expanded={expanded} cwd={cwd} />;
   if (row.kind === 'missed') return <MissedRow entries={entries} threadId={threadId} />;
   switch (entry?.kind) {
-    case 'user': return <UserMessageRow entry={entry} />;
+    case 'user': return row.kind === 'automatic' ? <AutomaticRow entry={entry} /> : <UserMessageRow entry={entry} />;
     case 'item': return <ItemCard row={row} entry={entry} cwd={cwd} />;
     case 'turnEnd': return row.kind === 'error' ? <ErrorRow entry={entry} threadId={threadId} /> : <StoppedRow entry={entry} />;
     case 'approval': return <OutcomeRow entry={entry} />;

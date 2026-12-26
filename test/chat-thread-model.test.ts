@@ -103,7 +103,7 @@ describe('thread model', () => {
     expect(rowsOf(next, folding).map((r) => r.kind)).toEqual(['user', 'work', 'user']);
     // What a helper or a routine sends is no word of the user.
     const told = applyEvents(m, [{ type: 'turnStarted', turnId: 't1:2', origin: 'wait' }, { type: 'userMessage', itemId: 't1:2:0', text: 'done', attachments: [] }], vis);
-    expect(rowsOf(told, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed', 'user']);
+    expect(rowsOf(told, folding).map((r) => r.kind)).toEqual(['user', 'work', 'missed', 'automatic']);
     // Several stand in one row.
     const both = applyEvents(m, [{ type: 'approval', request: { ...request, requestId: 'q2' } }, { type: 'approvalDone', requestId: 'q2', decision: { optionId: '', kind: 'deny', by: 'timeout' } }], vis);
     expect(rowsOf(both, folding).filter((r) => r.kind === 'missed').map((r) => r.entryIds)).toEqual([['approval:q1', 'approval:q2']]);

@@ -75,7 +75,7 @@ it('the toasts stand above the composer of a chat, and where there is no room th
   const host = rule(css, '.ui-toast-host');
   expect(host).toContain('top: calc(var(--titlebar, 0px) + var(--space-4))');
   // No cap: it would end in the middle of a request, over its answers.
-  expect(host).toContain('bottom: calc(var(--toast-lift, 0px) + var(--space-4))');
+  expect(host).toContain('bottom: calc(max(var(--toast-lift, 0px), var(--toast-foot, 0px)) + var(--space-4))');
   // An auto margin gives way when the toasts need more than the host has; `flex-end` would push them out of the window.
   expect(host).not.toContain('justify-content');
   expect(css).toContain('.ui-toast-host > :first-child { margin-top: auto; }');

@@ -465,7 +465,7 @@ impl Conductor {
                 request.tasks.remove(member);
             }
         }
-        self.tell_routing(&request.lead_thread_id, &going, &[]);
+        self.tell_routing(&request.lead_thread_id, &[&request.id], &going, &[]);
         request.held = false;
         self.put(request);
         self.save().await;
@@ -671,7 +671,7 @@ impl Conductor {
                 self.drop_request(&request);
             } else {
                 if was_new && !self.ports.closing() {
-                    self.tell_routing(&lead, &request.routed_to, &[]);
+                    self.tell_routing(&lead, &[&request.id], &request.routed_to, &[]);
                 }
                 if !request.queued.is_empty() && self.ports.team(&channel.project_id).paused {
                     // `settle` goes on with it after the pause.
@@ -804,7 +804,8 @@ impl Conductor {
         self.ports.notice(&ThreadId(lead.to_string()), NOT_STARTED, params);
     }
 
-    fn tell_routing(&self, lead: &str, members: &[String], names: &[String]) {
+    /// `requests`: the ids of what goes to them, by which the window shows under the notice who works on it.
+    fn tell_routing(&self, lead: &str, requests: &[&str], members: &[String], names: &[String]) {
         // Two members may have one name.
         let mut seen = HashSet::new();
         let mut all: Vec<String> = members.iter().filter(|m| seen.insert(*m)).map(|m| self.called(m)).collect();
@@ -814,7 +815,7 @@ impl Conductor {
             }
         }
         if !all.is_empty() {
-            let params = BTreeMap::from([("names".to_string(), all.join(", "))]);
+            let params = BTreeMap::from([("names".to_string(), all.join(", ")), ("requests".to_string(), requests.join(","))]);
             self.ports.notice(&ThreadId(lead.to_string()), ROUTED, params);
         }
     }
@@ -921,7 +922,8 @@ impl Conductor {
         if requests.is_empty() {
             return;
         }
-        self.tell_routing(&lead.0, &members, &cells);
+        let ids: Vec<&str> = requests.iter().map(|r| r.id.as_str()).collect();
+        self.tell_routing(&lead.0, &ids, &members, &cells);
         for request in requests {
             self.put(request);
         }

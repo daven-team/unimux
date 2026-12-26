@@ -7,6 +7,9 @@ import {
   isFinished, planMove, posixBasename, posixNormalize, posixParent, symbolicMode, validRemotePath, type DeleteCount, type EntryKind, type TransferItem, type TransferRequest,
 } from './sftp';
 
+/** Narrower than this (px), the tab shows one side at a time. */
+export const SFTP_BOTH_SIDES = 640;
+
 // ── entries ─────────────────────────────────────────────────────────────────
 
 /** What both panes show of an entry (local and remote entries both fit). */

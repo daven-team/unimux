@@ -512,7 +512,7 @@ fn workers(facts: &Facts) -> Vec<Worker> {
         source: Source::Thread(thread.id.0.clone()),
         face: faces::face(&facts.agents, &thread.agent_ref, Mood::Working),
         name: name_of(facts, thread),
-        line: one_line(if thread.title.trim().is_empty() { "" } else { &thread.title }, 90),
+        line: one_line(unimux_chat::thread_rules::shown_title(thread), 90),
         target: NoticeTarget::Thread { thread_id: thread.id.0.clone() },
     });
     let cells = facts.clis.iter().filter(|cell| cell.status == "working").map(|cell| Worker {

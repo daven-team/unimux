@@ -10,6 +10,7 @@ import type { Routine } from '../../../shared/routines';
 import { findCell, getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
 import { cellTitle } from '../cellNames';
+import { shownTitle } from '../agent/machineLine';
 import { useAgentNames } from '../catalog/useAgentNames';
 
 export interface CardOwner {
@@ -20,7 +21,7 @@ export interface CardOwner {
 
 /** What tells the owner of a card or a page. */
 type Owned = { ownerKind: OwnerKind; ownerId: string };
-type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'agentRef' | 'provider' | 'updatedAt' | 'automation'>;
+type OwnerThread = Pick<ChatThread, 'id' | 'title' | 'titleSource' | 'agentRef' | 'provider' | 'updatedAt' | 'automation'>;
 type OwnerRoutine = Pick<Routine, 'id' | 'name' | 'target'>;
 
 const BUILTIN = 'builtin:';
@@ -54,12 +55,12 @@ export function cardOwner(
     const target = routine?.target;
     const cli = target?.kind === 'cell' ? s.profiles.find((p) => p.id === target.profileId)?.cli : undefined;
     const provider = cli && cli !== 'shell' ? cli : newest?.provider ?? null;
-    return { label: routine?.name.trim() || newest?.title.trim() || tr('Usunięte zadanie'), provider };
+    return { label: routine?.name.trim() || shownTitle(newest ?? '').trim() || tr('Usunięte zadanie'), provider };
   }
   if (ownerKind === 'thread') {
     const thread = threads.find((t) => t.id === ownerId);
     if (!thread) return { label: tr('Nieznana rozmowa'), provider: null };
-    return { label: thread.title.trim() || providerDisplayName(thread.provider, s.settings), provider: thread.provider };
+    return { label: shownTitle(thread).trim() || providerDisplayName(thread.provider, s.settings), provider: thread.provider };
   }
   if (ownerId.startsWith(BUILTIN)) {
     const provider = ownerId.slice(BUILTIN.length);

@@ -48,6 +48,11 @@ it('stays short with thirty servers and many agents: the one used last first, th
   expect(sub('new-menu-worktree').map(labelOf)).toEqual(['Codex', 'Claude']);
 });
 
+it('has an icon in front of every row', () => {
+  const rows = newMenuItems({ project: project(1), agents: agents(7), isRepo: true }).filter((i: any) => i.onSelect);
+  expect(rows.filter((i: any) => !i.icon && !i.media).map(labelOf)).toEqual([]);
+});
+
 it('has no copy of the project outside Git, and offers to install what is missing', () => {
   const items = newMenuItems({ project: project(1), agents: [], isRepo: false });
   expect(items.some((i: any) => i.testId === 'new-menu-worktree' || i.testId === 'new-menu-more-agents')).toBe(false);

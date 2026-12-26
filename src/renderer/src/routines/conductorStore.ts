@@ -20,15 +20,18 @@ export function useChannels(projectId: string): readonly ConductorChannel[] {
 }
 
 /** The threads of a channel, the last used first. */
-export function useChannelThreads({ id, projectId }: ConductorChannel): readonly ChatThread[] {
+export function useChannelThreads({ id, projectId }: Pick<ConductorChannel, 'id' | 'projectId'>): readonly ChatThread[] {
   const threads = useThreads({ projectId });
   return useMemo(() => threads.filter((t) => t.channelId === id), [threads, id]);
 }
 
-/** The requests of a channel, the oldest first, read again whenever they change. */
-export function useRequests(channelId: string): readonly ConductorRequestView[] {
-  const [read, setRead] = useState<{ of: string; requests: readonly ConductorRequestView[] }>({ of: channelId, requests: [] });
+const NO_REQUESTS: readonly ConductorRequestView[] = [];
+
+/** The requests of a channel, the oldest first, read again whenever they change; none without a channel. */
+export function useRequests(channelId: string | undefined): readonly ConductorRequestView[] {
+  const [read, setRead] = useState<{ of?: string; requests: readonly ConductorRequestView[] }>({ requests: NO_REQUESTS });
   useEffect(() => {
+    if (channelId === undefined) return undefined;
     // The answers may come in another order than the questions.
     let last = 0;
     const load = () => {
@@ -42,17 +45,12 @@ export function useRequests(channelId: string): readonly ConductorRequestView[] 
       off();
     };
   }, [channelId]);
-  return read.of === channelId ? read.requests : [];
+  return read.of === channelId ? read.requests : NO_REQUESTS;
 }
 
 /** The agent of a member, for its face; a cell or an agent that is gone has none. */
 export function useMemberAgent(ref: string): AgentSummary | undefined {
   return useAgentDirectory().find((a) => a.agentRef === ref);
-}
-
-export function routingLine(req: ConductorRequestView, name: (ref: string) => string): string {
-  const names = req.routedTo.map((ref) => (req.queued.includes(ref) ? tr('{name} (czeka)', { name: name(ref) }) : name(ref)));
-  return tr('Przekazuję do: {names}', { names: names.join(', ') });
 }
 
 /** Whoever has something of a request: those it goes to, then those it no longer goes to that had begun. */

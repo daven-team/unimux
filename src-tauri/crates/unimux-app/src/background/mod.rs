@@ -384,7 +384,7 @@ fn next_routine(ctx: &AppContext) -> Option<i64> {
 /// the pause of the automations does not hold them. Nothing is started to find out.
 fn resumes(ctx: &AppContext) -> Vec<(i64, String)> {
     let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
-    let mut found: Vec<_> = threads.into_iter().filter_map(|thread| Some((thread.resume_at?, thread.title))).collect();
+    let mut found: Vec<_> = threads.into_iter().filter_map(|thread| Some((thread.resume_at?, unimux_chat::thread_rules::shown_title(&thread).to_string()))).collect();
     found.sort_by_key(|(at, _)| *at);
     found
 }

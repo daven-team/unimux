@@ -233,9 +233,9 @@ export const getUi = () => useStore.getState().ui;
 export const update = (fn: (s: AppState) => AppState) => useStore.getState().update(fn);
 export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => useStore.getState().setUi(patch);
 
-/** The 1.2.8 toast call of the whole app: a neutral note, or a danger one for errors (ui/Toast.tsx shows and times them). */
-export function toast(text: string, kind: 'info' | 'error' = 'info'): void {
-  showToast({ tone: kind === 'error' ? 'danger' : 'neutral', text });
+/** The 1.2.8 toast call of the whole app: a neutral note, or a danger one for errors (ui/Toast.tsx shows and times them). `detail`: a full path, on hover. */
+export function toast(text: string, kind: 'info' | 'error' = 'info', detail?: string): void {
+  showToast({ tone: kind === 'error' ? 'danger' : 'neutral', text, detail });
 }
 
 let dialogIds = 0;

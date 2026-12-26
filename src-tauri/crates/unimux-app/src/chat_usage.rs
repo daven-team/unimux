@@ -10,6 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use unimux_agents::context::tracker::{find_claude_transcript, find_codex_rollout};
 use unimux_agents::context::usage::TranscriptUsageState;
@@ -56,6 +58,60 @@ impl UsageSink for ChatUsageSink {
             }
             ledger.activity(activity);
         });
+    }
+}
+
+/// The running ledger as a sink, once there is one.
+type RunningSink = Box<dyn Fn() -> Option<Arc<dyn UsageSink>> + Send + Sync>;
+
+/// The sink of the chat service until the ledger runs, which is a few seconds after the first paint: it keeps what an early
+/// turn reports and hands it on then, in its order. The chat does not start the ledger.
+pub struct EarlyUsage {
+    held: Arc<Mutex<Vec<Early>>>,
+    started: StartedGate,
+    running: Arc<RunningSink>,
+}
+
+/// Gives a future that ends once the ledger runs or could not start.
+type StartedGate = Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
+enum Early {
+    Usage(Vec<UsageObservation>),
+    Activity(TurnActivity),
+}
+
+impl EarlyUsage {
+    pub fn new(started: StartedGate, running: RunningSink) -> Self {
+        Self { held: Arc::default(), started, running: Arc::new(running) }
+    }
+
+    /// Everything kept waits for the start by itself, so that nothing that comes while the ledger starts stays behind.
+    fn keep(&self, early: Early) {
+        self.held.lock().push(early);
+        let (held, running, started) = (self.held.clone(), self.running.clone(), (self.started)());
+        tokio::spawn(async move {
+            started.await;
+            let sink = running();
+            // Held over all of it: the order stays.
+            for early in held.lock().drain(..) {
+                match (early, &sink) {
+                    (Early::Usage(batch), Some(sink)) => sink.observe(batch),
+                    (Early::Activity(activity), Some(sink)) => sink.activity(activity),
+                    // The start of the ledger failed.
+                    (_, None) => {}
+                }
+            }
+        });
+    }
+}
+
+impl UsageSink for EarlyUsage {
+    fn observe(&self, batch: Vec<UsageObservation>) {
+        self.keep(Early::Usage(batch));
+    }
+
+    fn activity(&self, activity: TurnActivity) {
+        self.keep(Early::Activity(activity));
     }
 }
 

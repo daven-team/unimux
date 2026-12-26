@@ -1,5 +1,6 @@
 // Notes (1.0.7), the renderer's side outside the Library column: new notes (blank, from a template, from a selection, from
 // files), a note as a tab, export and pasted images. The Library column and the note tab both use these.
+import { fileName } from './agent/chatText';
 import type { Cell, Note } from '../../shared/types';
 import { NOTE_LIMITS } from '../../shared/notes';
 import { libraryFields, libraryItems } from '../../shared/library';
@@ -166,7 +167,7 @@ export function pickNoteFiles(): void {
 /** Saves the note as a file where the user picks (Markdown as .md, a note in another language with its own extension). */
 export async function exportNote(note: Note): Promise<void> {
   const r = await window.mc.notes.exportFile(exportFileName(note.name.trim() || tr('Notatka bez nazwy'), note.language), note.text);
-  if (r.ok) toast(tr('Zapisano notatkę w {path}', { path: r.path ?? '' }));
+  if (r.ok) toast(tr('Zapisano notatkę w {path}', { path: fileName(r.path ?? '') }), 'info', r.path);
   else if (!r.cancelled) toast(tr('Nie udało się zapisać notatki do pliku.'), 'error');
 }
 

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { planRemoteMove, safeEntryName, sftpErrorText, validRemoteName, posixBasename, posixJoin, posixParent, type SftpErrorCode, type TransferRequest } from '../../../../shared/sftp';
 import {
-  deleteCountText, deleteNames, DRIVES, dropRequest, isFolderLike, resolveDrop, SFTP_DRAG_MIME, transfersText, outsideFolder, localBasename, localCrumbs, localJoin, localParent, planLocalMove, rememberLocalPath, rememberRemotePath, remoteCrumbs,
+  SFTP_BOTH_SIDES, deleteCountText, deleteNames, DRIVES, dropRequest, isFolderLike, resolveDrop, SFTP_DRAG_MIME, transfersText, outsideFolder, localBasename, localCrumbs, localJoin, localParent, planLocalMove, rememberLocalPath, rememberRemotePath, remoteCrumbs,
   type PaneEntry, type SftpDragPayload,
 } from '../../../../shared/sftpView';
 import { needsHome, resolveLocalInput, resolveRemoteInput } from '../../../../shared/sftpPathInput';
@@ -16,7 +16,7 @@ import { askChoice, askText, getS, toast, update, useStore } from '../../store';
 import { sshContext } from '../../ssh';
 import { useSshStore } from '../../sshStore';
 import { connectSftp, disconnectSftp, enqueueTransfer, openHostPicker, pathFlavor } from '../../sftp';
-import { useSftpStore } from '../../sftpStore';
+import { isPickingHost, useSftpStore } from '../../sftpStore';
 import type { MenuItem } from '../../ui/types';
 import { cx } from '../../ui/cx';
 import { Badge, Button, SegmentedControl, Spinner } from '../../ui';
@@ -38,8 +38,6 @@ import { followMoves, markDeleted } from '../../files';
 /** Sessions whose start folder a mounted view already showed (kept across remounts of the view). */
 const shownSessions = new Set<string>();
 
-/** Narrower than this (px), one side shows at a time. */
-const BOTH_SIDES = 640;
 type Side = 'local' | 'remote';
 
 export function SftpView() {
@@ -58,7 +56,7 @@ export function SftpView() {
   const connected = !!sessionId && session?.state === 'connected';
   const [front, setFront] = useState<Side>('remote');
   const [width, setWidth] = useState(0);
-  const isSingle = width > 0 && width < BOTH_SIDES;
+  const isSingle = width > 0 && width < SFTP_BOTH_SIDES;
   const view = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = view.current;
@@ -394,7 +392,7 @@ export function SftpView() {
 
   // ── the start of a head: whose files, or the switch between both sides ──
   const status = !session ? '' : session.state === 'connected' ? tr('połączono') : session.state === 'connecting' ? tr('łączenie…') : session.state === 'error' ? tr('błąd połączenia') : tr('rozłączono');
-  const isPicking = pickerOpen || !session || (!sessionId && session.state !== 'error');
+  const isPicking = isPickingHost({ pickerOpen, session, sessionId }) || !session;
   const remoteName = !isPicking && host ? host.label : tr('Serwer');
   const remoteDot = !isPicking && host && <span data-testid="sftp-state" className={`sftp-dot ${session.state}`} role="img" aria-label={status} title={status} />;
   const sudoBadge = connected && !isPicking && session.sudo && <Badge tone="warning" testId="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</Badge>;

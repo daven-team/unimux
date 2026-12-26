@@ -2,7 +2,7 @@
 import { memo, useContext } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
 import { shortText } from '../../../../shared/secretMask';
-import { LABEL_CHARS, stepLabel } from '../../../../shared/stepLabel';
+import { LABEL_CHARS, pastLabel, stepLabel } from '../../../../shared/stepLabel';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -46,13 +46,23 @@ function iconOf(item: ChatItem): IconName {
 /** The first words of a thought, without its signs of Markdown. */
 const thought = (text: string): string => shortText(text.trimStart().split('\n', 1)[0].replace(/[*_`#]+/g, '').trim(), LABEL_CHARS * 2);
 
-function useStepText(item: ChatItem): string {
+/** Whether nothing came of a step that is over: it never ran, or it changed or read nothing. */
+function isUndone(item: ChatItem, isRefused: boolean): boolean {
+  if (item.kind === 'command') return isRefused;
+  return item.kind === 'fileChange' ? item.changes.length === 0 : hasFailed(item);
+}
+
+/** In the present only while it runs. */
+function useStepText({ item, streaming, isStopped }: ItemEntry): string {
   const { tr } = useI18n();
   const isCompact = useContext(CompactChat);
-  if (item.kind === 'reasoning') return visibleText(thought(item.text)) || tr('Myśli');
+  const isRefused = useContext(RefusedSteps).has(item) && !isStopped;
+  const isRunning = streaming || item.kind === 'subagent' && item.status === 'running';
+  if (item.kind === 'reasoning') return visibleText(thought(item.text)) || tr(isRunning ? 'Myśli' : 'Namysł');
   if (item.kind === 'toolCall' && questionsOfCall(item)) return tr('Pytanie agenta');
   if (item.kind === 'fileChange' && isCompact && item.changes.length > 1) return visibleText(item.changes.map(({ path }) => fileName(path)).join(', '));
-  const label = stepLabel(item);
+  const now = stepLabel(item);
+  const label = now && !isRunning ? pastLabel(now, isUndone(item, isRefused)) : now;
   return !label ? '' : visibleText('text' in label ? label.text : tr(label.key, label.params));
 }
 
@@ -75,7 +85,7 @@ function ItemLine({ entry, expanded, cwd }: { entry: ItemEntry; expanded?: boole
   const isCompact = useContext(CompactChat);
   const isRefused = useContext(RefusedSteps).has(item);
   const [isChosen, toggle] = useExpanded(`step:${itemKey(item)}`, expanded);
-  const text = useStepText(item);
+  const text = useStepText(entry);
   // A change that was declined or failed changed no file, and a thought may still have no word.
   const isEmpty = item.kind === 'fileChange' ? item.changes.length === 0 : item.kind === 'reasoning' && item.text.trim() === '';
   const canOpen = !isCompact && !isEmpty;

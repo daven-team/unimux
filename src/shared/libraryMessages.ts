@@ -46,7 +46,7 @@ export const libraryMessages = {
   'Tagi oddzielone przecinkami': ['Tags separated by commas', 'Tags durch Kommas getrennt', 'Etiquetas separadas por comas', 'Tags séparés par des virgules', 'Tags separadas por vírgulas'],
   'Pokaż w bibliotece': ['Show in the library', 'In der Bibliothek zeigen', 'Mostrar en la biblioteca', 'Afficher dans la bibliothèque', 'Mostrar na biblioteca'],
   'Wróć do biblioteki': ['Back to the library', 'Zurück zur Bibliothek', 'Volver a la biblioteca', 'Retour à la bibliothèque', 'Voltar à biblioteca'],
-  'Usunąć „{name}”?': ['Delete "{name}"?', '„{name}“ löschen?', '¿Eliminar «{name}»?', 'Supprimer « {name} » ?', 'Eliminar «{name}»?'],
+  'Usunąć „{name}”?': ['Delete “{name}”?', '„{name}“ löschen?', '¿Eliminar «{name}»?', 'Supprimer « {name} » ?', 'Eliminar «{name}»?'],
   'Limit notatek to {count}. Usuń jakąś notatkę, aby zamienić ten prompt.': [
     'Notes are limited to {count}. Delete a note to change this prompt.',
     'Es sind höchstens {count} Notizen möglich. Lösche eine Notiz, um diesen Prompt umzuwandeln.',

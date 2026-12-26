@@ -68,7 +68,7 @@ export function newMenuItems({ project, agents, isRepo }: NewMenuSources): MenuI
     ...(isFull ? [{ header: tr('Siatka jest pełna ({count})', { count: MAX_CELLS }) }] : []),
     ...clis.map((p) => profileItem(p, isFull)),
     ...own.slice(0, OWN_SHOWN),
-    ...(own.length > OWN_SHOWN ? [{ id: 'more-agents', label: tr('Więcej agentów'), disabled: isFull, testId: 'new-menu-more-agents', submenu: own.slice(OWN_SHOWN) }] : []),
+    ...(own.length > OWN_SHOWN ? [{ id: 'more-agents', label: tr('Więcej agentów'), icon: 'agent' as const, disabled: isFull, testId: 'new-menu-more-agents', submenu: own.slice(OWN_SHOWN) }] : []),
     ...shells.map((p) => profileItem(p, isFull)),
     ...(hasHosts ? [{ id: 'ssh', label: tr('Serwer SSH'), icon: 'server' as const, disabled: isFull, testId: 'new-menu-ssh', submenu: hosts }] : hosts),
     // A copy that cannot be made says so itself.
@@ -80,7 +80,7 @@ export function newMenuItems({ project, agents, isRepo }: NewMenuSources): MenuI
     ...(detachedId === null ? [
       LINE,
       { id: 'new-grid', label: `${tr('Nowa siatka')}…`, icon: 'grid' as const, shortcut: shortcutText('grid.new') || undefined, testId: 'new-menu-grid', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
-      ...(templates.length > 0 ? [{ id: 'templates', label: tr('Z szablonu'), testId: 'new-menu-templates', submenu: templates }] : []),
+      ...(templates.length > 0 ? [{ id: 'templates', label: tr('Z szablonu'), icon: 'copy' as const, testId: 'new-menu-templates', submenu: templates }] : []),
     ] : []),
   ];
 }

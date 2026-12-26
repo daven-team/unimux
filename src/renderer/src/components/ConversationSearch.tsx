@@ -4,8 +4,12 @@
 // of main (src/convsearch); this view only asks it.
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { markText, normalizeFolder, parseTerms, type ConvHit, type ConvQuery, type ConvSearchResult, type ConvTranscript } from '../../../shared/convSearch';
+import { CLI_NAMES } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
 import { formatAgo } from '../../../shared/i18n';
+import { isMachineText } from '../../../shared/machineText';
+import { modelText } from '../agent/chatText';
+import { machineLine, shownTitle } from '../agent/machineLine';
 import { copySessionId, focusedCellUse, openCellOf, resumeConversation, type FocusedUse } from '../conversationSearch';
 import { useI18n } from '../i18n';
 import { closeModal, setUi, useStore } from '../store';
@@ -31,6 +35,20 @@ function Marked({ text, marks }: { text: string; marks: Array<[number, number]> 
   });
   if (at < text.length) out.push(text.slice(at));
   return <>{out}</>;
+}
+
+interface Said { role: 'user' | 'assistant'; text: string; cut?: boolean }
+
+const isMachine = ({ role, text, cut }: Said): boolean => role === 'user' && isMachineText(text, cut);
+
+function Role({ role, text, cut }: Said) {
+  const { tr } = useI18n();
+  const isByUser = role === 'user' && !isMachine({ role, text, cut });
+  return <span className={`conv-role ${isByUser ? 'user' : 'assistant'}`}>{isByUser ? tr('Ty') : role === 'user' ? 'unimux' : tr('Agent')}</span>;
+}
+
+function MessageText({ message: { text, cut }, terms }: { message: ConvTranscript['messages'][number]; terms: ReturnType<typeof parseTerms> }) {
+  return <div className="conv-msg-text"><Marked text={text} marks={markText(text, terms)} />{cut ? ' …' : ''}</div>;
 }
 
 const baseName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
@@ -167,7 +185,6 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
     if (result.error) return tr('Wyszukiwanie nie powiodło się: {error}', { error: result.error });
     const parts = [tr('Rozmowy: {count} z {all}', { count: result.total, all: result.conversations })];
     if (result.indexing) parts.push(tr('Indeksowanie: {done} z {total} plików', { done: result.indexing.done, total: result.indexing.total }));
-    else parts.push(`${result.tookMs} ms`);
     if (result.total > hits.length) parts.push(tr('Pokazano najnowsze {count}', { count: hits.length }));
     return parts.join(' · ');
   })();
@@ -222,8 +239,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
               <div key={`${h.cli}:${h.id}`} id={`${listId}-${i}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={h === current} className="conv-hit"
                 onMouseDown={() => { setSel(i); setFocusIndex(null); }} onDoubleClick={() => resume(h, 'newCell')}>
                 <div className="conv-hit-head">
-                  <Badge provider={h.cli}>{h.cli}</Badge>
-                  <span data-testid="conv-title" className="conv-title" title={h.title}><Marked text={h.title} marks={h.titleMarks} /></span>
+                  <Badge provider={h.cli}>{CLI_NAMES[h.cli]}</Badge>
+                  <span data-testid="conv-title" className="conv-title" title={shownTitle(h.title)}>{shownTitle(h.title) === h.title ? <Marked text={h.title} marks={h.titleMarks} /> : shownTitle(h.title)}</span>
                   <span className="conv-time" title={new Date(h.updatedAt).toLocaleString(language)}>{formatAgo(language, h.updatedAt)}</span>
                 </div>
                 <div className="conv-hit-meta">
@@ -233,7 +250,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 {h.snippets.map((sn) => (
                   <div key={sn.index} className="conv-snippet"
                     onMouseDown={(e) => { e.stopPropagation(); setSel(i); setFocusIndex(sn.index); }}>
-                    <span className={`conv-role ${sn.role}`}>{sn.role === 'user' ? tr('Ty') : tr('Agent')}</span>
+                    <Role role={sn.role} text={sn.text} cut={!sn.before && sn.after} />
                     <span className="conv-snippet-text">{sn.before ? '… ' : ''}<Marked text={sn.text} marks={sn.marks} />{sn.after ? ' …' : ''}</span>
                   </div>
                 ))}
@@ -245,10 +262,10 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
           {current ? (
             <>
               <div className="conv-preview-head">
-                <div className="conv-preview-title" title={current.title}>{current.title}</div>
+                <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
                 <div className="conv-preview-meta">
-                  <Badge provider={current.cli}>{current.cli}</Badge>
-                  {current.model && <span>{current.model}</span>}
+                  <Badge provider={current.cli}>{CLI_NAMES[current.cli]}</Badge>
+                  {current.model && <span title={current.model}>{modelText(current.model)}</span>}
                   <span title={current.cwd}>{current.cwd}</span>
                   <span>{tr('Wiadomości: {count}', { count: current.messages })}</span>
                   <span title={new Date(current.startedAt).toLocaleString(language)}>{tr('Rozpoczęta {when}', { when: formatAgo(language, current.startedAt) })}</span>
@@ -263,9 +280,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                         onClick={() => resume(current, 'cell')}>{tr('Wznów w aktywnej komórce')}</Button>
                     </>
                   )}
-                  <Button testId="conv-copy-id" size="sm" onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</Button>
+                  <Button testId="conv-copy-id" size="sm" title={current.id} onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</Button>
                   <Button testId="conv-export" size="sm" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</Button>
-                  <span className="conv-id" title={current.id}>{current.id}</span>
                 </div>
               </div>
               <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>
@@ -274,10 +290,12 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 {transcript?.file === current.file && transcript.data.messages.map((m, i) => (
                   <div key={i} data-testid="conv-msg" data-state={i === target ? 'target' : undefined} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
                     <div className="conv-msg-head">
-                      <span className={`conv-role ${m.role}`}>{m.role === 'user' ? tr('Ty') : tr('Agent')}</span>
+                      <Role role={m.role} text={m.text} cut={m.cut} />
                       {m.ts > 0 && <span>{new Date(m.ts).toLocaleString(language)}</span>}
                     </div>
-                    <div className="conv-msg-text"><Marked text={m.text} marks={markText(m.text, terms)} />{m.cut ? ' …' : ''}</div>
+                    {isMachine(m)
+                      ? <details className="conv-machine" open={i === target}><summary>{machineLine(m.text)}</summary><MessageText message={m} terms={terms} /></details>
+                      : <MessageText message={m} terms={terms} />}
                   </div>
                 ))}
                 {transcript?.file === current.file && transcript.data.capped && <div className="conv-note">{tr('Dalsza część rozmowy jest za długa, żeby ją tu pokazać.')}</div>}

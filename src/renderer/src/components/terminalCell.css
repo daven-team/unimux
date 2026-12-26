@@ -50,7 +50,6 @@
   border-radius: var(--radius-xs); color: var(--text-secondary);
 }
 .terminal-cell.colored .cell-avatar { background: color-mix(in srgb, var(--cc) 28%, transparent); color: var(--text-primary); }
-.terminal-cell .cell-initials { font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1; }
 /* The mark is cut out of the avatar by a ring of the header's colour. */
 .terminal-cell .cell-avatar-button .cell-mark {
   position: absolute; right: 0; bottom: 0; width: var(--icon-sm); height: var(--icon-sm);

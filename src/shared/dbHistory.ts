@@ -39,6 +39,12 @@ export const DB_HISTORY_LIMITS = {
 } as const;
 export const DB_HISTORY_VERSION = 1;
 
+/** How a query the user stopped is kept: its error is the word for that, in the language the app had then. Earlier builds put what the server said behind it. */
+const STOPPED: ReadonlySet<string> = new Set(['Anulowano', 'Cancelled', 'Abgebrochen', 'Cancelado', 'Annulé']);
+
+/** Whether the statement failed; one the user stopped did not. */
+export const hasFailedInHistory = ({ ok, error }: Pick<DbHistoryItem, 'ok' | 'error'>): boolean => !ok && !(error !== undefined && STOPPED.has(error.split(': ', 1)[0]));
+
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** An entry as stored or sent, or null when it cannot be used. */

@@ -5,9 +5,11 @@ import { describeLayout } from '../../../shared/layout';
 import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
 import { normalizePanelWidth } from '../../../shared/panels';
+import { providerDisplayName } from '../../../shared/providers';
 import { splitAddress } from '../../../shared/linkTrust';
 import type { ProjectIcon, SessionInfo } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
+import { shownTitle } from '../agent/machineLine';
 import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '../store';
 import { AuthModal } from './AuthModal';
 import { InstallModal } from './InstallModal';
@@ -232,7 +234,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
-    if (project) void window.mc.listSessions(project.path).then(setSessions);
+    if (project) void window.mc.listSessions(project.path).then((all) => setSessions(all.map((x) => ({ ...x, title: shownTitle(x.title) }))));
   }, [project?.path]);
 
   const openIds = useMemo(() => {
@@ -310,12 +312,11 @@ function HistoryModal({ projectId }: { projectId: string }) {
 
 /** The agent of a conversation or a closed cell, in its colour; a plain shell stays neutral. */
 function CliBadge({ cli }: { cli: string }) {
-  return cli === 'shell' ? <Badge>{cli}</Badge> : <Badge provider={cli}>{cli}</Badge>;
+  const { tr } = useI18n();
+  return cli === 'shell' ? <Badge>{tr('Terminal')}</Badge> : <Badge provider={cli}>{providerDisplayName(cli, {})}</Badge>;
 }
 
 // ── project editor ──────────────────────────────────────────────────────────
-
-const EMOJIS = ['📁', '🚀', '🤖', '⚡', '🔥', '🎯', '💎', '🧠', '🛠️', '🌐', '📦', '🎮', '🧪', '📊', '💬', '🔒', '🎨', '🦄', '🐙', '☕'];
 
 /** Downscales an image file to a 96×96 PNG data URL (keeps state.json small). */
 function readIcon(file: File): Promise<string> {
@@ -432,14 +433,6 @@ function ProjectEditor({ projectId }: { projectId: string }) {
           <div className="modals-colors">
             {PROJECT_COLORS.map((c) => (
               <button key={c} type="button" style={{ background: c }} title={c} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={c === color} onClick={() => setColor(c)} />
-            ))}
-          </div>
-        </Group>
-        <Group label={tr("Ikona")}>
-          <div className="modals-icons">
-            <button type="button" title={tr("Inicjał projektu")} aria-label={tr("Inicjał projektu")} aria-pressed={!icon} onClick={() => setIcon(undefined)}>{name.trim().charAt(0).toUpperCase() || '?'}</button>
-            {EMOJIS.map((e) => (
-              <button key={e} type="button" title={tr('Ikona {icon}', { icon: e })} aria-label={tr('Ikona {icon}', { icon: e })} aria-pressed={icon?.kind === 'emoji' && icon.value === e} onClick={() => setIcon({ kind: 'emoji', value: e })}>{e}</button>
             ))}
           </div>
         </Group>

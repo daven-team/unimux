@@ -11,11 +11,12 @@ import {
   type RightDetail, type RightState, type RightTab, type RightView, type RightWork,
 } from '../../../shared/rightPanel';
 import { sidePanelFolded } from '../../../shared/sidebarPanels';
+import { SFTP_BOTH_SIDES } from '../../../shared/sftpView';
 import { splitFits } from '../../../shared/splitView';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
-import { useSftpStore } from '../sftpStore';
+import { isPanelAside, useSftpStore } from '../sftpStore';
 import { getS, setUi, update, useStore } from '../store';
 import { detachedId } from '../windowRole';
 import { getAppMode } from './appModeActions';
@@ -112,9 +113,9 @@ export function frameNow(): FrameNow {
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
   const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
-  const fit = (isDivided: boolean): Frame => fitFrame({
+  const fit = (isDivided: boolean, hasLeft = isLeftOpen): Frame => fitFrame({
     available: st.available,
-    left: detachedId === null && isLeftOpen ? st.live.sidebar ?? s.sidebarWidth : null,
+    left: detachedId === null && hasLeft ? st.live.sidebar ?? s.sidebarWidth : null,
     right: view.isOpen ? st.live.snippets ?? s.snippetsWidth : null,
     last: page === null ? st.last : st.pageLast,
     rail: RAIL,
@@ -128,6 +129,10 @@ export function frameNow(): FrameNow {
   if (surface === 'split' && !splitFits(workWidth(frame, st.available))) {
     surface = useFileStore.getState().activeFileId === fileId ? 'file' : 'grid';
     frame = fit(false);
+  }
+  // Both sides of SFTP have no room beside the SSH panel, and one of them is, or was, the list of the same hosts.
+  if (surface === 'sftp' && page === null && ui.sidebarView === 'ssh' && frame.left > 0 && workWidth(frame, st.available) < SFTP_BOTH_SIDES) {
+    if (isPanelAside(useSftpStore.getState())) frame = fit(true, false);
   }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
   const next: FrameNow = { ...frame, surface, page, work, workKey, view };

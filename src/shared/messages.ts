@@ -112,6 +112,7 @@ import { agentPanelMessages } from './agentPanelMessages';
 import { settingsCalmMessages } from './settingsCalmMessages';
 import { islandMessages } from './islandMessages';
 import { dockMessages } from './dockMessages';
+import { groupLookMessages } from './groupLookMessages';
 import { smallChatMessages } from './smallChatMessages';
 import { providerPageMessages } from './providerPageMessages';
 import { limitsMessages } from './limitsMessages';
@@ -221,6 +222,7 @@ const agentAppMessages = {
   ...islandMessages,
   ...dockMessages,
   ...smallChatMessages,
+  ...groupLookMessages,
   ...providerPageMessages,
   ...limitsMessages,
   ...dashboardCalmMessages,
@@ -432,8 +434,6 @@ const ownMessages = {
   'Użyj inicjału': ['Use initial', 'Initiale verwenden', 'Usar inicial', 'Utiliser l’initiale', 'Usar inicial'],
   'Podgląd na liście projektów': ['Preview in projects list', 'Vorschau in der Projektliste', 'Vista previa en la lista de proyectos', 'Aperçu dans la liste des projets', 'Pré-visualização na lista de projetos'],
   'Kolor {color}': ['Color {color}', 'Farbe {color}', 'Color {color}', 'Couleur {color}', 'Cor {color}'],
-  'Inicjał projektu': ['Project initial', 'Projektinitiale', 'Inicial del proyecto', 'Initiale du projet', 'Inicial do projeto'],
-  'Ikona {icon}': ['Icon {icon}', 'Symbol {icon}', 'Icono {icon}', 'Icône {icon}', 'Ícone {icon}'],
   'Nie udało się otworzyć wyboru folderu.': ['Could not open the folder picker.', 'Ordnerauswahl konnte nicht geöffnet werden.', 'No se pudo abrir el selector de carpetas.', 'Impossible d’ouvrir le sélecteur de dossier.', 'Não foi possível abrir o seletor de pastas.'],
   'Zwiń folder': ['Collapse folder', 'Ordner zuklappen', 'Contraer carpeta', 'Replier le dossier', 'Recolher pasta'],
   'Rozwiń folder': ['Expand folder', 'Ordner aufklappen', 'Expandir carpeta', 'Déplier le dossier', 'Expandir pasta'],

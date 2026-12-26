@@ -2,6 +2,7 @@
 // connection needs comes first, the rest waits under "Więcej". "Testuj" connects with the typed values; a login question of the
 // connection stands in the place of the fields until it is answered. A SQLite connection (1.0.6) is a file: its path (typed,
 // picked, or a new empty file). The password goes to the DB vault; the form only knows whether one is saved.
+import { fileName } from '../../agent/chatText';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DB_DEFAULT_PORT, DB_TLS_MODES, dbConnectionToDraft, dbTlsModeLabel, dbTlsWarning, fileBaseName, isSqlKind, validateDbDraft, type DbConnection, type DbConnectionDraft, type DbConnectionInput, type DbDraftField, type DbKind, type DbPasswordChange, type DbTestResult, type DbTlsMode } from '../../../../shared/db';
 import type { MessageKey } from '../../../../shared/i18n';
@@ -109,7 +110,7 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
       return;
     }
     set({ path: r.path });
-    if (!r.existed) toast(tr('Utworzono pusty plik bazy: {path}', { path: r.path }));
+    if (!r.existed) toast(tr('Utworzono pusty plik bazy: {path}', { path: fileName(r.path) }), 'info', r.path);
   };
 
   const isFile = draft.kind === 'sqlite';

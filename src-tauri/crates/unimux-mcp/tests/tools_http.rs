@@ -257,7 +257,7 @@ async fn resolves_an_exact_agent_name_and_asks_which_one_when_several_agents_sha
         .await;
     assert!(!error, "{text}");
     assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0]["params"]["message"], "Several agents are named \"Twin\". Which one?");
+    assert_eq!(asked[0]["params"]["message"], "Several agents are named “Twin”. Which one?");
     let options = &asked[0]["params"]["requestedSchema"]["properties"]["cellId"]["oneOf"];
     assert_eq!(options[0]["title"], "Twin (Twins)");
     assert_eq!(h.service.state()["automation"]["tasks"].as_array().unwrap().last().unwrap()["cellId"], team["cellIds"][1]);

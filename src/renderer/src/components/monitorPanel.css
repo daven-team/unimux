@@ -14,13 +14,13 @@
 /* The rows: the numbers in two columns that line up from row to row, the names take the rest. */
 .monitor-panel .ui-item { flex: none; padding-right: var(--space-4); padding-left: var(--space-3); font-size: var(--text-sm); }
 .monitor-panel .ui-item-row { gap: var(--space-3); }
-/* The head of a cell: its name over the whole width, then its grid and project beside the numbers, then its CPU meter. */
+/* The head of a cell: its name and its grid with the project over the whole width, then its CPU meter beside the numbers. */
 .monitor-head:not(.monitor-app-head) > .ui-item-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding-bottom: var(--space-1); }
 .monitor-head:not(.monitor-app-head) :is(.ui-item-text, .ui-item-description) { display: contents; font-size: var(--text-xs); }
 .monitor-head:not(.monitor-app-head) .ui-item-title { grid-area: 1 / 2 / auto / -1; font-size: var(--text-sm); }
-.monitor-head .monitor-project { grid-area: 2 / 2; }
-.monitor-head:not(.monitor-app-head) .ui-item-meta { grid-area: 2 / 3; }
-.monitor-head .ui-meter { grid-area: 3 / 2 / auto / -1; margin-top: var(--space-1); }
+.monitor-head .monitor-project { grid-area: 2 / 2 / auto / -1; }
+.monitor-head:not(.monitor-app-head) .ui-item-meta { grid-area: 3 / 3; }
+.monitor-head .ui-meter { grid-area: 3 / 2; align-self: center; }
 .monitor-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitor-panel .monitor-row { min-height: 22px; padding-top: var(--space-1); padding-bottom: var(--space-1); padding-left: var(--space-7); }
 .monitor-row .ui-item-title { color: var(--text-secondary); }

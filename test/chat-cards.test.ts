@@ -89,7 +89,7 @@ describe('chat cards', () => {
     expect(markup).toContain('data-testid="chat-row-c1"');
     expect(markup).toContain('data-testid="chat-step-c1"');
     // What it ran stands behind the click, that it failed does not.
-    expect(markup).toContain('Running tests');
+    expect(markup).toContain('Ran the tests');
     expect(markup).toContain('error');
     expect(markup).not.toContain('npm test');
   });
@@ -240,7 +240,7 @@ describe('chat cards', () => {
 
   it('says a step in one line, and shows how a command ended once it is open, with its folder only when it is another one', async () => {
     mounted = await mount(row('steps', item(command())));
-    expect(mounted.container.textContent).toBe('Running tests');
+    expect(mounted.container.textContent).toBe('Ran the tests');
     await open();
     expect(q(`chat-step-toggle-i${nextId}`).getAttribute('aria-expanded')).toBe('true');
     expect(mounted.container.textContent).toContain('npm test');
@@ -266,7 +266,7 @@ describe('chat cards', () => {
     const { CompactChat } = await import(/* @vite-ignore */ `${src}agent/cards/threadContext`);
     const small = (el: unknown) => React.createElement(CompactChat, { value: true }, el);
     mounted = await mount(small(row('steps', item(command(), 'c'), item({ kind: 'fileChange', changes: [change(), change({ path: 'docs\\a.md' })] }, 'f'), item({ kind: 'reasoning', text: '' }, 'r'))));
-    expect(['c', 'f', 'r'].map((id) => q(`chat-step-${id}`).textContent)).toEqual(['Running tests', 'x.ts, a.md', 'Thinking']);
+    expect(['c', 'f', 'r'].map((id) => q(`chat-step-${id}`).textContent)).toEqual(['Ran the tests', 'x.ts, a.md', 'Thought']);
     expect(mounted.container.querySelector('button')).toBeNull();
     await mounted.unmount();
     mounted = await mount(small(row('assistant', item({ kind: 'agentMessage', text: 'Done' }, 'a'))));
@@ -276,7 +276,7 @@ describe('chat cards', () => {
   it('draws a diff once asked, keeps it open when the row is drawn again, and opens the file', async () => {
     const entry = item({ kind: 'fileChange', changes: [change(), change({ path: 'docs\\a.md', kind: 'delete' }), change({ path: 'big.bin', kind: 'add', unifiedDiff: '', truncated: true })] });
     mounted = await mount(row('steps', entry));
-    expect(mounted.container.textContent).toBe('Changing files: 3');
+    expect(mounted.container.textContent).toBe('Changed files: 3');
     await open();
     expect(mounted.container.textContent).toContain('src/x.ts');
     expect(mounted.container.textContent).not.toContain('C:/p');
@@ -315,7 +315,7 @@ describe('chat cards', () => {
     ));
     expect(q('chat-step-r').textContent).toBe('Think hard');
     expect(q('chat-step-r').className).toContain('thought');
-    expect(q('chat-step-k').textContent).toContain('Using unimux/grids');
+    expect(q('chat-step-k').textContent).toContain('Used unimux/grids');
     expect(mounted.container.textContent).not.toContain('no such grid');
     await click(q('chat-step-toggle-r'));
     expect(mounted.container.querySelector('strong')?.textContent).toBe('hard');

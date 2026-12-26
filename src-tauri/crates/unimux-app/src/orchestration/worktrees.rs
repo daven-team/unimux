@@ -13,6 +13,7 @@ use unimux_git::{Worktree, WorktreeRemoveResult};
 use crate::chat_wiring::chat_if_running;
 use crate::commands::git::{engine, project_path};
 use crate::context::AppContext;
+use crate::mcp_app::caller::thread_name;
 
 /// Who started a thread, and for what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,7 +111,7 @@ pub async fn user_of(ctx: &Arc<AppContext>, path: &str) -> Result<Option<FolderU
     };
     // Asks the disk for the real paths.
     let found = tokio::task::spawn_blocking(move || threads.into_iter().find(works)).await.map_err(|e| e.to_string())?;
-    Ok(found.map(|t| FolderUser::Thread(t.title)))
+    Ok(found.map(|t| FolderUser::Thread(thread_name(ctx, &t))))
 }
 
 /// The threads that are not archived. Without a chat service (Agent mode is off, or nothing needed it yet) they are read from

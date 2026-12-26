@@ -15,6 +15,7 @@ use unimux_routines::{RoutineTarget, RunState, RunStatus};
 
 use crate::chat_wiring::chat_if_running;
 use crate::context::AppContext;
+use crate::mcp_app::caller::thread_name;
 
 /// A thread in the middle of a turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,11 +101,13 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
             matches!(t.status, Starting | Resuming | Working | NeedsYou)
         };
         for t in every_thread(&chat).into_iter().filter(busy) {
+            // Of a title that was a notice of unimux nothing but the agent may be left.
+            let label = if t.title.trim().is_empty() { named(ctx, String::new()) } else { thread_name(ctx, &t) };
             made_by.extend(run_of(t.automation).map(|run| (run, t.id.0.clone())));
             work.threads.push(BusyThread {
                 id: t.id.0,
                 project_id: t.project_id,
-                label: named(ctx, t.title),
+                label,
                 asking_since: (t.status == ThreadStatus::NeedsYou).then_some(t.updated_at),
             });
         }

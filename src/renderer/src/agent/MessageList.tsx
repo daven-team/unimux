@@ -19,6 +19,7 @@ import { StepPictures } from './cards/StepPictures';
 import { RowThread } from './cards/threadContext';
 import { useHelpers, withHelpers } from './helpers';
 import { LiveLine } from './LiveLine';
+import { LooseRequests } from './cards/LooseRequests';
 import { StartingMessage } from './StartingMessage';
 import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
@@ -427,6 +428,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
           {!hasNewer && (
             <>
               <HelpersRow threads={lastHelpers} />
+              <LooseRequests threadId={threadId} />
               <StartingMessage threadId={threadId} />
               {steps && <RowThread value={threadId}><StepPictures items={steps.media} /></RowThread>}
               <LiveLine threadId={threadId} turnId={steps?.turnId ?? null} isOpen={!!steps?.isOpen} />

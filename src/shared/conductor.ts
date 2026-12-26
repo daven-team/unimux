@@ -87,6 +87,18 @@ export const TASK_REASON_STARTS: Readonly<Record<string, MessageKey>> = {
   'The turn failed: ': 'Tura agenta nie powiodła się: {reason}',
 };
 
+/** Those of them that say the user, or the end of a session, stopped it before it began. */
+const STOPPED_REASONS: ReadonlySet<string> = new Set([
+  'Not started: the session was stopped.', 'Not started: the user stopped this task.', 'Not started: the agent left the channel.',
+]);
+
+/** Why a task ended as cancelled, which unimux calls all of these: `stopped` is what somebody wanted. */
+export function endOfCancelled(reason: string | undefined): 'failed' | 'interrupted' | 'stopped' {
+  if (reason === 'The turn was interrupted.') return 'interrupted';
+  if (reason === undefined || STOPPED_REASONS.has(reason)) return 'stopped';
+  return reason.startsWith('The turn failed') || reason.startsWith('Not started: ') ? 'failed' : 'stopped';
+}
+
 /** The reason of a blocked or cancelled task in the language of the window. What an agent wrote stays as it is. */
 export function taskReason(text: string, tr: (key: MessageKey, params?: MessageParams) => string): string {
   if (Object.hasOwn(TASK_REASONS, text)) return tr(TASK_REASONS[text]);

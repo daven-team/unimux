@@ -71,6 +71,8 @@ export interface SqlResult {
   error: string | null;
   /** The error was a read-only refusal (the run may be repeated with writes allowed). */
   readOnly?: boolean;
+  /** The user stopped it: its error is the word for that, whatever the server said. */
+  stopped?: boolean;
   /** 1-based position of the error in the submitted text. */
   position?: number;
   /** A further result set of the statement before it (2, 3, ...: a MySQL CALL). */
@@ -419,7 +421,7 @@ export async function runSql(id: string, sql: string, offset: number, opts: { re
       // Refused before it ran (read-only): no 'statement' message came, the split of the text says where it is.
       const span = at(m.index) < 0 ? splitSql(sql, dialectOf(ref.connectionId))[m.index] : undefined;
       if (at(m.index) < 0) pending = [...pending, { index: m.index, start: span?.start ?? 0, end: span?.end ?? 0, columns: null, rows: [], command: null, rowCount: null, hasMore: false, closed: true, timeMs: null, error: null }];
-      edit(m.index, (r) => ({ ...r, error: dbErrorMessage(m.error, m.server, ref.connectionId), readOnly: m.error === 'readOnly', ...(m.server?.position ? { position: m.server.position } : {}), timeMs: m.timeMs, loadingMore: false }));
+      edit(m.index, (r) => ({ ...r, error: m.error === 'cancelled' ? tr('Anulowano') : dbErrorMessage(m.error, m.server, ref.connectionId), readOnly: m.error === 'readOnly', stopped: m.error === 'cancelled', ...(m.server?.position ? { position: m.server.position } : {}), timeMs: m.timeMs, loadingMore: false }));
     } else if (m.t === 'resultClosed') edit(m.index, (r) => ({ ...r, closed: true, loadingMore: false }));
     else if (m.t === 'notice') patchTab<SqlTabState>(id, (t) => ({ notices: [...t.notices, m.message].slice(-500) }));
     else if (m.t === 'queryEnd') {

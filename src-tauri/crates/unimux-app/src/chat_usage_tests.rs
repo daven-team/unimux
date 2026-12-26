@@ -138,11 +138,11 @@ fn codex_rollout_of_a_resumed_session_is_found_in_an_old_day_folder() {
     assert_eq!(find(dir.path(), "abc-123"), Some(file));
 }
 
-#[test]
-fn a_usage_without_a_known_price_has_no_estimate() {
-    let usage = |model: &str| UsageObservation {
+/// A million tokens of `provider` as its program reports them.
+fn observation(provider: &str, model: &str) -> UsageObservation {
+    UsageObservation {
         occurred_at_ms: 1_797_847_200_000,
-        provider: "claude".into(),
+        provider: provider.into(),
         model: model.into(),
         project_id: None,
         cwd: None,
@@ -157,10 +157,14 @@ fn a_usage_without_a_known_price_has_no_estimate() {
         reported_cost_usd: None,
         long_context: false,
         request_input_tokens: None,
-    };
+    }
+}
+
+#[test]
+fn a_usage_without_a_known_price_has_no_estimate() {
     let priced = PriceTable::embedded().entries().iter().find(|e| e.provider == "claude").unwrap();
-    assert!(estimate_cost(&usage(&priced.model)).unwrap() > 0.0);
-    assert_eq!(estimate_cost(&usage("no-such-model")), None);
+    assert!(estimate_cost(&observation("claude", &priced.model)).unwrap() > 0.0);
+    assert_eq!(estimate_cost(&observation("claude", "no-such-model")), None);
 }
 
 /// Waits until `done` holds (the ledger and the scans have threads of their own).
@@ -179,9 +183,17 @@ async fn the_end_of_a_turn_attributes_calls_that_the_ledger_already_read() {
     let features = DevOverrides { features: Some("agentMode=on,usageLedger=on".into()), ..DevOverrides::default() };
     let ctx = test_context_with(features, json!({ "version": 1, "projects": [] }));
     let deps = AppChatDeps::new(&ctx);
-    assert!(deps.usage_sink().is_none(), "the chat does not start the ledger");
+    // A turn that ends before the ledger runs: its usage waits, in its order.
+    let early = deps.usage_sink().unwrap();
+    let seen =
+        |key: &str| UsageObservation { thread_id: Some("early".into()), dedupe_key: key.into(), ..observation("opencode", "m") };
+    early.observe(vec![seen("a")]);
+    early.observe(vec![seen("b")]);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(ctx.ledger.get().is_none(), "the chat does not start the ledger");
     let service = ensure_ledger(&ctx).unwrap();
     let ledger = service.ledger();
+    wait("the ledger gets what came before it", || output(ledger, "early") == Some(2_000_000)).await;
 
     let chat =
         ChatService::with_factory(Arc::new(FakeDeps::default()), ctx.data_dir.clone(), ScriptedFactory::new(AdapterCaps::all()));

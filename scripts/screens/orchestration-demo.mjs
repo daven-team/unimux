@@ -106,7 +106,7 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
     await toAgent(app);
     await app.click(tid(`channel-item-${CHANNEL}`));
     await app.until(has(tid(`conductor-header-${CHANNEL}`)), 'the lead of the channel');
-    if (!(await app.evaluate(has(tid('conductor-routing'))))) {
+    if (!(await app.evaluate(has('[data-testid^="conductor-request-"]')))) {
       await app.setValue(tid('chat-composer'), '@wszyscy Przygotujcie wydanie 2.4: przegląd zmian i opis dla klientów.');
       await app.click(tid('chat-send'));
       await app.until(`${has(tid('conductor-member-unimux-recenzent'))} && ${has(tid('conductor-member-unimux-dokumentalista'))}`, 'the members at work');

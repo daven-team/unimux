@@ -962,7 +962,7 @@ describe('prompts behind "/"', () => {
     await typeInto(field(), '/tidy');
     expect([shown(), offered()]).toEqual([[], ['chat-skill-user:tidy-tests']]);
     await press(field(), 'Enter');
-    expect(field().value).toBe('Use the skill "tidy-tests": ');
+    expect(field().value).toBe('Use the skill “tidy-tests”: ');
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -989,7 +989,7 @@ describe('prompts behind "/"', () => {
     await slash('check');
     expect([...document.querySelectorAll('[data-testid^="chat-skill-"]')].map((el) => el.textContent)).toEqual(['check-api', 'a-check']);
     await press(field(), 'Enter');
-    expect(field().value).toBe('Use the skill "check-api": ');
+    expect(field().value).toBe('Use the skill “check-api”: ');
   });
 
   it('takes the arrows, and gives letters and Esc back to the field', async () => {

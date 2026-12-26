@@ -77,7 +77,7 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
         </div>
       )}
       <div className="ui-dialog__body" data-testid={part('body')}>{children}</div>
-      {footer ? <div className="ui-dialog__footer" data-testid={part('foot')}>{footer}</div> : null}
+      {footer ? <div className="ui-dialog__footer" data-keeps-clear="" data-testid={part('foot')}>{footer}</div> : null}
     </div>
   );
   if (inline) return dialog;

@@ -100,9 +100,13 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   ok('group: made in the dialog, and its lead has a thread');
 
   // 2. a mention
-  const line = async (text) => waitFor(page, `document.querySelector(${js(tid('conductor-routing'))})?.textContent === ${js(text)}`, 15000, `the line "${text}"`);
+  /** The rows of the newest request in the chat of the lead: a member with its state each. */
+  const rows = async (...names) => waitFor(page, `(() => {
+    const card = [...document.querySelectorAll(${js(tidStart('conductor-request-'))})].at(-1);
+    return JSON.stringify([...card?.querySelectorAll(${js(tidStart('conductor-task-'))}) ?? []].map((el) => el.dataset.testid.replace('conductor-task-unimux-', ''))) === ${js(js(names))};
+  })()`, 15000, `the rows of ${names.join(', ')}`);
   await ui.say('@reviewer check');
-  await line('Passing on to: reviewer');
+  await rows('reviewer');
   const [first] = await requests(channel.id);
   assert.deepEqual([first.routedTo, first.queued, first.byLead, first.done], [[refOf('reviewer')], [], false, false]);
   // The thread shows at once; Git makes its worktree afterwards.
@@ -111,7 +115,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   assert.equal(task?.cellId, `thread:${reviewer.id}`);
   await ui.model(lead, 'the routing line in the chat of the lead', (m) => JSON.stringify(m.entries).includes('Przekazuj'));
   assert.deepEqual(turnOrigins(dataDir, lead), [], 'the lead took a turn');
-  ok('mention: a task for the thread of reviewer, the routing line in the chat of the lead');
+  ok('mention: a task for the thread of reviewer, the rows of the request in the chat of the lead');
 
   // 3. its worktree
   assert.deepEqual(reviewer.automation, { kind: 'conductor', channelId: channel.id });
@@ -128,11 +132,11 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
 
   // 5. everyone, two at once
   await ui.say('@wszyscy status');
-  await line('Passing on to: reviewer, tester, writer (waiting)');
+  await rows('reviewer', 'tester', 'writer');
+  await waitFor(page, `[...document.querySelectorAll(${js(tid('conductor-task-unimux-writer'))})].at(-1)?.textContent === 'Queued'`, 15000, 'writer in the queue');
   const all = (await requests(channel.id)).at(-1);
   assert.deepEqual([Object.keys(all.tasks).sort(), all.queued], [[refOf('reviewer'), refOf('tester')], [refOf('writer')]]);
-  await line('Passing on to: reviewer, tester, writer');
-  const delivered = (await requests(channel.id)).at(-1);
+  const delivered = await until(async () => { const last = (await requests(channel.id)).at(-1); return Object.keys(last.tasks).length === 3 && last; }, 'the task of writer', 60000);
   assert.equal(Object.keys(delivered.tasks).length, 3, js(delivered));
   await ui.shot('conductor-group');
   ok('parallel: two members at once, the third got its task when there was a place');
@@ -144,18 +148,20 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await ui.turns(lead, 1);
   await sleep(1000);
   assert.deepEqual(turnOrigins(dataDir, lead), ['conductor']);
+  await waitFor(page, `document.querySelector(${js('[data-row-kind="automatic"]')})?.textContent.startsWith('Answers: ')`, 10000, 'the quiet line of the answers');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('[data-row-kind="user"]')].some((el) => /Answers of the members|unimux: new/.test(el.textContent))`), false, 'unimux speaks as the user');
   ok('digest: the lead read the three answers in one turn');
 
   // 7. a correction
   await ui.say('@reviewer look again');
-  await line('Passing on to: reviewer');
+  await rows('reviewer');
   await ui.click(tid('conductor-correct'));
   await ui.see(tid('conductor-reroute'), 'the choice of members');
   await ui.shot('conductor-correct');
   await ui.click(tid('conductor-pick-unimux-reviewer'));
   await ui.click(tid('conductor-pick-unimux-writer'));
   await ui.click(tid('conductor-reroute-send'));
-  await line('Passing on to: writer');
+  await rows('writer');
   const corrected = (await requests(channel.id)).at(-1);
   assert.deepEqual([corrected.text, corrected.routedTo], ['@reviewer look again', [refOf('writer')]]);
   const moved = (await tasks()).find((t) => t.id === corrected.tasks[refOf('writer')]);

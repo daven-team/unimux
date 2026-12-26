@@ -335,6 +335,10 @@ describe('owners', () => {
     expect(ownerOf('agent', 'project:p:docs')).toEqual({ label: 'name of project:p:docs', provider: null });
     expect(ownerOf('agent', 'builtin:claude')).toEqual({ label: 'Claude Code', provider: 'claude' });
   });
+  it('names a conversation by what it is about, not by the words unimux sent its agent', () => {
+    const of = (titleSource: string) => owners.cardOwner({ ownerKind: 'thread', ownerId: 't1' }, state, {}, [{ ...thread, title: 'unimux: wait "CI"...', titleSource }], (key: string) => en(key), String).label;
+    expect([of('auto'), of('user')]).toEqual(['CI', 'unimux: wait "CI"...']);
+  });
   it('calls a routine by its name, whichever of its threads added the card', () => {
     const run = (id: string, routineId: string, updatedAt: number, provider: string) =>
       ({ id, title: `Report ${id}`, agentRef: 'builtin:claude', provider, updatedAt, automation: { kind: 'routine', routineId, runId: id } });

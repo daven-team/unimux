@@ -148,7 +148,7 @@ function Editor({ title, menu, children, actions, onClose }: { title: ReactNode;
     <div data-testid="redis-editor" className="redis-editor" onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div className="redis-editor-head">{title}<span className="redis-grow" /><MoreButton items={menu} size="sm" testId="redis-editor-more" /><IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} /></div>
       <div className="redis-editor-body">{children}</div>
-      {actions && <div className="redis-editor-foot">{actions}</div>}
+      {actions && <div className="redis-editor-foot" data-keeps-clear="">{actions}</div>}
     </div>
   );
 }

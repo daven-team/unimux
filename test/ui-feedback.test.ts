@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
 
@@ -34,6 +35,43 @@ describe('toasts', () => {
       return name;
     };
     expect([await icon('danger'), await icon('warning'), await icon('ok'), await icon('accent'), await icon('neutral')]).toEqual(['danger', 'warning', 'ok', 'info', undefined]);
+  });
+  it('has a full path on hover only', async () => {
+    const { container, unmount } = await mount(h(ui.ToastView, { row: { tone: 'neutral', text: 'Zapisano: opis.md', detail: 'D:\\praca\\opis.md', count: 1 } }));
+    const text = container.querySelector<HTMLElement>('.ui-toast__text')!;
+    expect([text.textContent, text.title]).toEqual(['Zapisano: opis.md', 'D:\\praca\\opis.md']);
+    await unmount();
+  });
+  it('stands above the buttons at the foot of what is on the screen', async () => {
+    vi.useFakeTimers();
+    const { FootBar } = await import(/* @vite-ignore */ `${uiBase}FootBar`);
+    const { innerHeight } = window;
+    vi.stubGlobal('innerHeight', 700);
+    const places: Record<string, [number, number, number, number]> = { 'ui-toast-host': [680, 640, 1084, 688] };
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [left, top, right, bottom] = places[this.className.split(' ')[0]] ?? [0, 0, 0, 0];
+      return new DOMRect(left, top, right - left, bottom - top);
+    });
+    const { container, unmount } = await mount(h('div', null, h(FootBar, { count: '1 wiersz' }, h('button', null, 'Dalej')), h(ui.ToastHost)));
+    try {
+      const lift = () => document.querySelector<HTMLElement>('.ui-toast-host')!.style.getPropertyValue('--toast-foot');
+      const foot = async (at: [number, number, number, number]) => { places['ui-foot-bar'] = at; await vi.advanceTimersByTimeAsync(250); };
+      places['ui-foot-bar'] = [276, 660, 1100, 700];
+      await act(async () => { ui.toast({ tone: 'neutral', text: 'Wyeksportowano: SQL 1.csv', sticky: true }); });
+      expect(lift()).toBe('40px');
+      await foot([276, 640, 1100, 700]);
+      expect(lift()).toBe('60px');
+      // In another column, higher up, or with nothing to press.
+      await foot([48, 660, 600, 700]);
+      expect(lift()).toBe('0px');
+      await foot([276, 300, 1100, 340]);
+      expect(lift()).toBe('0px');
+      await foot([276, 660, 1100, 700]);
+      expect(lift()).toBe('40px');
+      container.querySelector('.ui-foot-bar button')!.remove();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(lift()).toBe('0px');
+    } finally { box.mockRestore(); vi.stubGlobal('innerHeight', innerHeight); ui.clearToasts(); await unmount(); }
   });
   it('a flood keeps at most three toasts and folds repeats', async () => {
     vi.useFakeTimers();

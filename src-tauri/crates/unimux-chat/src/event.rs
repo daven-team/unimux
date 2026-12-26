@@ -85,6 +85,9 @@ pub enum ThreadEvent {
     /// queue or was refused. Never in the log.
     Starting {
         message: Option<QueuedMessage>,
+        /// Who sent it, when it was not the user.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<TurnOrigin>,
     },
     /// What the provider does between its items. The next item and the end of the turn end it too. Never in the log.
     Activity {

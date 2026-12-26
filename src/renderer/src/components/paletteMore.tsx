@@ -13,6 +13,7 @@ import { REQUESTS } from '../agent/chatRequests';
 import { contentOf } from '../agent/composerContent';
 import { focusComposer } from '../agent/focusComposer';
 import { hasUnimuxTools } from '../agent/headerLogic';
+import { shownTitle } from '../agent/machineLine';
 import { getThread, initThreadIndex, listThreads } from '../agent/threadIndex';
 import { catalogAgents } from '../catalog/agentFeed';
 import { featureFlags, featureOn } from '../features';
@@ -91,7 +92,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
     const entry: PaletteEntry = {
       id: `thread:${thread.id}`,
       kind: tr(needsYou ? 'Czeka na Ciebie' : 'Czat'),
-      title: thread.title || tr('Nowy czat'),
+      title: shownTitle(thread) || tr('Nowy czat'),
       icon: needsYou ? 'bell' : <AgentAvatar agent={shown} mood={moodOf([thread], shown)} size="xs" />,
       desc: `${name} · ${project.name}`,
       run: () => inChat((ui) => ui.openThread(thread.id)),

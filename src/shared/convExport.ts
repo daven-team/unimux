@@ -104,6 +104,8 @@ export interface MarkdownLabels {
   /** Note after a message cut in the middle and at the end of a cut conversation. */
   cutMessage: string;
   capped: string;
+  /** What a message says that unimux wrote to the agent: the words of nobody, under a heading of its own. */
+  machine?: (text: string) => { line: string; body: string } | null;
 }
 
 export interface MarkdownOptions { tools: boolean }
@@ -122,13 +124,14 @@ export function renderConvMarkdown(data: ConvExportData, opts: MarkdownOptions, 
   out.push(`- ${labels.agent}: ${product}${data.model ? ` (${data.model})` : ''}`);
   if (data.id) out.push(`- ${labels.session}: ${inlineCode(data.id)}`);
   out.push('', '---');
-  let section: ConvRole | null = null;
+  let section: ConvRole | 'unimux' | null = null;
   let lastTool = false;
   for (const item of data.items) {
     if (item.kind === 'tool' && !opts.tools) continue;
-    const role: ConvRole = item.kind === 'tool' ? 'assistant' : item.role;
+    const told = item.kind !== 'tool' && item.role === 'user' ? labels.machine?.(item.text) ?? null : null;
+    const role = told ? 'unimux' : item.kind === 'tool' ? 'assistant' : item.role;
     if (role !== section) {
-      out.push('', `## ${role === 'user' ? labels.you : agentName(data.cli)}`);
+      out.push('', `## ${role === 'user' ? labels.you : role === 'unimux' ? role : agentName(data.cli)}`);
       section = role;
       lastTool = false;
     }
@@ -137,7 +140,8 @@ export function renderConvMarkdown(data: ConvExportData, opts: MarkdownOptions, 
       out.push(lastTool ? '>' : '', `> ${labels.tool}: ${item.name}${item.detail ? ` ${inlineCode(item.detail)}` : ''}`);
       lastTool = true;
     } else {
-      out.push('', item.text.replace(/\r\n?/g, '\n').trimEnd() + (item.cut ? ` … _(${labels.cutMessage})_` : ''));
+      const text = told ? [told.line, told.body].filter(Boolean).join('\n\n') : item.text;
+      out.push('', text.replace(/\r\n?/g, '\n').trimEnd() + (item.cut ? ` … _(${labels.cutMessage})_` : ''));
       lastTool = false;
     }
   }

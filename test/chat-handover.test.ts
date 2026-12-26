@@ -81,6 +81,8 @@ describe('hand-over between chat and terminal', () => {
   it('keeps the catalog agent of the thread; a built-in one is the profile of the cell', () => {
     expect(handover.handoffSessionInfo(handoff(), thread({ agentRef: 'unimux:reviewer' })).agentRef).toBe('unimux:reviewer');
     expect(handover.handoffSessionInfo(handoff(), thread())).not.toHaveProperty('agentRef');
+    // A title unimux made of its own words is told as what it is about.
+    expect(handover.handoffSessionInfo(handoff(), thread({ title: 'unimux: wait "CI"...', titleSource: 'auto' })).title).toBe('CI');
   });
 
   it('opens a cell in the folder of the thread and leaves Agent mode', async () => {

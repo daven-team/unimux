@@ -13,6 +13,14 @@ function withProject() {
 }
 
 describe('state', () => {
+  it('a grid without a name gets one in the language of the user, with a number no other grid has in any language', () => {
+    const { s, p } = withProject();
+    const named = (state: typeof s, language: 'pl' | 'de' | null) => addTab({ ...state, settings: { ...state.settings, language } }, p.id, { layout: layoutForCount(1), cells: [] });
+    const three = named(named(named(s, null), 'pl'), 'de');
+    expect(three.projects[0].tabs.map((t) => t.name)).toEqual(['Grid 1', 'Siatka 2', 'Raster 3']);
+    const own = { ...three, projects: [{ ...three.projects[0], tabs: three.projects[0].tabs.filter((t) => t.name !== 'Siatka 2') }] };
+    expect(named(own, 'pl').projects[0].tabs.at(-1)!.name).toBe('Siatka 2');
+  });
   it('defaultState ships the default profiles', () => {
     const s = defaultState();
     expect(s.profiles.map((p) => p.cli)).toEqual(['claude', 'codex', 'shell']);

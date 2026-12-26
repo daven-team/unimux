@@ -105,12 +105,12 @@ export function FindWidget(props: FindWidgetProps) {
           <SearchField ref={findInput} className="find-field" main-field="true" autoComplete="off" placeholder={tr('Znajdź')} aria-label={tr('Znajdź')}
             value={text} onChange={(value) => { setText(value); sent.current = value; props.onQuery(value); }} onKeyDown={(e) => onKey(e, 'find')}
             trailing={<>
+              <span data-testid="find-count" data-empty={empty || undefined} className="find-count" role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
               {toggle('caseSensitive', tr('Uwzględnij wielkość liter'), 'Alt+C', 'match-case')}
               {toggle('wholeWord', tr('Całe słowa'), 'Alt+W', 'whole-word')}
               {toggle('regexp', tr('Wyrażenie regularne'), 'Alt+R', 'regex')}
             </>} />
           <div className="find-nav">
-            <span data-testid="find-count" data-empty={empty || undefined} className="find-count" role="status" aria-live="polite">{counter ? tr(counter.key, counter.params) : ''}</span>
             {iconButton(tr('Poprzednie wystąpienie'), 'Shift+Enter', 'prev', props.onPrev, 'move-up', none)}
             {iconButton(tr('Następne wystąpienie'), 'Enter', 'next', props.onNext, 'move-down', none)}
             {iconButton(tr('Zamknij wyszukiwanie'), 'Esc', 'close', props.onClose, 'close')}

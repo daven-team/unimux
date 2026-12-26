@@ -171,7 +171,7 @@ describe('library item menu', () => {
   it('asks before deleting', async () => {
     pick(findLibraryItem(store.getS(), 'p1')!, 'delete');
     await vi.waitFor(() => expect(store.getUi().dialog).not.toBeNull());
-    expect(store.getUi().dialog.title).toBe('Delete "Deploy"?');
+    expect(store.getUi().dialog.title).toBe('Delete “Deploy”?');
     expect(findLibraryItem(store.getS(), 'p1')).not.toBeNull();
   });
 

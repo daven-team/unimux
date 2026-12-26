@@ -14,8 +14,8 @@ export const modelMessages = {
   'niedostępny na liście': ['not in the list', 'nicht in der Liste', 'no está en la lista', 'absent de la liste', 'não está na lista'],
 
   'Szukaj modelu': ['Search models', 'Modell suchen', 'Buscar modelo', 'Rechercher un modèle', 'Procurar modelo'],
-  'Brak modelu „{query}”': ['No model “{query}”', 'Kein Modell „{query}“', 'Ningún modelo «{query}»', 'Aucun modèle « {query} »', 'Nenhum modelo “{query}”'],
-  'Użyj „{name}”': ['Use “{name}”', '„{name}“ verwenden', 'Usar «{name}»', 'Utiliser « {name} »', 'Usar “{name}”'],
+  'Brak modelu „{query}”': ['No model “{query}”', 'Kein Modell „{query}“', 'Ningún modelo «{query}»', 'Aucun modèle « {query} »', 'Nenhum modelo «{query}»'],
+  'Użyj „{name}”': ['Use “{name}”', '„{name}“ verwenden', 'Usar «{name}»', 'Utiliser « {name} »', 'Usar «{name}»'],
   'Wpisz część nazwy, aby zawęzić listę': ['Type part of a name to narrow the list', 'Gib einen Teil des Namens ein, um die Liste einzugrenzen', 'Escribe parte del nombre para acotar la lista', 'Saisissez une partie du nom pour réduire la liste', 'Escreva parte do nome para reduzir a lista'],
   'Wczytuję modele…': ['Loading models…', 'Modelle werden geladen…', 'Cargando modelos…', 'Chargement des modèles…', 'A carregar modelos…'],
   'Nie udało się wczytać listy modeli.': ['The list of models could not be loaded.', 'Die Modellliste konnte nicht geladen werden.', 'No se pudo cargar la lista de modelos.', 'La liste des modèles n’a pas pu être chargée.', 'Não foi possível carregar a lista de modelos.'],

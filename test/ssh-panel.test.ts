@@ -64,6 +64,14 @@ const marked = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem
 const menu = () => [...document.querySelectorAll<HTMLElement>('.ui-menu__item')].map((el) => el.textContent);
 const choose = (text: string) => click([...document.querySelectorAll<HTMLElement>('.ui-menu__item')].find((el) => el.textContent === text)!);
 
+describe('without the encryption of the system', () => {
+  it('says in the open, in one sentence, why nothing is kept', async () => {
+    await act(async () => ssh.setState({ vault: vault({ storage: 'unavailable' }) }));
+    expect($('ssh-banner-warn')!.textContent).toBe('Bez szyfrowania systemu unimux pamięta klucze i hasła tylko do zamknięcia.');
+    expect($('ssh-banner-warn')!.closest('[title]')).toBeNull();
+  });
+});
+
 describe('hosts', () => {
   it('are rows of two lines under their groups, with the state of their connection', async () => {
     expect(rows()).toEqual(['production', 'web-1', 'web-2', 'Bez grupy', 'pi']);

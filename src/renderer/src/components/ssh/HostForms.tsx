@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { MessageKey } from '../../../../shared/i18n';
 import { hostFormDirty, hostToDraft, READ_ONLY_VAULT_HINT, userAtEndpoint, validateHostDraft, type HostDraftField, type SshHost, type SshHostDraft } from '../../../../shared/ssh';
 import type { SshIdentity } from '../../../../shared/sshIdentity';
-import { addSshHost, duplicateSshHost, PROJECT_COLORS, uid, updateSshHost } from '../../../../shared/state';
+import { addSshHost, duplicateSshHost, uid, updateSshHost } from '../../../../shared/state';
 import { useI18n } from '../../i18n';
 import { openSftp } from '../../sftp';
 import { dropForm, setFormDirty } from '../../shell/formStore';
@@ -16,7 +16,7 @@ import { changeSshDetail, finishSshDetail, useSshDetail } from '../../sshDetails
 import { useSshStore } from '../../sshStore';
 import { toast, update, useStore } from '../../store';
 import { detachedId } from '../../windowRole';
-import { Button, Chip, Field, Icon, Input, Switch, Textarea } from '../../ui';
+import { Button, Chip, Field, Input, Switch, Textarea } from '../../ui';
 import { DetailForm, FormMore, FormRow } from '../../ui/DetailForm';
 import { ColorPicker } from '../ColorPicker';
 import { IdentityChip, KeyField, PasswordField, UsernameField } from './CredentialFields';
@@ -27,7 +27,6 @@ import './ssh.css';
 import './sshForms.css';
 
 /** The colour the palette opens with while the host has none. */
-const PALETTE_START = PROJECT_COLORS[0];
 
 /** What the form holds but the password; `tag` is the one being typed. */
 interface HostEdit { draft: SshHostDraft; tag: string; /** The saved password goes with the save. */ clearPassword?: true }
@@ -132,7 +131,7 @@ function HostForm({ host, edit, password, isChanged = true, onEdit, onPassword, 
             <datalist id={groupsId}>{groups.map((g) => <option key={g} value={g} />)}</datalist>
           </Field>
           <div className="ui-field"><span className="ui-field__label" aria-hidden="true">{tr('Kolor')}</span>
-            <ColorPicker value={draft.color ?? PALETTE_START} label={tr('Kolor')} swatch={<Icon name="server" />} swatchClassName={`ssh-icon-tile${draft.color ? '' : ' uncolored'}`}
+            <ColorPicker value={draft.color} label={tr('Kolor')}
               onChange={(color) => set({ color })} onClear={draft.color ? () => set({ color: undefined }) : undefined} />
           </div>
         </FormRow>

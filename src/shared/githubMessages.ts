@@ -101,6 +101,6 @@ export const githubMessages = {
     'Das Repository wurde auf GitHub erstellt, aber GitHub hat den Branch abgelehnt: Er enthält .github/workflows-Dateien und dieser Anmeldung fehlt die Berechtigung „workflow“. Nutze Push im Git-Panel (mit deinen eigenen Git-Anmeldedaten) oder git push in einem Terminal.',
     'El repositorio se creó en GitHub, pero GitHub rechazó la rama: contiene archivos .github/workflows y este inicio de sesión no tiene el permiso «workflow». Usa Push en el panel Git (con tus propias credenciales de git) o git push en un terminal.',
     'Le dépôt a été créé sur GitHub, mais GitHub a refusé la branche : elle contient des fichiers .github/workflows et cette connexion n’a pas l’autorisation « workflow ». Utilisez Push dans le panneau Git (avec vos propres identifiants git) ou git push dans un terminal.',
-    'O repositório foi criado no GitHub, mas o GitHub recusou o ramo: contém ficheiros .github/workflows e esta sessão não tem a permissão “workflow”. Use Push no painel Git (com as suas próprias credenciais git) ou git push num terminal.',
+    'O repositório foi criado no GitHub, mas o GitHub recusou o ramo: contém ficheiros .github/workflows e esta sessão não tem a permissão «workflow». Use Push no painel Git (com as suas próprias credenciais git) ou git push num terminal.',
   ],
 } as const;

@@ -39,11 +39,11 @@ export const usageLedgerMessages = {
     'Alguns modelos não têm preço ({models}); o custo não os inclui.',
   ],
   'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują.': [
-    'The price of your {providers} plan is not known, so "Actually paid", the savings and the value per $1 leave it out.',
+    'The price of your {providers} plan is not known, so “Actually paid”, the savings and the value per $1 leave it out.',
     'Der Preis deines Plans bei {providers} ist nicht bekannt, daher fehlt er in „Tatsächlich bezahlt“, der Ersparnis und dem Wert pro 1 $.',
     'No se sabe cuánto cuesta tu plan de {providers}, así que «Pagado realmente», el ahorro y el valor por 1 $ no lo incluyen.',
     "Le prix de votre forfait {providers} n'est pas connu : « Réellement payé », l'économie et la valeur pour 1 $ ne l'incluent donc pas.",
-    'Não se sabe quanto custa o plano {providers}, por isso "Pago de facto", a poupança e o valor por 1 $ não o incluem.',
+    'Não se sabe quanto custa o plano {providers}, por isso «Pago de facto», a poupança e o valor por 1 $ não o incluem.',
   ],
   'Wybierz plan': ['Choose the plan', 'Plan wählen', 'Elegir el plan', 'Choisir le forfait', 'Escolher o plano'],
   'Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.': [

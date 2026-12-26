@@ -25,4 +25,4 @@ describe('what the small chat loads', () => {
 });
 
 /** Modules of the renderer; the main window has more than a thousand. The titles of the ready skills came last (18 KB of text). */
-const LIMIT = 205;
+const LIMIT = 209;

@@ -4,10 +4,11 @@ import { filterHosts, groupHosts, isLivePhase, toggleSelection, type SshHost, ty
 /** The two lists of the SSH panel. */
 export type SshSection = 'hosts' | 'keys';
 
-export type HostTileState = 'connected' | 'connecting' | 'error' | 'idle';
+export type HostTileState = 'waiting' | 'connected' | 'connecting' | 'error' | 'idle';
 
-/** The dot of a host: the best state among the cells (in any project and grid) that run this host. */
-export function hostTileState(hostId: string, cells: ReadonlyArray<{ id: string; ssh?: { hostId: string } }>, sessions: Readonly<Record<string, SshSessionState | undefined>>): HostTileState {
+/** The mark of a host: a question of one of its cells (in any project and grid), else the best state among them. */
+export function hostTileState(hostId: string, cells: ReadonlyArray<{ id: string; ssh?: { hostId: string } }>, sessions: Readonly<Record<string, SshSessionState | undefined>>, prompts: Readonly<Record<string, unknown>> = {}): HostTileState {
+  if (cells.some((cell) => cell.ssh?.hostId === hostId && prompts[cell.id])) return 'waiting';
   let state: HostTileState = 'idle';
   for (const cell of cells) {
     if (cell.ssh?.hostId !== hostId) continue;

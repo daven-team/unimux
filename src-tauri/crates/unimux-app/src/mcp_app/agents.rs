@@ -14,6 +14,7 @@ use unimux_catalog::{
 use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
 use unimux_chat::policy::permission_for;
+use unimux_chat::thread_rules::shown_title;
 use unimux_chat::{
     AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus,
     TurnOrigin, UserInput,
@@ -101,7 +102,13 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         "stop" => {
             let thread = arg(call, "threadId").unwrap_or_default();
             let found = threads(bridge, None).await.into_iter().find(|t| t.id.0 == thread);
-            found.map_or_else(|| thread.to_string(), |t| if t.title.is_empty() { t.agent_ref } else { t.title })
+            found.map_or_else(
+                || thread.to_string(),
+                |t| match shown_title(&t) {
+                    "" => t.agent_ref.clone(),
+                    title => title.to_string(),
+                },
+            )
         }
         _ => return Ok(text),
     };

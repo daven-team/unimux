@@ -366,7 +366,7 @@ try {
   await sleep(500);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]');
   await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')`, 'cancelled', 15000);
-  check(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]')`), 'Anuluj stops a running query');
+  check(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-results"] [data-testid="db-msg"][data-state="notice"]') && !document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]')`), 'Anuluj stops a running query, which is no error');
 
   // ── via SSH with the prompts ──
   await ui.newConnection('PostgreSQL');

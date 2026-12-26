@@ -1,12 +1,12 @@
 /* Toasts: a column at the bottom right, above the composer of a chat (--toast-lift, agent/toastLift.ts) and
-   every dialog (--z-toast), newest at the bottom. Where that leaves no room for them they begin under the title bar and reach
+   the rows with buttons (--toast-foot, toastFeet.ts), over every dialog (--z-toast), newest at the bottom. Where that leaves no room for them they begin under the title bar and reach
    down over what is there: in a low window over the head of a chat and what a request says, not over its answers. Each toast
    is a popover-surface row with its message, an optional ×N count and an optional link-style action; a sticky one has a close button and its action
    below the text, which may be long; the tone shows as
    an icon in its colour (danger, warning, ok, accent) so the text keeps its readable primary colour. The host lets clicks
    through between toasts. No motion. */
 .ui-toast-host {
-  position: fixed; top: calc(var(--titlebar, 0px) + var(--space-4)); right: var(--space-6); bottom: calc(var(--toast-lift, 0px) + var(--space-4)); z-index: var(--z-toast);
+  position: fixed; top: calc(var(--titlebar, 0px) + var(--space-4)); right: var(--space-6); bottom: calc(max(var(--toast-lift, 0px), var(--toast-foot, 0px)) + var(--space-4)); z-index: var(--z-toast);
   display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3);
   max-width: calc(100vw - var(--space-8)); pointer-events: none;
 }

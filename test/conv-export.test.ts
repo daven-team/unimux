@@ -95,4 +95,10 @@ describe('export helpers', () => {
     expect(r.text.endsWith('_cut here_\n')).toBe(true);
     expect(capText('short', 200, 'x')).toEqual({ text: 'short', cut: false });
   });
+
+  it('gives what unimux wrote a heading of its own, never the one of the user', () => {
+    const items = [{ kind: 'message', role: 'user', text: '[Unimux task t1] A\n\nDo it', cut: false }, { kind: 'message', role: 'user', text: 'thanks', cut: false }] as unknown as ConvExportData['items'];
+    const machine = (text: string) => (text.startsWith('[Unimux task') ? { line: 'New task: A', body: 'Do it' } : null);
+    expect(renderConvMarkdown({ ...exported('claude'), items }, { tools: false }, { ...LABELS, machine })).toContain('## unimux\n\nNew task: A\n\nDo it\n\n## Ty\n\nthanks');
+  });
 });

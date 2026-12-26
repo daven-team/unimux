@@ -11,6 +11,7 @@ import { openSshPanel } from '../../ssh';
 import { openSshDetail } from '../../sshDetails';
 import { useSshStore } from '../../sshStore';
 import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, Textarea } from '../../ui';
+import { NotKept } from './NotKept';
 import { DetailForm, FormMore, FormRow } from '../../ui/DetailForm';
 import { Facts } from '../../ui/Facts';
 import { Problem } from '../../ui/Problem';
@@ -147,7 +148,7 @@ export function NewKey() {
     <DetailForm testId="ssh-editor" className="ssh-new" aria-label={tr('Nowy klucz')} submitLabel={steps.label} submitTestId="ssh-editor-primary" busy={isBusy} disabled={!steps.isReady} onSubmit={() => void steps.run()}
       problem={problem && <Problem testId="ssh-key-problem">{problem}</Problem>}
       secondary={draft && <Button disabled={isBusy} onClick={cancelDraft}>{tr('Anuluj')}</Button>}>
-      {isForNow && <Callout tone="warning" testId="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
+      {isForNow && <NotKept />}
       {!draft && (
         <SegmentedControl wrap testId="ssh-segmented" ariaLabel={tr('Nowy klucz')} value={way}
           options={[{ value: 'generate', label: tr('Wygeneruj klucz') }, { value: 'file', label: tr('Importuj z pliku') }, { value: 'paste', label: tr('Wklej klucz') }]}

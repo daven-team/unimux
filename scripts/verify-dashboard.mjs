@@ -183,7 +183,7 @@ async function run() {
   assert.deepEqual(await refreshNow(cardId), { ok: false });
   await until(questionShown, 'the question about the changed script');
   const again = await question();
-  assert.equal(again.heading, `Skrypt karty "${TITLE}" się zmienił`);
+  assert.equal(again.heading, `Skrypt karty „${TITLE}” się zmienił`);
   assert.equal(again.script, COUNT_4);
   await until(`${element(card)}?.textContent.includes('Wymaga zgody')`, 'the card that needs consent', 5000);
   await answer('consent-deny', 'Odmów');

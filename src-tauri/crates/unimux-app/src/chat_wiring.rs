@@ -39,7 +39,7 @@ use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 use crate::app_layer::{self, Facts};
 use crate::cells::ownership::SessionOwnership;
 use crate::chat_attention::wire_chat_attention;
-use crate::chat_usage::{self, ChatUsageSink};
+use crate::chat_usage::{self, ChatUsageSink, EarlyUsage};
 use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
@@ -291,11 +291,30 @@ impl ApprovalBridge for ChatApprovalBridge {
 pub struct AppChatDeps {
     ctx: Weak<AppContext>,
     ownership: Arc<SessionOwnership>,
+    early_usage: Arc<EarlyUsage>,
+}
+
+/// The ledger as the sink of the chat service, once it runs.
+fn running_ledger(ctx: &AppContext) -> Option<Arc<dyn UsageSink>> {
+    let ledger = ctx.ledger.get()?.clone();
+    let chat = ctx.chat.get().map_or_else(Weak::new, Arc::downgrade);
+    let (claude, codex) = cli_homes(ctx);
+    let homes = Arc::new(move |provider: &str| match provider {
+        "claude" => Some(claude.clone()),
+        "codex" => Some(codex.clone()),
+        _ => None,
+    });
+    Some(Arc::new(ChatUsageSink::new(ledger, chat, homes)))
 }
 
 impl AppChatDeps {
     pub fn new(ctx: &Arc<AppContext>) -> Self {
-        Self { ctx: Arc::downgrade(ctx), ownership: ctx.ownership.clone() }
+        let (gate, late) = (Arc::downgrade(ctx), Arc::downgrade(ctx));
+        let started = move || -> BoxFuture<'static, ()> {
+            gate.upgrade().map_or_else(|| Box::pin(async {}) as BoxFuture<'static, ()>, |ctx| Box::pin(ctx.ledger_started.wait()))
+        };
+        let early_usage = Arc::new(EarlyUsage::new(Box::new(started), Box::new(move || running_ledger(&*late.upgrade()?))));
+        Self { ctx: Arc::downgrade(ctx), ownership: ctx.ownership.clone(), early_usage }
     }
 
     /// `read` on the state; None once the app context is gone.
@@ -443,18 +462,15 @@ impl ChatDeps for AppChatDeps {
         }))
     }
 
-    /// The running ledger; the service starts none (the startup does after the first paint).
+    /// The running ledger, or what keeps the usage until the startup starts it after the first paint: the service starts none.
     fn usage_sink(&self) -> Option<Arc<dyn UsageSink>> {
         let ctx = self.ctx.upgrade()?;
-        let ledger = ctx.ledger.get()?.clone();
-        let chat = ctx.chat.get().map_or_else(Weak::new, Arc::downgrade);
-        let (claude, codex) = cli_homes(&ctx);
-        let homes = Arc::new(move |provider: &str| match provider {
-            "claude" => Some(claude.clone()),
-            "codex" => Some(codex.clone()),
-            _ => None,
-        });
-        Some(Arc::new(ChatUsageSink::new(ledger, chat, homes)))
+        if !ctx.features.on(FeatureId::UsageLedger) {
+            return None;
+        }
+        // Open without a ledger: it could not start.
+        let has_started = ctx.ledger_started.is_open();
+        running_ledger(&ctx).or_else(|| (!has_started).then(|| self.early_usage.clone() as Arc<dyn UsageSink>))
     }
 
     fn estimate_cost(&self, o: &UsageObservation) -> Option<f64> {

@@ -46,7 +46,7 @@ export const providerPageMessages = {
     'A chave é usada em vez da conta. Paga segundo os preços da API.',
   ],
   'Klucz trafia do bramki ustawionej w „Zaawansowane”.': [
-    'The key goes to the gateway set under "Advanced".',
+    'The key goes to the gateway set under “Advanced”.',
     'Der Schlüssel geht an das Gateway aus „Erweitert“.',
     'La clave va a la pasarela configurada en «Avanzado».',
     'La clé est envoyée à la passerelle définie dans « Avancé ».',

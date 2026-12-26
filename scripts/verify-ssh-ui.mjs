@@ -255,9 +255,9 @@ const PARTS = {
         await showGrid(app);
         await app.until(`getComputedStyle(document.querySelector('[data-testid="sftp-workspace"]')).display === 'none'`, 'grid in front of SFTP');
         await openSftp(app);
-        // Where both sides have no room, one shows with a switch.
+        // Where both sides have no room beside the panel with the same hosts, the panel waits until one is chosen.
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 800, height: 500, deviceScaleFactor: 1, mobile: false });
-        await app.until(`!!document.querySelector('[data-testid="sftp-sides"]')`, 'one side at 800x500');
+        await app.until(`!document.querySelector('[data-testid="ssh-panel"]')?.checkVisibility({ visibilityProperty: true }) && document.querySelector('[data-testid="sftp-picker"]').checkVisibility()`, 'one list of hosts at 800x500');
         await app.screenshot('sftp-800x500.png');
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         await app.click('[data-testid="workspace-tab-sftp"] [data-testid="tab-close"]');

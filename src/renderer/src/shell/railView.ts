@@ -62,6 +62,7 @@ export function useSidePanelFolded(): boolean {
 export function showSidePanel(): void {
   if (getS().sidebarCollapsed) update((s) => ({ ...s, sidebarCollapsed: false }));
   useRightPanel.setState({ last: 'left' });
+  useSftpStore.setState({ isPanelCalled: true });
 }
 
 /**
