@@ -21,7 +21,6 @@ const TAB = tidStart('workspace-tab-');
 const ACTIVE_TAB = `${TAB}[aria-selected="true"]`;
 const GRID_TAB = `${TAB}[data-kind="grid"]`;
 const SETTINGS_TAB = tid('workspace-tab-settings');
-const SECTION = tidStart('settings-section-');
 const ACTIVE_PROJECT_NAME = `${tidStart('project-item-')}[aria-current="true"] ${tid('project-name')}`;
 
 const P = { alpha: randomUUID(), beta: randomUUID() };
@@ -174,8 +173,10 @@ try {
 
   // 6. The cells become "agents" (profile cli claude in Settings; the running shells stay shells).
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click(SECTION, 'Agents');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
+  await app.click('[data-settings-row="advanced.profiles"] button');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
@@ -240,8 +241,10 @@ try {
 
   // The profile goes back to a plain shell, so the cells start again after the restart (no real CLI is ever looked for).
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page (back to shell)');
-  await app.click(SECTION, 'Agents');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page (back to shell)');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
+  await app.click('[data-settings-row="advanced.profiles"] button');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card (back to shell)');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'shell');

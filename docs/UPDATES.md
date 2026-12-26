@@ -18,9 +18,9 @@ This question is always asked, also when **Ask before closing working agents** i
 
 ## Modes
 
-**Updates** in **Settings > General** has two modes:
+There are two modes. A user who had chosen **Automatic** has its switch in **Settings > Advanced > Settings from the previous version**.
 
-- **Manual** (the default): nothing happens at start. The app downloads updates in the background; the status bar shows **Version … available - Update** and, once it is downloaded, **Version … ready - Install**. Clicking either opens the update window, which finishes the download if needed, installs and starts the new version.
+- **Manual** (the default): nothing happens at start; **Settings > General** has the version and a button that looks for a newer one. The app downloads updates in the background; the status bar shows **Version … available - Update** and, once it is downloaded, **Version … ready - Install**. Clicking either opens the update window, which finishes the download if needed, installs and starts the new version.
 - **Automatic**: at start the app shows a short "Checking for updates" window only if the check is slow. When a new version exists it asks "Install now" or "Later" and starts downloading in the background while you decide, so "Install now" goes straight to the installer. "Later", the close button and Escape start the current version, and the status bar button installs the update afterwards.
 
 If a newer release appears before the installer starts, the window follows the newest one; once the installer has started, that version finishes and the newer one is offered after the relaunch. With no update, no network or any error the app simply starts.

@@ -87,7 +87,7 @@ export function writeOrchestration(dataDir, state, threadId) {
 }
 
 /** The screens, made with the steps of agent-demo.mjs. */
-export function orchestrationScreens({ screen, openPage, settingsSection, toAgent, sleep, q, has, tid, tidStart }) {
+export function orchestrationScreens({ screen, openPage, settingsSection, openSettingsPage, toAgent, sleep, q, has, tid, tidStart }) {
   const openSchedule = (app) => openPage(app, 'schedule', tid(`routine-row-${ROUTINE}`));
   const openWorkflows = (app) => openPage(app, 'workflows', tid(`workflow-row-${WORKFLOW}`));
   const historyToggle = tid(`routine-history-toggle-${ROUTINE}`);
@@ -165,13 +165,16 @@ export function orchestrationScreens({ screen, openPage, settingsSection, toAgen
       await app.parkMouse();
       await sleep(400);
     }, cancel('channel-cancel')),
-    screen('settings-dashboard', async (app) => { await toAgent(app); await settingsSection(app, 'dashboard'); await sleep(500); }),
-    screen('settings-schedule', async (app) => { await toAgent(app); await settingsSection(app, 'schedule'); await sleep(500); }),
+    screen('settings-dashboard', async (app) => { await toAgent(app); await openSettingsPage(app, 'scripts'); await sleep(500); }),
     screen('settings-caps', async (app) => {
       await toAgent(app);
-      await settingsSection(app, 'agentMode');
-      await app.until(has('[data-settings-row="agentMode.capsPerDay"]'), 'the limits');
-      await app.evaluate(`(${q('[data-settings-row="agentMode.capsPerDay"]')}.scrollIntoView({ block: 'end' }), true)`);
+      // The limits have rows only for a user who had changed them.
+      await app.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, agentMode: { ...st.settings.agentMode, caps: { perProject: 4, maxDepth: 1, perMinute: 3, perDay: 40 } } } })), true)`);
+      await settingsSection(app, 'advanced');
+      await app.until(has('[data-settings-row="advanced.leftovers"] [aria-expanded]'), 'the settings of the previous version');
+      await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
+      await app.until(has('[data-settings-row="advanced.capsPerDay"]'), 'the limits');
+      await app.evaluate(`(${q('[data-settings-row="advanced.capsPerDay"]')}.scrollIntoView({ block: 'end' }), true)`);
       await sleep(500);
     }),
     screen('stop-all', async (app) => {

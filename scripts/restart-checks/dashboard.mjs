@@ -1,5 +1,5 @@
 // Restart check of the pause of every refresh script (scripts/verify-restart-existing-data.mjs, plan 11 DB-2.5): the seed gets
-// `settings.dashboardScriptsPaused: true` before the first start and keeps it; the edit turns the switch of Settings > Pulpit
+// `settings.dashboardScriptsPaused: true` before the first start and keeps it; the edit turns the switch of Settings > Zaawansowane > Skrypty kart
 // off, and after a quit and a restart the setting is still gone (it is written only when true).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { waitFor } from '../tauri-app.mjs';
 import { tid } from '../testids.mjs';
 
 const js = JSON.stringify;
-const SWITCH = '[data-settings-row="dashboard.scriptsPaused"] [role="switch"]';
+const SWITCH = '[data-settings-row="advanced.scriptsPaused"] [role="switch"]';
 
 const saved = (page) => page.evaluate('window.mc.loadSnapshot().then((snap) => snap.state.settings.dashboardScriptsPaused ?? null)');
 const present = (selector) => `!!document.querySelector(${js(selector)})`;
@@ -31,7 +31,8 @@ export async function check(page, phase) {
 
 export async function edit(page) {
   await click(page, tid('titlebar-settings'), 'the Settings button');
-  await click(page, tid('settings-section-dashboard'), 'Settings > Pulpit');
+  await click(page, tid('settings-section-advanced'), 'Settings > Zaawansowane');
+  await click(page, '[data-settings-row="advanced.scripts"] button', 'the scripts of the cards');
   await waitFor(page, `document.querySelector(${js(SWITCH)})?.getAttribute('aria-checked') === 'true'`, 15000, 'the switch on');
   await click(page, SWITCH, 'the switch');
   await waitFor(page, 'window.mc.loadSnapshot().then((snap) => snap.state.settings.dashboardScriptsPaused === undefined)', 10000, 'the pause saved as off');

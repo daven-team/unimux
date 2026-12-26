@@ -129,7 +129,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await until(() => evaluate(`window.mc.loadSnapshot().then((snap) => JSON.stringify(snap.state.workspaceOrder) === ${JSON.stringify(JSON.stringify(movedCards))})`), 'mixed order saved in the state');
   await screenshot('workspace-card-reorder');
   await screenshot('settings-general');
-  await click(SECTION, 'Terminal');
+  await click(tid('settings-section-terminal'));
   await until(() => evaluate('!!document.querySelector("#settings-shell")'), 'terminal settings layout');
   assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} [data-settings-row]`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'terminal settings are separate rows');
   await screenshot('settings-terminal');
@@ -140,24 +140,24 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await key('Escape', 'Escape');
   assert.ok(await evaluate(`(() => { const page = document.querySelector(${js(tid('settings-page'))}).getBoundingClientRect(); const nav = document.querySelector(${js(tid('settings-nav'))}).getBoundingClientRect(); const content = document.querySelector(${js(tid('settings-content'))}).getBoundingClientRect(); return nav.left - page.left >= 24 && nav.top - page.top >= 36 && content.left - nav.right >= 24 && page.right - content.right >= 24 && getComputedStyle(document.querySelector(${js(tid('settings-card'))})).borderTopWidth === "1px"; })()`), 'settings have outer margins, top space and a card with a thin border');
   const sectionLabels = await evaluate(`[...document.querySelectorAll(${js(SECTION)})].map(button => button.textContent.trim())`);
-  assert.ok(sectionLabels.length >= 8, `settings sections: ${sectionLabels.join(', ')}`); // General, Appearance, Terminal, Notifications, Shortcuts, Providers, Agents, SSH; a feature can add more
+  assert.ok(sectionLabels.length >= 8, `settings sections: ${sectionLabels.join(', ')}`); // General, Appearance, Chats, Notifications, Shortcuts, Providers and accounts, Terminal and SSH, Advanced
   for (const label of sectionLabels) {
     await click(SECTION, label);
     await until(() => evaluate(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === ${JSON.stringify(label)}`), `settings section ${label}`);
     assert.equal(await evaluate(`document.querySelectorAll(${js(`${SECTION}[role=tab][aria-selected=true]`)}).length`), 1);
     await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} [role=switch], ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
-    if (label === 'Notifications and sounds') {
-      assert.ok(await evaluate(`document.querySelectorAll(${js(`${tidStart('alert-event-row-')} [role=switch]`)}).length === 3 && [...document.querySelectorAll(${js(tidStart('alert-event-row-'))})].every(row => row.querySelector(${js(tid('select-trigger'))}) && row.querySelector(${js(tid('alert-test'))}))`), 'event rows keep the notification switch, the sound select and the test button');
+    if (label === 'Notifications') {
+      assert.ok(await evaluate(`['done', 'attention', 'error'].every((event) => document.getElementById('settings-alert-notify-' + event)?.getAttribute('role') === 'switch' && !!document.getElementById('settings-alert-sound-' + event))`), 'every event keeps its notification switch and its sound');
       assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} [role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 28 && r.height === 16; })`), 'switch tracks retain their dimensions');
       await screenshot('settings-notifications');
     }
-    if (label === 'Providers') {
+    if (label === 'Providers and accounts') {
       const before = await evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === 'true'`);
       await click('#settings-ai-usage');
       await until(() => evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === '${!before}'`), 'AI usage toggle');
       await click('#settings-ai-usage');
     }
-    if (label === 'Agents') await screenshot('settings-profiles');
+    if (label === 'Advanced') await screenshot('settings-advanced');
   }
   await click(FILE_TAB);
   await until(() => evaluate(`!!document.querySelector(${js(`${FILE_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(EDITOR_CM)}) && !document.querySelector(${js(tid('settings-page'))})?.getClientRects().length`), 'return from settings to file');

@@ -38,7 +38,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
     cells: [{ id: LEAD, name: 'Lead', profileId: 'claude', role: 'coordinator' }, { id: WORKER, name: 'Worker', profileId: 'claude', role: 'worker' }],
   }] }],
   profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }, { id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#7a7a7a' }],
-  // The team access of 1.1.4 (1.2.8: with unimux tools for agents off; verify-mcp-app-tools.mjs checks them on).
+  // The team access of 1.1.4 (a user of 1.2.8 who had the unimux tools off: they are on now; verify-mcp-app-tools.mjs checks them).
   snippets: [], presets: [], settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 13, notifications: false, shell: win ? 'cmd' : 'bash', lastProfileId: 'claude', agentTools: false },
   sidebarCollapsed: false, snippetsOpen: false, sidebarWidth: 228, snippetsWidth: 210,
 }));
@@ -141,12 +141,12 @@ try {
   const worker = await connect(app, info.url, tokenOf(WORKER));
   assert.equal(worker.transport.sessionId, undefined, 'a client without elicitation stays stateless');
   const workerTools = (await worker.client.listTools()).tools.map((t) => t.name);
-  assert.ok(!workerTools.includes('create_grid'));
+  assert.ok(!workerTools.includes('create_task'));
   assert.equal(json(await worker.client.callTool({ name: 'read_inbox', arguments: {} })).tasks[0].id, byName.id);
-  const denied = await worker.client.callTool({ name: 'create_grid', arguments: { name: 'x', cells: [{ profileId: 'claude' }] } });
+  const denied = await worker.client.callTool({ name: 'create_task', arguments: { cellId: LEAD, title: 'x', prompt: 'x' } });
   assert.equal(denied.isError, true);
   await worker.client.callTool({ name: 'update_task', arguments: { taskId: byName.id, status: 'completed', result: { summary: 'done' } } });
-  ok(`worker: ${workerTools.length} tools (no coordinator tools), read_inbox shows the task, create_grid refused: "${denied.content[0].text}"`);
+  ok(`worker: ${workerTools.length} tools (no coordinator tools), read_inbox shows the task, create_task refused: "${denied.content[0].text}"`);
 
   // Auth.
   assert.equal((await post(info.url, {}, { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 401);

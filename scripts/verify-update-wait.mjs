@@ -17,7 +17,6 @@ import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const DIALOG = tid('dialog-confirm');
-const SECTION = tidStart('settings-section-');
 const WAIT = tid('status-update-wait');
 
 const ids = { a: randomUUID(), b: randomUUID(), c: randomUUID() };
@@ -68,8 +67,10 @@ try {
   if (windows < 2) throw new Error(`the detached window did not open (${windows} windows)`);
   // The profile becomes an agent profile (the running shells are not restarted).
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click(SECTION, 'Agents');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
+  await app.click('[data-settings-row="advanced.profiles"] button');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');

@@ -14,7 +14,7 @@ describe('screen tour', () => {
     for (const n of ['main', 'empty-first-start', 'grid-dialog', 'palette', 'tab-switcher', 'context-menu-cell', 'projects', 'files', 'file-editor',
       'file-preview', 'git', 'git-history', 'git-clone', 'git-publish', 'database', 'sql', 'redis', 'db-connection', 'ssh', 'ssh-session', 'sftp',
       'notes', 'snippets', 'monitor', 'waiting', 'team', 'limits', 'accounts-switcher', 'conv-search', 'conv-export', 'install', 'cell-start-card',
-      'cli-missing', 'settings-general', 'settings-terminal', 'settings-alerts', 'settings-providers', 'settings-agents', 'settings-shortcuts',
-      'settings-ssh', 'detached-grid', 'changelog']) expect(names.has(n), n).toBe(true);
+      'cli-missing', 'settings-general', 'settings-terminal', 'settings-alerts', 'settings-providers', 'settings-advanced', 'settings-shortcuts',
+      'detached-grid', 'changelog']) expect(names.has(n), n).toBe(true);
   });
 });

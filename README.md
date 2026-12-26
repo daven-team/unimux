@@ -123,7 +123,7 @@ A script of a dashboard card, a routine or a workflow runs only after you saw it
 ### Providers
 
 - **Built in**: Claude Code, Codex, OpenCode, Gemini, GitHub Copilot, Grok, Cline, Kimi, Mistral Vibe, Devin, Pi, Qwen Code, Goose and more. You can add your own commands and compatible endpoints.
-- **Settings > Providers** shows which ones are installed and signed in. Install, update and sign in or out there, and choose the default provider and model for new cells and agents.
+- **Settings > Providers and accounts** shows which ones are installed and signed in. Install, update and sign in or out there, and choose the default provider and model for new cells and agents.
 - The context meter, conversation search and exact statuses in terminal cells work with Claude Code and Codex. For the other agents the working and waiting status in a terminal cell is approximate.
 
 ### Limits, usage and cost
@@ -161,7 +161,7 @@ A script of a dashboard card, a routine or a workflow runs only after you saw it
 ### AI team and unimux tools for agents
 
 - **AI team**: give Claude Code or Codex cells a **Coordinator** or **Worker** role and they get local MCP tools for tasks, messages and background grids. A coordinator can split a large task between workers it starts itself and wait for their results; the AI team panel shows tasks, messages and agents that never started or stopped, with one click to restart them. See [Agents and local MCP](docs/MCP.en.md).
-- **Agents can run unimux**: every Claude Code and Codex cell, with or without a role, and every agent in Agent mode can manage unimux through its MCP tools the way you do with the mouse: open projects and grids, add an SSH host and connect to it, query databases, commit and push with git, use the library, read your usage, and build dashboard cards and workflows. Removing, pushing and writing to servers wait for your **Allow** in unimux, passwords are typed only in unimux's own dialog and never reach the agent, and every action is listed in Activity. A switch in **Settings > Agents** turns it off. See [unimux tools for agents](docs/MCP.en.md#unimux-tools-for-agents).
+- **Agents can run unimux**: every Claude Code and Codex cell, with or without a role, and every agent in Agent mode can manage unimux through its MCP tools the way you do with the mouse: open projects and grids, add an SSH host and connect to it, query databases, commit and push with git, use the library, read your usage, and build dashboard cards and workflows. Removing, pushing and writing to servers wait for your **Allow** in unimux, passwords are typed only in unimux's own dialog and never reach the agent, and every action is listed in Activity. See [unimux tools for agents](docs/MCP.en.md#unimux-tools-for-agents).
 
 <table>
   <tr>
@@ -293,7 +293,7 @@ The builds are not signed with a paid certificate. On Windows, SmartScreen may a
 
 ### Updates
 
-Updates are never installed without your click. The status bar offers a new version, and **Settings > General > Updates** chooses between **Manual** (the default) and **Automatic**, which asks at start. When agents are still working, the update can wait until they finish. See [Updating](docs/UPDATES.md).
+Updates are never installed without your click. The status bar offers a new version, and **Settings > General** looks for one at once. When agents are still working, the update can wait until they finish. See [Updating](docs/UPDATES.md).
 
 ## Quick start
 
@@ -304,7 +304,7 @@ Updates are never installed without your click. The status bar offers a new vers
 
 ## Keyboard shortcuts
 
-On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`. Every shortcut can be changed in **Settings > Keyboard shortcuts**.
+On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`. Every shortcut can be changed in **Settings > Shortcuts**.
 
 | Shortcut | Action |
 |---|---|

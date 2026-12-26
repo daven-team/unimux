@@ -15,7 +15,6 @@ import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const DIALOG = tid('dialog-confirm');
-const SECTION = tidStart('settings-section-');
 
 const ids = { a: randomUUID(), b: randomUUID(), c: randomUUID(), d: randomUUID() };
 const tabs = { main: randomUUID(), other: randomUUID(), third: randomUUID() };
@@ -53,8 +52,10 @@ try {
   await app.until(`document.querySelectorAll('.xterm').length >= 1`, 'terminals');
   // The profile becomes an agent profile (the running shells are not restarted).
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click(SECTION, 'Agents');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
+  await app.click('[data-settings-row="advanced.profiles"] button');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
@@ -121,8 +122,9 @@ try {
 
   // 5. The setting shows off in Settings and turns back on there.
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(SECTION)})].some((t) => t.textContent === 'General')`, 'settings page 2');
-  await app.click(SECTION, 'General');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page 2');
+  await app.click(tid('settings-section-general'));
+  await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('#settings-confirm-close')`, 'setting switch');
   if (await app.evaluate(`document.querySelector('#settings-confirm-close').getAttribute('aria-checked') === 'true'`)) throw new Error('the setting is still on');
   await app.click('#settings-confirm-close');
