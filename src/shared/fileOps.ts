@@ -28,7 +28,11 @@ export type FileOpResult =
   | { ok: false; code?: 'failed'; error: string };
 
 export type RenameResult = { ok: true; from: string; to: string } | { ok: false; error: string };
-export type DeleteResult = { ok: true; trashed: string[]; failed: FileOpFailure[] } | { ok: false; error: string };
+/** `ask`: nothing went yet, because the bin would not take it (`noBin`), a repository is in it (`repo`) or it is a lot (`many`). */
+export type DeleteResult =
+  | { ok: true; trashed: string[]; failed: FileOpFailure[] }
+  | { ok: false; code: 'ask'; reason: 'noBin' | 'repo' | 'many' }
+  | { ok: false; code?: undefined; error: string };
 export type CreateResult = { ok: true; path: string } | { ok: false; error: string };
 export interface FileOpProgress { opId: string; entries: number; bytes: number }
 

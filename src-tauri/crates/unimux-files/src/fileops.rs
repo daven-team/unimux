@@ -472,8 +472,50 @@ pub fn create_project_entry(project_root: &str, directory: &Value, name: &Value,
 
 // ---------- delete (to the trash only) ----------
 
-/// `deleteProjectEntries(projectRoot, paths)`: every top-level entry to the trash, failures per item.
-pub fn delete_project_entries(project_root: &str, paths: &Value, trash: &TrashFn) -> Value {
+/// How many bytes the bin of the drive a path lies on takes; None: that drive has no bin, so a delete there is for good.
+pub type BinFn = dyn Fn(&str) -> Option<u64> + Send + Sync;
+
+/// Above this many items a delete asks first.
+pub const ASK_ABOVE: usize = 20;
+
+/// What makes a delete ask first, the gravest reason: no bin to take it back from, a repository of its own, many items.
+/// A folder too large to be looked through counts as many.
+fn why_ask(entries: &[Entry], bin: &BinFn) -> Option<&'static str> {
+    let (mut has_repo, mut is_many) = (false, entries.len() > ASK_ABOVE);
+    for entry in entries {
+        let Some(room) = bin(&entry.real) else { return Some("noBin") };
+        has_repo |= entry.rel.split('/').any(|part| part == ".git");
+        let (mut count, mut bytes) = (0u64, 0u64);
+        let mut stack = vec![entry.real.clone()];
+        while let Some(path) = stack.pop() {
+            let Some(info) = fsx::lstat_or_none(&path) else { continue };
+            count += 1;
+            if info.is_file {
+                bytes = bytes.saturating_add(info.size);
+            }
+            if bytes > room {
+                return Some("noBin");
+            }
+            if count > LARGE_COPY_ENTRIES {
+                is_many = true;
+                break;
+            }
+            if info.is_dir {
+                let Ok(names) = fsx::readdir_names(&path) else { continue };
+                has_repo |= names.iter().any(|name| name == ".git");
+                stack.extend(names.iter().map(|name| jspath::join_name(F, &path, name)));
+            }
+        }
+    }
+    if has_repo {
+        return Some("repo");
+    }
+    is_many.then_some("many")
+}
+
+/// `deleteProjectEntries(projectRoot, paths, confirmed)`: every top-level entry to the trash, failures per item. `bin`: the
+/// user has not been asked yet, so what could not be taken back easily answers `ask` with the reason and deletes nothing.
+pub fn delete_project_entries(project_root: &str, paths: &Value, trash: &TrashFn, bin: Option<&BinFn>) -> Value {
     let run = || -> Result<Value, FsError> {
         if paths.as_array().is_none_or(|a| a.is_empty()) {
             return Err(op(NOTHING_SELECTED));
@@ -484,6 +526,9 @@ pub fn delete_project_entries(project_root: &str, paths: &Value, trash: &TrashFn
         let mut entries = Vec::new();
         for path in top_level_paths(&posix) {
             entries.push(entry_of(&ctx, &Value::String(path))?);
+        }
+        if let Some(reason) = bin.and_then(|bin| why_ask(&entries, bin)) {
+            return Ok(json!({ "ok": false, "code": "ask", "reason": reason }));
         }
         let mut trashed = Vec::new();
         let mut failures = Vec::new();

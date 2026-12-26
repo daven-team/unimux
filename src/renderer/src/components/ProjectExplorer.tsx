@@ -1,31 +1,27 @@
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Project, ProjectFileEntry } from '../../../shared/types';
-import { setUi, toast } from '../store';
 import { focusFileEditor, openFile, treeOpen } from '../files';
 import { openBesideGrid } from '../splitView';
 import { Button } from '../ui/Button';
-import { openMenu, openMenuAt } from '../ui/ContextMenu';
-import { IconButton } from '../ui/IconButton';
-import { PanelToolbar } from '../ui/Panel';
-import { useHoldBusy } from '../ui/Spinner';
+import { openMenu } from '../ui/ContextMenu';
+import { ROW_H } from '../theme/tokens';
+import { newItems, useProjectItems } from './ExplorerHead';
 import type { MenuItem } from '../ui/types';
 import { FileIcon, FolderIcon, TreeChevron } from './FileIcon';
 import { refreshGitBadges, useGitBadgeSync, useProjectBadges } from '../git/gitBadges';
 import { badgeFor } from '../../../shared/gitBadges';
-import { ProjectIconView } from './ProjectIcon';
 import { fullProjectPath as projectPath } from '../../../shared/platform';
-import { baseName, documentId, parentPath, renameSelectionEnd, summarizeNames, topLevelPaths, validateEntryName } from '../../../shared/fileOps';
+import { baseName, documentId, isSameOrDescendant, parentPath, renameSelectionEnd, summarizeNames, topLevelPaths, validateEntryName } from '../../../shared/fileOps';
 import { matchesShortcut, shortcutText } from '../shortcuts';
 import { buildPathPayload, PATH_MIME } from '../../../shared/pathDrop';
 import { addTreePathsToFocusedCell, focusedCellId } from '../pathDrop';
 import {
-  bumpRefresh, cancelBusy, copyToClipboard, createEntry, duplicateEntries, kindOf, pasteInto, renameEntry,
-  registerTreeFocus, selectPaths, selectedPaths, setExpanded, targetDirectory, toggleFolder, transferEntries, trashEntries, undoLast, useExplorer,
+  bumpRefresh, cancelBusy, copyToClipboard, duplicateEntries, kindOf, pasteInto, renameEntry,
+  registerTree, selectPaths, selectedPaths, targetDirectory, toggleFolder, transferEntries, trashEntries, undoLast, useExplorer,
 } from '../explorer';
 import { useTreeListings } from '../treeListings';
 import { onTurnRefresh, refreshMatches } from '../turnRefresh';
-import { getAppMode } from '../shell/appModeActions';
 import {
   flattenTree, inIgnoredFolder, indentFor, indentGuides, scrollToShow, scrollTopForPinned, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
 } from '../../../shared/treeRows';
@@ -36,7 +32,7 @@ export const fullProjectPath = (root: string, relative: string) =>
 
 const TREE_MIME = 'application/x-mc-tree-entries';
 /** Height of every tree row in pixels (the list is virtual: only the rows in view exist in the DOM). */
-export const TREE_ROW_HEIGHT = 22;
+export const TREE_ROW_HEIGHT = ROW_H;
 /** Folder levels pinned at the top while scrolling. */
 const STICKY_MAX = 5;
 const OVERSCAN = 12;
@@ -204,11 +200,8 @@ function TreeMessageRow({ row, top, actions }: { row: Extract<TreeRow, { type: '
 }
 
 export function ProjectExplorer({ project }: { project: Project }) {
-  const { tr, language } = useI18n();
-  const actionsLabel = {
-    en: 'Project actions', pl: 'Akcje projektu', de: 'Projektaktionen',
-    es: 'Acciones del proyecto', fr: 'Actions du projet', pt: 'Ações do projeto',
-  }[language];
+  const { tr } = useI18n();
+  const projectItems = useProjectItems(project);
   const expandedPaths = useExplorer((s) => s.expanded[project.id]);
   const selection = useExplorer((s) => s.selection[project.id]);
   const clipboard = useExplorer((s) => s.clipboard);
@@ -217,8 +210,6 @@ export function ProjectExplorer({ project }: { project: Project }) {
   const refresh = useExplorer((s) => s.refresh);
   const busy = useExplorer((s) => s.busy);
   const badges = useProjectBadges(project.id);
-  const [manualRefresh, setManualRefresh] = useState(false);
-  const spinning = useHoldBusy(manualRefresh, 700);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const hover = useRef<{ path: string; timer: number } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
@@ -248,20 +239,6 @@ export function ProjectExplorer({ project }: { project: Project }) {
     bumpRefresh();
     refreshGitBadges(project.id, 0);
   }), [project.id]);
-  const reload = () => { bumpRefresh(); refreshGitBadges(project.id, 0); setManualRefresh(true); setTimeout(() => setManualRefresh(false), 50); };
-  const expandAll = async () => {
-    try {
-      const result = await window.mc.listProjectDirectories(project.id);
-      if (!result.ok) { toast(result.error, 'error'); return; }
-      setExpanded(project.id, result.paths);
-      if (result.truncated) toast(tr('Rozwinięto pierwsze {count} folderów.', { count: result.paths.length }));
-    } catch (error) { toast(String(error), 'error'); }
-  };
-  const anyOpen = expanded.size > 0;
-  const toggleAll = () => (anyOpen ? setExpanded(project.id, []) : void expandAll());
-  const toggleAllLabel = anyOpen ? tr("Zwiń wszystkie foldery") : tr("Rozwiń wszystkie foldery");
-  const findInFiles = () => setUi({ modal: { kind: 'search', projectId: project.id } });
-
   const startRename = (path: string) => useExplorer.setState({ renaming: { projectId: project.id, path } });
   const stopRename = () => useExplorer.setState({ renaming: null });
   const clearHover = () => { if (hover.current) window.clearTimeout(hover.current.timer); hover.current = null; };
@@ -326,10 +303,15 @@ export function ProjectExplorer({ project }: { project: Project }) {
     showRow(path, true);
     return true;
   };
+  const rowAfter = useRef<(paths: string[]) => string | null>(() => null);
+  rowAfter.current = (paths) => {
+    const isGone = (path: string) => paths.some((gone) => isSameOrDescendant(gone, path));
+    const at = entryPaths.findIndex(isGone);
+    return at < 0 ? null : entryPaths.slice(at + 1).find((path) => !isGone(path)) ?? entryPaths[at - 1] ?? null;
+  };
   useEffect(() => {
-    const fn = () => showSelected.current();
-    registerTreeFocus(fn);
-    return () => registerTreeFocus(null);
+    registerTree({ focusSelected: () => showSelected.current(), rowAfter: (paths) => rowAfter.current(paths) });
+    return () => registerTree(null);
   }, []);
 
   // "Locate in Files": the folders are expanded already; wait for their listings, then scroll the item into view.
@@ -445,8 +427,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
         ...open,
         { id: 'reveal', label: tr("Pokaż w menedżerze plików"), icon: 'folder', onSelect: () => window.mc.revealPath(fullPath) },
         { separator: true },
-        { id: 'new-file', label: tr("Nowy plik") + '…', icon: 'file', onSelect: () => void createEntry(project.id, dir, 'file') },
-        { id: 'new-folder', label: tr("Nowy folder") + '…', icon: 'folder', onSelect: () => void createEntry(project.id, dir, 'directory') },
+        ...newItems(tr, project.id, () => dir),
       ];
       const rename: MenuItem = { id: 'rename', label: tr("Zmień nazwę"), icon: 'edit', shortcut: shortcutText('tree.rename') || undefined, onSelect: () => { showRow(entry.path, false); startRename(entry.path); } };
       const paths: MenuItem[] = [
@@ -517,7 +498,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
     const targets = commandTargets();
     // The key of each file operation comes from the shortcut settings (shared/shortcuts.ts).
     if (matchesShortcut('tree.rename', e) && targets.length === 1) { e.preventDefault(); showRow(targets[0], false); startRename(targets[0]); }
-    else if (matchesShortcut('tree.delete', e) && targets.length) { e.preventDefault(); void trashEntries(project.id, targets); }
+    else if (matchesShortcut('tree.delete', e) && targets.length) { e.preventDefault(); if (!e.repeat) void trashEntries(project.id, targets); }
     else if (matchesShortcut('tree.copy', e) && targets.length) { e.preventDefault(); copyToClipboard(project.id, targets, 'copy'); }
     else if (matchesShortcut('tree.cut', e) && targets.length) { e.preventDefault(); copyToClipboard(project.id, targets, 'cut'); }
     else if (matchesShortcut('tree.paste', e)) { e.preventDefault(); void pasteInto(project.id, targetDirectory(project.id)); }
@@ -543,37 +524,16 @@ export function ProjectExplorer({ project }: { project: Project }) {
     }
   };
 
-  // Agent mode has no list of projects, and beside a chat the files are in the right panel.
-  const backToProjects = () => (getAppMode() === 'cli' ? [{ id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left' as const, onSelect: () => setUi({ sidebarView: 'projects' }) }] : []);
   const menu = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, input')) return;
     e.preventDefault();
     e.stopPropagation();
     openMenu(e.clientX, e.clientY, [
       { header: project.name },
-      { id: 'new-file', label: tr("Nowy plik") + '…', icon: 'file', onSelect: () => void createEntry(project.id, '', 'file') },
-      { id: 'new-folder', label: tr("Nowy folder") + '…', icon: 'folder', onSelect: () => void createEntry(project.id, '', 'directory') },
+      ...newItems(tr, project.id, () => ''),
       { id: 'paste', label: tr("Wklej"), icon: 'paste', shortcut: shortcutText('tree.paste') || undefined, disabled: !clipboard || clipboard.projectId !== project.id, onSelect: () => void pasteInto(project.id, '') },
       { separator: true },
-      { id: 'refresh', label: tr("Odśwież pliki"), icon: 'refresh', onSelect: reload },
-      { id: 'find', label: tr("Znajdź i zamień w plikach…"), icon: 'search', onSelect: findInFiles },
-      { id: 'toggle-all', label: toggleAllLabel, icon: anyOpen ? 'collapse-all' : 'expand-all', onSelect: toggleAll },
-      { id: 'open-folder', label: tr("Otwórz folder w menedżerze plików"), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
-      { id: 'open-project', label: tr("Otwórz projekt w edytorze"), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
-      { separator: true },
-      { id: 'copy-path', label: tr("Kopiuj ścieżkę projektu"), icon: 'link', onSelect: () => window.mc.clipboardWrite(project.path) },
-      ...backToProjects(),
-    ]);
-  };
-  const moreActions = (e: React.MouseEvent<HTMLButtonElement>) => {
-    openMenuAt(e.currentTarget, [
-      { header: project.name },
-      { id: 'find', label: tr('Znajdź i zamień w plikach…'), icon: 'search', onSelect: findInFiles },
-      { id: 'toggle-all', label: toggleAllLabel, icon: anyOpen ? 'collapse-all' : 'expand-all', onSelect: toggleAll },
-      { separator: true },
-      { id: 'open-folder', label: tr('Otwórz folder w menedżerze plików'), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
-      { id: 'open-project', label: tr('Otwórz projekt w edytorze'), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
-      ...backToProjects(),
+      ...projectItems,
     ]);
   };
 
@@ -594,16 +554,6 @@ export function ProjectExplorer({ project }: { project: Project }) {
   const entryCount = entryPaths.length;
   return (
     <div data-testid="project-explorer" className="project-explorer file-workspace-explorer" onContextMenu={menu} onKeyDown={onTreeKey}>
-      <PanelToolbar className="explorer-head">
-        <ProjectIconView project={project} size="sm" />
-        <span className="explorer-head-name" title={project.path}>{project.name}</span>
-        <div data-testid="explorer-actions" className="explorer-head-actions">
-          <IconButton testId="explorer-new-file" icon="file-plus" size="sm" label={tr('Nowy plik')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'file')} />
-          <IconButton testId="explorer-new-folder" icon="folder-plus" size="sm" label={tr('Nowy folder')} onClick={() => void createEntry(project.id, targetDirectory(project.id), 'directory')} />
-          <IconButton testId="explorer-refresh" icon="refresh" size="sm" spinning={spinning} label={tr('Odśwież pliki')} onClick={reload} />
-          <IconButton testId="explorer-more" icon="more-horizontal" size="sm" label={actionsLabel} aria-haspopup="menu" onClick={moreActions} />
-        </div>
-      </PanelToolbar>
       <div
         ref={treeRef}
         data-testid="explorer-tree"

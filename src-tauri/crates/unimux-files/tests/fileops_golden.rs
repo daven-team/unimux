@@ -147,7 +147,7 @@ fn operations_match_the_ts_reference() {
         let out = match op {
             "rename" => rename_project_entry(&r, &a[0], &a[1], LocalPlatform::Windows),
             "create" => create_project_entry(&r, &a[0], &a[1], a[2] == "directory", LocalPlatform::Windows),
-            "delete" => delete_project_entries(&r, &a[0], &*trash),
+            "delete" => delete_project_entries(&r, &a[0], &*trash, None),
             "transfer" => {
                 let mut options = OpOptions::new(trash.clone());
                 options.platform = LocalPlatform::Windows;

@@ -464,7 +464,6 @@ const ownMessages = {
   'Odśwież pliki': ['Refresh files', 'Dateien aktualisieren', 'Actualizar archivos', 'Actualiser les fichiers', 'Atualizar ficheiros'],
   'Zwiń wszystkie foldery': ['Collapse all folders', 'Alle Ordner zuklappen', 'Contraer todas las carpetas', 'Replier tous les dossiers', 'Recolher todas as pastas'],
   'Wróć do projektów': ['Back to projects', 'Zurück zu Projekten', 'Volver a proyectos', 'Retour aux projets', 'Voltar aos projetos'],
-  'Zamknij podgląd pliku': ['Close file preview', 'Dateivorschau schließen', 'Cerrar vista previa', 'Fermer l’aperçu du fichier', 'Fechar pré-visualização'],
   'Zawijaj wiersze': ['Wrap lines', 'Zeilen umbrechen', 'Ajustar líneas', 'Retour à la ligne', 'Quebrar linhas'],
   'Wczytywanie pliku…': ['Loading file…', 'Datei wird geladen…', 'Cargando archivo…', 'Chargement du fichier…', 'A carregar ficheiro…'],
   'Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.': ['Preview of the first 256 KB. Open the editor to see the full file.', 'Vorschau der ersten 256 KB. Die vollständige Datei kannst du im Editor öffnen.', 'Vista previa de los primeros 256 KB. Abre el archivo completo en el editor.', 'Aperçu des 256 premiers Ko. Ouvrez le fichier complet dans l’éditeur.', 'Pré-visualização dos primeiros 256 KB. Abra o ficheiro completo no editor.'],

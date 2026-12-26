@@ -161,7 +161,7 @@ export function scrollTopForPinned(index: number, depth: number, rowHeight: numb
 }
 
 /** Indentation: a full step per level up to `cap`, then a small step, and no growth at all after `cap + compressed`. */
-export const INDENT = { base: 6, step: 10, cap: 7, small: 2, compressed: 8 } as const;
+export const INDENT = { base: 4, step: 10, cap: 7, small: 2, compressed: 8 } as const;
 /** Width of the twistie slot (the chevron, or the empty space of a file row) that starts every row; guides run through its middle. */
 export const TWISTIE = 16;
 

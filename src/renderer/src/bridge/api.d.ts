@@ -168,7 +168,7 @@ export interface McApi {
   replaceInProject(projectId: string, request: ReplaceRequest): Promise<ReplaceResult>;
   renameProjectEntry(projectId: string, relativePath: string, newName: string): Promise<RenameResult>;
   createProjectEntry(projectId: string, directory: string, name: string, kind: 'file' | 'directory'): Promise<CreateResult>;
-  deleteProjectEntries(projectId: string, relativePaths: string[]): Promise<DeleteResult>;
+  deleteProjectEntries(projectId: string, relativePaths: string[], isConfirmed: boolean): Promise<DeleteResult>;
   transferProjectEntries(projectId: string, request: FileOpRequest): Promise<FileOpResult>;
   cancelFileOp(opId: string): void;
   /** code 'conflict': the file on disk is not `expectedText` any more (nothing written). */

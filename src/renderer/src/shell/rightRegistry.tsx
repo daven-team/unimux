@@ -4,7 +4,7 @@
 import type { ComponentType } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { RightDetailKind, RightTab } from '../../../shared/rightPanel';
-import { FilesPanel } from '../components/FilesPanel';
+import { FilesTab } from '../components/FilesPanel';
 import { LibraryPanel } from '../library/LibraryPanel';
 
 type Loader = () => Promise<{ default: ComponentType }>;
@@ -18,7 +18,7 @@ export interface RightTabEntry {
 export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   // Agent mode code is reached only through import(), so CLI-only users never load it.
   agent: { title: 'Agent', load: () => import('../agent/AgentTab') },
-  files: { title: 'Pliki', component: FilesPanel },
+  files: { title: 'Pliki', component: FilesTab },
   git: { title: 'Git', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })) },
   history: { title: 'Historia' },
   library: { title: 'Biblioteka', component: LibraryPanel },

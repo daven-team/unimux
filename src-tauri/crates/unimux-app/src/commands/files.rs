@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_files::fileops::{self, OpOptions, TrashFn};
+use unimux_files::fileops::{self, BinFn, OpOptions, TrashFn};
 use unimux_files::fserr::FsError;
 use unimux_files::fsx;
 use unimux_files::jspath::{self, Flavor};
@@ -302,6 +302,14 @@ pub fn trash_fn(ctx: &AppContext) -> Arc<TrashFn> {
     }
 }
 
+/// What the bin of a drive takes; the folder of MC_TRASH_DIR takes everything.
+fn bin_fn(ctx: &AppContext) -> Arc<BinFn> {
+    match ctx.overrides.trash_dir {
+        Some(_) => Arc::new(|_: &str| Some(u64::MAX)),
+        None => Arc::new(|path: &str| unimux_platform::shell::bin_room(Path::new(path))),
+    }
+}
+
 /// G6: rename, create, delete to the trash, copy / move with progress (`fs:progress`) and cancel (`fs:cancelOp`).
 fn register_file_ops(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let trash = trash_fn(ctx);
@@ -330,13 +338,15 @@ fn register_file_ops(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
-    let (c, t) = (ctx.clone(), trash.clone());
+    let (c, t, bin) = (ctx.clone(), trash.clone(), bin_fn(ctx));
     r.invoke("fs:deleteEntries", move |call| {
-        let (c, t) = (c.clone(), t.clone());
+        let (c, t, bin) = (c.clone(), t.clone(), bin.clone());
         async move {
             let Some(root) = project_path(&c, call.arg(0)) else { return Ok(json!({ "ok": false, "error": GONE })) };
             let paths = call.arg(1).clone();
-            blocking(&call.command, move || fileops::delete_project_entries(&root, &paths, &*t)).await
+            let is_confirmed = call.arg(2) == &json!(true);
+            blocking(&call.command, move || fileops::delete_project_entries(&root, &paths, &*t, (!is_confirmed).then_some(&*bin)))
+                .await
         }
     });
 

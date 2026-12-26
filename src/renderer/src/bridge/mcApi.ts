@@ -230,7 +230,7 @@ export function createMcApi(t: McTransport): McApi {
     replaceInProject: (projectId, request) => t.invoke('fs:replaceInProject', projectId, request),
     renameProjectEntry: (projectId, path, newName) => t.invoke('fs:renameEntry', projectId, path, newName),
     createProjectEntry: (projectId, directory, name, kind) => t.invoke('fs:createEntry', projectId, directory, name, kind),
-    deleteProjectEntries: (projectId, paths) => t.invoke('fs:deleteEntries', projectId, paths),
+    deleteProjectEntries: (projectId, paths, isConfirmed) => t.invoke('fs:deleteEntries', projectId, paths, isConfirmed),
     transferProjectEntries: (projectId, request) => t.invoke('fs:transfer', projectId, request),
     cancelFileOp: (opId) => t.send('fs:cancelOp', opId),
     listSessions: (projectPath) => t.invoke('sessions:list', projectPath),

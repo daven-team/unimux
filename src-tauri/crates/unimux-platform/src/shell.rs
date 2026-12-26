@@ -355,6 +355,67 @@ pub fn trash_item(path: &Path) -> Result<(), String> {
     }
 }
 
+/// How many bytes the Recycle Bin of the drive a path lies on takes; None when what is deleted there is gone for good: a USB
+/// stick, a network or substituted drive, a bin switched off for the drive or by a policy. When in doubt there is no bin.
+/// macOS has no limit, and where a volume has no Trash the move there fails instead of deleting.
+#[cfg(windows)]
+pub fn bin_room(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use windows::core::PCWSTR;
+    // Of winbase.h.
+    const DRIVE_FIXED: u32 = 3;
+    const POLICY: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut root = vec![0u16; wide.len().max(260)];
+    let mut volume = [0u16; 64];
+    // SAFETY: strings that end with a zero and buffers of the given length, valid for the calls.
+    unsafe {
+        GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut root).ok()?;
+        if GetDriveTypeW(PCWSTR(root.as_ptr())) != DRIVE_FIXED {
+            return None;
+        }
+        GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut volume).ok()?;
+    }
+    if [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|&hive| reg_dword(hive, POLICY, "NoRecycleFiles") == Some(1)) {
+        return None;
+    }
+    let name = String::from_utf16_lossy(&volume);
+    let guid = &name[name.find('{')?..=name.find('}')?];
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{guid}");
+    if reg_dword(HKEY_CURRENT_USER, &key, "NukeOnDelete") == Some(1) {
+        return None;
+    }
+    // Unset until the bin of the drive is used for the first time.
+    Some(reg_dword(HKEY_CURRENT_USER, &key, "MaxCapacity").map_or(u64::MAX, |megabytes| u64::from(megabytes) << 20))
+}
+
+#[cfg(not(windows))]
+pub fn bin_room(_path: &Path) -> Option<u64> {
+    Some(u64::MAX)
+}
+
+#[cfg(windows)]
+fn reg_dword(hive: windows::Win32::System::Registry::HKEY, key: &str, name: &str) -> Option<u32> {
+    use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::HSTRING;
+    let (mut value, mut size) = (0u32, 4u32);
+    // SAFETY: valid strings and a buffer of four bytes for the time of the call.
+    let answer = unsafe {
+        RegGetValueW(
+            hive,
+            &HSTRING::from(key),
+            &HSTRING::from(name),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    answer.is_ok().then_some(value)
+}
+
 /// `shell.beep()`: the system's default sound.
 pub fn beep() {
     #[cfg(windows)]
@@ -758,6 +819,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(open_path(&dir.path().join("missing.txt").to_string_lossy()).is_err());
         assert!(open_path("").is_err());
+    }
+
+    /// A path without a drive of its own, or on a share, has no bin; asking never needs the file to be there.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_and_a_missing_drive_have_no_bin() {
+        assert_eq!(bin_room(Path::new(r"\\localhost\nothing-here\a.txt")), None);
+        let free = ('a'..='z').rev().find(|letter| !Path::new(&format!(r"{letter}:\")).exists());
+        if let Some(letter) = free {
+            assert_eq!(bin_room(Path::new(&format!(r"{letter}:\a.txt"))), None);
+        }
     }
 
     /// A file goes to the Recycle Bin and is then removed from it again (so the test leaves nothing behind).

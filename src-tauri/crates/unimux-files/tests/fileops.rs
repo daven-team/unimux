@@ -89,7 +89,11 @@ impl Fx {
         rename_project_entry(&self.r(), &json!(path), &json!(name), LocalPlatform::native())
     }
     fn delete(&self, paths: Value) -> Value {
-        delete_project_entries(&self.r(), &paths, &*self.trash())
+        delete_project_entries(&self.r(), &paths, &*self.trash(), None)
+    }
+    /// A delete the user has not been asked about; `room`: what the bin of the drive takes, None without a bin.
+    fn delete_unasked(&self, paths: Value, room: Option<u64>) -> Value {
+        delete_project_entries(&self.r(), &paths, &*self.trash(), Some(&move |_: &str| room))
     }
     /// A folder link (a junction on Windows, a symlink elsewhere); false where it cannot be made.
     fn link_dir(&self, target: &Path, link: &Path) -> bool {
@@ -546,10 +550,32 @@ fn collapses_nested_selections_and_reports_failures_per_item() {
     assert_eq!(fx.trashed().len(), 1);
     let failing = |_: &str| Err(FsError::plain("no bin"));
     assert_eq!(
-        delete_project_entries(&fx.r(), &json!(["a.txt"]), &failing),
+        delete_project_entries(&fx.r(), &json!(["a.txt"]), &failing, None),
         json!({ "ok": true, "trashed": [], "failed": [{ "path": "a.txt", "error": "no bin" }] })
     );
     assert_eq!(fx.read("a.txt"), "A");
+}
+
+/// The bin takes a delete back, so it needs no question; without one, or with a repository or many items in it, it does.
+#[test]
+fn a_delete_asks_only_when_the_bin_does_not_make_it_safe() {
+    let fx = fixture();
+    let ask = |reason: &str| json!({ "ok": false, "code": "ask", "reason": reason });
+    let room = Some(u64::MAX);
+    assert_eq!(fx.delete_unasked(json!(["a.txt"]), None), ask("noBin"));
+    assert_eq!(fx.delete_unasked(json!(["a.txt"]), Some(0)), ask("noBin"), "larger than the bin");
+    fs::create_dir_all(fx.p("work/inner/.git")).unwrap();
+    fs::write(fx.p("work/inner/code.ts"), "x").unwrap();
+    assert_eq!(fx.delete_unasked(json!(["work"]), room), ask("repo"));
+    assert_eq!(fx.delete_unasked(json!(["work/inner/.git"]), room), ask("repo"));
+    let many: Vec<String> = (0..21).map(|i| format!("m{i}.txt")).collect();
+    many.iter().for_each(|name| fs::write(fx.p(name), "m").unwrap());
+    assert_eq!(fx.delete_unasked(json!(many), room), ask("many"));
+    assert!(fx.trashed().is_empty(), "nothing goes before the answer");
+    assert_matches(&fx.delete_unasked(json!(many[1..]), room), json!({ "ok": true, "failed": [] }));
+    assert_matches(&fx.delete_unasked(json!(["a.txt", "src"]), room), json!({ "ok": true, "trashed": ["a.txt", "src"] }));
+    assert_eq!(fx.trashed().len(), 22);
+    assert_matches(&fx.delete(json!(["work"])), json!({ "ok": true, "trashed": ["work"] }));
 }
 
 // file-ops: refuses the project root, outside paths and empty selections

@@ -174,7 +174,8 @@ try {
     const firstRow = `(() => { const t = document.querySelector(${js(TREE)}); const i = Math.floor(t.scrollTop / ${rowHeight}) + 5; return { top: t.scrollTop, path: document.querySelector('${ROW}[data-index="' + i + '"]')?.dataset.path }; })()`;
     const beforeRefresh = await evaluate(firstRow);
     mkdirSync(join(projectPath, 'module-0-a', 'aaa-new-folder'));
-    await app.click(tid('explorer-refresh'));
+    await app.click(tid('explorer-more'));
+    await app.click(tid('context-menu-item'), 'Odśwież pliki');
     await until(`Number(document.querySelector(${js(TREE)}).dataset.rows) === ${total + 2}`, 'refreshed listing with the new folder');
     await sleep(300);
     const afterRefresh = await evaluate(firstRow);

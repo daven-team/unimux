@@ -13,13 +13,6 @@ export const filesMessages = {
   'Wklej': ['Paste', 'Einfügen', 'Pegar', 'Coller', 'Colar'],
   'Przenieś do kosza': ['Move to trash', 'In den Papierkorb verschieben', 'Mover a la papelera', 'Mettre à la corbeille', 'Mover para o lixo'],
   'Przenieść do kosza?': ['Move to trash?', 'In den Papierkorb verschieben?', '¿Mover a la papelera?', 'Mettre à la corbeille ?', 'Mover para o lixo?'],
-  'Do kosza trafi: {names}. Możesz to przywrócić z kosza systemowego.': [
-    'Moving to the trash: {names}. You can restore it from the system trash.',
-    'In den Papierkorb verschoben wird: {names}. Du kannst es aus dem System-Papierkorb wiederherstellen.',
-    'Se moverá a la papelera: {names}. Puedes restaurarlo desde la papelera del sistema.',
-    'Sera mis à la corbeille : {names}. Vous pouvez le restaurer depuis la corbeille du système.',
-    'Será movido para o lixo: {names}. Pode restaurá-lo a partir do lixo do sistema.',
-  ],
   'Konflikt nazw': ['Name conflict', 'Namenskonflikt', 'Conflicto de nombres', 'Conflit de noms', 'Conflito de nomes'],
   'W folderze docelowym już istnieje: {names}. Zastąpiony element trafi do kosza.': [
     'Already in the destination folder: {names}. A replaced item goes to the trash.',
@@ -104,7 +97,6 @@ export const filesMessages = {
   'Otwórz obok siatki': ['Open beside the grid', 'Neben dem Raster öffnen', 'Abrir junto a la cuadrícula', 'Ouvrir à côté de la grille', 'Abrir ao lado da grelha'],
   'Zamknij widok obok': ['Close the side-by-side view', 'Ansicht nebeneinander schließen', 'Cerrar la vista lado a lado', 'Fermer la vue côte à côte', 'Fechar a vista lado a lado'],
   'Zamień strony': ['Swap sides', 'Seiten tauschen', 'Intercambiar lados', 'Inverser les côtés', 'Trocar lados'],
-  'Widok obok: więcej': ['Side-by-side view: more', 'Ansicht nebeneinander: mehr', 'Vista lado a lado: más', 'Vue côte à côte : plus', 'Vista lado a lado: mais'],
   'Pokaż zmiany obok siatki': ['Show changes beside the grid', 'Änderungen neben dem Raster anzeigen', 'Mostrar cambios junto a la cuadrícula', 'Afficher les modifications à côté de la grille', 'Mostrar alterações ao lado da grelha'],
   'Szerokość siatki i pliku obok': ['Width of the grid and the file beside it', 'Breite von Raster und Datei daneben', 'Ancho de la cuadrícula y del archivo de al lado', 'Largeur de la grille et du fichier à côté', 'Largura da grelha e do ficheiro ao lado'],
   '{percent}% dla siatki': ['{percent}% for the grid', '{percent}% für das Raster', '{percent}% para la cuadrícula', '{percent}% pour la grille', '{percent}% para a grelha'],
