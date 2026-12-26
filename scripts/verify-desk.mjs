@@ -4,7 +4,7 @@
 //
 //   npm run build:check
 //   node scripts/verify-desk.mjs [dock]
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seedThread } from './chat-seed.mjs';
 import { DeskRun, middle, shot, until } from './desk-app.mjs';
@@ -12,26 +12,29 @@ import { sleep, waitFor } from './tauri-app.mjs';
 
 const js = JSON.stringify;
 const WM = { move: 0x200, down: 0x201, up: 0x202 };
+const CHATS = ['chat-claude', 'chat-codex'];
 const problems = [];
 const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
 const seat = (n) => middle('[data-testid="desk-seat"]', n);
 
-/** Two agents the user has written with, and how the chat of the second one was left. */
-function seedChats(run, status) {
+/** Two agents the user has written with; `isCut`: the app went away in the middle of an answer of the second one. */
+function seedChats(run, isCut) {
   const { dataDir, projectId, project: cwd } = run.seed;
   const at = Date.now() - 60000;
   seedThread(dataDir, { threadId: 'chat-claude', projectId, cwd, items: 2, title: 'First', updatedAt: at });
   seedThread(dataDir, { threadId: 'chat-codex', projectId, cwd, provider: 'codex', items: 2, title: 'Second', updatedAt: at + 1000 });
   const file = join(dataDir, 'chat', 'threads.json');
   const index = JSON.parse(readFileSync(file, 'utf8'));
-  Object.assign(index.threads.find(({ id }) => id === 'chat-codex'), { status, unread: 1 });
+  Object.assign(index.threads.find(({ id }) => id === 'chat-codex'), { unread: 1 });
   writeFileSync(file, js(index));
+  const open = { seq: 9, at: at + 2000, event: { type: 'turnStarted', turnId: 'cut', origin: 'user' } };
+  if (isCut) appendFileSync(join(dataDir, 'chat', 'threads', 'chat-codex.jsonl'), `${js(open)}\n`);
 }
 
 const chosen = (run) => run.page.evaluate('window.mc.behaviour.get()');
 const seatsOf = (page) => page.evaluate(`[...document.querySelectorAll('[data-testid="desk-seat"]')].map((node) => node.title)`);
 const textOf = (page) => page.evaluate('document.body.innerText.trim()');
-const modeOf = (page) => page.evaluate('document.body.dataset.mode');
+const modeOf = (page) => page.evaluate('document.body?.dataset.mode ?? null');
 
 /** Where a pointer finds the dock, along the middle of its height, in pixels from the edge of the screen. */
 async function depth(run, dock) {
@@ -41,10 +44,11 @@ async function depth(run, dock) {
 }
 
 async function firstTime(run) {
-  seedChats(run, 'idle');
+  seedChats(run, false);
   await run.start({ sees: null });
   await sleep(9000);
   expect(!(await run.desk({ look: true })).dock?.visible, 'the first time it does not come into the window the user works in');
+  await run.desk({ sky: { top: true } });
   await run.desktop.ask('come');
   const { dock } = await run.look((l) => l.dock?.visible, 45000);
   expect(dock?.visible, 'it comes when the user goes to another program');
@@ -108,6 +112,11 @@ async function menus(run, page) {
   expect(!hidden?.visible && (await chosen(run)).dock.on === false, `hidden, it says where it is and goes (${js(bye)})`);
   await run.page.evaluate('window.mc.behaviour.set({ dock: { on: null } })');
   expect((await run.look((l) => l.dock?.visible, 20000)).dock?.visible, 'switched on in the app it is there again');
+  page.close();
+  // Switched off, its window and page were gone.
+  const next = await run.pageOf('desk-dock.html');
+  await until(() => seatsOf(next), (all) => all.length === 2, 5000);
+  return next;
 }
 
 async function pulled(run, page) {
@@ -160,7 +169,7 @@ async function scales(run) {
 
 async function somebodyWaits(run) {
   // The app was closed in the middle of an answer: that chat needs the user.
-  seedChats(run, 'working');
+  seedChats(run, true);
   await run.start({ sees: 'wide' });
   const page = await run.pageOf('desk-dock.html');
   await until(() => modeOf(page), (mode) => mode === 'peek', 45000);
@@ -181,11 +190,12 @@ async function somebodyWaits(run) {
 
 const PARTS = {
   async dock() {
-    const run = new DeskRun();
+    // As somebody leaves the app who has written with agents and works in the grid again: only open chats start the chat service.
+    const run = new DeskRun({ agentMode: { openThreads: CHATS, shownThreads: [] } });
     try {
-      const page = await firstTime(run);
-      await behindAWindow(run, page);
-      await menus(run, page);
+      const first = await firstTime(run);
+      await behindAWindow(run, first);
+      const page = await menus(run, first);
       await pulled(run, page);
       await scales(run);
       page.close();

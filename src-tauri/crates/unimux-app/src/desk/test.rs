@@ -54,6 +54,12 @@ impl Test {
         }
     }
 
+    /// On a desktop of its own Windows does not say whose window is in front: a script does.
+    pub fn is_in_front(&self) -> Option<bool> {
+        let told = self.sky.lock();
+        (told["top"] == true).then(|| told["mine"] == true)
+    }
+
     /// `Some`: a script answers for the menu.
     pub fn menu(&self, rows: &[Option<String>]) -> Option<Option<usize>> {
         let pick = self.pick.lock().take()?;
@@ -86,7 +92,8 @@ impl Test {
     }
 }
 
-/// `{ hold: views }`, `{ sky: { scale?, top? } }` (counts at the next look), `{ pick: row | null }`
+/// `{ hold: views }`, `{ sky: { scale?, top?, mine? } }` (counts at the next look; `mine`:
+/// a window of unimux is in front), `{ pick: row | null }`
 /// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
 pub async fn bridge(
     app: &tauri::AppHandle,

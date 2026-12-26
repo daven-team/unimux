@@ -224,6 +224,13 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     }
 }
 
+/// There are chats, and nobody has asked for the agents yet: the window does so only in Agent mode, and without them the dock
+/// would have no face for a chat after a start in CLI mode. The list tells when it is there (`agents_changed`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lacks_agents(ctx: &AppContext, facts: &Facts) -> bool {
+    ctx.catalog.get().is_none() && !facts.threads.is_empty()
+}
+
 fn agent_from(ctx: &AppContext, state: &Value, language: &str, entry: unimux_catalog::AgentEntry) -> Agent {
     let name = crate::catalog_wiring::name_of_agent(ctx, &entry.agent_ref);
     let is_built_in = entry.scope == AgentScope::Builtin;
@@ -646,7 +653,13 @@ mod run {
                 true => Look::Chats,
                 false => Look::Nothing,
             };
-            let facts = refresh(&mut self.facts, ctx, reads, &behaviour, native_win::is_in_front());
+            let is_in_front = native_win::is_in_front();
+            #[cfg(feature = "test-bridge")]
+            let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
+            let facts = refresh(&mut self.facts, ctx, reads, &behaviour, is_in_front);
+            if lacks_agents(ctx, facts) {
+                crate::catalog_wiring::ensure_catalog(ctx);
+            }
             // The dock says where it went a little longer than it is there.
             behaviour.dock.on |= self.dock.says_goodbye(facts.now);
             let now = self.began.elapsed().as_millis() as i64;
@@ -741,6 +754,22 @@ mod tests {
         let facts = collect(&ctx, Behaviour::default(), false, None);
         assert!(ctx.chat.get().is_none() && ctx.catalog.get().is_none());
         assert_eq!((facts.language.as_str(), facts.threads.len(), facts.agents.len()), ("pl", 0, 0));
+    }
+
+    #[test]
+    fn chats_ask_for_the_agents_they_are_with() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        let mut facts = collect(&ctx, Behaviour::default(), false, None);
+        assert!(!lacks_agents(&ctx, &facts), "somebody without a chat never needs them");
+        let thread = json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p", "cwd": "C:/p", "title": "t", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "unread": 0, "needsYou": false,
+        });
+        facts.threads = vec![serde_json::from_value(thread).unwrap()];
+        assert!(lacks_agents(&ctx, &facts));
+        crate::catalog_wiring::ensure_catalog(&ctx);
+        assert!(!lacks_agents(&ctx, &facts));
     }
 
     /// Another window came to the front and nothing happened in the app.
