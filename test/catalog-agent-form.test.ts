@@ -89,6 +89,13 @@ describe('agent form', () => {
     const form = formFromEntry(entry(d, { scope: 'project', agentRef: 'project:p:a' }), DEFAULTS);
     expect(form.permission).toBe('ask');
     expect(definitionFromForm(form, d, DEFAULTS)).toEqual(d);
+    // As every level the user did not touch.
+    for (const [permission, scope] of [['full', 'project'], ['root', 'unimux']] as const) {
+      const base = def({ unimux: fields({ permission }) });
+      const shown = formFromEntry(entry(base, { scope }), DEFAULTS);
+      expect(definitionFromForm({ ...shown, description: 'x' }, base, DEFAULTS).unimux?.permission).toBe(permission);
+      expect(definitionFromForm({ ...shown, permission: 'auto' }, base, DEFAULTS).unimux?.permission).toBe('auto');
+    }
   });
   it('takes the name from the file, not from what it says', () => {
     expect(formFromEntry(entry(def({ name: 'other' }), { agentRef: 'project:p:real' }), DEFAULTS).name).toBe('real');

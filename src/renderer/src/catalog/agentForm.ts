@@ -128,14 +128,13 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
 
 /**
  * The definition to write. `base` is what the form was filled from: what the form does not show stays as it is there. With
- * `defaults` a level the file left open, or one the user's default holds down, stays until the user chooses another one.
+ * `defaults` the level stays as it is written, also when it is left open, held down or unknown, until the user chooses another one.
  */
 export function definitionFromForm(form: AgentForm, base: AgentDefinition | null, defaults?: AgentDefaults): AgentDefinition {
   const old = base?.unimux;
   const isProviderOpen = base !== null && !old?.provider && form.provider === FILE_PROVIDER;
   const level = old?.permission ?? null;
-  const isLevelKept = base !== null && defaults !== undefined && (level === null || level === 'auto')
-    && form.permission === effectiveLevel(level, form.scope, defaults.permission);
+  const isLevelKept = base !== null && defaults !== undefined && form.permission === effectiveLevel(level, form.scope, defaults.permission);
   const unimux: UnimuxAgentFields = {
     provider: isProviderOpen ? null : form.provider,
     model: form.model || null,
