@@ -148,7 +148,7 @@ try {
     await bridge(page, 'close');
     await waitFor(page, `window.__mc.useStore.getState().ui.dialog?.kind === 'confirm'`, 10000, 'second question');
     const t0 = Date.now();
-    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose('close', false)`).catch(() => undefined);
+    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose('quit', false)`).catch(() => undefined);
     const code = await waitExit(child, 25000);
     check('Quit winds down and exits 0', code === 0, `exit ${code} after ${Date.now() - t0} ms`);
     check('quit saves the last edit', savedSetting('fontSize') === 17);
