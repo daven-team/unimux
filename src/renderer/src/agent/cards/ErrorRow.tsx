@@ -3,6 +3,7 @@ import type { FailKind } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
 import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
 import { errorText, tr as say, useI18n } from '../../i18n';
+import { openModelPicker } from '../../models/ModelPicker';
 import { toast, useStore } from '../../store';
 import { Problem } from '../../ui/Problem';
 import type { Action } from '../../ui/types';
@@ -42,5 +43,9 @@ export function ErrorRow({ entry: { status, turnId, usage, at }, threadId }: { e
   if (kind === 'limit' && provider) return <LimitRow {...common} threadId={threadId} provider={provider} model={thread?.model ?? usage?.model ?? null} again={isLast ? again : undefined} />;
   if (fix) return <Problem {...common} action={fix.action} second={fix.second}>{fix.text}</Problem>;
   if (fixes && provider) return <Problem {...common}>{toldText(fixes, provider, settings, tr)}</Problem>;
+  if (isLast && (status as { modelRefused?: boolean }).modelRefused === true) {
+    const other: Action = { label: tr('Wybierz inny model'), testId: `chat-other-model-${turnId}`, onClick: () => openModelPicker(threadId) };
+    return <Problem {...common} action={other} second={again}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
+  }
   return <Problem {...common} action={isLast ? again : undefined}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
 }

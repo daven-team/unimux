@@ -12,7 +12,7 @@ vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn
 const src = '../src/renderer/src/';
 const usage = vi.fn(); const clear = vi.fn(); const removed = vi.fn();
 const listeners: Record<string, (...args: any[]) => void> = {};
-let React: any; let store: any; let Row: any; let Section: any; let Header: any; let cards: any; let hosts: any; let toastRows: any;
+let React: any; let store: any; let Row: any; let Section: any; let AgentTab: any; let index: any; let cards: any; let hosts: any; let toastRows: any;
 let mounted: Mounted;
 
 const MB = 1024 * 1024;
@@ -39,7 +39,8 @@ beforeAll(async () => {
   store = await load('store');
   ({ MediaSpaceRow: Row } = await load('agent/MediaSpaceRow'));
   ({ SettingsSectionContext: Section } = await load('components/SettingRow'));
-  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  AgentTab = (await load('agent/AgentTab')).default;
+  index = await load('agent/threadIndex');
   cards = await load('agent/cards/ChatRowView');
   const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));
@@ -118,20 +119,23 @@ describe('the space in the settings', () => {
   });
 });
 
-it('the menu of a chat deletes only what that chat keeps', async () => {
+it('the details of a chat delete only what that chat keeps', async () => {
   usage.mockResolvedValue(takes(2 * MB));
   clear.mockResolvedValue({ ok: true, freed: 2 * MB });
   const thread = {
     id: 't1', agentRef: 'builtin:claude', projectId: 'p', cwd: '/p', title: 'Prices', titleSource: 'user', provider: 'claude', model: null,
     providerSessionId: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false,
   };
-  await show(React.createElement(Header, { key: 'h', thread, draft: null }));
-  await click(q('chat-header-menu'));
+  index.noteThread(thread);
+  const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+  useAgentUi.setState({ visibleThreadId: 't1' });
+  await show(React.createElement(AgentTab, { key: 'h' }));
   expect(q('chat-delete-media').textContent).toContain('Delete pictures and files of this chat');
   await click(q('chat-delete-media'));
   expect(q('dialog-confirm').textContent).toContain('Delete the pictures and files of this chat?');
   await click(q('confirm-ok'));
   expect([usage.mock.calls, clear.mock.calls]).toEqual([[['t1']], [['t1']]]);
+  useAgentUi.setState({ visibleThreadId: null });
 });
 
 describe('a picture that is gone', () => {

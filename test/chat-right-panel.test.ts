@@ -110,11 +110,12 @@ it('takes the focus when it lies over the work, and Esc closes it there alone', 
 it('a head of the chat that keeps its buttons in a narrow view', () => {
   const css = ['agent/chatView.css', 'agent/chatHeader.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
   expect(css).toMatch(/\n\.chat-head__agent \{ min-width: 0;[^}]*ellipsis/);
-  expect(css).toMatch(/\n\.chat-head \.chat-head__permission \{ flex: none;/);
-  expect(css.match(/chat-head__permission \{[^}]*(?:flex-shrink|flex: 0 1)/)).toBeNull();
-  const narrow = css.slice(css.indexOf('@container chat-view (max-width: 560px)')).split('\n}')[0];
-  expect(narrow).toContain('.chat-head > .ui-chip { display: none; }');
-  expect(narrow).toContain('.chat-head .chat-head__cost { display: none; }');
+  // Full access keeps its words. The title goes first, then the effort, then the name of the agent.
+  expect(css).toMatch(/\n\.chat-head \.chat-head__full \{ flex: none;/);
+  expect(css).toMatch(/\n\.chat-head__title \{ flex: 0 1000 auto; min-width: 0;/);
+  const at = (width: number) => css.slice(css.indexOf(`@container chat-view (max-width: ${width}px)`)).split('\n}')[0];
+  expect(at(640)).toContain('.chat-head .model-pill__effort { display: none; }');
+  expect(at(440)).toMatch(/\.chat-head__agent,[^{]*\{ position: absolute; clip-path/);
 });
 
 it('leads to the prompts of the gallery from an empty library, its menu and the list of prompts', async () => {

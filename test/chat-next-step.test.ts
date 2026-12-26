@@ -184,7 +184,7 @@ beforeAll(async () => {
   threadIndex = await load('agent/threadIndex');
   limits = await load('shell/extraLimits');
   contents = await load('agent/composerContent');
-  ready = await load('agent/providerReady');
+  ready = await load('agent/providerNews');
   failure = await load('agent/ChatFailureNote');
   dialogs = await load('providers/SignInDialog');
   menus = await load('ui/ContextMenu');
@@ -258,6 +258,16 @@ describe('a turn that failed', () => {
     await click(button('Details'));
     expect(mounted!.container.textContent).toContain('overloaded');
     expect(button('Copy diagnostics')).toBeDefined();
+  });
+
+  it('a refused model leads to the choice of another one, while it is the last turn', async () => {
+    const refused = Object.assign(failed(), { modelRefused: true });
+    await show('claude', (e) => [e.begin(1), e.end(1, refused), e.begin(2), e.end(2, refused)]);
+    expect([q(`chat-other-model-${t}:1`), q(`chat-other-model-${t}:2`).textContent]).toEqual([null, 'Choose another model']);
+    const { useModelPickerCall } = await import(/* @vite-ignore */ `${src}models/ModelPicker`);
+    await click(q(`chat-other-model-${t}:2`));
+    expect(useModelPickerCall.getState().key).toBe(t);
+    useModelPickerCall.setState({ key: null });
   });
 
   it('only the last one has a button', async () => {

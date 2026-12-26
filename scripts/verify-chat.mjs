@@ -58,7 +58,7 @@ function assert(condition, message) {
 /** What the phases share: the data of the app and its start and end. */
 class Run {
   scratch = mkdtempSync(join(tmpdir(), 'unimux-chat-'));
-  // The note about Claude would move the messages; `resume` has it on data of its own.
+  // The sentence about Claude would wait for a click; `resume` has it on data of its own.
   seed = seedChatApp(this.scratch, { settings: { agentModeNoticeSeen: true } });
   child = null;
   page = null;
@@ -317,6 +317,13 @@ async function alerts(run) {
   await checkAlerts(page);
 }
 
+/** Presses a button of the card before a first message, which ignores a click that comes with it. */
+async function answerCard(ui, id) {
+  await sleep(700);
+  await ui.click(tid(id));
+  await ui.gone(tid('first-send-card'), 'card before the first message');
+}
+
 /** On data of its own: the project of the other phases is trusted. */
 async function folderTrust(run) {
   const seed = seedChatApp(join(run.scratch, 'untrusted'), { settings: { agentModeNoticeSeen: true }, trusted: false });
@@ -328,13 +335,12 @@ async function folderTrust(run) {
   await ui.say('hello');
   await ui.see(tid('folder-trust-path'), 'the question about the folder');
   assert((await ui.text(tid('folder-trust-files'))) === '.mcp.json', 'the question names the files of the folder');
-  await ui.click(tid('confirm-cancel'));
-  await ui.see(tid('chat-failure'), 'the note that nothing started');
+  await answerCard(ui, 'first-send-later');
   assert((await run.page.evaluate(`document.querySelector(${js(tid('chat-composer'))}).value`)) === 'hello', 'the message stays in the composer');
   assert((await chat.call('list')).length === 0, 'a thread was made without trust');
   await ui.click(tid('chat-send'));
-  await ui.see(tid('confirm-ok'), 'the question again');
-  await ui.click(tid('confirm-ok'));
+  await ui.see(tid('first-send-ok'), 'the question again');
+  await answerCard(ui, 'first-send-ok');
   await ui.turns(await ui.shown(), 1);
   assert((await chat.call('trustedFolders')).length === 1, 'the answer was not kept');
 }
@@ -363,16 +369,18 @@ async function resume(run) {
   await noticeShowsOnce(run);
 }
 
-/** The note about Claude Code on a subscription, on data that has not seen it. */
+/** The sentence about Claude Code on a subscription, on data that has not seen it. */
 async function noticeShowsOnce(run) {
   const seed = seedChatApp(join(run.scratch, 'fresh'));
   let { page, ui } = await run.start({}, seed);
   await ui.openAgentMode();
-  const thread = await ui.newThread('hello');
+  await ui.click(tid('agent-item-builtin-claude'));
+  await ui.click(tid('thread-new'));
+  await ui.say('hello');
+  await ui.see(tid('first-send-notice'), 'the sentence about the account of Claude');
+  await answerCard(ui, 'first-send-ok');
+  const thread = await ui.shown();
   await ui.turns(thread, 1);
-  await ui.see(tid('agent-notice'), 'the note about Claude');
-  await ui.click(tid('agent-notice-ok'));
-  await ui.gone(tid('agent-notice'), 'note about Claude');
   await saved(page, `settings.agentModeNoticeSeen === true && settings.agentMode?.openThreads.includes(${js(thread)})`, 'the note marked as read');
   await run.quit();
 
@@ -381,8 +389,7 @@ async function noticeShowsOnce(run) {
   await ui.shown(thread, 30000);
   await ui.say('again');
   await ui.turns(thread, 2);
-  await sleep(1000); // the note waits for a read of the saved keys
-  assert(!(await ui.has(tid('agent-notice'))), 'the note about Claude shows again after a restart');
+  assert(!(await ui.has(tid('first-send-card'))), 'the sentence about Claude shows again after a restart');
 }
 
 function chosenPhases() {

@@ -35,7 +35,7 @@ import { TWICE_MS } from './cards/RequestCard';
 import { visibleText } from '../dashboard/scriptText';
 import { PictureList, UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes } from './ComposerQuotes';
-import { withFolderTrust } from './folderTrust';
+import { isNotNow, withFirstSteps } from './firstSend';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
 import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
@@ -533,11 +533,11 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     rememberSent(threadId, input.text);
     changeContent(threadId, { failure: undefined, sending: input });
     flushComposerDrafts();
-    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.send(threadId, input, mode)));
+    const failure = await chatFailure(() => withFirstSteps({ key: threadId, provider: thread?.provider ?? '', place: { threadId } }, () => window.mc.chat.send(threadId, input, mode)));
     changeContent(threadId, { sending: undefined });
     if (failure === null) return;
     returnToContent(threadId, input);
-    changeContent(threadId, { failure });
+    changeContent(threadId, { failure: isNotNow(failure) ? undefined : failure });
   }
 
   /** The text answers the card above the field. Once it could not take the text along, the text follows as a message. */
@@ -563,7 +563,8 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   }
 
   useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
-    if (now) void send({ text, attachments: [] });
+    const { starting, due } = contentOf(threadId);
+    if (now && !starting && !due) void send({ text, attachments: [] });
     else insertText(threadId, field, text);
   });
 
@@ -598,14 +599,15 @@ interface DraftComposerProps {
 function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   const id = draftKey(draft);
   const { agentRef, projectId } = draft;
-  const { provider, name } = useAgent(agentRef);
+  const { provider: own, name } = useAgent(agentRef);
+  const provider = draft.provider ?? own;
   const field = useRef<HTMLTextAreaElement>(null);
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
   const placeholder = usePlaceholder(name, null);
 
   async function start(input: UserInput): Promise<void> {
-    const sent = contentOf(id);
-    changeContent(id, { starting: true, failure: undefined });
+    // It stands in the chat from now on, not in the field.
+    changeContent(id, { text: '', attachments: [], quotes: undefined, sending: input, starting: true, failure: undefined });
     flushComposerDrafts();
     let isTaken = false;
     // What the composer of the draft holds after that is for the next thread.
@@ -613,14 +615,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       if (isTaken) return;
       isTaken = true;
       rememberSent(threadId, input.text);
-      // The message of an earlier start that was refused meanwhile stands above this one.
-      const { text, attachments, quotes = [] } = contentOf(id);
-      changeContent(id, {
-        quotes: quotes.slice(0, quotes.length - (sent.quotes?.length ?? 0)),
-        text: text.slice(0, text.length - sent.text.length).trimEnd(),
-        attachments: attachments.filter((a) => !sent.attachments.includes(a)),
-        starting: false,
-      });
+      changeContent(id, { sending: undefined, starting: false });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
       if (seed) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
@@ -633,15 +628,17 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
         changeContent(id, { failure: failureOf(e) });
         return;
       }
+      changeContent(id, { sending: undefined });
+      returnToContent(id, input);
       // Below the message that did not go out, not in its place.
       const text = [contentOf(id).text, takeSeed(id)].filter(Boolean).join('\n');
-      changeContent(id, { text, starting: false, failure: failureOf(e) });
+      const failure = failureOf(e);
+      changeContent(id, { text, starting: false, failure: isNotNow(failure) ? undefined : failure });
     }
   }
 
   useLibraryTarget(id, name, field, (text, now) => {
     if (now && isEmptyContent(id)) {
-      changeContent(id, { text });
       void start({ text, attachments: [] });
     } else insertText(id, field, text);
   });

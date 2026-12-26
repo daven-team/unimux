@@ -7,7 +7,7 @@ import { flavourEnv } from '../scripts/msvc-run.mjs';
 let gate: any; let gallery: any; let react: any; let container: HTMLElement;
 beforeAll(async () => {
   // Sections that translate (the charts) load the renderer's i18n, whose store reads window.mc.
-  vi.stubGlobal('mc', { platform: 'win32' });
+  vi.stubGlobal('mc', { platform: 'win32', on: () => () => {}, chat: { models: async () => null } });
   const base = '../src/renderer/src/ui/gallery/';
   [gate, gallery, react] = await Promise.all([import(/* @vite-ignore */ `${base}galleryGate`), import(/* @vite-ignore */ `${base}Gallery`), import('react'), import('axe-core')]);
 });

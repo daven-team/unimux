@@ -303,6 +303,25 @@ describe('the palette in 1.3.0', () => {
     });
   });
 
+  it('asks the agent of the chat on the screen for a skill or an agent, below what was begun there', async () => {
+    const ui = await load('agent/agentUi');
+    const { changeContent } = await load('agent/composerContent');
+    const asked = async () => { await search('umiejętność'); return row('Zapisz jako umiejętność') as Element | undefined; };
+    ui.useAgentUi.setState({ visibleThreadId: null, composerSeed: null });
+    await open('agent');
+    expect(await asked()).toBeUndefined();
+    await act(async () => { store.setUi({ palette: false }); });
+    ui.useAgentUi.setState({ visibleThreadId: 'login' });
+    changeContent('login', { text: 'zaczęte' });
+    await act(async () => { store.setUi({ palette: true }); });
+    const found = await asked();
+    await act(async () => { found!.querySelector<HTMLElement>('[role="option"]')!.click(); });
+    await settle();
+    expect(ui.useAgentUi.getState().composerSeed).toEqual({ key: 'login', text: 'zaczęte\n\nZapisz to, co zrobiliśmy, jako umiejętność.' });
+    changeContent('login', { text: '' });
+    ui.useAgentUi.setState({ composerSeed: null, visibleThreadId: null });
+  });
+
   it('has nothing of a feature that is off', async () => {
     flags.on = {};
     const asked = [chatList, providers, catalog].map((f) => f.mock.calls.length);

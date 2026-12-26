@@ -4,6 +4,7 @@ import type { ChatItem } from '../../../../shared/chatEvents';
 import type { Language } from '../../../../shared/languages';
 import type { ProviderId } from '../../../../shared/providers';
 import { tr as say, useI18n } from '../../i18n';
+import { modelNameOf } from '../../models/modelNames';
 import { toast } from '../../store';
 import { openMenu, openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
@@ -110,6 +111,12 @@ function quoteMessage(threadId: string, text: string): void {
   composerField()?.focus();
 }
 
+/** As its provider calls it, else as people say it. */
+function nameOf(id: string): string {
+  const told = modelNameOf(id);
+  return told === id ? modelText(id) : told;
+}
+
 /** What the last answer of a turn took: "1 min 12 s · Sonnet 5.5 · 1,22 $"; empty for any other row. */
 function factsOf({ order, entries }: ThreadModel, entry: Entry | undefined, language: Language): string {
   if (entry?.kind !== 'item' || entry.item.kind !== 'agentMessage') return '';
@@ -121,7 +128,7 @@ function factsOf({ order, entries }: ThreadModel, entry: Entry | undefined, lang
     const other = entries.get(key);
     return other?.kind === 'item' && other.item.kind === 'agentMessage' && other.item.turnId === turnId;
   });
-  return isLast ? [turnTime(end), end.usage?.model && modelText(end.usage.model), turnCostText(end.usage, language)?.text].filter(Boolean).join(' · ') : '';
+  return isLast ? [turnTime(end), end.usage?.model && nameOf(end.usage.model), turnCostText(end.usage, language)?.text].filter(Boolean).join(' · ') : '';
 }
 
 interface RowActionsProps { threadId: string; itemId: string; entry: Entry | undefined }

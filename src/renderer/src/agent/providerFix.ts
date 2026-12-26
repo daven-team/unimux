@@ -11,7 +11,7 @@ import { startProviderUpdate } from '../providers/updates';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import type { Action } from '../ui/types';
-import { onSignIn, useReady, type Fix } from './providerReady';
+import { onSignIn, useReady, type Fix } from './providerNews';
 
 /** What helps against a failure of a turn or a refusal of the service; `null` when nothing of the provider does. */
 export const fixOf = (why: FailKind | ChatErrorCode | undefined): Fix | null => {

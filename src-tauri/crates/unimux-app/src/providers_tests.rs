@@ -240,6 +240,29 @@ fn without_limits_the_login_itself_tells_who_is_signed_in() {
     assert_eq!(limits, BTreeMap::from([("claude".to_string(), true), ("codex".to_string(), false)]));
 }
 
+/// A key or a cloud account pays for Claude: nobody has to sign in, whatever the login files say.
+#[test]
+fn claude_needs_no_sign_in_with_a_key_or_a_cloud_account() {
+    use crate::chat_wiring::tests::test_context_with;
+
+    let none = |_: &str| None;
+    let env = |name: &str, value: &str| json!({ "env": [{ "name": name, "value": value }] });
+    assert!(!claude_needs_no_login(&["OTHER".into()], Some(&env("ANTHROPIC_MODEL", "x")), &none));
+    assert!(claude_needs_no_login(&["ANTHROPIC_API_KEY".into()], None, &none));
+    assert!(claude_needs_no_login(&[], Some(&env("ANTHROPIC_AUTH_TOKEN", "x")), &none));
+    assert!(claude_needs_no_login(&[], None, &|name| (name == "CLAUDE_CODE_USE_BEDROCK").then(|| "1".into())));
+    assert!(!claude_needs_no_login(&[], Some(&env("CLAUDE_CODE_USE_VERTEX", "0")), &|_| Some("0".into())));
+    let has_key = |name: &str| (name == "ANTHROPIC_API_KEY").then(|| "sk".to_string());
+    assert!(!claude_needs_no_login(&[], Some(&env("ANTHROPIC_API_KEY", " ")), &has_key), "the settings empty it");
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let state = |env: Value| json!({ "version": 1, "projects": [], "settings": { "providers": { "claude": env } } });
+    let ctx = test_context_with(Default::default(), state(env("CLAUDE_CODE_USE_VERTEX", "1")));
+    let service = ProviderService::with_storage(&ctx, ctx.safe_storage.clone());
+    service.sign_ins.remember("claude", false);
+    assert_eq!(service.views(&|_| Vec::new()).iter().find(|v| v.id == "claude").unwrap().signed_in, Some(true));
+}
+
 /// Grok has no command that tells its sign-in, so a restart must not forget it.
 #[test]
 fn a_known_sign_in_outlives_a_restart_until_the_user_signs_out() {

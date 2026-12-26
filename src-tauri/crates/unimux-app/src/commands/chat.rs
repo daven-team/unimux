@@ -688,6 +688,7 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, cursor) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.read(&thread, cursor).await.map(|page| json!({ "page": page })))
     });
+    read(r, ctx, "chat:trust:check", |chat, call| async move { Ok(chat.folder_to_trust(call.arg_as(0)?).await) });
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
         Ok(match ProviderId::new(&provider) {

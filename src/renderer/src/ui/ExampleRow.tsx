@@ -24,13 +24,15 @@ export type ExampleRowProps = CommonProps & {
    * into the field), `fill` that a press puts it there.
    */
   hints: { send: string; fill: string };
+  /** Every way puts it into the field, where something is written already. */
+  fillsOnly?: boolean;
   disabled?: boolean;
 };
 
 /** One example to click: the sentence and a small arrow that says a click sends it (a pencil on one that goes to the field). */
-export function ExampleRow({ text, onSend, onFill, hints, disabled = false, testId, className }: ExampleRowProps) {
+export function ExampleRow({ text, onSend, onFill, hints, fillsOnly = false, disabled = false, testId, className }: ExampleRowProps) {
   const hintId = useId();
-  const fills = isUnfinishedExample(text);
+  const fills = fillsOnly || isUnfinishedExample(text);
   const onClick = (e: MouseEvent) => {
     // The second click of a double click would send it twice.
     if (e.detail > 1) return;
@@ -58,7 +60,7 @@ export function ExampleRow({ text, onSend, onFill, hints, disabled = false, test
   );
 }
 
-export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'hints' | 'disabled'> & {
+export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'hints' | 'fillsOnly' | 'disabled'> & {
   examples: readonly string[];
   ariaLabel: string;
   /** The test id of a row by its place. */

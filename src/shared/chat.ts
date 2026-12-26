@@ -150,6 +150,7 @@ export interface StartThreadRequest {
   agentRef?: string;
   provider?: ProviderId;
   model?: string;
+  /** Belongs to `model`: a model that comes without one runs with its own default, never with the level of the agent's file. */
   effort?: string;
   projectId: string;
   cwd?: string;
@@ -173,6 +174,9 @@ export interface UntrustedFolder {
 
 /** `key`: a message key that tells the user more than the code does; `folder`: what to ask about (`folderUntrusted`). */
 export type ChatResult<T> = ({ ok: true } & T) | { ok: false; code: ChatErrorCode; message?: string; key?: string; folder?: UntrustedFolder };
+
+/** A thread, or the folder of a project for a thread that has not begun. */
+export type FolderPlace = { threadId: string } | { projectId: string; provider: ProviderId };
 
 export interface ThreadFilter {
   projectId?: string;
@@ -293,6 +297,8 @@ export interface ChatApi {
   stopAgentStarted(): Promise<number>;
   /** The folders in which agents may start, also with the switch off; without those the user trusts in Claude Code or Codex. */
   trustedFolders(): Promise<string[]>;
+  /** The folder the user has to trust before an agent works there, `null`: none. */
+  folderToTrust(place: FolderPlace): Promise<UntrustedFolder | null>;
   /** The user trusts the folder `path`, as a `folderUntrusted` result named it. */
   trustFolder(path: string): Promise<ChatResult<{}>>;
   distrustFolder(path: string): Promise<ChatResult<{}>>;

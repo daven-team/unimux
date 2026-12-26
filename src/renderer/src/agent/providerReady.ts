@@ -1,82 +1,61 @@
-/**
- * Whether a provider that refused can work again: from the list of the providers, and from what changed since. The row that asks for
- * a sign-in outlives it: it stands in chats nobody looked at meanwhile, is drawn anew with every scroll and comes back after a restart.
- */
-import { useEffect } from 'react';
+/** Which providers can run a chat now, and what stands in the way of the others. */
 import { create } from 'zustand';
-import type { ProviderId, ProviderView } from '../../../shared/providers';
-import { onKeySaved } from '../providers/signIn';
-import { useStore } from '../store';
+import type { ChatErrorCode } from '../../../shared/chat';
+import { isCustomOrEndpointKey, type ProviderId, type ProviderView } from '../../../shared/providers';
+import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
+import { getS, getUi } from '../store';
 
-export type Fix = 'signIn' | 'update' | 'install';
-/** `maybe`: nobody knows, or the list says yes although the provider refused after the last change this window heard of. */
-export type Ready = 'yes' | 'no' | 'maybe';
+/** The providers as last read in Agent mode, `null` before. */
+const useViews = create<{ views: readonly ProviderView[] | null }>(() => ({ views: null }));
 
-type Times = Readonly<Record<ProviderId, number>>;
-interface Known {
-  /** As last read (`AgentMain`). */
-  views: Readonly<Record<ProviderId, ProviderView>>;
-  /** When somebody signed in, and when the program came in another version. */
-  signedIn: Times;
-  changed: Times;
-}
+/** How long a sign-in that went well counts more than the list, which says "signed out" until the limits of the account were read again. */
+const SIGNED_IN_MS = 60_000;
+const signIns = new Map<ProviderId, number>();
 
-const useKnown = create<Known>(() => ({ views: {}, signedIn: {}, changed: {} }));
+/** `views` with the sign-ins that went well a moment ago, until the list says the same. */
+export const withSignIns = (views: readonly ProviderView[]): readonly ProviderView[] => views.map((view) => {
+  if (view.signedIn) signIns.delete(view.id);
+  const isFresh = view.signedIn === false && Date.now() - (signIns.get(view.id) ?? -Infinity) < SIGNED_IN_MS;
+  return isFresh ? { ...view, signedIn: true } : view;
+});
 
-/** Since when this window hears of sign-ins. */
-let since: number | null = null;
-const listeners = new Set<(provider: ProviderId) => void>();
-
-function noteSignIn(provider: ProviderId): void {
-  useKnown.setState(({ signedIn }) => ({ signedIn: { ...signedIn, [provider]: Date.now() } }));
-  for (const listener of [...listeners]) listener(provider);
-}
-
-function watch(): void {
-  if (since !== null) return;
-  since = Date.now();
-  // It does not say whose login it was: that of the window which is open, else of either.
+let isFollowing = false;
+function followSignIns(): void {
+  if (isFollowing) return;
+  isFollowing = true;
   window.mc.on('auth:state', ({ status }) => {
-    if (status !== 'success') return;
-    const { modal } = useStore.getState().ui;
-    if (modal?.kind !== 'auth') for (const provider of ['claude', 'codex']) noteSignIn(provider);
-    else if (modal.target.type === 'main') noteSignIn(modal.provider);
-  });
-  window.mc.on('providers:signin', ({ provider, phase }) => { if (phase === 'done') noteSignIn(provider); });
-  onKeySaved(noteSignIn);
-}
-
-/** Tells of every sign-in that worked, as it ends: the list of the providers knows it only later. Answers how to stop. */
-export function onSignIn(listener: (provider: ProviderId) => void): () => void {
-  watch();
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-/** The providers as last read. */
-export function noteProviders(views: readonly ProviderView[]): void {
-  watch();
-  const now = Date.now();
-  useKnown.setState((known) => {
-    const signedIn = { ...known.signedIn };
-    const changed = { ...known.changed };
-    for (const view of views) {
-      const before = known.views[view.id];
-      if (before && view.signedIn === true && before.signedIn !== true) signedIn[view.id] = now;
-      if (before && (view.version !== before.version || before.status === 'notInstalled') && view.status !== 'notInstalled') changed[view.id] = now;
-    }
-    return { views: Object.fromEntries(views.map((view) => [view.id, view])), signedIn, changed };
+    // The answer does not say whose sign-in it is; its window does, and stays open a moment longer.
+    const { modal } = getUi();
+    if (status !== 'success' || modal?.kind !== 'auth' || modal.target.type !== 'main') return;
+    const { provider } = modal;
+    signIns.set(provider, Date.now());
+    useViews.setState(({ views }) => ({ views: views && views.map((view) => (view.id === provider ? { ...view, signedIn: true } : view)) }));
   });
 }
 
-/** Whether what `fix` stands for is done for the provider, which refused `failedAt`. */
-export function useReady(fix: Fix | null, provider: ProviderId | undefined, failedAt = Infinity): Ready {
-  useEffect(watch, []);
-  const view = useKnown((known) => (provider === undefined ? undefined : known.views[provider]));
-  const at = useKnown((known) => (provider === undefined ? undefined : (fix === 'signIn' ? known.signedIn : known.changed)[provider]));
-  if (!view || !fix) return 'maybe';
-  const isDone = fix === 'signIn' ? view.signedIn : fix === 'update' ? view.agentReady : view.status !== 'notInstalled';
-  if (!isDone) return isDone === false ? 'no' : 'maybe';
-  // Of what was before this window the list is all there is to ask.
-  return failedAt < (since ?? 0) || (at ?? -1) >= failedAt ? 'yes' : 'maybe';
+export function noteProviderViews(views: readonly ProviderView[]): void {
+  followSignIns();
+  useViews.setState({ views: withSignIns(views) });
 }
+export const useProviderViews = (): readonly ProviderView[] | null => useViews((s) => s.views);
+export const useProviderView = (provider: ProviderId | null): ProviderView | undefined => useViews((s) => s.views?.find((v) => v.id === provider));
+export const providerView = (provider: ProviderId): ProviderView | undefined => useViews.getState().views?.find((v) => v.id === provider);
+
+/**
+ * Why no chat can start with a provider, `null` when one can. `agentReady` tells of the version alone, never of the sign-in. As
+ * long as the version is not known the service decides: it waits for the search and has the words for what it finds.
+ */
+export function whyNotReady({ status, version, agentReady, signedIn }: ProviderView): Extract<ChatErrorCode, 'notInstalled' | 'versionTooOld' | 'signedOut'> | null {
+  if (status === 'notInstalled') return 'notInstalled';
+  if (version !== undefined && !agentReady) return 'versionTooOld';
+  return signedIn === false ? 'signedOut' : null;
+}
+
+/** A command of the user that is only for the terminal has no chat; an endpoint always has one. */
+const isOwnForChat = (id: ProviderId): boolean => isCustomOrEndpointKey(id) && getS().settings.customProviders?.find((own) => own.id === id)?.mode !== 'cli';
+
+/** Those a chat can run on, turned on by the user: in the order of the registry, the user's own ones after them. */
+export const chatProviders = (views: readonly ProviderView[]): ProviderView[] => [
+  ...PROVIDER_REGISTRY.flatMap(({ id, agentTransport }) => (agentTransport ? views.find((v) => v.id === id && v.enabled) ?? [] : [])),
+  ...views.filter(({ id, enabled }) => enabled && isOwnForChat(id)),
+];

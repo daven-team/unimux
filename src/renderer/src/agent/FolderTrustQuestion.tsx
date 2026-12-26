@@ -9,14 +9,11 @@ export function FolderTrustQuestion({ folder }: { folder: UntrustedFolder }) {
   return (
     <div className="folder-trust">
       <code className="folder-trust__path" data-testid="folder-trust-path">{visibleText(folder.path)}</code>
-      <div>{tr('Agenci mogą uruchamiać programy, które wskazują pliki tego folderu (hooki, serwery MCP, ustawienia).')}</div>
+      <div>{tr('Agenci będą mogli uruchamiać programy zapisane w plikach tego folderu.')}</div>
       {folder.files.length > 0 && (
-        <div>
-          {tr('Takie pliki w tym folderze:')}
-          <ul className="folder-trust__files" data-testid="folder-trust-files">
-            {folder.files.map((file) => <li key={file}><code>{visibleText(file)}</code></li>)}
-          </ul>
-        </div>
+        <ul className="folder-trust__files" data-testid="folder-trust-files" aria-label={tr('Takie pliki w tym folderze:')}>
+          {folder.files.map((file) => <li key={file}><code>{visibleText(file)}</code></li>)}
+        </ul>
       )}
     </div>
   );

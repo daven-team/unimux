@@ -3,6 +3,7 @@
  *  (`composerDrafts.ts` saves them). */
 import { create } from 'zustand';
 import type { Attachment, PermissionLevel } from '../../../shared/chat';
+import type { ProviderId } from '../../../shared/providers';
 import type { ChatFailure } from './chatErrors';
 import { splitQuotes } from './quotes';
 
@@ -11,6 +12,9 @@ export interface DraftThread {
   agentRef: string;
   projectId: string;
   model: string | null;
+  effort?: string | null;
+  /** The provider the user picked for this chat alone, in place of the one of the agent's file. */
+  provider?: ProviderId;
   /** Only what the user picked here: until then the agent's own level holds (`permissionOfDraft`). */
   permission: PermissionLevel | null;
 }
@@ -106,6 +110,19 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
 
 /** Whether something is still being added to the message. */
 export const isAdding = ({ adding = 0, reading = 0 }: ComposerContent): boolean => adding + reading > 0;
+
+/** Resolves once nothing is being added to the message any more. */
+export function whenAdded(key: string): Promise<void> {
+  return new Promise((resolve) => {
+    const check = (): boolean => !isAdding(contentOf(key));
+    if (check()) return resolve();
+    const stop = useContents.subscribe(() => {
+      if (!check()) return;
+      stop();
+      resolve();
+    });
+  });
+}
 
 /** Does `work`, which adds something to the message. The message waits for it from the first moment on. */
 export async function whileReading<T>(key: string, work: () => Promise<T>): Promise<T> {

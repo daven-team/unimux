@@ -7,12 +7,13 @@ import { setCatalogAgents, setNewAgentHandler, type AgentSummary } from '../agen
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useStore } from '../store';
 import { openAgentEditor } from './agentEditorHost';
-import { agentName, formFromEntry, hexColor, isReadable, shownName } from './agentForm';
+import { agentModel, agentName, formFromEntry, hexColor, isReadable, shownName } from './agentForm';
 
 /** Every agent with a file; the built-in ones come with the providers. */
 export function catalogAgents(entries: readonly AgentEntry[], views: readonly ProviderView[], defaultPermission: PermissionLevel): AgentSummary[] {
   return entries.filter((entry) => entry.scope !== 'builtin').map((entry) => {
-    const { provider, color, icon, scope, permission } = formFromEntry(entry, { provider: 'claude', permission: defaultPermission });
+    const form = formFromEntry(entry, { provider: 'claude', permission: defaultPermission });
+    const { provider, color, icon, scope, permission } = form;
     const fileName = agentName(entry);
     // What was read of a broken file is never shown as its content.
     const { description, color: claudeColor, unimux } = isReadable(entry) ? entry.def : { description: '', color: null, unimux: null };
@@ -28,6 +29,8 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
       builtin: false,
       ready: view !== undefined && view.enabled && view.agentReady,
       scope,
+      model: agentModel(form) || null,
+      effort: unimux?.effort ?? null,
       permission,
       broken: !entry.editable,
     };

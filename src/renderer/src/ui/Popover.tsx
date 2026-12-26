@@ -96,7 +96,10 @@ export function Popover({ open, anchor, onClose, placement = 'bottom-start', ari
       const el = panel.current;
       if (!el || !anchor) return;
       const rect = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
-      const next = placePopover(rect, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, placement);
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      // For a panel of any length: one that is no higher than this never lies over its anchor, nor moves when it gets shorter.
+      if (/^(top|bottom)/.test(placement)) el.style.setProperty('--popover-room', `${Math.max(room(rect, viewport, placement), room(rect, viewport, FLIP[placement]))}px`);
+      const next = placePopover(rect, { width: el.offsetWidth, height: el.offsetHeight }, viewport, placement);
       setPosition((prev) => prev && prev.x === next.x && prev.y === next.y && prev.placement === next.placement ? prev : next);
     };
     place();

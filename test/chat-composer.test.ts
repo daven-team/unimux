@@ -5,6 +5,7 @@ import {
   agentTransportOf, composerKey, dropText, moveQueued, moveQueuedTo, pasteText, recalledText, removeQueued, seesPictures, splitDrop, startsWithMention,
 } from '../src/renderer/src/agent/composerLogic';
 import { ChatRequestError } from '../src/renderer/src/agent/chatErrors';
+import { contentOf } from '../src/renderer/src/agent/composerContent';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { QueuedMessage, ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -87,7 +88,7 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ContextMenuHost: any; let ConfirmHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
+let React: any; let ContextMenuHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
@@ -126,7 +127,6 @@ beforeAll(async () => {
   React = await import('react');
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   ({ Composer } = await load('agent/Composer'));
-  ({ ConfirmHost } = await load('ui/ConfirmDialog'));
   ({ ContextMenuHost } = await load('ui/ContextMenu'));
   ({ MediaViewerHost } = await load('agent/MediaViewer'));
   ({ archiveThread } = await load('agent/agentUi'));
@@ -138,7 +138,7 @@ beforeAll(async () => {
   await threadIndex.initThreadIndex();
   store.update((s: any) => ({
     ...s,
-    settings: { ...s.settings, language: 'en', appMode: 'agent' },
+    settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'agent' },
     projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [] }],
     activeProjectId: 'p',
     snippets: [
@@ -275,12 +275,13 @@ describe('composer of a thread', () => {
     send.mockResolvedValueOnce({ ok: false, code: 'folderUntrusted', message: 'x', key: 'x', folder: { path: 'C:\\wt', files: [] } });
     await write('hello');
     await press(field(), 'Enter');
-    const dialogs = await mount(React.createElement(ConfirmHost));
-    await click(q('confirm-cancel'));
-    expect(field().value).toBe('hello');
-    expect(q('chat-failure').textContent).toBe('This folder is not trusted yet');
+    expect([field().value, field().readOnly]).toEqual(['', true]);
+    const { useFirstSendCards } = await import(/* @vite-ignore */ `${src}agent/firstSend`);
+    await act(async () => useFirstSendCards.getState()[threadId]!.answer(false));
+    expect([field().value, field().readOnly]).toEqual(['hello', false]);
+    // The user knows why: they said so.
+    expect(q('chat-failure')).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
-    await dialogs.unmount();
   });
 
   it('offers what puts the provider right, and can be put away', async () => {
@@ -1367,7 +1368,7 @@ describe('library target', () => {
 describe('composer of a draft', () => {
   const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
 
-  it('starts the thread once and keeps the message until it started', async () => {
+  it('starts the thread once and has the message in the chat until it started', async () => {
     let started = (_: string) => {};
     onFirstSend.mockReturnValueOnce(new Promise<string>((resolve) => { started = resolve; }));
     await mounted.rerender(element({ draft }));
@@ -1375,7 +1376,7 @@ describe('composer of a draft', () => {
     await press(field(), 'Enter');
     await press(field(), 'Enter');
     expect(onFirstSend.mock.calls).toEqual([[input('hello'), expect.any(Function)]]);
-    expect(field().value).toBe('hello');
+    expect([field().value, contentOf('draft:builtin:claude:p').sending]).toEqual(['', input('hello')]);
     expect(field().readOnly).toBe(true);
     await show(`c${++threads}`);
     await act(async () => started(threadId));

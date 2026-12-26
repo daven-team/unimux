@@ -49,7 +49,7 @@ export function SearchField({ value, onChange, placeholder, onClear, autoFocus, 
         {...field}
         ref={setRef}
         type="text"
-        role="searchbox"
+        role={rest.role ?? 'searchbox'}
         className="ui-input__native"
         value={value}
         placeholder={placeholder}

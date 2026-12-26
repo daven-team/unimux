@@ -4,7 +4,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatRowView } from './cards/ChatRowView';
 import { CompactChat } from './cards/threadContext';
-import { ChatWelcome } from './ChatWelcome';
+import { ChatStart, FirstSendRequest } from './ChatWelcome';
 import { Composer } from './Composer';
 import { draftKey } from './composerContent';
 import { MessageList } from './MessageList';
@@ -22,7 +22,7 @@ function ThreadMessages({ thread }: { thread: ChatThread }) {
     return (
       <>
         <ReadFailureNote threadId={threadId} />
-        <div className="chat-view__blank"><ChatWelcome key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} /></div>
+        <ChatStart key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} />
       </>
     );
   }
@@ -31,6 +31,7 @@ function ThreadMessages({ thread }: { thread: ChatThread }) {
       <ReadFailureNote threadId={threadId} />
       <MessageList threadId={threadId} renderRow={renderRow} />
       <PendingApprovals threadId={threadId} />
+      <FirstSendRequest agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} hasMessage />
     </>
   );
 }
@@ -40,7 +41,7 @@ export function ChatConversation({ thread, draft, isCompact = false }: { thread:
   const threadId = thread?.id ?? null;
   return (
     <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
-      {thread ? <CompactChat value={isCompact}><ThreadMessages thread={thread} /></CompactChat> : <div className="chat-view__blank">{draft && <ChatWelcome key={draftKey(draft)} agentRef={draft.agentRef} composerKey={draftKey(draft)} />}</div>}
+      {thread ? <CompactChat value={isCompact}><ThreadMessages thread={thread} /></CompactChat> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} />}
       <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => startFromDraft(draft!, input, onOpen)} />
     </div>
   );

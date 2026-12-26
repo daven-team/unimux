@@ -1,25 +1,18 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatWire } from '../src/renderer/src/agent/wire';
-import type { ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let Header: any; let Row: any; let Host: any; let toastRows: any;
+let React: any; let store: any; let ui: any; let Row: any; let Host: any; let toastRows: any;
 let mounted: Mounted;
-let seq = 0;
 const branch = vi.fn();
 const visible = vi.fn();
 
 const thread = (id: string) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false });
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
-const feed = async (...events: ThreadEvent[]) => {
-  chatWire().push({ seq: ++seq, threads: [{ threadId: 'old', events }] });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
-};
 
 beforeAll(async () => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -36,7 +29,6 @@ beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   store = await load('store');
   ui = await load('agent/agentUi');
-  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
   ({ ChatRowViewForTest: Row } = await load('agent/cards/ChatRowView'));
   ({ ContextMenuHost: Host } = await load('ui/ContextMenu'));
   ({ toastRows } = await load('ui/Toast'));
@@ -147,18 +139,5 @@ describe('branching', () => {
     await click(menu()[0]);
     expect(clipboardWrite).toHaveBeenCalledWith('bold');
     window.getSelection()!.removeAllRanges();
-  });
-
-  it('is in the menu of the header once something was said', async () => {
-    await chatWire().setVisible('old');
-    await mounted.rerender(React.createElement('div', null, React.createElement(Header, { thread: thread('old'), draft: null }), React.createElement(Host)));
-    await feed({ type: 'notice', level: 'info', key: 'Gałąź nie cofa zmian w plikach.', params: {} });
-    await click(q('chat-header-menu'));
-    await click(q('chat-branch'));
-    expect(branch).not.toHaveBeenCalled();
-    await feed({ type: 'turnStarted', turnId: 'old:1', origin: 'user' }, { type: 'userMessage', itemId: 'old:1:0', text: 'hi', attachments: [] });
-    await click(q('chat-header-menu'));
-    await click(q('chat-branch'));
-    expect(branch).toHaveBeenCalledWith('old', undefined);
   });
 });

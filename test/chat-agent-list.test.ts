@@ -107,7 +107,7 @@ beforeEach(async () => {
   store.setUi({ settingsActive: false });
   store.update((s: any) => ({
     ...s,
-    settings: { ...s.settings, language: 'en', appMode: 'agent', stripScope: 'all', agentMode: undefined },
+    settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'agent', stripScope: 'all', agentMode: undefined },
     projects: ['p', 'q'].map((id) => ({ ...s.projects[0], id, name: id.toUpperCase(), path: `C:\\${id}`, tabs: [], activeTabId: null, archive: [] })),
     activeProjectId: 'p',
   }));
@@ -143,30 +143,53 @@ describe('agent list', () => {
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
-  it('greets with the agent in an empty chat, and a click puts a first task into the message without sending it', async () => {
+  it('greets with the agent in an empty chat, and a right click puts an example into the message without sending it', async () => {
     const own = agent('Reviewer', { face: 'owl', job: 'Reads <b>changes</b>', starters: ['Check my changes', 'Check the last commit'] });
-    await act(async () => setCatalogAgents([own, agent('Plain'), agent('Small', { provider: 'pi' })]));
+    await act(async () => setCatalogAgents([own, agent('Plain', { scope: 'project' }), agent('Mine', { agentRef: 'unimux:mine', scope: 'unimux' })]));
     await click(q('agent-item-project-p-reviewer'));
     expect(q('chat-welcome').querySelector('h3')!.textContent).toBe('Reviewer');
     expect(q('chat-welcome').textContent).toContain('Reads <b>changes</b>');
     expect(await axeViolations(q('chat-welcome'))).toEqual([]);
     const field = () => document.querySelector('[data-testid="chat-composer"]') as HTMLTextAreaElement;
-    await click(q('chat-starter-0'));
+    const fill = (i: number) => act(async () => { q(`chat-starter-${i}`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await fill(0);
     expect(field().value).toBe('Check my changes');
     // Another example takes its place, but nothing the user wrote is lost.
-    await click(q('chat-starter-1'));
+    await fill(1);
     expect(field().value).toBe('Check the last commit');
     await typeInto(field(), 'Be quick.');
     await click(q('chat-starter-0'));
     expect(field().value).toBe('Be quick.\n\nCheck my changes');
     expect([start.mock.calls.length, send.mock.calls.length]).toEqual([0, 0]);
 
+    const examples = () => [...q('chat-welcome').querySelectorAll('button')].map((b) => b.textContent);
+    // Only one that can change its own file offers to be set up in a talk.
     await click(q('agent-item-project-p-plain'));
-    expect(q('chat-welcome').textContent).toBe('Plain');
-    await click(q('agent-item-project-p-small'));
-    expect(q('chat-welcome').textContent).toContain('Pi has no unimux tools. It shows files by naming them');
+    expect(examples()).toEqual([]);
+    await click(q('agent-item-unimux-mine'));
+    expect(examples()).toEqual(['Ask me how you should work and save it in your instructions']);
     await click(q('agent-item-builtin-claude'));
-    expect(q('chat-welcome').textContent).toBe('ClaudeFor any task in the project');
+    expect(examples()).toEqual(['Show me around this project', 'Check my changes and point out mistakes', 'Suggest what to improve first']);
+  });
+
+  it('sends an example with one click, which stands in the chat at once; what was written before stays', async () => {
+    let answer = (_: object) => {};
+    start.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await click(q('agent-item-builtin-claude'));
+    await click(q('chat-starter-1'));
+    expect(start.mock.calls.map(([r]) => r.initialMessage.text)).toEqual(['Check my changes and point out mistakes']);
+    expect([q('chat-welcome'), q('chat-first-message').textContent]).toEqual([null, 'Check my changes and point out mistakes']);
+    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer"]')!.readOnly).toBe(true);
+
+    await click(q('agent-item-builtin-codex'));
+    await typeInto(document.querySelector('[data-testid="chat-composer"]')!, 'Only here.');
+    await click(q('chat-starter-0'));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer"]')!.value).toBe('Only here.\n\nShow me around this project');
+    await typeInto(document.querySelector('[data-testid="chat-composer"]')!, '');
+    await act(async () => answer({ ok: false, code: 'failed' }));
+    await click(q('agent-item-builtin-claude'));
+    await typeInto(document.querySelector('[data-testid="chat-composer"]')!, '');
   });
 
   it('replaces only an example it put there, never the end of a sentence of the user', async () => {
@@ -190,7 +213,7 @@ describe('agent list', () => {
     expect(q('chat-welcome').textContent).toContain('LeadSplits the work');
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await click(q('chat-starter-0'));
-    expect((q('chat-composer') as HTMLTextAreaElement).value).toBe('Plan the release');
+    expect(send).toHaveBeenCalledWith('empty', { text: 'Plan the release', attachments: [] }, 'steer');
     const { chatWire } = await import(/* @vite-ignore */ `${src}agent/wire`);
     chatWire().push({ seq: 1, threads: [{ threadId: 'empty', events: [{ type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] }] }] });
     await vi.waitFor(async () => { await act(async () => undefined); expect(q('chat-welcome')).toBeNull(); });
@@ -336,7 +359,7 @@ describe('agent list', () => {
     await click(row);
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });
     expect(q('thread-item-Prices')).not.toBeNull();
-    expect([q('chat-header').querySelector('.chat-head__agent')!.textContent, q('chat-header').querySelector('.ui-chip')!.textContent]).toEqual(['reviewer', 'Claude Code']);
+    expect(q('chat-header').querySelector('.chat-head__agent')!.textContent).toBe('reviewer');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
     await typeInto(q('agent-search').querySelector('input')!, 'login');
     expect(q('thread-item-Login')).not.toBeNull();
@@ -375,7 +398,7 @@ describe('thread tabs', () => {
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
     await click(q('thread-tab-close-a'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
-    expect(q('agent-main').textContent).toContain('Pick an agent or start a new thread');
+    expect(q('agent-main').textContent).toContain('Pick an agent or start a new chat');
   });
 
   it('have a menu that closes them or puts the thread away', async () => {
@@ -607,11 +630,11 @@ describe('chat view', () => {
     const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
     await vi.waitFor(() => expect(terms()).not.toEqual([]));
     expect(terms()).toEqual([
-      ['Model', 'opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
+      ['Model', 'Opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
     ]);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
-    expect(terms().map(([name]) => name)).toEqual(['Permissions']);
+    expect(terms().map(([name]) => name)).toEqual(['Model', 'Permissions']);
     // The same click closes it again, as with the tiles.
     await click(q('chat-agent'));
     expect(q('chat-right-panel')).toBeNull();
@@ -676,7 +699,7 @@ describe('a chat opened with a prepared message', () => {
       await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'p' }, 'first'));
       await press(field(), 'Enter');
       await act(() => openAgentDraft({ agentRef: 'builtin:claude', projectId: 'p' }, 'prepared'));
-      expect(field().value).toBe('first');
+      expect([field().value, q('chat-first-message').textContent]).toEqual(['', 'first']);
     });
 
     it('goes to the thread the draft becomes', async () => {

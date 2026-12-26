@@ -1,19 +1,21 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type PermissionLevel, type UserInput } from '../../../shared/chat';
+import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type ModelChoice, type PermissionLevel, type UserInput } from '../../../shared/chat';
 import type { ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
 import { tr } from '../i18n';
 import { frameNow, useFrame } from '../shell/rightPanelStore';
+import { choiceFor, fileChoice, NO_CHOICE } from '../models/choice';
 import { getS, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
 import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
+import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { getThread, isStarting, noteThread, whenThread } from './threadIndex';
 
@@ -91,6 +93,30 @@ export function useDraftPermission(draft: DraftThread): PermissionLevel | null {
   return permissionOfDraft(draft);
 }
 
+/** What the user picked for a draft; `null`: nothing, then their last choice with the agent counts, and after it its file. */
+const pickedIn = ({ model, effort = null, provider }: DraftThread): ModelChoice | null => (model !== null || effort !== null || provider !== undefined ? { model, effort } : null);
+
+/** The provider of an agent; a built-in one names it itself, also before the providers were read. */
+export const providerOfRef = (agentRef: string): Pick<AgentSummary, 'provider' | 'builtin' | 'model' | 'effort'> | undefined =>
+  findAgent(agentRef) ?? (agentRef.startsWith(BUILTIN) ? { provider: agentRef.slice(BUILTIN.length), builtin: true } : undefined);
+
+/** The model and the effort a chat begun by hand starts with. `isFile`: they only repeat what the file of the agent says. */
+export function choiceOfDraft(draft: DraftThread): ModelChoice & { isFile: boolean } {
+  const picked = pickedIn(draft);
+  if (picked) return { ...picked, isFile: false };
+  const agent = providerOfRef(draft.agentRef);
+  const file = agent ? fileChoice(agent) : null;
+  const choice = agent ? choiceFor(agent, file, agentModeSettingsOf(getS().settings).lastChoice?.[draft.agentRef]) : NO_CHOICE;
+  return { ...choice, isFile: choice === file || choice === NO_CHOICE };
+}
+
+/** `choiceOfDraft`, following the agents and the settings. */
+export function useDraftChoice(draft: DraftThread): ModelChoice {
+  useAgentDirectory();
+  useStore((st) => st.s.settings);
+  return choiceOfDraft(draft);
+}
+
 /** The thread of a refused start when it took another message meanwhile and so stays. The service knows it: `chat:threads` comes a little later. */
 async function threadThatStayed(threadId: string): Promise<ChatThread | undefined> {
   try {
@@ -101,16 +127,21 @@ async function threadThatStayed(threadId: string): Promise<ChatThread | undefine
 }
 
 /** Starts the thread of a draft and gives its id (a `ChatRequestError` when it was refused); the user stays where they are if they left the draft meanwhile.
- *  Without a level the user picked, the app takes the one of the agent's file. A start that takes its time is shown in the thread
+ *  Without a level the user picked, the app takes the one of the agent's file; a model it takes from the file too, unless the user
+ *  chose one with this agent before (`choiceOfDraft`), which a thread in the background never looks at. A start that takes its time is shown in the thread
  *  already, with its message and the stop button; the draft comes back when it is refused, unless the thread took another message.
  *  `onOpen` hears once that the thread has the message: from then on the draft of the agent is a new one.
  *  `isInBackground`: the thread gets its tab and never comes to the front, also when the user is in the same draft. */
 export async function startFromDraft(
   draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void = () => {}, { isInBackground = false }: { isInBackground?: boolean } = {},
 ): Promise<string> {
-  const { agentRef, projectId, model, permission } = draft;
+  const { agentRef, projectId, provider, permission } = draft;
   const threadId = crypto.randomUUID();
-  const request = { threadId, agentRef, projectId, model: model ?? undefined, permission: permission ?? undefined, initialMessage: input };
+  const { model, effort, isFile } = isInBackground ? { ...pickedIn(draft) ?? NO_CHOICE, isFile: false } : choiceOfDraft(draft);
+  const request = {
+    threadId, agentRef, projectId, provider, permission: permission ?? undefined, initialMessage: input,
+    model: isFile ? undefined : model ?? undefined, effort: isFile ? undefined : effort ?? undefined,
+  };
   let left: DraftThread | null = null;
   let isOver = false;
   let isOpen = false;
@@ -127,7 +158,9 @@ export async function startFromDraft(
   };
   void whenThread(threadId, (thread) => isOver || isStarting(thread)).then(() => { if (!isOver) open(threadId); });
   try {
-    const result = await withFolderTrust(() => window.mc.chat.start(request));
+    const runsOn = provider ?? providerOfRef(agentRef)?.provider ?? '';
+    const start = () => window.mc.chat.start(request);
+    const result = await (isInBackground ? withFolderTrust(start) : withFirstSteps({ key: draftKey(draft), provider: runsOn, place: { projectId, provider: runsOn } }, start));
     if (!result.ok) throw new ChatRequestError(result);
     const { thread } = result;
     noteThread(thread);

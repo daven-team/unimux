@@ -1,84 +1,32 @@
-/** The head of a chat: whose it is, what it is called, the model and the permission level it runs with, and its actions. */
-import { useEffect, useReducer, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
-import type { ChatResult, ChatThread, ModelInfo, PermissionLevel } from '../../../shared/chat';
-import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+/** The head of a chat: whose it is, what it is called, the model it runs, and behind one button what else can be done with it. */
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { type ChatResult, type ChatThread, type ModelChoice, type PermissionLevel } from '../../../shared/chat';
+import { isCustomOrEndpointKey, providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { tr as say, useI18n } from '../i18n';
+import { fileChoice, NO_CHOICE, rememberChoice, rememberOwnDefault } from '../models/choice';
+import { ModelPicker } from '../models/ModelPicker';
+import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
-import { useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
+import { requestConfirm, useConfirm, type ConfirmOptions } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
+import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
-import { Select } from '../ui/Select';
-import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
-import { AgentAvatar, useAgentJob } from './AgentAvatar';
-import { moodOf } from './agentDirectory';
-import { archiveThread, branchThread, renameThread, useAgent, useAgentUi, useDraftPermission, type DraftThread } from './agentUi';
+import type { MenuItem } from '../ui/types';
+import { AgentAvatar } from './AgentAvatar';
+import { BUILTIN, findAgent, moodOf } from './agentDirectory';
+import { archiveThread, openThread, providerOfRef, renameThread, useAgent, useAgentUi, useDraftChoice, useDraftPermission, type DraftThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureText } from './chatErrors';
-import { draftKey, isEmptyContent, useComposerContent } from './composerContent';
+import { changeContent, contentOf, draftKey, isAdding, returnToContent, useComposerContent, whenAdded } from './composerContent';
 import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
-import { hasMessages, hasUnimuxTools, lastTurn, modelChoices, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { canHandOver, openInTerminal } from './handover';
-import { deleteMedia } from './mediaSpace';
-import { ThreadCost } from './ThreadCost';
-import { REQUESTS, seedRequest } from './chatRequests';
+import { asksNobody, lastTurn, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { RenameField } from './RenameField';
-import type { ThreadModel } from './threadModel';
-import { useThreadTitle } from './threadMarks';
+import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { chatWire } from './wire';
-
-/** The lists as last read, so going from one thread to another does not make the picker blink. */
-const modelLists = new Map<ProviderId, readonly ModelInfo[]>();
-const NO_MODELS: readonly ModelInfo[] = [];
-
-/** The models `provider` lists; some know them only once a session runs, so `isReady` reads them again. */
-export function useModels(provider: ProviderId, isReady: boolean): readonly ModelInfo[] {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    let isCurrent = true;
-    window.mc.chat.models(provider).then(({ models }) => {
-      modelLists.set(provider, models);
-      if (isCurrent) redraw();
-    }, () => undefined);
-    return () => { isCurrent = false; };
-  }, [provider, isReady]);
-  return modelLists.get(provider) ?? NO_MODELS;
-}
-
-interface ModelPickerProps {
-  provider: ProviderId;
-  model: string | null;
-  isReady?: boolean;
-  disabled?: boolean;
-  onChange: (model: string | null) => void;
-}
-
-/** Nothing for a provider that lists no models: there is nothing to choose. */
-function ModelPicker({ provider, model, isReady = false, disabled, onChange }: ModelPickerProps) {
-  const { tr } = useI18n();
-  const hidden = useStore((st) => st.s.settings.providers?.[provider]?.hiddenModels);
-  const choices = modelChoices(useModels(provider, isReady), hidden, model);
-  if (choices.length === 0) return null;
-  const label = `${tr('Model')}: ${choices.find((m) => m.id === model)?.label ?? tr('Domyślny')}`;
-  return (
-    <Select
-      className="chat-head__model"
-      value={model ?? ''}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      heading={tr('Model, którego używa agent')}
-      testId="chat-model"
-      onChange={(e) => { if (e.target.value !== (model ?? '')) onChange(e.target.value || null); }}
-    >
-      <option value="">{tr('Domyślny')}</option>
-      {choices.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-    </Select>
-  );
-}
 
 /** Asks before an agent gets full access. */
 export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
@@ -91,87 +39,125 @@ export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolea
   });
 }
 
-function PermissionPicker({ provider, level, disabled, onChange }: { provider: ProviderId; level: PermissionLevel; disabled?: boolean; onChange: (level: PermissionLevel) => void }) {
+interface Permission {
+  level: PermissionLevel;
+  items: MenuItem[];
+  /** Its row in the menu "..." of a chat. */
+  entry: MenuItem;
+}
+
+/** The level of a chat and the three to choose from. A yes to full access counts for this chat only. */
+function usePermission(provider: ProviderId, wanted: PermissionLevel, onChange: (level: PermissionLevel) => void): Permission {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const settings = useStore((st) => st.s.settings);
-  const label = tr(PERMISSION_LABELS[level]);
-  const note = (at: PermissionLevel) => tr(permissionNote(agentTransportOf(provider), at), { provider: providerDisplayName(provider, settings) });
+  const transport = agentTransportOf(provider);
+  const level = levelOn(transport, wanted);
 
   async function choose(next: PermissionLevel): Promise<void> {
     if (next === level) return;
     if (next !== 'full' || await confirmFullAccess(confirm)) onChange(next);
   }
 
+  const choices = permissionChoices().map(({ value, label }): MenuItem => ({
+    id: value,
+    label: tr(label),
+    description: tr(permissionNote(transport, value), { provider: providerDisplayName(provider, settings) }),
+    checked: value === level,
+    disabled: value !== level && asksNobody(transport),
+    testId: `chat-permission-${value}`,
+    onSelect: () => void choose(value),
+  }));
+  const items: MenuItem[] = [{ header: tr('Co agent może zrobić bez pytania') }, ...choices];
+  return { level, items, entry: { id: 'permission', label: tr('Uprawnienia: {level}', { level: tr(PERMISSION_LABELS[level]) }), icon: 'shield', submenu: items, testId: 'chat-permission' } };
+}
+
+/** The one level that has to be seen all the time. */
+function FullAccessChip({ permission: { level, items }, disabled }: { permission: Permission; disabled?: boolean }) {
+  const { tr } = useI18n();
+  if (level !== 'full') return null;
   return (
     <Button
-      className="chat-head__permission"
-      iconRight="chevron-down"
+      size="sm"
+      className="chat-head__full"
       disabled={disabled}
-      title={`${tr('Uprawnienia')}: ${label}\n${note(level)}`}
-      aria-label={`${tr('Uprawnienia')}: ${label}`}
       aria-haspopup="menu"
-      testId="chat-permission"
-      onClick={(e) => openMenuAt(e.currentTarget, [
-        { header: tr('Co agent może zrobić bez pytania') },
-        ...permissionChoices().map(({ value, label: name }) => ({
-          id: value, label: tr(name), description: note(value), checked: value === level, testId: `chat-permission-${value}`, onSelect: () => void choose(value),
-        })),
-      ])}
+      aria-label={tr('Uprawnienia: {level}', { level: tr('Pełny dostęp') })}
+      testId="chat-full-access"
+      onClick={(e) => openMenuAt(e.currentTarget, items)}
     >
-      {label}
+      {tr('Pełny dostęp')}
     </Button>
   );
 }
 
-async function copyDiagnostics(threadId: string): Promise<void> {
-  try {
-    window.mc.clipboardWrite(await window.mc.chat.diagnostics(threadId));
-    toast(say('Skopiowano diagnostykę'));
-  } catch {
-    toast(say('Nie udało się odczytać diagnostyki.'), 'error');
-  }
-}
-
-/** Says that a change made during the turn `changedIn` waits for the next one. */
-function NextTurnNote({ threadId, changedIn }: { threadId: string; changedIn: string | null }) {
+function MoreButton({ items }: { items: () => MenuItem[] }) {
   const { tr } = useI18n();
-  const isWaiting = useThreadValue(threadId, (m) => lastTurn(m) === changedIn);
-  return isWaiting ? <span className="chat-head__note" role="status" data-testid="chat-next-turn">{tr('Zmiana od następnej tury')}</span> : null;
+  return <IconButton icon="more-horizontal" label={tr('Więcej')} aria-haspopup="menu" testId="chat-header-menu" onClick={(e) => openMenuAt(e.currentTarget, items())} />;
 }
 
-/** What both heads share: the agent (a click tells more in the right panel), the title and the controls. */
-function Head({ agentRef, provider, thread, hasJob = false, title, children }: { agentRef: string; provider?: ProviderId; thread?: ChatThread; hasJob?: boolean; title: ReactNode; children: ReactNode }) {
+/** The chat of the agent that started this one. */
+function ParentLink({ threadId }: { threadId: string }) {
+  const { tr } = useI18n();
+  const parent = useThread(threadId);
+  const { name } = useAgent(parent?.agentRef ?? '', parent?.provider);
+  if (!parent) return null;
+  return (
+    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={parent.title || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
+      {name}
+    </Button>
+  );
+}
+
+interface HeadProps {
+  agentRef: string;
+  provider?: ProviderId;
+  thread?: ChatThread;
+  /** The title, or the field to change it; nothing while there is none. */
+  title: ReactNode;
+  chip: ReactNode;
+  model: ReactNode;
+  menu: ReactNode;
+  isCompact: boolean;
+}
+
+/** One rule for every agent: its face, its name, behind it the title of the chat in grey. A click on the agent tells more in the right panel. */
+function Head({ agentRef, provider, thread, title, chip, model, menu, isCompact }: HeadProps) {
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
-  const job = useAgentJob(agent);
-  const settings = useStore((st) => st.s.settings);
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
-  const label = tr('{name}: ustawienia i szczegóły', { name: agent.name });
-  return (
-    <header className="chat-head" data-testid="chat-header">
-      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={label} aria-pressed={isOpen}
-        title={job ? `${label}\n${job}` : label} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
+  const parentId = thread?.spawn?.byThreadId;
+  const who = (
+    <>
+      {parentId && <ParentLink threadId={parentId} />}
+      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={tr('{name}: ustawienia i szczegóły', { name: agent.name })} aria-pressed={isOpen}
+        title={agent.name} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
         <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
-        <span className="chat-head__agent" style={{ '--agent-color': agent.color } as CSSProperties}>{agent.name}</span>
+        <span className="chat-head__agent">{agent.name}</span>
       </Button>
-      {hasJob && !agent.builtin && job && <span className="chat-head__job" data-testid="chat-agent-job">{job}</span>}
-      {/* A built-in agent has the name of its provider. */}
-      {!agent.builtin && <Chip provider={agent.provider}>{providerDisplayName(agent.provider, settings)}</Chip>}
-      {title}
-      {children}
+    </>
+  );
+  // In a small window the agent and what can be done stand over the chat and its model.
+  return (
+    <header className={cx('chat-head', isCompact && 'chat-head--compact')} data-testid="chat-header">
+      {isCompact ? <><div className="chat-head__line">{who}{chip}{menu}</div><div className="chat-head__line">{title}{model}</div></> : <>{who}{title}<span className="chat-head__space" />{chip}{model}{menu}</>}
     </header>
   );
 }
 
-function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: ReactNode }) {
+function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; actions?: ReactNode; isCompact: boolean }) {
   const { tr } = useI18n();
-  const title = useThreadTitle()(thread);
   const isReady = useThreadValue(thread.id, (m) => m.caps !== null);
-  const canBranch = useThreadValue(thread.id, hasMessages);
+  const reported = useThreadValue(thread.id, (m) => m.model);
+  const isOwnModel = useStore((st) => st.s.settings.providers?.[thread.provider]?.defaultModel) === undefined && thread.model === null;
+  useEffect(() => {
+    if (isOwnModel && reported) rememberOwnDefault(thread.provider, reported, thread.updatedAt);
+  }, [thread.provider, isOwnModel, reported]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isRenaming, setRenaming] = useState(false);
-  /** The turn during which a change was made that the running session does not take. */
-  const [changed, setChanged] = useState<{ in: string | null } | null>(null);
+  /** The turn in which the user heard that a new model waits for the next message. */
+  const told = useRef<string | null | undefined>(undefined);
+  /** The same of new permissions. */
+  const toldLevel = useRef<string | null | undefined>(undefined);
 
   async function run(call: () => Promise<ChatResult<object>>): Promise<boolean> {
     const failure = await chatFailure(call);
@@ -179,25 +165,52 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
     return failure === null;
   }
 
-  async function change(call: () => Promise<ChatResult<object>>, isLate: (m: ThreadModel) => boolean): Promise<void> {
-    const before = chatWire().store(thread.id).get();
-    if (await run(call) && isLate(before)) setChanged({ in: lastTurn(before) });
+  async function changeModel(choice: ModelChoice): Promise<void> {
+    const model = chatWire().store(thread.id).get();
+    if (!await run(() => window.mc.chat.setModel(thread.id, choice))) return;
+    const agent = providerOfRef(thread.agentRef);
+    // The next chat begun by hand with the agent starts with it, as long as it is a choice among the models of its own provider.
+    if (agent?.provider === thread.provider) rememberChoice(thread.agentRef, thread.provider, choice, fileChoice(agent));
+    const turn = lastTurn(model);
+    if (!model.working || told.current === turn) return;
+    told.current = turn;
+    toast(say('Nowy model zacznie od następnej wiadomości.'));
   }
 
-  // A stopped session starts again with the choices as they are then.
-  const isLive = ({ caps }: ThreadModel) => caps !== null && thread.status !== 'stopped';
+  async function changePermission(level: PermissionLevel): Promise<void> {
+    const model = chatWire().store(thread.id).get();
+    if (!await run(() => window.mc.chat.setPermission(thread.id, level))) return;
+    const turn = lastTurn(model);
+    // The agent goes on with what it had: without a word a user who took full access back would think it is over.
+    if (!model.working || toldLevel.current === turn) return;
+    toldLevel.current = turn;
+    toast(say('Nowe uprawnienia zaczną działać od następnej wiadomości. Aby zadziałały od razu, zatrzymaj agenta.'));
+  }
+
+  const permission = usePermission(thread.provider, thread.permission, (level) => void changePermission(level));
+  const items = (): MenuItem[] => [
+    { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
+    permission.entry,
+    ...(canHandOver(thread.provider)
+      ? [{ id: 'terminal', label: tr('Otwórz w terminalu'), icon: 'terminal' as const, disabled: !thread.providerSessionId, testId: 'chat-open-terminal', onSelect: () => void openInTerminal(thread) }]
+      : []),
+    {
+      id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
+      onSelect: () => void archiveThread(thread.id, !thread.archived),
+    },
+  ];
 
   return (
     <Head
       agentRef={thread.agentRef}
       provider={thread.provider}
       thread={thread}
-      hasJob
+      isCompact={isCompact}
       title={isRenaming
         ? (
           <RenameField
             className="chat-head__rename"
-            title={title}
+            title={thread.title}
             testId="chat-rename-field"
             onDone={(next, isByKey) => {
               setRenaming(false);
@@ -206,66 +219,81 @@ function ThreadHeader({ thread, actions }: { thread: ChatThread; actions?: React
             }}
           />
         )
-        : <h2 className="chat-head__title" title={title}>{title}</h2>}
-    >
-      {changed && <NextTurnNote threadId={thread.id} changedIn={changed.in} />}
-      <ThreadCost thread={thread} />
-      <ModelPicker
-        provider={thread.provider}
-        model={thread.model}
-        isReady={isReady}
-        // A session that can switch does so before its next turn, one that cannot is started again for it.
-        onChange={(model) => void change(() => window.mc.chat.setModel(thread.id, { model, effort: null }), (m) => m.working || isLive(m) && !m.caps?.models)}
-      />
-      <PermissionPicker provider={thread.provider} level={thread.permission} onChange={(level) => void change(() => window.mc.chat.setPermission(thread.id, level), isLive)} />
-      {actions}
-      {canHandOver(thread.provider) && (
-        <IconButton
-          icon="terminal"
-          label={tr('Otwórz w terminalu')}
-          disabled={!thread.providerSessionId}
-          testId="chat-open-terminal"
-          onClick={() => void openInTerminal(thread)}
+        : thread.title && <h2 className="chat-head__title" title={thread.title}>{thread.title}</h2>}
+      chip={<FullAccessChip permission={permission} />}
+      model={(
+        <ModelPicker
+          form="pill"
+          provider={thread.provider}
+          choice={{ model: thread.model, effort: thread.effort ?? null }}
+          reported={reported}
+          isReady={isReady}
+          disabled={thread.archived || isStarting(thread)}
+          openKey={thread.id}
+          onChange={(choice) => void changeModel(choice)}
         />
       )}
-      <IconButton
-        icon="more-horizontal"
-        label={tr('Więcej')}
-        aria-haspopup="menu"
-        testId="chat-header-menu"
-        onClick={(e) => openMenuAt(e.currentTarget, [
-          { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
-          { id: 'branch', label: tr('Rozgałęź'), icon: 'branch', disabled: !canBranch, testId: 'chat-branch', onSelect: () => void branchThread(thread.id) },
-          // The request goes into the composer: never over what the user began there.
-          ...(hasUnimuxTools(thread.provider) ? REQUESTS : []).map(({ id, label, icon, text }) => ({
-            id, label: tr(label), icon, disabled: !canBranch || thread.archived || !isEmptyContent(thread.id), testId: `chat-${id}`,
-            onSelect: () => seedRequest(thread.id, tr(text)),
-          })),
-          {
-            id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
-            onSelect: () => void archiveThread(thread.id, !thread.archived),
-          },
-          { id: 'diagnostics', label: tr('Kopiuj diagnostykę'), icon: 'copy', testId: 'chat-diagnostics', onSelect: () => void copyDiagnostics(thread.id) },
-          { id: 'deleteMedia', label: tr('Usuń obrazy i pliki tego czatu'), icon: 'trash', danger: true, testId: 'chat-delete-media', onSelect: () => void deleteMedia(thread.id) },
-        ])}
-      />
-    </Head>
+      menu={<>{actions}<MoreButton items={items} /></>}
+    />
   );
 }
 
-function DraftHeader({ draft }: { draft: DraftThread }) {
-  const { tr } = useI18n();
-  const { provider } = useAgent(draft.agentRef);
-  const permission = useDraftPermission(draft);
+/** Puts a change into a draft that is still in the chat; an answer that comes after the chat went to another one must not change that one. */
+const changeDraft = (draft: DraftThread, part: Partial<DraftThread>): void =>
+  useAgentUi.setState((ui) => (ui.draft && draftKey(ui.draft) === draftKey(draft) ? { draft: { ...ui.draft, ...part } } : ui));
+
+/** Another provider for a chat that has not begun: a built-in agent becomes the one of that provider, an own agent keeps its face and its instructions. */
+function moveDraft(draft: DraftThread, provider: ProviderId, choice: ModelChoice): void {
+  const agent = findAgent(draft.agentRef);
+  if (!draft.agentRef.startsWith(BUILTIN)) return changeDraft(draft, { ...choice, provider: provider === agent?.provider ? undefined : provider });
+  const now = useAgentUi.getState().draft;
+  if (!now || draftKey(now) !== draftKey(draft)) return;
+  const next: DraftThread = { ...now, ...choice, agentRef: BUILTIN + provider };
+  // What was written goes along.
+  returnToContent(draftKey(next), contentOf(draftKey(draft)));
+  changeContent(draftKey(draft), { text: '', attachments: [], quotes: undefined });
+  useAgentUi.setState({ draft: next, selectedAgentRef: next.agentRef });
+}
+
+function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; actions?: ReactNode; isCompact: boolean }) {
+  const agent = useAgent(draft.agentRef);
+  const provider = draft.provider ?? agent.provider;
+  const level = useDraftPermission(draft);
+  const { model, effort } = useDraftChoice(draft);
   // The thread that is being made has its model and level already.
-  const { starting } = useComposerContent(draftKey(draft));
-  // An answer that comes after the chat went to another draft must not change that one.
-  const change = (part: Partial<DraftThread>) => useAgentUi.setState((ui) => (ui.draft && draftKey(ui.draft) === draftKey(draft) ? { draft: { ...ui.draft, ...part } } : ui));
+  const { starting = false, due = false } = useComposerContent(draftKey(draft));
+  const permission = usePermission(provider, level ?? 'ask', (next) => changeDraft(draft, { permission: next }));
+  // The file of a project may come from someone else's commit: it never gets a provider that asks nobody.
+  // A provider of the user has no agent of its own: only agents they made run on it.
+  const offers = (id: ProviderId): boolean => (agent.builtin ? !isCustomOrEndpointKey(id) : agent.scope !== 'project' || !asksNobody(agentTransportOf(id)));
+
+  async function changeModel(choice: ModelChoice, next: ProviderId): Promise<void> {
+    if (next === provider) {
+      changeDraft(draft, choice);
+    } else {
+      const before = levelOn(agentTransportOf(provider), level ?? 'ask');
+      const isRaised = levelOn(agentTransportOf(next), level ?? 'ask') === 'full' && before !== 'full';
+      if (isRaised && !await confirmFullAccess(requestConfirm)) return;
+      // A picture that is still being read would stay behind.
+      if (isAdding(contentOf(draftKey(draft)))) await whenAdded(draftKey(draft));
+      // The user sent it meanwhile: it goes to the one it was written to.
+      if (contentOf(draftKey(draft)).starting) return;
+      moveDraft(draft, next, choice);
+    }
+    // An own agent has another provider for this chat only.
+    const ref = agent.builtin ? BUILTIN + next : draft.agentRef;
+    if (agent.builtin || next === agent.provider) rememberChoice(ref, next, choice, agent.builtin ? NO_CHOICE : fileChoice(agent));
+  }
+
   return (
-    <Head agentRef={draft.agentRef} title={<h2 className="chat-head__title">{tr('Nowy wątek')}</h2>}>
-      <ModelPicker provider={provider} model={draft.model} disabled={starting} onChange={(model) => change({ model })} />
-      {permission && <PermissionPicker provider={provider} level={permission} disabled={starting} onChange={(level) => change({ permission: level })} />}
-    </Head>
+    <Head
+      agentRef={draft.agentRef}
+      isCompact={isCompact}
+      title={null}
+      chip={level && <FullAccessChip permission={permission} disabled={starting} />}
+      model={<ModelPicker form="pill" provider={provider} choice={{ model, effort }} offers={offers} disabled={starting || due} onChange={(choice, next) => void changeModel(choice, next)} />}
+      menu={<>{actions}{level && !starting && <MoreButton items={() => [permission.entry]} />}</>}
+    />
   );
 }
 
@@ -273,11 +301,13 @@ export interface ChatHeaderProps {
   /** One of the two is set. */
   thread: ChatThread | null;
   draft: DraftThread | null;
-  /** Buttons of what else can be done with the thread. */
+  /** Buttons of the window the chat is in, before "...". */
   actions?: ReactNode;
+  /** The two lines of a small window. */
+  isCompact?: boolean;
 }
 
-export function ChatHeader({ thread, draft, actions }: ChatHeaderProps): JSX.Element | null {
-  if (thread) return <ThreadHeader key={thread.id} thread={thread} actions={actions} />;
-  return draft && <DraftHeader draft={draft} />;
+export function ChatHeader({ thread, draft, actions, isCompact = false }: ChatHeaderProps): JSX.Element | null {
+  if (thread) return <ThreadHeader key={thread.id} thread={thread} actions={actions} isCompact={isCompact} />;
+  return draft && <DraftHeader draft={draft} actions={actions} isCompact={isCompact} />;
 }

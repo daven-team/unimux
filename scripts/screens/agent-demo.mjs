@@ -381,7 +381,7 @@ async function askTrust(app, folder) {
   await sleep(400);
 }
 async function endTrust(app) {
-  if (await app.evaluate(has(tid('confirm-cancel')))) await app.click(tid('confirm-cancel'));
+  if (await app.evaluate(has(tid('first-send-later')))) await app.click(tid('first-send-later'));
   await restoreChat(app);
   await sleep(300);
   await app.setValue(tid('chat-composer'), '');
@@ -461,19 +461,18 @@ export const AGENT_SCREENS = [
   screen('streaming', async (app) => { await startLive(app); await openThread(app, live.report); }),
   screen('cards', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); await showSteps(app); await scrollTo(app, 0); await sleep(400); }, foldSteps),
   screen('failed', async (app) => { await openThread(app, PAYMENTS, 'builtin-codex'); }),
-  screen('menu-permission', async (app) => { await openThread(app, CART); await app.click(tid('chat-permission')); await sleep(200); }, closeMenu),
+  screen('menu-permission', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await app.click(tid('chat-permission')); await sleep(200); }, closeMenu),
   screen('menu-model', async (app) => {
     // Models come from the session, so a live one is in front.
     await startLive(app);
     await openThread(app, live.question);
     await app.until(has(tid('chat-model')), 'the model picker');
     await app.click(tid('chat-model'));
-    await app.until(has(tid('select-popup')), 'the list of models');
+    await app.until(has(tid('model-picker')), 'the list of models');
     await sleep(200);
   }, closeMenu),
   screen('menu-header', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await sleep(200); }, closeMenu),
   screen('details', async (app) => { await openThread(app, CART); await openRight(app, 'agent'); await sleep(400); }, closeRight),
-  screen('cost', async (app) => { await openThread(app, CART); await app.hover(tid('chat-cost')); await sleep(900); }, (app) => app.parkMouse()),
   screen('board', async (app) => {
     await startLive(app);
     // What a hook of a CLI cell reports: one agent asks, one is done, one waits for its limit.

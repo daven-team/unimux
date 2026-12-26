@@ -94,6 +94,16 @@ describe('UsagePageView', () => {
     expect(html).not.toContain('data-testid="usage-filter-project"');
     expect(html).not.toContain('data-testid="usage-filter-agent"');
   });
+  it('tells two versions of a model apart, and names a model alike everywhere', async () => {
+    const row = (key: string) => ({ key, label: key, usd: 1, share: 0.3, tokens: 5, cacheHitRate: null });
+    const byModel = ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-6'].map(row);
+    const unpriced = [{ provider: 'claude', model: 'claude-opus-5-6', tokens: 5 }];
+    mounted = await mount(h(UsagePageView, { ...props, report: { ...report, byModel, unpriced } }));
+    const names = [...find('usage-table-model')!.querySelectorAll<HTMLElement>('.usage-row-name')];
+    expect(names.map((el) => [...el.children].map((part) => part.textContent))).toEqual([['Haiku 4.5', 'claude-haiku-4-5'], ['Haiku 4.5', 'claude-haiku-4-5-20251001'], ['Opus 5.6']]);
+    expect(names.map((el) => el.title)).toEqual(byModel.map(({ key }) => key));
+    expect(document.body.textContent).toContain('Niektóre modele nie mają cen (Opus 5.6)');
+  });
   it('renders the chart, the data table switch and every table tab', () => {
     const html = render(UsagePageView, props);
     expect(html).toContain('data-testid="usage-chart"');

@@ -3,8 +3,6 @@
 export const agentFaceMessages = {
   // An empty chat.
   'Do każdego zadania w projekcie': ['For any task in the project', 'Für jede Aufgabe im Projekt', 'Para cualquier tarea del proyecto', 'Pour toute tâche du projet', 'Para qualquer tarefa do projeto'],
-  'Kliknij przykład, aby wstawić go do wiadomości:': ['Click an example to put it into your message:', 'Klicke auf ein Beispiel, um es in deine Nachricht zu übernehmen:', 'Haz clic en un ejemplo para ponerlo en tu mensaje:', 'Cliquez sur un exemple pour le mettre dans votre message :', 'Clique num exemplo para o pôr na sua mensagem:'],
-  '{provider} nie ma narzędzi unimux. Pliki pokazuje, podając ich nazwy w odpowiedzi.': ['{provider} has no unimux tools. It shows files by naming them in its answer.', '{provider} hat keine unimux-Werkzeuge. Dateien zeigt es, indem es sie in seiner Antwort nennt.', '{provider} no tiene las herramientas de unimux. Muestra los archivos nombrándolos en su respuesta.', '{provider} n\'a pas les outils unimux. Il montre les fichiers en les nommant dans sa réponse.', '{provider} não tem as ferramentas do unimux. Mostra os ficheiros ao indicar os seus nomes na resposta.'],
 
   // The editor.
   'Nazwa wyświetlana': ['Display name', 'Anzeigename', 'Nombre visible', 'Nom affiché', 'Nome apresentado'],

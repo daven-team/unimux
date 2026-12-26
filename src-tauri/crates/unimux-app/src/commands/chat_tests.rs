@@ -64,15 +64,26 @@ async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
     let project = ctx.data_dir.join("project");
     std::fs::create_dir_all(project.join(".codex")).unwrap();
     let trust = Arc::new(FolderTrust::open(ctx.data_dir.join(TRUST_FILE), TrustPlaces::default()));
-    let deps = FakeDeps::default().with_project_root("p1", &project).with_folder_trust(trust);
+    let deps = FakeDeps::default().with_project_root("p1", &project).with_folder_trust(trust.clone());
     let factory = ScriptedFactory::new(AdapterCaps::all());
     assert!(ctx.chat.set(ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone())).is_ok());
+    // Asked before the first message, so the page has one card for all it has to say.
+    let folder = json!(unimux_chat::UntrustedFolder::of(&project).unwrap());
+    let empty = router.invoke_json("chat:start", vec![json!({ "projectId": "p1", "provider": "claude" })]).await.unwrap();
+    for place in [json!({ "projectId": "p1", "provider": "claude" }), json!({ "threadId": empty["thread"]["id"] })] {
+        assert_eq!(router.invoke_json("chat:trust:check", vec![place]).await.unwrap(), folder);
+    }
+    let nowhere = json!({ "projectId": "gone", "provider": "claude" });
+    assert_eq!(router.invoke_json("chat:trust:check", vec![nowhere]).await.unwrap(), json!(null));
     let start = json!({ "projectId": "p1", "provider": "claude", "initialMessage": { "text": "hi" } });
     let refused = router.invoke_json("chat:start", vec![start]).await.unwrap();
     assert_eq!((&refused["ok"], &refused["code"]), (&json!(false), &json!("folderUntrusted")));
     assert_eq!(refused["folder"], json!(unimux_chat::UntrustedFolder::of(&project).unwrap()));
     assert_eq!(refused["folder"]["files"], json!([".codex/"]));
     assert!(factory.calls().is_empty());
+    trust.trust(folder["path"].as_str().unwrap()).unwrap();
+    let place = json!({ "projectId": "p1", "provider": "claude" });
+    assert_eq!(router.invoke_json("chat:trust:check", vec![place]).await.unwrap(), json!(null));
 
     // The answer goes to the trust of the app itself, also with the switch off.
     let dir = tempfile::tempdir().unwrap();

@@ -55,6 +55,6 @@ pub use service::{
 };
 pub use settings::{AgentModeSettings, SpawnCaps};
 pub use thread::*;
-pub use trust::{FolderTrust, TRUST_FILE, TrustPlaces, UntrustedFolder};
+pub use trust::{FolderPlace, FolderTrust, TRUST_FILE, TrustPlaces, UntrustedFolder};
 pub use usage_feed::CostSource;
 pub use wire::{Coalescer, WIRE_WINDOW, WireSink};

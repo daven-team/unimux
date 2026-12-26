@@ -9,7 +9,7 @@ vi.mock('../src/renderer/src/actions', async (original) => ({ ...await original<
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let handover: any; let store: any; let threadIndex: any; let agentUi: any; let terminals: any; let Header: any; let toastRows: any;
+let React: any; let handover: any; let store: any; let threadIndex: any; let agentUi: any; let terminals: any; let Header: any; let MenuHost: any; let toastRows: any;
 let mounted: Mounted;
 let emitThreads: (change: { upserts: object[]; removed: string[] }) => void = () => undefined;
 const openInTerminal = vi.fn(); const adoptCell = vi.fn(); const interrupt = vi.fn(); const killCellAndWait = vi.fn();
@@ -44,6 +44,7 @@ beforeAll(async () => {
   agentUi = await load('agent/agentUi');
   ({ terminals } = await load('terminals/TerminalManager'));
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
   ({ toastRows } = await load('ui/Toast'));
   await (await load('features')).loadFeatures();
   await threadIndex.initThreadIndex();
@@ -170,12 +171,15 @@ describe('hand-over between chat and terminal', () => {
     expect(JSON.stringify(toastRows())).toContain('Live session limit reached');
   });
 
-  it('has its button in the header once there is a session', async () => {
-    const show = (t: object) => mounted.rerender(React.createElement(Header, { thread: t, draft: null }));
+  it('is in the menu of a chat once there is a session', async () => {
+    const show = async (t: object) => {
+      await mounted.rerender(React.createElement('div', null, React.createElement(Header, { thread: t, draft: null }), React.createElement(MenuHost)));
+      await act(async () => { q('chat-header-menu').click(); });
+    };
     await show(thread({ id: 'a', provider: 'gemini', agentRef: 'builtin:gemini' }));
     expect(q('chat-open-terminal')).toBeNull();
     await show(thread({ id: 'b', providerSessionId: undefined }));
-    expect(q('chat-open-terminal').disabled).toBe(true);
+    expect(q('chat-open-terminal').getAttribute('aria-disabled')).toBe('true');
     openInTerminal.mockResolvedValue({ ok: true, handoff: handoff() });
     await show(thread());
     await act(async () => { q('chat-open-terminal').click(); });

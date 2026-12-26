@@ -168,7 +168,7 @@ const unique = (values: string[]): string => [...new Set(values)].join(', ');
  * What the reader has to know about the numbers: a log of a newer version, the history still being read, turns without token
  * data, models without a price, plans without a price, and the first day of the history (its `date` is the ledger day, see `formatDay`).
  */
-export function usageBanners(report: UsageReport, status: LedgerStatus, providerName: (id: string) => string): UsageBanner[] {
+export function usageBanners(report: UsageReport, status: LedgerStatus, providerName: (id: string) => string, modelName: (id: string) => string = (id) => id): UsageBanner[] {
   const out: UsageBanner[] = [];
   if (status.readOnly) out.push({ tone: 'info', key: 'Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.', params: {} });
   const { running, filesDone, filesTotal } = status.backfill;
@@ -187,7 +187,7 @@ export function usageBanners(report: UsageReport, status: LedgerStatus, provider
     out.push({
       tone: 'warning',
       key: 'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.',
-      params: { models: unique(report.unpriced.map((u) => u.model)) },
+      params: { models: unique(report.unpriced.map((u) => modelName(u.model))) },
     });
   }
   if (report.unknownPlans?.length) {

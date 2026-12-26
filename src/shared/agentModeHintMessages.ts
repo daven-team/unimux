@@ -2,7 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const agentModeHintMessages = {
   // The menus in the head of a chat.
-  'Model, którego używa agent': ['The model the agent uses', 'Das Modell, das der Agent nutzt', 'El modelo que usa el agente', 'Le modèle utilisé par l’agent', 'O modelo que o agente usa'],
   'Co agent może zrobić bez pytania': ['What the agent may do without asking', 'Was der Agent ohne Rückfrage tun darf', 'Lo que el agente puede hacer sin preguntar', 'Ce que l’agent peut faire sans demander', 'O que o agente pode fazer sem perguntar'],
   // What a level means for Claude Code,
   'Pyta przed zmianą plików i przed większością poleceń.': ['Asks before it changes files and before most commands.', 'Fragt vor Dateiänderungen und vor den meisten Befehlen.', 'Pregunta antes de cambiar archivos y antes de la mayoría de los comandos.', 'Demande avant de modifier des fichiers et avant la plupart des commandes.', 'Pergunta antes de alterar ficheiros e antes da maioria dos comandos.'],

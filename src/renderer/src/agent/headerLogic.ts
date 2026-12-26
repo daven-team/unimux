@@ -1,23 +1,17 @@
-/** What the head of a chat offers and when the one-time note about Claude is due. */
+/** What the head of a chat offers, and whether the sentence about Claude is due before a first message. */
 import type { ModelInfo, PermissionLevel } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { PROVIDER_REGISTRY, type AgentTransport } from '../../../shared/providers.gen';
 import type { ThreadModel } from './threadModel';
 
-/** Without the models the provider hides and those the user hid (`ProviderPrefs.hiddenModels`). */
-export function visibleModels(models: readonly ModelInfo[], hidden: readonly string[] | undefined): ModelInfo[] {
-  return models.filter((m) => !m.hidden && !hidden?.includes(m.id));
-}
+/** "default" is how some programs call no choice at all; the picker has no such row. */
+export const realModels = (models: readonly ModelInfo[]): ModelInfo[] => models.filter((m) => m.id !== 'default');
 
-/** The name some providers list for "no choice"; the picker has its own entry for that. */
-const NO_CHOICE = 'default';
-
-/** The models to pick from besides "Domyślny"; the `chosen` one is always among them. */
-export function modelChoices(models: readonly ModelInfo[], hidden: readonly string[] | undefined, chosen: string | null): ModelInfo[] {
-  const offered = visibleModels(models, hidden).filter((m) => m.id !== NO_CHOICE);
-  if (chosen === null || offered.some((m) => m.id === chosen)) return offered;
-  return [...offered, models.find((m) => m.id === chosen) ?? { id: chosen, label: chosen }];
+/** The models to pick from in a form without the picker; the `chosen` one is always among them. */
+export function modelChoices(models: readonly ModelInfo[], chosen: string | null): ModelInfo[] {
+  const offered = realModels(models).filter((m) => !m.hidden || m.id === chosen);
+  return chosen === null || offered.some((m) => m.id === chosen) ? offered : [...offered, { id: chosen, label: chosen }];
 }
 
 export const PERMISSION_LABELS: Record<PermissionLevel, MessageKey> = {
@@ -43,7 +37,7 @@ export function permissionNote(transport: AgentTransport | null, level: Permissi
       if (level === 'auto') return 'Nigdy nie pyta. Twoich plików poza folderem projektu nie może zmienić.';
       break;
     case 'pi-rpc':
-      if (level !== 'full') return '{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.';
+      if (level !== 'full') return '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.';
       break;
     default:
       if (level === 'ask') return '{provider} pyta o zgodę według własnych zasad.';
@@ -52,6 +46,12 @@ export function permissionNote(transport: AgentTransport | null, level: Permissi
   }
   return 'Zmienia pliki i uruchamia polecenia bez pytania, także poza projektem.';
 }
+
+/** Whether a provider never asks before it acts (Pi): its chats always have full access (`permission_for` of `policy.rs`). */
+export const asksNobody = (transport: AgentTransport | null): boolean => transport === 'pi-rpc';
+
+/** The level a chat really gets on a provider with this `transport`. */
+export const levelOn = (transport: AgentTransport | null, level: PermissionLevel): PermissionLevel => (asksNobody(transport) ? 'full' : level);
 
 /** Whether the agents of a provider get the unimux tools, with which they can create an agent or a skill. */
 export const hasUnimuxTools = (provider: string): boolean => PROVIDER_REGISTRY.every((p) => p.id !== provider || p.mcpInjection !== 'none');
@@ -73,13 +73,12 @@ export function hasMessages({ order, entries }: ThreadModel): boolean {
   });
 }
 
-const API_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+const API_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
-/** Whether Claude runs on an API key instead of a subscription; `secretNames` are the names in the vault. */
+/** Whether Claude runs on an API key or a cloud account instead of a subscription; `secretNames` are the names in the vault. */
 export function claudeUsesApiKey(secretNames: readonly string[], env: readonly { name: string; value: string }[] | undefined): boolean {
-  return API_KEYS.some((key) => secretNames.includes(key) || env?.some(({ name, value }) => name === key && value.trim() !== ''));
+  return API_KEYS.some((key) => secretNames.includes(key) || env?.some(({ name, value }) => name === key && !['', '0', 'false'].includes(value.trim())));
 }
 
-export function shouldShowClaudeNotice(s: { seen: boolean | undefined; provider: ProviderId; sessionReady: boolean; usesApiKey: boolean }): boolean {
-  return !s.seen && s.provider === 'claude' && s.sessionReady && !s.usesApiKey;
-}
+/** One sentence for the user's own account, once, before the first message to Claude goes out. A key has terms of its own. */
+export const isNoticeDue = (s: { seen: boolean | undefined; provider: ProviderId; usesApiKey: boolean }): boolean => !s.seen && s.provider === 'claude' && !s.usesApiKey;

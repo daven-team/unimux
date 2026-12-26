@@ -44,7 +44,7 @@ beforeAll(async () => {
   ({ toastRows } = await load('ui/Toast'));
   store = await load('store');
   await (await load('agent/threadIndex')).initThreadIndex();
-  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' }, projects: [], snippets: [] }));
+  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'agent' }, projects: [], snippets: [] }));
 });
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -377,7 +377,8 @@ describe('a permission and the field', () => {
   });
 
   it('refuses with no text that the user did not write for it', async () => {
-    const { seedRequest } = await import(/* @vite-ignore */ `${src}agent/chatRequests`);
+    const { useAgentUi } = await import(/* @vite-ignore */ `${src}agent/agentUi`);
+    const seedRequest = (key: string, text: string): void => useAgentUi.setState({ composerSeed: { key, text } });
     await ask();
     await act(async () => seedRequest(threadId, 'Commit the changes'));
     expect([field().value, q('chat-send').getAttribute('aria-label')]).toEqual(['Commit the changes', 'Send message']);

@@ -128,7 +128,7 @@ function Rights({ provider }: { provider: string }) {
   const settings = useStore((st) => st.s.settings);
   const name = providerDisplayName(provider, settings);
   switch (agentTransportOf(provider)) {
-    case 'pi-rpc': return <Callout tone="warning" testId="gallery-rights">{tr('{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.', { provider: name })}</Callout>;
+    case 'pi-rpc': return <Callout tone="warning" testId="gallery-rights">{tr('{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.', { provider: name })}</Callout>;
     case 'codex-app-server': return <span data-testid="gallery-rights">{tr('{provider} zmienia pliki projektu i uruchamia w nim polecenia bez pytania. Pyta, zanim wyjdzie poza jego folder.', { provider: name })}</span>;
     default: return <span data-testid="gallery-rights">{tr('Agent pyta, zanim coś zmieni albo uruchomi.')}</span>;
   }
