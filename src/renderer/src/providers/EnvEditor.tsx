@@ -157,6 +157,7 @@ export function EnvEditor({ id, secretNames = [], keyName = null, isKeySaved = f
     setRemovingKey(false);
     if (!ok) { toast({ tone: 'danger', text: tr('Nie udało się usunąć klucza. Spróbuj ponownie.') }); return; }
     change((list) => (list.some((row) => row.name.toUpperCase() === keyName) ? list : [...list, ...withKeys([{ name: keyName, value: '', secret: false }])]));
+    savePlain();
   };
 
   /** Leaving a row saves it; moving between its own fields does not. */

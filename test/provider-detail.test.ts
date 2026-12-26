@@ -661,6 +661,16 @@ describe('provider environment', () => {
     await unmount();
   });
 
+  it('leaves an empty key for a gateway whose address is a secret, so none of the system goes there', async () => {
+    secretNames.mockResolvedValue(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL']);
+    const { unmount } = await openDetail('claude');
+    await click('provider-api-key-remove');
+    secretNames.mockResolvedValue(['ANTHROPIC_BASE_URL']);
+    await click('confirm-ok');
+    expect(settings().providers.claude.env).toEqual([{ name: 'ANTHROPIC_API_KEY', value: '' }]);
+    await unmount();
+  });
+
   it('a key added while a gateway is set says where it goes and takes the place of the empty one', async () => {
     const url = { name: 'ANTHROPIC_BASE_URL', value: 'https://gw.example' };
     const twin = { name: 'ANTHROPIC_API_KEY', value: '' };

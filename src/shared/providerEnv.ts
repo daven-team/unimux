@@ -57,12 +57,13 @@ export function goesToGateway(keyName: string | null, rows: readonly { name: str
 
 /**
  * The plain variables after the key `keyName` went to the vault or out of it. The vault wins over them, so a saved key has none of
- * its name beside it; without one a gateway gets an empty one, like from its preset.
+ * its name beside it; without one a gateway gets an empty one, like from its preset: else a key of the system would go there.
+ * `secretNames`: what else the vault has, as the address of the gateway may be a secret too.
  */
-export function envAroundKey<T extends { name: string; value: string }>(env: readonly T[], keyName: string, isSaved: boolean): { name: string; value: string }[] {
+export function envAroundKey<T extends { name: string; value: string }>(env: readonly T[], keyName: string, isSaved: boolean, secretNames: readonly string[] = []): { name: string; value: string }[] {
   const others = env.filter(({ name }) => !sameName(name, keyName));
   if (isSaved) return others;
-  return others.length === env.length && goesToGateway(keyName, env) ? [...env, { name: keyName, value: '' }] : [...env];
+  return others.length === env.length && goesToGateway(keyName, [...env, ...secretNames.map((name) => ({ name }))]) ? [...env, { name: keyName, value: '' }] : [...env];
 }
 
 /** Why `name` cannot be a variable of provider `id` (`taken` = the names of the other rows), or null. */

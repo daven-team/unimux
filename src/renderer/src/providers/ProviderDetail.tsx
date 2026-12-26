@@ -190,7 +190,7 @@ export function ProviderDetail({ view, onDisk, onBack, onChecked }: {
     if (!ok) return false;
     update((s) => {
       const env = s.settings.providers?.[id]?.env ?? [];
-      const next = envAroundKey(env, keyName, value !== null);
+      const next = envAroundKey(env, keyName, value !== null, secrets);
       return next.length === env.length ? s : updateProviderPrefs(s, id, { env: next.length ? next : undefined });
     });
     tellKeySaved(id);
