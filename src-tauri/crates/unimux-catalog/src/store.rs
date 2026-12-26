@@ -1416,9 +1416,10 @@ mod tests {
             (s.launch_parts("project:p1:e", None, &defaults).unwrap().effort, problems)
         };
         assert_eq!(effort("  effort: low\n"), (Some("low".into()), vec![]));
+        assert_eq!(effort("  effort: Low\n"), (Some("low".into()), vec![]), "everybody knows what is meant");
         assert_eq!(effort(""), (Some("high".into()), vec![]));
         assert_eq!(effort("  model: gpt-5-mini\n"), (None, vec![]), "the default effort is of the default model");
-        for bad in ["--dangerously-skip-permissions", "\"low; rm -rf ~\"", "High"] {
+        for bad in ["--dangerously-skip-permissions", "\"low; rm -rf ~\"", "very high"] {
             let read = effort(&format!("  model: gpt-5-mini\n  effort: {bad}\n"));
             assert_eq!(read, (None, vec![ProblemCode::BadEffort]), "{bad}");
         }

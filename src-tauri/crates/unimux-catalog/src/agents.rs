@@ -145,7 +145,8 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
     let fields = UnimuxAgentFields {
         provider: keys.text("provider"),
         model: keys.text("model"),
-        effort: keys.text("effort"),
+        // "High" is a level too: only small letters are one for the providers.
+        effort: keys.text("effort").map(|effort| effort.to_ascii_lowercase()),
         permission: keys.text("permission"),
         skills: keys.list("skills").unwrap_or_default(),
         mcp_servers: keys.list("mcpServers").unwrap_or_default(),
