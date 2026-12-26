@@ -42,7 +42,6 @@ export const gitMessages = {
   'Dodaj wszystko do commita': ['Add everything to the commit', 'Alles zum Commit hinzufügen', 'Añadir todo al commit', 'Tout ajouter au commit', 'Adicionar tudo ao commit'],
   'Usuń wszystko z commita': ['Remove everything from the commit', 'Alles aus dem Commit entfernen', 'Quitar todo del commit', 'Tout retirer du commit', 'Remover tudo do commit'],
   'Opis commita': ['Commit message', 'Commit-Nachricht', 'Mensaje del commit', 'Message du commit', 'Mensagem do commit'],
-  'Commit': ['Commit', 'Commit', 'Commit', 'Commit', 'Commit'],
   'Więcej opcji commita': ['More commit options', 'Weitere Commit-Optionen', 'Más opciones de commit', 'Plus d’options de commit', 'Mais opções de commit'],
   'Pokaż zmiany': ['Show changes', 'Änderungen anzeigen', 'Mostrar cambios', 'Afficher les changements', 'Mostrar alterações'],
   'Zmodyfikowany': ['Modified', 'Geändert', 'Modificado', 'Modifié', 'Modificado'],

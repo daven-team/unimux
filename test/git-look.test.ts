@@ -247,10 +247,15 @@ describe('the Git panel', () => {
     expect(calls.some((c) => c[0] === 'push')).toBe(false);
   });
 
-  it('names a commit of the staged files as before while some are staged', async () => {
+  it('does not promise everything while some files are staged or conflicts are left', async () => {
     await openPanel();
     await until(() => tid('git-submit'));
-    expect(tid('git-submit')!.textContent).toBe('Commit');
+    expect(tid('git-submit')!.textContent).toBe('Commit changes');
+    await mounted!.unmount();
+    status = { ...status, files: [change('src/a.ts'), change('b.ts', { x: 'U', y: 'U', conflict: true })] };
+    await openPanel();
+    await until(() => tid('git-submit'));
+    expect(tid('git-submit')!.textContent).toBe('Commit changes');
   });
 
   describe('switching to another branch', () => {

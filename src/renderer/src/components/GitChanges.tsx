@@ -56,9 +56,9 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   const toggleGroup = (id: ChangeGroup) => setFolded((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const groups = useMemo(() => groupChanges(status.files), [status.files]);
   const committable = hasCommittable(groups);
-  // With nothing added by hand the button takes every change, and says so.
-  const takesAll = groups.staged.length === 0 && groups.changed.length > 0;
-  const commitLabel = takesAll ? tr('Zatwierdź wszystko') : tr('Commit');
+  // With nothing added by hand the button takes every change, and says so. Never while conflicts are left: it refuses then.
+  const takesAll = groups.staged.length === 0 && groups.changed.length > 0 && groups.conflict.length === 0;
+  const commitLabel = takesAll ? tr('Zatwierdź wszystko') : tr('Zatwierdź zmiany');
 
   const stage = (paths: string[], all = false) => void run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
   const unstage = (paths: string[], all = false) => void run('Unstage', () => window.mc.git.unstage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
@@ -85,7 +85,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   const openCommitMenu = (button: HTMLElement) => openMenuAt(button, [
     { id: 'commit', label: commitLabel, icon: 'commit', onSelect: () => void commitNow() },
-    { id: 'commit-push', label: takesAll ? tr('Zatwierdź wszystko i wyślij') : tr('Commit i wyślij'), icon: 'upload', onSelect: () => void commitNow(true) },
+    { id: 'commit-push', label: takesAll ? tr('Zatwierdź wszystko i wyślij') : tr('Zatwierdź zmiany i wyślij'), icon: 'upload', onSelect: () => void commitNow(true) },
   ]);
 
   const letterOfGroup = (id: ChangeGroup, file: GitFileChange): Letter => (id === 'conflict' ? CONFLICT_LETTER : id === 'staged' ? letterOf(file.x) : letterOf(file.untracked ? '?' : file.y));
