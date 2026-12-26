@@ -145,6 +145,13 @@ pub struct Sky {
     pub locked: bool,
 }
 
+impl Sky {
+    /// Nobody would see anything: whatever happens is for a notification.
+    pub fn is_alone(&self, since_input: i64) -> bool {
+        self.locked || since_input >= super::popups::IDLE_MS
+    }
+}
+
 /// What the windows should show.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Views {

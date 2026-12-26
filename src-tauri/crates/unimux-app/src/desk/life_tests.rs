@@ -361,3 +361,12 @@ fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
         assert!(y + tall <= window && sight.shape.outline.height <= window, "{height} at {scale}: {tall} in {window}");
     }
 }
+
+/// Whoever locks the computer is gone at once, not two minutes later.
+#[test]
+fn nobody_is_at_a_locked_computer() {
+    assert!(!sky().is_alone(0));
+    assert!(sky().is_alone(super::super::popups::IDLE_MS));
+    assert!(Sky { away: true, locked: true, ..sky() }.is_alone(0));
+    assert!(!Sky { away: true, ..sky() }.is_alone(0), "a film or a game");
+}

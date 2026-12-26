@@ -436,7 +436,7 @@ mod run {
 
     use super::super::island_model::{self, Island};
     use super::super::life::{Kind, LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
-    use super::super::popups::{IDLE_MS, Popups, Scene};
+    use super::super::popups::{Popups, Scene};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
     use super::super::{dock_model, native_win};
@@ -738,7 +738,7 @@ mod run {
             let scene = Scene {
                 may_show: Island::waits(facts) && !facts.is_quiet && self.life.may_show_island(&behaviour, &sky),
                 is_shown,
-                is_alone: since_input >= IDLE_MS || sky.locked,
+                is_alone: sky.is_alone(since_input),
                 has_reader: native_win::has_reader(),
                 is_in_front: facts.is_in_front,
             };
