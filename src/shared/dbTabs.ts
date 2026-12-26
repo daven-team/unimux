@@ -325,10 +325,11 @@ export function columnWindow(widths: readonly number[], scrollLeft: number, view
 }
 
 /** A first width for a column from its name and type (the user can drag it wider). */
-export function defaultColumnWidth(name: string, kind: string): number {
+/** `typeName`: it stands after the name in the head. */
+export function defaultColumnWidth(name: string, kind: string, typeName = ''): number {
   const base = kind === 'bool' ? 70 : kind === 'int' || kind === 'bigint' || kind === 'float' || kind === 'numeric' ? 100
     : kind === 'uuid' ? 290 : kind === 'timestamp' || kind === 'timestamptz' ? 200 : kind === 'json' ? 260 : 180;
-  return Math.max(base, Math.min(320, 24 + name.length * 8));
+  return Math.max(base, Math.min(320, 28 + name.length * 8 + typeName.length * 6));
 }
 
 export const COLUMN_MIN = 48;

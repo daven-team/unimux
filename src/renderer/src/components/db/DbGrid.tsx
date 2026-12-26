@@ -1,5 +1,6 @@
-// The data grid of table and query result tabs (1.0.0): a sticky header with the type, a row-number column, and windowing of
-// rows and columns (wide tables with hundreds of columns stay light). Cells select with the mouse or the keyboard, copy as
+// The data grid of table and query result tabs (1.0.0): a sticky header with the types, a narrow column that marks what is
+// changed, a key that stays in place while the table scrolls sideways (1.3.0), and windowing of rows and columns (wide tables
+// with hundreds of columns stay light). Cells select with the mouse or the keyboard, copy as
 // TSV / CSV / JSON, and, where the owner allows it, edit inline with an input for the column's kind (NULL is its own choice).
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { DbSort, DbValue, DbValueKind } from '../../../../shared/db';
@@ -10,12 +11,13 @@ import { rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
 import { openMenu } from '../../ui/ContextMenu';
 import type { MenuItem } from '../../ui/types';
-import { Button } from '../../ui';
+import { Button, Icon } from '../../ui';
+import { ROW_H as ROW } from '../../theme/tokens';
 
 export interface GridColumn { name: string; typeName: string; kind: DbValueKind; key?: boolean }
 /** A cell as the grid shows it: undefined = DEFAULT (a new row's untouched cell). */
 export interface GridCell { value: DbValue | undefined; changed?: boolean }
-export type RowState = 'deleted' | 'inserted' | 'conflict' | null;
+export type RowState = 'deleted' | 'inserted' | 'changed' | 'conflict' | null;
 
 export interface DbGridProps {
   columns: readonly GridColumn[];
@@ -35,20 +37,26 @@ export interface DbGridProps {
   onDeleteKey?(rows: number[]): void;
   /** Scrolls to a row and puts the cursor on it (a new row); `seq` changes for each request. */
   reveal?: { row: number; seq: number } | null;
-  /** The rows the selection covers (the owner's toolbar acts on them). */
-  onSelectRows?(rows: number[]): void;
   /** Changes scroll back to the top (a new page). */
   resetKey?: unknown;
   widths?: Record<string, number>;
   onWidths?(widths: Record<string, number>): void;
   label: string;
-  /** Shown instead of "Brak wierszy" (e.g. while the first page loads). */
-  emptyText?: string;
+  /** What stands in the middle when there are no rows ("Brak wierszy" by default). */
+  empty?: ReactNode;
+  /** Rows are being read: the ones shown stay, and after a moment a light runs under the head. */
+  isReading?: boolean;
 }
 
-const ROW = 24;
-const HEAD = 40;
-const RN = 56;
+/** The head with the space under it. */
+const HEAD = 32;
+/** The space at both ends of a row, and where the first column starts: after it and the column of marks. */
+const EDGE = 8;
+const RN = EDGE + 24;
+/** The columns drawn while not even their names are known. */
+const UNKNOWN: readonly number[] = [80, 160, 220, 140, 120];
+const READING_ROWS = 12;
+const STATE_ICON = { inserted: 'plus', deleted: 'minus', conflict: 'danger' } as const;
 
 const cellText = (v: DbValue | undefined, kind: DbValueKind): string => {
   if (v === undefined) return '';
@@ -105,14 +113,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
   const dragging = useRef(false);
   const range = focus && anchor ? rangeOf(anchor, focus) : null;
   const widthsSource = liveWidths ?? props.widths ?? {};
-  const onSelectRows = props.onSelectRows;
-  useEffect(() => {
-    if (!onSelectRows) return;
-    const rows: number[] = [];
-    if (range) for (let i = range.r0; i <= range.r1 && i < rowCount; i++) rows.push(i);
-    onSelectRows(rows);
-  }, [range?.r0, range?.r1, rowCount, onSelectRows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const widths = useMemo(() => columns.map((c) => widthsSource[c.name] ?? defaultColumnWidth(c.name, c.kind)), [columns, widthsSource]);
+  const widths = useMemo(() => columns.map((c) => widthsSource[c.name] ?? defaultColumnWidth(c.name, c.kind, c.typeName)), [columns, widthsSource]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -131,8 +132,12 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
 
   const rw = rowWindow(view.top, view.height - HEAD, ROW, rowCount, 8);
   const cw = columnWindow(widths, Math.max(0, view.left - RN), view.width - RN, 2);
-  const visibleCols: number[] = [];
-  for (let c = cw.start; c < cw.end; c++) visibleCols.push(c);
+  // The first column of the key stays in place, unless it would take the room of the others.
+  const pinned = columns[0]?.key && widths[0] <= view.width * 0.4 ? widths[0] : 0;
+  const visibleCols: number[] = pinned ? [0] : [];
+  for (let c = Math.max(cw.start, visibleCols.length); c < cw.end; c++) visibleCols.push(c);
+  /** Where a column stands, from `origin` on: the head starts at the edge, a row after its space. */
+  const place = (c: number, origin: number): CSSProperties => ({ left: pinned && c === 0 ? RN : RN - origin + cw.lefts[c], width: widths[c] });
 
   const rowsOf = (r: CellRange): DbValue[][] => {
     const out: DbValue[][] = [];
@@ -165,7 +170,8 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
     const left = RN + cw.lefts[p.col];
     const w = widths[p.col] ?? 0;
-    if (left < el.scrollLeft + RN) el.scrollLeft = left - RN;
+    if (pinned && p.col === 0) return;
+    if (left < el.scrollLeft + RN + pinned) el.scrollLeft = left - RN - pinned;
     else if (left + w > el.scrollLeft + el.clientWidth) el.scrollLeft = left + w - el.clientWidth;
   };
   useEffect(() => {
@@ -193,6 +199,12 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'c') { if (range) { e.preventDefault(); copy(range, 'tsv'); } return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); setAnchor({ row: 0, col: 0 }); setFocus({ row: rowCount - 1, col: columns.length - 1 }); return; }
+    if (focus && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+      e.preventDefault();
+      const box = scroller.current?.querySelector('.db-gcell.focus')?.getBoundingClientRect();
+      if (box) cellMenu(box.left, box.bottom);
+      return;
+    }
     const cur = focus ?? { row: 0, col: 0 };
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (focus) startEdit(focus, true); return; }
     if (e.key === 'Delete' && props.onDeleteKey && range) { e.preventDefault(); props.onDeleteKey(selectedRows()); return; }
@@ -235,18 +247,21 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
   };
   useEffect(() => { const up = () => { dragging.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
 
-  const total = RN + cw.total;
+  const total = RN + cw.total + EDGE;
   const sortOf = (name: string) => props.sort?.findIndex((s) => s.column === name) ?? -1;
   const first = props.firstNumber ?? 1;
   const rowsShown: ReactNode[] = [];
   for (let r = rw.start; r < rw.end; r++) {
     const state = props.rowState?.(r) ?? null;
+    // One cell or a whole row: the row is chosen. A part of several columns: only its cells.
+    const isRange = !!range && r >= range.r0 && r <= range.r1;
+    const isWhole = isRange && ((range.c0 === 0 && range.c1 === columns.length - 1) || (range.c0 === range.c1 && range.r0 === range.r1));
     rowsShown.push(
-      <div key={r} data-testid={`db-row-${r}`} data-state={state ?? undefined} className={`db-grow ${state ?? ''} ${focus?.row === r ? 'cur' : ''}`} style={{ top: r * ROW, width: total }} role="row" aria-rowindex={r + 2}>
-        <span data-testid="db-rn" className={`db-rn ${range && r >= range.r0 && r <= range.r1 ? 'sel' : ''}`} role="rowheader"
+      <div key={r} data-testid={`db-row-${r}`} data-state={state ?? undefined} className={`db-grow ${state ?? ''} ${isWhole ? 'is-selected' : ''}`} style={{ top: r * ROW }} role="row" aria-rowindex={r + 2}>
+        <span data-testid="db-rn" className="db-rn" role="rowheader" aria-label={String(first + r)}
           onMouseDown={(e) => { e.preventDefault(); scroller.current?.focus(); const end = { row: r, col: columns.length - 1 }; if (e.shiftKey && anchor) setFocus(end); else { setAnchor({ row: r, col: 0 }); setFocus(end); } }}
           onContextMenu={(e) => { e.preventDefault(); if (!range || r < range.r0 || r > range.r1) { setAnchor({ row: r, col: 0 }); setFocus({ row: r, col: columns.length - 1 }); } setTimeout(() => cellMenu(e.clientX, e.clientY)); }}>
-          {state === 'inserted' ? '+' : first + r}
+          {state === 'changed' ? <i className="db-mark" /> : state && <Icon name={STATE_ICON[state]} size={12} />}
         </span>
         {visibleCols.map((c) => {
           const col = columns[c];
@@ -254,9 +269,10 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
           const sel = inRange(range, r, c);
           const isFocus = focus?.row === r && focus.col === c;
           return (
-            <span key={c} role="gridcell" data-col={c}
-              data-testid="db-gcell" data-state={changed ? 'changed' : undefined} className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${sel ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
-              style={{ left: RN + cw.lefts[c], width: widths[c] }}
+            <span key={c} role="gridcell" data-col={c} aria-selected={sel}
+              data-testid="db-gcell" data-state={changed ? 'changed' : undefined}
+              className={`db-gcell ${isNumericKind(col.kind) ? 'num' : ''} ${col.key ? 'key' : ''} ${pinned && c === 0 ? 'is-pinned' : ''} ${sel && !isWhole ? 'sel' : ''} ${isFocus ? 'focus' : ''} ${changed ? 'changed' : ''}`}
+              style={place(c, EDGE)}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
                 scroller.current?.focus();
@@ -279,34 +295,42 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
   const editInitial = edit ? props.cell(edit.row, edit.col).value : undefined;
 
   return (
-    <div data-testid="db-grid" className="db-grid" ref={scroller} tabIndex={0} role="grid" aria-label={props.label} aria-rowcount={rowCount + 1} aria-colcount={columns.length}
-      onKeyDown={onKey} onScroll={(e) => { const el = e.currentTarget; setView({ top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight }); }}>
-      <div data-testid="db-ghead" className="db-ghead" style={{ width: total, height: HEAD }} role="row">
-        <span className="db-rn db-corner" onMouseDown={(e) => { e.preventDefault(); if (rowCount && columns.length) { setAnchor({ row: 0, col: 0 }); setFocus({ row: rowCount - 1, col: columns.length - 1 }); } }} />
-        {visibleCols.map((c) => {
-          const col = columns[c];
-          const s = sortOf(col.name);
-          const dir = s >= 0 ? (props.sort![s].desc ? '↓' : '↑') : '';
-          return (
-            <span key={c} data-testid={`db-hcell-${col.name}`} className={`db-hcell ${s >= 0 ? 'sorted' : ''}`} style={{ left: RN + cw.lefts[c], width: widths[c] }} role="columnheader" data-col={col.name}
-              title={`${col.name} · ${col.typeName}${props.onSort ? `\n${tr('Kliknij, aby sortować (Shift: kolejna kolumna)')}` : ''}`}
-              onClick={(e) => props.onSort?.(col.name, e.shiftKey)}>
-              <span className="db-hname">{col.key && <span className="db-hkey">PK</span>}{col.name}{dir && <span className="db-sortdir">{dir}{props.sort!.length > 1 ? s + 1 : ''}</span>}</span>
-              <span className="db-htype">{col.typeName}</span>
-              <span className="db-resize" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); resize(c, e.clientX); }} onClick={(e) => e.stopPropagation()} />
-            </span>
-          );
-        })}
+    <div className="db-grid-box">
+      <div data-testid="db-grid" className={`db-grid ${view.left > 0 ? 'is-aside' : ''}`} aria-busy={props.isReading || undefined} ref={scroller} tabIndex={0} role="grid" aria-label={props.label} aria-rowcount={rowCount + 1} aria-colcount={columns.length}
+        onKeyDown={onKey} onScroll={(e) => { const el = e.currentTarget; setView({ top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight }); }}>
+        <div data-testid="db-ghead" className="db-ghead" style={{ width: total }} role="row">
+          <span className="db-rn db-corner" onMouseDown={(e) => { e.preventDefault(); if (rowCount && columns.length) { setAnchor({ row: 0, col: 0 }); setFocus({ row: rowCount - 1, col: columns.length - 1 }); } }} />
+          {visibleCols.map((c) => {
+            const col = columns[c];
+            const s = sortOf(col.name);
+            const sort = s >= 0 ? props.sort![s] : null;
+            return (
+              <span key={c} data-testid={`db-hcell-${col.name}`} className={`db-hcell ${isNumericKind(col.kind) ? 'num' : ''} ${pinned && c === 0 ? 'is-pinned' : ''}`} style={place(c, 0)} role="columnheader" data-col={col.name}
+                aria-sort={sort ? (sort.desc ? 'descending' : 'ascending') : undefined}
+                title={`${col.name} · ${col.typeName}${props.onSort ? `\n${tr('Kliknij, aby sortować (Shift: kolejna kolumna)')}` : ''}`}
+                onClick={(e) => props.onSort?.(col.name, e.shiftKey)}>
+                <span className="db-hname">{col.name}</span><span className="db-htype">{col.typeName}</span>
+                {sort && <span className={`db-sortdir ${sort.desc ? '' : 'is-up'}`}><Icon name="chevron-down" size={12} />{props.sort!.length > 1 ? s + 1 : ''}</span>}
+                <span className="db-resize" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); resize(c, e.clientX); }} onClick={(e) => e.stopPropagation()} />
+              </span>
+            );
+          })}
+        </div>
+        <div className="db-gbody" style={{ height: rowCount * ROW, width: total }}>
+          {rowsShown}
+          {edit && (
+            <CellEditor key={`${edit.row}:${edit.col}`} column={columns[edit.col]} isDefault={editInitial === undefined} initial={editInitial === undefined ? null : editInitial === null ? null : isTruncated(editInitial) ? editInitial.head : editInitial}
+              style={{ top: edit.row * ROW, left: RN + (pinned && edit.col === 0 ? view.left : cw.lefts[edit.col]), minWidth: widths[edit.col] }}
+              onDone={(value) => { const p = edit; setEditing(null); scroller.current?.focus(); if (value !== undefined) props.onEdit?.(p.row, p.col, value); }} />
+          )}
+        </div>
       </div>
-      <div className="db-gbody" style={{ height: rowCount * ROW, width: total }}>
-        {rowsShown}
-        {edit && (
-          <CellEditor key={`${edit.row}:${edit.col}`} column={columns[edit.col]} isDefault={editInitial === undefined} initial={editInitial === undefined ? null : editInitial === null ? null : isTruncated(editInitial) ? editInitial.head : editInitial}
-            style={{ top: edit.row * ROW, left: RN + cw.lefts[edit.col], minWidth: widths[edit.col] }}
-            onDone={(value) => { const p = edit; setEditing(null); scroller.current?.focus(); if (value !== undefined) props.onEdit?.(p.row, p.col, value); }} />
-        )}
-      </div>
-      {!rowCount && <div className="db-grid-empty">{props.emptyText ?? tr('Brak wierszy')}</div>}
+      {props.isReading && <span className="db-reading" aria-hidden="true" />}
+      {!rowCount && (props.isReading ? (
+        <div className="db-bars" aria-hidden="true">
+          {Array.from({ length: READING_ROWS }, (_, r) => <div key={r} className="db-bars-row">{(widths.length ? widths : UNKNOWN).slice(0, 12).map((width, c) => <span key={c} style={{ width }}><i style={{ width: `${35 + ((r * 37 + c * 53) % 45)}%` }} /></span>)}</div>)}
+        </div>
+      ) : <div className="db-grid-empty">{props.empty === undefined ? tr('Brak wierszy') : props.empty}</div>)}
     </div>
   );
 });

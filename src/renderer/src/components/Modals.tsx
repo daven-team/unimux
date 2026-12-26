@@ -18,7 +18,6 @@ import { FindReplaceModal } from './FindReplace';
 import { GridDialog } from './GridDialog';
 import { BroadcastDialog } from './ssh/BroadcastDialog';
 import { AgentPromptDialog } from './AgentPromptDialog';
-import { DbConnectionEditor } from './db/DbConnectionEditor';
 import { ProjectIconView } from './ProjectIcon';
 import { SignInDialog } from '../providers/SignInDialog';
 import { FilePreview } from './FilePreview';
@@ -52,7 +51,6 @@ export function Modals() {
       {modal?.kind === 'history' && <HistoryModal projectId={modal.projectId} />}
       {modal?.kind === 'project' && <ProjectEditor key={modal.projectId} projectId={modal.projectId} />}
       {modal?.kind === 'grid' && <GridDialog projectId={modal.projectId} />}
-      {modal?.kind === 'dbConnection' && <DbConnectionEditor key={modal.connectionId ?? 'new'} connectionId={modal.connectionId} kind={modal.dbKind} />}
       {modal?.kind === 'broadcast' && <BroadcastDialog key={modal.tabId} projectId={modal.projectId} tabId={modal.tabId} />}
       {modal?.kind === 'convExport' && <ConvExportDialog source={modal.source} back={modal.back} />}
       {modal?.kind === 'agentPrompt' && <AgentPromptDialog tabId={modal.tabId} />}

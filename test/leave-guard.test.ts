@@ -175,7 +175,7 @@ describe('a value with a typed text', () => {
     // What it does next is its name: a pressed state would say the opposite.
     expect(get('right-panel-grow')!.hasAttribute('aria-pressed')).toBe(false);
     await run(() => get('right-panel-grow')!.click());
-    expect([right.frameNow().over, right.frameNow().right > 900, get('right-panel-grow')!.textContent]).toEqual([true, true, 'Smaller']);
+    expect([right.frameNow().over, right.frameNow().right > 900, get('right-panel-grow')!.getAttribute('aria-label')]).toEqual([true, true, 'Smaller']);
     await run(() => get('right-panel-grow')!.click());
     expect(right.frameNow().over).toBe(false);
   });

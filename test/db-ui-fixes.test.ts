@@ -7,6 +7,8 @@ import {
   stagedEdits, toggleDeletes, txToggle, withoutSent,
 } from '../src/shared/dbTabs';
 import { translate } from '../src/shared/i18n';
+import type { Language } from '../src/shared/languages';
+import { countOf } from '../src/shared/dbCounts';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
@@ -89,17 +91,12 @@ describe('query history', () => {
   });
 });
 
-it('the page buttons of a table wrap together', () => {
-  const view = readFileSync('src/renderer/src/components/db/DbTabView.tsx', 'utf8');
-  const pager = view.slice(view.indexOf('<span className="db-pager">')).split('\n        </span>')[0];
-  for (const part of ['db-pagesize', "tr('Pierwsza strona')", 'prev-page', 'db-field-pageinfo', 'next-page']) expect(pager, part).toContain(part);
-  expect(readFileSync('src/renderer/src/components/db/db.css', 'utf8')).toMatch(/\n\.db-pager \{ display: inline-flex; flex: none;/);
-});
-
 it('counts the rows of a query result with the words of the database view, not with the lines of a terminal', () => {
   const dir = 'src/renderer/src/components/db';
   const lines = readdirSync(dir).filter((file) => file.endsWith('.tsx') && readFileSync(`${dir}/${file}`, 'utf8').includes("tr('{count} wierszy'"));
   expect(lines).toEqual([]);
-  expect(translate('en', 'wiersze: {count}', { count: 1000 })).toBe('rows: 1000');
-  expect(translate('es', 'wiersze: {count}', { count: 1000 })).toBe('filas: 1000');
+  const count = (code: Language, n: number) => countOf({ tr: (key, params) => translate(code, key, params), language: code }, 'rows', n);
+  expect([1, 3, 12, 22, 1000].map((n) => count('pl', n))).toEqual(['1 wiersz', '3 wiersze', '12 wierszy', '22 wiersze', '1000 wierszy']);
+  expect([1, 3, 1000].map((n) => count('en', n))).toEqual(['1 row', '3 rows', '1,000 rows']);
+  expect(count('es', 1000)).toBe('1000 filas');
 });

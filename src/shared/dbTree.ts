@@ -1,7 +1,8 @@
 // The tree of the "Bazy danych" panel (1.0.0) as a flat list of rows: connection groups, connections, databases, schemas,
-// object folders, objects and, under a table or view, its columns, keys and indexes; for Redis (1.0.3) its DBs and, under a DB,
-// the loaded keys as a ":"-tree. Pure: the panel keeps what is expanded
-// and what was loaded; this file turns that into rows (virtualized by the panel) and says what still has to be loaded.
+// tables, folders of the other objects and, under a table or view, its columns, keys and indexes; for Redis (1.0.3) its DBs and,
+// under a DB, the loaded keys as a ":"-tree. A level with one thing in it is not drawn (1.3.0): the tables of a server with one
+// database and one schema stand right under the connection. Pure: the panel keeps what is expanded and what was loaded; this
+// file turns that into rows (virtualized by the panel) and says what still has to be loaded.
 import { dbDefaultDatabase, isSqlKind, type DbColumnInfo, type DbConnection, type DbConstraintInfo, type DbDatabaseInfo, type DbIndexInfo, type DbObjectInfo, type DbObjectKind, type DbSchemaInfo, type DbTableInfo } from './db';
 import { redisDataDisplay, type RedisDbList, type RedisKeyInfo } from './dbRedis';
 import { REDIS_KEY_SEPARATOR, redisKeyRows } from './redisView';
@@ -34,6 +35,8 @@ export type DbLoadRequest =
 export const nodeKey = {
   group: (name: string) => JSON.stringify(['g', name]),
   connection: (c: string) => JSON.stringify(['c', c]),
+  /** Kept among the open nodes: the schemas and databases of the server itself show too. */
+  system: (c: string) => JSON.stringify(['sys', c]),
   database: (c: string, db: string) => JSON.stringify(['d', c, db]),
   schema: (c: string, db: string, s: string) => JSON.stringify(['s', c, db, s]),
   folder: (c: string, db: string, s: string, folder: DbFolder) => JSON.stringify(['f', c, db, s, folder]),
@@ -44,10 +47,12 @@ export const nodeKey = {
   redisFolder: (c: string, db: number, path: string) => JSON.stringify(['rf', c, db, path]),
 };
 
-export type DbFolder = 'tables' | 'views' | 'matviews' | 'sequences' | 'functions' | 'indexes' | 'triggers' | 'events';
+export type DbFolder = 'views' | 'matviews' | 'sequences' | 'functions' | 'indexes' | 'triggers' | 'events';
 export type DbPart = 'columns' | 'keys' | 'indexes';
+/** The objects without a folder: they stand right in their schema. */
+const TABLE_KINDS: readonly DbObjectKind[] = ['table', 'partitioned', 'foreign'];
 export const FOLDER_KINDS: Record<DbFolder, readonly DbObjectKind[]> = {
-  tables: ['table', 'partitioned', 'foreign'], views: ['view'], matviews: ['matview'], sequences: ['sequence'], functions: ['function', 'procedure'],
+  views: ['view'], matviews: ['matview'], sequences: ['sequence'], functions: ['function', 'procedure'],
   // 1.0.6: SQLite's indexes, the triggers of SQLite and MySQL / MariaDB, MySQL's scheduled events.
   indexes: ['index'], triggers: ['trigger'], events: ['event'],
 };
@@ -83,8 +88,10 @@ export interface DbTreeInput {
   open: ReadonlySet<string>;
   loads: Readonly<Record<string, DbLoad>>;
   filter: string;
-  /** Whether a connection's tree may show children (it has a live session or is connecting). */
+  /** Whether a connection's tree may show children (it has a live session). */
   live: (connectionId: string) => boolean;
+  /** Why a connection could not be opened, by its id: said in a row under it that tries again. */
+  failed?: Readonly<Record<string, string>>;
 }
 
 const sortedGroups = (connections: readonly DbConnection[]): Array<{ group: string | null; items: DbConnection[] }> => {
@@ -135,26 +142,25 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     const load = pending(key, depth, { kind: 'objects', key, ...ctx, schema });
     if (!load || load.status !== 'ready') return;
     const objects = load.value as DbObjectInfo[];
-    let shown = 0;
+    const shown = objects.filter((o) => matches(o.name));
+    const object = (o: DbObjectInfo, at: number) => {
+      const ok = nodeKey.object(ctx.connectionId, ctx.database, schema, o.name, o.args ?? '');
+      const expandable = hasColumns(o.kind);
+      const isOpen = expandable && opened(ok);
+      rows.push({ key: ok, depth: at, type: 'object', ...ctx, object: o, expanded: isOpen, expandable });
+      if (isOpen) table(ctx, schema, o, at + 1);
+    };
+    for (const o of shown) if (TABLE_KINDS.includes(o.kind)) object(o, depth);
     for (const folder of FOLDERS) {
-      const items = objects.filter((o) => FOLDER_KINDS[folder].includes(o.kind) && matches(o.name));
+      const items = shown.filter((o) => FOLDER_KINDS[folder].includes(o.kind));
       if (!items.length) continue;
-      shown++;
       const fk = nodeKey.folder(ctx.connectionId, ctx.database, schema, folder);
-      // Tables are open until folded; the other folders until opened. A filter opens every folder with a match.
-      const auto = folder === 'tables';
-      const expanded = !!filter || (auto ? !input.open.has(`${fk}!`) : opened(fk));
-      rows.push({ key: fk, depth, auto, type: 'folder', ...ctx, schema, folder, count: items.length, expanded });
-      if (!expanded) continue;
-      for (const o of items) {
-        const ok = nodeKey.object(ctx.connectionId, ctx.database, schema, o.name, o.args ?? '');
-        const expandable = hasColumns(o.kind);
-        const isOpen = expandable && opened(ok);
-        rows.push({ key: ok, depth: depth + 1, type: 'object', ...ctx, object: o, expanded: isOpen, expandable });
-        if (isOpen) table(ctx, schema, o, depth + 2);
-      }
+      // Closed until opened; a filter opens every folder with a match.
+      const expanded = !!filter || opened(fk);
+      rows.push({ key: fk, depth, type: 'folder', ...ctx, schema, folder, count: items.length, expanded });
+      if (expanded) for (const o of items) object(o, depth + 1);
     }
-    if (!shown) rows.push({ key: `${key}#empty`, depth, type: 'status', status: 'empty' });
+    if (!shown.length) rows.push({ key: `${key}#empty`, depth, type: 'status', status: 'empty' });
   };
 
   const databaseRows = (ctx: Ctx, depth: number, mysql: boolean) => {
@@ -163,9 +169,12 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     const key = loadKey.schemas(ctx.connectionId, ctx.database);
     const load = pending(key, depth, { kind: 'schemas', key, ...ctx });
     if (!load || load.status !== 'ready') return;
-    // User schemas first, then the system ones (pg_catalog, information_schema).
-    const schemas = [...(load.value as DbSchemaInfo[])].sort((a, b) => Number(a.system) - Number(b.system) || a.name.localeCompare(b.name));
+    // User schemas first, then the system ones (pg_catalog, information_schema) when the user asked for them.
+    const schemas = (load.value as DbSchemaInfo[]).filter((x) => !x.system || opened(nodeKey.system(ctx.connectionId)))
+      .sort((a, b) => Number(a.system) - Number(b.system) || a.name.localeCompare(b.name));
     const user = schemas.filter((x) => !x.system);
+    if (schemas.length === 1) { schemaRows(ctx, schemas[0].name, depth); return; }
+    if (!schemas.length) rows.push({ key: `${key}#empty`, depth, type: 'status', status: 'empty' });
     for (const s of schemas) {
       const sk = nodeKey.schema(ctx.connectionId, ctx.database, s.name);
       // "public" (or the only user schema) starts open.
@@ -225,6 +234,8 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     const ck = nodeKey.connection(c.id);
     const expanded = opened(ck) && input.live(c.id);
     rows.push({ key: ck, depth, type: 'connection', connection: c, expanded });
+    const failure = input.failed?.[c.id];
+    if (failure !== undefined && !input.live(c.id)) rows.push({ key: `${ck}#status`, depth: depth + 1, type: 'status', status: 'error', message: failure, retry: ck });
     if (expanded && c.kind === 'redis') { redisRows(c, depth + 1); return; }
     // A SQLite file is one database: its objects sit right under the connection.
     if (expanded && c.kind === 'sqlite') { schemaRows({ connectionId: c.id, database: dbDefaultDatabase(c) }, dbDefaultDatabase(c), depth + 1); return; }
@@ -233,8 +244,10 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     const load = pending(key, depth + 1, { kind: 'databases', key, connectionId: c.id });
     if (!load || load.status !== 'ready') return;
     const current = dbDefaultDatabase(c);
-    const dbs = (load.value as DbDatabaseInfo[]).filter((d) => d.allowConnections && !d.isTemplate);
+    const dbs = (load.value as DbDatabaseInfo[]).filter((d) => d.allowConnections && !d.isTemplate && (!d.system || d.name === current || opened(nodeKey.system(c.id))));
     if (current && !dbs.some((d) => d.name === current)) dbs.unshift({ name: current, owner: '', encoding: '', isTemplate: false, allowConnections: true, sizeBytes: null });
+    if (dbs.length === 1) { databaseRows({ connectionId: c.id, database: dbs[0].name }, depth + 1, c.kind === 'mysql'); return; }
+    if (!dbs.length) rows.push({ key: `${key}#empty`, depth: depth + 1, type: 'status', status: 'empty' });
     for (const d of dbs) {
       const dk = nodeKey.database(c.id, d.name);
       const isCurrent = d.name === current;

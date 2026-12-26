@@ -160,11 +160,11 @@ describe('database tree', () => {
     expect(needed).toEqual([]);
   });
 
-  it('opens the default database, public and the tables folder by itself and asks for what is missing', () => {
+  it('opens the default database and public by itself, with the tables right in it, and asks for what is missing', () => {
     const open = new Set([nodeKey.connection(C1), nodeKey.object(C1, 'app', 'public', 'items')]);
     const { rows, needed } = buildDbTree({ connections: [conn(C1)], open, loads, filter: '', live: () => true });
     const names = rows.map((r) => ('object' in r ? r.object.name : r.type === 'database' ? `db:${r.database}` : r.type === 'schema' ? `s:${r.schema.name}` : r.type === 'folder' ? `f:${r.folder}` : r.type === 'part' ? `p:${r.part}` : r.type === 'column' ? `c:${r.column.name}` : r.type));
-    expect(names).toEqual(['connection', 'db:app', 's:public', 'f:tables', 'items', 'p:columns', 'c:id', 'p:keys', 'p:indexes', 'orders', 'f:views', 'f:functions', 's:shop', 's:pg_catalog', 'db:other']);
+    expect(names).toEqual(['connection', 'db:app', 's:public', 'items', 'p:columns', 'c:id', 'p:keys', 'p:indexes', 'orders', 'f:views', 'f:functions', 's:shop', 'db:other']);
     expect(rows.find((r) => r.type === 'column')).toMatchObject({ primary: true });
     expect(needed).toEqual([]);
     // shop is folded: opening it asks for its objects.
@@ -177,12 +177,33 @@ describe('database tree', () => {
   it('folds nodes that start open and filters objects by name', () => {
     const open = new Set([nodeKey.connection(C1)]);
     const first = buildDbTree({ connections: [conn(C1)], open, loads, filter: '', live: () => true });
-    const tables = first.rows.find((r) => r.type === 'folder' && r.folder === 'tables')!;
-    const folded = buildDbTree({ connections: [conn(C1)], open: toggleNode(open, tables), loads, filter: '', live: () => true });
+    const app = first.rows.find((r) => r.type === 'schema' && r.schema.name === 'public')!;
+    const folded = buildDbTree({ connections: [conn(C1)], open: toggleNode(open, app), loads, filter: '', live: () => true });
     expect(folded.rows.some((r) => r.type === 'object' && r.object.name === 'items')).toBe(false);
     const filtered = buildDbTree({ connections: [conn(C1)], open, loads, filter: 'ORD', live: () => true });
     expect(filtered.rows.filter((r) => r.type === 'object').map((r) => (r.type === 'object' ? r.object.name : ''))).toEqual(['orders']);
     expect(filtered.rows.some((r) => r.type === 'folder' && r.folder === 'views')).toBe(false);
+  });
+
+  it('leaves out a level with one thing in it, and shows what belongs to the server only when asked', () => {
+    const one = { ...loads, [loadKey.databases(C1)]: ready(dbs.slice(0, 1)), [loadKey.schemas(C1, 'app')]: ready(schemas.slice(0, 2)), [loadKey.objects(C1, 'app', 'pg_catalog')]: ready([obj('pg_class', 'table', 'pg_catalog')]) };
+    const open = new Set([nodeKey.connection(C1)]);
+    const labels = (o: Set<string>) => buildDbTree({ connections: [conn(C1)], open: o, loads: one, filter: '', live: () => true }).rows
+      .map((r) => `${r.depth}:${'object' in r ? r.object.name : r.type === 'schema' ? r.schema.name : r.type === 'folder' ? r.folder : r.type}`);
+    expect(labels(open)).toEqual(['0:connection', '1:items', '1:orders', '1:views', '1:functions']);
+    expect(labels(new Set([...open, nodeKey.system(C1)]))).toEqual(['0:connection', '1:public', '2:items', '2:orders', '2:views', '2:functions', '1:pg_catalog']);
+  });
+
+  it('says a schema, a server or a database without anything in it', () => {
+    const open = new Set([nodeKey.connection(C1)]);
+    const empty = { ...loads, [loadKey.databases(C1)]: ready(dbs.slice(0, 1)), [loadKey.schemas(C1, 'app')]: ready([] as DbSchemaInfo[]) };
+    expect(buildDbTree({ connections: [conn(C1)], open, loads: empty, filter: '', live: () => true }).rows.map((r) => (r.type === 'status' ? r.status : r.type))).toEqual(['connection', 'empty']);
+  });
+
+  it('says under a connection that it could not be opened, until it is open', () => {
+    const build = (isLive: boolean) => buildDbTree({ connections: [conn(C1), conn(C2)], open: new Set([nodeKey.connection(C1)]), loads: {}, filter: '', live: () => isLive, failed: { [C1]: 'refused' } }).rows;
+    expect(build(false)[1]).toMatchObject({ type: 'status', status: 'error', message: 'refused', retry: nodeKey.connection(C1), depth: 1 });
+    expect(build(true).some((r) => r.type === 'status' && r.status === 'error')).toBe(false);
   });
 
   it('shows a load error with its retry key', () => {

@@ -8,7 +8,8 @@ import { dbTabId, editRowLabel, failedTarget, isStagedEmpty, nextSqlName, parseH
 import { DB_HISTORY_LIMITS, type DbHistoryRecord } from '../../../shared/dbHistory';
 import { uid } from '../../../shared/state';
 import { splitSql, type SqlDialect } from '../../../shared/dbSql';
-import { activateFile, editFile, setDbTabHooks, useFileStore, type FileDocument } from '../files';
+import type { OpenMode } from '../../../shared/previewTabs';
+import { activateFile, editFile, placeTab, setDbTabHooks, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
 import { askChoice, getS, setUi } from '../store';
 import { detachedWork, setDatabaseQuitWork } from '../closeGuard';
@@ -34,7 +35,11 @@ export interface TableTabState {
   loading: boolean;
   saving: boolean;
   timeMs: number | null;
+  /** When the rows shown were read (Date.now()). */
+  readAt?: number;
   error: string | null;
+  /** The error is that there is no connection, not something about the rows. */
+  offline?: boolean;
   notice: string | null;
   /** The row a failed save named (highlighted, and shown when it is on the page). */
   conflict: DbEditTarget | null;
@@ -111,7 +116,7 @@ export const connectionOf = (ref: DbTabRef | undefined): DbConnection | undefine
 
 // ── opening tabs ────────────────────────────────────────────────────────────
 
-function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', here = false): string {
+function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', here = false, mode: OpenMode = 'keep'): string {
   initDb();
   const id = dbTabId(ref);
   // 1.0.8: the tab is in its own window: that window comes up (one tab per table, never a second copy here).
@@ -119,10 +124,7 @@ function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', h
   if (away) { window.mc.detach.focus(away.id); return id; }
   setUi({ settingsActive: false });
   leaveMainViews();
-  if (!useFileStore.getState().documents.some((d) => d.id === id)) {
-    const doc: FileDocument = { id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false };
-    useFileStore.setState((s) => ({ documents: [...s.documents, doc] }));
-  }
+  placeTab(id, (): FileDocument => ({ id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false }), mode);
   activateFile(id);
   return id;
 }
@@ -136,12 +138,19 @@ export const dialectOf = (connectionId: string): SqlDialect => {
 /** The database part of a tab's path: MySQL without a default database shows none. */
 const dbPart = (database: string) => (database ? `${database} · ` : '');
 
-export function openTableTab(connectionId: string, database: string, schema: string, table: string, objectKind: DbObjectKind): string {
+/** A table clicked once is read this much later: a click on the next one in that time reads only that one. */
+export const PREVIEW_READ_MS = 150;
+
+/** 'preview' (a single click in the tree): the preview tab, which the next thing opened that way replaces; 'keep': a tab that stays. */
+export function openTableTab(connectionId: string, database: string, schema: string, table: string, objectKind: DbObjectKind, mode: OpenMode = 'keep'): string {
   const dialect = dialectOf(connectionId);
-  const id = openTab({ kind: 'table', connectionId, database, schema, table, objectKind }, table, `${connName(connectionId)} · ${dialect === 'sqlite' ? table : dialect === 'mysql' ? `${schema}.${table}` : `${database} · ${schema}.${table}`}`);
+  const id = openTab({ kind: 'table', connectionId, database, schema, table, objectKind }, table, `${connName(connectionId)} · ${dialect === 'sqlite' ? table : dialect === 'mysql' ? `${schema}.${table}` : `${database} · ${schema}.${table}`}`, '', false, mode);
   if (!docOf(id)) return id; // in its own window
   const st = tabState<TableTabState>(id, 'table');
-  if (!st.columns.length && !st.loading) void loadPage(id);
+  if (st.columns.length || st.loading) return id;
+  if (mode === 'keep') { void loadPage(id); return id; }
+  patchTab<TableTabState>(id, { loading: true });
+  setTimeout(() => { if (useDbTabs.getState()[id]) void loadPage(id); }, PREVIEW_READ_MS);
   return id;
 }
 
@@ -155,10 +164,10 @@ export function openSqlTab(connectionId: string, database: string, text = ''): s
   return id;
 }
 
-export function openDdlTab(connectionId: string, database: string, schema: string, name: string, objectKind: DbObjectKind, args?: string): string {
+export function openDdlTab(connectionId: string, database: string, schema: string, name: string, objectKind: DbObjectKind, args?: string, mode: OpenMode = 'keep'): string {
   const dialect = dialectOf(connectionId);
-  const id = openTab({ kind: 'ddl', connectionId, database, schema, name, objectKind, ...(args ? { args } : {}) }, name, `${connName(connectionId)} · ${dialect === 'sqlite' ? name : `${dialect === 'mysql' ? '' : `${database} · `}${schema}.${name}`} (DDL)`);
-  void loadDdl(id);
+  const id = openTab({ kind: 'ddl', connectionId, database, schema, name, objectKind, ...(args ? { args } : {}) }, name, `${connName(connectionId)} · ${dialect === 'sqlite' ? name : `${dialect === 'mysql' ? '' : `${database} · `}${schema}.${name}`} (DDL)`, '', false, mode);
+  if (mode === 'keep' || !useDbTabs.getState()[id]) void loadDdl(id);
   return id;
 }
 
@@ -187,30 +196,42 @@ export function readOnlyReason(ref: DbTabRef | undefined, info: DbTableInfo | nu
   return null;
 }
 
+/** The last read of each table tab: an older one that ends later changes nothing. */
+const reads = new Map<string, number>();
+let readCount = 0;
+
 export async function loadPage(id: string, change: Partial<Pick<TableTabState, 'offset' | 'pageSize' | 'sort' | 'filter'>> = {}): Promise<void> {
   const ref = docOf(id)?.db;
   if (ref?.kind !== 'table') return;
   tabState<TableTabState>(id, 'table');
-  patchTab<TableTabState>(id, { ...change, loading: true, error: null, notice: null });
+  patchTab<TableTabState>(id, { ...change, loading: true, error: null, offline: false, notice: null });
+  const read = ++readCount;
+  reads.set(id, read);
+  const isLast = () => reads.get(id) === read && !!useDbTabs.getState()[id];
+  const end = (result: Partial<TableTabState>) => { if (isLast()) patchTab<TableTabState>(id, { loading: false, ...result }); };
   const s = await ensureShared(ref.connectionId, ref.database);
-  if (!s.ok) { patchTab<TableTabState>(id, { loading: false, error: s.error }); return; }
+  if (!s.ok) { end({ error: s.error, offline: true }); return; }
   const sid = s.sessionId;
-  let st = useDbTabs.getState()[id] as TableTabState | undefined;
-  if (!st) return;
+  if (!isLast()) return;
+  let st = useDbTabs.getState()[id] as TableTabState;
   if (!st.info || st.sessionId !== sid) {
-    const info = await window.mc.db.pg.tableInfo(sid, ref.schema, ref.table);
-    if (!info.ok) { patchTab<TableTabState>(id, { loading: false, error: resultError(info, ref.connectionId) }); return; }
+    // The session is shared: another table may still be read on it.
+    const info = await retryBusy(() => window.mc.db.pg.tableInfo(sid, ref.schema, ref.table), isLast);
+    if (!isLast()) return;
+    if (!info.ok) { end({ error: resultError(info, ref.connectionId) }); return; }
     patchTab<TableTabState>(id, { info: info.value, sessionId: sid });
     st = useDbTabs.getState()[id] as TableTabState;
   }
+  const { pageSize, offset, sort, filter } = st;
   const queryId = uid();
   let columns: DbColumn[] = [];
   const rows: DbValue[][] = [];
   let failed: string | null = null;
   let hasMore = false;
   let timeMs: number | null = null;
+  let off = () => {};
   const done = new Promise<void>((resolve) => {
-    const off = onQuery(queryId, (m) => {
+    off = onQuery(queryId, (m) => {
       if (m.t === 'columns') columns = m.columns;
       else if (m.t === 'rows') rows.push(...m.rows);
       else if (m.t === 'statementEnd') { hasMore = m.hasMore; timeMs = m.timeMs; }
@@ -218,11 +239,11 @@ export async function loadPage(id: string, change: Partial<Pick<TableTabState, '
       else if (m.t === 'queryEnd') { off(); resolve(); }
     });
   });
-  const r = await window.mc.db.pg.tablePage(sid, { queryId, schema: ref.schema, table: ref.table, limit: st.pageSize, offset: st.offset, sort: st.sort, ...(st.filter.trim() ? { filter: st.filter } : {}) });
-  if (!r.ok) { patchTab<TableTabState>(id, { loading: false, error: resultError(r, ref.connectionId) }); return; }
+  const r = await retryBusy(() => window.mc.db.pg.tablePage(sid, { queryId, schema: ref.schema, table: ref.table, limit: pageSize, offset, sort, ...(filter.trim() ? { filter } : {}) }), isLast);
+  if (!r.ok) { off(); end({ error: resultError(r, ref.connectionId) }); return; }
   await done;
-  if (failed) { patchTab<TableTabState>(id, { loading: false, error: failed }); return; }
-  patchTab<TableTabState>(id, (t) => ({ loading: false, columns, rows, hasMore, timeMs, loads: t.loads + 1 }));
+  if (failed) { end({ error: failed }); return; }
+  if (isLast()) patchTab<TableTabState>(id, (t) => ({ loading: false, columns, rows, hasMore, timeMs, readAt: Date.now(), loads: t.loads + 1 }));
 }
 
 /** The SQL a save would run, with the staged set it was built from (a save from the preview applies only that set). */
@@ -238,12 +259,12 @@ export async function previewStaged(id: string): Promise<{ ok: true; sql: string
   return r.ok ? { ok: true, sql: r.value.sql, staged: serializeStaged(staged) } : { ok: false, error: resultError(r, ref.connectionId) };
 }
 
-/** A call the host answers `busy` while a page or query runs on the session: tried again each second for up to a minute. */
-async function retryBusy<T>(call: () => Promise<DbResult<T>>): Promise<DbResult<T>> {
+/** A call the host answers `busy` while a page or query runs on the session: tried again for up to a minute, or until nobody waits for it. */
+async function retryBusy<T>(call: () => Promise<DbResult<T>>, isWanted: () => boolean = () => true): Promise<DbResult<T>> {
   let r = await call();
-  for (let i = 0; i < 60 && !r.ok && r.error === 'busy'; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    r = await call();
+  for (let i = 0; i < 60 && !r.ok && r.error === 'busy' && isWanted(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, 100 * 2 ** i)));
+    if (isWanted()) r = await call();
   }
   return r;
 }
@@ -505,6 +526,7 @@ async function confirmClose(doc: FileDocument): Promise<boolean> {
 }
 
 function closed(doc: FileDocument): void {
+  reads.delete(doc.id);
   queryListeners.get(doc.id)?.();
   queryListeners.delete(doc.id);
   // The own session of a SQL tab ends with it (an open transaction rolls back on the server).

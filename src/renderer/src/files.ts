@@ -176,9 +176,9 @@ export function showTerminalTabs(): void { setUi({ settingsActive: false }); lea
  * preview tab's place in the strip or opens right after the tab in front (mergeWorkspaceOrder). True when the tab was created
  * (its content still has to be read).
  */
-function placeTab(id: string, create: () => FileDocument, mode: OpenMode): boolean {
+export function placeTab(id: string, create: () => FileDocument, mode: OpenMode): boolean {
   const before = useFileStore.getState().documents;
-  const result = openTab(before, id, create, mode, (d) => isFileDirty(d) || d.saving);
+  const result = openTab(before, id, create, mode, (d) => isFileDirty(d) || d.saving || hasUnsaved(fileKey(d.id)));
   if (!result.created) {
     if (result.documents !== before) useFileStore.setState({ documents: result.documents });
     return false;
@@ -193,6 +193,8 @@ function placeTab(id: string, create: () => FileDocument, mode: OpenMode): boole
     });
   }
   useFileStore.setState({ documents: result.documents, activeFileId: id });
+  const gone = before.find((d) => d.id === replaced);
+  if (gone?.db) dbHooks?.closed(gone);
   return true;
 }
 /** Keeps the preview tab `id` open (a double click on it or on its file, a drag); nothing for a kept tab. */

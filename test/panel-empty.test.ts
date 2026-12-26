@@ -2,8 +2,6 @@
 // are real buttons, and the panels that use it instead of the old centred block with a big icon.
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { translate } from '../src/shared/i18n';
-import { LANGUAGES } from '../src/shared/languages';
 
 let mod: any;
 let react: any;
@@ -72,29 +70,13 @@ describe('PanelEmpty', () => {
     expect(runs).toBe(3);
   });
 
-  it('keeps every link of the database sentence in every language', () => {
-    for (const { code } of LANGUAGES) {
-      const text = translate(code, 'Dodaj połączenie z bazą {postgres}, {mysql}, {redis} lub otwórz plik {sqlite}.');
-      expect(text, code).toContain('{postgres}');
-      expect(text, code).toContain('{mysql}');
-      expect(text, code).toContain('{redis}');
-      expect(text, code).toContain('{sqlite}');
-    }
-  });
-
   it('is what the side panels show when they are empty (no centred block with a big icon left)', () => {
     const read = (file: string) => readFileSync(`src/renderer/src/components/${file}`, 'utf8');
-    for (const file of ['ProjectsPanel.tsx', 'db/DbPanel.tsx', 'LazyScreen.tsx']) {
+    for (const file of ['ProjectsPanel.tsx', 'LazyScreen.tsx']) {
       const source = read(file);
       expect(source, file).toMatch(/<PanelEmpty[ >]/);
       expect(source, file).not.toMatch(/empty-state|es-icon/);
     }
-    const db = read('db/DbPanel.tsx');
-    expect(db).toContain("onClick={() => openNewConnection('postgres')}>PostgreSQL</EmptyLink>");
-    expect(db).toContain("onClick={() => openNewConnection('redis')}>Redis</EmptyLink>");
-    expect(db).toContain("onClick={() => openNewConnection('mysql')}>MySQL / MariaDB</EmptyLink>");
-    // No lone + row above the empty text: the head (filter and + menu) is there only with connections.
-    expect(db).toMatch(/\{connections\.length > 0 && \(\s*<div className="db-panel-head">/);
     expect(readFileSync('src/renderer/src/styles.css', 'utf8')).not.toMatch(/\.empty-state|\.es-icon/);
     // A side panel that fails to load says so at its top too, and still fills the column (the usage box stays at the bottom).
     const registry = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');

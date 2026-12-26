@@ -148,7 +148,7 @@ describe('the tree of SQLite files and MySQL triggers and events', () => {
     const { rows, needed } = buildDbTree({ connections: [sqlite], open: new Set([nodeKey.connection(ID), nodeKey.folder(ID, 'main', 'main', 'indexes'), nodeKey.folder(ID, 'main', 'main', 'triggers')]), loads, filter: '', live: () => true });
     expect(needed).toEqual([]);
     expect(rows.map((r) => `${r.depth}:${r.type}:${r.type === 'folder' ? r.folder : r.type === 'object' ? r.object.name : ''}`)).toEqual([
-      '0:connection:', '1:folder:tables', '2:object:orders', '1:folder:views', '1:folder:indexes', '2:object:orders_by_customer', '1:folder:triggers', '2:object:touch',
+      '0:connection:', '1:object:orders', '1:folder:views', '1:folder:indexes', '2:object:orders_by_customer', '1:folder:triggers', '2:object:touch',
     ]);
     const first = buildDbTree({ connections: [sqlite], open: new Set([nodeKey.connection(ID)]), loads: {}, filter: '', live: () => true });
     expect(first.needed).toEqual([{ kind: 'objects', key: loadKey.objects(ID, 'main', 'main'), connectionId: ID, database: 'main', schema: 'main' }]);

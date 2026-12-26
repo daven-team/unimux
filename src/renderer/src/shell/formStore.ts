@@ -37,6 +37,11 @@ export function dropForm(kind: NewFormKind): void {
   useForms.setState(({ open, front }) => ({ open: open.filter((f) => f.kind !== kind), front: front === kind ? null : front }));
 }
 
+/** Closes the form unless something is typed in it: it came by itself and what brought it is gone. */
+export function dropUntouchedForm(kind: NewFormKind): void {
+  if (!dirty.has(kind)) dropForm(kind);
+}
+
 /** Closes the tab of a form; asks first when something typed would be lost. */
 export async function closeForm(kind: NewFormKind): Promise<void> {
   if (!dirty.has(kind) || await askToDrop()) dropForm(kind);

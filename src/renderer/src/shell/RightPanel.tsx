@@ -9,7 +9,6 @@ import { useFileStore } from '../files';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { cx } from '../ui/cx';
-import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Tabs } from '../ui/Tabs';
 import { DetailContext } from './detailContext';
@@ -58,6 +57,8 @@ function Content({ entry, slot, onEscape }: { entry: Partial<Pick<RightTabEntry,
   if (entry.load) return <div className="right-panel__body"><LazyScreen load={entry.load} panel /></div>;
   return <Slot name={slot} onEscape={onEscape} />;
 }
+
+const setHead = (head: HTMLElement | null): void => useRightPanel.setState({ head });
 
 /** The details of files and tables that are gone go with them. */
 function useGoneWorks(): void {
@@ -127,8 +128,9 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
           {detail || tabs.length < 2
             ? <h2 className="right-panel__title" data-testid="right-panel-title" title={name}>{name}</h2>
             : <Tabs className="right-panel__tabs" ariaLabel={tr('Panel po prawej')} value={tab ?? ''} tabs={tabs.map((id) => ({ id, label: tr(RIGHT_TABS[id].title), testId: `right-tab-${id}` }))} onChange={(id) => openRight(id as RightTab)} />}
+          <span ref={setHead} className="right-panel__extra" />
           {detail && RIGHT_DETAILS[detail.kind].canGrow && (
-            <Button variant="ghost" size="sm" testId="right-panel-grow" onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })}>{isGrown ? tr('Mniejszy') : tr('Większy')}</Button>
+            <IconButton icon="width" size="sm" testId="right-panel-grow" label={isGrown ? tr('Mniejszy') : tr('Większy')} onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })} />
           )}
           <IconButton className="right-panel__close" icon="close" size="sm" testId="right-panel-close" label={tr('Zamknij')} onClick={closeRight} />
         </header>

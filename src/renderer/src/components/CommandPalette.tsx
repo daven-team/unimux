@@ -17,6 +17,7 @@ import {
   switchProject, toggleMaximize,
 } from '../actions';
 import { openSidebarPanel } from '../panelActions';
+import { openNewConnection } from '../db/connections';
 import { gridAgentActions } from '../gridActions';
 import { openTemplate, saveGridAsTemplate } from '../templates';
 import { templatesFor } from '../../../shared/gridTemplates';
@@ -234,7 +235,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Czeka na Ciebie: pokaż listę'), icon: 'bell', run: () => { openSidebarPanel('waiting'); } });
     out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
     out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
-    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => setUi({ modal: { kind: 'dbConnection', dbKind: 'postgres' } }) });
+    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => openNewConnection() });
     out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: 'database', run: () => { openSidebarPanel('db'); } });
     for (const c of s.dbConnections) {
       out.push({ kind: tr('Baza danych'), title: c.name, desc: `${dbKindLabel(c)} · ${dbEndpoint(c)}`, run: () => {
