@@ -69,7 +69,7 @@ function ValueForm({ owner, open: { target, draft, full } }: { owner: string; op
           : <ValueText text={text} isJson={target.kind === 'json'} label={target.title} onChange={target.onApply && type} />}
       {inputError && <Problem className="db-problem">{inputError}</Problem>}
       {isEditable && (
-        <div className="db-value-foot">
+        <div className="db-value-foot" data-keeps-clear="">
           <Button variant="ghost" data-action="viewer-undo" disabled={draft === null} onClick={() => { setInputError(null); setValueDraft(owner, null); }}>{tr('Cofnij')}</Button>
           <Button variant="primary" data-action="viewer-apply" onClick={() => apply(false)}>{tr('Zastosuj')}</Button>
         </div>

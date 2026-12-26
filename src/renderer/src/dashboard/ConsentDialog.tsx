@@ -86,7 +86,7 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
       open
       onClose={deny}
       dismissable={false}
-      title={changed && cardTitle ? tr('Skrypt karty "{title}" się zmienił', { title: cardTitle }) : tr('Zgoda na skrypt odświeżania')}
+      title={changed && cardTitle ? tr('Skrypt karty „{title}” się zmienił', { title: cardTitle }) : tr('Zgoda na skrypt odświeżania')}
       testId="consent-dialog"
       size="lg"
       className="dash-consent-dialog"
@@ -101,7 +101,7 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
         {changed && <Callout tone="warning">{tr('Treść różni się od tej, na którą się zgodzono. Karta jest wstrzymana, dopóki nie zdecydujesz.')}</Callout>}
         <p className="dash-consent-lead">
           {cardTitle && everySeconds
-            ? tr('{owner} chce odświeżać kartę "{title}" co {interval}', { owner, title: cardTitle, interval: intervalText(everySeconds, language) })
+            ? tr('{owner} chce odświeżać kartę „{title}” co {interval}', { owner, title: cardTitle, interval: intervalText(everySeconds, language) })
             : owner}
         </p>
         <dl className="dash-consent-facts">

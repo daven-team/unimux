@@ -259,7 +259,7 @@ export async function disconnectSftp(): Promise<void> {
 }
 
 /** "Zmień host": the picker over the remote pane (the session stays until another host is chosen). */
-export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: true });
+export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: true, isPanelCalled: false });
 
 // ── entry points ────────────────────────────────────────────────────────────
 
@@ -267,7 +267,7 @@ export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: tr
 export function openSftp(opts: { hostId?: string; path?: string; picker?: boolean } = {}): void {
   setUi({ settingsActive: false });
   leaveMainViews();
-  useSftpStore.setState((st) => ({ isOpen: true, isFront: true, ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
+  useSftpStore.setState((st) => ({ isOpen: true, isFront: true, isPanelCalled: false, ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
   if (opts.hostId) void connectSftp(opts.hostId, opts.path);
   else if (opts.picker) openHostPicker();
 }

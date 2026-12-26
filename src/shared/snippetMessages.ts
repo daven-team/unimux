@@ -6,7 +6,7 @@ export const snippetMessages = {
     'Der Branch-Name „{branch}“ enthält Zeichen, die die Shell ausführen könnte. Der Prompt wurde nicht eingefügt.',
     'El nombre de la rama «{branch}» contiene caracteres que el shell podría ejecutar. El prompt no se ha pegado.',
     'Le nom de branche « {branch} » contient des caractères que le shell pourrait exécuter. Le prompt n’a pas été collé.',
-    'O nome do branch “{branch}” contém caracteres que o shell poderia executar. O prompt não foi colado.',
+    'O nome do branch «{branch}» contém caracteres que o shell poderia executar. O prompt não foi colado.',
   ],
   'Zwykły tekst': ['Plain text', 'Nur Text', 'Texto sin formato', 'Texte brut', 'Texto simples'],
   'Język notatki': ['Note language', 'Sprache der Notiz', 'Lenguaje de la nota', 'Langage de la note', 'Linguagem da nota'],

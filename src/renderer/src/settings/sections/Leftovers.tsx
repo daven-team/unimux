@@ -123,7 +123,8 @@ export function Leftovers() {
     <div {...marks} className="setting-row">
       <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={toggle}>
         <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />
-        {changed.length > 0 ? tr('Inne zmienione ustawienia ({n})', { n: changed.length }) : tr('Inne zmienione ustawienia')}
+        {/* As many as stand under it: open, that is also a row that was put back by hand. */}
+        {changed.length > 0 ? tr('Inne zmienione ustawienia ({n})', { n: isOpen ? shown.length : changed.length }) : tr('Inne zmienione ustawienia')}
       </Button>
       {changed.length > 0 && <div className="setting-control"><Button testId="settings-leftovers-reset" onClick={reset}>{tr('Przywróć domyślne')}</Button></div>}
     </div>

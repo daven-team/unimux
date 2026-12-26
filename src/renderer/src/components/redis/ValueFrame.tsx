@@ -18,7 +18,7 @@ export function ValueFrame({ p, menu = [], end, isFootless = false, children }: 
     <>
       <RightHead remark={p.remark} more={[...menu, ...(menu.length ? [{ separator: true } as const] : []), ...p.keyMenu]} />
       {children}
-      {!isFootless && <div className="redis-value-foot">{p.expiry}<span className="redis-grow" />{end}</div>}
+      {!isFootless && <div className="redis-value-foot" data-keeps-clear="">{p.expiry}<span className="redis-grow" />{end}</div>}
     </>
   );
 }

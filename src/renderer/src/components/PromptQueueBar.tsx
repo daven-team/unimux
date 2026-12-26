@@ -151,7 +151,7 @@ function Panel({ cell, items, anchor, reason }: { cell: Cell; items: QueuedPromp
             if (e.key === 'Escape') { e.preventDefault(); closeQueue(); }
           }} />
       </div>
-      <div data-testid="queue-panel-foot" className="queue-panel-foot">
+      <div data-testid="queue-panel-foot" className="queue-panel-foot" data-keeps-clear="">
         <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={add}>{tr('Dodaj')}</Button>
         <span className="queue-panel-spacer" />
         {items.length > 0 && (paused

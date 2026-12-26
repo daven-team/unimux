@@ -1,18 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PICKER_COLORS } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { Button, Input, Popover, useFocusTrap } from '../ui';
+import { cx } from '../ui/cx';
 import './colorPicker.css';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /**
- * A round swatch that opens a small palette with a hex field (instead of the system colour dialog). Optional: `swatch` content and
- * `swatchClassName` turn the trigger into something else (the icon tile of an SSH host), `onClear` adds a "Usuń kolor" row.
+ * A round swatch that opens a small palette with a hex field (instead of the system colour dialog). Without a value the swatch is
+ * an empty circle and the palette starts with its first colour. `onClear` adds a "Usuń kolor" row.
  */
-export function ColorPicker({ value, onChange, label, swatch, swatchClassName, onClear }: {
-  value: string; onChange(color: string): void; label?: string; swatch?: ReactNode; swatchClassName?: string; onClear?: () => void;
+export function ColorPicker({ value: chosen, onChange, label, onClear }: {
+  value: string | undefined; onChange(color: string): void; label?: string; onClear?: () => void;
 }) {
+  const value = chosen ?? PICKER_COLORS[0];
   const { tr } = useI18n();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -33,12 +35,12 @@ export function ColorPicker({ value, onChange, label, swatch, swatchClassName, o
   const close = () => setOpen(false);
   const type = (color: string) => { setDraft(color); if (HEX.test(color)) onChange(color.toLowerCase()); };
   return <>
-    <button type="button" ref={setTrigger} className={swatchClassName ? `color-swatch ${swatchClassName}` : 'color-swatch'} style={{ background: value }} data-user-color="" aria-label={label ?? tr('Wybierz kolor')} title={swatch ? label : value} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{swatch}</button>
+    <button type="button" ref={setTrigger} className={cx('color-swatch', !chosen && 'is-empty')} style={chosen ? { background: chosen } : undefined} data-user-color={chosen ? '' : undefined} aria-label={label ?? tr('Wybierz kolor')} title={chosen ?? label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
     <Popover open={open} anchor={trigger} onClose={close} ariaLabel={tr('Wybierz kolor')} testId="color-picker">
       <div className="color-pop" ref={palette}>
         <div className="color-grid">
           {PICKER_COLORS.map((color) => (
-            <button key={color} type="button" className="color-dot" style={{ background: color }} data-user-color="" aria-label={color} aria-pressed={color.toLowerCase() === value.toLowerCase()} title={color} onClick={() => { onChange(color); close(); }} />
+            <button key={color} type="button" className="color-dot" style={{ background: color }} data-user-color="" aria-label={color} aria-pressed={color.toLowerCase() === chosen?.toLowerCase()} title={color} onClick={() => { onChange(color); close(); }} />
           ))}
         </div>
         <label className="color-custom">

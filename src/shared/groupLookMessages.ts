@@ -38,4 +38,6 @@ export const groupLookMessages = {
   'Przeszukano internet': ['Searched the web', 'Internet durchsucht', 'Búsqueda en internet', 'Recherche sur Internet', 'Pesquisa na internet'],
   'Subagent: {name}': ['Subagent: {name}', 'Subagent: {name}', 'Subagente: {name}', 'Sous-agent : {name}', 'Subagente: {name}'],
   'Namysł': ['Thought', 'Überlegung', 'Reflexión', 'Réflexion', 'Reflexão'],
+  // Without the encryption of the system.
+  'Klucze i hasła znikną po zamknięciu aplikacji': ['Keys and passwords go when the app is closed', 'Schlüssel und Passwörter verschwinden beim Schließen der App', 'Las claves y las contraseñas desaparecerán al cerrar la aplicación', 'Les clés et les mots de passe disparaîtront à la fermeture de l’application', 'As chaves e as palavras-passe desaparecem ao fechar a aplicação'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

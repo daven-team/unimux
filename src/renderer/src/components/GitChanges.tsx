@@ -187,7 +187,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   return (
     <section data-testid="git-changes" className="git-changes" aria-label={tr('Zmiany')}>
       {writable && (
-        <div data-testid="git-message-box" className="git-commit-box">
+        <div data-testid="git-message-box" className="git-commit-box" data-keeps-clear="">
           <Textarea
             ref={messageBox}
             testId="git-message"

@@ -22,7 +22,7 @@ export const chatListMessages = {
   // Groups of agents.
   'Edytuj grupę': ['Edit group', 'Gruppe bearbeiten', 'Editar grupo', 'Modifier le groupe', 'Editar grupo'],
   'Prowadzący tej grupy jest niedostępny. Wybierz innego.': ['The lead of this group is unavailable. Pick another one.', 'Die Leitung dieser Gruppe ist nicht verfügbar. Wähle eine andere.', 'Quien dirige este grupo no está disponible. Elige a otro.', 'Celui qui dirige ce groupe n’est pas disponible. Choisissez-en un autre.', 'Quem dirige este grupo não está disponível. Escolha outro.'],
-  'Usunąć grupę „{name}”?': ['Remove the group “{name}”?', 'Gruppe „{name}“ entfernen?', '¿Eliminar el grupo «{name}»?', 'Supprimer le groupe « {name} » ?', 'Remover o grupo “{name}”?'],
+  'Usunąć grupę „{name}”?': ['Remove the group “{name}”?', 'Gruppe „{name}“ entfernen?', '¿Eliminar el grupo «{name}»?', 'Supprimer le groupe « {name} » ?', 'Remover o grupo «{name}»?'],
   'Jej czaty trafią do archiwum.': ['Its chats go to the archive.', 'Ihre Chats kommen ins Archiv.', 'Sus chats irán al archivo.', 'Ses chats iront dans les archives.', 'Os seus chats vão para o arquivo.'],
   // The chats that the end of unimux cut off.
   'Przerwane: {count}': ['Interrupted: {count}', 'Unterbrochen: {count}', 'Interrumpidos: {count}', 'Interrompus : {count}', 'Interrompidos: {count}'],

@@ -269,7 +269,7 @@ function Instructions({ agentRef, written, typed, canSave, takesFocus, notice, o
       </div>
       {notice && <div className="agent-panel__notice">{notice}</div>}
       <LazyTextCodeEditor value={typed ?? written} language="markdown" autoFocus={takesFocus} ariaLabel={tr('Instrukcje')} onApi={onApi} onChange={(text) => typeInto(agentRef, 'instructions', text)} />
-      <div className="agent-panel__foot"><Button variant="primary" loading={isSaving} keepsFocus disabled={!isTyped || !canSave} testId="agent-panel-save" onClick={() => void save()}>{tr('Zapisz')}</Button></div>
+      <div className="agent-panel__foot" data-keeps-clear=""><Button variant="primary" loading={isSaving} keepsFocus disabled={!isTyped || !canSave} testId="agent-panel-save" onClick={() => void save()}>{tr('Zapisz')}</Button></div>
     </div>
   );
 }

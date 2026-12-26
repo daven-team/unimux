@@ -1,3 +1,4 @@
+import { fileName } from './agent/chatText';
 import { errorText, tr } from './i18n';
 // High-level user actions: they combine state transitions with pty/terminal side effects.
 import type { GridLayout } from '../../shared/layout';
@@ -7,7 +8,7 @@ import { layoutForCount, readingOrder } from '../../shared/layout';
 import { CELL_HEAD_HEIGHT, cellBodyBox, chooseGridSize, type Size } from '../../shared/cellBox';
 import { cellGapOf } from './appearance';
 import {
-  activeProject, activeTab, addCell, addProject, addTab, cellCwd, cellWorktreeUse, closeTab as closeTabState, ensureShellProfile, findCell, getProfile,
+  activeProject, activeTab, addCell, addProject, addTab, cellCwd, cellWorktreeUse, closeTab as closeTabState, ensureShellProfile, findCell, getProfile, nextTabName,
   removeCell as removeCellState, removeProject as removeProjectState, restoreTab, setActiveProject, setActiveTab, focusGrid,
   swapCells as swapCellsState, uid, updateCell, updateSettings,
 } from '../../shared/state';
@@ -607,7 +608,7 @@ async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: Wor
       return true;
     }
     if (result.code === 'folder') {
-      toast(tr('Usunięto worktree, ale jego folder został na dysku: {path}', { path: wt.path }), 'error');
+      toast(tr('Usunięto worktree, ale jego folder został na dysku: {path}', { path: fileName(wt.path) }), 'error', wt.path);
       return true;
     }
     if (result.code !== 'unsafe' || !result.inspection) {
@@ -910,12 +911,9 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
   if (!project) return [];
   // SSH cells and resumed sessions take the direct path; MCP's create_grid never sees hosts (R2).
   if (!cells.some((cell) => cell.session || cell.sshHostId)) {
-    const used = new Set([...project.tabs, ...project.archive].map((tab) => tab.name));
-    let number = 1;
-    while (used.has(`Grid ${number}`)) number++;
     try {
       const created = await window.mc.automation('create_grid', {
-        projectId, name: name?.trim() || `Grid ${number}`, layout,
+        projectId, name: name?.trim() || nextTabName(project, getS().settings.language), layout,
         cells: layout.areas.map((_, i) => {
           const spec = cells[i] ?? cells[cells.length - 1] ?? { profileId: getS().settings.lastProfileId, worktree: false };
           return { profileId: spec.profileId, model: spec.model, color: spec.color, role: getProfile(getS(), spec.profileId).cli === 'shell' ? undefined : spec.role, name: spec.name?.trim() || undefined,
@@ -1039,7 +1037,7 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   const session: CellSession = { cli: info.cli, id: info.id, confirmed: true };
   // A conversation of a worktree resumes in that folder (the cell is bound to the worktree); a removed folder cannot.
   const wt = info.worktree;
-  if (wt && !wt.exists) return void toast(tr('Folder worktree {name} już nie istnieje, więc tej rozmowy nie da się wznowić: {path}', { name: wt.label, path: wt.path }), 'error');
+  if (wt && !wt.exists) return void toast(tr('Folder worktree {name} już nie istnieje, więc tej rozmowy nie da się wznowić: {path}', { name: wt.label, path: fileName(wt.path) }), 'error', wt.path);
   // Adopted: the cell joins the folder but never owns its branch (closing it never deletes the branch); an unknown branch stays ''.
   const worktree: Worktree | undefined = wt ? { path: wt.path, branch: wt.branch ?? '', adopted: true } : undefined;
   const focused = getUi().focusedCellId;

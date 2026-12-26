@@ -217,10 +217,11 @@ describe('the find bar', () => {
     expect(calls.onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('the count and the steps are one group that can go under the field in a narrow cell', async () => {
+  it('the count stands in the field, and the steps are one group that can go under it in a narrow cell', async () => {
     const input = await find();
-    const nav = tid('find-count')!.parentElement!;
-    expect([nav.contains(button('prev')), nav.contains(button('next')), nav.contains(button('close')), nav.contains(input)]).toEqual([true, true, true, false]);
+    const nav = button('prev').parentElement!;
+    expect([nav.contains(button('next')), nav.contains(button('close')), nav.contains(input), nav.contains(tid('find-count'))]).toEqual([true, true, false, false]);
+    expect(input.closest('.find-field')!.contains(tid('find-count'))).toBe(true);
   });
 
   it('without matches the steps are off and the count is marked', async () => {

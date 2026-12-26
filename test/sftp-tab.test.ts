@@ -138,6 +138,29 @@ describe('without a connection', () => {
     expect(connect.mock.calls.map((call) => call[0])).toEqual(['pi']);
   });
 
+  it('where one side fits, the list stands alone: the SSH panel with the same hosts is back once one is chosen, or when it is called', async () => {
+    const frames = await load('shell/rightPanelStore');
+    const { toggleSidePanel } = await load('shell/railView');
+    const left = () => frames.frameNow().left > 0;
+    store.setUi({ sidebarView: 'ssh' });
+    frames.useRightPanel.setState({ available: 800 });
+    await show({}, 500);
+    await run(() => sftp.openSftp({ picker: true }));
+    expect(left()).toBe(false);
+    await run(() => frames.useRightPanel.setState({ available: 1400 }));
+    expect(left()).toBe(true);
+    await run(() => frames.useRightPanel.setState({ available: 800 }));
+    await run(toggleSidePanel);
+    expect(left()).toBe(true);
+    await run(() => sftp.openSftp({ picker: true }));
+    expect(left()).toBe(false);
+    await run(() => sftpStore.setState({ ...connected, pickerOpen: false }));
+    expect(left()).toBe(true);
+    await run(() => store.setUi({ sidebarView: 'files' }));
+    await run(() => sftpStore.setState(EMPTY));
+    expect(left()).toBe(true);
+  });
+
   it('a search narrows the list; with no hosts there is one button for the first', async () => {
     await show({});
     const search = $('sftp-picker-search')!.querySelector('input') ?? $('sftp-picker-search') as HTMLInputElement;

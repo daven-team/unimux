@@ -17,7 +17,5 @@
 .ssh-panel-group > .ui-tree-row__actions { order: 3; margin-left: auto; }
 .ssh-panel-group:not(:hover, .is-focus)[aria-expanded='true'] > .ui-tree-row__chevron > .ui-icon { visibility: hidden; }
 
-.ssh-state { width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; }
-.ssh-state.connected { background: var(--status-ok); }
-.ssh-state.connecting { background: var(--status-working); }
-.ssh-state.error { background: var(--status-danger); }
+.ssh-state { display: grid; place-items: center; width: var(--icon-sm); height: var(--icon-sm); }
+.ssh-state[data-state='connected']::before { content: ''; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--status-ok); }

@@ -15,17 +15,20 @@ import { confirmRemoveSshHost, openHostInCell, openHostsAsGrid } from '../../ssh
 import { openSshDetail, useSshDetail } from '../../sshDetails';
 import { useSshStore } from '../../sshStore';
 import { askText, toast, update, useStore } from '../../store';
-import { Button, Callout, Icon, IconButton, SearchField, SegmentedControl } from '../../ui';
+import { Button, Icon, IconButton, SearchField, SegmentedControl } from '../../ui';
 import { openMenu } from '../../ui/ContextMenu';
 import { FootBar } from '../../ui/FootBar';
 import { TreeRow } from '../../ui/TreeRow';
 import { PanelEmpty } from '../PanelEmpty';
+import { StatusMark } from '../StatusMark';
 import { HostIcon } from './HostIcon';
+import { NotKept } from './NotKept';
 import { keyName } from './keyType';
 import { foldGroup, useSshPanel } from './panelRows';
 import './sshPanel.css';
 
-const STATE_LABEL: Record<HostTileState, MessageKey> = { connected: 'połączono', connecting: 'łączenie…', error: 'błąd połączenia', idle: 'rozłączono' };
+const STATE_LABEL: Record<HostTileState, MessageKey> = { waiting: 'Ma pytanie', connected: 'połączono', connecting: 'łączenie…', error: 'błąd połączenia', idle: 'rozłączono' };
+const STATE_MARK = { waiting: 'ask', connecting: 'working', error: 'error' } as const;
 
 type KeyRow =
   | { type: 'heading'; key: string; name: MessageKey }
@@ -43,6 +46,7 @@ export const SshPanel = memo(function SshPanel() {
   const section = useSshStore((st) => st.section);
   const vault = useSshStore((st) => st.vault);
   const sessions = useSshStore((st) => st.sessions);
+  const prompts = useSshStore((st) => st.prompts);
   const hosts = useStore((st) => st.s.sshHosts);
   const identities = useStore((st) => st.s.sshIdentities);
   const projects = useStore((st) => st.s.projects);
@@ -215,7 +219,7 @@ export const SshPanel = memo(function SshPanel() {
       };
       case 'host': {
         const { host } = row;
-        const state = hostTileState(host.id, cells, sessions);
+        const state = hostTileState(host.id, cells, sessions, prompts);
         return {
           testId: `ssh-tile-${host.id}`, 'data-host-id': host.id, 'aria-level': hasGroups ? 2 : 1, name: host.label, second: userAtEndpoint(host),
           title: `${tr('Dwuklik lub Enter: połącz')}\n${tr('Shift i klik: zaznacz kilka')}`,
@@ -223,7 +227,7 @@ export const SshPanel = memo(function SshPanel() {
           'aria-current': shownDetail === `sshHost:${host.id}` || undefined,
           'aria-label': [host.label, userAtEndpoint(host), ...(host.tags ?? []), tr(STATE_LABEL[state])].join(', '),
           icon: <HostIcon host={host} />,
-          state: state === 'idle' ? undefined : <span data-testid="ssh-state" data-state={state} className={`ssh-state ${state}`} title={tr(STATE_LABEL[state])} />,
+          state: state === 'idle' ? undefined : <span data-testid="ssh-state" data-state={state} className="ssh-state" title={tr(STATE_LABEL[state])}>{state !== 'connected' && <StatusMark kind={STATE_MARK[state]} />}</span>,
           actions: <>
             <IconButton icon="plug" size="sm" testId="ssh-host-connect" tabIndex={-1} label={`${tr('Połącz')}: ${host.label}`} onClick={() => { pick(row.key); connect(host.id); }} />
             <IconButton icon="edit" size="sm" testId="ssh-host-edit" tabIndex={-1} label={`${tr('Edytuj host')}: ${host.label}`} onClick={() => { pick(row.key); void openSshDetail({ kind: 'sshHost', id: host.id }); }} />
@@ -255,7 +259,7 @@ export const SshPanel = memo(function SshPanel() {
         <SegmentedControl testId="ssh-sections" ariaLabel="SSH" value={section} options={[{ value: 'hosts', label: tr('Hosty'), testId: 'ssh-section-hosts' }, { value: 'keys', label: tr('Klucze'), testId: 'ssh-section-keys' }]}
           onChange={(next: SshSection) => { setQuery(''); setChosen([]); useSshStore.setState({ section: next }); }} />
         {!isEmpty && <SearchField testId="ssh-search" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={query} onChange={setQuery} />}
-        {vault?.storage === 'unavailable' && <Callout tone="warning" testId="ssh-banner-warn">{tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}</Callout>}
+        {vault?.storage === 'unavailable' && <NotKept />}
       </div>
       {isEmpty ? (
         <PanelEmpty data-testid="ssh-empty" title={section === 'hosts' ? tr('Nie masz jeszcze hostów') : tr('Nie masz jeszcze kluczy')}

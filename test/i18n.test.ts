@@ -79,6 +79,15 @@ describe('app languages', () => {
     expect(polish).toEqual([]);
   });
 
+  it('has the quotation marks of each language', () => {
+    // What a user types to find a phrase, and requests written to an agent.
+    const typed = /^(Szukaj słów lub "|Zmień proszę (kartę|stronę) pulpitu ")/;
+    const own: Record<string, RegExp> = { pl: /["“«»]/, de: /["”«»]/, es: /["“”„]/, fr: /["“”„]/, pt: /["“”„]/ };
+    const wrong = Object.entries(messages).filter(([key]) => !typed.test(key)).flatMap(([key]) =>
+      Object.entries(own).flatMap(([language, marks]) => (marks.test(translate(language as 'pl', key as MessageKey)) ? [`${language}: ${translate(language as 'pl', key as MessageKey)}`] : [])));
+    expect(wrong).toEqual([]);
+  });
+
   it('translates UI messages and interpolates user content without changing it', () => {
     expect(translate('en', 'Ustawienia')).toBe('Settings');
     expect(translate('de', 'Wybierz język')).toBe('Sprache wählen');

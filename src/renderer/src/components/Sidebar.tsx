@@ -55,8 +55,8 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   // As the tiles see it: on a page the fold under it counts, elsewhere whether the panel is on the screen.
   const collapsed = page !== null && page !== 'settings' ? isStoredFolded : folded;
   const kept = useStore((st) => st.ui.pagePanelKept);
-  /** Mounted, but hidden: open and stepped aside for the page in front, or called back beside a page and hidden again. */
-  const aside = folded && ((page !== null && !isStoredFolded) || isAsideForRight || kept);
+  /** Mounted, but hidden: open and stepped aside for what is in front, or called back beside a page and hidden again. */
+  const aside = folded && (!isStoredFolded || isAsideForRight || kept);
   const wanted = useStore((st) => st.ui.sidebarView);
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);

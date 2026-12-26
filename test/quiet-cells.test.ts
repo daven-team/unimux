@@ -197,7 +197,9 @@ describe('the header of a cell', () => {
     await show(cellView(seed({ ssh: { hostId: 'h1' }, name: undefined })));
     await act(async () => { ssh.useSshStore.setState({ sessions: { cell: { cellId: 'cell', phase: 'error', error: 'timeout' } } }); });
     expect(tid('ssh-host')!.title).toContain('Przekroczono czas połączenia');
-    expect(tid('ssh-host')!.textContent).toContain('W1');
+    // A picture, no letters: the mark of the state on its corner would cover one of them.
+    expect(tid('ssh-host')!.querySelector('.cell-avatar')!.textContent).toBe('');
+    expect(tid('ssh-host')!.querySelector('.cell-avatar [data-icon="server"]')).not.toBeNull();
   });
 });
 

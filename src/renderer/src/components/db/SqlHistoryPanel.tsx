@@ -2,7 +2,7 @@
 // computer), newest first, with search and favourites. A click puts a statement at the editor's cursor, a double click (or Shift+Enter)
 // puts it there and runs it. "Zapisuj historię" (in "...") turns recording off for every connection.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { searchHistory, type DbHistoryItem } from '../../../../shared/dbHistory';
+import { hasFailedInHistory, searchHistory, type DbHistoryItem } from '../../../../shared/dbHistory';
 import { historyChanged, onHistoryChanged } from '../../db/tabs';
 import { countOf } from '../../../../shared/dbCounts';
 import { useI18n } from '../../i18n';
@@ -98,14 +98,14 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionI
         {found.slice(0, SHOWN).map((e) => {
           const sql = e.sql.replace(/\s+/g, ' ').slice(0, 400);
           return (
-            <div key={e.id} data-testid="db-history-item" data-state={e.ok ? undefined : 'error'} className="db-history-item" role="listitem" tabIndex={0} data-history-id={e.id}
+            <div key={e.id} data-testid="db-history-item" data-state={hasFailedInHistory(e) ? 'error' : undefined} className="db-history-item" role="listitem" tabIndex={0} data-history-id={e.id}
               title={`${e.sql}${e.error ? `\n\n${e.error}` : ''}`}
               onClick={(ev) => { if (ev.detail <= 1) onInsert(e.sql); }} onDoubleClick={(ev) => { ev.preventDefault(); onRun(e.sql); }}
               onKeyDown={(ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) { ev.preventDefault(); if (ev.shiftKey) onRun(e.sql); else onInsert(e.sql); } }}>
               {highlight
                 ? <div data-testid="db-history-sql" className="db-history-sql code-hl" dangerouslySetInnerHTML={{ __html: highlight(sql, 'sql') }} />
                 : <div data-testid="db-history-sql" className="db-history-sql">{sql}</div>}
-              <div className={`db-history-meta ${e.ok ? '' : 'is-error'}`}>
+              <div className={`db-history-meta ${hasFailedInHistory(e) ? 'is-error' : ''}`}>
                 {[time(e.at), e.ok ? e.rows !== null && countOf({ tr, language }, 'rows', e.rows) : e.error ?? tr('błąd'), `${e.timeMs} ms`].filter(Boolean).join(' · ')}
               </div>
               <IconButton testId="db-history-star" className={`db-history-star ${e.star ? 'is-on' : ''}`} icon="star" size="sm" label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} pressed={!!e.star}

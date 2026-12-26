@@ -1,6 +1,7 @@
 // Export of a Claude Code or Codex conversation to Markdown (1.1.1): from a cell (its menu, the palette) or from a result of
 // the conversation search. The search thread of main reads the transcript; this side renders the Markdown and saves it to a
 // file (the notes' save dialog), to the clipboard or as a note.
+import { fileName } from './agent/chatText';
 import { capText, exportBaseName, renderConvMarkdown, type ConvExportData, type ConvExportSource, type MarkdownLabels } from '../../shared/convExport';
 import { machineTextOf } from '../../shared/machineText';
 import { NOTE_LIMITS } from '../../shared/notes';
@@ -53,7 +54,7 @@ const fileNameOf = (data: ConvExportData) => exportFileName(exportBaseName(data.
 
 export async function saveExportToFile(data: ConvExportData, markdown: string): Promise<boolean> {
   const r = await window.mc.notes.exportFile(fileNameOf(data), markdown, 'conversation');
-  if (r.ok) toast(tr('Zapisano rozmowę w {path}', { path: r.path ?? '' }));
+  if (r.ok) toast(tr('Zapisano rozmowę w {path}', { path: fileName(r.path ?? '') }), 'info', r.path);
   else if (!r.cancelled) toast(tr('Nie udało się zapisać rozmowy do pliku.'), 'error');
   return r.ok;
 }

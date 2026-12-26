@@ -208,7 +208,7 @@ export function FileEditor() {
       {doc.status === 'image' && doc.view?.kind === 'image' && <ImageView src={doc.view.dataUrl} name={doc.name} size={doc.size} />}
       {doc.status === 'table' && doc.view?.kind === 'table' && <DataTable columns={doc.view.columns} types={doc.view.types} rows={doc.view.rows} finder={finder} note={`${doc.view.format.toUpperCase()} · ${doc.view.totalRows.toLocaleString(language)} ${{ en: 'rows', pl: 'wierszy', de: 'Zeilen', es: 'filas', fr: 'lignes', pt: 'linhas' }[language]} · ${doc.view.columns.length} ${{ en: 'columns', pl: 'kolumn', de: 'Spalten', es: 'columnas', fr: 'colonnes', pt: 'colunas' }[language]}${doc.view.rows.length < doc.view.totalRows ? ` · ${{ en: 'showing the first', pl: 'pokazano pierwsze', de: 'angezeigt: die ersten', es: 'mostrando las primeras', fr: 'affichage des premières', pt: 'a mostrar as primeiras' }[language]} ${doc.view.rows.length.toLocaleString(language)}` : ''}`} />}
       {doc.status === 'truncated' && !tableView && <LargeTextView key={doc.id} text={doc.text} notice={largeNotice} finder={finder} />}
-      {doc.status === 'truncated' && <div className="file-editor-foot">{fileActions}</div>}
+      {doc.status === 'truncated' && <div className="file-editor-foot" data-keeps-clear="">{fileActions}</div>}
       {(doc.status === 'binary' || doc.status === 'tooLarge' || doc.status === 'error') && <EmptyState className="file-unshown" icon={doc.status === 'error' ? 'warning' : 'file'} title={doc.name} description={unshownText} actions={fileActions} />}
     </section>
   );

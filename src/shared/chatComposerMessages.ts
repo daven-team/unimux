@@ -17,5 +17,5 @@ export const chatComposerMessages = {
   'Usuń z wiadomości': ['Remove from the message', 'Aus der Nachricht entfernen', 'Quitar del mensaje', 'Retirer du message', 'Remover da mensagem'],
 
   'Prompty i umiejętności': ['Prompts and skills', 'Prompts und Skills', 'Prompts y habilidades', 'Prompts et compétences', 'Prompts e habilidades'],
-  'Użyj umiejętności „{name}”: ': ['Use the skill "{name}": ', 'Verwende den Skill „{name}“: ', 'Usa la habilidad «{name}»: ', 'Utilise la compétence « {name} » : ', 'Usa a habilidade "{name}": '],
+  'Użyj umiejętności „{name}”: ': ['Use the skill "{name}": ', 'Verwende den Skill „{name}“: ', 'Usa la habilidad «{name}»: ', 'Utilise la compétence « {name} » : ', 'Usa a habilidade «{name}»: '],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

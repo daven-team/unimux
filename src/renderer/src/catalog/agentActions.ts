@@ -43,7 +43,7 @@ export async function copyAgent(agentRef: string, scope: CopyScope, projectId: s
     say(result.code);
     return null;
   }
-  toast(tr('Zapisano: {path}', { path: result.entry.path ?? name }));
+  toast(tr('Zapisano: {path}', { path: name }), 'info', result.entry.path ?? undefined);
   return result.entry;
 }
 

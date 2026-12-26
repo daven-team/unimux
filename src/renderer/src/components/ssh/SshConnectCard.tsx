@@ -16,13 +16,6 @@ import './sshConnect.css';
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
-/** Up to two letters of the host's name for the avatar of its cell: "prod db" -> "PD", "web-01" -> "WE". */
-export function hostInitials(label: string): string {
-  const words = label.trim().split(/[\s._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? [Array.from(words[0])[0], Array.from(words[1])[0]] : Array.from(words[0] ?? '').slice(0, 2);
-  return letters.join('').toUpperCase() || '?';
-}
-
 function Mark({ state }: { state: ConnectStepState }) {
   return (
     <span className={`ssh-mark ${state}`} aria-hidden="true">

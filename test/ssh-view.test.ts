@@ -14,6 +14,9 @@ describe('hostTileState', () => {
     expect(hostTileState('h1', cells, { c1: session('c1', 'error'), c2: session('c2', 'authenticating') })).toBe('connecting');
     expect(hostTileState('h1', cells, { c1: session('c1', 'connected'), c2: session('c2', 'error') })).toBe('connected');
     expect(hostTileState('h2', cells, { c1: session('c1', 'connected') })).toBe('idle');
+    // The question of one cell is the mark of its host, as in the head of that cell.
+    expect(hostTileState('h1', cells, { c1: session('c1', 'connected'), c2: session('c2', 'verifying' as never) }, { c2: {} })).toBe('waiting');
+    expect(hostTileState('h2', cells, {}, { c2: {} })).toBe('idle');
   });
 });
 

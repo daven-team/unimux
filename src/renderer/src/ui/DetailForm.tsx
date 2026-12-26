@@ -62,7 +62,7 @@ export function DetailForm({ children, submitLabel, onSubmit, busy = false, disa
   return (
     <form {...rest} ref={ref} noValidate className={cx('ui-detail-form', className)} data-testid={testId} onSubmit={submit} onInput={(e) => { goOn(); onInput?.(e); }} onFocus={(e) => { goOn(); onFocus?.(e); }}>
       <div ref={body} className="ui-detail-form__body" onPointerDown={goOn}>{children}</div>
-      <div className="ui-detail-form__foot">
+      <div className="ui-detail-form__foot" data-keeps-clear="">
         {problem != null && problem !== false ? <div className="ui-detail-form__problem">{problem}</div> : null}
         <div className="ui-detail-form__buttons">
           {secondary}

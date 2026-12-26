@@ -256,9 +256,9 @@ describe('Settings > Zaawansowane', () => {
     await click(title());
     expect(rowOf('cellGap')).not.toBeNull();
     await click(el('#settings-ssh-bar'));
-    // Put back by hand: it is not counted any more, but it stays under the pointer until the list is closed.
+    // Put back by hand: it stays under the pointer until the list is closed, and the number is that of the rows.
     expect(settings().sshStatusBar).toBe(true);
-    expect(title().textContent).toContain('(1)');
+    expect(title().textContent).toContain('(2)');
     expect(rowOf('ssh-bar')).not.toBeNull();
     expect(await axeViolations(box)).toEqual([]);
     await click(el('[data-testid="settings-leftovers-reset"]'));

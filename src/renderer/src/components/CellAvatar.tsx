@@ -1,6 +1,6 @@
 /**
- * Who works in a cell, with the mark of its state: the face of an own agent, the bare mark of a CLI, a prompt for a shell or the
- * initials of an SSH host. The colour of the cell is the soft tile behind it, and its tooltip has all the header has no room for.
+ * Who works in a cell, with the mark of its state: the face of an own agent, the bare mark of a CLI, a prompt for a shell or a
+ * server for an SSH host. The colour of the cell is the soft tile behind it, and its tooltip has all the header has no room for.
  */
 import { lazy, Suspense } from 'react';
 import { contextLevel } from '../../../shared/contextUsage';
@@ -18,7 +18,6 @@ import { Icon } from '../ui/Icon';
 import { useSessionCost } from '../usage/costStore';
 import { useCellDetail } from './CellState';
 import { ProviderIcon } from './ProviderIcons';
-import { hostInitials } from './ssh/SshConnectCard';
 import { StatusMark } from './StatusMark';
 
 const CellFace = lazy(() => import('./CellFace'));
@@ -74,7 +73,7 @@ export function CellAvatar({ cell, says, word, index, cli, name, host, isColored
       aria-label={`${action}: ${[name, word].filter(Boolean).join(', ')}`} aria-haspopup="menu" onClick={(e) => onOpen(e.currentTarget)}
     >
       <span className="cell-avatar" data-user-color={isColored ? '' : undefined}>
-        {isSsh ? <span className="cell-initials">{hostInitials(host?.label ?? '?')}</span>
+        {isSsh ? <Icon name="server" size={14} />
           : cell.agentRef ? <Suspense fallback={icon}><CellFace agentRef={cell.agentRef} size={FACE_PX}>{icon}</CellFace></Suspense> : icon}
       </span>
       {mark && <StatusMark kind={mark} className="cell-mark" />}

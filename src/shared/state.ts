@@ -3,7 +3,7 @@ import { DEFAULT_DELEGATION, normalizeDelegation } from './delegation';
 import { growLayout, isUsableLayout, layoutForCount, MAX_CELLS, removeArea, type GridLayout } from './layout';
 import { normalizeCellDir, normalizePresets } from './gridTemplates';
 import { DEFAULT_PROFILES, RETIRED_PROFILES, ensureProviderProfile } from './profiles';
-import { isLanguage } from './languages';
+import { isLanguage, type Language } from './languages';
 import { defaultShell, shellsForPlatform, type AppPlatform } from './platform';
 import { normalizePanelWidth, PANEL_LIMITS } from './panels';
 import { normalizePathMode } from './pathDrop';
@@ -199,13 +199,20 @@ export function addTab(s: AppState, projectId: string, input: NewTabInput): AppS
     cells.push(newCell(spec, spec.color ? undefined : nextCellColor(cells.map((cell) => cell.color))));
   }
   const color = input.color || nextCellColor(project.tabs.map((tab) => tab.color));
-  const tab: Tab = { id: uid(), color, name: input.name ?? nextTabName(project), layout: input.layout, cells };
+  const tab: Tab = { id: uid(), color, name: input.name ?? nextTabName(project, s.settings.language), layout: input.layout, cells };
   return mapProject(s, projectId, (p) => ({ ...p, tabs: [...p.tabs, tab], activeTabId: tab.id }));
 }
 
-function nextTabName(p: Project): string {
-  const used = new Set([...p.tabs, ...p.archive].map((t) => t.name));
-  for (let i = 1; ; i++) if (!used.has(`Grid ${i}`)) return `Grid ${i}`;
+/** What a grid is called in the languages of the app (the same words as `GRID_WORDS` in unimux-mcp). */
+const GRID_WORDS: Readonly<Record<Language, string>> = { en: 'Grid', pl: 'Siatka', de: 'Raster', es: 'Cuadrícula', fr: 'Grille', pt: 'Grelha' };
+const GRID_NAME = new RegExp(`^(?:${Object.values(GRID_WORDS).join('|')}) (\\d+)$`);
+
+/** "Siatka 3": in `language`, with a number no grid of the project has in any language. */
+export function nextTabName(p: Project, language: Language | null | undefined): string {
+  const used = new Set([...p.tabs, ...p.archive].map((t) => Number(GRID_NAME.exec(t.name)?.[1])));
+  let number = 1;
+  while (used.has(number)) number++;
+  return `${GRID_WORDS[language ?? 'en']} ${number}`;
 }
 
 /** Replaces a grid's layout (used to persist dragged divider positions). */

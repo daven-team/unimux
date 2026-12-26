@@ -17,7 +17,7 @@ export const gitMessages = {
   'bieżąca': ['current', 'aktuell', 'actual', 'actuelle', 'atual'],
   'Śledzi: {upstream}': ['Tracks: {upstream}', 'Verfolgt: {upstream}', 'Sigue: {upstream}', 'Suit : {upstream}', 'Acompanha: {upstream}'],
   'Konflikt scalania': ['Merge conflict', 'Merge-Konflikt', 'Conflicto de fusión', 'Conflit de fusion', 'Conflito de merge'],
-  'Przełączyć na gałąź „{branch}”?': ['Switch to branch “{branch}”?', 'Zu Branch „{branch}“ wechseln?', '¿Cambiar a la rama «{branch}»?', 'Passer à la branche « {branch} » ?', 'Mudar para o ramo “{branch}”?'],
+  'Przełączyć na gałąź „{branch}”?': ['Switch to branch “{branch}”?', 'Zu Branch „{branch}“ wechseln?', '¿Cambiar a la rama «{branch}»?', 'Passer à la branche « {branch} » ?', 'Mudar para o ramo «{branch}»?'],
   'Zmieni się zawartość plików w folderze projektu.': ['The files in the project folder will change.', 'Die Dateien im Projektordner ändern sich.', 'Cambiarán los archivos de la carpeta del proyecto.', 'Les fichiers du dossier du projet vont changer.', 'Os ficheiros na pasta do projeto vão mudar.'],
   'Przełącz': ['Switch', 'Wechseln', 'Cambiar', 'Changer', 'Mudar'],
   'Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.': [

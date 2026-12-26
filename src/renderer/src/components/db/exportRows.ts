@@ -1,4 +1,5 @@
 // "Eksportuj" of a table and of a result: the rows on the screen as a file.
+import { fileName } from '../../agent/chatText';
 import { rowsToCsv, rowsToJson } from '../../../../shared/dbSql';
 import type { DbValue } from '../../../../shared/db';
 import { tr } from '../../i18n';
@@ -10,7 +11,7 @@ async function exportRows(name: string, columns: readonly GridColumn[], rows: Db
   const text = format === 'csv' ? rowsToCsv(columns, rows) : rowsToJson(columns, rows);
   const safe = name.replace(/[\\/:*?"<>|\0]/g, '_').slice(0, 120) || 'result';
   const r = await window.mc.dbExport(`${safe}.${format}`, text);
-  if (r.ok) toast(tr('Wyeksportowano: {path}', { path: r.path ?? '' }));
+  if (r.ok) toast(tr('Wyeksportowano: {path}', { path: fileName(r.path ?? '') }), 'info', r.path);
   else if (!r.cancelled) toast(tr('Nie udało się zapisać pliku'), 'error');
 }
 

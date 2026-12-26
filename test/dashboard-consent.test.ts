@@ -79,7 +79,7 @@ describe('the consent dialog', () => {
   it('shows the whole new content of a changed script', async () => {
     const long = Array.from({ length: 3000 }, (_, i) => `line ${i}`).join('\n');
     await show(question({ reason: 'changed', files: [file('.unimux/dashboard/prs.js', long)] }));
-    expect(text()).toContain(en('Skrypt karty "{title}" się zmienił', { title: 'Open PRs' }));
+    expect(text()).toContain(en('Skrypt karty „{title}” się zmienił', { title: 'Open PRs' }));
     expect(find('consent-file-text')!.textContent).toBe(long);
   });
 

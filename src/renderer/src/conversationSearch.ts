@@ -1,5 +1,6 @@
 // Actions of the conversation search (1.0.9): where a found conversation can be resumed, and resuming it in the project
 // (or worktree) that holds its folder. A folder no project holds yet is added as a project first.
+import { fileName } from './agent/chatText';
 import { folderOwner, normalizeFolder, type ConvHit, type FolderProject } from '../../shared/convSearch';
 import { activeProject, activeTab, cellCwd, findCell, getProfile } from '../../shared/state';
 import type { AppState, SessionInfo } from '../../shared/types';
@@ -50,13 +51,13 @@ export async function resumeConversation(hit: ConvHit, target: 'newCell' | 'cell
   let owner = folderOwner(folderProjects(getS()), hit.cwd);
   if (!owner) {
     if (!hit.cwd || !(await window.mc.pathExists(hit.cwd).catch(() => false))) {
-      toast(tr('Folder tej rozmowy już nie istnieje: {path}', { path: hit.cwd || '?' }), 'error');
+      toast(tr('Folder tej rozmowy już nie istnieje: {path}', { path: fileName(hit.cwd) || '?' }), 'error', hit.cwd || undefined);
       return;
     }
     addProjectFolder(hit.cwd);
     owner = folderOwner(folderProjects(getS()), hit.cwd);
     if (!owner) return;
-    toast(tr('Dodano projekt {path}, żeby wznowić w nim rozmowę.', { path: hit.cwd }));
+    toast(tr('Dodano projekt {path}, żeby wznowić w nim rozmowę.', { path: fileName(hit.cwd) }), 'info', hit.cwd);
   }
   const wt = owner.worktree;
   const exists = wt ? await window.mc.pathExists(wt.path).catch(() => false) : true;

@@ -33,11 +33,8 @@
 .ssh-suggest-name { color: var(--text-primary); font-size: var(--text-md); }
 .ssh-suggest-meta { color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* The colour of a host: its icon tile opens the palette. Without a colour the neutral fill covers the one the palette starts with. */
-.color-swatch.ssh-icon-tile { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-md); height: var(--control-h-md); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); }
-.color-swatch.ssh-icon-tile:hover { transform: none; }
-.color-swatch.ssh-icon-tile.uncolored { color: var(--text-secondary); }
-.color-swatch.ssh-icon-tile.uncolored::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--surface-track); }
+/* The colour of a host: a circle as tall as the field beside it. */
+.ui-field > .color-swatch { width: var(--control-h-md); height: var(--control-h-md); }
 
 /* Keys. */
 .ssh-public-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h-sm); }

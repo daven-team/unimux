@@ -246,7 +246,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
             <Textarea autoGrow rows={2} maxRows={6} value={form.purpose} onChange={(purpose) => changeNewAgent({ purpose })} placeholder={tr('Np. sprawdza moje zmiany, zanim zrobię commit')} readOnly={isMaking} testId="agent-new-purpose" />
           </Field>
           <div inert={isMaking}><ModelRow form={form} provider={provider} views={views} /></div>
-          <div className="new-agent__foot">
+          <div className="new-agent__foot" data-keeps-clear="">
             <Button variant="ghost" size="lg" iconRight={isMore ? 'chevron-down' : 'chevron-right'} aria-expanded={isMore} aria-controls={isMore ? 'agent-new-more' : undefined} disabled={isMaking} testId="agent-new-more-toggle" onClick={() => setMore(!isMore)}>{tr('Więcej')}</Button>
             {!isMore && level === 'full' && <Chip tone="warning" testId="agent-new-full">{tr('Pełny dostęp')}</Chip>}
             {isMore && (

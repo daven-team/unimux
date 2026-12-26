@@ -26,6 +26,8 @@ interface SftpStore {
   transfersOpen: boolean;
   /** The host picker of the remote pane is open. */
   pickerOpen: boolean;
+  /** The user called the left panel back beside that list of hosts (shell/rightPanelStore.ts). */
+  isPanelCalled: boolean;
   /** A folder the remote pane should go to (set by "Otwórz SFTP tutaj" on the connected host); bumped by `seq`. */
   remoteGoto: { path: string; seq: number } | null;
   /** Counts the times the files of a server were asked for from outside: where one side shows, it is that one then. */
@@ -35,5 +37,9 @@ interface SftpStore {
 }
 
 export const useSftpStore = create<SftpStore>(() => ({
-  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], transferRun: new Set(), preparing: [], transfersOpen: false, pickerOpen: false, remoteGoto: null, serverSeq: 0, opProgress: {},
+  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], transferRun: new Set(), preparing: [], transfersOpen: false, pickerOpen: false, isPanelCalled: false, remoteGoto: null, serverSeq: 0, opProgress: {},
 }));
+
+/** Whether the side of the server is the list of hosts to choose from. */
+export const isPickingHost = ({ pickerOpen, session, sessionId }: Pick<SftpStore, 'pickerOpen' | 'session' | 'sessionId'>): boolean =>
+  pickerOpen || !session || (!sessionId && session.state !== 'error');
