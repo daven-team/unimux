@@ -108,7 +108,7 @@ beforeAll(async () => {
   const mc = strict('mc', {
     platform: 'win32', desk: strict('desk', desk), chat: strict('chat', { ...chat, media: strict('media', chat.media) }), applyStateEdit, openExternal, reportError,
     on: (event: string, listener: () => void) => { (on[event] ??= []).push(listener); return () => { on[event] = on[event].filter((l) => l !== listener); }; },
-    dashboards: strict('dashboards', {}), skills: strict('skills', {}),
+    dashboards: strict('dashboards', {}), skills: strict('skills', {}), windowControls: strict('windowControls', { isShown: async () => true }),
   });
   Object.assign(window, { mc });
   const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);

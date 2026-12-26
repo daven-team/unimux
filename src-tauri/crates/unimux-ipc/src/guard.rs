@@ -113,6 +113,7 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "desk:pinAgent",
     "desk:openInMain",
     "desk:openAttention",
+    "window:isShown",
 ];
 
 /// The ports of the small chat.
