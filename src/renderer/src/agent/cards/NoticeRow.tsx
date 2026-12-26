@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
@@ -12,10 +12,10 @@ import { composerField } from '../composerField';
 import { START_REFUSALS, startNotice } from '../nextStep';
 import { fixOf, toldText, useProviderFix } from '../providerFix';
 import { useThread } from '../threadIndex';
-import type { Entry } from '../threadModel';
+import { routedHere, type Entry } from '../threadModel';
 import { useThreadValue } from '../threadStore';
 import { chatWire } from '../wire';
-import { useRowThread } from './threadContext';
+import { RoutedRequests, useRowThread } from './threadContext';
 
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
   const { tr } = useI18n();
@@ -23,6 +23,8 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const provider = useThread(threadId)?.provider;
   const isLast = useThreadValue(threadId, (m) => startNotice(m) === id);
   const isWaiting = useThreadValue(threadId, (m) => m.queue.length > 0);
+  const requests = useThreadValue(threadId, (m) => routedHere(m, id));
+  const Routed = useContext(RoutedRequests);
   const settings = useStore((st) => st.s.settings);
   const [isSending, setSending] = useState(false);
   const code = START_REFUSALS[key];
@@ -44,7 +46,10 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
   const text = tr(key as MessageKey, params);
-  if (level === 'info') return <div className="chat-notice-line">{text}</div>;
+  if (level === 'info') {
+    const line = <div className="chat-notice-line">{text}</div>;
+    return Routed && requests ? <Routed ids={requests.split(',')}>{line}</Routed> : line;
+  }
   const raw = code === 'versionBlocked' || code === 'versionTooOld' ? text : null;
   if (fix) return <Problem raw={raw} action={fix.action} second={fix.second} testId={`chat-notice-${id}`}>{fix.text}</Problem>;
   if (fixes && provider) return <Problem raw={raw} announce={false} testId={`chat-notice-${id}`}>{toldText(fixes, provider, settings, tr)}</Problem>;

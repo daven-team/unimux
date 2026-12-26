@@ -5,7 +5,7 @@ import { isLongQuote } from './quotes';
 import type { ChatRow, RowKind } from './threadModel';
 
 const ESTIMATES: Partial<Record<RowKind, number>> = {
-  user: 56, assistant: 96, work: 36, approval: 28, question: 28, stopped: 40, error: 52, missed: 76, helpers: 40, madeAgent: 60,
+  user: 56, assistant: 96, work: 36, automatic: 36, approval: 28, question: 28, stopped: 40, error: 52, missed: 76, helpers: 40, madeAgent: 60,
 };
 const OTHER_ESTIMATE = 48;
 

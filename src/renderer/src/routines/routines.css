@@ -1,28 +1,32 @@
 /* Orchestration: the head of the chat of a group, the dialog of a group and the card
-   of a worktree that stayed. */
+   of a copy of the files that stayed. */
 
-.conductor-head { display: flex; flex: none; flex-direction: column; gap: var(--space-4); box-sizing: border-box; max-height: 45%; padding: var(--space-4) var(--space-7); border-bottom: 1px solid var(--border-subtle); overflow-y: auto; }
-.conductor-head > * { flex: none; }
-.conductor-head--member { flex-direction: row; align-items: center; justify-content: space-between; }
-.conductor-head__members { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); margin: 0; padding: 0; list-style: none; }
+.conductor-head { box-sizing: border-box; flex: none; padding: var(--space-3) var(--space-7); border-bottom: 1px solid var(--border-subtle); }
+.conductor-head--member { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.conductor-head__members { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; }
 .conductor-head__members > li { min-width: 0; max-width: 100%; }
-.conductor-head__routing { display: flex; align-items: center; gap: var(--space-4); }
 .conductor-head__line { flex: 1; min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-
-.conductor-request__held { margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.conductor-request__members { display: flex; flex-direction: column; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
-.conductor-work { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.conductor-work__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
 .conductor-member { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
 .conductor-member__open.ui-button { height: auto; min-height: var(--control-h-sm); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-pill); }
 .conductor-member__open > .ui-button__label { display: flex; min-width: 0; }
 .conductor-member__name { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
-.conductor-work__name { min-width: 0; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.conductor-work__state { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
-/* The start of an answer; the thread of the member has all of it. */
-.conductor-work__outcome { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
-.conductor-reply { display: flex; align-items: center; gap: var(--space-2); }
-.conductor-reply > .ui-input { flex: 1; min-width: 0; }
+
+/* A request in the conversation of the one who leads: a row for each who works on it (RequestRows.tsx). */
+.conductor-requests { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.conductor-request { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.conductor-request__text { max-width: 100%; margin: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.conductor-request__held { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.conductor-request__members { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; margin: 0; padding: 0; list-style: none; }
+.conductor-request__correct.ui-button { margin-left: calc(-1 * var(--space-4)); color: var(--text-secondary); font-weight: var(--weight-regular); }
+.conductor-work { display: flex; flex-direction: column; min-width: 0; }
+.conductor-work__head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; min-height: var(--control-h-sm); }
+.conductor-work__head .ui-button { min-width: 0; padding: 0 var(--space-2); }
+.conductor-work__name { min-width: 0; padding: 0 var(--space-2); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.conductor-work__state, .conductor-work__doing { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.conductor-work__doing { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.conductor-work__result { min-width: 0; padding-left: calc(20px + 2 * var(--space-2)); color: var(--text-secondary); font-size: var(--text-sm); }
+.conductor-work__outcome { display: -webkit-box; margin: 0; overflow: hidden; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.conductor-work__more.ui-button { margin-left: calc(-1 * var(--space-4)); color: var(--text-muted); font-weight: var(--weight-regular); }
 
 .conductor-reroute { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); max-width: 280px; max-height: 60vh; padding: var(--space-5); overflow-y: auto; }
 .conductor-reroute__note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
@@ -43,7 +47,6 @@
 .channel-form__lead > .ui-button:disabled { opacity: 1; }
 
 .chat-view > .worktree-card { flex: none; margin: var(--space-5) var(--space-7) 0; }
-.worktree-card { overflow-wrap: anywhere; }
 /* The Schedule and Workflows pages with their dialogs: layout only, the looks come from the primitives in ui/. */
 .schedule-page {
   display: flex; flex: none; flex-direction: column; gap: var(--space-7); box-sizing: border-box; width: 100%; max-width: 960px; min-width: 0; margin: 0 auto;

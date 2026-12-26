@@ -1,4 +1,4 @@
-/** What an archived thread left: a worktree with work in it. The user merges what they need and removes it here. */
+/** What an archived chat left: a copy of the files (a worktree) with work in it. The user merges what they need and removes it here. */
 import { useState, type JSX } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { removeThreadWorktree } from '../actions';
@@ -6,8 +6,8 @@ import { chatFailure } from '../agent/chatCall';
 import { failureText } from '../agent/chatErrors';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
-import { Button } from '../ui/Button';
-import { Callout } from '../ui/Callout';
+import { Icon } from '../ui/Icon';
+import { Problem } from '../ui/Problem';
 import './routines.css';
 
 export function WorktreeCard({ thread, projectPath }: { thread: ChatThread; projectPath: string }): JSX.Element | null {
@@ -24,26 +24,21 @@ export function WorktreeCard({ thread, projectPath }: { thread: ChatThread; proj
   }
 
   return (
-    <Callout
-      tone="warning"
-      className="worktree-card"
-      testId={`worktree-card-${id}`}
-      title={tr('Worktree tego wątku został na dysku')}
-      actions={(
-        <Button
-          size="sm"
-          testId={`worktree-remove-${id}`}
-          loading={isBusy}
-          onClick={() => {
+    <div className="worktree-card" title={worktree.path}>
+      <Problem
+        testId={`worktree-card-${id}`}
+        mark={<Icon name="branch" size={16} />}
+        announce={false}
+        action={{
+          label: tr('Usuń kopię'), loading: isBusy, testId: `worktree-remove-${id}`,
+          onClick: () => {
             setBusy(true);
             void remove().finally(() => setBusy(false));
-          }}
-        >
-          {tr('Sprawdź i usuń')}
-        </Button>
-      )}
-    >
-      {tr('Scal z brancha {branch} to, czego potrzebujesz, a potem usuń worktree: {path}', { branch: worktree.branch, path: worktree.path })}
-    </Callout>
+          },
+        }}
+      >
+        {tr('Zmiany tego agenta czekają w osobnej kopii plików, na gałęzi {branch}.', { branch: worktree.branch })}
+      </Problem>
+    </div>
   );
 }

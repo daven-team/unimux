@@ -22,6 +22,7 @@ import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
+import { shownTitle } from './machineLine';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -97,7 +98,7 @@ function ParentLink({ threadId }: { threadId: string }) {
   const { name } = useAgent(parent?.agentRef ?? '', parent?.provider);
   if (!parent) return null;
   return (
-    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={parent.title || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
+    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={shownTitle(parent.title) || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
       {name}
     </Button>
   );
@@ -193,6 +194,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
   }, [thread.provider, isOwnModel, reported]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isRenaming, setRenaming] = useState(false);
   const { name } = useAgent(thread.agentRef, thread.provider);
+  const title = shownTitle(thread.title);
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const items = (): MenuItem[] => [
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
@@ -216,7 +218,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
         ? (
           <RenameField
             className="chat-head__rename"
-            title={thread.title}
+            title={title}
             testId="chat-rename-field"
             onDone={(next, isByKey) => {
               setRenaming(false);
@@ -225,7 +227,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
             }}
           />
         )
-        : thread.title && thread.title !== name && <h2 className="chat-head__title" title={thread.title}>{thread.title}</h2>}
+        : title && title !== name && <h2 className="chat-head__title" title={title}>{title}</h2>}
       chip={<FullAccessChip permission={permission} />}
       model={<ThreadModel form="pill" thread={thread} openKey={thread.id} onChange={(choice) => void chooseThreadModel(thread, choice)} />}
       menu={<>{actions}<MoreButton items={items} /></>}

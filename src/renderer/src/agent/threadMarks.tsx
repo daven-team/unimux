@@ -6,6 +6,7 @@ import { Badge } from '../ui/Badge';
 import { cx } from '../ui/cx';
 import { StatusMark as StateMark } from '../components/StatusMark';
 import { markOf, wordOf, type AppState } from '../../../shared/stateMarks';
+import { shownTitle } from './machineLine';
 import type { AgentStatus } from './agentDirectory';
 import './agentList.css';
 
@@ -59,5 +60,5 @@ export function UnreadBadge({ count }: { count: number }) {
 /** The title of a thread; a new one has none until its first turn. */
 export function useThreadTitle(): (thread: ChatThread) => string {
   const { tr } = useI18n();
-  return ({ title }) => title || tr('Nowy czat');
+  return ({ title }) => shownTitle(title) || tr('Nowy czat');
 }

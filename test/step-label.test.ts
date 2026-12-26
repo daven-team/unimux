@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ChatItem, ItemBody, ThreadEvent } from '../src/shared/chatEvents';
-import { translate } from '../src/shared/i18n';
-import { stepLabel } from '../src/shared/stepLabel';
+import { translate, type MessageKey } from '../src/shared/i18n';
+import { pastLabel, stepLabel } from '../src/shared/stepLabel';
 
 const said = (body: ItemBody): string | null => {
   const label = stepLabel({ id: 'i', turnId: 't', startedAt: 1, endedAt: null, ...body } as ChatItem);
@@ -79,6 +79,13 @@ describe('the label of a step', () => {
     expect(said({ kind: 'webSearch', query: 'my secret', results: null })).toBe('Searching the web');
     expect(said({ kind: 'subagent', name: 'Reviewer', description: '', status: 'running' })).toBe('Waiting for the subagent: Reviewer');
     expect(said({ kind: 'reasoning', text: 'x' })).toBeNull();
+  });
+
+  it('speaks in the past of a step that is over, and does not claim what did not happen', () => {
+    const over = (key: string, isUndone = false) => { const label = pastLabel({ key, params: { name: 'a.ts', count: '2' } } as never, isUndone) as { key: MessageKey; params: Record<string, string> }; return translate('en', label.key, label.params); };
+    expect(['Zmienia {name}', 'Uruchamia testy', 'Czyta {name}', 'Szuka w plikach'].map((key) => over(key))).toEqual(['Changed a.ts', 'Ran the tests', 'Read a.ts', 'Searched the files']);
+    expect(['Zmienia {name}', 'Uruchamia testy', 'Czyta {name}', 'Szuka w plikach'].map((key) => over(key, true))).toEqual(['a.ts was not changed', 'The command was not run', 'a.ts was not read', 'Searched the files']);
+    expect(pastLabel({ text: 'Read three files' })).toEqual({ text: 'Read three files' });
   });
 
   it('masks a name before it cuts it', () => {

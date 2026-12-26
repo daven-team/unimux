@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
+import { machineTextOf } from '../../../shared/machineText';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getS, toast } from '../store';
 import { Button } from '../ui/Button';
@@ -17,6 +18,7 @@ import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, remov
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
+import { useMachineLine } from './machineLine';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
 import { useShownCard } from './questionAnswer';
@@ -86,6 +88,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 function Queue({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const sendKey = useSendKey();
+  const lineOf = useMachineLine(useThread(threadId));
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
   const isWorking = useThreadValue(threadId, (m) => m.working);
@@ -330,13 +333,15 @@ function Queue({ threadId }: { threadId: string }) {
           }
           const unseen = attachments.filter(({ media }) => media && item.unseen?.includes(media.id));
           const isSendable = canSend && unseen.length === 0;
+          // Nobody edits what unimux wrote: it is a line that says what it means.
+          const isMachine = machineTextOf(text) !== null;
           return (
             <Fragment key={id}>
               <li
                 className={cx('chat-queue__item', drag?.id === id && 'is-dragged', drag !== null && drag.over === i && drag.id !== id && 'is-over')}
                 data-testid={`chat-queue-item-${id}`}
                 draggable
-                onContextMenu={(e) => openRow(e, item, isSendable)}
+                onContextMenu={isMachine ? undefined : (e) => openRow(e, item, isSendable)}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', text);
@@ -356,12 +361,12 @@ function Queue({ threadId }: { threadId: string }) {
                   setDrag(null);
                 }}
               >
-                <Button
+                {isMachine ? <div className="chat-queue__row chat-queue__row--machine" data-row={id} tabIndex={-1}><div className="chat-queue__text">{lineOf(text)}</div></div> : <Button
                   variant="ghost" className="chat-queue__row" data-row={id} aria-describedby={editHint} aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} testId={`chat-queue-edit-${id}`}
                   onKeyDown={(e) => onRowKey(e, id)} onClick={() => setEditing(editOf(item))}
                 >
                   <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
-                </Button>
+                </Button>}
                 <span className="chat-queue__actions">
                   {isSendable && <IconButton icon="arrow-up" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
                   <IconButton icon="trash" size="sm" label={tr('Usuń')} testId={`chat-queue-remove-${id}`} onClick={() => remove(id)} />

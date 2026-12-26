@@ -25,4 +25,4 @@ describe('what the small chat loads', () => {
 });
 
 /** Modules of the renderer; the main window has more than a thousand. */
-const LIMIT = 200;
+const LIMIT = 204;

@@ -7,6 +7,7 @@ import { agentStatus, BUILTIN, type AgentSummary } from '../agent/agentDirectory
 import { archiveThreads, leaveDraft, useAgentUi } from '../agent/agentUi';
 import { contentOf, draftKey, isEmptyContent } from '../agent/composerContent';
 import { forgetComposer } from '../agent/composerDrafts';
+import { shownTitle } from '../agent/machineLine';
 import { listThreads, whenThread } from '../agent/threadIndex';
 import { tr } from '../i18n';
 import { forgetChoice } from '../models/choice';
@@ -63,7 +64,7 @@ async function chatNotes(threads: readonly ChatThread[]): Promise<string[]> {
   const working = threads.filter((t) => agentStatus([t]) === 'working');
   const asking = threads.filter((t) => agentStatus([t]) === 'needsYou' || t.openQuestions);
   const waiting = threads.filter((_, i) => queued[i]);
-  const about = (some: readonly ChatThread[]) => ({ count: some.length, names: namesList(some.map((t) => t.title || tr('Nowy czat'))) });
+  const about = (some: readonly ChatThread[]) => ({ count: some.length, names: namesList(some.map((t) => shownTitle(t.title) || tr('Nowy czat'))) });
   return [
     ...(elsewhere.length > 0 ? [tr('Dotyczy to też czatów w innych projektach: {names}.', { names: namesList(elsewhere) })] : []),
     ...(working.length > 0 ? [tr('Pracujące czaty ({count}): {names}. Zostaną zatrzymane.', about(working))] : []),

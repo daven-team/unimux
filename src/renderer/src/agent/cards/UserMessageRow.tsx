@@ -7,13 +7,12 @@ import { useRowThread } from './threadContext';
 import { UserText } from './UserText';
 
 /** Pictures unimux keeps are drawn; what is only a path, like all of an older message, is a name. */
-export function UserMessageRow({ entry: { id, text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
+export function AttachedFiles({ attachments }: Pick<Extract<Entry, { kind: 'user' }>, 'attachments'>) {
   const threadId = useRowThread();
   const pictures = attachments.flatMap(({ media }) => (media?.kind === 'image' ? [media] : []));
   const names = attachments.filter(({ media }) => media?.kind !== 'image');
   return (
-    <div className="chat-user">
-      {text && <UserText id={`${threadId}/${id}`} text={text} />}
+    <>
       <MediaThumbs owner={{ thread: threadId }} items={pictures} size="md" max={pictures.length} />
       {names.length > 0 && (
         <div className="chat-user__files">
@@ -25,6 +24,16 @@ export function UserMessageRow({ entry: { id, text, attachments } }: { entry: Ex
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+export function UserMessageRow({ entry: { id, text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
+  const threadId = useRowThread();
+  return (
+    <div className="chat-user">
+      {text && <UserText id={`${threadId}/${id}`} text={text} />}
+      <AttachedFiles attachments={attachments} />
     </div>
   );
 }

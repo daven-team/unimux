@@ -1,0 +1,73 @@
+/** What unimux, an automation or another agent wrote to the agent: one quiet line that says what it means, the full text folded. */
+import { agentName, taskReason } from '../../../../shared/conductor';
+import { machineTextOf, type MachineText } from '../../../../shared/machineText';
+import { useI18n } from '../../i18n';
+import { useChannel, useMemberName } from '../../routines/memberNames';
+import { useStore } from '../../store';
+import { Button } from '../../ui/Button';
+import { AssistantMarkdown } from '../AssistantMarkdown';
+import { useMachineLine } from '../machineLine';
+import { useThread } from '../threadIndex';
+import type { Entry } from '../threadModel';
+import { useExpanded } from './entries';
+import { useRowThread } from './threadContext';
+import { AttachedFiles } from './UserMessageRow';
+
+type NameOf = (name: string) => string;
+
+/** The answers name a member as its file does; here it goes by the name the user knows. */
+function useAnswerName(channelId: string | undefined): NameOf {
+  const members = useChannel(channelId)?.memberAgentRefs ?? [];
+  const nameOf = useMemberName();
+  return (name) => {
+    const ref = members.find((member) => agentName(member) === name);
+    return ref === undefined ? name : nameOf(ref);
+  };
+}
+
+function Answers({ members, nameOf }: { members: Extract<MachineText, { kind: 'answers' }>['members']; nameOf: NameOf }) {
+  const { tr } = useI18n();
+  return members.map(({ name, text, isAnswer }, i) => (
+    <section key={i} className="chat-automatic__answer">
+      <h3 className="chat-automatic__name">{nameOf(name)}</h3>
+      {isAnswer ? <AssistantMarkdown text={text} streaming={false} /> : <p className="chat-automatic__none">{taskReason(text, tr)}</p>}
+    </section>
+  ));
+}
+
+/** The words of the tasks and messages a notice tells about, while unimux still has them; else the notice itself. */
+function useFullText(text: string, told: MachineText | null): { text: string; isRaw: boolean } {
+  const automation = useStore((st) => st.s.automation);
+  if (!told) return { text, isRaw: false };
+  if (told.kind === 'answers') return { text: '', isRaw: false };
+  if (told.body) return { text: told.body, isRaw: false };
+  const words = told.kind === 'wait' ? [] : told.items.flatMap(({ what, id }) => (
+    what === 'task' ? automation.tasks.find((t) => t.id === id)?.prompt : automation.messages.find((m) => m.id === id)?.text) ?? []);
+  return words.length > 0 ? { text: words.join('\n\n---\n\n'), isRaw: false } : { text, isRaw: true };
+}
+
+export function AutomaticRow({ entry: { id, text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
+  const threadId = useRowThread();
+  const thread = useThread(threadId);
+  const nameOf = useAnswerName(thread?.channelId);
+  const lineOf = useMachineLine(thread);
+  const [isOpen, toggle] = useExpanded(`automatic:${threadId}/${id}`);
+  const told = machineTextOf(text);
+  const full = useFullText(text, told);
+  const line = lineOf(text, nameOf);
+  return (
+    <div className="chat-automatic">
+      {/* The list keeps the row in its place by the class (`onClickCapture`). */}
+      <Button className="chat-work__toggle chat-automatic__toggle" variant="ghost" size="sm" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} title={line} testId="chat-automatic-toggle" onClick={toggle}>
+        {line}
+      </Button>
+      {isOpen && (
+        <div className="chat-automatic__text">
+          {told?.kind === 'answers' ? <Answers members={told.members} nameOf={nameOf} />
+            : full.isRaw ? <p className="chat-automatic__none">{full.text}</p> : <AssistantMarkdown text={full.text} streaming={false} />}
+          <AttachedFiles attachments={attachments} />
+        </div>
+      )}
+    </div>
+  );
+}

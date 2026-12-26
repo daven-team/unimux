@@ -1,13 +1,12 @@
 /** The conductor channels as the window knows them, and what the user does with them. */
 import { useEffect, useMemo, useState } from 'react';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
-import { agentName, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
-import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
+import type { ConductorChannel, ConductorRequestView } from '../../../shared/conductor';
+import { useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
 import { setChannels, useAllChannels } from '../agent/channelIndex';
-import { withFolderTrust } from '../agent/folderTrust';
 import { initThreadIndex, listThreads, noteThread, useThreads } from '../agent/threadIndex';
 import { tr } from '../i18n';
 import { toast } from '../store';
@@ -20,15 +19,18 @@ export function useChannels(projectId: string): readonly ConductorChannel[] {
 }
 
 /** The threads of a channel, the last used first. */
-export function useChannelThreads({ id, projectId }: ConductorChannel): readonly ChatThread[] {
+export function useChannelThreads({ id, projectId }: Pick<ConductorChannel, 'id' | 'projectId'>): readonly ChatThread[] {
   const threads = useThreads({ projectId });
   return useMemo(() => threads.filter((t) => t.channelId === id), [threads, id]);
 }
 
-/** The requests of a channel, the oldest first, read again whenever they change. */
-export function useRequests(channelId: string): readonly ConductorRequestView[] {
-  const [read, setRead] = useState<{ of: string; requests: readonly ConductorRequestView[] }>({ of: channelId, requests: [] });
+const NO_REQUESTS: readonly ConductorRequestView[] = [];
+
+/** The requests of a channel, the oldest first, read again whenever they change; none without a channel. */
+export function useRequests(channelId: string | undefined): readonly ConductorRequestView[] {
+  const [read, setRead] = useState<{ of?: string; requests: readonly ConductorRequestView[] }>({ requests: NO_REQUESTS });
   useEffect(() => {
+    if (channelId === undefined) return undefined;
     // The answers may come in another order than the questions.
     let last = 0;
     const load = () => {
@@ -42,7 +44,7 @@ export function useRequests(channelId: string): readonly ConductorRequestView[] 
       off();
     };
   }, [channelId]);
-  return read.of === channelId ? read.requests : [];
+  return read.of === channelId ? read.requests : NO_REQUESTS;
 }
 
 /** The agent of a member, for its face; a cell or an agent that is gone has none. */
@@ -50,27 +52,8 @@ export function useMemberAgent(ref: string): AgentSummary | undefined {
   return useAgentDirectory().find((a) => a.agentRef === ref);
 }
 
-export function routingLine(req: ConductorRequestView, name: (ref: string) => string): string {
-  const names = req.routedTo.map((ref) => (req.queued.includes(ref) ? tr('{name} (czeka)', { name: name(ref) }) : name(ref)));
-  return tr('Przekazuję do: {names}', { names: names.join(', ') });
-}
-
 /** Whoever has something of a request: those it goes to, then those it no longer goes to that had begun. */
 export const requestMembers = ({ routedTo, tasks }: ConductorRequestView): string[] => [...new Set([...routedTo, ...Object.keys(tasks)])];
-
-/** A name as the routing compares mentions (Rust `mention_key`). */
-const mentionKey = (ref: string): string => agentName(ref).replace(/[-_\s]/g, '').toLowerCase();
-
-/**
- * Whether "@name: text" reaches just this member: not when the name is shared, also as the shown name of another one, means
- * everyone, or the text goes on with a mention of its own (Rust `route_message` ignores them all when one is unknown).
- */
-export function canMention(ref: string, members: readonly string[], text: string): boolean {
-  const key = mentionKey(ref);
-  const file = agentName(ref).toLowerCase();
-  if (members.some((m) => m !== ref && nameOfAgent(m).toLowerCase() === file)) return false;
-  return key !== 'all' && key !== 'wszyscy' && !text.trimStart().startsWith('@') && members.filter((m) => mentionKey(m) === key).length === 1;
-}
 
 /** Why a change of a channel or of a request failed: the conductor says in the language of the app why it refuses. */
 const reason = (failure: ChatFailure): string =>
@@ -133,11 +116,3 @@ export const reroute = (channelId: string, requestId: string, members: string[])
 /** Stops what a member does or is about to begin for one request; the conductor closes its task and says so. */
 export const stopTask = (channelId: string, requestId: string, member: string): Promise<boolean> =>
   ran(() => window.mc.chat.channels.stopTask(channelId, requestId, member), (failure) => tr('Nie udało się zatrzymać agenta: {error}', { error: reason(failure) }));
-
-/** Sends a message to one member: through the thread of the lead, so that it becomes a request, else to its own thread. */
-export function replyToMember({ memberAgentRefs }: ConductorChannel, lead: ChatThread, member: { ref: string; thread?: ChatThread }, text: string): Promise<boolean> {
-  const isMention = canMention(member.ref, memberAgentRefs, text) || !member.thread;
-  // The colon ends the name: "@claude Code is wrong" would name Claude Code and lose a word.
-  const [threadId, message] = isMention ? [lead.id, `@${agentName(member.ref)}: ${text}`] : [member.thread!.id, text];
-  return ran(() => withFolderTrust(() => window.mc.chat.send(threadId, { text: message, attachments: [] }, 'queue')), (failure) => tr('Nie udało się wysłać: {error}', { error: tr(failureText(failure)) }));
-}

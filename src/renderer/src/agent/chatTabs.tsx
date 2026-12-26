@@ -8,6 +8,7 @@ import { useStore } from '../store';
 import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, moodOf } from './agentDirectory';
 import { openThread, useAgent, useAgentUi } from './agentUi';
+import { shownTitle } from './machineLine';
 import { useThread, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge } from './threadMarks';
 
@@ -37,7 +38,7 @@ function Face({ chatKey }: PartProps) {
 
 function Title({ chatKey }: PartProps) {
   const { thread, agent } = useChat(chatKey);
-  return thread?.title || agent.name;
+  return shownTitle(thread?.title ?? '') || agent.name;
 }
 
 function Mark({ chatKey }: PartProps) {
@@ -63,7 +64,7 @@ export function ChatTabs(): null {
   const threads = useThreads();
   const front = useAgentUi(frontOf);
   const { thread, agent } = useChat(front ?? DRAFT);
-  const frontName = front === null ? null : [thread?.title, agent.name].filter(Boolean).join(', ');
+  const frontName = front === null ? null : [shownTitle(thread?.title ?? ''), agent.name].filter(Boolean).join(', ');
 
   const chats = useMemo((): OpenChat[] => {
     const agentMode = agentModeSettingsOf(settings);

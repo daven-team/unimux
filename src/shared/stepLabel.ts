@@ -253,3 +253,26 @@ export function stepLabel(item: ChatItem): StepLabel | null {
     default: return null;
   }
 }
+
+/** What each label says once the step is over, and what it says when nothing came of it. */
+const PAST = {
+  'Uruchamia testy': ['Uruchomiono testy', 'Nie uruchomiono polecenia'],
+  'Instaluje pakiety': ['Zainstalowano pakiety', 'Nie uruchomiono polecenia'],
+  'Uruchamia {name}': ['Uruchomiono {name}', 'Nie uruchomiono polecenia'],
+  'Uruchamia polecenie': ['Uruchomiono polecenie', 'Nie uruchomiono polecenia'],
+  'Zmienia {name}': ['Zmieniono {name}', 'Nie zmieniono {name}'],
+  'Zmienia pliki': ['Zmieniono pliki', 'Nie zmieniono plików'],
+  'Zmienia pliki: {count}': ['Zmieniono pliki: {count}', 'Nie zmieniono plików'],
+  'Czyta {name}': ['Przeczytano {name}', 'Nie przeczytano {name}'],
+  'Szuka w plikach': ['Przeszukano pliki', null],
+  'Używa {name}': ['Użyto {name}', null],
+  'Szuka w internecie': ['Przeszukano internet', null],
+  'Czeka na subagenta: {name}': ['Subagent: {name}', null],
+} as const satisfies Partial<Record<MessageKey, readonly [MessageKey, MessageKey | null]>>;
+
+/** The label of a step that runs no more. `isUndone`: it was refused, or it failed and changed or read nothing. */
+export function pastLabel(label: StepLabel, isUndone = false): StepLabel {
+  if (!('key' in label) || !Object.hasOwn(PAST, label.key)) return label;
+  const [done, undone] = PAST[label.key as keyof typeof PAST];
+  return { ...label, key: isUndone && undone || done };
+}

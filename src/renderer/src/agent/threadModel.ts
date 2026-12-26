@@ -8,6 +8,7 @@ import type {
   Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
+import { machineTextOf } from '../../../shared/machineText';
 import { madeAgentRef } from '../../../shared/madeAgent';
 import type { ChatFailure } from './chatErrors';
 import { partsOf } from './quotes';
@@ -84,6 +85,8 @@ export interface ThreadModel {
 
 export type RowKind =
   | 'user' | 'assistant' | 'plan' | 'subagent' | 'media' | 'approval' | 'question' | 'error' | 'notice'
+  /** What unimux, an automation or another agent wrote to the agent: no words of the user. */
+  | 'automatic'
   /** Steps that follow each other, a line for each. */
   | 'steps'
   /** The one row of the steps of a finished turn (`Folding`). */
@@ -1169,6 +1172,8 @@ function foldedSteps(m: ThreadModel, live: string | null = null): FoldedSteps {
   return { steps, lastSteps };
 }
 
+const KEPT_COPY_KEY = 'Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.';
+
 /** The notices that say again what another row says: a sign-in after a turn that failed for want of it, and one that comes once more. */
 function repeatedNotices(m: ThreadModel): ReadonlySet<string> {
   const repeated = new Set<string>();
@@ -1185,12 +1190,31 @@ function repeatedNotices(m: ThreadModel): ReadonlySet<string> {
       continue;
     }
     if (needsSignIn && entry.key === SIGN_IN_KEY || hasExpired && entry.key === EXPIRED_KEY) repeated.add(key);
+    // The card of the archived chat says it, with what to do about it (`WorktreeCard`).
+    if (entry.key === KEPT_COPY_KEY) {
+      repeated.add(key);
+      continue;
+    }
     const says = JSON.stringify([entry.key, entry.params]);
     const before = told.get(says);
     if (before !== undefined) repeated.add(before);
     told.set(says, key);
   }
   return repeated;
+}
+
+const ROUTED_KEY = 'Przekazuję do: {names}';
+
+/** The requests of a group whose rows stand at the notice `id`: at the newest one that says to whom they went. */
+export function routedHere(m: ThreadModel, id: string): string {
+  const entry = m.entries.get(id);
+  const ids = entry?.kind === 'notice' && entry.key === ROUTED_KEY ? entry.params?.requests?.split(',').filter(Boolean) ?? [] : [];
+  if (ids.length === 0) return '';
+  const later = new Set(m.order.slice(m.order.indexOf(id) + 1).flatMap((key) => {
+    const other = m.entries.get(key);
+    return other?.kind === 'notice' && other.key === ROUTED_KEY ? other.params?.requests?.split(',') ?? [] : [];
+  }));
+  return ids.filter((request) => !later.has(request)).join(',');
 }
 
 /** A pause this long before a message of the user is worth a word. */
@@ -1240,7 +1264,7 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
   const missed = m.order.filter((key, i) => i > lastUser && isUnanswered(m.entries.get(key)));
   const repeated = repeatedNotices(m);
   const add = (row: ChatRow): void => {
-    if (row.kind === 'user') isAsked = true;
+    if (row.kind === 'user' || row.kind === 'automatic') isAsked = true;
     else if (isAsked && row.kind !== 'notice') {
       row.isReply = true;
       isAsked = false;
@@ -1337,6 +1361,7 @@ function rowKind(entry: Exclude<Entry, { kind: 'turnEnd' }>): RowKind {
   switch (entry.kind) {
     case 'item': return ITEM_ROWS[entry.item.kind];
     case 'approval': return entry.request.kind === 'question' ? 'question' : 'approval';
+    case 'user': return entry.isAutomatic || machineTextOf(entry.text) ? 'automatic' : 'user';
     default: return entry.kind;
   }
 }
