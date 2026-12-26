@@ -1,6 +1,7 @@
 //! unimux 1.3.0: the usage ledger (token and cost observations, prices, plans and reports).
 pub const CRATE_PURPOSE: &str = "usage ledger";
 
+mod day_sums;
 pub mod days;
 pub mod ledger;
 pub mod plans;

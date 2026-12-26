@@ -11,8 +11,10 @@
 //! larger (one API call written on several transcript lines ends with its final count).
 //!
 //! A record of a model without a price has no cost; `price_unpriced` gives it one once the price table knows the model.
+//!
+//! Reports add up the days kept in memory (`day_sums`): every write of `records` has to forget the days it touched.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +25,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, named_params
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::{ObservationSource, TokenCounts, TurnActivity, UsageObservation};
 
+use crate::day_sums::{self, DaySum};
 use crate::days;
 use crate::pricing::{PriceTable, sha256_hex};
 
@@ -270,12 +273,19 @@ fn move_aside(path: &Path) -> Result<(), LedgerError> {
     Ok(())
 }
 
+/// The sums of a day.
+pub(crate) type DaySums = Arc<Vec<DaySum>>;
+
 /// The SQLite usage ledger.
 pub struct Ledger {
     writer: Option<Mutex<Connection>>,
     reader: Mutex<Connection>,
     day_of: Arc<dyn Fn(i64) -> String + Send + Sync>,
     backfill: Mutex<BackfillStatus>,
+    /// The days read so far. Locked before the reader, and never while the writer is.
+    days: Mutex<BTreeMap<String, DaySums>>,
+    #[cfg(test)]
+    pub(crate) days_read: std::sync::atomic::AtomicU64,
     /// Keeps a test's temporary folder alive until the connections above are closed (fields drop in order).
     #[cfg(test)]
     pub(crate) temp: Option<tempfile::TempDir>,
@@ -309,6 +319,9 @@ impl Ledger {
             reader: Mutex::new(opened.reader),
             day_of,
             backfill: Mutex::new(BackfillStatus::default()),
+            days: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            days_read: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
             temp: None,
         })
@@ -337,6 +350,39 @@ impl Ledger {
         Ok(f(&conn)?)
     }
 
+    /// The sums of each day from `from` through `to` (`YYYY-MM-DD`, inclusive), oldest first; a day not known yet is read.
+    /// The locks are held for one day at a time, so a writer gets its turn in between.
+    pub(crate) fn sums(&self, from: &str, to: &str) -> Result<Vec<DaySums>, LedgerError> {
+        (0..=days::days_between(from, to))
+            .map(|i| {
+                let day = days::add_days(from, i);
+                let mut known = self.days.lock();
+                if let Some(sums) = known.get(&day) {
+                    return Ok(sums.clone());
+                }
+                #[cfg(test)]
+                self.days_read.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let sums: DaySums = Arc::new(self.read(|conn| day_sums::read_day(conn, &day))?);
+                known.insert(day, sums.clone());
+                Ok(sums)
+            })
+            .collect()
+    }
+
+    /// Drops the days before `oldest`, which no report asks for any more.
+    pub(crate) fn keep_days_from(&self, oldest: &str) {
+        self.days.lock().retain(|day, _| day.as_str() >= oldest);
+    }
+
+    /// Forgets days whose records changed. Only after the commit, else a report could read and keep the old records again.
+    fn forget_days(&self, changed: &BTreeSet<String>) {
+        self.days.lock().retain(|day, _| !changed.contains(day));
+    }
+
+    fn forget_all_days(&self) {
+        self.days.lock().clear();
+    }
+
     /// Inserts a batch in one transaction and returns the number of new rows. Existing rows get their empty
     /// attribution filled and, when the new output is larger, the new counts and costs.
     pub fn insert(&self, batch: &[UsageObservation], prices: &PriceTable) -> Result<usize, LedgerError> {
@@ -348,7 +394,8 @@ impl Ledger {
                 (o, day, cost)
             })
             .collect();
-        self.write(|conn| {
+        let mut changed: BTreeSet<String> = rows.iter().map(|(_, day, _)| day.clone()).collect();
+        let result = self.write(|conn| {
             let tx = conn.transaction()?;
             let mut added = 0;
             {
@@ -376,7 +423,7 @@ impl Ledger {
                         rate_basis_id = CASE WHEN :larger THEN :basis ELSE rate_basis_id END
                      WHERE record_id = :id",
                 )?;
-                let mut old_output = tx.prepare("SELECT output FROM records WHERE record_id = ?1")?;
+                let mut old = tx.prepare("SELECT output, day FROM records WHERE record_id = ?1")?;
                 for (o, day, cost) in &rows {
                     if let Some(c) = cost {
                         basis.execute(params![c.rate_basis_id, c.rate_basis_json])?;
@@ -399,7 +446,9 @@ impl Ledger {
                         added += 1;
                         continue;
                     }
-                    let before: Option<i64> = old_output.query_row(params![id], |r| r.get(0)).optional()?.flatten();
+                    // A later line of one call may lie past midnight: the record stays in the day of the first one.
+                    let (before, old_day): (Option<i64>, String) = old.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                    changed.insert(old_day);
                     let larger = n(t.output).unwrap_or(0) > before.unwrap_or(0);
                     update.execute(named_params! {
                         ":id": id, ":cell": o.cell_id, ":thread": o.thread_id, ":agent": o.agent_id,
@@ -412,7 +461,9 @@ impl Ledger {
             }
             tx.commit()?;
             Ok(added)
-        })
+        });
+        self.forget_days(&changed);
+        result
     }
 
     /// Prices the records that have no cost with a table they were not looked up in yet (a new version knows more models), in
@@ -421,7 +472,7 @@ impl Ledger {
         if self.meta(PRICES_ID).as_deref() == Some(prices.id()) {
             return Ok(0);
         }
-        self.write(|conn| {
+        let result = self.write(|conn| {
             let tx = conn.transaction()?;
             let mut found = Vec::new();
             {
@@ -458,7 +509,11 @@ impl Ledger {
             tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![PRICES_ID, prices.id()])?;
             tx.commit()?;
             Ok(found.len())
-        })
+        });
+        if result != Ok(0) {
+            self.forget_all_days();
+        }
+        result
     }
 
     /// Records a finished turn. A turn seen again keeps its first time and gains `has_usage` once any sighting had it.
@@ -644,14 +699,16 @@ impl Ledger {
     /// Clears every record, rate basis, checkpoint, counter, activity row and meta value, so the next backfill reads
     /// everything again. Live sessions describe the running app and stay.
     pub fn reset(&self) -> Result<(), LedgerError> {
-        self.write(|conn| {
+        let result = self.write(|conn| {
             let tx = conn.transaction()?;
             tx.execute_batch(
                 "DELETE FROM records; DELETE FROM rate_basis; DELETE FROM checkpoints; DELETE FROM counters;
                  DELETE FROM activity; DELETE FROM meta;",
             )?;
             tx.commit()
-        })
+        });
+        self.forget_all_days();
+        result
     }
 }
 

@@ -26,7 +26,7 @@ use crate::ledger::{BackfillStatus, Checkpoint, Ledger, LedgerError, LedgerStatu
 use crate::plans::{AccountBilling, Billing, PlanInfo, PlanOverride, PlanTable, paid_for_period, resolve_plans};
 use crate::pricing::PriceTable;
 use crate::priority;
-use crate::report::{CostQuery, ReportQuery, SessionCost, UsageReport};
+use crate::report::{CostQuery, REPORT_DAYS, ReportQuery, SessionCost, UsageReport};
 use crate::scan::{
     BackfillRoots, ScanResult, Transcript, TranscriptKind, is_subagent_transcript, list_transcripts, scan_claude, scan_codex,
 };
@@ -73,8 +73,6 @@ pub struct LedgerChange {
 pub struct LedgerTuning {
     /// At most one `changed` call per this many ms.
     pub throttle_ms: i64,
-    /// How long a report stays cached when nothing changes.
-    pub report_ttl_ms: i64,
     /// A report queues a catch-up pass when the last pass is older than this.
     pub report_catch_up_ms: i64,
     /// A cost query queues a catch-up pass when the last pass is older than this.
@@ -85,13 +83,7 @@ pub struct LedgerTuning {
 
 impl Default for LedgerTuning {
     fn default() -> Self {
-        LedgerTuning {
-            throttle_ms: 15_000,
-            report_ttl_ms: 60_000,
-            report_catch_up_ms: 60_000,
-            costs_catch_up_ms: 600_000,
-            file_pause_ms: 5,
-        }
+        LedgerTuning { throttle_ms: 15_000, report_catch_up_ms: 60_000, costs_catch_up_ms: 600_000, file_pause_ms: 5 }
     }
 }
 
@@ -138,8 +130,14 @@ enum Cmd {
     ClaimLive(String, String, i64),
     ReleaseLive(String, i64),
     Pass,
+    /// Reads the days of the longest period, for the reports that follow the first one.
+    ReadAhead,
     Reset(Sender<Result<(), LedgerError>>),
-    Scanned { generation: u64, job: Job, result: ScanResult },
+    Scanned {
+        generation: u64,
+        job: Job,
+        result: ScanResult,
+    },
     Stop,
 }
 
@@ -149,26 +147,15 @@ struct ScanCounters {
     bytes_read: AtomicU64,
 }
 
-/// A ledger report as the SQL gave it, with the days that have data (for the paid amount).
-struct CachedReport {
-    at: Instant,
-    version: u64,
-    report: UsageReport,
-    days_with_data: u32,
-}
-
 struct Inner {
     ledger: Ledger,
     deps: Arc<dyn LedgerDeps>,
     tuning: LedgerTuning,
     counters: Arc<ScanCounters>,
-    /// Bumped on every change to the data; a cached report of an older version is not used.
-    version: AtomicU64,
-    cache: Mutex<HashMap<String, CachedReport>>,
+    /// The days of the longest period were asked for.
+    read_ahead: AtomicBool,
     /// When the last pass was asked for (`None`: not since the start).
     last_pass: Mutex<Option<Instant>>,
-    #[cfg(test)]
-    queries: AtomicU64,
 }
 
 /// The usage ledger service (contract 4.7). Implements `UsageSink`; cheap to call from any thread.
@@ -207,11 +194,8 @@ impl LedgerService {
             deps,
             tuning,
             counters: Arc::new(ScanCounters::default()),
-            version: AtomicU64::new(0),
-            cache: Mutex::new(HashMap::new()),
+            read_ahead: AtomicBool::new(false),
             last_pass: Mutex::new(None),
-            #[cfg(test)]
-            queries: AtomicU64::new(0),
         });
         let (tx, rx) = mpsc::channel();
         let worker = {
@@ -253,33 +237,20 @@ impl LedgerService {
         self.send(Cmd::Pass);
     }
 
-    /// The usage report of the period ending today, with paid, saved, value per dollar and labels filled. The SQL part
-    /// is cached per query for `report_ttl_ms` and dropped on every change; the money comes from the current plans.
+    /// The usage report of the period ending today, with paid, saved, value per dollar and labels filled from what the app
+    /// knows now. The first one of a period people look at has the worker read the rest of the longest one, so the others are
+    /// there when they are chosen.
     pub fn report(&self, q: &ReportQuery) -> Result<UsageReport, LedgerError> {
         self.catch_up_after(self.inner.tuning.report_catch_up_ms);
         let deps = &self.inner.deps;
         let today = deps.day_of(deps.now_ms());
-        let key = format!("{today}|{}", serde_json::to_string(q).unwrap_or_default());
-        let version = self.inner.version.load(Ordering::SeqCst);
-        let cached = self.inner.cache.lock().get(&key).and_then(|c| {
-            (c.version == version && c.at.elapsed() < millis(self.inner.tuning.report_ttl_ms))
-                .then(|| (c.report.clone(), c.days_with_data))
-        });
-        let (mut report, days_with_data) = match cached {
-            Some(hit) => hit,
-            None => {
-                #[cfg(test)]
-                self.inner.queries.fetch_add(1, Ordering::SeqCst);
-                let report = self.inner.ledger.report(q, &today)?;
-                let providers = q.providers.as_deref().filter(|l| !l.is_empty());
-                let days_with_data = self.inner.ledger.days_with_data(&report.from_day, &report.to_day, providers);
-                self.inner
-                    .cache
-                    .lock()
-                    .insert(key, CachedReport { at: Instant::now(), version, report: report.clone(), days_with_data });
-                (report, days_with_data)
-            }
-        };
+        let mut report = self.inner.ledger.report(q, &today)?;
+        let providers = q.providers.as_deref().filter(|l| !l.is_empty());
+        let days_with_data = self.inner.ledger.days_with_data(&report.from_day, &report.to_day, providers);
+        // The list of agents asks for the shortest period at every start: that is nobody looking.
+        if q.period() > REPORT_DAYS[0] && !self.inner.read_ahead.swap(true, Ordering::SeqCst) {
+            self.send(Cmd::ReadAhead);
+        }
         self.fill(&mut report, q, days_with_data);
         Ok(report)
     }
@@ -391,12 +362,6 @@ impl LedgerService {
     pub fn stats(&self) -> ScanStats {
         let c = &self.inner.counters;
         ScanStats { files_read: c.files_read.load(Ordering::SeqCst), bytes_read: c.bytes_read.load(Ordering::SeqCst) }
-    }
-
-    /// Report queries run (cache misses).
-    #[cfg(test)]
-    pub(crate) fn query_count(&self) -> u64 {
-        self.inner.queries.load(Ordering::SeqCst)
     }
 }
 
@@ -520,6 +485,9 @@ impl Worker {
             Cmd::ReleaseLive(session, to) => {
                 let _ = ledger.release_live(&session, to);
             }
+            Cmd::ReadAhead => {
+                let _ = ledger.read_ahead(&inner.deps.day_of(inner.deps.now_ms()));
+            }
             Cmd::Pass => {
                 self.pass_wanted = self.pass.is_some();
                 self.start_pass();
@@ -598,11 +566,9 @@ impl Worker {
         }
     }
 
-    /// Drops cached reports and collects ids for the next `changed` call: at once when the last call is older than the
+    /// Collects ids for the next `changed` call: at once when the last call is older than the
     /// throttle, else when it is due.
     fn note_change(&mut self, sessions: impl Iterator<Item = String>, threads: impl Iterator<Item = String>) {
-        self.inner.version.fetch_add(1, Ordering::SeqCst);
-        self.inner.cache.lock().clear();
         self.changes.session_ids.extend(sessions);
         self.changes.thread_ids.extend(threads);
         let throttle = millis(self.inner.tuning.throttle_ms);
@@ -1032,20 +998,42 @@ mod tests {
     }
 
     #[test]
-    fn reports_are_cached_until_a_change_and_include_plans() {
+    fn a_report_has_every_record_and_plan_as_soon_as_they_are_there() {
         let w = World::seeded(); // claude 1M uncached on today, account acct-a Max 20x counted, plan 200
         let s = w.started();
         let r1 = s.report(&q(30)).unwrap();
         assert!((r1.totals.paid_usd.unwrap() - 200.0 * 1.0 * 12.0 / 365.0).abs() < 1e-9);
         assert_eq!(r1.totals.saved_usd, Some(r1.totals.api_usd.unwrap() - r1.totals.paid_usd.unwrap()));
         assert_eq!(s.report(&ReportQuery { project_id: Some("p1".into()), ..q(30) }).unwrap().totals.paid_usd, None);
-        let queries = s.query_count();
-        s.report(&q(30)).unwrap();
-        assert_eq!(s.query_count(), queries);
         s.observe(vec![w.obs("z", "s9", w.now(), ObservationSource::ClaudeTranscript)]);
         w.wait(|| w.changes().len() == 1);
+        let r2 = s.report(&q(30)).unwrap();
+        assert_eq!(r2.totals.tokens, r1.totals.tokens + 110);
+        // The final count of the same call brings no new record, so nothing tells about it.
+        let mut last = w.obs("z", "s9", w.now(), ObservationSource::ClaudeTranscript);
+        last.tokens.output = Some(500);
+        s.observe(vec![last]);
+        w.wait(|| s.ledger().column_i64("z", "output") == Some(500));
+        w.wait(|| s.report(&q(30)).unwrap().totals.tokens == r1.totals.tokens + 600);
+        w.deps.accounts.lock().clear();
+        assert_eq!(s.report(&q(30)).unwrap().totals.paid_usd, None);
+    }
+
+    #[test]
+    fn the_first_report_somebody_looks_at_has_the_other_periods_read_too() {
+        let w = World::seeded();
+        let s = w.started();
+        let read = || s.ledger().days_read.load(Ordering::SeqCst);
+        // The list of agents asks for 7 days at every start.
+        s.report(&q(7)).unwrap();
+        s.reset().unwrap(); // the worker is past everything it was asked for
+        assert_eq!(read(), 7);
         s.report(&q(30)).unwrap();
-        assert!(s.query_count() > queries);
+        w.wait(|| read() == 7 + 90);
+        for days in REPORT_DAYS {
+            s.report(&q(days)).unwrap();
+        }
+        assert_eq!(read(), 7 + 90);
     }
 
     #[test]
