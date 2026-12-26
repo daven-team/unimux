@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::Gate;
-use unimux_mcp::apptools::registry::{CONFIRM_WORKFLOW_CREATE_FULL, CONFIRM_WORKFLOW_RUN_FULL};
+use unimux_mcp::apptools::registry::{CONFIRM_AUTOMATION_RUN_FULL, CONFIRM_WORKFLOW_CREATE_FULL};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
     Agreed, CellMode, PromptTarget, RoutineTarget, RunState, Step, Trigger, WaitsFor, Workflow, WorkflowRunState,
@@ -20,7 +20,7 @@ use unimux_routines::{
 
 use super::routines::{
     OFF, agreed_to_wake, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of,
-    says_it_wakes, service_of, wake, would_wake,
+    says_it_wakes, service_of, tell_made, wake, would_wake,
 };
 use super::{AppBridge, not_implemented};
 use crate::routines::agreed::{self, targets};
@@ -68,7 +68,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 }
                 let values = vars.iter().flat_map(|(name, value)| value_lines(name, value.as_str().unwrap_or_default(), 0));
                 let values: String = values.map(|line| line + "\n").collect();
-                let mut question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, workflow.name.clone());
+                let mut question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, workflow.name.clone());
                 if !values.is_empty() {
                     question = question.with_diff(CatalogStore::text_diff("", &values));
                 }
@@ -87,6 +87,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             let draft = drafted(&bridge, &service, &call, &project).await?;
             let wakes = draft.trigger != Trigger::Manual && agreed_to_wake(&bridge, &call, &service);
             let saved = blocking(move || service.workflows.save(draft)).await?.map_err(|key| english(&key))?;
+            tell_made(&bridge, &call, &saved.id);
             let on = on || wakes && wake(&bridge)?;
             let mut answer = json!({ "workflowId": saved.id });
             if !on && saved.trigger != Trigger::Manual {
@@ -150,7 +151,7 @@ pub(super) async fn agreed_to_follow(
     if before.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names_of(bridge, &before, project));
+    let question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, names_of(bridge, &before, project));
     if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
         return Ok(None);
     }

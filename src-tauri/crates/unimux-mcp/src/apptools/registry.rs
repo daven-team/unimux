@@ -179,26 +179,26 @@ pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
-/// `routines create` and `update` (asked with what changes; `{target}` is the routine).
-pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić harmonogram {target}";
+/// `routines create` and `workflows create` (asked with the whole of it, always): for the user both are automations.
+pub const CONFIRM_AUTOMATION_CREATE: &str = "utworzyć automatyzację {target}";
+/// `routines update` (asked with what changes; `{target}` is the routine).
+pub const CONFIRM_ROUTINE_CHANGE: &str = "zmienić automatyzację {target}";
 /// `routines delete` (always asked).
-pub const CONFIRM_ROUTINE_DELETE: &str = "usunąć harmonogram {target}";
+pub const CONFIRM_ROUTINE_DELETE: &str = "usunąć automatyzację {target}";
 /// `routines update` when a workflow in which an agent has full access starts after the routine (`{workflows}` names them).
 pub const CONFIRM_ROUTINE_CHANGE_FULL: &str =
-    "zmienić harmonogram {target}, po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
-/// `routines create` / `update` when the profile it starts has full access (`{profile}` is its name), alone and with such a
-/// workflow after the routine.
-pub const CONFIRM_ROUTINE_PROFILE_FULL: &str = "zmienić harmonogram {target}, w którym profil {profile} ma pełny dostęp";
-pub const CONFIRM_ROUTINE_BOTH_FULL: &str = "zmienić harmonogram {target}, w którym profil {profile} ma pełny dostęp i po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
-/// `routines runNow` when its agent has full access (asked with the prompt, always).
-pub const CONFIRM_ROUTINE_RUN_FULL: &str = "uruchomić harmonogram {target}, w którym agent ma pełny dostęp";
-/// `workflows create` (asked with every step; `{target}` is the name).
-pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
-/// The same when profiles of its steps have full access (`{profiles}` are their names).
-pub const CONFIRM_WORKFLOW_CREATE_FULL: &str = "utworzyć przepływ pracy {target}, w którym pełny dostęp mają profile: {profiles}";
-/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always); also `routines
-/// runNow` and `waits create` when such a workflow starts with them.
-pub const CONFIRM_WORKFLOW_RUN_FULL: &str = "uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp";
+    "zmienić automatyzację {target}, po której rusza automatyzacja z pełnym dostępem agenta ({workflows})";
+/// `routines create` when the profile it starts has full access (`{profile}` is its name).
+pub const CONFIRM_ROUTINE_CREATE_FULL: &str = "utworzyć automatyzację {target}, w której profil {profile} ma pełny dostęp";
+/// The same of `routines update`, alone and with such a workflow after the routine.
+pub const CONFIRM_ROUTINE_PROFILE_FULL: &str = "zmienić automatyzację {target}, w której profil {profile} ma pełny dostęp";
+pub const CONFIRM_ROUTINE_BOTH_FULL: &str = "zmienić automatyzację {target}, w której profil {profile} ma pełny dostęp i po której rusza automatyzacja z pełnym dostępem agenta ({workflows})";
+/// `workflows create` when profiles of its steps have full access (`{profiles}` are their names).
+pub const CONFIRM_WORKFLOW_CREATE_FULL: &str = "utworzyć automatyzację {target}, w której pełny dostęp mają profile: {profiles}";
+/// `routines runNow` when its agent has full access (asked with the prompt, always), and `workflows run` when an agent of its
+/// steps has it (asked with the values of the inputs, always); also `routines runNow` and `waits create` when such a workflow
+/// starts with them.
+pub const CONFIRM_AUTOMATION_RUN_FULL: &str = "uruchomić automatyzację {target}, w której agent ma pełny dostęp";
 
 /// `projects remove` when something works in the project (`{names}`): it is stopped with it.
 pub const CONFIRM_PROJECT_REMOVE_WORKING: &str =
@@ -238,15 +238,15 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
+        CONFIRM_AUTOMATION_CREATE,
         CONFIRM_ROUTINE_CHANGE,
         CONFIRM_ROUTINE_DELETE,
         CONFIRM_ROUTINE_CHANGE_FULL,
+        CONFIRM_ROUTINE_CREATE_FULL,
         CONFIRM_ROUTINE_PROFILE_FULL,
         CONFIRM_ROUTINE_BOTH_FULL,
-        CONFIRM_ROUTINE_RUN_FULL,
-        CONFIRM_WORKFLOW_CREATE,
         CONFIRM_WORKFLOW_CREATE_FULL,
-        CONFIRM_WORKFLOW_RUN_FULL,
+        CONFIRM_AUTOMATION_RUN_FULL,
         CONFIRM_PROJECT_REMOVE_WORKING,
     ]);
     keys
@@ -780,7 +780,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("maxRunsPerDay", Int),
             opt("enabled", Bool),
         ],
-        CONFIRM_ROUTINE_CHANGE,
+        CONFIRM_AUTOMATION_CREATE,
         true,
         &["name"],
     )),
@@ -825,7 +825,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "create",
         C,
         &[req("name", Name), req("trigger", Short), opt("inputs", Strings), req("steps", Text)],
-        CONFIRM_WORKFLOW_CREATE,
+        CONFIRM_AUTOMATION_CREATE,
         true,
         &["name"],
     )),

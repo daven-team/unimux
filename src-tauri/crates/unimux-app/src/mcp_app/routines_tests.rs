@@ -103,7 +103,7 @@ fn with(mut args: Value, more: Value) -> Value {
 async fn create_asks_then_saves_in_the_callers_project() {
     let lab = lab();
     let (question, denied) = lab.asked(nightly(), false).await;
-    assert_eq!((&question["actionKey"], &question["target"]), (&json!("zmienić harmonogram {target}"), &json!("Nightly")));
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć automatyzację {target}"), &json!("Nightly")));
     let diff = question["diff"].as_str().unwrap();
     for line in ["+agentRef: unimux:report", "+schedule: every day at 02:00", "+summarize"] {
         assert!(diff.contains(line), "{line}: {diff}");
@@ -215,7 +215,7 @@ async fn a_change_names_the_workflows_with_full_access_that_follow() {
     let question = lab.asked(update("09:00"), true).await.0;
     assert_eq!(
         (&question["actionKey"], &question["params"]["workflows"]),
-        (&json!("zmienić harmonogram {target}"), &Value::Null)
+        (&json!("zmienić automatyzację {target}"), &Value::Null)
     );
     follow("Deploy", "p", "unimux:root");
     follow("Elsewhere", "q", "unimux:root");
@@ -239,14 +239,14 @@ async fn a_change_names_the_profile_and_its_full_access() {
     lab.ctx.state.change(edit, None, false).unwrap();
     let create = |profile: &str| json!({ "action": "create", "name": "N", "prompt": "p", "scheduleKind": "daily", "time": "02:00", "profileId": profile });
     let (question, _) = lab.asked(create("claude"), false).await;
-    assert_eq!(question["actionKey"], "zmienić harmonogram {target}");
+    assert_eq!(question["actionKey"], "utworzyć automatyzację {target}");
     let diff = question["diff"].as_str().unwrap();
     assert!(diff.contains("+profile: Claude (reuse)\n"), "{diff}");
 
     let (question, made) = lab.asked(create("x1"), true).await;
     assert_eq!(
         (&question["actionKey"], &question["params"]["profile"]),
-        (&json!(CONFIRM_ROUTINE_PROFILE_FULL), &json!("Free hand"))
+        (&json!(CONFIRM_ROUTINE_CREATE_FULL), &json!("Free hand"))
     );
     let diff = question["diff"].as_str().unwrap();
     assert!(diff.contains("+profile: Free hand, full access (reuse)\n") && !diff.contains("x1"), "{diff}");
@@ -303,7 +303,7 @@ async fn an_agent_sees_and_changes_only_the_routines_of_its_project() {
         assert!(error.starts_with("Routine not found: "), "{action}: {error}");
     }
     let (question, gone) = lab.asked(json!({ "action": "delete", "routineId": mine.id }), true).await;
-    assert_eq!(question["actionKey"], "usunąć harmonogram {target}");
+    assert_eq!(question["actionKey"], "usunąć automatyzację {target}");
     assert_eq!((&question["target"], gone.unwrap()["deleted"].clone()), (&json!("Mine"), json!(true)));
     assert!(lab.routines().is_empty());
 }

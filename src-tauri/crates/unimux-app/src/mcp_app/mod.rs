@@ -133,6 +133,8 @@ pub struct AppBridge {
     ctx: Weak<AppContext>,
     /// The automation service: late outcomes go to the cell's MCP inbox through it.
     automation: Option<Weak<AutomationService>>,
+    /// Events to the main window.
+    emit: Emit,
     pub window: window::WindowRunner,
     pub dialogs: confirm::Dialogs,
     /// The agents that agents started.
@@ -153,7 +155,8 @@ impl AppBridge {
             ctx: Arc::downgrade(ctx),
             automation: automation.map(Arc::downgrade),
             window: window::WindowRunner::new(emit.clone()),
-            dialogs: confirm::Dialogs::new(emit, attention),
+            dialogs: confirm::Dialogs::new(emit.clone(), attention),
+            emit,
             spawns: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
         })

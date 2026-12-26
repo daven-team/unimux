@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 use unimux_catalog::CatalogStore;
 use unimux_chat::adapter::PermissionLevel;
 use unimux_core::i18n::translate;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_ROUTINE_BOTH_FULL, CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_PROFILE_FULL, CONFIRM_ROUTINE_RUN_FULL,
+    CONFIRM_AUTOMATION_RUN_FULL, CONFIRM_ROUTINE_BOTH_FULL, CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_CREATE_FULL,
+    CONFIRM_ROUTINE_PROFILE_FULL,
 };
+use unimux_mcp::apptools::{Gate, THREAD_ACTOR_PREFIX};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -79,6 +80,9 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             let wakes = before.is_none() && draft.enabled && agreed_to_wake(&bridge, &call, &service);
             let s = service.clone();
             let saved = blocking(move || s.save(draft)).await?.map_err(|key| english(&key))?;
+            if before.is_none() {
+                tell_made(&bridge, &call, &saved.id);
+            }
             let on = on || wakes && wake(&bridge)?;
             let mut answer = json!({ "routineId": saved.id, "schedule": schedule_text(&saved) });
             if !on {
@@ -149,11 +153,13 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         Some(routine) => full_followers(bridge, &service, &project, &Trigger::Routine(routine.id.clone())).await?,
         None => Vec::new(),
     };
+    let is_new = before.is_none();
     let target = before.map_or(after.name, |routine| routine.name);
     let mut question = ConfirmText { target, ..text }.with_diff(diff).pin(pinned);
     question.action_key = match (&profile, followers.is_empty()) {
         (None, true) => question.action_key,
         (None, false) => CONFIRM_ROUTINE_CHANGE_FULL,
+        (Some(_), true) if is_new => CONFIRM_ROUTINE_CREATE_FULL,
         (Some(_), true) => CONFIRM_ROUTINE_PROFILE_FULL,
         (Some(_), false) => CONFIRM_ROUTINE_BOTH_FULL,
     };
@@ -184,6 +190,13 @@ pub(super) fn agreed_to_wake(bridge: &AppBridge, call: &AppCall, service: &Routi
     call.pinned == json!(WAKES) && would_wake(&bridge.state(), service)
 }
 
+/// Tells the page which chat made the automation `id`, so that it knows whose request is done.
+pub(super) fn tell_made(bridge: &AppBridge, call: &AppCall, id: &str) {
+    if let Some(thread) = call.cell.strip_prefix(THREAD_ACTOR_PREFIX) {
+        (bridge.emit)("routines:changed", json!({ "id": id, "threadId": thread }));
+    }
+}
+
 /// Turns the automations on; true when that is done.
 pub(super) fn wake(bridge: &AppBridge) -> Result<bool, OpError> {
     let on = |state: &Value| {
@@ -209,7 +222,7 @@ async fn agreed_to_run(
     };
     let own = now().await?;
     if !own.full_access.is_empty() {
-        let question = ConfirmText::new(CONFIRM_ROUTINE_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
+        let question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
         if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
             return Ok(None);
         }

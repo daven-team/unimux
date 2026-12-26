@@ -368,6 +368,9 @@ export const EVENT_OPTIONAL_ARGS: Readonly<Record<string, readonly number[]>> = 
   ],
   "usage:open": [
     0
+  ],
+  "routines:changed": [
+    0
   ]
 };
 export const EVENTS: readonly string[] = [

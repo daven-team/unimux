@@ -3288,7 +3288,13 @@
   {
    "name": "routines:changed",
    "domain": "routines",
-   "params": []
+   "params": [
+    {
+     "name": "made",
+     "type": "AutomationMade",
+     "optional": true
+    }
+   ]
   },
   {
    "name": "workflows:run",
