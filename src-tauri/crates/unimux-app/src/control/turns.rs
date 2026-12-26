@@ -32,14 +32,14 @@ enum Tells {
 #[derive(Debug, Default)]
 struct Cell {
     tells: Tells,
-    /// The user pressed Enter after a text, and no prompt came of it yet.
-    entered: Option<Instant>,
+    /// The user pressed Enter after a text, and no prompt came of it yet; what they had stopped and refused by then.
+    entered: Option<(Instant, u64)>,
     /// The turn that runs, and whether it is the user's; without a word of the CLI the last one that began.
     turn: Option<bool>,
 }
 
-/// The cells, by what the keyboard and their CLIs say. `true` of a method: a turn of the user begins, and only that lifts a
-/// stop.
+/// The cells, by what the keyboard and their CLIs say. `Some` of a method: a turn of the user begins, or they say something into
+/// it. Only that lifts a stop, and none that came after they wrote it: the number is the one [`Cells::entered`] got.
 #[derive(Debug, Default)]
 pub struct Cells(HashMap<String, Cell>);
 
@@ -49,15 +49,15 @@ impl Cells {
         self.0.get(cell)?.turn
     }
 
-    /// The user wrote something and pressed Enter in the terminal.
-    pub fn entered(&mut self, cell: &str, now: Instant) -> bool {
+    /// The user wrote something and pressed Enter in the terminal. `nos`: [`unimux_control::Control::nos`] right then.
+    pub fn entered(&mut self, cell: &str, nos: u64, now: Instant) -> Option<u64> {
         let cell = self.0.entry(cell.to_string()).or_default();
-        cell.entered = Some(now);
+        cell.entered = Some((now, nos));
         if cell.tells != Tells::All {
             cell.turn = Some(true);
         }
         // Into their own turn: they say something to it.
-        cell.turn == Some(true)
+        (cell.turn == Some(true)).then_some(nos)
     }
 
     /// unimux wrote something into the terminal and sent it: a queue, a team, a routine, a snippet.
@@ -70,12 +70,12 @@ impl Cells {
     }
 
     /// The CLI has a prompt.
-    pub fn prompted(&mut self, cell: &str, now: Instant) -> bool {
+    pub fn prompted(&mut self, cell: &str, now: Instant) -> Option<u64> {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = Tells::All;
-        let is_users = cell.entered.take().is_some_and(|at| now.saturating_duration_since(at) <= PROMPT_AFTER);
-        cell.turn = Some(is_users);
-        is_users
+        let entered = cell.entered.take().filter(|(at, _)| now.saturating_duration_since(*at) <= PROMPT_AFTER);
+        cell.turn = Some(entered.is_some());
+        entered.map(|(_, nos)| nos)
     }
 
     /// The CLI is done with its turn; `all`: it tells its prompts too.
@@ -83,7 +83,7 @@ impl Cells {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = if all { Tells::All } else { cell.tells.max(Tells::End) };
         // What the user wrote meanwhile goes out now.
-        cell.entered = cell.entered.filter(|_| all).map(|_| now);
+        cell.entered = cell.entered.filter(|_| all).map(|(_, nos)| (now, nos));
         cell.turn = None;
     }
 
@@ -103,49 +103,49 @@ mod tests {
     fn a_prompt_is_the_users_only_right_after_their_enter() {
         let (mut cells, now) = (Cells::default(), Instant::now());
         assert_eq!(cells.turn("a"), None);
-        assert!(!cells.prompted("a", now), "a prompt that unimux gave the CLI at its start");
+        assert_eq!(cells.prompted("a", now), None, "a prompt that unimux gave the CLI at its start");
         assert_eq!(cells.turn("a"), Some(false));
         cells.ended("a", true, now);
         assert_eq!(cells.turn("a"), None);
         // The Enter alone is no turn of a CLI that tells its prompts.
-        assert!(!cells.entered("a", now));
+        assert_eq!(cells.entered("a", 3, now), None);
         assert_eq!(cells.turn("a"), None);
-        assert!(cells.prompted("a", now + Duration::from_secs(1)));
+        assert_eq!(cells.prompted("a", now + Duration::from_secs(1)), Some(3));
         assert_eq!(cells.turn("a"), Some(true));
         cells.ended("a", true, now);
-        assert!(!cells.prompted("a", now), "one Enter is one prompt");
-        cells.entered("a", now);
-        assert!(!cells.prompted("a", now + LATER));
+        assert_eq!(cells.prompted("a", now), None, "one Enter is one prompt");
+        cells.entered("a", 3, now);
+        assert_eq!(cells.prompted("a", now + LATER), None);
         // What unimux sent after it takes its place.
-        cells.entered("a", now);
+        cells.entered("a", 3, now);
         cells.delivered("a");
-        assert!(!cells.prompted("a", now));
+        assert_eq!(cells.prompted("a", now), None);
     }
 
     #[test]
     fn what_the_user_wrote_into_a_turn_is_the_next_one() {
         let (mut cells, now) = (Cells::default(), Instant::now());
-        cells.entered("a", now);
+        cells.entered("a", 0, now);
         cells.prompted("a", now);
-        assert!(cells.entered("a", now), "into their own turn");
+        assert_eq!(cells.entered("a", 1, now), Some(1), "into their own turn");
         cells.ended("a", true, now + LATER);
-        assert!(cells.prompted("a", now + LATER));
+        assert_eq!(cells.prompted("a", now + LATER), Some(1), "as it was when they wrote it");
         // Not into one of somebody else, before the CLI has it.
         cells.prompted("a", now + LATER);
-        assert!(!cells.entered("a", now + LATER));
+        assert_eq!(cells.entered("a", 1, now + LATER), None);
     }
 
     #[test]
     fn a_cli_that_says_less_goes_by_the_enter() {
         let (mut cells, now) = (Cells::default(), Instant::now());
-        assert!(cells.entered("a", now));
+        assert_eq!(cells.entered("a", 0, now), Some(0));
         assert_eq!(cells.turn("a"), Some(true));
         cells.delivered("a");
         assert_eq!(cells.turn("a"), Some(false));
-        assert!(cells.entered("a", now));
+        assert_eq!(cells.entered("a", 0, now), Some(0));
         cells.ended("a", false, now);
         assert_eq!(cells.turn("a"), None, "Codex says that it is over");
-        assert!(cells.entered("a", now));
+        assert_eq!(cells.entered("a", 0, now), Some(0));
         cells.gone("a");
         assert_eq!(cells.turn("a"), None);
     }

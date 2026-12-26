@@ -81,7 +81,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     chat: {
       start: (req) => t.invoke('chat:start', req),
-      send: (threadId, input, mode) => t.invoke('chat:send', threadId, input, mode),
+      send: (threadId, input, mode, byAgent) => t.invoke('chat:send', threadId, input, mode, byAgent),
       setQueue: (threadId, items) => t.invoke('chat:queue', threadId, items),
       sendQueued: (threadId, messageId) => t.invoke('chat:sendQueued', threadId, messageId),
       holdQueued: (threadId, messageId) => t.invoke('chat:queue:hold', threadId, messageId),

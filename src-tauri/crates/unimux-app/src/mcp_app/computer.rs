@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use unimux_chat::typed::shown;
 use unimux_control::{About, Action, Actor, Area, Ask, ControlError, Direction, Outcome, Question, Said, Step, Target, Why};
 use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::Said as Answer;
@@ -23,16 +24,16 @@ use super::{AppBridge, not_implemented};
 use crate::catalog_wiring::name_of_agent;
 use crate::context::AppContext;
 use crate::control::Refused;
-use crate::control::log::shown;
 
 // Polish keys of `src/shared/controlMessages.ts`.
 const USE: &str = "{name} chce używać programu {program}";
-const USE_WHAT: &str = "Będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy.";
+const USE_WHAT: &str = "Będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
 const LOOK: &str = "{name} chce zobaczyć okna programu {program}";
-const LOOK_WHAT: &str = "Będzie je tylko czytać. Zgoda dotyczy tylko tej rozmowy.";
+const LOOK_WHAT: &str = "Będzie je tylko czytać. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
 const OPEN: &str = "{name} chce uruchomić program {program}";
-const OPEN_WHAT: &str = "Potem będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy.";
-const OPEN_LOOK: &str = "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy.";
+const OPEN_WHAT: &str = "Potem będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
+const OPEN_LOOK: &str =
+    "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
 const OPEN_ENTRY: &str = "{name} chce uruchomić „{entry}” (program {program})";
 const BROWSER: &str = "To przeglądarka: agent może działać na stronach, na których jesteś zalogowany.";
 const FILE: &str = "Plik programu: {file}";
@@ -265,6 +266,7 @@ fn act(text: ConfirmText, element: &str, About { window, question, hint, row, wh
     // The whole text, in a place of its own.
     if let Some(typed) = typed {
         text.input = json!({ "text": typed });
+        text.is_typed = true;
     }
     text
 }

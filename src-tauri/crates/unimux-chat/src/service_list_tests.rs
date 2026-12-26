@@ -639,9 +639,11 @@ async fn a_text_to_type_is_whole_in_its_question_and_nowhere_else() {
     assert_eq!(asked().await, whole, "nobody allows what they cannot read");
     let on_disk = || std::fs::read_to_string(h.svc.shared().dirs.log(&t)).unwrap();
     assert!(on_disk().contains("DB_PASS=***") && !on_disk().contains("Zima") && !on_disk().contains("END"), "{}", on_disk());
-    assert!(!serde_json::to_string(&h.events(&t).iter().filter(|e| !matches!(e, ThreadEvent::Approval { .. })).collect::<Vec<_>>())
-        .unwrap()
-        .contains("Zima"));
+    assert!(
+        !serde_json::to_string(&h.events(&t).iter().filter(|e| !matches!(e, ThreadEvent::Approval { .. })).collect::<Vec<_>>())
+            .unwrap()
+            .contains("Zima")
+    );
     let id = h.svc.pending_all()[0].request.request_id.clone();
     h.svc.respond(&id, ApprovalDecision { option_id: "deny".into(), ..Default::default() }).await.unwrap();
     answer.await.unwrap().unwrap();

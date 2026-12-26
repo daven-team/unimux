@@ -161,8 +161,17 @@ struct Now {
     turns: HashMap<String, Turn>,
     /// The chats whose next turn unimux begins by itself.
     alone: HashSet<String>,
+    /// What the user had stopped and refused in a chat when they wrote to it last ([`Control::nos`]).
+    written: HashMap<String, u64>,
     cells: Cells,
     runs: HashMap<String, Run>,
+}
+
+impl Now {
+    /// See [`Now::written`]. Of a message from before this start nobody knows, and then nothing is stopped yet.
+    fn written_to(&self, actor: &str) -> u64 {
+        self.written.get(actor).copied().unwrap_or_default()
+    }
 }
 
 pub struct ControlService {
@@ -329,8 +338,8 @@ impl ControlService {
         let now = Instant::now();
         match signal {
             HookSignal::Hook { cell, event, .. } if event == "prompt" => {
-                let is_users = self.now.lock().cells.prompted(cell, now);
-                self.cell_turn(cell, is_users);
+                let written = self.now.lock().cells.prompted(cell, now);
+                self.cell_turn(cell, written);
             }
             HookSignal::Hook { cell, event, .. } if event == "stop" || event == "fail" => self.cell_rests(cell, true),
             HookSignal::Codex { cell, .. } => self.cell_rests(cell, false),
@@ -342,20 +351,22 @@ impl ControlService {
     /// Something was sent to the terminal of a cell: the user wrote it and pressed Enter (`is_users`), or unimux did.
     pub fn entered(&self, cell: &str, is_users: bool) {
         if is_users {
-            let begins = self.now.lock().cells.entered(cell, Instant::now());
-            if begins {
-                self.cell_turn(cell, true);
+            let nos = self.control.nos(cell);
+            let written = self.now.lock().cells.entered(cell, nos, Instant::now());
+            if written.is_some() {
+                self.cell_turn(cell, written);
             }
         } else {
             self.now.lock().cells.delivered(cell);
-            self.cell_turn(cell, false);
+            self.cell_turn(cell, None);
         }
     }
 
-    /// Only the user takes back a stop or a no, and what they allowed is for their own turns.
-    fn cell_turn(&self, cell: &str, is_users: bool) {
-        if is_users {
-            self.control.turn_began(cell);
+    /// Only the user takes back a stop or a no, with what they wrote after it, and what they allowed is for their own turns.
+    /// `written`: [`Control::nos`] when they wrote what begins this turn; `None`: nobody did.
+    fn cell_turn(&self, cell: &str, written: Option<u64>) {
+        if let Some(written) = written {
+            self.control.turn_began(cell, written);
         } else if self.now.lock().cells.turn(cell) != Some(true) {
             self.control.withdraw(cell);
         }
@@ -787,6 +798,11 @@ impl ControlService {
 
     /// The chat or the cell is gone for good, with all there is about it.
     fn closed(&self, actor: &str) {
+        {
+            let mut now = self.now.lock();
+            now.written.remove(actor);
+            now.alone.remove(actor);
+        }
         self.control.closed(actor);
     }
 
@@ -874,23 +890,38 @@ impl ThreadObserver for Turns {
     fn turn_started(&self, thread: &ThreadId, origin: TurnOrigin, _text: &str) {
         let Some(me) = self.0.upgrade() else { return };
         let actor = thread_key(&thread.0);
-        let is_users = {
+        let written = {
             let mut now = me.now.lock();
             let is_users = !now.alone.remove(&actor) && matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
             now.turns.insert(actor.clone(), Turn { origin, is_users });
-            is_users
+            is_users.then(|| now.written_to(&actor))
         };
         // Only the user takes back a stop or a no, and what they allowed is for their own turns.
-        if is_users { me.control.turn_began(&actor) } else { me.control.withdraw(&actor) }
+        match written {
+            Some(written) => me.control.turn_began(&actor, written),
+            None => me.control.withdraw(&actor),
+        }
+    }
+
+    fn user_wrote(&self, thread: &ThreadId) {
+        if let Some(me) = self.0.upgrade() {
+            let actor = thread_key(&thread.0);
+            let nos = me.control.nos(&actor);
+            me.now.lock().written.insert(actor, nos);
+        }
     }
 
     fn message_joined(&self, thread: &ThreadId, _text: &str) {
         if let Some(me) = self.0.upgrade() {
             let actor = thread_key(&thread.0);
-            if let Some(turn) = me.now.lock().turns.get_mut(&actor) {
-                turn.is_users = true;
-            }
-            me.control.turn_began(&actor);
+            let written = {
+                let mut now = me.now.lock();
+                if let Some(turn) = now.turns.get_mut(&actor) {
+                    turn.is_users = true;
+                }
+                now.written_to(&actor)
+            };
+            me.control.turn_began(&actor, written);
         }
     }
 

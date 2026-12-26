@@ -1493,7 +1493,8 @@ impl Actor {
                 }
             } else if !goes_on && self.has_next() {
                 let id = self.enqueue(input, origin);
-                self.note_alone(&id, std::mem::take(&mut self.goes_alone));
+                let is_alone = std::mem::take(&mut self.goes_alone);
+                self.note_alone(&id, is_alone);
                 self.join_later(id, mode, origin);
                 let _ = reply.send(Ok(()));
             } else {
@@ -1807,7 +1808,7 @@ impl Actor {
         if let Some(turn) = self.turn.as_mut() {
             turn.has_user |= automation_origin(origin).is_none();
             let item_id = turn.next_id();
-            if automation_origin(origin).is_none() {
+            if self.is_users(&message) {
                 self.shared.notify(|observer| observer.message_joined(&self.thread, &text));
             }
             self.name_after(&text);

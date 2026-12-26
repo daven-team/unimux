@@ -384,7 +384,10 @@ async fn a_program_with_secrets_is_refused_without_a_question() {
     let looking = lab.mine(json!({ "action": "open", "program": "Reader" }));
     let asked = lab.say(false).await;
     assert_eq!(asked["actionKey"], "{name} chce uruchomić program {program}");
-    assert_eq!(asked["notes"][0]["key"], "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy.");
+    assert_eq!(
+        asked["notes"][0]["key"],
+        "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę."
+    );
     lab.refused(looking).await;
     assert_eq!(lab.tried(), 0);
     until("the key is free", || !lab.board.is_held()).await;
@@ -416,12 +419,18 @@ async fn the_consent_of_one_chat_opens_no_other() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_agrees_to_what_is_not_shown_whole() {
     let lab = Lab::working(json!({})).await;
-    let typing = lab.mine(json!({ "action": "type", "window": 1, "element": 1, "text": "Dear all,\nbye", "replace": true }));
+    let whole = format!("Dear all,\nDB_PASS=Zima2026!\n{}END", "x".repeat(300));
+    let typing = lab.mine(json!({ "action": "type", "window": 1, "element": 1, "text": whole, "replace": true }));
     lab.say(true).await;
     let asked = lab.say(true).await;
     assert_eq!(asked["actionKey"], "{name} chce zastąpić tekst w polu „{button}” w programie {program}");
-    assert_eq!(asked["input"], json!({ "text": "Dear all,\nbye" }));
+    assert_eq!(asked["input"], json!({ "text": whole }));
     typing.await.unwrap().unwrap();
+    // The chat keeps the question, and of the text what it keeps of the step.
+    let log = lab.ctx.data_dir.join(format!("chat/threads/{MINE}.jsonl"));
+    let on_disk = || std::fs::read_to_string(&log).unwrap_or_default();
+    until("the question is on the disk", || on_disk().contains("DB_PASS=***")).await;
+    assert!(!on_disk().contains("Zima") && !on_disk().contains("END"));
     let why = lab.refused(lab.mine(click(3))).await;
     assert!(why.contains("would not fit whole"), "{why}");
     lab.is_quiet(1);
@@ -465,7 +474,7 @@ async fn a_chat_uses_nothing_outside_of_its_turn() {
     until("the turn is over", || lab.chat.thread(&ThreadId(MINE.into())).unwrap().status == ThreadStatus::Idle).await;
     until("the key is free", || !lab.board.is_held()).await;
     assert_eq!(lab.control.pill(0), None);
-    // The consent is still there, and yet nothing the agent left running may use it.
+    // Nothing the agent left running may go on.
     assert_eq!(lab.refused(lab.mine(click(1))).await, NO_TURN);
     lab.is_quiet(1);
 }
@@ -532,7 +541,9 @@ async fn the_key_stops_an_agent_in_a_program_that_hangs() {
     assert_eq!(lab.chat.thread(&ThreadId(MINE.into())).unwrap().status, ThreadStatus::Working);
 
     // A word of the user may be about that: it is asked again.
-    Turns(Arc::downgrade(&lab.control)).message_joined(&ThreadId(MINE.into()), "go on");
+    let turns = Turns(Arc::downgrade(&lab.control));
+    turns.user_wrote(&ThreadId(MINE.into()));
+    turns.message_joined(&ThreadId(MINE.into()), "go on");
     let again = lab.mine(click(1));
     lab.say(false).await;
     lab.refused(again).await;
@@ -714,7 +725,12 @@ async fn a_helper_is_watched_only_with_the_one_it_works_for() {
     let lab = Lab::new(json!({})).await;
     let turns = Turns(Arc::downgrade(&lab.control));
     let watched = |thread: &str| lab.control.watched(&thread_key(thread));
-    let begins = |thread: &str, origin| turns.turn_started(&ThreadId(thread.into()), origin, "go");
+    let begins = |thread: &str, origin| {
+        if origin == TurnOrigin::User {
+            turns.user_wrote(&ThreadId(thread.into()));
+        }
+        turns.turn_started(&ThreadId(thread.into()), origin, "go");
+    };
     for helper in [CHILD, GRANDCHILD, ORPHAN, OF_ROUTINE, DEEP_OF_ROUTINE, OF_CELL, OF_ITSELF] {
         begins(helper, TurnOrigin::Agent);
         assert_eq!(watched(helper), Watched::No, "{helper}: nobody is at the one it works for");
@@ -749,6 +765,60 @@ async fn a_helper_is_watched_only_with_the_one_it_works_for() {
     assert_eq!(watched(GRANDCHILD), Watched::Yes);
     lab.chat.archive(&ThreadId(CHILD.into()), true).await.unwrap();
     assert_eq!(watched(GRANDCHILD), Watched::No, "the one between is archived");
+    lab.is_quiet(0);
+}
+
+/// A message that waited while the user said stop or no is no answer to that: only what they write after it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_waited_during_a_stop_does_not_lift_it() {
+    let lab = Lab::new(json!({})).await;
+    let (turns, me) = (Turns(Arc::downgrade(&lab.control)), ThreadId(MINE.into()));
+    let is_stopped = |actor: &str| lab.control.control.is_stopped(actor);
+    let mine = thread_key(MINE);
+    turns.user_wrote(&me);
+    turns.turn_started(&me, TurnOrigin::User, "go");
+    turns.user_wrote(&me);
+    lab.control.control.stop_actor(&mine);
+    turns.turn_started(&me, TurnOrigin::Queue, "it waited");
+    assert!(is_stopped(&mine));
+    turns.message_joined(&me, "it waited too");
+    assert!(is_stopped(&mine));
+    turns.user_wrote(&me);
+    turns.turn_started(&me, TurnOrigin::User, "go on");
+    assert!(!is_stopped(&mine));
+
+    lab.control.entered("plain", true);
+    lab.control.hears(&hook("prompt"));
+    lab.control.entered("plain", true);
+    lab.control.control.stop_actor("plain");
+    lab.control.hears(&hook("stop"));
+    lab.control.hears(&hook("prompt"));
+    assert!(is_stopped("plain"));
+    lab.control.hears(&hook("stop"));
+    lab.control.entered("plain", true);
+    assert!(is_stopped("plain"), "the prompt is not there yet");
+    lab.control.hears(&hook("prompt"));
+    assert!(!is_stopped("plain"));
+}
+
+/// An agent sends a text of the library, which the user agreed to: its turn is still none of theirs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_an_agent_sends_is_no_turn_of_the_user() {
+    let lab = Lab::new(json!({})).await;
+    let send = async |by_agent: Value| {
+        lab.factory.push_turn(vec![unimux_chat::testing::ScriptStep::Hold]);
+        let text = json!({ "text": "go", "attachments": [] });
+        lab.bridge.core("chat:send", vec![json!(MINE), text, json!("queue"), by_agent]).await.unwrap();
+        until("its turn", || lab.control.now.lock().turns.contains_key(&thread_key(MINE))).await;
+    };
+    send(json!(true)).await;
+    assert!(lab.refused(lab.mine(click(1))).await.contains("Nobody watches this run"));
+    lab.factory.release_hold(unimux_chat::TurnStatus::Completed);
+    until("its end", || !lab.control.now.lock().turns.contains_key(&thread_key(MINE))).await;
+    send(Value::Null).await;
+    let mine = lab.mine(click(1));
+    lab.say(false).await;
+    lab.refused(mine).await;
     lab.is_quiet(0);
 }
 

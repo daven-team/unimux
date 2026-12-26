@@ -237,7 +237,8 @@ export interface ThreadsChange {
  */
 export interface ChatApi {
   start(req: StartThreadRequest): Promise<ChatResult<{ thread: ChatThread }>>;
-  send(threadId: string, input: UserInput, mode: SendMode): Promise<ChatResult<{}>>;
+  /** `byAgent`: an agent sends it and the user only agreed to the text, so its turn is none of theirs. */
+  send(threadId: string, input: UserInput, mode: SendMode, byAgent?: true): Promise<ChatResult<{}>>;
   /** Replaces the queued messages of a thread. */
   setQueue(threadId: string, items: QueuedMessage[]): Promise<ChatResult<{}>>;
   /**

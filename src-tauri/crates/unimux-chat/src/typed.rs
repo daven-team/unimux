@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::event::{ApprovalRequest, ItemBody, ThreadEvent};
 use crate::redact::{MASK, mask};
+use crate::thread::PersistedEvent;
 
 /// The characters of a typed text that are shown and kept.
 const SHOWN: usize = 200;
@@ -31,13 +32,20 @@ fn text_of(key: &str) -> Regex {
 }
 static TEXT: LazyLock<Regex> = LazyLock::new(|| text_of("text"));
 static SCREEN: LazyLock<Regex> = LazyLock::new(|| text_of("screen"));
-static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""name"\s*:\s*"(\w*)"#).expect("a valid pattern"));
+static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""name"\s*:\s*"(\w*)("?)"#).expect("a valid pattern"));
 
-/// Whether a call with this input uses a program. Of a cut one that names no tool nobody can tell, so it counts as one.
-fn is_control(name: &str, input: &str) -> bool {
-    let is = |tool: &str| name == tool || name.ends_with(&format!("__{tool}"));
-    let mut names = NAME.captures_iter(input).map(|found| found[1].to_string()).peekable();
-    is(TOOL) || is(MORE) && (names.peek().is_none() || names.any(|name| name == TOOL))
+/// Whether a call with this input uses a program: a tool of unimux and of no other `server`, which its own name says where the
+/// provider does not. Of a cut one that names no tool nobody can tell, so it counts as one.
+fn is_control(server: Option<&str>, name: &str, input: &str) -> bool {
+    let of_unimux = name.strip_prefix("mcp__unimux__");
+    if server.is_some_and(|server| server != "unimux") || server.is_none() && of_unimux.is_none() && name != MORE {
+        return false;
+    }
+    let is = |tool: &str| of_unimux.unwrap_or(name) == tool;
+    // Without its end quote it is cut.
+    let names_it = |found: Captures| &found[1] == TOOL || found[2].is_empty() && TOOL.starts_with(&found[1]);
+    let mut names = NAME.captures_iter(input).map(names_it).peekable();
+    is(TOOL) || is(MORE) && (names.peek().is_none() || names.any(|is_it| is_it))
 }
 
 /// The inside of a JSON text, which may end anywhere, as a text.
@@ -60,14 +68,15 @@ fn escaped(text: &str) -> String {
 }
 
 fn without_text(input: &str) -> String {
-    TEXT.replace_all(input, |found: &Captures| format!("{}{}", &found[1], if found[2].is_empty() { "" } else { MASK })).into_owned()
+    TEXT.replace_all(input, |found: &Captures| format!("{}{}", &found[1], if found[2].is_empty() { "" } else { MASK }))
+        .into_owned()
 }
 
 /// Takes what was typed out of the item of a use of a program.
 pub(crate) fn hide(event: &mut ThreadEvent) {
     let (ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item }) = event else { return };
-    let ItemBody::ToolCall { name, input_summary, result_summary, .. } = &mut item.body else { return };
-    if !is_control(name, input_summary) {
+    let ItemBody::ToolCall { server, name, input_summary, result_summary, .. } = &mut item.body else { return };
+    if !is_control(server.as_deref(), name, input_summary) {
         return;
     }
     *input_summary = without_text(input_summary);
@@ -101,7 +110,7 @@ fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     }
     // The question of a provider about the call.
     let input = kept.details.get("input")?;
-    if !is_control(kept.details["tool"].as_str()?, &input.to_string()) {
+    if !is_control(None, kept.details["tool"].as_str()?, &input.to_string()) {
         return None;
     }
     let at = if input["arguments"].is_object() { "/input/arguments/text" } else { "/input/text" };
@@ -111,7 +120,7 @@ fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
 }
 
 /// Gives the requests of a page that are still `open` everything back that the log does not have.
-pub(crate) fn restore(events: &mut [crate::store::PersistedEvent], open: &[ApprovalRequest]) {
+pub(crate) fn restore(events: &mut [PersistedEvent], open: &[ApprovalRequest]) {
     for event in events {
         if let ThreadEvent::Approval { request } = &mut event.event
             && let Some(whole) = open.iter().find(|one| one.request_id == request.request_id)
@@ -130,9 +139,9 @@ mod tests {
     const SECRET: &str = "DB_PASS=Zima2026!";
 
     /// What `hide` makes of the arguments and the answer of a call.
-    fn hidden(name: &str, input: &str, result: Option<&str>) -> (String, Option<String>) {
+    fn hidden_of(server: Option<&str>, name: &str, input: &str, result: Option<&str>) -> (String, Option<String>) {
         let body = ItemBody::ToolCall {
-            server: Some("unimux".into()),
+            server: server.map(String::from),
             name: name.into(),
             input_summary: input.into(),
             result_summary: result.map(String::from),
@@ -146,6 +155,10 @@ mod tests {
         let ThreadEvent::ItemCompleted { item } = event else { unreachable!() };
         let ItemBody::ToolCall { input_summary, result_summary, .. } = item.body else { unreachable!() };
         (input_summary, result_summary)
+    }
+
+    fn hidden(name: &str, input: &str, result: Option<&str>) -> (String, Option<String>) {
+        hidden_of(Some("unimux"), name, input, result)
     }
 
     #[test]
@@ -170,6 +183,14 @@ mod tests {
         let note = json!({ "action": "call", "name": "notes", "arguments": { "text": "buy milk" } }).to_string();
         assert_eq!(hidden("unimux_more", &note, None).0, note);
         assert_eq!(hidden("notes", &note, None).0, note);
+        // Of a provider that names no server, and a tool of somebody else with the same name.
+        for name in ["unimux_more", "mcp__unimux__unimux_more"] {
+            assert!(!hidden_of(None, name, &call, None).0.contains("Zima"), "{name}");
+        }
+        let theirs = args.to_string();
+        for (server, name) in [(Some("desk"), "computer"), (None, "computer"), (None, "mcp__desk__computer")] {
+            assert_eq!(hidden_of(server, name, &theirs, None).0, theirs, "{server:?} {name}");
+        }
     }
 
     #[test]

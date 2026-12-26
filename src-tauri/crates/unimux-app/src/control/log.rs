@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 use base64::Engine;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_chat::redact::mask;
+use unimux_chat::typed::shown;
 use unimux_control::{Picture, Step};
 
 const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -22,9 +22,6 @@ const MOST_BYTES: u64 = 50 * 1024 * 1024;
 const STEPS: &str = "steps.jsonl";
 /// Steps of one control that are shown, the last ones.
 const SHOWN: usize = 200;
-
-/// The characters of a typed text that are kept.
-const SHOWN_TEXT: usize = 200;
 
 pub struct StepLog {
     dir: PathBuf,
@@ -37,15 +34,6 @@ struct Kept {
     is_on: bool,
     /// The controls that may still write: none from before the setting was switched off.
     runs: HashSet<String>,
-}
-
-/// A text of a step as it is shown and kept: first masked, then cut, so that no half of a key is left.
-pub fn shown(text: &str) -> String {
-    let text = mask(text);
-    match text.char_indices().nth(SHOWN_TEXT) {
-        Some((at, _)) => format!("{}...", &text[..at]),
-        None => text,
-    }
 }
 
 impl StepLog {
@@ -297,13 +285,13 @@ mod tests {
         };
         log.add(&run, 1, 1, &typed(&format!("the key is {key}")), None).unwrap();
         // One that the cut would leave half of.
-        log.add(&run, 2, 1, &typed(&format!("{} {key}", "a".repeat(SHOWN_TEXT - 20))), None).unwrap();
+        log.add(&run, 2, 1, &typed(&format!("{} {key}", "a".repeat(180))), None).unwrap();
         log.add(&run, 3, 1, &Step { may_be_secret: true, ..typed("483920") }, None).unwrap();
         let raw = fs::read_to_string(dir.path().join("control").join(&run).join(STEPS)).unwrap();
         assert_eq!(raw.lines().count(), 3);
         assert!(!raw.contains("Zz9") && !raw.contains("483920"), "{raw}");
         assert!(raw.contains("the key is"), "{raw}");
-        assert!(log.read(&run).iter().all(|step| step["text"].as_str().unwrap_or_default().chars().count() <= SHOWN_TEXT + 3));
+        assert!(log.read(&run).iter().all(|step| step["text"].as_str().unwrap_or_default().chars().count() <= 203));
     }
 
     #[test]
