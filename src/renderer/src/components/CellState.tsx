@@ -3,7 +3,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { isCliId } from '../../../shared/cliStatus';
 import { limitResetAt, limitTimeParts, windowsNow } from '../../../shared/limitReset';
 import { sshPhaseLabel } from '../../../shared/ssh';
-import { cellDetail, cellSays, cellWord, sshSays, type CellSays } from '../../../shared/statusDetail';
+import { wordOf } from '../../../shared/stateMarks';
+import { cellDetail, cellSays, hasCellWord, sshSays, type CellSays } from '../../../shared/statusDetail';
 import { turnDuration, turnTook } from '../../../shared/turnTimer';
 import type { Cell, CliKind } from '../../../shared/types';
 import { useI18n } from '../i18n';
@@ -20,15 +21,29 @@ import { TurnTime } from './TurnTime';
 export function useCellSays(cell: Cell): CellSays {
   const isSsh = cell.ssh !== undefined;
   const own = useStore(useShallow((st) => {
-    const { statuses, statusDetails, failures, waits } = st.ui;
-    // The mark of a wait comes a moment after its status: until then nothing is said to be unread.
-    const wait = waits[cell.id];
-    return cellSays(statuses[cell.id] ?? 'idle', statusDetails[cell.id], failures[cell.id], wait === undefined || wait.seenAt !== undefined);
+    const { statuses, statusDetails, failures, waits, endedClis } = st.ui;
+    return cellSays(statuses[cell.id] ?? 'idle', { detail: statusDetails[cell.id], failure: failures[cell.id], mark: waits[cell.id], hasEnded: endedClis[cell.id] });
   }));
   const phase = useSshStore((st) => (isSsh ? st.sessions[cell.id]?.phase : undefined));
   const asks = useSshStore((st) => isSsh && st.prompts[cell.id] !== undefined);
   const isCancelled = useSshConnectStore((st) => isSsh && st.attempts[cell.id]?.cancelled === true);
   return (isSsh ? sshSays(phase, asks, isCancelled) : null) ?? own;
+}
+
+/** The state of a cell in one word: in its header, in the tooltips and for a screen reader. A limit has the time it ends, when that is known. */
+export function useCellWord(cell: Cell, says: CellSays, cli: CliKind): string | null {
+  const { tr, language } = useI18n();
+  const isLimit = says.state === 'limit' && isCliId(cli);
+  const usage = useUsage(isLimit);
+  let until: string | undefined;
+  if (isLimit) {
+    const now = Date.now();
+    const at = limitResetAt(windowsNow(usage, cli), now, cell.model ?? null);
+    const { day, time } = at === null ? {} : limitTimeParts(at, now, language);
+    until = [day, time].filter(Boolean).join(', ') || undefined;
+  }
+  const word = wordOf(says.state, { what: says.what, time: until });
+  return word && tr(word.key, word.params);
 }
 
 /** The lines behind the state for a tooltip: what it does or how it ended, and how long the last turn took;
@@ -46,45 +61,34 @@ export function useCellDetail(cell: Cell): string[] {
   const time = took === undefined ? null : turnDuration(took);
   return [
     ...(about ? [tr(about.key, about.params)] : []),
-    ...(time ? [tr('skończył po {time}', { time: tr(time.key, time.params) })] : []),
+    ...(time ? [tr('Zajęło {time}', { time: tr(time.key, time.params) })] : []),
   ];
-}
-
-function LimitWord({ provider, model }: { provider: string; model?: string }) {
-  const { tr, language } = useI18n();
-  const now = Date.now();
-  const at = limitResetAt(windowsNow(useUsage(), provider), now, model ?? null);
-  const { time, day } = at === null ? {} : limitTimeParts(at, now, language);
-  const word = cellWord({ state: 'limit', isEnded: false, isMarkOnly: false }, time && [day, time].filter(Boolean).join(', '))!;
-  return tr(word.key, word.params);
 }
 
 export interface CellStateProps {
   cell: Cell;
   says: CellSays;
+  /** `useCellWord`. */
+  word: string | null;
   cli: CliKind;
   /** Absent while a card in the cell offers it. */
   onRestart?(): void;
 }
 
-export function CellState({ cell, says, cli, onRestart }: CellStateProps) {
+export function CellState({ cell, says, word, cli, onRestart }: CellStateProps) {
   const { tr } = useI18n();
   const status = useStore((st) => st.ui.statuses[cell.id] ?? 'idle');
   const lines = useCellDetail(cell);
   if (says.isEnded && !cell.ssh) {
     return onRestart ? (
-      <Button variant="ghost" size="sm" icon="refresh" testId={`cell-restart-${cell.id}`} className="cell-restart" title={lines.join('\n') || undefined}
+      <Button variant="ghost" size="sm" icon="refresh" testId={`cell-restart-${cell.id}`} className="cell-restart" title={[tr('Uruchom ponownie'), ...lines].join('\n')}
         aria-label={tr('Uruchom ponownie')} onClick={onRestart}>{tr('Uruchom ponownie')}</Button>
     ) : null;
   }
   if (says.state === 'working') return cli === 'shell' || cell.ssh ? null : <TurnTime cellId={cell.id} />;
-  const word = cellWord(says);
-  if (!word) return null;
-  const text = tr(word.key, word.params);
+  if (!word || !hasCellWord(says)) return null;
   return (
     <span data-testid={cell.ssh ? 'status-ssh' : says.state === 'failed' || says.state === 'limit' ? 'status-error' : `status-${status}`} data-state={says.state}
-      className="cell-state" title={[...new Set([text, ...lines])].join('\n')}>
-      {says.state === 'limit' && isCliId(cli) ? <LimitWord provider={cli} model={cell.model} /> : text}
-    </span>
+      className="cell-state" title={[...new Set([word, ...lines])].join('\n')}>{word}</span>
   );
 }

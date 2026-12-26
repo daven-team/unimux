@@ -5,7 +5,7 @@ import type { MessageKey, MessageParams } from './i18n';
 import { markOf, wordOf, type AppState, type MarkKind } from './stateMarks';
 import type { SshPhase } from './ssh';
 import type { CellStatus, StatusDetail } from './status';
-import { LIMIT_CODES, waitKindOf, waitState } from './waiting';
+import { LIMIT_CODES, saysLess, waitKindOf, waitState, type WaitMark } from './waiting';
 
 export type { StatusDetail, StatusDetailKind } from './status';
 
@@ -31,16 +31,29 @@ export type CellMarkKind = MarkKind | 'exited';
 
 const says = (state: AppState, more: Partial<CellSays> = {}): CellSays => ({ state, isEnded: false, isMarkOnly: false, ...more });
 
-/**
- * What a cell says. `failure` is the code of a turn that ended with an error, `isRead` whether the user has looked at the cell
- * since: then a finished turn says nothing any more, while a question, a failed turn and a limit stay until something follows.
- */
-export function cellSays(status: CellStatus, detail: StatusDetail | undefined, failure: string | undefined, isRead: boolean): CellSays {
+/** What is known of a cell in the store. */
+export interface CellFacts {
+  detail?: StatusDetail;
+  /** The code of a turn that ended with an error. */
+  failure?: string;
+  /**
+   * What it waits for, as the lists and the tabs have it (`ui.waits`). Once the user has looked at the cell a finished turn says
+   * nothing any more, while a question, a failed turn and a limit stay until something follows.
+   */
+  mark?: WaitMark;
+  /** Its CLI ended, whatever ran in the shell that came back since. */
+  hasEnded?: boolean;
+}
+
+export function cellSays(status: CellStatus, { detail, failure, mark, hasEnded = false }: CellFacts = {}): CellSays {
   const hasBadCode = (detail?.kind === 'exit-code' || detail?.kind === 'cli-exited') && !!detail.code;
-  if (status === 'exited' || detail?.kind === 'cli-exited' || failure === 'cli-exited') return says(hasBadCode || failure !== undefined ? 'failed' : 'rest', { isEnded: true });
   if (status === 'working') return says('working');
+  if (hasEnded || status === 'exited' || detail?.kind === 'cli-exited' || failure === 'cli-exited') return says(hasBadCode || failure !== undefined ? 'failed' : 'rest', { isEnded: true });
   if (status === 'idle') return hasBadCode ? says('failed', { isMarkOnly: true }) : says('rest');
-  const wait = waitKindOf(status, detail, failure);
+  // The mark comes a moment after its status: until then nothing is said to be unread.
+  const isRead = !mark || mark.seenAt !== undefined;
+  const known = waitKindOf(status, detail, failure);
+  const wait = saysLess(known, mark, !detail && failure === undefined) ? mark : known;
   if (!wait || (wait.kind === 'done' && isRead)) return says('rest');
   if (wait.kind === 'failed') return says('failed', { isMarkOnly: isRead });
   return says(waitState(wait.kind), wait.tool === undefined ? {} : { what: wait.tool });
@@ -56,10 +69,8 @@ export function sshSays(phase: SshPhase | undefined, asks: boolean, isCancelled:
 
 export const cellMark = ({ state, isEnded }: CellSays): CellMarkKind | null => markOf(state, 'cell') ?? (isEnded ? 'exited' : null);
 
-/** The word beside the name; null where the mark says it all. Work shows its time instead. */
-export function cellWord({ state, what, isEnded, isMarkOnly }: CellSays, time?: string): StatusText | null {
-  return isEnded || isMarkOnly || state === 'working' ? null : wordOf(state, { what, time });
-}
+/** Whether the word of its state stands beside the name: not where the mark says it all, and work shows its time instead. */
+export const hasCellWord = ({ state, isEnded, isMarkOnly }: CellSays): boolean => !isEnded && !isMarkOnly && state !== 'working' && wordOf(state) !== null;
 
 /** The sentence behind the state: what the agent does right now, or how it ended. Null when the word says it all. */
 export function cellDetail(status: CellStatus, detail: StatusDetail | undefined, failure: string | undefined): StatusText | null {

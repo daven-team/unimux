@@ -107,6 +107,8 @@ html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
   position: absolute; right: var(--space-3); display: flex; flex: none; align-items: center; gap: var(--space-1);
   opacity: 0; pointer-events: none;
 }
+/* Their room is kept beside "Uruchom ponownie": it must not step aside as the pointer comes, with closing where it was. */
+.terminal-cell .cell-head[data-restart] .cell-actions { position: static; }
 .terminal-cell:hover .cell-head .cell-actions,
 .terminal-cell.focused .cell-head .cell-actions,
 .terminal-cell:focus-within .cell-head .cell-actions { position: static; opacity: 1; pointer-events: auto; }
@@ -117,11 +119,14 @@ html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
   .terminal-cell .cell-head .cell-meta > .cell-meta-item:not(.is-branch, .context-meter) { display: none; }
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter[data-state='ok'] { display: none; }
 }
+/* Up to 400 px the way back is its icon: the name needs the room. */
+@container cell-head (max-width: 385.9px) {
+  .terminal-cell .cell-head .cell-restart > .ui-button__label { display: none; }
+}
 @container cell-head (max-width: 285.9px) {
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.is-branch,
   .terminal-cell .cell-head .cell-maximize,
-  .terminal-cell .cell-head .cell-close,
-  .terminal-cell .cell-head .cell-restart > .ui-button__label { display: none; }
+  .terminal-cell .cell-head .cell-close { display: none; }
 }
 /* No room for a word: the mark and the colour of the name say that somebody waits. */
 @container cell-head (max-width: 200px) {

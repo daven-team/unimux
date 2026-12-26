@@ -46,7 +46,7 @@ function Bar({ cell, open }: { cell: Cell; open: boolean }) {
   // Only what stops it: that the next prompt follows the turn is what a queue does. The panel has the reason in full.
   const state = due !== undefined
     ? tr('wysyłanie za {seconds} s', { seconds: Math.max(1, Math.ceil((due - now) / 1000)) })
-    : paused ? tr(paused === 'limit' ? 'czeka na limit' : 'wstrzymana')
+    : paused ? tr('wstrzymana')
     : verdict.kind === 'wait' && verdict.why === 'unsure' ? tr('wyślij ręcznie') : '';
   const reason = paused ? tr(PAUSE_LABEL[paused]) : verdict.kind === 'wait' ? tr(WAIT_LABEL[verdict.why]) : tr('następny po zakończeniu tury');
   const next = items[0];

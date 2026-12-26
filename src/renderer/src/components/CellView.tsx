@@ -4,7 +4,7 @@ import { propsEqualWithStyle } from '../../../shared/renderEquality';
 import { cellLabel } from '../../../shared/agentWork';
 import { cellDrawColor, getProfile } from '../../../shared/state';
 import { isCliId, missingCardCli } from '../../../shared/cliStatus';
-import { cellShell, genericProfileName, shownProfileName } from '../../../shared/profiles';
+import { genericProfileName } from '../../../shared/profiles';
 import { sshHeaderName, userAtEndpoint } from '../../../shared/ssh';
 import { sshCellTheme } from '../terminals/sshCellTheme';
 import { useSshStore } from '../sshStore';
@@ -16,7 +16,7 @@ import type { Cell } from '../../../shared/types';
 import { ensureStarted, ensureTerminal, removeCell, renameCell, restartAgentWithTasks, restartCell, sendSnippet, toggleMaximize } from '../actions';
 import { PATH_MIME, type DropTarget } from '../../../shared/pathDrop';
 import { addDroppedFilesToCell, addPathsToCell, cellDropFormat, cellRefusesPaths, readDroppedPaths } from '../pathDrop';
-import { nameOfAgent, useDirectory } from '../agent/agentDirectory';
+import { programName, useAgentFileNames } from '../cellNames';
 import { useCellNumbers } from '../cellNumbers';
 import { titleWithShortcut, useShortcutText } from '../shortcuts';
 import { getUi, setUi, toast, useStore } from '../store';
@@ -31,7 +31,7 @@ import type { MenuItem } from '../ui/types';
 import { CellAvatar } from './CellAvatar';
 import { CellFoot } from './CellFoot';
 import { cellMenu, changeAgentMenu, sshCellItems } from './cellMenus';
-import { CellState, useCellSays } from './CellState';
+import { CellState, useCellSays, useCellWord } from './CellState';
 import { CellCost } from '../usage/CellCost';
 import { ContextMeter } from './ContextMeter';
 import './terminalCell.css';
@@ -54,16 +54,13 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   const headRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const profile = useStore((st) => getProfile(st.s, cell.profileId));
-  // The shell the terminal runs (recorded at its start), not the one Settings would start now.
-  const shell = useStore((st) => cellShell(cell, st.s.settings.shell));
-  const profileName = shownProfileName(profile, shell, tr);
   const agentRef = cell.agentRef;
-  // An own agent goes by its name; until its file was read by that of the file.
-  const agentName = useDirectory((d) => (agentRef ? d.looks[agentRef]?.name ?? nameOfAgent(agentRef) : undefined));
-  const who = agentName ?? profileName;
+  useAgentFileNames(agentRef !== undefined);
+  const who = useStore((st) => programName(cell, st.s.profiles, st.s.settings.shell, tr));
   const status = useStore((st) => st.ui.statuses[cell.id] ?? 'idle');
   const hasFailed = useStore((st) => st.ui.failures[cell.id] !== undefined);
   const says = useCellSays(cell);
+  const word = useCellWord(cell, says, profile.cli);
   useCellNumbers();
   const focused = useStore((st) => st.ui.focusedCellId === cell.id);
   const error = useStore((st) => st.ui.cellErrors[cell.id]);
@@ -128,9 +125,10 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     ? sshHeaderName(cell.name) || host?.label || tr('Host usunięty')
     : cellLabel(cell, sessionTitle && cell.session ? { [cell.session.id]: sessionTitle } : {}, who);
   // Only where the title does not say it and its name says more than the mark of the CLI beside it.
-  const hasProfile = !ssh && shownName !== who && (agentName !== undefined || !genericProfileName(profile));
+  const hasProfile = !ssh && shownName !== who && (agentRef !== undefined || !genericProfileName(profile));
   /** A card over the terminal has the way back of its own. */
   const hasCard = lackingCli !== null || (startScreen !== null && startCli !== null) || error !== undefined;
+  const canRestart = says.isEnded && !ssh && !hasCard;
   // An agent of a team goes on with its tasks.
   const restart = () => { if (cell.role) void restartAgentWithTasks(cell.id); else restartCell(cell.id, cell.session ? 'resume' : 'new'); };
 
@@ -215,13 +213,14 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         ref={headRef}
         data-testid={`cell-head-${cell.id}`}
         data-state={says.state}
+        data-restart={canRestart || undefined}
         className={`cell-head ${onHeadPointerDown ? 'draggable' : ''}`}
         onPointerDown={onHeadPointerDown && ((e) => onHeadPointerDown(e, cell))}
         onContextMenu={headerMenu}
         onDoubleClick={(e) => (e.target as HTMLElement).closest('button,.cell-name,input') || toggleMaximize(cell.id)}
       >
         <div className="cell-heading">
-          <CellAvatar cell={cell} says={says} index={index} cli={profile.cli} name={ssh ? host?.label ?? tr('Host usunięty') : who} host={host} isColored={color !== undefined} onOpen={openAgents} />
+          <CellAvatar cell={cell} says={says} word={word} index={index} cli={profile.cli} name={ssh ? host?.label ?? tr('Host usunięty') : who} host={host} isColored={color !== undefined} onOpen={openAgents} />
           {editing ? (
             <Input
               size="sm"
@@ -261,7 +260,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
             <Icon name="bell-off" size={12} title={tr("Alerty tej komórki są wyciszone")} />
           </span>}
         </div>
-        <CellState cell={cell} says={says} cli={profile.cli} onRestart={hasCard ? undefined : restart} />
+        <CellState cell={cell} says={says} word={word} cli={profile.cli} onRestart={canRestart ? restart : undefined} />
         <span className="cell-actions">
           <IconButton icon="more-horizontal" size="sm" testId={`cell-menu-${cell.id}`} label={tr('Więcej')} aria-haspopup="menu" onClick={(e) => { const button = e.currentTarget; void openCellMenu((items) => openMenuAt(button, items)); }} />
           <IconButton icon={maximized ? 'restore' : 'maximize'} size="sm" testId={`cell-maximize-${cell.id}`} className="cell-maximize" label={titleWithShortcut(maximizeLabel, 'cell.maximize')} onClick={() => toggleMaximize(cell.id)} />

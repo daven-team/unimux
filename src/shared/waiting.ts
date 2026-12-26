@@ -81,6 +81,16 @@ export function nextMark(
   return { ...state, since: now };
 }
 
+/**
+ * Whether `now`, all that the status tells, says less than the mark `came` that the cell brought along. The status of a cell that
+ * was taken over does not tell which question its CLI asks, nor why its turn ended (interrupted, a limit before the terminal
+ * is here); `isBare`: it has neither a detail nor a failure.
+ */
+export function saysLess(now: WaitState | null | undefined, came: WaitState | undefined, isBare: boolean): boolean {
+  if (!came || !now) return false;
+  return now.kind === 'input' ? ATTENTION_KINDS.has(came.kind) : now.kind === 'done' && isBare;
+}
+
 /** The user looked at the cell at `now` (it had the focus in a focused window). */
 export function seeMark(mark: WaitMark, now: number): WaitMark {
   return mark.seenAt !== undefined ? mark : { ...mark, seenAt: Math.max(now, mark.since) };

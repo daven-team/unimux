@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { cellOwners, ownsCell } from '../../shared/detached';
-import { ATTENTION_KINDS, entriesFromKey, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
+import { entriesFromKey, nextMark, normalizeWaitMark, saysLess, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, setUi, toast, useStore } from './store';
@@ -51,17 +51,6 @@ let ready = false;
 /** Cells whose mark is still the one main kept or another window reported: it says more than the status that came with it. */
 const kept = new Set<string>();
 
-/**
- * What the status of a cell that was taken over cannot tell: which question its CLI asks, and why its turn ended (interrupted,
- * a limit before the terminal is here). It never replaces the mark that came with the cell.
- */
-function saysLess(cellId: string, mark: WaitMark | undefined, came: WaitMark | undefined): boolean {
-  if (!came || !mark) return false;
-  if (mark.kind === 'input') return ATTENTION_KINDS.has(came.kind);
-  const { statusDetails, failures } = getUi();
-  return mark.kind === 'done' && !statusDetails[cellId] && failures[cellId] === undefined;
-}
-
 /** The user is looking at this window: it has the keyboard focus and is not minimized. */
 const looking = (): boolean => document.hasFocus() && isWindowShown();
 
@@ -86,7 +75,8 @@ function recompute(): void {
     // A cell this window has no status for yet (a grid that just moved here, a reload) keeps the mark it came with.
     const statusKnown = ui.statuses[c.id] !== undefined;
     let mark = statusKnown || !prev ? nextMark(prev, ui.statuses[c.id] ?? 'idle', ui.statusDetails[c.id], ui.failures[c.id], now) : prev;
-    if (mark !== prev && !(kept.has(c.id) && saysLess(c.id, mark, prev))) kept.delete(c.id);
+    // What the status of a cell that was taken over cannot tell never replaces the mark that came with it.
+    if (mark !== prev && !(kept.has(c.id) && saysLess(mark, prev, !ui.statusDetails[c.id] && ui.failures[c.id] === undefined))) kept.delete(c.id);
     else mark = prev;
     if (mark && seenCell === c.id) mark = seeMark(mark, now);
     if (mark !== prev) put(c.id, mark);

@@ -209,7 +209,7 @@ try {
   // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
-  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return r?.what === 'czeka na zgodę: Edit'; })()`, 'the detached permission reaches the main list', 20000)
+  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return r?.what === 'Czeka na zgodę: Edit'; })()`, 'the detached permission reaches the main list', 20000)
     && check(true, 'a permission asked in the detached window shows in the main list');
   // The keyboard steps above may have read both cells of this grid (a failed turn and a finished one leave the list once seen);
   // the permission just asked keeps one listed for sure.

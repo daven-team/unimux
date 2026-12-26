@@ -67,15 +67,15 @@ describe('the language of states', () => {
   });
 
   it('shows a cell whose turn ended on a limit with the clock, not as an error', () => {
-    expect(cellMark(cellSays('waiting', undefined, 'usage-limit', false))).toBe('limit');
-    expect(cellMark(cellSays('waiting', undefined, 'server_error', false))).toBe('error');
-    expect(cellMark(cellSays('working', undefined, 'usage-limit', false))).toBe('working');
+    expect(cellMark(cellSays('waiting', { failure: 'usage-limit' }))).toBe('limit');
+    expect(cellMark(cellSays('waiting', { failure: 'server_error' }))).toBe('error');
+    expect(cellMark(cellSays('working', { failure: 'usage-limit' }))).toBe('working');
   });
 
   it('gives every wait of a cell the mark of its state, on the cell and in the lists', () => {
     // Codex asks for an approval as `input`.
-    for (const kind of ATTENTION_KINDS) expect([cellMark(cellSays('waiting', { kind: kind as StatusDetailKind }, undefined, true)), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
-    expect(cellMark(cellSays('waiting', undefined, undefined, false))).toBe('done');
+    for (const kind of ATTENTION_KINDS) expect([cellMark(cellSays('waiting', { detail: { kind: kind as StatusDetailKind } })), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
+    expect(cellMark(cellSays('waiting', { mark: { kind: 'done', since: 1 } }))).toBe('done');
     expect((['limit', 'error', 'failed', 'done'] as const).map((kind) => markOf(waitState(kind), 'cell'))).toEqual(['limit', 'error', 'error', 'done']);
     expect(waitState('interrupted')).toBe('rest');
   });

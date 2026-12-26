@@ -23,11 +23,11 @@ import { detachedId } from '../windowRole';
 
 const LINE: MenuItem = { separator: true };
 
-/** Every CLI and shell a cell can run, the current one checked; each starts a new conversation. */
-function profileItems(cell: Cell): MenuItem[] {
+/** The shells a cell can run, or every CLI, the current one checked. */
+function profileItems(cell: Cell, isShell: boolean): MenuItem[] {
   const s = getS();
   const { cliStatus } = getUi();
-  return s.profiles.map((p) => {
+  return s.profiles.filter((p) => (p.cli === 'shell') === isShell).map((p) => {
     const isCurrent = p.id === cell.profileId;
     return {
       id: `profile-${p.id}`,
@@ -41,10 +41,13 @@ function profileItems(cell: Cell): MenuItem[] {
 
 function changeAgentItems(cell: Cell, projectId: string, agents: readonly CellAgent[]): MenuItem[] {
   const own = agentChoices(cell, projectId, agents);
+  const clis = profileItems(cell, false);
+  const shells = profileItems(cell, true);
   return [
     { header: tr('Nowa rozmowa z') },
-    ...own.start, ...(own.start.length > 0 ? [LINE] : []), ...profileItems(cell),
+    ...own.start, ...(own.start.length > 0 ? [LINE] : []), ...clis,
     ...(own.drop ? [LINE, own.drop] : []),
+    ...(shells.length > 0 ? [LINE, { header: tr('Terminal') }, ...shells] : []),
   ];
 }
 
@@ -148,7 +151,7 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
     }] : []),
     ...(isAgent ? [{ id: 'queue', label: tr('Kolejka promptów…'), shortcut: shortcutText('cell.queue') || undefined, onSelect: () => openQueue(cell.id) }] : []),
     ...(cell.ssh ? sshCellItems(cell) : runItems(cell, isAgent)),
-    ...(change.length > 0 ? [{ id: 'agent', label: tr('Zmień agenta'), testId: 'cell-agent', submenu: change }] : []),
+    ...(change.length > 0 ? [{ id: 'agent', label: tr(isAgent ? 'Zmień agenta' : 'Uruchom agenta'), testId: 'cell-agent', submenu: change }] : []),
     { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, onReset) },
     ...(isNarrow ? [{ id: 'maximize', label: isMaximized ? tr('Przywróć siatkę') : tr('Maksymalizuj'), shortcut: shortcutText('cell.maximize') || undefined, onSelect: () => toggleMaximize(cell.id) }] : []),
     LINE,

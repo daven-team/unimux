@@ -79,6 +79,8 @@ export interface Ui {
   failures: Record<string, string>;
   /** The short reason of a cell's status (tool, permission, exit code...), see shared/statusDetail.ts; absent when there is none. */
   statusDetails: Record<string, StatusDetail>;
+  /** Agent cells whose CLI ended and whose shell is back, until the next start: a detail names only what came last in that shell. */
+  endedClis: Record<string, true>;
   /**
    * 1.0.9: what each cell waits for and since when (shared/waiting.ts): this window's own cells (renderer/waiting.ts), and in
    * the main window also the cells of the detached windows, as they report them.
@@ -171,6 +173,7 @@ export const useStore = create<Store>((set, get) => ({
     statuses: {},
     failures: {},
     statusDetails: {},
+    endedClis: {},
     waits: {},
     focusedCellId: null,
     maximizedCellId: null,

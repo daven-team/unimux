@@ -25,9 +25,10 @@ import type { CellSession, Profile, SessionInfo, Snippet, Tab, Worktree, Worktre
 import { askChoice, askText, getS, getUi, setUi, toast, update, type InstallThen } from './store';
 import { addFolder, updateFolder } from '../../shared/projectFolders';
 import { confirmCloseWorking } from './closeGuard';
-import { chatWorkIn, namesList, splitChatWork, workingAgents } from '../../shared/agentWork';
+import { chatWorkIn, namesList, splitChatWork } from '../../shared/agentWork';
 import { initThreadIndex, listThreads } from './agent/threadIndex';
 import { worktreeUser } from '../../shared/worktreeUse';
+import { workingCells } from './cellNames';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
@@ -68,9 +69,9 @@ export function handOverCell(cellId: string): void {
   skippedInBackground.delete(cellId);
   aliveAtStart.delete(cellId);
   setUi((ui) => {
-    const { failures, statusDetails } = withoutStatus(ui, cellId);
+    const { failures, statusDetails, endedClis } = withoutStatus(ui, cellId);
     return {
-      failures, statusDetails,
+      failures, statusDetails, endedClis,
       focusedCellId: ui.focusedCellId === cellId ? null : ui.focusedCellId,
       maximizedCellId: ui.maximizedCellId === cellId ? null : ui.maximizedCellId,
     };
@@ -663,7 +664,8 @@ function withoutStatus(ui: ReturnType<typeof getUi>, cellId: string) {
   const { [cellId]: _s, ...statuses } = ui.statuses;
   const { [cellId]: _f, ...failures } = ui.failures;
   const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
-  return { statuses, failures, statusDetails };
+  const { [cellId]: _e, ...endedClis } = ui.endedClis;
+  return { statuses, failures, statusDetails, endedClis };
 }
 
 export function releaseCellTerminal(cellId: string): void {
@@ -840,8 +842,7 @@ export async function removeProject(projectId: string): Promise<void> {
   const aiItems = tasks.some((t) => t.projectId === projectId) || messages.some((m) => m.projectId === projectId);
   // Working agents are named like in the tab and cell confirmation (one dialog here: removing a project always asks).
   const busy = await window.mc.updateBusy().catch(() => null);
-  const ui = getUi();
-  const working = workingAgents(getS(), p.tabs.flatMap((t) => t.cells.map((c) => c.id)), ui.statuses, ui.sessionTitles);
+  const working = workingCells(p.tabs.flatMap((t) => t.cells.map((c) => c.id)));
   const waiting: string[] = [];
   if (busy) {
     // Its threads and runs are stopped with it (agent_work.rs), the ones that wait too.

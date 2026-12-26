@@ -6,8 +6,7 @@ import { lazy, Suspense } from 'react';
 import { contextLevel } from '../../../shared/contextUsage';
 import { isCliId } from '../../../shared/cliStatus';
 import { userAtEndpoint, type SshHost } from '../../../shared/ssh';
-import { cellMark, cellWord, type CellSays } from '../../../shared/statusDetail';
-import { wordOf } from '../../../shared/stateMarks';
+import { cellMark, type CellSays } from '../../../shared/statusDetail';
 import type { Cell, CliKind } from '../../../shared/types';
 import { formatUsd } from '../../../shared/usageView';
 import { useContextStore } from '../contextStore';
@@ -28,6 +27,8 @@ const FACE_PX = 20;
 export interface CellAvatarProps {
   cell: Cell;
   says: CellSays;
+  /** `useCellWord`. */
+  word: string | null;
   /** Its place in the grid, from 0. */
   index: number;
   cli: CliKind;
@@ -39,7 +40,7 @@ export interface CellAvatarProps {
   onOpen(anchor: HTMLElement): void;
 }
 
-export function CellAvatar({ cell, says, index, cli, name, host, isColored, onOpen }: CellAvatarProps) {
+export function CellAvatar({ cell, says, word, index, cli, name, host, isColored, onOpen }: CellAvatarProps) {
   const { tr, language } = useI18n();
   const detail = useCellDetail(cell);
   const usage = useContextStore((st) => (cell.session ? st.usage[cell.id] : undefined));
@@ -49,8 +50,7 @@ export function CellAvatar({ cell, says, index, cli, name, host, isColored, onOp
   const mark = cellMark(says);
   // Its number over the avatar answers the key that is held: Ctrl or Cmd with that digit.
   const hasNumber = index < 9 && combo === `${window.mc.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+${index + 1}`;
-  const word = says.state === 'working' ? wordOf('working') : cellWord(says);
-  const state = word ? tr(word.key, word.params) : undefined;
+  const action = tr(isSsh ? 'Połączenie' : cli === 'shell' ? 'Uruchom agenta' : 'Zmień agenta');
   const who = [
     name,
     cell.model ?? usage?.model,
@@ -62,16 +62,16 @@ export function CellAvatar({ cell, says, index, cli, name, host, isColored, onOp
   const title = [
     isSsh ? (host ? userAtEndpoint(host) : tr('Host usunięty')) : who,
     ...(usage && contextLevel(usage.percent) === 'high' ? [tr('Kontekst prawie pełny: agent wkrótce go skompaktuje.')] : []),
-    ...new Set([...(state ? [state] : []), ...detail]),
+    ...new Set([...(word ? [word] : []), ...detail]),
     ...(isGuess ? [tr('Stan przybliżony: ten dostawca nie zgłasza końca pracy.')] : []),
-    ...(combo ? [combo] : []),
+    action,
   ].join('\n');
 
   const icon = cli === 'shell' ? <Icon name="terminal" size={14} /> : <ProviderIcon provider={cli} size={16} />;
   return (
     <Button
       variant="ghost" size="sm" className="cell-avatar-button" testId={isSsh ? 'ssh-host' : undefined} title={title}
-      aria-label={[name, state].filter(Boolean).join(', ')} aria-haspopup="menu" onClick={(e) => onOpen(e.currentTarget)}
+      aria-label={`${action}: ${[name, word].filter(Boolean).join(', ')}`} aria-haspopup="menu" onClick={(e) => onOpen(e.currentTarget)}
     >
       <span className="cell-avatar" data-user-color={isColored ? '' : undefined}>
         {isSsh ? <span className="cell-initials">{hostInitials(host?.label ?? '?')}</span>

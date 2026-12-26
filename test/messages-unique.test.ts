@@ -19,7 +19,6 @@ const ALLOWED_1_2_8_DUPLICATES = new Set([
   'Nie udało się połączyć',
   'Serwer',
   'Ogólne',
-  'skończył po {time}',
   '{name} skończył pracę po {time}',
   '{n} s',
   '{h} godz. {m} min',
