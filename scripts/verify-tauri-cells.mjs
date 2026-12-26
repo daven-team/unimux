@@ -60,9 +60,20 @@ try {
   const bridge = (op, args) => page.evaluate(`window.__TAURI_INTERNALS__.invoke('test_bridge', ${JSON.stringify({ op, args: args ?? null })})`);
   const mc = (expr) => page.evaluate(expr);
   const cells = (args) => bridge('cells', args);
-  const setState = async (fn) => {
-    await mc(`window.__mc.useStore.getState().update(${fn})`);
-    await sleep(700);
+  const setState = (fn) => mc(`window.__mc.useStore.getState().update(${fn})`);
+  /** Reads with `read` until `ok` holds or the time is over; the check that follows says what was wrong with the last answer. */
+  const settled = async (read, ok, timeoutMs = 15000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await read();
+      if (ok(value) || Date.now() > deadline) return value;
+      await sleep(100);
+    }
+  };
+  /** Until the terminals of these cells run: a terminal that starts later would put its cell back into the alive set of a check. */
+  const terminalsRun = async (...list) => {
+    const { alive } = await settled(cells, (r) => list.every((id) => r.alive.includes(id)), 30000);
+    if (!list.every((id) => alive.includes(id))) throw new Error(`the terminals of ${list.join(', ')} did not all start: ${alive.join(', ')}`);
   };
 
   // ── startup gates and marks ────────────────────────────────────────────
@@ -70,8 +81,12 @@ try {
   let report = await cells();
   check('the startup steps open every gate', JSON.stringify(report.gates) === JSON.stringify({ cellServices: true, accountsRecovered: true, accountsReady: true }), JSON.stringify(report.gates));
   const { startupLog, crashLog } = await bridge('paths');
-  const line = readFileSync(startupLog, 'utf8').trim().split('\n').at(-1);
-  const order = ['hooks-started', 'mcp-started', 'cell-services-ready', 'accounts-recovered', 'accounts-migrated', 'renderer-boot'].map((m) => [m, line.match(new RegExp(`\\b${m}=(\\d+)`))?.[1]]);
+  const lastLine = () => readFileSync(startupLog, 'utf8').trim().split('\n').at(-1);
+  const timeOf = (text, mark) => text.match(new RegExp(`\\b${mark}=(\\d+)`))?.[1];
+  const marksOf = (text) => ['hooks-started', 'mcp-started', 'cell-services-ready', 'accounts-recovered', 'accounts-migrated', 'renderer-boot'].map((m) => [m, timeOf(text, m)]);
+  // The store is ready before the renderer has booted: on a busy computer the mark of the boot comes a good while later.
+  const line = await settled(lastLine, (text) => marksOf(text).every(([, ms]) => ms !== undefined), 30000);
+  const order = marksOf(line);
   check('startup.log has the marks of the startup steps', order.every(([, ms]) => ms !== undefined), line);
   const ms = Object.fromEntries(order.map(([m, v]) => [m, Number(v)]));
   check('accounts-recovered comes before accounts-migrated (1.1.4 marks it also with nothing to recover)', ms['accounts-recovered'] <= ms['accounts-migrated'], JSON.stringify(ms));
@@ -80,16 +95,22 @@ try {
   check('the domains are wired into the cell bookkeeping', Object.entries(want).every(([k, v]) => v.every((n) => report.hooks[k]?.includes(n))), JSON.stringify(report.hooks));
 
   // ── renderer marks: first one wins ─────────────────────────────────────
-  await mc(`window.mc.startupMark('first-output'), true`);
-  await sleep(300);
-  const once = readFileSync(startupLog, 'utf8').trim().split('\n').at(-1);
-  await mc(`(window.mc.startupMark('first-output'), window.mc.startupMark('renderer-boot'), true)`);
-  await sleep(300);
-  const twice = readFileSync(startupLog, 'utf8').trim().split('\n').at(-1);
-  check('a renderer mark is kept once', once.includes('first-output=') && twice === once, twice);
+  // The terminals of the grid give the first output themselves; a mark sent here once more must change nothing.
+  await terminalsRun(...Object.values(ids));
+  const taken = async (name) => (await bridge('marks')).filter((m) => m.name === name).length;
+  const sendMarks = async (...names) => {
+    const before = await taken('first-output');
+    await mc(`(${[...names, 'first-output'].map((n) => `window.mc.startupMark('${n}')`).join(', ')}, true)`);
+    if ((await settled(() => taken('first-output'), (n) => n > before)) <= before) throw new Error('a renderer mark never reached the app');
+  };
+  await sendMarks();
+  const rendererMarks = () => ['first-output', 'renderer-boot'].map((m) => `${m}=${timeOf(lastLine(), m)}`).join(' ');
+  const once = await settled(rendererMarks, (text) => !text.includes('undefined'));
+  await sendMarks('renderer-boot');
+  const twice = lastLine();
+  check('a renderer mark is kept once', !once.includes('undefined') && rendererMarks() === once && twice.split(' first-output=').length === 2 && twice.split(' renderer-boot=').length === 2, `${once}; ${twice}`);
   // Names the main process never marks: only the renderer's fixed marks are taken from it.
-  await mc(`(window.mc.startupMark('w7-bogus'), window.mc.startupMark('app-ready-x'), true)`);
-  await sleep(300);
+  await sendMarks('w7-bogus', 'app-ready-x');
   const bogus = readFileSync(startupLog, 'utf8');
   check('a mark that is not a renderer mark is dropped', !bogus.includes('w7-bogus') && !bogus.includes('app-ready-x'), bogus.trim().split('\n').at(-1));
 
@@ -103,44 +124,46 @@ try {
   report = await cells({ alive: [ids.run], nonces: [ids.run, ids.gone] });
   check('both cells have a hook nonce', report.nonces[ids.run] && report.nonces[ids.gone], JSON.stringify(report.nonces));
   await setState(`(s) => ({ ...s, projects: s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: t.cells.filter((c) => c.id === ${JSON.stringify(ids.shell)}) })) })) })`);
-  report = await cells({ nonces: [ids.run, ids.gone] });
+  report = await settled(() => cells({ nonces: [ids.run, ids.gone] }), (r) => r.nonces[ids.gone] === null);
   check('closing cells drops the hook nonce only of the one without a process', report.nonces[ids.run] && report.nonces[ids.gone] === null, JSON.stringify(report.nonces));
-  await sleep(400); // mcp:info is pushed 250 ms after a change
-  info = await mc(`window.mc.getMcpInfo()`);
+  info = await settled(() => mc(`window.mc.getMcpInfo()`), (i) => !i.configuredCellIds.includes(ids.lead));
   check('the closed team cell lost its MCP token', !info.configuredCellIds.includes(ids.lead), JSON.stringify(info));
 
   // ── taskbar ────────────────────────────────────────────────────────────
   check('taskbar {stub: true} starts the recording', (await bridge('taskbar', { stub: true })) === true);
   await setState(`(s) => ({ ...s, projects: s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: [...t.cells, { id: 'w7-agent', profileId: ${JSON.stringify(claude.id)} }] })) })) })`);
+  const countsAre = (attention, working) => settled(() => bridge('taskbar', { view: true }), (v) => v.attention === attention && v.working === working);
+  await terminalsRun('w7-agent');
   await cells({ alive: [ids.run, 'w7-agent'] });
   await mc(`(window.mc.reportCellStatus('w7-agent', 'working', undefined, true), true)`);
-  await sleep(400);
+  await countsAre(0, 1);
   await mc(`(window.mc.reportCellStatus('w7-agent', 'waiting', 'attention', true), true)`);
-  await sleep(400);
+  let view = await countsAre(1, 0);
   const calls = await bridge('taskbar');
   check('a working or waiting agent sets no taskbar progress or overlay', Array.isArray(calls) && !calls.some((e) => 'progress' in e || ('overlay' in e && e.overlay)), JSON.stringify(calls));
-  let view = await bridge('taskbar', { view: true });
   check('cell:runtime reaches the taskbar: the waiting agent counts', view.attention === 1 && view.working === 0, JSON.stringify(view));
   check(process.platform === 'darwin' ? 'the Dock shows the waiting agent' : 'Windows shows no taskbar badge (1.1.2)', view.dock === (process.platform === 'darwin' ? '1' : ''), JSON.stringify(view));
   // The alive set is wired: an agent whose terminal does not run never counts; the running one now works.
   await setState(`(s) => ({ ...s, projects: s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: [...t.cells, { id: 'w7-dead', profileId: ${JSON.stringify(claude.id)} }] })) })) })`);
   // Since P3 the grid starts a real terminal for the new cell (pty:spawn marks it alive): wait for that, then make it the
   // cell whose terminal is gone again, as the test bridge did before P3.
-  await sleep(1500);
+  await terminalsRun('w7-dead');
   await cells({ alive: [ids.run, 'w7-agent'] });
   await mc(`(window.mc.reportCellStatus('w7-dead', 'waiting', 'attention', true), window.mc.reportCellStatus('w7-agent', 'working', undefined, true), true)`);
-  await sleep(400);
-  view = await bridge('taskbar', { view: true });
+  view = await countsAre(0, 1);
   check('only agents whose terminal runs count (the alive set)', view.attention === 0 && view.working === 1, JSON.stringify(view));
   check('cell:runtime is answered (no not-yet call)', !Object.keys(await bridge('notYet')).includes('cell:runtime'));
 
   // ── reportError and app:notice ─────────────────────────────────────────
   await mc(`(window.mc.reportError('boundary', 'w7 boom', 'at w7'), window.mc.reportError('Bad Kind', 'w7 bad'), true)`);
   for (let i = 0; i < 25; i++) await mc(`(window.mc.reportError('loop', 'w7 n${i}'), true)`);
-  await sleep(500);
+  // The twentieth report ends the minute's share: what is still on its way after it is dropped.
+  const countReports = (text) => text.split('\n').filter((l) => / error renderer [a-z-]+: /.test(l)).length;
+  await settled(() => readFileSync(crashLog, 'utf8'), (text) => countReports(text) >= 20);
+  await sendMarks(); // sent after the reports, so they have been read by now
   const crash = readFileSync(crashLog, 'utf8');
   const loops = crash.split('\n').filter((l) => l.includes('renderer loop: w7 n')).length;
-  const reports = crash.split('\n').filter((l) => / error renderer [a-z-]+: /.test(l)).length;
+  const reports = countReports(crash);
   check('a renderer error reaches crash.log, malformed ones do not', crash.includes('renderer boundary: w7 boom\nat w7') && !crash.includes('w7 bad'), crash.slice(-400));
   // 20 a minute in all (the renderer may have reported something of its own before).
   const own = crash.split('\n').filter((l) => / error renderer [a-z-]+: /.test(l) && !l.includes(' w7 ')).map((l) => l.slice(25, 160));
