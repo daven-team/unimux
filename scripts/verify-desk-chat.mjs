@@ -1,0 +1,148 @@
+// The small chat on the desktop in the real app (Windows): it opens beside the edge of an off-screen desktop, shows a request
+// whole, takes the answer, hands a text to the main window and comes back at once. Nothing shows up where somebody works.
+//
+//   npm run build:check
+//   node scripts/verify-desk-chat.mjs
+//   node scripts/verify-desk-chat.mjs --slow     also waits the five minutes after which a closed one is gone
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { seedChatApp, startChatApp, uiOf } from './chat-app.mjs';
+import { processTree } from './cli-guard.mjs';
+import { ensureShots } from './real-app.mjs';
+import { connectPage, killTree, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
+
+const js = JSON.stringify;
+const problems = [];
+const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
+
+const root = mkdtempSync(join(tmpdir(), 'desk-chat-'));
+let child;
+
+/** The private memory of every process of the app in MiB. */
+function memory() {
+  const ids = processTree(child.pid).map(({ pid }) => pid);
+  const rows = [JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | Where-Object { @(${ids}) -contains $_.ProcessId } | ForEach-Object { @{ pid = $_.ProcessId; memory = $_.PrivatePageCount / 1MB } })`], { encoding: 'utf8', windowsHide: true }))].flat();
+  return new Map(rows.map(({ pid, memory: mib }) => [pid, mib]));
+}
+
+async function shot(page, name, width = 380, height = 560) {
+  await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+  await sleep(400);
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  const file = join(ensureShots(), name);
+  writeFileSync(file, Buffer.from(data, 'base64'));
+  console.log(`     ${file}`);
+}
+
+/** What of the elements is not whole on the screen of the page. */
+const cut = (selector) => `[...document.querySelectorAll(${js(selector)})].filter((el) => {
+  const r = el.getBoundingClientRect();
+  return r.width === 0 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || el.scrollWidth > el.clientWidth + 1;
+}).map((el) => el.dataset.testid)`;
+
+async function main() {
+  const seed = seedChatApp(root, { settings: { language: 'de', agentModeNoticeSeen: true } });
+  const app = await startChatApp(seed, { env: { MC_DESK: '1', UNIMUX_FAKE_SCENARIO: 'approval' }, onChild: (c) => { child = c; } });
+  const { page } = app;
+  const targets = async () => (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();
+  const target = async () => (await targets()).find((t) => t.url.includes('desk-chat.html'));
+  const { thread } = await app.chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask', initialMessage: { text: 'Prüfe bitte die Preise', attachments: [] } });
+  await waitFor(page, `window.mc.chat.list().then((all) => all.some((t) => t.id === ${js(thread.id)} && t.status === 'needsYou'))`, 60000, 'the request of the agent');
+  const before = memory();
+
+  const open = async (target) => page.evaluate(`window.mc.desk.openAttention(${js(target)}).then(() => 0)`);
+  let from = Date.now();
+  await open({ kind: 'thread', threadId: thread.id });
+  let found;
+  for (const end = Date.now() + 15000; !(found = await target()) && Date.now() < end;) await sleep(20);
+  const small = await connectPage(app.port, { match: found?.id, timeoutMs: 5000 });
+  const ui = uiOf(small);
+  await ui.see(tid('small-chat-name'), 'the small chat');
+  const first = Date.now() - from;
+  const started = await small.evaluate('Math.round(performance.now())');
+  console.log(`     the first opening: ${first} ms from the click, ${started} ms of them the page`);
+  const errors = [];
+  small.onEvent(({ method, params }) => { if (method === 'Runtime.exceptionThrown') errors.push(js(params).slice(0, 300)); });
+  await small.send('Runtime.enable');
+
+  const request = await ui.request();
+  await shot(small, 'desk-chat-ask-de.png');
+  const answers = `${tid(`approval-card-${request}`)} button`;
+  expect((await small.evaluate(cut(answers))).length === 0, `every answer is whole at 380 px in German (${js(await small.evaluate(cut(answers)))})`);
+  expect(await ui.has(tid('chat-composer')), 'with the field under it');
+  await shot(small, 'desk-chat-ask-small.png', 340, 420);
+  expect((await small.evaluate(cut(answers))).length === 0, `and in the smallest window (${js(await small.evaluate(cut(answers)))})`);
+  await small.send('Emulation.clearDeviceMetricsOverride');
+
+  await ui.click(`${tid(`approval-card-${request}`)} [aria-keyshortcuts="Enter"]`);
+  await ui.gone(tid(`approval-card-${request}`), 'card');
+  await waitFor(page, `window.mc.chat.list().then((all) => all.some((t) => t.id === ${js(thread.id)} && t.status === 'idle'))`, 60000, 'the end of the turn');
+  await waitFor(small, `document.querySelector(${js(tid('chat-list'))})?.textContent.length > 40`, 15000, 'the answer in the small chat');
+  await shot(small, 'desk-chat-answer-de.png');
+  const pages = memory();
+  const own = [...pages].filter(([pid]) => !before.has(pid)).map(([, mib]) => mib);
+  expect(own.length > 0 && Math.max(...own) <= 90, `it costs ${own.map((mib) => mib.toFixed(1)).join(' + ')} MiB of 90`);
+
+  await ui.write('Noch nicht gesendet');
+  expect(await small.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'nothing is wider than the window');
+  await ui.click(tid('small-chat-more'));
+  await ui.click(tid('small-chat-to-main'));
+  await waitFor(page, `document.querySelector(${js(tid('chat-composer'))})?.value === 'Noch nicht gesendet'`, 30000, 'the text in the main window');
+  expect(await small.evaluate(`document.querySelector(${js(tid('chat-composer'))})?.value`) === '', 'the text went to the main window and is nowhere twice');
+  await waitFor(small, `document.documentElement.dataset.windowShown === 'false'`, 5000, 'the closed small chat');
+
+  await small.evaluate(`window.mc.on('desk:chatOpen', () => requestAnimationFrame(() => { window.__drawnAt = Date.now(); })), 0`);
+  const times = [];
+  for (let i = 0; i < 5; i++) {
+    from = Date.now();
+    await open({ kind: 'thread', threadId: thread.id });
+    await waitFor(small, `document.documentElement.dataset.windowShown === 'true'`, 5000, 'the small chat again');
+    times.push(await waitFor(small, 'window.__drawnAt', 5000, 'the picture of it') - from);
+    await small.evaluate('window.__drawnAt = 0');
+    await small.evaluate('window.mc.desk.closeChat().then(() => 0)');
+    await waitFor(small, `document.documentElement.dataset.windowShown === 'false'`, 5000, 'the closed small chat');
+  }
+  console.log(`     opened again in ${times.join(', ')} ms`);
+
+  await open({ kind: 'newChat', agentRef: 'builtin:claude' });
+  await ui.see(tid('chat-welcome'), 'the empty chat');
+  await shot(small, 'desk-chat-new-de.png');
+  await small.send('Emulation.clearDeviceMetricsOverride');
+  await ui.click(tid('small-chat-chats'));
+  await ui.see(tid(`small-chat-thread-${thread.id}`), 'the last chats');
+  await shot(small, 'desk-chat-chats-de.png');
+  await ui.press('Escape', 27);
+  await ui.gone(tid('small-chat-all'), 'menu');
+  await open({ kind: 'newChat' });
+  await ui.see(tid('small-chat-choose'), 'the list of agents');
+  await shot(small, 'desk-chat-choose-de.png');
+  await ui.press('Escape', 27);
+  await waitFor(small, `document.documentElement.dataset.windowShown === 'false'`, 5000, 'Escape closes it');
+  expect(true, 'Escape closes the menu, then the window');
+
+  if (process.argv.includes('--slow')) {
+    await sleep(4.5 * 60000);
+    expect(!!await target(), 'a closed one is kept');
+    await sleep(60000);
+    expect(!await target(), 'and gone after five minutes');
+  }
+  expect(errors.length === 0, `no error in the page (${errors.slice(0, 2).join(' | ')})`);
+  const log = readFileSync(join(seed.dataDir, 'crash.log'), 'utf8').split('\n').filter((line) => /^\S+ (error|fatal) |renderer|refused/.test(line));
+  expect(log.length === 0, `nothing in crash.log (${log.slice(0, 3).join(' | ')})`);
+}
+
+try {
+  await main();
+} catch (error) {
+  problems.push(error.message);
+  console.error(error);
+} finally {
+  if (child && await waitExit(child, 100) === null) killTree(child);
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
+console.log(problems.length ? `${problems.length} problems` : 'the small chat: ok');
+process.exit(problems.length ? 1 : 0);
