@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 380,
-  "invokeMethods": 329,
+  "methods": 387,
+  "invokeMethods": 336,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 346,
-  "invokeChannels": 299,
+  "channels": 353,
+  "invokeChannels": 306,
   "sendChannels": 47,
-  "events": 69
+  "events": 72
  },
  "ports": [
   "mc:pty-port",
@@ -984,6 +984,13 @@
     "db.vaultInfo"
    ]
   },
+  "desk:chatSays": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.chatSays"
+   ]
+  },
   "desk:chatState": {
    "kind": "invoke",
    "domain": "desk",
@@ -991,11 +998,53 @@
     "desk.chatState"
    ]
   },
+  "desk:chatTarget": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.chatTarget"
+   ]
+  },
+  "desk:closeChat": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.closeChat"
+   ]
+  },
+  "desk:dragChat": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.dragChat"
+   ]
+  },
   "desk:openAttention": {
    "kind": "invoke",
    "domain": "desk",
    "methods": [
     "desk.openAttention"
+   ]
+  },
+  "desk:openInMain": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.openInMain"
+   ]
+  },
+  "desk:pinAgent": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.pinAgent"
+   ]
+  },
+  "desk:takeHandover": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.takeHandover"
    ]
   },
   "detach:attach": {
@@ -3238,6 +3287,33 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "desk:chatOpen",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "target",
+     "type": "DeskChatTarget",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "desk:watching",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string | null",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "desk:handover",
+   "domain": "desk",
+   "params": []
   },
   {
    "name": "behaviour:changed",
@@ -9182,6 +9258,92 @@
    ],
    "returns": "Promise<void>",
    "call": "t.invoke('desk:openAttention', target)"
+  },
+  {
+   "path": "desk.chatTarget",
+   "kind": "invoke",
+   "channel": "desk:chatTarget",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<DeskChatTarget | null>",
+   "call": "t.invoke('desk:chatTarget')"
+  },
+  {
+   "path": "desk.chatSays",
+   "kind": "invoke",
+   "channel": "desk:chatSays",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "says",
+     "type": "DeskChatSays",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('desk:chatSays', says)"
+  },
+  {
+   "path": "desk.closeChat",
+   "kind": "invoke",
+   "channel": "desk:closeChat",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('desk:closeChat')"
+  },
+  {
+   "path": "desk.dragChat",
+   "kind": "invoke",
+   "channel": "desk:dragChat",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('desk:dragChat')"
+  },
+  {
+   "path": "desk.pinAgent",
+   "kind": "invoke",
+   "channel": "desk:pinAgent",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "agentRef",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "on",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('desk:pinAgent', agentRef, on)"
+  },
+  {
+   "path": "desk.openInMain",
+   "kind": "invoke",
+   "channel": "desk:openInMain",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "what",
+     "type": "DeskHandover",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('desk:openInMain', what)"
+  },
+  {
+   "path": "desk.takeHandover",
+   "kind": "invoke",
+   "channel": "desk:takeHandover",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<DeskHandover[]>",
+   "call": "t.invoke('desk:takeHandover')"
   },
   {
    "path": "behaviour.get",

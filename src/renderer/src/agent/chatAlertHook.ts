@@ -9,7 +9,7 @@ import { getS } from '../store';
 import { noteThreadTurnEnd } from '../turnRefresh';
 import { isNameKnown, nameOfAgent } from './agentDirectory';
 import { isThreadInFront } from './agentUi';
-import { getThread, initThreadIndex, whenThread } from './threadIndex';
+import { getThread, initThreadIndex, isThreadOnDesk, whenThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
@@ -27,7 +27,8 @@ const alertedQuestions = new Map<string, { turnId: string; at: number }>();
 const hasJustAsked = (turnId: string | null): boolean =>
   [...alertedQuestions.values()].some((asked) => asked.turnId === turnId && Date.now() - asked.at < SAME_NEWS_MS);
 
-const isLookingAt = (threadId: string): boolean => document.hasFocus() && isThreadInFront(threadId);
+/** In this window, or in the small one on the desktop. */
+const isLookingAt = (threadId: string): boolean => document.hasFocus() && isThreadInFront(threadId) || isThreadOnDesk(threadId);
 
 /** A thread the index has not heard of: its first events can come before `chat:threads` tells about it. */
 async function findThread(threadId: string): Promise<ChatThread | undefined> {

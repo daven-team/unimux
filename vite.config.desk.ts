@@ -5,13 +5,14 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { tauriBridge } from './vite.bridge';
+import { splitMessages } from './vite.messages';
 
 const root = resolve(__dirname, 'src/renderer');
 
 export default defineConfig({
   root,
   base: './',
-  plugins: [react(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
+  plugins: [react(), splitMessages(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
   clearScreen: false,
   envPrefix: ['VITE_'],
   build: {

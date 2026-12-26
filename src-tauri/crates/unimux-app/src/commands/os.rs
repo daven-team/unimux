@@ -97,6 +97,17 @@ pub enum NoticeTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run_id: Option<String>,
     },
+    /// A new chat with this agent; without one the list to choose from.
+    NewChat {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+    },
+    /// A row of the settings of how unimux behaves on this computer.
+    Settings {
+        row: String,
+    },
 }
 
 impl OsService {
@@ -269,12 +280,17 @@ impl OsService {
         self.notice_with(title, body, Vec::new(), None, Some(open.clone()), Some(open));
     }
 
-    /// The click action that shows the main window with `target`.
+    /// The click action that shows `target`: a chat in the small one when it fits there, else the main window.
     fn opens(self: &Arc<Self>, target: NoticeTarget) -> NoticeAction {
         let me = Arc::downgrade(self);
         Arc::new(move |_| {
-            if let Some(me) = me.upgrade() {
-                me.open(&target);
+            let Some(me) = me.upgrade() else { return };
+            match me.ctx().filter(|ctx| crate::desk::small_chat::is_for_it(ctx, &target)) {
+                Some(ctx) => {
+                    let target = target.clone();
+                    tauri::async_runtime::spawn_blocking(move || crate::desk::open_attention(&ctx, &target));
+                }
+                None => me.open(&target),
             }
         })
     }

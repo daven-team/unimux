@@ -15,7 +15,7 @@ import { useStore } from '../store';
 import { cellsInFront } from '../waiting';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { useAllChannels } from './channelIndex';
-import { initThreadIndex, useThreadOnScreen, useThreads } from './threadIndex';
+import { initThreadIndex, useThreadOnDesk, useThreadOnScreen, useThreads } from './threadIndex';
 
 type Ui = ReturnType<typeof useStore.getState>['ui'];
 
@@ -56,13 +56,14 @@ function cellsInOtherWindows(s: AppState, { waits }: Ui): string {
 function useIsShown(): (key: string) => boolean {
   const looks = useIsLooking();
   const threadId = useThreadOnScreen();
+  const onDesk = useThreadOnDesk();
   const hasGrid = useFrame((frame) => frame.surface === 'grid' || frame.surface === 'split');
   const cells = useStore((st) => (looks && hasGrid ? cellsInFront(st.s, st.ui).join('\n') : ''));
   const elsewhere = useStore((st) => cellsInOtherWindows(st.s, st.ui));
   return useMemo(() => {
-    const keys = new Set([...(looks && threadId !== null ? [threadKey(threadId)] : []), ...`${cells}\n${elsewhere}`.split('\n').filter(Boolean).map(cellKey)]);
+    const keys = new Set([...(looks && threadId !== null ? [threadKey(threadId)] : []), ...(onDesk !== null ? [threadKey(onDesk)] : []), ...`${cells}\n${elsewhere}`.split('\n').filter(Boolean).map(cellKey)]);
     return (key) => keys.has(key);
-  }, [looks, threadId, cells, elsewhere]);
+  }, [looks, threadId, onDesk, cells, elsewhere]);
 }
 
 /** The agent cells that need the user, and those of `places` that did a moment ago, as one text: nothing is drawn again for the others. */

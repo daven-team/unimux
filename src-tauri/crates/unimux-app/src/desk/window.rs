@@ -114,6 +114,11 @@ fn kind_of(window: HWND) -> Option<Kind> {
     Kind::ALL.into_iter().find(|kind| slot(*kind, |slot| slot.window == Some(window)))
 }
 
+/// The window itself, also while its page is still to come.
+pub fn handle(kind: Kind) -> Option<HWND> {
+    slot(kind, |slot| slot.window)
+}
+
 /// What the window says to a screen reader now.
 pub fn said(kind: Kind) -> Vec<Part> {
     parts(kind).map(|parts| parts.said.borrow().clone()).unwrap_or_default()

@@ -8,6 +8,7 @@ import type { McpInfo } from '../../shared/automation';
 import { initQuitGuard } from './closeGuard';
 import { followDetachedStatuses, initDetachFollow } from './detach';
 import { initPromptQueue } from './promptQueue';
+import { noteThreadOnDesk } from './agent/threadIndex';
 import { initAgentPrompt } from './agentPrompt';
 import { followCells, knownStatuses } from './statusFollow';
 import { initWaitTracking, revealCell } from './waiting';
@@ -234,6 +235,9 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   window.mc.on('focus-cell', (cellId) => revealCell(cellId));
   // 1.3.0: a thread, a routine or a workflow run whose notification was clicked. Only Agent mode has them, so its code loads now.
   window.mc.on('notify:open', (target) => { void import('./openNotice').then(({ openNotice }) => openNotice(target)); });
+  // The small chat on the desktop: which chat the user reads there, and what it has no room for.
+  window.mc.on('desk:watching', noteThreadOnDesk);
+  window.mc.on('desk:handover', () => { void import('./agent/fromDesk').then(({ openHandover }) => openHandover()); });
   // 1.1.1: a limit warning was clicked: the limits come to the front.
   window.mc.on('usage:open', showLimits);
   // 1.3.0: the limits that Agent-mode sessions report, for the rings of providers without accounts.

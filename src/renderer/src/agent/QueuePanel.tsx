@@ -66,7 +66,20 @@ function useQueueTitle(threadId: string, count: number): string {
   return count === 1 ? tr('Wyśle się, gdy agent skończy') : tr('Wyślą się po kolei, gdy agent skończy ({count})', { count });
 }
 
+/** In the small window the messages are one line that leads to where they are changed. */
+function QueueLine({ threadId, open }: { threadId: string; open: () => void }) {
+  const { tr } = useI18n();
+  const count = useThreadValue(threadId, (m) => m.queue.length);
+  if (count === 0) return null;
+  return <Button variant="ghost" size="sm" iconRight="chevron-right" className="chat-queue-line" testId="chat-queue-line" onClick={open}>{tr('W kolejce: {count}', { count })}</Button>;
+}
+
 export function QueuePanel({ threadId }: { threadId: string }) {
+  const { toMain } = chatHost();
+  return toMain ? <QueueLine threadId={threadId} open={() => toMain(threadId).onClick()} /> : <Queue threadId={threadId} />;
+}
+
+function Queue({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.

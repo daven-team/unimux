@@ -143,6 +143,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const choices = isSlash || isListed ? [...slashPrompts(place.projectId, query), ...slashSkills(skills ?? [], provider ?? '', query)] : [];
   const picked = enterChoice(choices, text.slice(1));
   const isLocked = starting || due;
+  const { isSmall } = chatHost();
   const sendKey = useStore((st) => agentModeSettingsOf(st.s.settings).sendKey);
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
@@ -243,7 +244,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         break;
       }
       case 'slash':
-        setSlash(true);
+        setSlash(!isSmall);
         break;
     }
   }
@@ -318,7 +319,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   function openPlus(at: HTMLElement): void {
     const items: MenuItem[] = [
       { id: 'file', label: tr('Dodaj plik lub obraz'), testId: 'chat-add-file', onSelect: () => void choose() },
-      { id: 'prompt', label: tr('Użyj umiejętności lub promptu'), testId: 'chat-add-prompt', onSelect: () => setIsListed(true) },
+      ...(isSmall ? [] : [{ id: 'prompt', label: tr('Użyj umiejętności lub promptu'), testId: 'chat-add-prompt', onSelect: () => setIsListed(true) }]),
     ];
     if (canWait && !isEmpty) items.push({ id: 'later', label: tr('Wyślij, gdy agent skończy'), shortcut: laterKey, testId: 'chat-send-later', onSelect: () => latestSend.current('queue') });
     openMenuAt(at, items);

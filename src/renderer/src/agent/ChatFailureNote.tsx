@@ -3,7 +3,9 @@ import type { ProviderId } from '../../../shared/providers';
 import { errorText, useI18n } from '../i18n';
 import { Problem } from '../ui/Problem';
 import { failureText } from './chatErrors';
+import { chatHost } from './chatHost';
 import { changeContent, useComposerContent } from './composerContent';
+import { IN_MAIN } from './firstSendCards';
 import { toldRefusal } from './nextStep';
 import { fixOf, useProviderFix } from './providerFix';
 import { useThreadValue } from './threadStore';
@@ -20,5 +22,7 @@ export function ChatFailureNote({ id, provider }: { id: string; provider: Provid
   const { code, message, key } = failure;
   // The other codes say it all; these two mean nothing without the service's own words.
   const detail = key === undefined && message && (code === 'failed' || code === 'refused') ? errorText(message) : null;
-  return <Problem raw={detail} action={fix?.action} onDismiss={close} className="chat-failure" testId="chat-failure">{fix?.text ?? tr(failureText(failure))}</Problem>;
+  // The small chat asks nothing before a first message.
+  const toMain = code === 'folderUntrusted' || key === IN_MAIN.key ? chatHost().toMain?.(id) : undefined;
+  return <Problem raw={detail} action={fix?.action ?? toMain} onDismiss={close} className="chat-failure" testId="chat-failure">{fix?.text ?? tr(failureText(failure))}</Problem>;
 }

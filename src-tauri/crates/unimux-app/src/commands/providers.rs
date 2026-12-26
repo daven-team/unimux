@@ -30,6 +30,10 @@ use crate::providers::signin::sign_in_json;
 use crate::providers::{ProviderService, own_descriptors};
 use crate::vault::{SecretVault, tell};
 
+/// `API_KEYS` of agent/headerLogic.ts.
+const KEYS_OF_CLAUDE: [&str; 5] =
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
+
 /// The provider vault of `ctx` (`<data>/providers/vault.json`), the one of its [`ProviderService`].
 pub fn vault_for(ctx: &Arc<AppContext>) -> Arc<SecretVault> {
     ProviderService::get(ctx).vault()
@@ -79,6 +83,15 @@ fn secret_names(state: &Value, vault: &SecretVault, id: &str) -> Option<Value> {
         return Some(json!([]));
     }
     vault.read_names(id).ok().map(|names| json!(names))
+}
+
+/// Whether a key of the user pays for Claude and not their account (`claudeUsesApiKey` of agent/headerLogic.ts).
+pub(crate) fn claude_uses_key(ctx: &Arc<AppContext>, state: &Value) -> bool {
+    let is_key = |name: &str| KEYS_OF_CLAUDE.contains(&name);
+    let says = |value: &str| !["", "0", "false"].contains(&value.trim());
+    let env = state.pointer("/settings/providers/claude/env").and_then(Value::as_array).into_iter().flatten();
+    let is_set = env.into_iter().any(|e| e["name"].as_str().is_some_and(is_key) && e["value"].as_str().is_some_and(says));
+    is_set || vault_for(ctx).read_names("claude").is_ok_and(|names| names.iter().any(|name| is_key(name)))
 }
 
 /// Runs vault work off the async threads (DPAPI / Keychain, the atomic write).

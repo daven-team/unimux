@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { reachableFrom, wayTo } from './helpers/modules';
+
+const page = reachableFrom('src/renderer/src/desk/chat.tsx');
+const SRC = 'src/renderer/src/';
+
+describe('what the small chat loads', () => {
+  it('loads no terminals, no files, no settings and nothing of the app around the chat', () => {
+    const forbidden = [
+      /^src\/renderer\/src\/(App|main|actions|files|detach|sftpStore|terminalLinks|openNotice)\.tsx?$/,
+      /^src\/renderer\/src\/(terminals|settings|sidebar|db|redis|ssh|sftp|git\/(?!.*(diff|Diff)))\//,
+      /^src\/renderer\/src\/agent\/(agentUi|mainHost|ChatView|ChatHeader|firstSend|folderTrust|chatAlertHook|chatBoot|AgentMain|AgentList|MediaViewer|fromDesk)\.tsx?$/,
+      /^src\/renderer\/src\/(models\/ModelPicker|shell\/appModeActions|catalog\/agentEditorHost)\.tsx?$/,
+    ];
+    const found = [...page.modules.keys()].filter((path) => forbidden.some((one) => one.test(path)));
+    expect(found.map((path) => wayTo(page, path))).toEqual([]);
+    expect([...page.packages].filter((name) => /xterm|@codemirror\/(view|state|commands|autocomplete)/.test(name))).toEqual([]);
+  });
+
+  it('stays as small as it is: whoever adds to it says so here', () => {
+    const own = [...page.modules.keys()].filter((path) => path.startsWith(SRC) && /\.tsx?$/.test(path));
+    expect(own.length).toBeGreaterThan(100);
+    expect(own.length).toBeLessThanOrEqual(LIMIT);
+  });
+});
+
+/** Modules of the renderer; the main window has more than a thousand. */
+const LIMIT = 200;

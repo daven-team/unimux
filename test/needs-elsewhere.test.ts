@@ -119,6 +119,14 @@ describe('the Projects panel', () => {
     list.mockResolvedValue([thread]);
     await show('ProjectsPanel', 'cli', {}, {}, { openThreads: ['t'] });
     expect(q('thread-item-t')!.querySelector('.list-row__line')!.textContent).toBe('Project q · Która gałąź?');
+    // The user reads it in the small chat on the desktop.
+    const { noteThreadOnDesk } = await load('agent/threadIndex');
+    await mounted!.unmount();
+    noteThreadOnDesk('t');
+    await show('ProjectsPanel', 'cli', {}, {}, { openThreads: ['t'] });
+    expect(q('needs-group')).toBeNull();
+    await act(async () => noteThreadOnDesk(null));
+    expect(q('needs-group')).not.toBeNull();
   });
 });
 

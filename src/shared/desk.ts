@@ -7,9 +7,9 @@ import type { FaceId, FaceMood } from './agentFaces';
 import type { Appearance } from './appearance';
 import type { Language } from './languages';
 import type { NoticeTarget } from './noticeTarget';
-import type { ProviderId } from './providers';
+import type { ProviderId, ProviderView } from './providers';
 import type { AppState } from './stateMarks';
-import type { TurnSteps } from './chat';
+import type { Attachment, TurnSteps } from './chat';
 
 /** An agent in the dock or on the island. */
 export interface DeskFace {
@@ -138,20 +138,91 @@ export interface BehaviourApi {
 /** Opens what waits: one place for the dock, the island and the notifications. It only shows, it never answers. */
 export type AttentionTarget = NoticeTarget | { kind: 'cell'; cellId: string } | { kind: 'window' };
 
+/** An agent as its file says it, or a built-in one; what the file leaves open is filled in as in the main window. */
+export interface DeskAgent {
+  agentRef: string;
+  name: string;
+  provider: ProviderId;
+  /** The project whose file it is. */
+  projectId: string | null;
+  /** The begin of its description. */
+  description: string;
+  starters: string[];
+  title?: string;
+  icon?: string;
+  color?: string;
+  /** What Claude Code calls its colour. */
+  claudeColor?: string;
+  /** Its file cannot be read. */
+  broken?: true;
+}
+
+export type DeskProvider = Pick<ProviderView, 'id' | 'status' | 'agentReady' | 'signedIn'> & { name: string; version: string | null };
+
 /** What the small chat knows of the app; it never gets the whole state. */
 export interface DeskChatState {
   language: Language | null;
   appearance?: Appearance;
   projects: { id: string; name: string }[];
-  agents: { agentRef: string; name: string; provider: ProviderId; icon?: string; color?: string }[];
-  providers: { id: ProviderId; name: string; /** Null when nobody knows. */ signedIn: boolean | null }[];
+  activeProjectId: string | null;
+  agents: DeskAgent[];
+  providers: DeskProvider[];
   sendKey?: 'modEnter';
   turnSteps: TurnSteps;
+  /** The sentence about the account was not said yet: the first message to Claude goes out from the main window. */
+  noticeDue: boolean;
+  /** The agents with a place in the dock; null without a dock. */
+  pins: string[] | null;
 }
+
+/** A chat, an empty chat with an agent, or the list to choose one from. */
+export type DeskChatTarget = Extract<NoticeTarget, { kind: 'thread' | 'newChat' }>;
+
+/** What the small chat says of itself; its window closes by a click elsewhere only while nothing holds it. */
+export interface DeskChatSays {
+  shows: DeskChatTarget | null;
+  pinned: boolean;
+  /** Something typed was not sent, or a message is on its way. */
+  busy: boolean;
+}
+
+/** What was typed and not sent. */
+export interface DeskUnsent {
+  text: string;
+  attachments: Attachment[];
+  quotes?: string[];
+}
+
+/** What the small chat has no room for, with what was typed in it. */
+export type DeskHandover = (
+  | { kind: 'thread'; threadId: string }
+  | { kind: 'draft'; agentRef: string; projectId: string }
+  | { kind: 'file'; threadId: string; path: string }
+  | { kind: 'model'; threadId: string }
+  /** Signs in, updates or installs the provider. */
+  | { kind: 'fix'; fix: 'signIn' | 'update' | 'install'; provider: ProviderId; at: { threadId: string } | { agentRef: string; projectId: string } }
+  | { kind: 'chats'; agentRef: string }
+  | { kind: 'newAgent' }
+  | { kind: 'newGroup' }
+  /** Only the window. */
+  | { kind: 'main' }
+) & { unsent?: DeskUnsent };
 
 export interface DeskApi {
   chatState(): Promise<DeskChatState>;
   openAttention(target: AttentionTarget): Promise<void>;
+  /** What the small chat was opened with, or showed last. */
+  chatTarget(): Promise<DeskChatTarget | null>;
+  chatSays(says: DeskChatSays): Promise<void>;
+  closeChat(): Promise<void>;
+  /** The window follows the pointer, whose button is down, and stays open from now on. */
+  dragChat(): Promise<void>;
+  /** Gives an agent a place in the dock, or takes it. */
+  pinAgent(agentRef: string, on: boolean): Promise<void>;
+  /** Shows it in the main window. False when that did not take it: what was typed is still only here. */
+  openInMain(what: DeskHandover): Promise<boolean>;
+  /** The main window fetches what it is to open. */
+  takeHandover(): Promise<DeskHandover[]>;
 }
 
 // ---- between Rust and the pages of the dock and the island ----

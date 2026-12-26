@@ -77,7 +77,14 @@ export function cardsMoved(box: HTMLElement): void {
   cameUp.set(box, performance.now());
 }
 
-const isJustUp = (el: Element | null): boolean => el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
+let heldUntil = -Infinity;
+
+/** No click and no key answers a request for `ms`: the window of the chat has just come up under the hands of the user. */
+export function holdAnswers(ms: number): void {
+  heldUntil = performance.now() + ms;
+}
+
+const isJustUp = (el: Element | null): boolean => performance.now() < heldUntil || el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
 
 const ANSWER_KEY = /^(Enter|Escape)$/;
 

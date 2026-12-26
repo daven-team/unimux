@@ -133,6 +133,18 @@ export function noteSeenThread(threadId: string | null): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** The chat the user has in front of them in the small window on the desktop, as that window tells. */
+let deskThreadId: string | null = null;
+
+export function noteThreadOnDesk(threadId: string | null): void {
+  if (threadId === deskThreadId) return;
+  deskThreadId = threadId;
+  for (const listener of [...listeners]) listener();
+}
+
+export const isThreadOnDesk = (threadId: string): boolean => threadId === deskThreadId;
+export const useThreadOnDesk = (): string | null => useSyncExternalStore(subscribe, () => deskThreadId, () => deskThreadId);
+
 export const useThreadOnScreen = (): string | null => useSyncExternalStore(subscribe, () => seenThreadId, () => seenThreadId);
 
 export function useThread(threadId: string | null): ChatThread | undefined {

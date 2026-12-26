@@ -1,5 +1,5 @@
 /** What is said in a thread, or in the draft of one, what waits for the user and the composer: the chat without its head. */
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import type { ChatThread, UserInput } from '../../../shared/chat';
 import { ChatRowView } from './cards/ChatRowView';
 import { CompactChat } from './cards/threadContext';
@@ -43,15 +43,17 @@ interface ChatConversationProps {
   onFirstSend(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void): Promise<string>;
   /** In a small window. */
   isCompact?: boolean;
+  /** Stands in the place of the composer when nobody can write here. */
+  closed?: ReactNode;
 }
 
-export function ChatConversation({ thread, draft, onFirstSend, isCompact = false }: ChatConversationProps) {
+export function ChatConversation({ thread, draft, onFirstSend, isCompact = false, closed }: ChatConversationProps) {
   const threadId = thread?.id ?? null;
   return (
     <CompactChat value={isCompact}>
       <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
         {thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} />}
-        <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => onFirstSend(draft!, input, onOpen)} />
+        {closed ?? <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => onFirstSend(draft!, input, onOpen)} />}
       </div>
     </CompactChat>
   );

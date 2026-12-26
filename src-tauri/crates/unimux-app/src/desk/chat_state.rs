@@ -18,6 +18,7 @@ fn of_state(state: &Value) -> Map<String, Value> {
     out.insert("projects".into(), json!(projects));
     let steps = if settings["agentMode"]["turnSteps"] == "open" { "open" } else { "folded" };
     out.insert("turnSteps".into(), json!(steps));
+    out.insert("activeProjectId".into(), state["activeProjectId"].clone());
     if let Some(look) = settings.get("appearance") {
         out.insert("appearance".into(), look.clone());
     }
@@ -32,27 +33,58 @@ pub fn read(ctx: &Arc<AppContext>) -> Value {
     let state = ctx.state.get();
     let mut out = of_state(&state);
     let agents = ensure_catalog(ctx).list_every_agent();
-    let agents: Vec<Value> = agents.iter().map(|agent| agent_json(ctx, &agent.agent_ref, &agent.def)).collect();
+    let agents: Vec<Value> = agents.iter().map(|agent| agent_json(ctx, agent)).collect();
     out.insert("agents".into(), json!(agents));
     let providers = ProviderService::get(ctx).views(&|_| Vec::new());
     let providers = providers.into_iter().filter(|p| p.enabled);
-    let providers: Vec<Value> =
-        providers.map(|p| json!({ "id": p.id, "name": p.display_name, "signedIn": p.signed_in })).collect();
+    let provider = |p: crate::providers::view::ProviderView| {
+        json!({
+            "id": p.id, "name": p.display_name, "signedIn": p.signed_in,
+            "status": p.status, "version": p.version, "agentReady": p.agent_ready,
+        })
+    };
+    let providers: Vec<Value> = providers.map(provider).collect();
     out.insert("providers".into(), json!(providers));
+    out.insert("noticeDue".into(), json!(is_notice_due(ctx, &state)));
+    // Without the dock there is nothing to pin an agent to.
+    let has_dock = super::service::is_available(ctx) && ctx.desk.store.behaviour().dock.on;
+    out.insert("pins".into(), if has_dock { json!(super::small_chat::pins(ctx)) } else { Value::Null });
     Value::Object(out)
 }
 
-fn agent_json(ctx: &AppContext, agent_ref: &str, def: &unimux_catalog::AgentDefinition) -> Value {
-    let fields = def.unimux.as_ref();
+/// The sentence about the account of the user was never shown: the main window says it before the first message to Claude
+/// (`isNoticeDue` of agent/headerLogic.ts).
+fn is_notice_due(ctx: &Arc<AppContext>, state: &Value) -> bool {
+    state["settings"]["agentModeNoticeSeen"] != true && !crate::commands::providers::claude_uses_key(ctx, state)
+}
+
+/// How long a description may be: the page takes its first sentence.
+const MAX_DESCRIPTION: usize = 400;
+
+fn agent_json(ctx: &AppContext, agent: &unimux_catalog::AgentEntry) -> Value {
+    let (def, fields) = (&agent.def, agent.def.unimux.as_ref());
     let mut out = json!({
-        "agentRef": agent_ref,
-        "name": crate::catalog_wiring::name_of_agent(ctx, agent_ref),
+        "agentRef": agent.agent_ref,
+        "name": crate::catalog_wiring::name_of_agent(ctx, &agent.agent_ref),
         "provider": fields.and_then(|f| f.provider.as_deref()).unwrap_or("claude"),
+        "projectId": agent.project_id,
+        "description": def.description.chars().take(MAX_DESCRIPTION).collect::<String>(),
+        "starters": fields.map(|f| f.starters.clone()).unwrap_or_default(),
     });
-    for (key, value) in [("icon", fields.and_then(|f| f.icon.as_ref())), ("color", fields.and_then(|f| f.color.as_ref()))] {
+    let texts = [
+        ("icon", fields.and_then(|f| f.icon.as_ref())),
+        ("color", fields.and_then(|f| f.color.as_ref())),
+        ("title", fields.and_then(|f| f.title.as_ref())),
+        ("claudeColor", def.color.as_ref()),
+    ];
+    for (key, value) in texts {
         if let Some(value) = value {
             out[key] = json!(value);
         }
+    }
+    // Nothing starts from a file that cannot be read.
+    if agent.scope != unimux_catalog::AgentScope::Builtin && !agent.editable {
+        out["broken"] = json!(true);
     }
     out
 }
@@ -64,6 +96,7 @@ mod tests {
     #[test]
     fn it_has_names_and_the_look_and_nothing_else_of_the_state() {
         let state = json!({
+            "activeProjectId": "p1",
             "projects": [{ "id": "p1", "name": "sklep", "path": "D:/sklep", "tabs": [{ "cells": [{ "id": "c1" }] }] }],
             "sshHosts": [{ "id": "h", "address": "10.0.0.1" }],
             "settings": {
@@ -76,13 +109,31 @@ mod tests {
         let (dir, ctx, _router) = crate::cells::test_ctx_with(Default::default(), state);
         let read = read(&ctx);
         let keys: Vec<&String> = read.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 7, "{keys:?}");
+        assert_eq!(keys.len(), 10, "{keys:?}");
+        assert_eq!((&read["activeProjectId"], &read["noticeDue"]), (&json!("p1"), &json!(true)));
         assert_eq!(read["projects"], json!([{ "id": "p1", "name": "sklep" }]));
         assert_eq!((&read["language"], &read["turnSteps"], &read["sendKey"]), (&json!("pl"), &json!("open"), &json!("modEnter")));
         let text = read.to_string();
         assert!(!["D:/sklep", "10.0.0.1", "defaultPermission", "a.example"].iter().any(|secret| text.contains(secret)), "{text}");
         let agents = read["agents"].as_array().unwrap();
         assert!(agents.iter().any(|a| a["agentRef"] == "builtin:claude" && a["provider"] == "claude"), "{agents:?}");
+        let providers = read["providers"].as_array().unwrap();
+        assert!(providers.iter().all(|p| p["status"].is_string() && p["agentReady"].is_boolean()), "{providers:?}");
         drop(dir);
+    }
+
+    #[test]
+    fn the_sentence_about_the_account_is_due_until_it_was_said_and_never_with_a_key() {
+        let due = |settings: Value| {
+            let (_dir, ctx, _router) =
+                crate::cells::test_ctx_with(Default::default(), json!({ "projects": [], "settings": settings }));
+            read(&ctx)["noticeDue"].clone()
+        };
+        assert_eq!(due(json!({})), json!(true));
+        assert_eq!(due(json!({ "agentModeNoticeSeen": true })), json!(false));
+        let key =
+            |value: &str| json!({ "providers": { "claude": { "env": [{ "name": "ANTHROPIC_API_KEY", "value": value }] } } });
+        assert_eq!(due(key("sk-x")), json!(false));
+        assert_eq!(due(key("")), json!(true), "an empty one is none");
     }
 }

@@ -36,7 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
-import type { Behaviour, BehaviourApi, DeskApi, DeskChatState } from '../../../shared/desk';
+import type { Behaviour, BehaviourApi, DeskApi, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ChatWork } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { NoticeTarget } from '../../../shared/noticeTarget';
@@ -515,6 +515,12 @@ export interface McApi {
   desk: DeskApi;
   /** Only to the small chat, in place of `state:changed`. */
   on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
+  /** The small chat is to show this now. */
+  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget) => void): () => void;
+  /** The chat the user has in front of them in the small window, or null; only the main window hears it. */
+  on(channel: 'desk:watching', cb: (threadId: string | null) => void): () => void;
+  /** Something waits for the main window (`desk.takeHandover`). */
+  on(channel: 'desk:handover', cb: () => void): () => void;
   /** What the user chose for this computer (`<data>/desk.json`). */
   behaviour: BehaviourApi;
   /** Something of it changed: everything as it is now. */

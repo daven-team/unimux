@@ -8,6 +8,7 @@ import type { ChatMedia, MediaOwner } from '../../../shared/chatMedia';
 import type { ProviderId } from '../../../shared/providers';
 import type { ProviderUsage } from '../../../shared/usage';
 import type { ProblemProps } from '../ui/Problem';
+import type { Action } from '../ui/types';
 import type { FirstSend } from './firstSend';
 import type { Fix } from './providerNews';
 
@@ -30,6 +31,8 @@ export interface ChatHost {
   withFirstSteps<T>(send: FirstSend, call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
   /** Runs a request that may start an agent, again after each folder the user says yes to. */
   withFolderTrust<T>(call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
+  /** Shows what has no room here in the main window, with what is written in the composer of `key`. */
+  toMain?(key: string): Omit<Action, 'onClick'> & { onClick(): void };
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

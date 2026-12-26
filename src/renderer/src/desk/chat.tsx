@@ -1,21 +1,110 @@
-/** The small chat on the desktop. Its state is the cut-down one of `desk:chatState`; the conversation comes with its own track. */
-import { useEffect, useState } from 'react';
+/** The small chat on the desktop: the conversation of the main window without the app around it. It raises no alerts and keeps
+ *  its own drafts (agent/draftsPlace.ts); only the main window says which pictures of the drafts stay (agent/chatBoot.ts). */
 import { createRoot } from 'react-dom/client';
-import type { DeskChatState } from '../../../shared/desk';
+import type { DeskChatState, DeskChatTarget } from '../../../shared/desk';
+import { watchSpinners } from '../../../shared/spinSync';
+import '../agent/chatPort';
 import '../theme/tokens.css';
+import '../styles.css';
+import '../components/statusStyles.css';
+import '../agent/chatView.css';
+import { holdAnswers } from '../agent/cards/RequestCard';
+import { useAgentUi } from '../agent/chatUi';
+import { useContents } from '../agent/composerContent';
+import { flushComposerDrafts } from '../agent/composerDrafts';
+import { focusComposer } from '../agent/focusComposer';
+import { initThreadIndex } from '../agent/threadIndex';
+import { chatWire, startChatWire } from '../agent/wire';
+import { ErrorBoundary, WindowFallback } from '../components/ErrorBoundary';
+import { installErrorReporting } from '../errorReport';
+import { loadLanguage, chosenLanguage } from '../i18n';
+import { initProviderLimits } from '../shell/extraLimits';
+import { ConfirmHost } from '../ui/ConfirmDialog';
+import { closeMenu, ContextMenuHost } from '../ui/ContextMenu';
+import { ToastHost } from '../ui/Toast';
+import { TooltipHost } from '../ui/Tooltip';
+import { isWindowShown, onWindowShown } from '../windowShown';
+import { SmallChat } from './SmallChatView';
+import { keepStateReadOnly, sayAnew, sayNow, setPinned, show, takeState, useSmallChat } from './smallChat';
+import './smallChatHost';
 import './chat.css';
 
-function SmallChat() {
-  const [state, setState] = useState<DeskChatState | null>(null);
-  useEffect(() => {
-    const off = window.mc.on('desk:chatState', setState);
-    void window.mc.desk.chatState().then(setState);
-    return off;
-  }, []);
-  useEffect(() => {
-    if (state?.language) document.documentElement.lang = state.language;
-  }, [state?.language]);
-  return <main data-testid="desk-chat" aria-busy={!state} />;
+/** What the user pressed for the program they come from answers nothing here. */
+const HOLD_MS = 600;
+
+installErrorReporting();
+watchSpinners(document, requestAnimationFrame, onWindowShown);
+keepStateReadOnly();
+
+/** Only what the user can see of a chat counts as read. */
+const watchShown = (): void => { void chatWire().setVisible(isWindowShown() ? useAgentUi.getState().visibleThreadId : null); };
+
+/** The languages of the chat are loaded before the first word is drawn. */
+let taking: Promise<void> = Promise.resolve();
+const take = (state: DeskChatState): Promise<void> => {
+  taking = taking.then(async () => {
+    if (state.language) await loadLanguage(state.language).catch(() => undefined);
+    takeState(state);
+    document.documentElement.lang = state.language ?? chosenLanguage();
+  });
+  return taking;
+};
+
+function open(target: DeskChatTarget): void {
+  holdAnswers(HOLD_MS);
+  closeMenu();
+  show(target);
+  sayAnew();
+  requestAnimationFrame(focusComposer);
 }
 
-createRoot(document.getElementById('root')!).render(<SmallChat />);
+function close(): void {
+  setPinned(false);
+  closeMenu();
+  flushComposerDrafts();
+  sayAnew();
+}
+
+/** What else than an own menu or dialog takes the Escape (`ui/layers.ts`): a card with the focus in it. */
+function onEscape(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;
+  e.preventDefault();
+  void window.mc.desk.closeChat();
+}
+
+async function start(): Promise<void> {
+  // An event that comes during the first read is newer than its answer.
+  let opened = false;
+  window.mc.on('desk:chatState', (state) => void take(state));
+  window.mc.on('desk:chatOpen', (target) => {
+    opened = true;
+    void taking.then(() => open(target));
+  });
+  onWindowShown((isShown) => {
+    watchShown();
+    if (!isShown) close();
+  });
+  void startChatWire();
+  void initProviderLimits();
+  const [state, target] = await Promise.all([window.mc.desk.chatState(), window.mc.desk.chatTarget(), initThreadIndex().catch(() => undefined)]);
+  await take(state);
+  useAgentUi.subscribe(({ visibleThreadId }, before) => { if (visibleThreadId !== before.visibleThreadId) watchShown(); });
+  useAgentUi.subscribe(sayNow);
+  useSmallChat.subscribe(sayNow);
+  useContents.subscribe(sayNow);
+  // The fields of the cards tell nobody what is in them.
+  document.addEventListener('input', () => setTimeout(sayNow));
+  document.addEventListener('keydown', onEscape);
+  for (const type of ['dragover', 'drop'] as const) {
+    window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  }
+  if (!opened) open(target ?? { kind: 'newChat' });
+}
+
+createRoot(document.getElementById('root')!).render(
+  <>
+    <ErrorBoundary name="window" fallback={() => <WindowFallback />}><SmallChat /></ErrorBoundary>
+    <ContextMenuHost /><TooltipHost /><ConfirmHost /><ToastHost />
+  </>,
+);
+start().catch((error: unknown) => console.error(error));

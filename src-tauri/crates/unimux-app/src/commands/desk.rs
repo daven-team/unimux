@@ -1,13 +1,14 @@
 //! Commands of the desktop: what the user chose for this computer (`behaviour:*`, `<data>/desk.json`), and what the small chat
-//! reads and opens (`desk:*`). The store works on every platform, the windows only on Windows.
+//! reads, says and opens (`desk:*`). The store works on every platform, the windows only on Windows.
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use unimux_ipc::{IpcError, RouterBuilder};
 
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
+use crate::desk::small_chat;
 
 async fn blocking<T: Send + 'static>(command: &str, f: impl FnOnce() -> T + Send + 'static) -> Result<T, IpcError> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| IpcError::failed(command, e.to_string()))
@@ -46,11 +47,60 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(Value::Null)
         }
     });
+    register_small_chat(r, ctx);
+}
+
+/// What the small chat and the main window say to each other and to their windows.
+fn register_small_chat(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    fn channel<F>(r: &mut RouterBuilder, ctx: &Arc<AppContext>, name: &str, run: F)
+    where
+        F: Fn(&Arc<AppContext>, &unimux_ipc::Call) -> Result<Value, IpcError> + Send + Sync + 'static,
+    {
+        let weak = Arc::downgrade(ctx);
+        r.invoke(name, move |call| {
+            let answer = match weak.upgrade() {
+                Some(ctx) => run(&ctx, &call),
+                None => Err(call.fail("app is closing")),
+            };
+            async move { answer }
+        });
+    }
+    channel(r, ctx, "desk:chatTarget", |ctx, _| Ok(json!(ctx.desk.chat.target())));
+    channel(r, ctx, "desk:chatSays", |ctx, call| {
+        small_chat::says(ctx, call.arg_as(0)?);
+        Ok(Value::Null)
+    });
+    channel(r, ctx, "desk:closeChat", |ctx, _| {
+        small_chat::close(ctx, true);
+        Ok(Value::Null)
+    });
+    channel(r, ctx, "desk:dragChat", |ctx, _| {
+        #[cfg(windows)]
+        small_chat::drag(ctx);
+        #[cfg(not(windows))]
+        let _ = ctx;
+        Ok(Value::Null)
+    });
+    channel(r, ctx, "desk:pinAgent", |ctx, call| {
+        let (agent, on): (String, bool) = (call.arg_as(0)?, call.arg_as(1)?);
+        small_chat::pin(ctx, &agent, on).map(|()| Value::Null).map_err(|why| call.fail(why))
+    });
+    channel(r, ctx, "desk:takeHandover", |ctx, _| Ok(json!(small_chat::take_handover(ctx))));
+    let weak = Arc::downgrade(ctx);
+    r.invoke("desk:openInMain", move |call| {
+        let ctx = weak.upgrade();
+        async move {
+            let what: Value = call.arg_as(0)?;
+            Ok(Value::Bool(match ctx {
+                Some(ctx) => small_chat::open_in_main(&ctx, what).await,
+                None => false,
+            }))
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
     use unimux_ipc::{Call, Caller, Reply};
 
     use super::*;
@@ -84,8 +134,21 @@ mod tests {
             assert_eq!(ask(&router, "desk:openAttention", vec![target.clone()]).await, Ok(Value::Null), "{target}");
         }
         assert!(ask(&router, "desk:openAttention", vec![json!({ "kind": "approve" })]).await.is_err());
+        assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(Value::Null), "nothing opened in the small chat");
         let os = ctx.os.get().expect("the notifications");
         let cell = NoticeTarget::Cell { cell_id: "c".into() };
         assert_eq!(*os.opened.lock(), [NoticeTarget::Thread { thread_id: "t".into() }, cell, NoticeTarget::Window]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_small_chat_says_what_it_shows_and_finds_it_again_after_a_reload() {
+        let (_dir, _ctx, router) = crate::cells::test_ctx_with(Default::default(), json!({ "projects": [] }));
+        let shown = json!({ "kind": "thread", "threadId": "t" });
+        let says = json!({ "shows": shown, "pinned": false, "busy": true });
+        assert_eq!(ask(&router, "desk:chatSays", vec![says]).await, Ok(Value::Null));
+        assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(shown));
+        assert_eq!(ask(&router, "desk:pinAgent", vec![json!("user:a"), json!(true)]).await, Ok(Value::Null));
+        assert_eq!(ask(&router, "behaviour:get", vec![]).await, Ok(json!({ "dock": { "pins": ["user:a"] } })));
+        assert_eq!(ask(&router, "desk:takeHandover", vec![]).await, Ok(json!([])));
     }
 }

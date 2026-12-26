@@ -95,7 +95,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
         onSend={send}
         onFill={fill}
       />
-      <SignInLine provider={provider ?? agent.provider} />
+      {!chatHost().isSmall && <SignInLine provider={provider ?? agent.provider} />}
     </div>
   );
 }
