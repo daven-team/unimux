@@ -82,6 +82,8 @@
 /* The key stays in place while the table scrolls sideways. What passes under it is covered by the page and the fill of its row. */
 .db-hcell.is-pinned, .db-gcell.is-pinned { position: sticky; z-index: 1; flex: none; }
 .db-grid.is-aside .db-grow > .db-rn, .db-grid.is-aside .db-gcell.is-pinned { background: linear-gradient(var(--row-fill), var(--row-fill)), var(--surface-page); }
+/* The space in front of a row is covered too: it is where cells that went by would show. */
+.db-grid.is-aside .db-grow > .db-rn::before { content: ''; position: absolute; top: 0; right: 100%; bottom: 0; width: var(--space-4); background: var(--surface-page); }
 .db-grid.is-aside .db-hcell.is-pinned, .db-grid.is-aside .db-gcell.is-pinned { padding-right: 9px; border-right: 1px solid var(--border-subtle); }
 .db-gcell.changed, .db-gcell.changed > .db-null { color: var(--accent-text); }
 .db-grow.deleted > .db-gcell, .db-grow.deleted .db-null { color: var(--text-muted); text-decoration: line-through; }

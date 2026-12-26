@@ -2,7 +2,7 @@
 // changed, a key that stays in place while the table scrolls sideways (1.3.0), and windowing of rows and columns (wide tables
 // with hundreds of columns stay light). Cells select with the mouse or the keyboard, copy as
 // TSV / CSV / JSON, and, where the owner allows it, edit inline with an input for the column's kind (NULL is its own choice).
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { DbSort, DbValue, DbValueKind } from '../../../../shared/db';
 import { isTruncated } from '../../../../shared/db';
 import { formatDbValue, isNumericKind, rowsToCsv, rowsToJson, rowsToTsv } from '../../../../shared/dbSql';
@@ -156,10 +156,9 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     const text = format === 'tsv' ? rowsToTsv(data) : format === 'csv' ? rowsToCsv(cols, data) : rowsToJson(cols, data);
     window.mc.clipboardWrite(text);
   };
-  const selectedRows = (): number[] => {
-    if (!range) return [];
+  const rowsIn = (r: CellRange): number[] => {
     const out: number[] = [];
-    for (let i = range.r0; i <= range.r1 && i < rowCount; i++) out.push(i);
+    for (let i = r.r0; i <= r.r1 && i < rowCount; i++) out.push(i);
     return out;
   };
   const reveal = (p: CellPos) => {
@@ -202,12 +201,12 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     if (focus && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
       e.preventDefault();
       const box = scroller.current?.querySelector('.db-gcell.focus')?.getBoundingClientRect();
-      if (box) cellMenu(box.left, box.bottom);
+      if (box && range) cellMenu(box.left, box.bottom, range);
       return;
     }
     const cur = focus ?? { row: 0, col: 0 };
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (focus) startEdit(focus, true); return; }
-    if (e.key === 'Delete' && props.onDeleteKey && range) { e.preventDefault(); props.onDeleteKey(selectedRows()); return; }
+    if (e.key === 'Delete' && props.onDeleteKey && range) { e.preventDefault(); props.onDeleteKey(rowsIn(range)); return; }
     const next = moveCell(cur, e.key === 'Tab' && e.shiftKey ? 'ArrowLeft' : e.key, rowCount, columns.length, Math.max(1, Math.floor((view.height - HEAD) / ROW) - 1));
     if (next === cur && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab'].includes(e.key)) return;
     e.preventDefault();
@@ -215,9 +214,14 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     if (!e.shiftKey || e.key === 'Tab') setAnchor(next);
     reveal(next);
   };
-  const cellMenu = (x: number, y: number) => {
-    if (!range) return;
-    const rows = selectedRows();
+  /** The menu under the pointer is about what was pressed: a part of the selection, or else that place, which becomes the selection. */
+  const pressedMenu = (e: MouseEvent, isSelected: boolean, from: CellPos, to: CellPos) => {
+    e.preventDefault();
+    if (!isSelected) { setAnchor(from); setFocus(to); }
+    cellMenu(e.clientX, e.clientY, isSelected && range ? range : rangeOf(from, to));
+  };
+  const cellMenu = (x: number, y: number, range: CellRange) => {
+    const rows = rowsIn(range);
     const single = range.r0 === range.r1 && range.c0 === range.c1;
     const extra = props.menuItems?.(rows, range) ?? [];
     openMenu(x, y, [
@@ -240,7 +244,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     const base = widths[col];
     const name = columns[col].name;
     let last = { ...widthsSource };
-    const move = (e: MouseEvent) => { last = { ...widthsSource, [name]: clampColumnWidth(base + e.clientX - startX) }; setLiveWidths(last); };
+    const move = (e: globalThis.MouseEvent) => { last = { ...widthsSource, [name]: clampColumnWidth(base + e.clientX - startX) }; setLiveWidths(last); };
     const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); setLiveWidths(null); props.onWidths?.(last); };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
@@ -259,8 +263,8 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
     rowsShown.push(
       <div key={r} data-testid={`db-row-${r}`} data-state={state ?? undefined} className={`db-grow ${state ?? ''} ${isWhole ? 'is-selected' : ''}`} style={{ top: r * ROW }} role="row" aria-rowindex={r + 2}>
         <span data-testid="db-rn" className="db-rn" role="rowheader" aria-label={String(first + r)}
-          onMouseDown={(e) => { e.preventDefault(); scroller.current?.focus(); const end = { row: r, col: columns.length - 1 }; if (e.shiftKey && anchor) setFocus(end); else { setAnchor({ row: r, col: 0 }); setFocus(end); } }}
-          onContextMenu={(e) => { e.preventDefault(); if (!range || r < range.r0 || r > range.r1) { setAnchor({ row: r, col: 0 }); setFocus({ row: r, col: columns.length - 1 }); } setTimeout(() => cellMenu(e.clientX, e.clientY)); }}>
+          onMouseDown={(e) => { if (e.button !== 0) return; e.preventDefault(); scroller.current?.focus(); const end = { row: r, col: columns.length - 1 }; if (e.shiftKey && anchor) setFocus(end); else { setAnchor({ row: r, col: 0 }); setFocus(end); } }}
+          onContextMenu={(e) => pressedMenu(e, isRange, { row: r, col: 0 }, { row: r, col: columns.length - 1 })}>
           {state === 'changed' ? <i className="db-mark" /> : state && <Icon name={STATE_ICON[state]} size={12} />}
         </span>
         {visibleCols.map((c) => {
@@ -283,7 +287,7 @@ export const DbGrid = memo(function DbGrid(props: DbGridProps) {
               }}
               onMouseEnter={(e) => { if (dragging.current && e.buttons === 1) setFocus({ row: r, col: c }); }}
               onDoubleClick={() => startEdit({ row: r, col: c })}
-              onContextMenu={(e) => { e.preventDefault(); if (!inRange(range, r, c)) { setAnchor({ row: r, col: c }); setFocus({ row: r, col: c }); } setTimeout(() => cellMenu(e.clientX, e.clientY)); }}>
+              onContextMenu={(e) => pressedMenu(e, sel, { row: r, col: c }, { row: r, col: c })}>
               {value === undefined ? <span className="db-default">DEFAULT</span> : value === null ? <span data-testid="db-null" className="db-null">NULL</span> : cellText(value, col.kind)}
             </span>
           );
