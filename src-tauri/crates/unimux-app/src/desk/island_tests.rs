@@ -193,8 +193,12 @@ fn every_state_has_its_word_and_its_mark() {
         thread.unseen_failure = serde_json::from_value(json!(kind)).unwrap();
         thread
     };
-    let mut missed = thread("t", "idle");
-    missed.missed = serde_json::from_value(json!({ "text": "npm test", "at": NOON })).unwrap();
+    let missed_tool = |text: &str| {
+        let mut thread = thread("t", "idle");
+        thread.missed = serde_json::from_value(json!({ "text": text, "at": NOON })).unwrap();
+        thread
+    };
+    let missed = missed_tool("npm test");
     let mut limited = failed("limit");
     limited.resume_at = Some(NOON + HOUR);
     let clock = local_fields((NOON + HOUR) as f64);
@@ -212,6 +216,28 @@ fn every_state_has_its_word_and_its_mark() {
         (with(|facts| asking(facts, vec![ask("t", "1", "ls")])), IslandKind::Ask, "Recenzent", "Czeka na zgodę".into(), "ls"),
         (chat(failed("provider")), IslandKind::Failed, "Recenzent", "Błąd".into(), "Błąd dostawcy."),
         (chat(missed), IslandKind::Ask, "Recenzent", "Nie doczekał się zgody".into(), "Nie doczekał się zgody: npm test"),
+        // No raw name of a tool: a chat that waits says the same in the window.
+        (
+            chat(missed_tool("WebFetch")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: internet",
+        ),
+        (
+            chat(missed_tool("github: create_issue")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: narzędzie github",
+        ),
+        (
+            chat(missed_tool("unimux: unimux_more")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: działanie w unimux",
+        ),
         (chat(limited), IslandKind::Limit, "Recenzent", format!("Limit do {clock}"), &until),
         (chat(answered("t", NOON)), IslandKind::Ready, "Recenzent", "Gotowe".into(), "Zrobione."),
         (grid(consent), IslandKind::Ask, "Claude Code", "Czeka na zgodę".into(), ""),
@@ -656,14 +682,21 @@ fn a_cell_is_answered_only_with_a_whole_command_and_a_token() {
         Cell { token: None, ..asks.clone() },
         Cell { command: None, ..asks.clone() },
         Cell { command: Some(json!({ "command": "ls", "run_in_background": true })), ..asks.clone() },
-        Cell { command: Some(json!({ "command": "x".repeat(400) })), ..asks },
+        Cell { command: Some(json!({ "command": "x".repeat(400) })), ..asks.clone() },
     ];
-    for cell in less {
+    let shown = |cell: Cell| {
         let mut lab = Lab::new();
         lab.hears(|facts| facts.clis = vec![cell]);
-        let kinds: Vec<ButtonKind> = lab.opened().card.unwrap().buttons.iter().map(|button| button.kind).collect();
+        let card = lab.opened().card.unwrap();
+        let kinds: Vec<ButtonKind> = card.buttons.iter().map(|button| button.kind).collect();
         assert_eq!(kinds, [ButtonKind::Show]);
+        card.lead.unwrap()
+    };
+    for cell in less {
+        assert_eq!(shown(cell), "Chce uruchomić polecenie");
     }
+    // What the tool does, and not its name.
+    assert_eq!(shown(Cell { command: None, tool: Some("Edit".into()), ..asks }), "Chce zmienić pliki");
 }
 
 #[test]

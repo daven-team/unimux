@@ -399,7 +399,7 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
     if let Some(missed) = &thread.missed {
         // The pill has no room for what it was about.
         let word = words.say("Nie doczekał się zgody");
-        let text = match one_line(&mask(&missed.text), 200).as_str() {
+        let text = match island_card::what_text(&one_line(&mask(&missed.text), 200), &say).as_str() {
             "" => word.clone(),
             what => words.with("Nie doczekał się zgody: {what}", &[("what", what)]),
         };
@@ -488,9 +488,7 @@ fn cell_card(cell: &Cell, say: island_card::Say, word: &str) -> Drawn {
     let text = cell.command.as_ref().and_then(|input| input["command"].as_str()).unwrap_or_default();
     let lead = match cell.tool.as_deref() {
         _ if !text.is_empty() => say("Chce uruchomić polecenie", &[]),
-        Some(tool) if cell.need.as_deref() == Some("permission") => {
-            say("Chce użyć narzędzia: {name}", &[("name", &one_line(tool, 60))])
-        }
+        Some(tool) if cell.need.as_deref() == Some("permission") => island_card::tool_lead(&one_line(tool, 60), say),
         _ => say(word, &[]),
     };
     Drawn::shown(say, Some(lead), text, true)

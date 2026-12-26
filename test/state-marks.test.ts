@@ -83,9 +83,9 @@ describe('the language of states', () => {
 
   it('has words for the same tools as the card of the island', () => {
     const rust = readFileSync('src-tauri/crates/unimux-app/src/desk/island_card.rs', 'utf8');
-    const body = /pub fn tool_lead[\s\S]*?\n\}/.exec(rust)![0];
-    const groups = [...body.matchAll(/^ {8}("[^=]*") => "/gm)].map(([, names]) => [...names.matchAll(/"(\w+)"/g)].map(([, name]) => name).sort().join());
-    expect(groups.sort()).toEqual(TOOLS_BY_WORD.map(([, tools]) => [...tools].sort().join()).sort());
+    const body = /fn tool_words[\s\S]*?\n\}/.exec(rust)![0];
+    const groups = [...body.matchAll(/^ {8}("[^=]*") => \("[^"]+", "([^"]+)"\)/gm)].map(([, names, word]) => [word, ...[...names.matchAll(/"(\w+)"/g)].map(([, name]) => name).sort()].join());
+    expect(groups.sort()).toEqual(TOOLS_BY_WORD.map(([word, tools]) => [word, ...[...tools].sort()].join()).sort());
   });
 
   it('draws every mark in one piece of code, each in its own shape and with the colour of its token', () => {
