@@ -170,6 +170,22 @@ mod tests {
         assert_eq!(stop(&ctx, None, Some(service), note).await, 0);
     }
 
+    /// The terminal may take its time to end; what its agent does with a program ends at once, and it gets no other yes.
+    #[tokio::test]
+    async fn stop_all_stops_the_control_of_the_cells() {
+        let features = Some("agentMode=on,computerControl=on".into());
+        let ctx = test_context_with(DevOverrides { features, ..DevOverrides::default() }, state());
+        crate::control::start(&ctx);
+        let control = crate::control::of(&ctx).unwrap();
+        let cells = Arc::new(Cells::default());
+        // The window did not start it yet.
+        cells.0.lock().push("b".into());
+        let service = AutomationService::with_defaults(ctx.state.clone(), cells);
+        service.note_agent_started(vec!["a".into(), "b".into()]);
+        assert_eq!(stop(&ctx, None, Some(service), |_| {}).await, 2);
+        assert_eq!(["mine", "a", "b", "c"].map(|cell| control.control.is_stopped(cell)), [false, true, true, false]);
+    }
+
     #[tokio::test]
     async fn stop_all_counts_threads_and_cells_of_a_project_together() {
         let ctx = test_context_with(DevOverrides::default(), state());

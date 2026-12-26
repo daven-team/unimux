@@ -35,6 +35,8 @@ const CHILD: &str = "55555555-5555-4555-8555-555555555551";
 const GRANDCHILD: &str = "55555555-5555-4555-8555-555555555552";
 /// The one that made it is gone.
 const ORPHAN: &str = "55555555-5555-4555-8555-555555555553";
+/// Made by an agent that its chat does not name.
+const OF_NOBODY: &str = "55555555-5555-4555-8555-55555555555a";
 const OF_ROUTINE: &str = "55555555-5555-4555-8555-555555555554";
 const DEEP_OF_ROUTINE: &str = "55555555-5555-4555-8555-555555555555";
 /// Made by the agent of the cell "plain".
@@ -187,6 +189,11 @@ async fn until(what: &str, mut is: impl FnMut() -> bool) {
     }
 }
 
+/// How a call ended that nobody has to answer: one that asks all the same would wait here for ever.
+async fn over(running: Running) -> Result<Value, OpError> {
+    tokio::time::timeout(EVENT_WAIT, running).await.expect("it is over without an answer").unwrap()
+}
+
 impl Lab {
     async fn new(settings: Value) -> Self {
         Self::with_pill(settings, None).await
@@ -219,6 +226,7 @@ impl Lab {
             made(CHILD, json!({ "byThreadId": MINE })),
             made(GRANDCHILD, json!({ "byThreadId": CHILD })),
             made(ORPHAN, json!({ "byThreadId": "gone" })),
+            made(OF_NOBODY, json!({})),
             made(OF_ROUTINE, json!({ "byThreadId": ROUTINE })),
             made(DEEP_OF_ROUTINE, json!({ "byThreadId": OF_ROUTINE })),
             made(OF_CELL, json!({ "byCellId": "plain" })),
@@ -299,7 +307,7 @@ impl Lab {
     }
 
     async fn refused(&self, running: Running) -> String {
-        match running.await.unwrap() {
+        match over(running).await {
             Err(OpError::Message(why)) => why,
             other => panic!("{other:?}"),
         }
@@ -731,7 +739,7 @@ async fn a_helper_is_watched_only_with_the_one_it_works_for() {
         }
         turns.turn_started(&ThreadId(thread.into()), origin, "go");
     };
-    for helper in [CHILD, GRANDCHILD, ORPHAN, OF_ROUTINE, DEEP_OF_ROUTINE, OF_CELL, OF_ITSELF] {
+    for helper in [CHILD, GRANDCHILD, ORPHAN, OF_NOBODY, OF_ROUTINE, DEEP_OF_ROUTINE, OF_CELL, OF_ITSELF] {
         begins(helper, TurnOrigin::Agent);
         assert_eq!(watched(helper), Watched::No, "{helper}: nobody is at the one it works for");
     }
@@ -743,6 +751,7 @@ async fn a_helper_is_watched_only_with_the_one_it_works_for() {
         (GRANDCHILD, Watched::Yes),
         (OF_CELL, Watched::Yes),
         (ORPHAN, Watched::No),
+        (OF_NOBODY, Watched::No),
         (OF_ROUTINE, Watched::No),
         (DEEP_OF_ROUTINE, Watched::No),
         (OF_ITSELF, Watched::No),
@@ -750,7 +759,7 @@ async fn a_helper_is_watched_only_with_the_one_it_works_for() {
         assert_eq!(watched(helper), is_watched, "{helper}");
     }
     // Their own word helps where the chain is sound, and not under a routine or a maker that is gone.
-    for helper in [ORPHAN, OF_ROUTINE, DEEP_OF_ROUTINE] {
+    for helper in [ORPHAN, OF_NOBODY, OF_ROUTINE, DEEP_OF_ROUTINE] {
         begins(helper, TurnOrigin::User);
         assert_eq!(watched(helper), Watched::No, "{helper}");
     }
@@ -886,7 +895,7 @@ async fn a_call_does_not_slip_into_the_next_turn() {
         }
     };
     *lab.board.meanwhile.lock() = Some(Box::new(ends(true)));
-    assert!(lab.mine(click(1)).await.unwrap().is_err());
+    assert!(over(lab.mine(click(1))).await.is_err());
     *lab.board.meanwhile.lock() = Some(Box::new(ends(false)));
     assert_eq!(lab.refused(lab.mine(click(1))).await, NO_TURN);
     assert_eq!(lab.control.control.state(), None);
