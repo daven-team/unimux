@@ -1,6 +1,6 @@
 // Real-app check of the limit rings (1.3.0, plan 03 SH-3.4, spec 8.5 `verify-limits-rings`): the check build on a scratch data
 // dir and home with a fake Claude login, its limits from a local server. It checks that:
-//   - the Claude ring shows with 25 % left in its name and the warning tone, and the 1.2.8 panel is gone;
+//   - the Claude ring shows with the lowest limit in its name (8 % left of the Opus week) and the danger tone, and the 1.2.8 panel is gone;
 //   - hovering the ring opens the card with every window (also the Opus week) and the extra usage;
 //   - the pointer may move from the ring into the card, and leaving both closes it; the keyboard goes into it and Esc comes back;
 //   - the account menu opens over the card and the card stays under it;
@@ -89,15 +89,15 @@ try {
   page = await connectPage(port, { timeoutMs: 60000 });
   await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'renderer ready');
 
-  await waitFor(page, `${label}?.includes('25')`, 60000, 'the Claude ring with 25 % left');
-  ok('the Claude ring says 25 % left');
+  await waitFor(page, `/\\b8%/.test(${label} ?? '')`, 60000, 'the Claude ring with 8 % left');
+  ok('the Claude ring says 8 % left, the lowest of the limits');
   assert(!(await page.evaluate(has('.usage-panel'))), 'the 1.2.8 limits panel is gone');
-  assert(await page.evaluate(`document.querySelector(${js(RING)}).dataset.state === 'warning' && ${has(`${RING} .ui-ring--warning`)}`), 'under 30 % left the ring takes the warning tone');
+  assert(await page.evaluate(`document.querySelector(${js(RING)}).dataset.state === 'danger' && ${has(`${RING} .ui-ring--danger`)}`), 'under 10 % left the ring takes the danger tone');
   assert(await page.evaluate(has(`${RING} [data-provider-icon="claude"]`)), 'the provider mark is inside the ring');
 
   await openUsageCard(page, 'claude');
-  await waitFor(page, `/Opus/.test(${cardText}) && /1,?200|1 200/.test(${cardText})`, 5000, 'the Opus week and the extra usage in the card');
-  ok('the hover card lists the Opus week and the extra usage');
+  await waitFor(page, `/Opus/.test(${cardText}) && /25% left/.test(${cardText}) && /3,?800 of 5,?000/.test(${cardText})`, 5000, 'the Opus week, what is left and the extra usage in the card');
+  ok('the hover card says what is left, also of the Opus week and the extra usage');
   const cardBox = await box(USAGE_HOVERCARD);
   const innerHeight = await page.evaluate('innerHeight');
   const ringBox = await box(RING);

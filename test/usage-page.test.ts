@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LedgerStatus, PlanInfo, ReportQuery, UsageReport } from '../src/shared/usageLedger';
-import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { axeViolations, mount as mountNode, press, type Mounted } from './helpers/dom';
 
 const report: UsageReport = JSON.parse(readFileSync('test/fixtures/usage-ledger/report.json', 'utf8'));
 const status: LedgerStatus = { historyFrom: '2026-10-01', backfill: { running: false, filesDone: 9, filesTotal: 9 }, readOnly: false };
@@ -22,6 +22,8 @@ const mc: Record<string, unknown> = {
   platform: 'win32',
   ledger: { report: readReport, status: readStatus, plans: readPlans },
   getUsage: readUsage,
+  swapPending: () => Promise.resolve(false),
+  refreshUsage: () => Promise.resolve(),
   openExternal: vi.fn(),
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
@@ -34,7 +36,7 @@ const mc: Record<string, unknown> = {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let UsagePageView: any; let UsagePage: any; let h: any; let renderToStaticMarkup: any;
+let ContextMenuHost: any; let UsagePageView: any; let UsagePage: any; let h: any; let renderToStaticMarkup: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   Element.prototype.scrollIntoView ??= () => undefined;
@@ -42,12 +44,21 @@ beforeAll(async () => {
   UsagePageView = (await import(/* @vite-ignore */ `${base}usage/UsagePageView`)).UsagePageView;
   UsagePage = (await import(/* @vite-ignore */ `${base}usage/UsagePage`)).default;
   h = (await import('react')).createElement;
+  ({ ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`));
   ({ renderToStaticMarkup } = await import('react-dom/server'));
 }, 60000);
 
 const render = (component: unknown, p: object): string => renderToStaticMarkup(h(component, p));
+/** The view with the host of its menus, which is a part of the window. */
+async function mount(node: any): Promise<Mounted> {
+  const host = await mountNode(h(ContextMenuHost));
+  const view = await mountNode(node);
+  return { ...view, unmount: async () => { await view.unmount(); await host.unmount(); } };
+}
 const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
+/** An item of the "..." of the page. */
+const choose = async (id: string) => { await click(find('usage-more')); await click(find(id)); };
 
 describe('UsagePageView', () => {
   let mounted: Mounted | null = null;
@@ -60,11 +71,26 @@ describe('UsagePageView', () => {
     const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, paidUsd: null } } });
     expect(html).toContain('data-testid="usage-page"');
     expect(html).toContain('data-testid="usage-hero"');
-    expect(html).toContain('nieznane');
     expect(html).not.toContain('$0.00');
     expect(html).not.toMatch(/0,00/);
     expect(html).toMatch(/7,50\s\$/);
     expect(html).not.toMatch(/[\u2013\u2014]/);
+  });
+  it('says the sum in one big number, the tokens and the price beside it', async () => {
+    mounted = await mount(h(UsagePageView, props));
+    const words = () => find('usage-hero')!.textContent!.replace(/\s/g, ' ');
+    expect(words()).toMatch(/^7,50 \$ według cen API.* tokenów/);
+    await mounted.rerender(h(UsagePageView, { ...props, metric: 'tokens' }));
+    expect(words()).toMatch(/ tokenów7,50 \$ według cen API/);
+    // No sum of money is known: the tokens, never a zero.
+    await mounted.rerender(h(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, apiUsd: null, paidUsd: null } } }));
+    expect(words()).toMatch(/ tokenówSuma nie obejmuje wszystkiego$/);
+    expect(words()).not.toContain('$');
+  });
+  it('a first run says what will be here, without a period to choose', () => {
+    const html = render(UsagePageView, { ...props, status: { ...status, historyFrom: null }, report: { ...report, historyFrom: null, totals: { ...report.totals, tokens: 0, apiUsd: null } }, filterOptions: { providers: [], projects: [], agents: [] } });
+    expect(html).toContain('Tu zobaczysz, ile zużywają agenci');
+    for (const id of ['usage-period', 'usage-more', 'usage-tables']) expect(html).not.toContain(`data-testid="${id}"`);
   });
   it('shows the empty state without data, but still says that the history is being read', () => {
     const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, tokens: 0, apiUsd: null } }, status: { ...status, backfill: { running: true, filesDone: 2, filesTotal: 9 } } });
@@ -83,16 +109,14 @@ describe('UsagePageView', () => {
     expect(html).not.toContain('nieznane');
     expect(html).toContain('data-testid="usage-period"');
   });
-  it('writes the start of the history in the page head, not as a note', () => {
-    const html = render(UsagePageView, props);
-    expect(html).toContain('Historia od 1 października 2026');
-    expect((html.match(/role="note"/g) ?? []).length).toBe(2);
-  });
-  it('shows only the filters that have something to choose', () => {
-    const html = render(UsagePageView, props);
-    expect(html).toContain('data-testid="usage-filter-provider"');
-    expect(html).not.toContain('data-testid="usage-filter-project"');
-    expect(html).not.toContain('data-testid="usage-filter-agent"');
+  it('opens the filters from the menu, only the ones that have something to choose, and keeps one that is on', async () => {
+    mounted = await mount(h(UsagePageView, props));
+    expect(find('usage-filter-provider')).toBeNull();
+    await choose('usage-filter');
+    expect([find('usage-filter-provider') !== null, find('usage-filter-project'), find('usage-filter-agent')]).toEqual([true, null, null]);
+    await mounted.unmount();
+    mounted = await mount(h(UsagePageView, { ...props, query: { days: 30, providers: ['claude'] } }));
+    expect(find('usage-filter-provider')).not.toBeNull();
   });
   it('tells two versions of a model apart, and names a model alike everywhere', async () => {
     const row = (key: string) => ({ key, label: key, usd: 1, share: 0.3, tokens: 5, cacheHitRate: null });
@@ -102,32 +126,55 @@ describe('UsagePageView', () => {
     const names = [...find('usage-table-model')!.querySelectorAll<HTMLElement>('.usage-row-name')];
     expect(names.map((el) => [...el.children].map((part) => part.textContent))).toEqual([['Haiku 4.5', 'claude-haiku-4-5'], ['Haiku 4.5', 'claude-haiku-4-5-20251001'], ['Opus 5.6']]);
     expect(names.map((el) => el.title)).toEqual(byModel.map(({ key }) => key));
-    expect(document.body.textContent).toContain('Niektóre modele nie mają cen (Opus 5.6)');
+    await choose('usage-about-open');
+    expect(find('usage-about')!.textContent).toContain('Niektóre modele nie mają cen (Opus 5.6)');
   });
-  it('renders the chart, the data table switch and every table tab', () => {
+  it('a sum that leaves something out says so, with the way to what it is', async () => {
+    const gaps = async (patch: object, metric = 'cost') => {
+      mounted = await mount(h(UsagePageView, { ...props, metric, report: { ...report, missingUsage: [], unpriced: [], ...patch } }));
+      const link = find('usage-gaps');
+      if (!link) { await mounted.unmount(); return null; }
+      await click(link);
+      const about = find('usage-about')!.textContent!;
+      await mounted.unmount();
+      return about;
+    };
+    const unpriced = [{ provider: 'claude', model: 'glm-9', tokens: 5 }];
+    expect(await gaps({})).toBeNull();
+    expect(await gaps({ unpriced })).toContain('Niektóre modele nie mają cen');
+    expect(await gaps({ missingUsage: [{ provider: 'opencode', turns: 3 }] }, 'tokens')).toContain('nie mają danych o tokenach');
+    // Only tokens to show: a price is missing in no number.
+    expect(await gaps({ unpriced, totals: { ...report.totals, apiUsd: null } }, 'tokens')).toBeNull();
+  });
+  it('renders the chart and three tables, the others on request', async () => {
     const html = render(UsagePageView, props);
     expect(html).toContain('data-testid="usage-chart"');
     expect(html).toContain('Dziennie');
-    expect(html).toContain('Pokaż dane');
-    for (const dim of ['model', 'provider', 'project', 'agent', 'account', 'role', 'day']) expect(html).toContain(`data-testid="usage-table-${dim}"`);
+    mounted = await mount(h(UsagePageView, props));
+    const tabs = () => [...document.querySelectorAll('[data-testid^="usage-tab-"]')].map((el) => el.getAttribute('data-testid')!.slice('usage-tab-'.length));
+    expect(tabs()).toEqual(['model', 'project', 'agent']);
+    await choose('usage-more-tabs');
+    expect(tabs()).toEqual(['model', 'project', 'agent', 'provider', 'account', 'role', 'day']);
+    await click(find('usage-tab-day'));
+    await choose('usage-more-tabs');
+    expect([tabs().length, find('usage-table-model')!.hidden]).toEqual([3, false]);
     expect(render(UsagePageView, { ...props, report: { ...report, bucket: 'week' } })).toContain('Tygodniowo');
   });
   it('swaps the chart for a table of the same numbers and back', async () => {
     mounted = await mount(h(UsagePageView, props));
     const chart = find('usage-chart')!;
     expect(chart.querySelector('svg[role="img"]')!.getAttribute('aria-label')).toBe('Dziennie: Koszt');
-    // One switch and one legend: the chart primitive draws neither here.
-    expect(chart.querySelectorAll('button').length).toBe(1);
+    // One legend, and the switch is in the menu of the page.
+    expect(chart.querySelectorAll('button').length).toBe(0);
     expect(chart.querySelectorAll('.ui-chart-legend').length).toBe(1);
     expect([...chart.querySelectorAll('.ui-chart-tick')].map((t) => t.textContent!.replace(/\s/g, ' '))).toContain('4 $');
-    await click(find('usage-chart-toggle'));
+    await choose('usage-chart-toggle');
     expect(chart.querySelector('svg[role="img"]')).toBeNull();
     const rows = [...chart.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent!.replace(/\s/g, ' ')));
     expect(rows.length).toBe(report.series.length);
     expect(rows[0]).toEqual(['21 gru 2026', '0,50 $', '3,00 $']);
-    expect(find('usage-chart-toggle')!.textContent).toBe('Pokaż wykres');
     expect(await axeViolations(mounted.container)).toEqual([]);
-    await click(find('usage-chart-toggle'));
+    await choose('usage-chart-toggle');
     expect(chart.querySelector('svg[role="img"]')).not.toBeNull();
   });
   it('writes the chart tooltip in the shown language, unknown money as a word', async () => {
@@ -139,9 +186,10 @@ describe('UsagePageView', () => {
   it('shows one table at a time, with provider marks, named empty keys and the note of the accounts', async () => {
     mounted = await mount(h(UsagePageView, { ...props, rowLabel: (dim: string, key: string) => (dim === 'project' && key === 'p1' ? 'Sklep' : null) }));
     const text = (dim: string) => find(`usage-table-${dim}`)!.textContent!.replace(/\s/g, ' ');
+    await choose('usage-more-tabs');
     expect(find('usage-table-model')!.hidden).toBe(false);
     expect(find('usage-table-provider')!.hidden).toBe(true);
-    expect(text('model')).toContain('mysterynieznanenieznane500nieznane');
+    expect(text('model')).toContain('mysterynieznanenieznane');
     await click(find('usage-tab-provider'));
     expect(find('usage-table-model')!.hidden).toBe(true);
     expect([...find('usage-table-provider')!.querySelectorAll('[data-provider-icon]')].map((el) => el.getAttribute('data-provider-icon'))).toEqual(['claude', 'codex']);
@@ -163,11 +211,14 @@ describe('UsagePageView', () => {
   it('explains the estimates with the day and the sources of the prices, and has no accessibility problems', async () => {
     const onOpenSource = vi.fn();
     mounted = await mount(h(UsagePageView, { ...props, onOpenSource }));
+    expect(find('usage-about')).toBeNull();
+    await choose('usage-about-open');
     const about = find('usage-about')!;
+    for (const part of ['Trafienia w cache', 'Oszczędność na planach', 'Wartość za 1 $', 'Historia od 1 października 2026']) expect(about.textContent).toContain(part);
     expect(about.textContent).toContain('Ceny sprawdzone 21 grudnia 2026. Źródła:');
     await click(find('usage-source-codex'));
     expect(onOpenSource).toHaveBeenCalledWith('https://developers.openai.com/api/docs/pricing');
-    expect(await axeViolations(mounted.container)).toEqual([]);
+    expect(await axeViolations(about)).toEqual([]);
   });
   it('has no fixed colour, size or radius in its styles', () => {
     const css = readFileSync('src/renderer/src/usage/usage.css', 'utf8');
@@ -206,12 +257,31 @@ describe('UsagePage', () => {
     expect(readReport).toHaveBeenCalledTimes(3);
     expect(readStatus).toHaveBeenCalledTimes(3);
   });
-  it('a plan nobody knows the price of is chosen from the note about it', async () => {
+  it('a plan nobody knows the price of is chosen beside the sum', async () => {
     readReport.mockResolvedValue({ ...report, unknownPlans: ['codex'] });
     mounted = await mount(h(UsagePage));
-    await click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Wybierz plan')!);
+    await click(find('usage-choose-plan'));
     const { useStore } = await import(/* @vite-ignore */ `${base}store`);
     expect(useStore.getState().ui.settingsSection).toMatchObject({ section: 'advanced', row: 'plans' });
+  });
+  it('starts with what is left on every account, with an own row of Codex, and keeps it while the report cannot be read', async () => {
+    const in2h = Math.floor(Date.now() / 1000) + 7200;
+    const account = (provider: string, id: string, email: string, active: boolean, usedPercent: number) => ({
+      accountId: `${provider}:${id}`, provider, status: 'ok', email, windows: [{ id: '5h', usedPercent, resetsAt: in2h }], fetchedAt: Date.now(), source: 'live', active, managed: !active,
+    });
+    readUsage.mockResolvedValue({ providers: [account('claude', 'main', 'a@example.com', true, 95), account('claude', 's1', 'b@example.com', false, 5), account('codex', 'main', 'c@example.com', true, 40)] });
+    readReport.mockRejectedValue(new Error('busy'));
+    const { useStore } = await import(/* @vite-ignore */ `${base}store`);
+    useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'pl' } } }));
+    mounted = await mount(h(UsagePage));
+    const page = find('usage-page')!;
+    expect([...page.querySelectorAll('h2')].map((el) => el.textContent)).toEqual(['Zostało', 'Zużycie']);
+    const words = (id: string) => find(`usage-card-${id}`)!.textContent;
+    expect(words('claude:main')).toMatch(/^a@example\.comw użyciuClaude CodeZostało 5%5 godzin/);
+    expect(words('claude:s1')).toMatch(/^b@example\.comClaude CodePrzełączZostało 95%5 godzin/);
+    expect(words('codex:main')).toMatch(/^c@example\.comCodexZostało 60%5 godzin/);
+    expect(find('usage-retry')).not.toBeNull();
+    expect(await axeViolations(page)).toEqual([]);
   });
   it('stops listening when it closes', async () => {
     mounted = await mount(h(UsagePage));
@@ -231,6 +301,7 @@ describe('UsagePage', () => {
   });
   it('takes the filter lists from the report without filters', async () => {
     mounted = await mount(h(UsagePage));
+    await choose('usage-filter');
     await click(find('usage-filter-provider'));
     await click(find('select-option-codex'));
     expect(readReport.mock.calls.slice(1)).toEqual([[{ days: 30, providers: ['codex'] }], [{ days: 30 }]]);
@@ -241,6 +312,7 @@ describe('UsagePage', () => {
     readPlans.mockResolvedValue([{ accountKey: 'acct-a', accountId: 'codex:main', provider: 'codex', planId: null, name: null, monthlyUsd: null, source: 'none', counted: true }]);
     readUsage.mockResolvedValue({ providers: [{ accountId: 'codex:main', email: 'a@example.com' }] });
     mounted = await mount(h(UsagePage));
+    await choose('usage-more-tabs');
     await click(find('usage-tab-account'));
     expect(find('usage-table-account')!.textContent).toContain('Codex · a@example.com');
     await click(find('usage-tab-project'));
@@ -249,6 +321,7 @@ describe('UsagePage', () => {
   it('still shows the page when the accounts cannot be read', async () => {
     readPlans.mockRejectedValue(new Error('busy'));
     mounted = await mount(h(UsagePage));
+    await choose('usage-more-tabs');
     await click(find('usage-tab-account'));
     expect(find('usage-table-account')!.textContent).toContain('acct-a');
   });

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ProviderId } from '../../../shared/providers';
 import { railPagesFor, visiblePanels } from '../../../shared/sidebarPanels';
 import type { LimitWindow } from '../../../shared/usage';
-import { attentionCount, buildRings, fitRings, withAttentionRing, type RingModel } from '../../../shared/usageRings';
+import { attentionCount, buildRings, fitRings, shownLeft, withAttentionRing, type RingModel } from '../../../shared/usageRings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { panelContext } from '../panelActions';
@@ -22,7 +22,8 @@ import { useProviderLimits } from './extraLimits';
 import { openRailPage } from './railPins';
 import { closeRailPage, pageOnScreen } from './railView';
 import { useAccountActions, useCardRequest, type AccountActions } from './usageActions';
-import { providerName, UsageHoverCard, USAGE_MENU_OWNER } from './UsageHoverCard';
+import { providerName, USAGE_MENU_OWNER } from '../usage/AccountLimits';
+import { UsageHoverCard } from './UsageHoverCard';
 
 export interface RailUsageProps {
   /** Ring places in the rail (railLayout); null while the rail is not measured: every ring. */
@@ -63,7 +64,7 @@ export function RailUsage({ slots, onCount }: RailUsageProps) {
     <div className="shell-rail-usage" data-testid="rail-usage" role="group" aria-label={tr('Konta i limity')}>
       {shown.map((r) => ring([r], r.critical === null
         ? tr('{provider}: brak danych o limitach', { provider: providerName(r.provider) })
-        : tr('{provider}: zostało {percent}%', { provider: providerName(r.provider), percent: Math.round(r.critical) })))}
+        : tr('{provider}: zostało {percent}%', { provider: providerName(r.provider), percent: shownLeft(r.critical)! })))}
       {overflow.length > 0 && ring(overflow, tr('Inni dostawcy: {count}', { count: overflow.length }), true)}
     </div>
   );

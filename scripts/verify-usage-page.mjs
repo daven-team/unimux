@@ -18,7 +18,7 @@ import { cutPath, removeScratch } from './app-env.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild, ROOT } from './real-app.mjs';
 import { claudeProjectDir, openUsagePage } from './restart-checks/usage.mjs';
 import { connectPage, freePort, launchApp, realProfileMarkers, waitFor } from './tauri-app.mjs';
-import { tid } from './testids.mjs';
+import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 const keep = process.argv.includes('--keep');
@@ -156,6 +156,11 @@ const press = async (id) => {
   await until(`!!${el}`, id);
   await ev(`${el}.click()`);
 };
+/** An item of the "..." of the page. */
+const choose = async (id) => {
+  await press('usage-more');
+  await press(id);
+};
 /** Waits for a text; a timeout says what is shown instead. */
 async function untilText(selector, wanted, label, ms) {
   try {
@@ -199,26 +204,28 @@ async function run() {
 
   await openUsagePage(page);
   expect('opening the page loads its chunk', (await loadedLazy()).length > 0, `no resource matches ${LAZY}`);
-  await untilText(`${tid('usage-figure-tokens')} dd`, await tokensText(processed), 'the processed tokens', 60000);
-  await untilText(`${tid('usage-figure-api')} dd`, await usdText(sum(Object.values(CALLS).map(costOf))), 'the value at API prices');
+  await untilText(tid('usage-figure-tokens'), `${await tokensText(processed)} tokenów`, 'the processed tokens', 60000);
+  await untilText(tid('usage-figure-api'), await usdText(sum(Object.values(CALLS).map(costOf))), 'the value at API prices');
 
   const chart = tid('usage-chart');
-  const chartTitle = (title) => until(`${text(`${chart} h2`)} === ${js(title)}`, `the chart titled ${title}`);
+  const chartTitle = (title) => until(`${text(`${chart} h3`)} === ${js(title)}`, `the chart titled ${title}`);
   for (const [days, title] of [[7, 'Dziennie'], [90, 'Tygodniowo'], [30, 'Dziennie']]) {
     await press(`usage-period-${days}`);
     await until(`document.querySelector(${js(tid(`usage-period-${days}`))})?.getAttribute('aria-checked') === 'true'`, `the period of ${days} days chosen`);
     await chartTitle(title);
-    await untilText(`${tid('usage-figure-tokens')} dd`, await tokensText(processed), `the processed tokens of ${days} days`);
+    await untilText(tid('usage-figure-tokens'), `${await tokensText(processed)} tokenów`, `the processed tokens of ${days} days`);
   }
 
-  await press('usage-metric-tokens');
-  await press('usage-chart-toggle');
+  await choose('usage-metric');
+  await untilText(tid('usage-figure-tokens'), await tokensText(processed), 'the tokens as the big number');
+  await choose('usage-chart-toggle');
   await until(`document.querySelectorAll(${js(`${chart} [role="region"][aria-label="Dziennie: Tokeny"] tbody tr`)}).length === 30`, 'the data table of the 30 days in tokens');
   expect('"Pokaż dane" shows the tokens of the 30 days as a table', true);
-  await press('usage-chart-toggle');
+  await choose('usage-chart-toggle');
   await until(`!document.querySelector(${js(`${chart} table`)})`, 'the chart back');
 
   // Every breakdown: its rows, or the remark when nothing in the transcripts names one (agents and accounts).
+  await choose('usage-more-tabs');
   const ROWS = { model: 3, provider: 2, project: 1, agent: 0, account: 0, role: 1, day: 4 };
   for (const [dim, rows] of Object.entries(ROWS)) {
     await press(`usage-tab-${dim}`);
@@ -232,11 +239,16 @@ async function run() {
   await until(`${text(tid('usage-table-project'))}.includes('Usage check')`, 'the project named in its table');
   await press('usage-tab-model');
 
-  await ev(`document.querySelector(${js(`${tid('usage-about')} summary`)}).click()`);
-  await until(`document.querySelector(${js(tid('usage-about'))}).open && ${text(tid('usage-about'))}.includes('Ceny sprawdzone')`, '"O tych szacunkach" with the day of the price check');
-  expect('"O tych szacunkach" says when the prices were checked', true);
+  await choose('usage-more-tabs');
+  await until(`document.querySelectorAll(${js(tidStart('usage-tab-'))}).length === 3`, 'three tabs again');
+  await choose('usage-about-open');
+  await until(`${text(tid('usage-about'))}.includes('Ceny sprawdzone')`, '"O tych kwotach" with the day of the price check');
+  expect('"O tych kwotach" says when the prices were checked', true);
+  await ev(`document.querySelector(${js(`${tid('usage-about')} button`)}).focus()`);
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+  await until(`!document.querySelector(${js(tid('usage-about'))})`, 'the dialog closed');
 
-  await press('usage-metric-cost');
+  await choose('usage-metric');
   for (const scale of [1, 1.5]) await screenshot(scale);
   console.log(`screenshots: ${shots}`);
 }

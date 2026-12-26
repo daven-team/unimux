@@ -131,6 +131,9 @@ export type UsageBand = 'low' | 'mid' | 'high';
 
 export const clampPercent = (value: number): number => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0);
 
+/** What every place shows of a limit: whole percents that are left. The app keeps and compares what is used, also in the saved thresholds. */
+export const percentLeft = (usedPercent: number): number => 100 - Math.round(clampPercent(usedPercent));
+
 /** A window that already reset counts as unused until fresh data arrives. */
 export function effectivePercent(window: UsageWindow, nowMs: number): number {
   return window.resetsAt > 0 && window.resetsAt * 1000 <= nowMs ? 0 : clampPercent(window.usedPercent);
@@ -161,6 +164,9 @@ export function formatDuration(seconds: number): string {
   if (hours > 0) return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
   return minutes > 0 ? `${minutes} min` : '<1 min';
 }
+
+/** How old a reading is, in its largest unit: "3 d", "2 h", "12 min", "<1 min". */
+export const formatAge = (ms: number): string => formatDuration(ms / 1000).split(' ').slice(0, 2).join(' ');
 
 /** Compact countdown for tight spots: "4h 2m", "5d 13h", "12m", "<1m". */
 export function shortDuration(seconds: number): string {

@@ -421,7 +421,7 @@ export const SCREENS = [
     async open(app) {
       await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, showAiUsage: true } })`);
       await openUsageCard(app, 'codex');
-      await app.until(has(tid('usage-switcher-codex')), 'the switcher row', 30000);
+      await app.until(has(tidStart('usage-card-menu-')), 'the accounts of Codex', 30000);
     },
     async close(app) {
       await closeUsageCard(app);

@@ -31,7 +31,8 @@
  */
 import { isThresholdPercent, type LimitWindowAlert } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
-import { cardState, effectivePercent, unpaidSubscription, type ProviderUsage, type UsageProvider, type UsageWindow } from './usage';
+import { limitPhrase } from './limitAlerts';
+import { cardState, effectivePercent, percentLeft, unpaidSubscription, type ProviderUsage, type UsageProvider, type UsageWindow } from './usage';
 
 export type AutoSwitchMode = 'ask' | 'switch';
 /** `room`: the most room (default, never written); `weekly-first`: the soonest weekly reset first. */
@@ -118,6 +119,12 @@ export function enableAutoSwitch(settings: AutoSwitchSettings, providers: Provid
   }
   return { ...settings, enabled: true, primary };
 }
+
+/**
+ * Whether the user left the accounts of Codex out: until 1.3.0 they had a switch of their own. A switch that was on once has saved
+ * a primary account; before that nobody has decided anything, and the first turning on takes both.
+ */
+export const isCodexLeftOut = ({ enabled, codex, primary }: AutoSwitchSettings): boolean => !codex && (enabled || !!primary.claude || !!primary.codex);
 
 /** An account the app switched away from because of a limit: not a target again until that limit period ends. */
 export interface LeftMark { provider: UsageProvider; key: string; window: UsageWindow['id']; resetsAt: number }
@@ -521,7 +528,7 @@ export interface SwitchOffer {
   fromEmail?: string;
   window?: UsageWindow['id'];
   percent?: number;
-  /** `escape`: the proposed account's room (0-100, rounded). */
+  /** `escape`: what is left on the proposed account, the number every place shows (`percentLeft`). */
   room?: number;
 }
 
@@ -541,7 +548,7 @@ export interface SwitchNotice {
   resetsAt?: number;
   /** `exhausted` with a chosen target account (only that account was looked at). */
   targetOnly?: boolean;
-  /** `escaped` / `escapeOffer`: the room of the account switched to. */
+  /** `escaped` / `escapeOffer`: what is left on the account switched to. */
   room?: number;
   /** `deadSwitched` / `deadOffer`: why the main account cannot work. */
   dead?: DeadCause;
@@ -564,21 +571,22 @@ export function autoSwitchText(event: SwitchNotice, tr: Translate, language = 'p
   const title = tr('Konta i limity');
   const to = nameOf(event.toEmail, event.provider);
   const from = nameOf(event.fromEmail, event.provider);
-  const window = event.window === '7d' ? tr('7 dni') : '5 h';
-  const percent = event.percent ?? 0;
+  const limit = tr(limitPhrase(event.window ?? '5h'));
+  const percent = percentLeft(event.percent ?? 0);
+  const room = event.room ?? 0;
   switch (event.kind) {
-    case 'switched': return { title, body: tr('Przełączono na {to}: limit {window} konta {from} wykorzystany w {percent}%', { to, from, window, percent }) };
+    case 'switched': return { title, body: tr('Przełączono na {to}. Na koncie {from} zostało {percent}% {limit}.', { to, from, limit, percent }) };
     case 'returned': return { title, body: tr('Wrócono na konto podstawowe {to}: jego limit znowu jest dostępny', { to }) };
-    case 'offer': return { title, body: tr('Limit {window} konta {from} wykorzystany w {percent}%. Konto {to} ma zapas.', { to, from, window, percent }) };
-    case 'returnOffer': return { title, body: tr('Konto podstawowe {to} znowu ma zapas.', { to }) };
+    case 'offer': return { title, body: tr('Na koncie {from} zostało {percent}% {limit}. Przełączyć na {to}?', { to, from, limit, percent }) };
+    case 'returnOffer': return { title, body: tr('Limit konta podstawowego {to} znowu jest dostępny. Wrócić na nie?', { to }) };
     case 'exhausted': {
       const when = event.resetsAt ? resetClock(event.resetsAt, language, nowMs, tr) : '';
-      if (event.targetOnly) return { title, body: when ? tr('Wybrane konto {to} też przekroczyło próg, reset {time}. Konto główne zostaje bez zmian.', { to, time: when }) : tr('Wybrane konto {to} nie może teraz przejąć pracy. Konto główne zostaje bez zmian.', { to }) };
-      return { title, body: when ? tr('Wszystkie konta przekroczyły próg, najbliższy reset: {to} o {time}', { to, time: when }) : tr('Wszystkie konta przekroczyły próg. Konto główne zostaje bez zmian.') };
+      if (event.targetOnly) return { title, body: when ? tr('Na wybranym koncie {to} też kończy się limit, reset {time}. Konto zostaje bez zmian.', { to, time: when }) : tr('Wybrane konto {to} nie może teraz przejąć pracy. Konto zostaje bez zmian.', { to }) };
+      return { title, body: when ? tr('Na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.', { to, time: when }) : tr('Na wszystkich kontach kończy się limit. Konto zostaje bez zmian.') };
     }
-    case 'failed': return { title, body: tr('Nie udało się przełączyć na {to}. Konto główne zostało bez zmian.', { to }) };
-    case 'escaped': return { title, body: tr('Wszystkie konta są ponad progiem - przełączono na {to}: największy zapas ({room}%).', { to, room: event.room ?? 0 }) };
-    case 'escapeOffer': return { title, body: tr('Wszystkie konta są ponad progiem - największy zapas ma {to} ({room}%). Przełączyć na {to}?', { to, room: event.room ?? 0 }) };
+    case 'failed': return { title, body: tr('Nie udało się przełączyć na {to}. Konto zostaje bez zmian.', { to }) };
+    case 'escaped': return { title, body: tr('Na wszystkich kontach kończy się limit. Przełączono na {to}, tam zostało najwięcej: {room}%.', { to, room }) };
+    case 'escapeOffer': return { title, body: tr('Na wszystkich kontach kończy się limit. Najwięcej zostało na {to}: {room}%. Przełączyć?', { to, room }) };
     case 'deadSwitched': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła) - przełączono na {to}.', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu) - przełączono na {to}.', { from, to }) };
     case 'deadOffer': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła). Przełączyć na {to}?', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?', { from, to }) };
     case 'staleSwitched': return { title, body: tr('Limity konta {from} nie dają się odczytać (HTTP 429) - przełączono na {to}.', { from, to }) };
@@ -593,15 +601,4 @@ export function switchOfferText(offer: SwitchOffer, tr: Translate): string {
     kind, provider: offer.provider, fromEmail: offer.fromEmail, toEmail: offer.toEmail, window: offer.window, percent: offer.percent, room: offer.room,
     ...(offer.reason === 'dead' ? { dead: offer.lapsed ? 'lapsed' as const : 'forbidden' as const } : {}),
   }, tr).body;
-}
-
-/** The subtle state line of the limits panel: "Switcher: wł. · wraca na A" / "Switcher: wył.". */
-export function autoSwitchStatus(settings: AutoSwitchSettings, provider: UsageProvider, memory: Pick<AutoSwitchMemory, 'away'> | undefined, tr: Translate): string {
-  if (!autoSwitchOn(settings, provider)) return tr('Switcher: wył.');
-  const parts = [tr('Switcher: wł.')];
-  const target = settings.target[provider];
-  parts.push(target ? tr('na {account}', { account: target }) : strategyOf(settings) === 'weekly-first' ? tr('najbliższy reset tygodniowy') : tr('największy zapas'));
-  const primary = settings.primary[provider];
-  if (primary && settings.returnHome) parts.push(memory?.away[provider] === primary ? tr('wraca na {account}', { account: primary }) : tr('podstawowe: {account}', { account: primary }));
-  return parts.join(' · ');
 }

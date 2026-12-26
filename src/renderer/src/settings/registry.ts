@@ -4,6 +4,7 @@
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { agentToolsOf } from '../../../shared/agentTools';
+import { isCodexLeftOut } from '../../../shared/autoSwitch';
 import type { FeatureFlags, FeatureId } from '../../../shared/features';
 import type { MessageKey } from '../../../shared/i18n';
 import { trustedHosts } from '../../../shared/linkTrust';
@@ -122,25 +123,27 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'others', titleKey: 'Dodaj dostawcę', keywords: ['Inni dostawcy'] },
       { id: 'custom', titleKey: 'Własne polecenie', keywords: ['Własny adres API', 'Własne polecenia i punkty końcowe'] },
       { id: 'accounts', page: 'accounts', titleKey: 'Konta i limity', keywords: ['Switcher kont', 'Ostrzeżenia o limitach'] },
-      { id: 'ai-usage', page: 'accounts', titleKey: 'Pokazuj pierścienie limitów', descriptionKey: 'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.' },
-      { id: 'usage-interval', page: 'accounts', titleKey: 'Odświeżanie limitów', descriptionKey: 'Jak często odświeżać zużycie limitów.' },
-      { id: 'switch-enabled', page: 'accounts', titleKey: 'Przełączaj konto Claude automatycznie', keywords: ['Switcher kont'] },
-      { id: 'switch-fiveHour', page: 'accounts', titleKey: 'Limit 5-godzinny', keywords: ['Switcher kont'] },
-      { id: 'switch-sevenDay', page: 'accounts', titleKey: 'Limit 7-dniowy', keywords: ['Switcher kont'] },
-      { id: 'switch-mode', page: 'accounts', titleKey: 'Gdy jest konto z zapasem', keywords: ['Switcher kont'] },
-      { id: 'switch-strategy', page: 'accounts', titleKey: 'Wybór konta', descriptionKey: 'Dotyczy kont Claude i Codex, gdy kilka ma zapas. Najwcześniejszy reset tygodniowy najpierw zużywa limit, który i tak by przepadł (konto z co najmniej 10 punktami zapasu do progów ma pierwszeństwo). Konto wybrane w „Przełączaj na” zawsze wygrywa. Gdy konto główne wyczerpie limit, a wszystkie konta są ponad progami, aplikacja przełącza na konto z największym zapasem (co najmniej 3 punkty).', keywords: ['Switcher kont'] },
-      { id: 'switch-target-claude', page: 'accounts', titleKey: 'Przełączaj na', keywords: ['Switcher kont'] },
-      { id: 'switch-primary-claude', page: 'accounts', titleKey: 'Konto podstawowe', keywords: ['Switcher kont'] },
-      { id: 'switch-return', page: 'accounts', titleKey: 'Wracaj na konto podstawowe po resecie', descriptionKey: 'Gdy konto podstawowe opuszczone z powodu limitu znowu jest poniżej progów po swoim resecie.', keywords: ['Switcher kont'] },
+      { id: 'switch-enabled', page: 'accounts', titleKey: 'Przełączaj konta, gdy skończy się limit', keywords: ['Switcher kont', 'Przełączaj konto Claude automatycznie', 'Także konta Codex'] },
+      // Only who had the accounts of Codex left out sees their own switch.
+      { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => isCodexLeftOut(state.settings.accountSwitch) },
+      { id: 'switch-mode', page: 'accounts', titleKey: 'Zanim przełączysz', keywords: ['Switcher kont', 'Gdy jest konto z zapasem'] },
+      { id: 'limits-enabled', page: 'accounts', titleKey: 'Ostrzegaj, gdy zostanie mniej niż', keywords: ['Ostrzeżenia o limitach', 'Ostrzeżenia o limitach i Switcher kont'] },
+      // Behind "Zaawansowane".
+      { id: 'switch-fiveHour', page: 'accounts', titleKey: 'Limit 5 godzin: mniej niż', descriptionKey: 'Przełączanie', keywords: ['Switcher kont', 'Limit 5-godzinny'] },
+      { id: 'switch-sevenDay', page: 'accounts', titleKey: 'Limit 7 dni: mniej niż', descriptionKey: 'Przełączanie', keywords: ['Switcher kont', 'Limit 7-dniowy'] },
       { id: 'switch-cooldown', page: 'accounts', titleKey: 'Najwyżej jedno przełączenie na', keywords: ['Switcher kont'] },
-      { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', descriptionKey: 'Konta Codex zapisane w aplikacji. Otwarte sesje Codex mogą korzystać z poprzedniego konta, dopóki nie uruchomisz ich ponownie.', keywords: ['Switcher kont'] },
-      { id: 'switch-target-codex', page: 'accounts', titleKey: 'Przełączaj na', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
-      { id: 'switch-primary-codex', page: 'accounts', titleKey: 'Konto podstawowe', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
-      { id: 'login-resume', page: 'accounts', titleKey: 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code', descriptionKey: 'Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.' },
-      { id: 'limits-enabled', page: 'accounts', titleKey: 'Ostrzeżenia o limitach', descriptionKey: 'Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia”.', keywords: ['Ostrzeżenia o limitach i Switcher kont'] },
-      { id: 'limit-fiveHour', page: 'accounts', titleKey: 'Limit 5-godzinny', keywords: ['Ostrzeżenia o limitach'] },
-      { id: 'limit-sevenDay', page: 'accounts', titleKey: 'Limit 7-dniowy', keywords: ['Ostrzeżenia o limitach'] },
-      { id: 'limits-resets', page: 'accounts', titleKey: 'Powiadom, gdy limit znowu jest dostępny', descriptionKey: 'Po resecie okna, które przekroczyło próg.', keywords: ['Ostrzeżenia o limitach'] },
+      { id: 'login-resume', page: 'accounts', titleKey: 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code' },
+      { id: 'switch-strategy', page: 'accounts', titleKey: 'Wybór konta', keywords: ['Switcher kont'] },
+      { id: 'switch-target-claude', page: 'accounts', titleKey: 'Przełączaj na', descriptionKey: 'Na jakie konto przełączać', keywords: ['Switcher kont'] },
+      { id: 'switch-primary-claude', page: 'accounts', titleKey: 'Konto podstawowe', descriptionKey: 'Na jakie konto przełączać', keywords: ['Switcher kont'] },
+      { id: 'switch-target-codex', page: 'accounts', titleKey: 'Przełączaj na', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => state.settings.accountSwitch.codex },
+      { id: 'switch-primary-codex', page: 'accounts', titleKey: 'Konto podstawowe', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => state.settings.accountSwitch.codex },
+      { id: 'switch-return', page: 'accounts', titleKey: 'Wracaj na konto podstawowe po resecie', keywords: ['Switcher kont'] },
+      { id: 'limit-fiveHour', page: 'accounts', titleKey: 'Limit 5 godzin: mniej niż', descriptionKey: 'Ostrzeżenia', keywords: ['Ostrzeżenia o limitach', 'Limit 5-godzinny'] },
+      { id: 'limit-sevenDay', page: 'accounts', titleKey: 'Limit 7 dni: mniej niż', descriptionKey: 'Ostrzeżenia', keywords: ['Ostrzeżenia o limitach', 'Limit 7-dniowy'] },
+      { id: 'limits-resets', page: 'accounts', titleKey: 'Powiadom, gdy limit znowu jest dostępny', keywords: ['Ostrzeżenia o limitach'] },
+      { id: 'ai-usage', page: 'accounts', titleKey: 'Pokazuj pierścienie limitów' },
+      { id: 'usage-interval', page: 'accounts', titleKey: 'Odświeżanie limitów' },
     ],
   },
   {

@@ -5,8 +5,6 @@ export const settingsMessages = {
   'Ogólne': ['General', 'Allgemein', 'General', 'Général', 'Geral'],
   'Własny kolor': ['Custom colour', 'Eigene Farbe', 'Color personalizado', 'Couleur personnalisée', 'Cor personalizada'],
   'Wybierz kolor': ['Choose a colour', 'Farbe wählen', 'Elegir un color', 'Choisir une couleur', 'Escolher uma cor'],
-  'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.': ['How much is left of the limits of the connected providers, in the bar on the left side of the window.', 'Wie viel von den Limits der verbundenen Anbieter übrig ist, in der Leiste am linken Fensterrand.', 'Cuánto queda de los límites de los proveedores conectados, en la barra del lado izquierdo de la ventana.', 'Ce qu’il reste des limites des fournisseurs connectés, dans la barre à gauche de la fenêtre.', 'Quanto resta dos limites dos fornecedores ligados, na barra do lado esquerdo da janela.'],
-  'Jak często odświeżać zużycie limitów.': ['How often the usage limits are refreshed.', 'Wie oft die Limits aktualisiert werden.', 'Con qué frecuencia se actualizan los límites de uso.', 'Fréquence d’actualisation des limites d’utilisation.', 'Com que frequência os limites de utilização são atualizados.'],
   'Opcje startowe': ['Start options', 'Startoptionen', 'Opciones de inicio', 'Options de démarrage', 'Opções de arranque'],
   'Ostrożnie': ['Careful', 'Vorsicht', 'Cuidado', 'Prudence', 'Cuidado'],
   'Własne argumenty': ['Custom arguments', 'Eigene Argumente', 'Argumentos propios', 'Arguments personnalisés', 'Argumentos próprios'],

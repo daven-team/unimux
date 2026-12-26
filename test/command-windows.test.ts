@@ -257,7 +257,7 @@ describe('the window of a Claude or Codex sign-in', () => {
       [{ ok: false, error: 'invalid' }, 'Nie udało się zmienić konta w Claude Code.'],
       [{ ok: false, error: 'sameAccount' }, 'Claude Code już używa tego konta (new@example.com).'],
       [{ ok: false, error: 'locked' }, 'Claude Code właśnie odnawia logowanie. Spróbuj ponownie za kilka sekund.'],
-      [{ ok: false, error: 'dead' }, 'Logowanie konta new@example.com wygasło. Zaloguj się do niego ponownie przez jego kartę.'],
+      [{ ok: false, error: 'dead' }, 'Logowanie konta new@example.com wygasło. Zaloguj się do niego ponownie na stronie Użycie.'],
       [{ ok: true, email: 'new@example.com' }, 'Claude Code używa teraz konta new@example.com'],
     ];
     for (const [answer, words] of answers) {

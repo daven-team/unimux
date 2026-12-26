@@ -122,11 +122,11 @@ try {
     const early = await app.evaluate(`({ daniel: ${card('daniel')}.textContent, app: ${card('app')}.textContent, support: ${card('support')}.textContent })`);
     if (!early.daniel.includes('Logowanie wygasło') || !early.app.includes('Logowanie wygasło')) throw new Error(`expired cards right after the start: ${JSON.stringify(early)}`);
     if (/\d+%/.test(early.daniel) || /\d+%/.test(early.app)) throw new Error(`old numbers on an expired card: ${JSON.stringify(early)}`);
-    if (!early.support.includes('5%') || !early.support.includes('dane sprzed')) throw new Error(`support card before its read: ${early.support}`);
+    if (!early.support.includes('Zostało 95%') || !early.support.includes('sprzed')) throw new Error(`support card before its read: ${early.support}`);
     ok(`expired and switched-out cards show "Sign-in expired" from the cache ${Date.now() - started} ms after the launch (no read back yet)`);
     await shoot(app, '1-restart-before-first-read.png');
     try {
-      await app.until(`${card('support')}.textContent.includes('12%') && !${card('support')}.textContent.includes('dane sprzed')`, 'support read at once', 30_000);
+      await app.until(`${card('support')}.textContent.includes('Zostało 88%') && !${card('support')}.textContent.includes('sprzed')`, 'support read at once', 30_000);
     } catch (error) {
       console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent).join(' | ')`), JSON.stringify(seen.map((r) => [r.path, r.auth.slice(-12), r.at - started])));
       throw error;
@@ -148,7 +148,7 @@ try {
     await app.until(`!!document.querySelector(${js(SPINNING)})`, 'spinner', 3000);
     await sleep(delayMs - 1500);
     if (!(await app.evaluate(`!!document.querySelector(${js(SPINNING)})`))) throw new Error('the spinner stopped before the read was back');
-    await app.until(`${card('support')}.textContent.includes('85%')`, 'refreshed numbers', 20_000);
+    await app.until(`${card('support')}.textContent.includes('Zostało 15%')`, 'refreshed numbers', 20_000);
     await app.until(`!document.querySelector(${js(SPINNING)})`, 'spinner stops');
     if (usageReads() !== before + 1) throw new Error(`refresh reads: ${usageReads() - before}`);
     ok(`the refresh button read support at once (${Date.now() - pressed} ms with a ${delayMs} ms slow server) and spun until the read was back`);
@@ -158,9 +158,9 @@ try {
     const reset = new Date(Date.now() + 2 * 3_600_000);
     const day = reset.getDate() === new Date().getDate() ? '' : `${reset.toLocaleDateString('pl', { weekday: 'short' })}, ${reset.toLocaleDateString('pl', { day: '2-digit', month: '2-digit' })} o `;
     const time = reset.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' });
-    if (notes.length !== 1 || notes[0].body !== `Konto support@example.com: limit 5 h wykorzystany w 85%, reset ${day || 'o '}${time}` || notes[0].title !== 'Konta i limity') throw new Error(`notifications: ${JSON.stringify(notes)}`);
+    if (notes.length !== 1 || notes[0].body !== `Konto support@example.com, reset ${day || 'o '}${time}` || notes[0].title !== 'Zostało 15% limitu 5 godzin') throw new Error(`notifications: ${JSON.stringify(notes)}`);
     ok(`one notification: "${notes[0].title}: ${notes[0].body}"`);
-    await shoot(app, '3-after-refresh-85.png');
+    await shoot(app, '3-after-refresh-15-left.png');
 
     // 3. The next read (still above, higher): no second notification.
     delayMs = 500;
@@ -168,7 +168,7 @@ try {
     fivePercent = 92;
     lastRead = Date.now();
     await app.click(tid('usage-refresh'));
-    await app.until(`${card('support')}.textContent.includes('92%')`, 'refreshed 92', 20_000);
+    await app.until(`${card('support')}.textContent.includes('Zostało 8%')`, 'refreshed, 8 % left', 20_000);
     await sleep(500);
     notes = await shown(main);
     if (notes.length !== 1) throw new Error(`a repeated notification: ${JSON.stringify(notes)}`);
@@ -181,24 +181,28 @@ try {
     ok('a click on the notification opens the limits card');
     await closeUsageCard(app);
 
-    // 5. Settings: the group on the page "Konta i limity" of the providers (the thresholds are sliders), screenshot.
+    // 5. Settings: the page "Konta i limity" of the providers. One number of what is left in the open, one for each limit
+    // behind "Zaawansowane"; the state keeps what was used (80 and 90).
     await app.click(tid('titlebar-settings'));
     await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
     await app.click(tid('settings-section-providers'));
     await app.until(`!!document.querySelector('[data-settings-row="providers.accounts"] button')`, 'the row of the page');
     await app.click('[data-settings-row="providers.accounts"] button');
     await app.until(`!!document.querySelector('#settings-limits-enabled')`, 'limit settings');
-    const group = `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#settings-limits-enabled'))`;
-    const values = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').getAttribute('aria-checked') === 'true' })`);
-    if (JSON.stringify(values) !== JSON.stringify({ on: true, five: '80', seven: '90', kind: 'range', resets: false })) throw new Error(`defaults: ${JSON.stringify(values)}`);
-    await app.evaluate(`(() => { const g = ${group}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);
-    await shoot(app, '4-settings-limit-warnings.png', '#limits-group');
-    await app.evaluate(`[...${group}.querySelectorAll('button')].find((b) => b.textContent === 'Test').click(), true`);
+    const open = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', shown: document.querySelector('#settings-limits-percent').closest(${js(tid('threshold-slider'))}).textContent.replace(/\\s/g, ' '), five: !!document.querySelector('#settings-limit-fiveHour-percent') })`);
+    if (JSON.stringify(open) !== JSON.stringify({ on: true, shown: '20% (5 godzin), 10% (7 dni)', five: false })) throw new Error(`the row of the warnings: ${JSON.stringify(open)}`);
+    await shoot(app, '4-settings-accounts.png', null);
+    await app.click(tid('accounts-advanced'));
+    await app.until(`!!document.querySelector('#settings-limits-resets')`, 'the rows behind "Zaawansowane"');
+    const values = await app.evaluate(`({ five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').getAttribute('aria-checked') === 'true' })`);
+    if (JSON.stringify(values) !== JSON.stringify({ five: '20', seven: '10', kind: 'range', resets: false })) throw new Error(`defaults: ${JSON.stringify(values)}`);
+    await app.evaluate(`(() => { document.querySelector('#settings-limits-resets').scrollIntoView({ block: 'center' }); return true; })()`);
+    await app.click(tid('alert-test'));
     await sleep(500);
     notes = await shown(main);
-    if (notes.length !== 2 || !notes[1].body.startsWith('Konto support@example.com: limit 5 h wykorzystany w 80%')) throw new Error(`test notification: ${JSON.stringify(notes)}`);
-    ok(`the Test button shows a sample: "${notes[1].body}"`);
-    await shoot(app, '5-settings-page.png', null);
+    if (notes.length !== 2 || notes[1].title !== 'Zostało 20% limitu 5 godzin' || !notes[1].body.startsWith('Konto support@example.com')) throw new Error(`test notification: ${JSON.stringify(notes)}`);
+    ok(`"Pokaż przykładowe ostrzeżenie" shows a sample: "${notes[1].title}: ${notes[1].body}"`);
+    await shoot(app, '5-settings-advanced.png', null);
   } finally { main.close(); await app.close(); }
 
   // 6. Another restart: the warning is remembered (no repeat), the expired cards are expired at once again.
@@ -211,7 +215,7 @@ try {
   try {
     await showCard(app);
     await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && ${card('app')}.textContent.includes('Logowanie wygasło')`, 'expired after the second restart', 5000);
-    await app.until(`${card('support')}.textContent.includes('92%') && !${card('support')}.textContent.includes('dane sprzed')`, 'support read at the restart', 30_000);
+    await app.until(`${card('support')}.textContent.includes('Zostało 8%') && !${card('support')}.textContent.includes('sprzed')`, 'support read at the restart', 30_000);
     await sleep(500);
     const notes = await shown(main);
     if (notes.length) throw new Error(`a warning repeated after a restart: ${JSON.stringify(notes)}`);

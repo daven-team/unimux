@@ -10,7 +10,7 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), instal
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let RailUsage: any; let store: any; let limits: any; let menus: any; let actions: any; let react: any; let features: any;
+let RailUsage: any; let store: any; let limits: any; let menus: any; let toasts: any; let actions: any; let react: any; let features: any;
 /** Whether the Usage page is there: a click on a ring then opens it instead of the card. */
 let usagePage = false;
 let agentMode = false;
@@ -18,10 +18,11 @@ let usage: UsageState = { providers: [] };
 const sessionLimits = vi.fn<() => Promise<Record<string, LimitWindow[]>>>(() => Promise.resolve({}));
 const listeners = new Map<string, ((...args: any[]) => void)[]>();
 const refreshUsage = vi.fn(() => Promise.resolve());
+const makeMainAccount = vi.fn(() => Promise.resolve({ ok: true, email: 'saved@example.com' }));
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', getUsage: () => Promise.resolve(usage), swapPending: () => Promise.resolve(false), refreshUsage, chat: { limits: sessionLimits },
+    platform: 'win32', getUsage: () => Promise.resolve(usage), swapPending: () => Promise.resolve(false), refreshUsage, makeMainAccount, chat: { limits: sessionLimits },
     on: (channel: string, cb: () => void) => { listeners.set(channel, [...(listeners.get(channel) ?? []), cb]); return () => undefined; },
     applyStateEdit: () => new Promise(() => undefined), features: async () => ({ usageLedger: usagePage, agentMode }),
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
@@ -29,6 +30,7 @@ beforeAll(async () => {
   store = await load('store');
   limits = await load('shell/extraLimits');
   menus = await load('ui/ContextMenu');
+  toasts = await load('ui/Toast');
   actions = await load('shell/usageActions');
   features = await load('features');
   await features.loadFeatures();
@@ -64,7 +66,7 @@ describe('RailUsage', () => {
   it('draws one ring per provider with its mark, the lowest percent left in its name and the tone', async () => {
     await rail({ providers: [claude()] });
     const ring = get('usage-ring-claude')!;
-    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code: zostało 25%', 'warning', '']);
+    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code: zostało 8%', 'danger', '']);
     expect(ring.querySelector('[data-provider-icon="claude"]')).not.toBeNull();
     expect(onCount).toHaveBeenLastCalledWith(1);
   });
@@ -82,20 +84,42 @@ describe('RailUsage', () => {
     await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, showAiUsage: false } })); });
     expect(onCount).toHaveBeenLastCalledWith(0);
   });
-  it('opens the card from the keyboard, lists every window, the pace and the extra usage, and closes with Esc', async () => {
+  it('opens the card from the keyboard, says what is left of every limit, and closes with Esc', async () => {
     await rail({ providers: [claude()] });
     await click('usage-ring-claude');
     const text = get('usage-card-claude:main')!.textContent!;
-    for (const part of ['main@example.com', 'Max', '5 godz.', '75%', '7 dni (Opus)', '92%', 'Dodatkowe użycie', '1200 z 5000']) expect(text).toContain(part);
-    // One account: nothing to tell apart. The tick is the share of the window that has passed (2 of 5 hours are left).
-    expect(text).not.toContain('główne');
-    expect(parseFloat(document.querySelector<HTMLElement>('.ui-meter__pace')!.style.left)).toBeCloseTo(60, 0);
+    for (const part of ['Claude Code', 'main@example.com', 'Max', 'Zostało 25%5 godzin', 'Zostało 60%7 dni', 'Zostało 8%7 dni (Opus)', 'Zostało 76%Dodatkowe użycie', '3800 z 5000']) expect(text).toContain(part);
+    // Never what was used, and nothing to tell apart with one account.
+    for (const part of ['75%', '92%', '24%', 'główne', 'w użyciu']) expect(text).not.toContain(part);
+    expect([...document.querySelectorAll('[data-testid="usage-hovercard"] .ui-meter')].map((bar) => [bar.getAttribute('aria-valuenow'), /--(warning|danger)/.exec(bar.className)?.[1]])).toEqual([['25', 'warning'], ['60', undefined], ['8', 'danger'], ['76', undefined]]);
     // No Usage page: no link to it.
     expect(get('usage-open')).toBeNull();
     expect(get('usage-hovercard')!.contains(document.activeElement)).toBe(true);
     expect(await axeViolations(get('usage-hovercard')!)).toEqual([]);
     await press(document.activeElement!, 'Escape');
     expect([get('usage-hovercard'), document.activeElement]).toEqual([null, get('usage-ring-claude')]);
+  });
+  it('opens the account in use and keeps the others on one line with "Przełącz"', async () => {
+    const saved = card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false, windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });
+    await rail({ providers: [saved, claude()] });
+    await click('usage-ring-claude');
+    expect([...document.querySelectorAll('[data-testid^="usage-card-claude"]')].map((el) => [el.getAttribute('data-testid'), el.hasAttribute('data-in-use')])).toEqual([['usage-card-claude:main', true], ['usage-card-claude:s1', false]]);
+    const other = () => get('usage-card-claude:s1')!;
+    expect(other().textContent).toBe('saved@example.comzostało 95%Przełącz');
+    expect(other().querySelector('.ui-meter')).toBeNull();
+    await click('usage-other-claude:s1');
+    expect([get('usage-other-claude:s1')!.getAttribute('aria-expanded'), other().querySelectorAll('.ui-meter').length]).toEqual(['true', 1]);
+    expect(await axeViolations(get('usage-hovercard')!)).toEqual([]);
+    // The switch asks first, and says in plain words what happens.
+    await click('usage-switch-to-claude:s1');
+    expect(get('usage-hovercard')).toBeNull();
+    const dialog = store.useStore.getState().ui.dialog;
+    expect(dialog.title).toBe('Przełączyć na saved@example.com?');
+    expect(dialog.body).toContain('Claude Code będzie używać tego konta. Logowanie main@example.com zostanie zapisane.');
+    expect(makeMainAccount).not.toHaveBeenCalled();
+    await act(async () => { dialog.onChoose('yes'); });
+    expect(makeMainAccount).toHaveBeenCalledWith('s1');
+    expect(toasts.toastRows().at(-1).text).toBe('Claude Code używa teraz konta saved@example.com');
   });
   it('opens the Usage page on a click and links to it from the card, where a limit warning leads', async () => {
     usagePage = true;
@@ -114,7 +138,7 @@ describe('RailUsage', () => {
       await click('usage-ring-claude');
       expect([front(), store.getUi().settingsActive]).toEqual(['usage', false]);
       await back();
-      // The page has no limits, so the warning opens the card; without the rings only the page is left.
+      // The warning opens the card of its provider; without the rings only the page is left.
       await act(async () => { actions.showLimits(); });
       expect(front()).toBeNull();
       expect(get('usage-card-claude:main')).not.toBeNull();
@@ -184,7 +208,9 @@ describe('RailUsage', () => {
     const saved = card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false });
     await rail({ providers: [saved, card({ accountId: 'claude:main', email: undefined, status: 'signedOut' })], noClaudeConfig: true });
     await click('usage-ring-claude');
-    expect(get('usage-sign-in')!.textContent).toBe('Zaloguj się do Claude');
+    expect(get('usage-sign-in')!.textContent).toBe('Zaloguj się');
+    expect(get('usage-switch-to-claude:s1')).toBeNull();
+    await click('usage-other-claude:s1');
     await click('usage-card-menu-claude:s1');
     expect([...document.querySelectorAll('[data-testid="context-menu-item"]')].map((i) => i.textContent)).toEqual(['Skopiuj diagnostykę', 'Usuń konto']);
     await act(async () => { menus.closeMenu(); });
@@ -193,11 +219,13 @@ describe('RailUsage', () => {
     const saved = card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false, windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });
     await rail({ providers: [card({ status: 'expired' }), saved, card({ accountId: 'claude:out', email: undefined, status: 'signedOut', active: false })] });
     await click('usage-ring-claude');
-    expect(get('usage-card-claude:main')!.textContent).toMatch(/główne.*Logowanie wygasło.*Zaloguj ponownie/);
-    expect(get('usage-sign-in')!.textContent).toBe('Zaloguj się do Claude');
+    expect(get('usage-card-claude:main')!.textContent).toMatch(/Claude Code.*Logowanie wygasło.*Zaloguj ponownie/);
+    expect(get('usage-sign-in')!.textContent).toBe('Zaloguj się');
+    expect(get('usage-switch-to-claude:s1')!.textContent).toBe('Przełącz');
+    await click('usage-other-claude:s1');
     await click('usage-card-menu-claude:s1');
     const items = () => [...document.querySelectorAll<HTMLElement>('[data-testid="context-menu-item"], [data-testid="switcher-best"]')];
-    expect(items().map((i) => i.textContent)).toEqual(['Ustaw jako główne', 'Skopiuj diagnostykę', 'Usuń konto']);
+    expect(items().map((i) => i.textContent)).toEqual(['Skopiuj diagnostykę', 'Usuń konto']);
     await act(async () => { menus.closeMenu(); });
     await click('usage-card-menu-claude:main');
     await act(async () => { items().find((i) => i.textContent === 'Usuń konto')!.click(); });
@@ -215,20 +243,35 @@ describe('RailUsage', () => {
     expect(get('usage-ring-claude-attention')!.textContent).toBe('1');
     await act(async () => { actions.showLimits(); });
     expect(get('usage-warning')!.textContent).toContain('accounts.json');
-    await click('usage-add');
-    const add = [...document.querySelectorAll('[data-testid="context-menu-item"]')];
-    expect(add.map((i) => i.getAttribute('aria-disabled') === 'true')).toEqual([true, true, false]);
+    expect((get('usage-sign-in') as HTMLButtonElement).disabled).toBe(true);
+    await click('usage-card-menu-claude');
+    expect(get('usage-add')!.getAttribute('aria-disabled')).toBe('true');
   });
-  it('switches the switcher per provider and refreshes', async () => {
-    await rail({ providers: [claude(10), card({ provider: 'codex', accountId: 'codex:main', email: 'c@example.com', windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] })] });
-    await click('usage-ring-codex');
-    expect((get('usage-switch-codex') as HTMLButtonElement).disabled).toBe(true);
-    await press(document.activeElement!, 'Escape');
+  it('keeps the line and the button of every sign-in without numbers, also of an account not in use', async () => {
+    const saved = (id: string, p: Partial<ProviderUsage>) => card({ accountId: `claude:${id}`, email: `${id}@example.com`, managed: true, active: false, ...p });
+    await rail({ providers: [
+      claude(), saved('ended', { status: 'expired' }), saved('denied', { status: 'forbidden', error: 'http-403' }),
+      saved('unpaid', { status: 'forbidden', error: 'http-403', subscription: 'past_due', paymentUrl: 'https://claude.ai/pay' }),
+      saved('lapsed', { status: 'lapsed', subscription: 'canceled' }),
+    ] });
     await click('usage-ring-claude');
-    await click('usage-switch-claude');
-    expect(store.getS().settings.accountSwitch).toMatchObject({ enabled: true, primary: { claude: 'main@example.com' } });
-    expect(get('usage-switcher-summary')!.textContent).toContain('pilnuje limitów: 5 h 95%, 7 d 98%');
+    const line = (id: string) => { const row = get(`usage-card-claude:${id}`)!.querySelector('[data-testid="usage-expired"]')!; return [row.querySelector('[data-testid="usage-note"]')!.textContent, row.querySelector('button')?.textContent]; };
+    expect(['ended', 'denied', 'unpaid', 'lapsed'].map(line)).toEqual([
+      ['Logowanie wygasło', 'Zaloguj ponownie'], ['Odmowa dostępu (HTTP 403)', 'Zaloguj ponownie'], ['Subskrypcja nieopłacona', 'Opłać'], ['Subskrypcja wygasła', 'Usuń konto'],
+    ]);
+  });
+  it('looking at the limits switches nothing on, and the menu leads to the settings of the switch', async () => {
+    refreshUsage.mockClear();
+    const before = store.getS().settings.accountSwitch;
+    expect(before.enabled).toBe(false);
+    await rail({ providers: [claude(99), card({ accountId: 'claude:s1', email: 'saved@example.com', managed: true, active: false, windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] })] });
+    await click('usage-ring-claude');
     await click('usage-refresh');
     expect(refreshUsage).toHaveBeenCalledTimes(1);
+    expect(store.getS().settings.accountSwitch).toEqual(before);
+    await click('usage-card-menu-claude:main');
+    await click('usage-switcher-settings-claude');
+    expect(store.getUi().settingsSection).toMatchObject({ section: 'providers', focus: 'settings-switch-enabled' });
+    expect(store.getS().settings.accountSwitch).toEqual(before);
   });
 });

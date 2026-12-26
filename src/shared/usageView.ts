@@ -1,5 +1,5 @@
 // What the Usage page and the cell cost show, without any UI (plan 07): money, token and rate texts in the shown language,
-// the hero figures, the banners, the filter lists, the chart data and the rows of the breakdown tables. Money is always written by `formatUsd`; an unknown value is `null`
+// the sums, the notes, the filter lists, the chart data and the rows of the breakdown tables. Money is always written by `formatUsd`; an unknown value is `null`
 // here and the translated word "nieznane" on screen, never zero.
 
 import { providerColor } from '../renderer/src/theme/tokens';
@@ -15,18 +15,17 @@ export type UsageMetric = 'cost' | 'tokens';
 /** The filters of a report (the rest of a `ReportQuery` is the period). */
 export type UsageFilters = { providers?: string[]; projectId?: string; agentRef?: string };
 
-/** One figure of the hero; `value` is `null` when it is not known. */
-export type HeroFigure = { id: 'api' | 'tokens' | 'cache' | 'paid' | 'saved' | 'value'; label: MessageKey; value: string | null };
-
-export type UsageBanner = { tone: 'info' | 'warning'; key: MessageKey; params: Record<string, string>; canChoosePlan?: boolean };
+/** What the page says above its numbers, or in "O tych kwotach". */
+export type UsageNote = { key: MessageKey; params: Record<string, string> };
 
 export type UsageFilterOption = { value: string; label: string };
 export type UsageFilterOptions = { providers: UsageFilterOption[]; projects: UsageFilterOption[]; agents: UsageFilterOption[] };
 export type UsageFilterDim = 'provider' | 'project' | 'agent';
 
-/** The breakdown tables, in the order of their tabs. */
-export const USAGE_DIMS = ['model', 'provider', 'project', 'agent', 'account', 'role', 'day'] as const;
+/** The breakdown tables, in the order of their tabs: the first three always, the others after "Więcej podziałów". */
+export const USAGE_DIMS = ['model', 'project', 'agent', 'provider', 'account', 'role', 'day'] as const;
 export type UsageDim = (typeof USAGE_DIMS)[number];
+export const MAIN_USAGE_DIMS: readonly UsageDim[] = USAGE_DIMS.slice(0, 3);
 
 /** One row of a breakdown table; `cost` and `cache` are `null`, and `share` is empty, when they are not known. */
 export type UsageTableRow = { key: string; label: string; cost: string | null; share: string; tokens: string; cache: string | null };
@@ -149,57 +148,32 @@ export function formatDay(day: string, lang: string, form: keyof typeof DAY_FORM
   return new Intl.DateTimeFormat(lang, DAY_FORMATS[form]).format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 }
 
-/** The six figures at the top of the page, always all of them and in this order. */
-export function heroFigures(report: UsageReport, lang: string): HeroFigure[] {
+/** What the report adds up to, as texts; `null` is not known. The page shows the first three, "O tych kwotach" the others. */
+export function usageSums(report: UsageReport, lang: string): Record<'api' | 'tokens' | 'paid' | 'cache' | 'saved' | 'value', string | null> {
   const t = report.totals;
-  return [
-    { id: 'api', label: 'Wartość według cen API', value: formatUsd(t.apiUsd, lang) },
-    { id: 'tokens', label: 'Przetworzone tokeny', value: formatTokens(t.tokens, lang) },
-    { id: 'cache', label: 'Trafienia w cache', value: formatRate(t.cacheHitRate, lang) },
-    { id: 'paid', label: 'Faktycznie płacisz', value: formatUsd(t.paidUsd, lang) },
-    { id: 'saved', label: 'Oszczędność na planach', value: formatUsd(t.savedUsd, lang) },
-    { id: 'value', label: 'Wartość za 1 $', value: formatUsd(t.valuePerDollar, lang) },
-  ];
+  return {
+    api: formatUsd(t.apiUsd, lang),
+    tokens: formatTokens(t.tokens, lang),
+    paid: formatUsd(t.paidUsd, lang),
+    cache: formatRate(t.cacheHitRate, lang),
+    saved: formatUsd(t.savedUsd, lang),
+    value: formatUsd(t.valuePerDollar, lang),
+  };
 }
 
 const unique = (values: string[]): string => [...new Set(values)].join(', ');
 
-/**
- * What the reader has to know about the numbers: a log of a newer version, the history still being read, turns without token
- * data, models without a price, plans without a price, and the first day of the history (its `date` is the ledger day, see `formatDay`).
- */
-export function usageBanners(report: UsageReport, status: LedgerStatus, providerName: (id: string) => string, modelName: (id: string) => string = (id) => id): UsageBanner[] {
-  const out: UsageBanner[] = [];
-  if (status.readOnly) out.push({ tone: 'info', key: 'Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.', params: {} });
-  const { running, filesDone, filesTotal } = status.backfill;
-  // Before the files are listed there is no count to show.
-  if (running && filesTotal > 0) {
-    out.push({ tone: 'info', key: 'Wczytywanie historii: {done} z {total} plików', params: { done: String(filesDone), total: String(filesTotal) } });
-  }
-  if (report.missingUsage.length) {
-    out.push({
-      tone: 'warning',
-      key: 'Niektóre tury dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.',
-      params: { providers: unique(report.missingUsage.map((m) => providerName(m.provider))) },
-    });
-  }
-  if (report.unpriced.length) {
-    out.push({
-      tone: 'warning',
-      key: 'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.',
-      params: { models: unique(report.unpriced.map((u) => modelName(u.model))) },
-    });
-  }
-  if (report.unknownPlans?.length) {
-    out.push({
-      tone: 'warning',
-      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują.',
-      canChoosePlan: true,
-      params: { providers: unique(report.unknownPlans.map(providerName)) },
-    });
-  }
-  const historyFrom = status.historyFrom ?? report.historyFrom;
-  if (historyFrom) out.push({ tone: 'info', key: 'Historia od {date}', params: { date: historyFrom } });
+/** The history that is still being read; null when it is all there (before the files are listed there is no count to show). */
+export function historyNote({ backfill: { running, filesDone, filesTotal } }: LedgerStatus): UsageNote | null {
+  return running && filesTotal > 0 ? { key: 'Wczytywanie historii: {done} z {total} plików', params: { done: String(filesDone), total: String(filesTotal) } } : null;
+}
+
+/** What the sums leave out: turns without token data, models without a price and plans without a price. */
+export function usageGaps(report: UsageReport, providerName: (id: string) => string, modelName: (id: string) => string = (id) => id): UsageNote[] {
+  const out: UsageNote[] = [];
+  if (report.missingUsage.length) out.push({ key: 'Niektóre tury dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.', params: { providers: unique(report.missingUsage.map((m) => providerName(m.provider))) } });
+  if (report.unpriced.length) out.push({ key: 'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.', params: { models: unique(report.unpriced.map((u) => modelName(u.model))) } });
+  if (report.unknownPlans?.length) out.push({ key: 'Nie wiadomo, ile kosztuje plan {providers}, więc oszczędność i wartość za 1 $ go nie obejmują.', params: { providers: unique(report.unknownPlans.map(providerName)) } });
   return out;
 }
 

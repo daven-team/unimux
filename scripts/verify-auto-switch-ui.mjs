@@ -2,10 +2,10 @@
 // fake tokens, a local fake usage endpoint for Claude and Codex and a fake `codex` stand-in for `codex login`; never the real
 // ~/.claude, ~/.codex, cswap data or the app data folder. OS notifications are not shown (Notification.show is replaced; the Tauri check build keeps them in the test bridge).
 // Checks: the main Claude account at 96 % (threshold 95 %) is switched at once to the saved account with room, with one
-// notification naming both; the card shows the switcher's state, and its switch turns it off and on per provider; the card fits
-// the window also zoomed; "Dodaj konto Codex" signs in a second Codex account into its own profile; "make main"
-// of a Codex card copies its auth.json into ~/.codex and saves the outgoing login into its own card; the card's
-// "Wszystkie ustawienia…" opens the provider settings at the switcher; the thresholds are sliders (keys, and a drag saved once
+// notification naming both; the card opens the account in use and keeps the other on one line; the card fits
+// the window also zoomed; "Dodaj konto" signs in a second Codex account into its own profile; switching
+// to a Codex account copies its auth.json into ~/.codex and saves the outgoing login into its own card; the card's
+// "Przełączanie kont…" opens "Konta i limity" at the switcher; the thresholds are sliders of what is left (keys, and a drag saved once
 // on release); the settings search finds the moved rows.
 // Run: npm run build:check && node scripts/verify-auto-switch-ui.mjs [shots dir]   (default: <tmp>/unimux-auto-switch-shots)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
 import { tid } from './testids.mjs';
-import { closeUsageCard, openUsageCard, USAGE_CARD, USAGE_HOVERCARD } from './usage-rings-lib.mjs';
+import { closeUsageCard, inUse, openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_HOVERCARD } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const CARD = USAGE_CARD;
@@ -140,42 +140,23 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     ok('daniel at 96 % (threshold 95 %): Claude Code\'s live login is now support (credentials and .claude.json)');
     await sleep(1000);
     let notes = await shown();
-    const expected = 'Przełączono na support@example.com: limit 5 h konta daniel@example.com wykorzystany w 96%';
+    const expected = 'Przełączono na support@example.com. Na koncie daniel@example.com zostało 4% limitu 5 godzin.';
     if (!notes.some((n) => n.body === expected)) throw new Error(`notification: ${JSON.stringify(notes)}`);
     ok(`one notification: "${expected}"`);
     // Its backup of daniel's login: the record holds the live copy that left.
     const danielCopy = JSON.parse(readFileSync(join(data, 'accounts', 'claude', ids.daniel, '.credentials.json'), 'utf8'));
     if (danielCopy.claudeAiOauth.accessToken !== 'fake-access-daniel') throw new Error('daniel\'s login was not kept on its card');
     ok('daniel\'s login is kept on its card');
-    await app.until(`${card('support')}?.textContent.includes('główne')`, 'support marked main', 30_000);
-    const SWITCH = tid('usage-switch-claude');
-    const SUMMARY = `${tid('usage-switcher-claude')} ${tid('usage-switcher-summary')}`;
-    await app.until(`!!document.querySelector(${js(SUMMARY)})`, 'the switcher line');
-    const line = await app.evaluate(`document.querySelector(${js(SUMMARY)}).textContent`);
-    if (!line.includes('pilnuje limitów: 5 h 95%, 7 d 98% · największy zapas · wraca na daniel@example.com')) throw new Error(`switcher line: ${line}`);
-    if ((await app.evaluate(`document.querySelector(${js(SWITCH)}).getAttribute('aria-checked')`)) !== 'true') throw new Error('the switcher is not on in the card');
-    ok(`the card shows "${line}"`);
+    await app.until(`${inUse(card('support'))} && ${card('support')}.textContent.includes('Zostało 90%')`, 'support in use, 90 % left', 30_000);
+    const other = await app.evaluate(`({ line: ${card('daniel')}.textContent, bars: ${card('daniel')}.querySelectorAll('[role=meter],[role=progressbar]').length })`);
+    if (other.line !== 'daniel@example.comzostało 4%Przełącz' || other.bars) throw new Error(`the line of daniel: ${JSON.stringify(other)}`);
+    ok('the card opens the account in use and says 4 % left on the other, with "Przełącz"');
     await sleep(1500);
     notes = await shown();
     if (notes.filter((n) => n.body.startsWith('Przełączono')).length !== 1) throw new Error(`repeated switch notices: ${JSON.stringify(notes)}`);
     await shoot(app, '1-after-auto-switch.png');
 
-    // 2. The switcher in the card: off and on again, saved at once; its line goes with it.
-    const enabledSaved = (on) => app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.accountSwitch.enabled === ${on})`, `switcher ${on ? 'on' : 'off'} saved`, 3000);
-    await app.evaluate(`document.querySelector(${js(SWITCH)}).click(), true`);
-    await enabledSaved(false);
-    await app.until(`!document.querySelector(${js(SUMMARY)})`, 'no switcher line while it is off');
-    await closeUsageCard(app);
-    // Codex accounts are watched only while the switcher itself is on.
-    await openUsageCard(app, 'codex');
-    if (!(await app.evaluate(`document.querySelector(${js(tid('usage-switch-codex'))}).disabled`))) throw new Error('the Codex switch works while the switcher is off');
-    await openUsageCard(app, 'claude');
-    await app.evaluate(`document.querySelector(${js(SWITCH)}).click(), true`);
-    await enabledSaved(true);
-    await app.until(`!!document.querySelector(${js(SUMMARY)})`, 'the switcher line again');
-    ok('the switch in the card turns the switcher off and on; without it the Codex switch is disabled');
-
-    // 3. Zoom 125 % and 150 % (smaller CSS viewport): the card stays in the window.
+    // 2. Zoom 125 % and 150 % (smaller CSS viewport): the card stays in the window.
     for (const zoom of [1, 1.25, 1.5]) {
       await closeUsageCard(app);
       await app.cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(1280 / zoom), height: Math.round(1000 / zoom), deviceScaleFactor: zoom, mobile: false });
@@ -191,17 +172,17 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
 
-    // 4. A second Codex account: "Dodaj konto Codex" runs `codex login` with CODEX_HOME at a new profile.
+    // 3. A second Codex account: "Dodaj konto" runs `codex login` with CODEX_HOME at a new profile.
     await openUsageCard(app, 'codex');
     await app.until(`!!${card('bob')} && !!${card('alice')}`, 'codex cards', 30_000);
+    await app.evaluate(`${card('alice')}.querySelector(${js(USAGE_CARD_MENU)}).click(), true`);
+    await app.until(`!!document.querySelector(${js(tid('usage-add'))})`, 'the entry of a new account');
     await app.click(tid('usage-add'));
-    await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((b) => b.textContent.includes('Dodaj konto Codex'))`, 'add codex entry');
-    await app.evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((b) => b.textContent.includes('Dodaj konto Codex')).click(), true`);
     await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Codex'`, 'auth modal');
     await app.until(`document.querySelector(${js(tid('dialog-auth-status'))})?.textContent.includes('Zalogowano jako carol@example.com')`, 'codex login success', 40_000)
       .catch(async (error) => { throw new Error(`${error.message}: ${await app.evaluate(`document.querySelector(${js(tid('dialog-auth'))})?.innerText ?? 'no dialog'`)}`); });
     await shoot(app, '4-codex-login.png', tid('dialog-auth'));
-    ok('"Dodaj konto Codex": the fake codex wrote the login into the new profile, the dialog says "Zalogowano jako carol@example.com"');
+    ok('"Dodaj konto": the fake codex wrote the login into the new profile, the dialog says "Zalogowano jako carol@example.com"');
     await app.click(tid('dialog-auth-cancel'));
     await app.until(`!document.querySelector(${js(tid('dialog-auth'))})`, 'auth modal closed');
     await openUsageCard(app, 'codex');
@@ -211,23 +192,25 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     if (JSON.parse(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')).tokens.refresh_token !== 'fake-refresh-alice') throw new Error('the live ~/.codex login changed during a profile login');
     ok('carol saved in its own profile; ~/.codex/auth.json untouched; accounts.json holds no token');
 
-    // 5. Make bob the main Codex account.
+    // 4. Switch Codex to bob.
     const result = await app.evaluate(`window.mc.makeMainCodexAccount(${JSON.stringify(codexId)})`);
-    if (!result.ok) throw new Error(`codex make main: ${JSON.stringify(result)}`);
+    if (!result.ok) throw new Error(`codex switch: ${JSON.stringify(result)}`);
     const liveCodex = JSON.parse(readFileSync(join(home, '.codex', 'auth.json'), 'utf8'));
     if (liveCodex.tokens.refresh_token !== 'fake-refresh-bob') throw new Error('~/.codex/auth.json is not bob\'s');
     if (readFileSync(join(home, '.codex', 'config.toml'), 'utf8') !== 'model = "gpt-5"\n' || !existsSync(join(home, '.codex', 'sessions', '2026', '11', '03', 'rollout-x.jsonl'))) throw new Error('config or sessions changed');
     const after5 = JSON.parse(readFileSync(join(data, 'codex-accounts', 'accounts.json'), 'utf8'));
     const alice = after5.accounts.find((a) => a.email === 'alice@example.com');
     if (!alice || JSON.parse(readFileSync(join(data, 'codex-accounts', 'profiles', alice.id, 'auth.json'), 'utf8')).tokens.refresh_token !== 'fake-refresh-alice') throw new Error('alice was not saved into a card of her own');
-    ok('Codex "make main": bob in ~/.codex/auth.json, config.toml and sessions unchanged, alice saved on her own card');
-    await app.until(`!!${card('alice')} && ${card('bob')}?.textContent.includes('główne')`, 'codex cards after the swap', 30_000);
-    await shoot(app, '5-codex-after-make-main.png');
+    ok('Codex switched: bob in ~/.codex/auth.json, config.toml and sessions unchanged, alice saved on her own card');
+    await app.until(`!!${card('alice')} && ${inUse(card('bob'))}`, 'codex cards after the swap', 30_000);
+    await shoot(app, '5-codex-after-switch.png');
 
-    // 6. The settings through the card's link.
+    // 5. The settings through the menu of the account.
     await openUsageCard(app, 'claude');
+    await app.evaluate(`${card('support')}.querySelector(${js(USAGE_CARD_MENU)}).click(), true`);
+    await app.until(`!!document.querySelector(${js(tid('usage-switcher-settings-claude'))})`, 'the entry of the switching');
     await app.click(tid('usage-switcher-settings-claude'));
-    await app.until(`!document.querySelector(${js(USAGE_HOVERCARD)})`, 'card closed by its link');
+    await app.until(`!document.querySelector(${js(USAGE_HOVERCARD)})`, 'card closed by its menu');
     await app.until(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === 'Konta i limity' && !!document.querySelector('#settings-switch-enabled')`, 'the page Konta i limity');
     await app.until(`document.activeElement?.id === 'settings-switch-enabled'`, 'switcher row focused');
     const nav = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-nav')} [role=tab]`)})].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : ''))`);
@@ -236,46 +219,51 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     const sections = nav.map((title) => title.replace(/\*$/, ''));
     const expectSections = SETTINGS_SECTIONS.filter((section) => !section.feature || sections.includes(section.titleKey)).map((section) => section.titleKey);
     if (sections.join('|') !== expectSections.join('|')) throw new Error(`settings navigation: ${sections.join(', ')}, the registry has ${expectSections.join(', ')}`);
-    ok(`the card link opens Settings > Dostawcy i konta > Konta i limity at the switcher (${nav.join(' | ')})`);
+    ok(`the account menu opens Settings > Dostawcy i konta > Konta i limity at the switcher (${nav.join(' | ')})`);
+    const openRows = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} [data-settings-row]`)})].map((el) => el.dataset.settingsRow)`);
+    if (openRows.join('|') !== 'providers.switch-enabled|providers.switch-mode|providers.limits-enabled') throw new Error(`rows in the open: ${openRows.join('|')}`);
+    await shoot(app, '6-settings-accounts.png', null);
+    await app.click(tid('accounts-advanced'));
+    await app.until(`!!document.querySelector('#settings-switch-fiveHour-percent')`, 'the rows behind "Zaawansowane"');
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
-    if (titles.join('|') !== 'Panel po lewej|Switcher kont|Ostrzeżenia o limitach') throw new Error(`groups: ${titles.join('|')}`);
-    ok(`section groups: ${titles.join(' | ')}`);
+    if (titles.join('|') !== 'Przełączanie|Na jakie konto przełączać|Ostrzeżenia|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
+    ok(`three rows in the open, behind "Zaawansowane": ${titles.join(' | ')}`);
     const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
-    const expectSliders = ['settings-switch-fiveHour-percent=95 [1-100/1]', 'settings-switch-sevenDay-percent=98 [1-100/1]', 'settings-limit-fiveHour-percent=80 [1-100/1]', 'settings-limit-sevenDay-percent=90 [1-100/1]'];
+    const expectSliders = ['settings-limits-percent=20 [0-99/1]', 'settings-switch-fiveHour-percent=5 [0-99/1]', 'settings-switch-sevenDay-percent=2 [0-99/1]', 'settings-limit-fiveHour-percent=20 [0-99/1]', 'settings-limit-sevenDay-percent=10 [0-99/1]'];
     if (JSON.stringify(sliders) !== JSON.stringify(expectSliders)) throw new Error(`sliders: ${JSON.stringify(sliders)}`);
     if (await app.evaluate(`document.querySelectorAll(${js(`${tid('settings-content')} [id$="-percent"]${tid('select-trigger')}`)}).length`)) throw new Error('a threshold select is still there');
-    ok(`four threshold sliders: ${sliders.join(', ')}`);
+    ok(`the threshold sliders say what is left: ${sliders.join(', ')}`);
     const savedPercent = (path) => app.evaluate(`window.mc.loadSnapshot().then((snap) => snap.state.settings.${path}.percent)`);
     const key = async (key, code) => {
       await app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code });
       await app.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
     };
-    // Keyboard: PageDown steps by 10, an arrow by 1; saved once after the short pause.
+    // Keyboard: PageUp steps by 10, an arrow by 1; saved once after the short pause, as what was used.
     await app.evaluate(`document.querySelector('#settings-switch-fiveHour-percent').focus()`);
-    await key('PageDown', 34);
-    await key('ArrowLeft', 37);
+    await key('PageUp', 33);
+    await key('ArrowRight', 39);
     const shownValue = await app.evaluate(`document.querySelector('#settings-switch-fiveHour-percent').value + '|' + document.querySelector('#settings-switch-fiveHour-percent').closest(${js(tid('threshold-slider'))}).textContent`);
-    if (shownValue !== '84|84%') throw new Error(`after PageDown and ArrowLeft: ${shownValue}`);
+    if (shownValue !== '16|16%') throw new Error(`after PageUp and ArrowRight: ${shownValue}`);
     const beforePause = await savedPercent('accountSwitch.fiveHour');
     await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.accountSwitch.fiveHour.percent === 84)`, 'switcher 5 h saved at 84', 5000);
-    ok(`keyboard: PageDown -10, ArrowLeft -1 -> 84 % (saved after the pause; right after the keys the state still had ${beforePause} %)`);
+    ok(`keyboard: PageUp +10, ArrowRight +1 -> 16 % left (saved as 84 % used after the pause; right after the keys the state still had ${beforePause} %)`);
     // Mouse: a drag across the slider in many small moves; nothing is saved until the button is released, then once.
     const r = await app.evaluate(`(() => { const el = document.querySelector('#settings-limit-fiveHour-percent'); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.x, y: b.y + b.height / 2, w: b.width }; })()`);
-    const xAt = (percent) => r.x + 7 + (r.w - 14) * (percent - 1) / 99;
+    const xAt = (percent) => r.x + 7 + (r.w - 14) * percent / 99;
     const mouse = (type, x, buttons) => app.cdp('Input.dispatchMouseEvent', { type, x, y: r.y, button: 'left', buttons, clickCount: 1 });
-    await mouse('mousePressed', xAt(80), 1);
-    for (let i = 0; i <= 30; i++) { await mouse('mouseMoved', xAt(80 - i), 1); await sleep(8); }
+    await mouse('mousePressed', xAt(20), 1);
+    for (let i = 0; i <= 30; i++) { await mouse('mouseMoved', xAt(20 + i), 1); await sleep(8); }
     const midDrag = await savedPercent('alerts.limits.fiveHour');
     const draggedTo = Number(await app.evaluate(`document.querySelector('#settings-limit-fiveHour-percent').value`));
     if (midDrag !== 80) throw new Error(`the drag already saved ${midDrag}`);
     await mouse('mouseReleased', xAt(50), 0);
-    await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.alerts.limits.fiveHour.percent === ${draggedTo})`, `limit warning 5 h saved at ${draggedTo}`, 3000);
+    await app.until(`window.mc.loadSnapshot().then((snap) => snap.state.settings.alerts.limits.fiveHour.percent === ${100 - draggedTo})`, `limit warning 5 h saved at ${draggedTo}`, 3000);
     if (Math.abs(draggedTo - 50) > 1) throw new Error(`dragged to ${draggedTo}, expected about 50`);
-    ok(`mouse drag 80 -> ${draggedTo} %: the state kept 80 % during the drag and was saved on release`);
+    ok(`mouse drag 20 -> ${draggedTo} % left: the state kept 80 % used during the drag and was saved on release`);
     const group = (id) => `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#${id}'))`;
-    await app.evaluate(`(() => { const g = ${group('settings-switch-enabled')}; g.id = 'switch-group'; g.scrollIntoView(); return true; })()`);
+    await app.evaluate(`(() => { const g = ${group('settings-switch-fiveHour')}; g.id = 'switch-group'; g.scrollIntoView(); return true; })()`);
     await shoot(app, '7-settings-switcher.png', '#switch-group');
-    await app.evaluate(`(() => { const g = ${group('settings-limits-enabled')}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);
+    await app.evaluate(`(() => { const g = ${group('settings-limits-resets')}; g.id = 'limits-group'; g.scrollIntoView(); return true; })()`);
     await shoot(app, '8-settings-limit-warnings.png', '#limits-group');
     await app.evaluate(`(() => { document.querySelector('#settings-limit-fiveHour-percent').focus(); document.querySelector('#limits-group').scrollIntoView(); return true; })()`);
     await key('ArrowRight', 39);

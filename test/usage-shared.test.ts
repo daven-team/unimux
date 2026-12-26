@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claudeLoginActions, formatDuration, makeMainOffered, usageBand, usageDiagnostics, usageErrorKind, usageHttpStatus, windowUnknown, worstPercent, type ProviderUsage } from '../src/shared/usage';
+import { limitsMessages } from '../src/shared/limitsMessages';
 import { noticeText, setAsideText, usageErrorKey, usageMessages } from '../src/shared/usageMessages';
 import { translate } from '../src/shared/i18n';
 
@@ -61,7 +62,7 @@ describe('failure reasons', () => {
 
   it('has a translated card text for every kind and extracts the HTTP status', () => {
     for (const kind of ['rate', 'server', 'network', 'parse', 'empty', 'refresh', 'refreshLimited', 'blocked', 'other'] as const) {
-      expect(usageMessages[usageErrorKey(kind)]).toHaveLength(5);
+      expect({ ...usageMessages, ...limitsMessages }[usageErrorKey(kind)]).toHaveLength(5);
     }
     expect(usageHttpStatus('http-429')).toBe(429);
     expect(usageHttpStatus('refresh-http-503')).toBe(503);

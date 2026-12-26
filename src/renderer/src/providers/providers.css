@@ -64,7 +64,8 @@
 .providers-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .providers-form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 .providers-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-.providers-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
+/* The button and the menu of an account are always there, like in the limits card. */
+.provider-account > .ui-item-actions { gap: var(--space-2); opacity: 1; }
 
 .providers-env { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; container-type: inline-size; }
 .providers-env-rows { display: flex; flex-direction: column; gap: var(--space-3); }

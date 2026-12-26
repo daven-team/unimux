@@ -73,6 +73,7 @@ const run = (change: () => unknown) => act(async () => { await change(); });
 const openPanel = (id = 'agent') => run(() => right.openRight(id));
 
 beforeEach(async () => {
+  store.setUi({ mcpInfo: { running: true } });
   narrow(true);
   store.useStore.setState((st: any) => ({
     s: {

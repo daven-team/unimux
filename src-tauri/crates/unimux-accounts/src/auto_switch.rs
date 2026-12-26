@@ -1227,7 +1227,8 @@ impl AutoSwitcher {
             Reason::Dead(cause) => Some(cause),
             _ => None,
         };
-        let room_of_target = |to: &ProviderUsage| (reason == Reason::Escape).then(|| js_round(room_of(to, now)));
+        // Rounded like everywhere it shows (`percentLeft`): what was used is rounded, not what is left.
+        let room_of_target = |to: &ProviderUsage| (reason == Reason::Escape).then(|| 100.0 - js_round(100.0 - room_of(to, now)));
         if !switch {
             // The first candidate the family rules allow is offered; the offer is told once per limit period (a dead main
             // account's once in a few hours).

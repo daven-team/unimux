@@ -335,13 +335,20 @@ describe('providers page', () => {
   it('is a Settings section whose rows the page renders', async () => {
     const section = registry.SETTINGS_SECTIONS.find((s: { id: string }) => s.id === 'providers');
     expect([section.titleKey, section.icon, section.group]).toEqual(['Dostawcy i konta', 'plug', 'app']);
-    // The two Codex rows of the switcher show only while it covers Codex.
-    store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, codex: true } }));
+    const setCodex = (codex: boolean) => act(async () => store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, enabled: true, codex } })));
+    await setCodex(true);
     // The list, and the page its last row opens.
     const { container, unmount } = await mount(h(context.Provider, { value: 'providers' }, h(page.default), h(accounts.AccountsSettings)));
-    const rendered = [...container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'));
-    for (const row of rendered) expect(find(container, `settings-row-${row}`), row!).not.toBeNull();
-    expect(rendered.sort()).toEqual(section.rows.map((r: { id: string }) => `providers.${r.id}`).sort());
+    const rows = () => [...container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row')!);
+    const known = () => section.rows.filter((r: any) => r.isShown?.({ state: store.getS() }) ?? true).map((r: { id: string }) => `providers.${r.id}`);
+    // Three rows stand in the open, the others behind "Zaawansowane".
+    expect(rows().slice(-3)).toEqual(['providers.switch-enabled', 'providers.switch-mode', 'providers.limits-enabled']);
+    await act(async () => find(container, 'accounts-advanced')!.click());
+    for (const row of rows()) expect(find(container, `settings-row-${row}`), row).not.toBeNull();
+    expect(rows().sort()).toEqual(known().sort());
+    await setCodex(false);
+    expect(rows().sort()).toEqual(known().sort());
+    expect(rows()).toContain('providers.switch-codex');
     await unmount();
   });
 });

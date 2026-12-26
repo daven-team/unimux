@@ -1,15 +1,14 @@
-// The Usage page (rail page `usage`, a lazy chunk): reads the ledger and hands the report to UsagePageView. It reads on
-// opening, on a changed choice and once per `ledger:changed`; only while the history is still being read does it also ask
-// for the progress. Nothing runs once the page is closed (RailViewHost unmounts it).
+// The Usage page (rail page `usage`, a lazy chunk): what is left on the accounts, and what was used. It reads the ledger and
+// hands the report to UsagePageView. It reads on opening, on a changed choice and once per `ledger:changed`; only while the
+// history is still being read does it also ask for the progress. Nothing runs once the page is closed (RailViewHost unmounts it).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
 import { hasUsageFilter, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
-import { Button } from '../ui/Button';
-import { EmptyState } from '../ui/EmptyState';
 import { useUiText } from '../ui/text';
+import { LimitsSection } from './LimitsSection';
 import { UsagePageView } from './UsagePageView';
 
 /** How often the progress of the history is read, and only while it is being read. */
@@ -109,19 +108,11 @@ export default function UsagePage() {
     return usageFilterOptions(loaded.unfiltered, query, label);
   }, [loaded, query, projects, providerName]);
 
-  if (failed && !loaded) {
-    return (
-      <EmptyState
-        icon="warning"
-        title={tr('Nie udało się wczytać tego widoku.')}
-        actions={<Button testId="usage-retry" onClick={() => { void load(); }}>{tr('Spróbuj ponownie')}</Button>}
-        testId="usage-failed"
-      />
-    );
-  }
   return (
     <UsagePageView
+      limits={<LimitsSection />}
       report={loaded?.report ?? null}
+      onRetry={failed && !loaded ? () => { void load(); } : undefined}
       status={status}
       query={query}
       metric={metric}

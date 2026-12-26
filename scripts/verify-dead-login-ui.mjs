@@ -9,12 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, scratchRoot, sshState, writeState } from './ssh-ui-lib.mjs';
-import { tid, tidStart } from './testids.mjs';
-import { openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_HOVERCARD, USAGE_NOTICE } from './usage-rings-lib.mjs';
+import { tid } from './testids.mjs';
+import { inUse, openAccountLine, openUsageCard, USAGE_CARD, USAGE_HOVERCARD, USAGE_NOTICE, USAGE_SWITCH_TO } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const CARD = USAGE_CARD;
-const MAIN_CHIP = `${tidStart('usage-chip-')}[data-state="main"]`;
 const DIALOG = tid('dialog-confirm');
 const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
 
@@ -90,26 +89,24 @@ try {
   try {
     await showCard(app);
     // Bug 1: the dead main login is an expired sign-in with "Sign in again", like a saved account whose renewal was rejected.
-    await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && !!${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'dead main card says sign-in expired');
-    await app.until(`!!${card('app')} && ${card('app')}.textContent.includes('Logowanie wygasło') && !!${card('support')} && ${card('support')}.textContent.includes('12%')`, 'other cards');
+    await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && ${inUse(card('daniel'))}`, 'dead main card says sign-in expired');
+    await app.until(`!!${card('app')} && ${card('app')}.textContent.includes('Logowanie wygasło') && !!${card('support')} && ${card('support')}.textContent.includes('zostało 16%')`, 'other cards');
     if (await app.evaluate(`document.body.textContent.includes('odświeży go przy najbliższym użyciu')`)) throw new Error('dormant text shown for a dead login');
     // Daniel (dead main login) and the app account (renewal rejected) render the very same row.
     const [danielRow, appRow] = [await app.evaluate(expiredRow(card('daniel'))), await app.evaluate(expiredRow(card('app')))];
     if (!danielRow || danielRow !== appRow) throw new Error(`expired rows differ: ${danielRow} vs ${appRow}`);
-    if (await app.evaluate(`${card('daniel')}.textContent.includes('dane sprzed')`)) throw new Error('old numbers shown on an expired card');
+    if (await app.evaluate(`${card('daniel')}.textContent.includes('sprzed')`)) throw new Error('old numbers shown on an expired card');
     await shoot(app, '1-dead-main-card.png');
-    // Bug 2: support can be made main although the main login is dead.
-    await app.evaluate(`${card('support')}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
-    await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((b) => b.textContent.includes('Ustaw jako główne'))`, 'make main offered');
-    await app.evaluate(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
-    await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('nie ma ważnego logowania')`, 'confirmation for a dead main login');
-    await shoot(app, '2-make-main-confirm.png', true);
-    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Ustaw jako główne').click()`);
-    await app.until(`document.body.textContent.includes('Konto główne: support@example.com')`, 'support made main');
+    // Bug 2: support can be switched to although the login in use is dead.
+    await app.evaluate(`${card('support')}.querySelector(${js(USAGE_SWITCH_TO)}).click()`);
+    await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('wygasło, więc nie zostanie zapisane')`, 'confirmation for a dead main login');
+    await shoot(app, '2-switch-confirm.png', true);
+    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Przełącz').click()`);
+    await app.until(`document.body.textContent.includes('Claude Code używa teraz konta support@example.com')`, 'switched to support');
     await showCard(app);
-    await app.until(`!!${card('support')}?.querySelector(${js(MAIN_CHIP)}) && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !${card('daniel')}.querySelector(${js(MAIN_CHIP)})`, 'roles moved, daniel stays expired');
-    if (await app.evaluate(`document.body.textContent.includes('Brak głównego logowania')`)) throw new Error('noMain refusal shown');
-    await shoot(app, '3-after-make-main.png');
+    await app.until(`${inUse(card('support'))} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !(${inUse(card('daniel'))})`, 'roles moved, daniel stays expired');
+    if (await app.evaluate(`document.body.textContent.includes('nikt nie jest zalogowany')`)) throw new Error('noMain refusal shown');
+    await shoot(app, '3-after-switch.png');
     // Bug 3: an outside switch (cswap) to the app account: no banner. support's login was valid: its card has one short line.
     const live = JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8'));
     if (live.claudeAiOauth.refreshToken !== 'fake-refresh-support' || live.mcpOAuth?.fake !== 1) throw new Error('live login after the swap');
@@ -118,7 +115,9 @@ try {
     await app.evaluate(`window.mc.refreshUsage().then(() => true)`);
     // The live file watch (20 s) or the refresh picks the switch up.
     try {
-      await app.until(`!!${card('app')}?.querySelector(${js(MAIN_CHIP)}) && !!${card('support')}?.querySelector('[title*="cswap lub"], [data-mc-title*="cswap lub"]')`, 'outside switch picked up', 60_000);
+      await app.until(inUse(card('app')), 'outside switch picked up', 60_000);
+      await openAccountLine(app, card('support'));
+      await app.until(`!!${card('support')}?.querySelector('[title*="poza aplikacją"], [data-mc-title*="poza aplikacją"]')`, 'whose copy it is, as a tooltip');
     } catch (error) {
       console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
       throw error;
@@ -187,7 +186,9 @@ try {
   try {
     await showCard(app);
     try {
-      await app.until(`${card('fresh')}?.textContent.includes('20%') && ${card('cswapped')}?.textContent.includes('55%') && ${card('rejected')}?.textContent.includes('Logowanie wygasło') && ${card('outdated')}?.textContent.includes('Logowanie wygasło') && ${card('denied')}?.textContent.includes('HTTP 403') && !!${card('cswapped')}?.querySelector('[title*="cswap"], [data-mc-title*="cswap"]') && !${card('cswapped')}?.textContent.includes('trzyma kopię') && ${card('main')}?.textContent.includes('dane sprzed')`, 'all card states', 40_000);
+      await app.until(`!!${card('cswapped')}`, 'the cards');
+      await openAccountLine(app, card('cswapped'));
+      await app.until(`${card('fresh')}?.textContent.includes('zostało 60%') && ${card('cswapped')}?.textContent.includes('Zostało 45%') && ${card('rejected')}?.textContent.includes('Logowanie wygasło') && ${card('outdated')}?.textContent.includes('Logowanie wygasło') && ${card('denied')}?.textContent.includes('HTTP 403') && !!${card('cswapped')}?.querySelector('[title*="inny program"], [data-mc-title*="inny program"]') && !${card('cswapped')}?.textContent.includes('inny program') && ${card('main')}?.textContent.includes('sprzed')`, 'all card states', 40_000);
     } catch (error) {
       console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
       throw error;
