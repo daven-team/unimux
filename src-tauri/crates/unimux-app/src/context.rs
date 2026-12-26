@@ -218,6 +218,7 @@ impl AppContext {
         // A waiting batched state change leaves before any other event (stateBroadcast.ts flush).
         let b = broadcaster.clone();
         events.before_emit(move || b.flush());
+        crate::commands::state::tell_unsaved(&saver, &events);
         let safe_storage = Arc::new(safe_storage(&data_dir, &overrides, &crash, &timer, &startup_log));
         // 1.1.4 startSsh: the history keeps only hosts that are still saved (`state.sshHosts`).
         let (hosts_of, ids) = (controller.clone(), saved_ids.clone());

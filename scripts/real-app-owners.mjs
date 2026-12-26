@@ -6,7 +6,7 @@
 /** Channel -> package. Exact names first, then the prefix rules below. */
 const EXACT = {
   // state and app (wave 0)
-  'state:edit': 'F9', 'state:load': 'F9', 'state:snapshot': 'F9',
+  'state:edit': 'F9', 'state:flush': 'F9', 'state:load': 'F9', 'state:snapshot': 'F9',
   'app:features': 'F5', 'app:reportError': 'F5', 'app:startupMark': 'F11', 'app:claimStart': 'F11',
   'app:quitAnswer': 'W6', 'app:quitGuard': 'W6', 'app:takeOpenFiles': 'W4', 'app:takeNotices': 'W7',
   // OS integration
@@ -77,6 +77,8 @@ const PREFIXES = [
   ['routines:', 'M3'], ['workflows:', 'M3'], ['waits:', 'M3'],
   // 1.3.0: the agent definitions and skills that chat threads start with, and the user's MCP servers (the cell MCP config files)
   ['catalog:', 'H4'], ['skills:', 'H4'], ['mcpServers:', 'M4'],
+  // 1.3.0: the windows on the desktop
+  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */

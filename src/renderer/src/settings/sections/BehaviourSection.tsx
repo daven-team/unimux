@@ -7,10 +7,11 @@ import { useI18n } from '../../i18n';
 import { Select, Skeleton, Switch } from '../../ui';
 import { Problem } from '../../ui/Problem';
 import type { MessageKey } from '../../../../shared/i18n';
-import { readBehaviour, setBehaviour, useBehaviour, type BehaviourNow } from '../behaviour';
+import type { Behaviour } from '../../../../shared/desk';
+import { readBehaviour, setBehaviour, setStartWithSystem, useBehaviour, useComputer } from '../behaviour';
 import { serviceShown, type ServiceId } from '../services';
 
-type KeepAwake = NonNullable<BehaviourNow['keepAwake']>;
+type KeepAwake = NonNullable<Behaviour['keepAwake']>;
 const KEEP_AWAKE: ReadonlyArray<{ value: KeepAwake; label: MessageKey }> = [
   { value: 'working', label: 'Gdy agenci pracują' },
   { value: 'always', label: 'Zawsze, gdy działa unimux' },
@@ -21,6 +22,7 @@ export function BehaviourSection() {
   const { tr } = useI18n();
   const flags = useFeatureFlags();
   const { now, isFailed } = useBehaviour();
+  const computer = useComputer();
   if (!now) {
     return isFailed
       ? <Problem action={{ label: tr('Spróbuj ponownie'), onClick: () => void readBehaviour() }}>{tr('Nie udało się wczytać tego widoku.')}</Problem>
@@ -37,19 +39,19 @@ export function BehaviourSection() {
     </SettingRow>
   );
 
-  const { startBlocked } = now;
+  const startBlocked = computer?.startBlocked;
   const awake = now.keepAwake ?? 'working';
   return <>
     {card({
       startWithSystem: toggle('start-with-system', tr('Uruchamiaj unimux razem z systemem'),
         startBlocked === 'taskManager' ? tr('Wyłączone w Menedżerze zadań. Włącz tutaj, aby przywrócić.')
           : startBlocked === 'unavailable' ? tr('Ten komputer nie pozwala tego ustawić.') : tr('Startuje po cichu, bez otwierania okna.'),
-        now.startWithSystem === true && startBlocked === undefined, (on) => void setBehaviour({ startWithSystem: on }), startBlocked === 'unavailable'),
+        computer?.startWithSystem === true && startBlocked === undefined, (on) => void setStartWithSystem(on), computer === null || startBlocked === 'unavailable'),
       background: toggle('background', tr('Zostaw unimux w tle po zamknięciu okna'), tr('Agenci i zaplanowane zadania pracują dalej.'),
         now.background === true, (on) => void setBehaviour({ background: on || null })),
       keepAwake: (
         <SettingRow key="keep-awake" rowId="keep-awake" title={tr('Nie usypiaj komputera')} htmlFor="settings-keep-awake" hint={awake === 'never' ? undefined
-          : now.hasBattery ? tr('Tylko przy zasilaniu z sieci. Ekran może się wyłączyć.') : tr('Ekran może się wyłączyć.')}>
+          : computer?.hasBattery ? tr('Tylko przy zasilaniu z sieci. Ekran może się wyłączyć.') : tr('Ekran może się wyłączyć.')}>
           <Select id="settings-keep-awake" value={awake} onChange={(e) => {
             const value = e.target.value as KeepAwake;
             void setBehaviour({ keepAwake: value === 'working' ? null : value });

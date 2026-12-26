@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { changedSettings, defaultState, updateSettings } from '../../shared/state';
+import { changesOnlySettings, defaultState, repeatSettings } from '../../shared/state';
 import type { AppMode } from '../../shared/appMode';
 import type { CellStatus, StatusDetail } from '../../shared/status';
 import type { AppState } from '../../shared/types';
@@ -165,8 +165,7 @@ const sync = new StateSync({ state: defaultState(window.mc.platform), revision: 
     if (next !== shown) useStore.setState({ s: next });
   },
   onError: (error, edit) => {
-    const changed = edit && changedSettings(edit.base, edit.next);
-    if (changed) sayNotSaved(tr, () => update((s) => updateSettings(s, changed)));
+    if (edit && changesOnlySettings(edit)) sayNotSaved(tr, () => update((s) => repeatSettings(s, edit)));
     else toast(String(error), 'error');
   },
 });

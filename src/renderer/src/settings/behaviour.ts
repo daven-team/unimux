@@ -1,98 +1,92 @@
-// The settings of this computer (`desk.json`, not `state.json`): how unimux behaves outside its window. Read when Settings shows
-// them and after every change; a change that cannot be saved puts the old value back and says so.
+// The settings of this computer (`desk.json` and what the system keeps, not `state.json`): how unimux behaves outside its window.
+// Read when Settings shows them and after every change; a change that cannot be saved puts the saved value back and says so.
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import type { ComputerNow } from '../../../shared/computer';
+import type { Behaviour, BehaviourPatch } from '../../../shared/desk';
 import { tr } from '../i18n';
 import { sayNotSaved } from './notSaved';
 
-/** What is saved; absent is the default. */
-export interface BehaviourNow {
-  startWithSystem?: boolean;
-  /** Why the start with the system does not follow its switch. */
-  startBlocked?: 'taskManager' | 'unavailable';
-  background?: boolean;
-  keepAwake?: 'working' | 'always' | 'never';
-  /** The computer has a battery: it is kept awake only on mains power. */
-  hasBattery?: boolean;
-  graphics?: 'off';
-  /** Only `on: false` is stored. */
-  island?: { on?: boolean };
-  dock?: { on?: boolean };
-}
+interface Shown<Now> { now: Now | null; isFailed: boolean }
 
-/** `null` goes back to the default. */
-export type BehaviourPatch = {
-  startWithSystem?: boolean;
-  background?: boolean | null;
-  keepAwake?: BehaviourNow['keepAwake'] | null;
-  graphics?: 'off' | null;
-  island?: { on: false | null };
-  dock?: { on: false | null };
-};
-
-interface Bridge {
-  get(): Promise<BehaviourNow>;
-  set(patch: BehaviourPatch): Promise<BehaviourNow>;
-  /** Comes with `graphics`: starts unimux anew. */
-  restart?(): Promise<void>;
-}
-
-const bridge = (): Bridge => (window.mc as unknown as { behaviour: Bridge }).behaviour;
-
-const useNow = create<{ now: BehaviourNow | null; isFailed: boolean }>(() => ({ now: null, isFailed: false }));
-
-/** An older answer that comes late is dropped. */
-let newest = 0;
-
-export async function readBehaviour(): Promise<void> {
-  const mine = ++newest;
-  try {
-    const now = await bridge().get();
-    if (mine === newest) useNow.setState({ now, isFailed: false });
-  } catch {
-    if (mine === newest) useNow.setState({ isFailed: true });
-  }
+/** What the app keeps, with the changes on their way to it already in it. */
+function followed<Now, Patch>(io: { get(): Promise<Now>; set(patch: Patch): Promise<Now>; patched(now: Now, patch: Patch): Now }) {
+  const useShown = create<Shown<Now>>(() => ({ now: null, isFailed: false }));
+  let saved: Now | null = null;
+  let waiting: readonly Patch[] = [];
+  let newest = 0;
+  let answered = 0;
+  const show = () => useShown.setState({ now: saved && waiting.reduce(io.patched, saved), isFailed: false });
+  /** An answer to an older question than the last one answered is dropped. */
+  const take = (mine: number, now: Now) => {
+    if (mine < answered) return;
+    answered = mine;
+    saved = now;
+  };
+  const read = async (): Promise<void> => {
+    const mine = ++newest;
+    try {
+      take(mine, await io.get());
+      show();
+    } catch {
+      if (mine === newest) useShown.setState({ isFailed: true });
+    }
+  };
+  const set = async (patch: Patch): Promise<void> => {
+    const mine = ++newest;
+    waiting = [...waiting, patch];
+    show();
+    try {
+      take(mine, await io.set(patch));
+    } catch {
+      sayNotSaved(tr, () => void set(patch));
+    } finally {
+      waiting = waiting.filter((other) => other !== patch);
+      show();
+    }
+  };
+  /** What the app tells by itself. */
+  const tell = (now: Now) => { take(++newest, now); show(); };
+  return { useShown, read, set, tell };
 }
 
 /** Every value with the changes of `patch` in it. */
-function patched(now: BehaviourNow, patch: BehaviourPatch): BehaviourNow {
+function patched(now: Behaviour, patch: BehaviourPatch): Behaviour {
   const next: Record<string, unknown> = { ...now };
+  const put = (into: Record<string, unknown>, key: string, value: unknown) => { if (value === null) delete into[key]; else into[key] = value; };
   for (const [key, value] of Object.entries(patch)) {
-    if (value === null) delete next[key];
-    else next[key] = typeof value === 'object' ? { ...next[key] as object, on: value.on ?? undefined } : value;
+    if (value === null || typeof value !== 'object') { put(next, key, value); continue; }
+    const group = { ...next[key] as object };
+    for (const [field, inner] of Object.entries(value)) put(group, field, inner);
+    next[key] = group;
   }
   return next;
 }
 
-export async function setBehaviour(patch: BehaviourPatch): Promise<void> {
-  const before = useNow.getState().now ?? {};
-  const mine = ++newest;
-  useNow.setState({ now: patched(before, patch) });
-  try {
-    const now = await bridge().set(patch);
-    if (mine === newest) useNow.setState({ now });
-  } catch {
-    if (mine === newest) useNow.setState({ now: before });
-    sayNotSaved(tr, () => void setBehaviour(patch));
-  }
-}
+const behaviour = followed<Behaviour, BehaviourPatch>({ get: () => window.mc.behaviour.get(), set: (patch) => window.mc.behaviour.set(patch), patched });
 
-/** Starts unimux anew, for a setting that counts from the next start; null where the app cannot. */
-export const restartUnimux = (): (() => void) | null => {
-  const { restart } = bridge();
-  return restart ? () => void restart() : null;
-};
+const computer = followed<ComputerNow, boolean>({
+  get: () => window.mc.computer.get(),
+  set: (on) => window.mc.computer.setStartWithSystem(on),
+  patched: ({ hasBattery }, startWithSystem) => ({ hasBattery, startWithSystem }),
+});
+
+export const readBehaviour = behaviour.read;
+export const setBehaviour = behaviour.set;
+export const setStartWithSystem = computer.set;
 
 /** The settings of this computer, followed; `now` is null until they are read. */
-export function useBehaviour(): { now: BehaviourNow | null; isFailed: boolean } {
+export function useBehaviour(): Shown<Behaviour> {
   useEffect(() => {
-    void readBehaviour();
+    void behaviour.read();
     // Another window, or the menu of the island, may change them.
-    const on = window.mc.on as unknown as (channel: string, cb: (now: BehaviourNow) => void) => () => void;
-    return on('behaviour:changed', (now) => {
-      newest++;
-      useNow.setState({ now, isFailed: false });
-    });
+    return window.mc.on('behaviour:changed', behaviour.tell);
   }, []);
-  return useNow();
+  return behaviour.useShown();
+}
+
+/** What the system says; null until it is read. */
+export function useComputer(): ComputerNow | null {
+  useEffect(() => void computer.read(), []);
+  return computer.useShown().now;
 }

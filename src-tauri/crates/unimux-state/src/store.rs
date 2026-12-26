@@ -310,6 +310,7 @@ pub fn retry_delay(failures: u32) -> Duration {
 }
 
 type WriteFn = Arc<dyn Fn(&Path, &Value) -> io::Result<()> + Send + Sync>;
+type UnsavedFn = Arc<dyn Fn(bool) + Send + Sync>;
 
 struct SaverState {
     pending: Option<Arc<Value>>,
@@ -331,6 +332,7 @@ pub struct Saver {
     timer: Arc<Timer>,
     /// Serializes writes (the timer thread and an explicit flush never write at the same time).
     writing: Mutex<()>,
+    on_unsaved: Mutex<Option<UnsavedFn>>,
 }
 
 /// The saver's state and the condvar of its timer thread. The thread holds this (not the saver) while it waits, so it can
@@ -373,6 +375,7 @@ impl Saver {
                 wake: Condvar::new(),
             }),
             writing: Mutex::new(()),
+            on_unsaved: Mutex::default(),
         });
         let weak = Arc::downgrade(&saver);
         let timer = saver.timer.clone();
@@ -409,6 +412,19 @@ impl Saver {
         saver
     }
 
+    /// `tell(true)` after every save that failed (a window opened meanwhile hears the next one), `tell(false)` once the state
+    /// is saved again.
+    pub fn on_unsaved(&self, tell: impl Fn(bool) + Send + Sync + 'static) {
+        *self.on_unsaved.lock() = Some(Arc::new(tell));
+    }
+
+    fn tell_unsaved(&self, is_unsaved: bool) {
+        let tell = self.on_unsaved.lock().clone();
+        if let Some(tell) = tell {
+            tell(is_unsaved);
+        }
+    }
+
     /// A new state to save (debounced). While a failed save waits for its retry, that timer stays.
     pub fn save(&self, state: Arc<Value>) {
         let mut st = self.timer.state.lock();
@@ -433,13 +449,20 @@ impl Saver {
         match (self.write)(&self.dir, &s) {
             Ok(()) => {
                 let mut st = self.timer.state.lock();
-                if st.failures > 0 {
+                let had_failed = st.failures > 0;
+                if had_failed {
                     (self.log)(&format!("state saved again after {} failed attempt(s)", st.failures));
                 }
                 st.failures = 0;
-                if Instant::now() >= st.bak_due {
+                let is_bak_due = Instant::now() >= st.bak_due;
+                if is_bak_due {
                     st.bak_due = Instant::now() + BAK_REFRESH;
-                    drop(st);
+                }
+                drop(st);
+                if had_failed {
+                    self.tell_unsaved(false);
+                }
+                if is_bak_due {
                     let _ = (self.write_bak)(&self.dir, &s);
                 }
                 true
@@ -456,6 +479,8 @@ impl Saver {
                 }
                 st.deadline = Some(Instant::now() + retry_delay(st.failures));
                 self.timer.wake.notify_all();
+                drop(st);
+                self.tell_unsaved(true);
                 false
             }
         }
@@ -820,6 +845,25 @@ mod tests {
         assert!(saver.flush());
         assert_eq!(*written.lock(), vec![r#"{"name":"new"}"#.to_string()]);
         assert!(!saver.has_pending());
+        saver.stop();
+    }
+
+    #[test]
+    fn a_save_that_fails_is_told_until_the_state_is_saved_again() {
+        let fail = Arc::new(AtomicU32::new(0));
+        let saver = saver_with(fail.clone(), Arc::default());
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let t = told.clone();
+        saver.on_unsaved(move |is_unsaved| t.lock().push(is_unsaved));
+        saver.save(Arc::new(serde_json::json!({ "a": 1 })));
+        assert!(saver.flush());
+        assert!(told.lock().is_empty());
+        fail.store(2, Ordering::SeqCst);
+        saver.save(Arc::new(serde_json::json!({ "a": 2 })));
+        assert!(!saver.flush() && !saver.flush());
+        assert_eq!(*told.lock(), [true, true]);
+        assert!(saver.flush() && saver.flush());
+        assert_eq!(*told.lock(), [true, true, false]);
         saver.stop();
     }
 

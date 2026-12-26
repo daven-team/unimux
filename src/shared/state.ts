@@ -30,7 +30,8 @@ import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
 import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type CustomProvider, type EndpointProvider, type ProviderId, type ProviderPrefs } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
-import { normalizeAgentModeSettings } from './chat';
+import { AGENT_MODE_DEFAULTS, normalizeAgentModeSettings } from './chat';
+import { mergeStateEdit } from './stateEdits';
 import { normalizeUsagePlans } from './usageLedger';
 import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
@@ -406,11 +407,17 @@ export function moveNote(s: AppState, id: string, targetId: string | null, edge:
 export const removeNote = (s: AppState, id: string): AppState => ({ ...s, notes: s.notes.filter((x) => x.id !== id) });
 export const updateSettings = (s: AppState, patch: Partial<Settings>): AppState => ({ ...s, settings: { ...s.settings, ...patch } });
 
-/** The settings that `next` has changed, to make the same change once more; null when more than the settings changed, or nothing. */
-export function changedSettings(base: AppState, next: AppState): Partial<Settings> | null {
-  const isOther = (Object.keys({ ...base, ...next }) as (keyof AppState)[]).some((key) => key !== 'settings' && base[key] !== next[key]);
-  const keys = (Object.keys({ ...base.settings, ...next.settings }) as (keyof Settings)[]).filter((key) => base.settings[key] !== next.settings[key]);
-  return isOther || keys.length === 0 ? null : Object.fromEntries(keys.map((key) => [key, next.settings[key]]));
+/** Whether an edit is a change of the settings and of nothing else. */
+export const changesOnlySettings = ({ base, next }: { base: AppState; next: AppState }): boolean =>
+  base.settings !== next.settings && (Object.keys({ ...base, ...next }) as (keyof AppState)[]).every((key) => key === 'settings' || base[key] === next[key]);
+
+/** Makes a change of the settings once more, only in the fields it changed: what was set meanwhile stays, also in the same group. */
+export function repeatSettings(state: AppState, { base, next }: { base: AppState; next: AppState }): AppState {
+  const before: Record<string, unknown> = { ...base.settings };
+  const now: Record<string, unknown> = { ...state.settings };
+  // A group this change was the first to write stood for its defaults until then.
+  for (const [key, group] of Object.entries(next.settings)) if (before[key] === undefined && isRecord(group) && isRecord(now[key])) before[key] = key === 'agentMode' ? AGENT_MODE_DEFAULTS : {};
+  return mergeStateEdit(state, { base: { ...base, settings: before as unknown as Settings }, next });
 }
 
 /**
