@@ -30,7 +30,6 @@ const mod = isMac ? { metaKey: true } : { ctrlKey: true };
 const SSH_CARD = tid('ssh-card');
 const SSH_CONNECT = tid('ssh-card-connect');
 const SSH_MEM = `${tid('ssh-bar')} ${tid('ssh-bar-mem')}`;
-const SSH_NET = `${tid('ssh-bar')} ${tid('ssh-bar-net')}`;
 const SSH_SPARK = `${tid('ssh-bar-spark')} polyline`;
 const visibleSshCells = `[...document.querySelectorAll(${js(CELL)})].filter(c => c.querySelector(${js(tid('ssh-host'))}) && c.offsetParent)`;
 
@@ -55,7 +54,7 @@ step('main', async () => {
   const sshCell = agentCells[4].id;
   await evaluate(`window.__mc.terminals.paste(${JSON.stringify(sshCell)}, 'cd site', true)`); await sleep(300);
   await evaluate(`window.__mc.terminals.paste(${JSON.stringify(sshCell)}, 'ls', true)`);
-  await until(`!!document.querySelector(${js(SSH_SPARK)}) && !!document.querySelector(${js(SSH_NET)})`, 'status bar graph and network', 20000);
+  await until(`!!document.querySelector(${js(SSH_SPARK)})`, 'status bar graph', 20000);
   await until(`${store}.ui.statusDetails['readme-claude-frontend'] && ${store}.ui.statuses['readme-claude-coordinator'] === 'working'`, 'agent statuses');
   await evaluate(`window.__mc.actions.focusCell?.('readme-claude-coordinator')`);
   await sleep(2500);
@@ -99,10 +98,10 @@ step('ssh-session', async () => {
   await until(`${visibleSshCells}.some(c => /SHA256/.test(c.querySelector(${js(SSH_CARD)})?.textContent ?? ''))`, 'host key question');
   const web2 = appState.projects[0].tabs.find(t => t.id === 'servers').cells[0].id;
   for (const command of ['cd site', 'ls', 'cd ..', 'ls']) { await evaluate(`window.__mc.terminals.paste(${JSON.stringify(web2)}, ${JSON.stringify(command)}, true)`); await sleep(250); }
-  await until(`!!document.querySelector(${js(SSH_SPARK)}) && !!document.querySelector(${js(SSH_NET)})`, 'status bar graph', 20000);
+  await until(`!!document.querySelector(${js(SSH_SPARK)})`, 'status bar graph', 20000);
   await sleep(3500);
-  await hover(tid('ssh-bar-disk'));
-  await until(`!!document.querySelector(${js(tid('ssh-bar-card'))})`, 'disk card', 5000);
+  await hover(tid('ssh-bar-cpu'));
+  await until(`!!document.querySelector(${js(tid('ssh-bar-card'))})`, 'processor card', 5000);
   await screenshot('ssh-session');
   // An unanswered host key question would come back as a toast in later images (and Cancel as an error badge): trust it once.
   await evaluate(`${visibleSshCells}.forEach(c => c.querySelector(${js(`${SSH_CARD} ${tid('ssh-hostkey-once')}`)})?.click())`);

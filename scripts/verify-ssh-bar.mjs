@@ -114,16 +114,21 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   check((await app.evaluate(TEXT('[data-testid="ssh-bar-host"]'))) === 'srv36', `host name (${await app.evaluate(TEXT('[data-testid="ssh-bar-host"]'))})`);
   check(await app.evaluate(`!!document.querySelector('[data-testid="ssh-bar-host"] [data-testid="ssh-bar-logo"] path')`), 'Debian logo');
   check((await app.evaluate(TEXT('[data-testid="ssh-bar-mem"]'))) === '0,23/0,96 GB', `memory (${await app.evaluate(TEXT('[data-testid="ssh-bar-mem"]'))})`);
+  // Those who never chose have the host, the processor, the memory and a disk that runs out of room, right after the host.
+  const ITEMS = `[...document.querySelectorAll('[data-testid="ssh-bar"] > [data-item]')].map((e) => e.dataset.item)`;
+  check(JSON.stringify(await app.evaluate(ITEMS)) === JSON.stringify(['host', 'disk', 'cpu', 'mem']), `the default items (${JSON.stringify(await app.evaluate(ITEMS))})`);
+  await app.evaluate(`window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, sshStatusBarItems: { host: true, cpu: true, mem: true, net: true, uptime: true, user: true, disk: true } } })), true`);
+  await app.until(`!!document.querySelector('[data-testid="ssh-bar-user"]')`, 'every item once chosen');
   check(/^\/: 92%$/.test(await app.evaluate(TEXT('[data-testid="ssh-bar-disk"]'))), `root disk (${await app.evaluate(TEXT('[data-testid="ssh-bar-disk"]'))})`);
-  check(await app.evaluate(`document.querySelector('[data-testid="ssh-bar-disk"]').dataset.state === 'full'`), 'disk over 90 % is red');
+  check(await app.evaluate(`document.querySelector('[data-testid="ssh-bar-disk"]').dataset.state === 'full'`), 'a disk from 85 % is red');
   check(/^root\+2$/.test(await app.evaluate(TEXT('[data-testid="ssh-bar-user"]'))), `user with the other sessions (${await app.evaluate(TEXT('[data-testid="ssh-bar-user"]'))})`);
   check((await app.evaluate(TEXT('[data-testid="ssh-bar-uptime"]'))) === '14 dni', `uptime (${await app.evaluate(TEXT('[data-testid="ssh-bar-uptime"]'))})`);
   const upTitle = await app.evaluate(`document.querySelector('[data-testid="ssh-bar-uptime"]').getAttribute('title') ?? document.querySelector('[data-testid="ssh-bar-uptime"]').getAttribute('data-mc-title')`);
   check(upTitle === 'Czas działania serwera: 14 dni 6 h', `uptime tooltip (${JSON.stringify(upTitle)})`);
   await app.until(`${TEXT('[data-testid="ssh-bar-net"]')} !== null`, 'network rate', 10000);
   check(await app.evaluate(`document.querySelectorAll('[data-testid="ssh-bar"] > [data-testid="ssh-bar-net"] [data-testid="ssh-bar-dir"]').length === 2`), 'network up and down apart');
-  const order = await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-bar"] > [data-item]')].map((e) => e.dataset.item)`);
-  check(JSON.stringify(order) === JSON.stringify(['host', 'cpu', 'mem', 'net', 'uptime', 'user', 'disk']), `items left to right (${JSON.stringify(order)})`);
+  const order = await app.evaluate(ITEMS);
+  check(JSON.stringify(order) === JSON.stringify(['host', 'disk', 'cpu', 'mem', 'net', 'uptime', 'user']), `items left to right (${JSON.stringify(order)})`);
   const body = await app.evaluate(`(() => { const c = document.querySelector('[data-testid^="cell-body-"]').getBoundingClientRect(); const b = ${BAR}.getBoundingClientRect(); return { body: c.bottom, bar: b.top, h: b.height }; })()`);
   check(Math.abs(body.body - body.bar) <= 1 && body.h <= 24, `bar under the terminal body (${JSON.stringify(body)})`);
   await sleep(4000);
@@ -177,7 +182,7 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await app.evaluate(`${UPTIME_BOX}.click(), true`);
   await app.until(`window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime === false`, 'uptime switched off');
   await app.evaluate(`${UPTIME_BOX}.click(), true`);
-  await app.until(`!window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime`, 'uptime switched on again');
+  await app.until(`window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime === true`, 'uptime switched on again');
   await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
   await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
   await app.until(`(${CALLS}) > ${h1}`, 'runs again once visible', 5000);
@@ -218,7 +223,7 @@ await run('debian', ['--bar', 'debian'], async (app) => {
     console.log(`     ${width}px cell (bar ${l.bar}px, room ${l.room}): stage ${l.stage}${l.compact ? ' short' : ''}${l.spark ? ' spark' : ''} ${JSON.stringify(l.texts)}, gaps ${JSON.stringify(l.gaps)}, free ${l.free}${l.hostCut ? ', host cut' : ''}`);
     layoutChecks(width, l);
     if (width >= 600) check(l.stage === 0 && l.texts.length === 7, `${width}px: every item in full`);
-    check(l.texts.some((t) => t.startsWith('host:')) && (width < 300 || l.texts.some((t) => t.startsWith('cpu:'))), `${width}px: host and CPU kept`);
+    check(l.texts.some((t) => t.startsWith('host:')) && (width < 300 || l.texts.some((t) => t.startsWith('disk:'))), `${width}px: the host and a disk that runs out of room kept`);
     await shotBar(app, `ssh-bar-width-${width}.png`, -120);
   }
   // A cell dragged narrower and wider pixel by pixel: the layout follows without gaps or clipping either way.
@@ -266,7 +271,7 @@ await run('windows', ['--bar', 'windows'], async (app) => {
 for (const real of JSON.parse(process.env.SSH_BAR_REAL ?? '[]')) {
   await run(`real-${real.label}`, [], async (app) => {
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 800, deviceScaleFactor: 1, mobile: false });
-    await app.until(`${TEXT('[data-testid="ssh-bar-mem"]')} !== null && ${TEXT('[data-testid="ssh-bar-cpu"]')} !== null && ${TEXT('[data-testid="ssh-bar-net"]')} !== null`, `${real.label}: bar filled in`, 20000);
+    await app.until(`${TEXT('[data-testid="ssh-bar-mem"]')} !== null && ${TEXT('[data-testid="ssh-bar-cpu"]')} !== null`, `${real.label}: bar filled in`, 20000);
     await sleep(6500);
     console.log(`     ${real.label}: ${JSON.stringify(await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-bar"] > [data-item]')].map((e) => e.textContent)`))}`);
     const title = await app.evaluate(`document.querySelector('[data-testid="ssh-bar-host"]').getAttribute('title') ?? document.querySelector('[data-testid="ssh-bar-host"]').getAttribute('data-mc-title')`);
@@ -275,6 +280,7 @@ for (const real of JSON.parse(process.env.SSH_BAR_REAL ?? '[]')) {
     check(/Odczyt co 3 s: \d+ ms/.test(title ?? ''), `${real.label}: round trip in the tooltip`);
     await shotBar(app, `ssh-bar-real-${real.label}.png`);
     for (const [cls, shot] of [['[data-testid="ssh-bar-cpu"]', 'cpu'], ['[data-testid="ssh-bar-user"]', 'who'], ['[data-testid="ssh-bar-disk"]', 'disk']]) {
+      if (!(await app.evaluate(`!!document.querySelector(${JSON.stringify(cls)})`))) continue; // not one of the default items
       await hover(app, cls);
       console.log(`     ${real.label} ${shot} card: ${JSON.stringify(await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-bar-card"] tr, [data-testid="ssh-bar-card"] p')].map((r) => r.textContent)`))}`);
       await shotBar(app, `ssh-bar-real-${real.label}-${shot}.png`);

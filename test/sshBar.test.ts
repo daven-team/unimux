@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import {
   advanceBar, barScript, barStageWidth, diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptime, formatUptimeLong, formatUptimeShort,
   memoryPercent, normalizeBarItems, osIdOf, parseBar, splitWho, type BarStage,
-  parseDf, parseWho, rootDisk, shownBarItems, sparklinePoints, SSH_BAR_HISTORY,
+  parseDf, parseWho, rootDisk, barChoice, shownBarItems, withBarItem, sparklinePoints, SSH_BAR_HISTORY,
 } from '../src/shared/sshBar';
 
 const lines = (...l: string[]) => `${l.join('\n')}\n`;
@@ -360,16 +360,37 @@ describe('formatting', () => {
     expect(formatUptime(1234567)).toBe('14 d 6 h');
     expect(formatUptime(3 * 3600 + 5 * 60)).toBe('3 h 5 min');
     expect(formatUptime(59)).toBe('0 min');
-    expect([diskLevel(80), diskLevel(81), diskLevel(90), diskLevel(91)]).toEqual(['ok', 'warn', 'warn', 'full']);
+    expect([diskLevel(0), diskLevel(84), diskLevel(85), diskLevel(99)]).toEqual(['ok', 'ok', 'full', 'full']);
     expect(sparklinePoints([5], 60, 12)).toBe('');
     const pts = sparklinePoints([0, 100], 58, 12).split(' ');
     expect(pts).toEqual(['56.0,11.5', '58.0,0.5']);
   });
 
-  it('switches items off only with false', () => {
-    expect(shownBarItems(undefined)).toEqual(['host', 'cpu', 'mem', 'net', 'uptime', 'user', 'disk']);
-    expect(shownBarItems({ net: false, user: true })).toEqual(['host', 'cpu', 'mem', 'uptime', 'user', 'disk']);
-    expect(normalizeBarItems({ net: false, user: true, bogus: false })).toEqual({ net: false });
+  it('shows the host, the processor and the memory, and a disk that runs out of room right after the host', () => {
+    expect(shownBarItems(undefined, 84)).toEqual(['host', 'cpu', 'mem']);
+    expect(shownBarItems(undefined, 85)).toEqual(['host', 'disk', 'cpu', 'mem']);
+    // The room is short: the disk goes last but the host.
+    expect(fitBar(['host', 'disk', 'cpu', 'mem'], { host: { full: 100, compact: 100 }, disk: { full: 60, compact: 60 }, cpu: { full: 60, compact: 60 }, mem: { full: 60, compact: 60 } }, 175, 12, 90).items).toEqual(['host', 'disk']);
+  });
+
+  it('keeps what users of 1.2.8 chose: all but the items they switched off, the disk always', () => {
+    expect(shownBarItems({ net: false })).toEqual(['host', 'cpu', 'mem', 'uptime', 'user', 'disk']);
+    expect(withBarItem({ net: false }, 'user', false)).toEqual({ host: true, cpu: true, mem: true, net: false, uptime: true, user: false, disk: true });
+  });
+
+  it('writes every choice once one was made, and nothing when it is the default again', () => {
+    const withNet = withBarItem(undefined, 'net', true);
+    expect(withNet).toEqual({ host: true, cpu: true, mem: true, net: true, uptime: false, user: false });
+    expect(shownBarItems(withNet)).toEqual(['host', 'cpu', 'mem', 'net']);
+    expect(barChoice(withNet, 'disk')).toBe('low');
+    expect(withBarItem(withNet, 'net', false)).toBeUndefined();
+    const withoutDisk = withBarItem(undefined, 'disk', false);
+    expect(shownBarItems(withoutDisk, 99)).toEqual(['host', 'cpu', 'mem']);
+    expect(withBarItem(withoutDisk, 'disk', true)).toBeUndefined();
+  });
+
+  it('trusts only yes and no of the items it knows', () => {
+    expect(normalizeBarItems({ net: false, user: true, cpu: 'x', bogus: false })).toEqual({ net: false, user: true });
     expect(normalizeBarItems('x')).toBeUndefined();
     expect(normalizeBarItems({ uptime: false })).toEqual({ uptime: false });
   });

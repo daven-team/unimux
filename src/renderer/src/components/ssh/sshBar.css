@@ -22,9 +22,8 @@
 .ssh-bar-spark-base { stroke: var(--border-subtle); stroke-width: 1; }
 .ssh-bar-spark-fill { fill: currentColor; stroke: none; opacity: .18; }
 .ssh-bar-more { font-variant-numeric: tabular-nums; }
-.ssh-bar-disk.warn { color: var(--status-warning); }
 .ssh-bar-disk.full { color: var(--status-danger); }
-.ssh-bar-disk.warn .ssh-bar-icon, .ssh-bar-disk.full .ssh-bar-icon { color: currentColor; }
+.ssh-bar-disk.full .ssh-bar-icon { color: currentColor; }
 
 /* Every item in every form, out of sight and out of the row: SshStatusBar measures them here. */
 .ssh-bar-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
@@ -44,7 +43,6 @@
 .ssh-bar-cols th:last-child, .ssh-bar-cols td:last-child { padding-right: 0; }
 .ssh-bar-cols thead th { padding-bottom: var(--space-1); font-size: var(--text-xs); }
 .ssh-bar-mount { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.ssh-bar-pct.warn { color: var(--status-warning); }
 .ssh-bar-pct.full { color: var(--status-danger); }
 .ssh-bar-table tr.self td { color: var(--accent-text); }
 /* Your own session last, set off from the others above it. */
