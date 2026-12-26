@@ -295,10 +295,20 @@ async function away(run) {
 async function menu(run) {
   await run.desktop.ask('come');
   await until(() => run.text(), Boolean, 15000);
+  // Every answer is looked at, so nothing is left to tell.
+  const calm = await until(async () => {
+    await run.point(true);
+    await sleep(1000);
+    await run.point(false);
+    await sleep(1000);
+    return run.text();
+  }, (text) => text === 'Open unimux', 45000);
+  expect(calm === 'Open unimux', `once the answers were seen it is at rest (${js(calm)})`);
   await run.point(true);
-  await waitFor(await run.pill(), `!!document.querySelector(${js(MORE)})`, 5000, 'the button of the menu under the pointer');
+  await waitFor(await run.pill(), `!!document.querySelector(${js(`${PILL} + ${MORE}`)})`, 5000, 'the button of the menu beside the pill');
   await shot(await run.pill(), 'island-touched.png');
   await run.point(false);
+  await waitFor(await run.pill(), `!document.querySelector(${js(MORE)})`, 5000, 'the pill alone again');
   await run.click(PILL, 0, 'right');
   const page = await run.pill();
   await waitFor(page, `document.querySelectorAll(${js(ROW)}).length === 4`, 5000, 'the menu');

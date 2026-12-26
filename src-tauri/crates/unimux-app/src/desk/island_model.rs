@@ -775,8 +775,9 @@ impl Island {
         for item in &mut self.items {
             if self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind))) {
                 item.shown_at.get_or_insert(now);
-                // The pointer on the pill is on all it counts.
-                item.is_seen |= self.rests.is_some();
+                // The pointer on the pill is on all it counts. A small one stays what it is until the pointer leaves, so a click
+                // still opens what it shows.
+                item.is_seen |= self.rests.is_some() && !item.is_old;
             }
         }
     }
@@ -1007,6 +1008,9 @@ impl Island {
                 None
             }
             IslandWord::Hover { on: false, .. } => {
+                for item in self.items.iter_mut().filter(|_| self.rests.is_some()) {
+                    item.is_seen |= self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind)));
+                }
                 (self.pointer, self.rests) = (None, None);
                 self.is_done = false;
                 self.left_at = Some(now);

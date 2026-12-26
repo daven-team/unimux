@@ -269,6 +269,21 @@ fn an_answer_stands_eight_seconds_and_then_small_with_a_number() {
 }
 
 #[test]
+fn the_small_pill_stays_under_the_pointer_and_opens_its_chat() {
+    let mut lab = Lab::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    lab.hears(|facts| facts.threads = vec![answered("t", NOON)]);
+    lab.after(READY_MS);
+    lab.hover(true);
+    let touched = lab.after(1_000).unwrap();
+    assert_eq!((touched.kind, touched.unread, touched.menu.is_some()), (IslandKind::Ready, Some(1), true));
+    let opens = Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() }));
+    assert_eq!(lab.act(IslandWord::Open { row: None }), opens);
+    lab.hover(false);
+    assert_eq!(lab.after(1).unwrap().kind, IslandKind::Rest, "it was seen");
+}
+
+#[test]
 fn the_time_of_the_news_begins_when_they_are_on_the_screen() {
     let mut lab = Lab::new().covered();
     lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
