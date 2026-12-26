@@ -27,7 +27,7 @@ let h: any; let page: any; let store: any; let ui: any; let InstallModal: any;
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
     platform: 'win32',
-    providers: { list, latest, update: updateOne, updateAll, secretNames: async () => [] },
+    providers: { list, latest, onDisk: async () => [], update: updateOne, updateAll, secretNames: async () => [] },
     installCurrent, installOptions, cancelInstall,
     getUsage: () => new Promise(() => undefined),
     applyStateEdit: () => new Promise(() => undefined),
@@ -68,19 +68,28 @@ beforeEach(() => {
 });
 
 describe('the update of one provider', () => {
-  it('tells the window the installed version also when no newer one is known', async () => {
+  const openDetail = async (view: ProviderView) => {
+    list.mockResolvedValue([view]);
+    const mounted = await mount(h('div', null, h(page.default), h(ui.ContextMenuHost)));
+    await click(`provider-open-${view.id}`);
+    return mounted;
+  };
+
+  it('stays in the menu while nobody can tell the newest version, and tells the window the installed one', async () => {
     const { unmount } = await openDetail(v('gemini', 'Gemini CLI'));
+    expect(tid('provider-update-gemini')).toBeNull();
+    await click('provider-more');
     await click('provider-update-gemini');
     expect([store.getUi().install.update.from, store.getUi().install.update.to]).toEqual(['1.0.0', undefined]);
     await unmount();
   });
 
-  const openDetail = async (view: ProviderView) => {
-    list.mockResolvedValue([view]);
-    const mounted = await mount(h(page.default));
-    await click(`provider-open-${view.id}`);
-    return mounted;
-  };
+  it('is not offered for the newest version', async () => {
+    const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { latest: '1.0.0' }));
+    await click('provider-more');
+    expect(tid('provider-update-gemini')).toBeNull();
+    await unmount();
+  });
 
   it('starts from the detail page, opens the install window and tells about the running sessions', async () => {
     const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { status: 'updateAvailable', latest: '1.1.0', newer: true, runningSessions: 2 }));
@@ -88,8 +97,6 @@ describe('the update of one provider', () => {
     expect(updateOne).toHaveBeenCalledWith('gemini');
     expect(store.getUi().install).toEqual({ cli: 'gemini', locked: true, update: { sessionId: 's1', ptyId: 'install:s1', command: 'npm.cmd install -g x', from: '1.0.0', to: '1.1.0' } });
     expect(tid('provider-detail-gemini')!.textContent).toContain('Działające sesje użyją nowej wersji po ponownym uruchomieniu.');
-    await click('provider-check');
-    expect(latest).toHaveBeenCalledWith('gemini', true);
     await unmount();
   });
 
@@ -101,7 +108,7 @@ describe('the update of one provider', () => {
   });
 
   it('gets the keyboard back when its window closes', async () => {
-    list.mockResolvedValue([v('gemini', 'Gemini CLI')]);
+    list.mockResolvedValue([v('gemini', 'Gemini CLI', { latest: '1.1.0', newer: true })]);
     const Install = () => { const install = store.useStore((st: any) => st.ui.install); return install ? h(InstallModal, { cli: install.cli }) : null; };
     const { unmount } = await mount(h('div', null, h(page.default), h(Install)));
     await click('provider-open-gemini');
@@ -109,8 +116,7 @@ describe('the update of one provider', () => {
     updateOne.mockReturnValue(new Promise((resolve) => { started = resolve; }));
     const button = () => tid('provider-update-gemini') as HTMLButtonElement;
     await act(async () => { button().focus(); button().click(); });
-    expect(button().disabled).toBe(true);
-    button().blur(); // the browser does it to a button that is turned off, jsdom does not
+    expect(button().getAttribute('aria-busy')).toBe('true');
     await act(async () => started(STARTED));
     expect(tid('dialog-install')!.contains(document.activeElement)).toBe(true);
     await emit('install:state', { sessionId: 's1', status: 'succeeded', version: '1.1.0' });
@@ -122,7 +128,7 @@ describe('the update of one provider', () => {
 
   it('asks to stop the sessions that hold the program and reports other refusals', async () => {
     updateOne.mockResolvedValue({ ok: false, error: 'running' });
-    const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 1 }));
+    const { unmount } = await openDetail(v('claude', 'Claude Code', { runningSessions: 1, latest: '1.1.0', newer: true }));
     await click('provider-update-claude');
     expect(tid('provider-detail-claude')!.textContent).toContain('Zatrzymaj działające sesje Claude Code (1), aby zaktualizować.');
     expect([store.getUi().install, toasts()]).toEqual([null, []]);
@@ -135,7 +141,7 @@ describe('the update of one provider', () => {
 
   it('counts the sessions of the other providers that run the same program', async () => {
     updateOne.mockResolvedValue({ ok: false, error: 'running' });
-    const { unmount } = await openDetail(v('opencode', 'OpenCode', { programSessions: 2 }));
+    const { unmount } = await openDetail(v('opencode', 'OpenCode', { programSessions: 2, latest: '1.1.0', newer: true }));
     await click('provider-update-opencode');
     expect(tid('provider-detail-opencode')!.textContent).toContain('Zatrzymaj działające sesje OpenCode (2), aby zaktualizować.');
     await unmount();
@@ -143,7 +149,7 @@ describe('the update of one provider', () => {
 
   it('is offered only for an installed program that unimux can update', async () => {
     for (const patch of [{ updatable: undefined }, { status: 'notInstalled' }, { status: 'disabled', enabled: false }] as Partial<ProviderView>[]) {
-      const { unmount } = await openDetail(v('gemini', 'Gemini CLI', patch));
+      const { unmount } = await openDetail(v('gemini', 'Gemini CLI', { latest: '1.1.0', newer: true, ...patch }));
       expect(tid('provider-update-gemini')).toBeNull();
       await unmount();
     }
@@ -151,8 +157,8 @@ describe('the update of one provider', () => {
 });
 
 describe('update all', () => {
-  it('shows only while an update waits, names what was skipped and reports how each update ended', async () => {
-    list.mockResolvedValue([v('claude', 'Claude Code')]);
+  it('shows only while two updates wait, names what was skipped and reports how each update ended', async () => {
+    list.mockResolvedValue([v('claude', 'Claude Code', { status: 'updateAvailable' }), v('codex', 'Codex')]);
     let mounted = await mount(h(page.default));
     expect(tid('provider-update-all')).toBeNull();
     await mounted.unmount();

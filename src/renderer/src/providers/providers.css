@@ -1,34 +1,69 @@
-/* The Providers page of Settings: layout only, the looks come from the primitives in ui/. */
+/* The providers in Settings: layout only, the looks come from the primitives in ui/ and the rows of settings.css. */
 .providers-page { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; font-family: var(--font-ui); }
-.providers-default { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; gap: var(--space-5) var(--space-6); }
-
 .providers-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.providers-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h-md); }
 .providers-title { margin: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.providers-actions.providers-tools { flex: 1 1 0; justify-content: flex-end; min-width: min-content; }
-.providers-tools > .ui-button { flex: none; }
-.providers-search { flex: 1 1 120px; min-width: 120px; max-width: 240px; }
+.providers-search { flex: 0 1 220px; min-width: 120px; }
 .providers-loading { display: flex; flex-direction: column; gap: var(--space-5); }
 
-/* The switch of a row is a state, not a shortcut: it shows without hovering the row. */
+/* The one button of a row says what is to be done: it shows without hovering the row. */
+.providers-row { min-height: 52px; }
 .providers-row > .ui-item-actions { gap: var(--space-3); opacity: 1; }
-.providers-row .ui-item-meta { gap: var(--space-4); }
-.providers-version { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.providers-switch { display: inline-flex; padding: var(--space-2); }
-/* The hover goes to the wrapper with the tooltip (a disabled button takes no pointer events). */
-.providers-switch .ui-switch:disabled { pointer-events: none; }
+.providers-row .ui-item-row { gap: var(--space-5); }
 
-/* The detail page: a header line (name, status, version, buttons) over one card per topic. */
-.providers-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
-.providers-detail-name { min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: var(--text-xl); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.providers-detail-actions { margin-left: auto; }
+/* The model stands at the right of its row, as wide as its name. */
+.provider-model { display: flex; min-width: 0; }
+.provider-model .model-field.ui-button { width: auto; min-width: 0; max-width: 100%; min-height: var(--control-h-lg); }
+.provider-model .model-field__label { display: none; }
+.provider-model .model-field .model-pill__name { max-width: none; }
+.providers-page .setting-control:has(> .provider-model) { max-width: 65%; }
+
+.provider-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.provider-tile { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-lg); background: var(--surface-card); }
+.provider-tile:has(> .provider-tile__open + .ui-button) { padding-right: var(--space-4); }
+.provider-tile__open.ui-button { flex: 1; justify-content: flex-start; min-width: 0; height: 48px; padding: 0 var(--space-5); border-radius: var(--radius-lg); font-weight: var(--weight-regular); }
+.provider-tile__open > .ui-button__label { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.provider-tile__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The page of one provider has a head of its own in the place of the name of the section. */
+.settings-column:has(.provider-page) > .settings-head { display: none; }
+.provider-page { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; font-family: var(--font-ui); }
+.provider-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; min-height: var(--control-h-lg); }
+.provider-head__name { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A row: what it is, how it is now, the button. */
+.provider-line { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); box-sizing: border-box; min-height: 52px; color: var(--text-primary); font-size: var(--text-md); line-height: 1.5; }
+.provider-line__title { color: var(--text-secondary); }
+.provider-line__value { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.provider-line__value > .provider-model { align-self: flex-start; max-width: 100%; }
+.provider-line__action { display: flex; align-items: center; gap: var(--space-3); grid-column: 3; }
+.provider-line + .provider-line { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
+/* A list starts beside its name, not half way down. */
+.provider-line:has(.providers-form) { align-items: start; padding-top: var(--space-3); }
+.provider-line:has(.providers-form) > .provider-line__title { line-height: var(--control-h-sm); }
+.provider-line .ui-panel-list { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; }
+/* A row inside a form or a wrapper has the padding of that one: as high as the others. */
+.settings-rows > :not(.provider-line) > .provider-line { min-height: calc(52px - 2 * var(--space-4)); padding-top: 0; }
+.settings-rows > .provider-line + .provider-line { margin-top: 0; }
+
+.settings-rows > .provider-advanced { display: flex; flex-direction: column; gap: var(--space-7); padding: var(--space-2) 0 var(--space-6); border-top: 0; }
+.provider-advanced__part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.provider-advanced__part > .providers-env { width: 100%; }
+.provider-advanced__title { margin: 0; color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+
+/* No room for three columns: the value goes under its name, the button stays at the right. */
+@container (max-width: 560px) {
+  .provider-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); }
+  .provider-line__value { grid-row: 2; }
+  .provider-line__action { grid-row: 1 / span 2; grid-column: 2; }
+  .provider-line:not(:has(> .provider-line__action)) > .provider-line__value, .provider-line:has(.providers-form) > .provider-line__value { grid-column: 1 / -1; }
+  .provider-line:has(.providers-form) > .provider-line__action { grid-row: 1; }
+}
+
 .providers-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .providers-form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 .providers-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-.providers-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
-.providers-choice-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .providers-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
-.providers-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--space-3) var(--space-6); width: 100%; }
 
 .providers-env { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; container-type: inline-size; }
 .providers-env-rows { display: flex; flex-direction: column; gap: var(--space-3); }

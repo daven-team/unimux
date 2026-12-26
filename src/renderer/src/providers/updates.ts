@@ -2,9 +2,9 @@
 // another, without a window; how each one ended comes as a toast).
 import { useCallback, useEffect, useRef } from 'react';
 import type { InstallStartResult } from '../../../shared/cliInstall';
-import { hasUpdate, type ProviderId, type ProviderView } from '../../../shared/providers';
+import { hasUpdate, providerProgram, type ProviderId, type ProviderView } from '../../../shared/providers';
 import { tr } from '../i18n';
-import { setUi } from '../store';
+import { getS, setUi } from '../store';
 import { toast } from '../ui';
 
 /**
@@ -24,7 +24,13 @@ export async function startProviderUpdate(id: ProviderId, versions: { from?: str
   return 'failed';
 }
 
-const toastSkipped = (names: string[]) => toast({ tone: 'warning', text: tr('Pominięto: {names} (działające sesje)', { names: names.join(', ') }) });
+/** What has to stop before the update. The sessions of other providers that run the same program count too: they go by the name of the program. */
+export function runningWords(view: ProviderView): string {
+  const name = view.programSessions === undefined ? view.displayName : providerProgram(view.id, getS().settings).name;
+  return tr('Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.', { count: view.programSessions ?? view.runningSessions, name });
+}
+
+const toastSkipped = (names: string[]) => toast({ tone: 'neutral', text: tr('Pominięto: {names} (działające sesje)', { names: names.join(', ') }) });
 
 /** "Aktualizuj wszystkie" for the rows of the page. Install events name a session only, so its provider is asked for once. */
 export function useUpdateAll(views: readonly ProviderView[]): () => Promise<void> {

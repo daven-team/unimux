@@ -130,6 +130,8 @@ export function SettingsPage() {
     selectSection(current.id);
     whenRendered(() => rowElement(current.id, page.row)?.querySelector('button'), (button) => button.focus());
   };
+  /** The page of a section a row stands on; a control has the id of its row. */
+  const rowPage = (section: SettingsSectionId, rowId: string | undefined) => sections.find((s) => s.id === section)?.rows.find((r) => r.id === rowId)?.page ?? null;
   /** Opens the section or the page a row stands on and shows the row; `section` is one of those listed. */
   const openRow = (section: SettingsSectionId, rowId: string) => {
     const row = sections.find((s) => s.id === section)?.rows.find((r) => r.id === rowId);
@@ -161,7 +163,7 @@ export function SettingsPage() {
     // A section with nothing to show on this computer: the first one stands in for it.
     if (!sections.some((s) => s.id === section)) return selectSection(sections[0].id);
     if (row && !focus) openRow(section, row);
-    else selectSection(section);
+    else open({ section, page: rowPage(section, row ?? focus?.replace(/^settings-/, '')), row: null });
     if (focus) {
       const control = () => document.getElementById(focus);
       whenRendered(() => control() ?? (row ? rowElement(section, row) : null), (target) => {

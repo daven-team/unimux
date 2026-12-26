@@ -11,9 +11,10 @@ import { updateSettings } from '../../../shared/state';
 import { useUsage } from '../usage';
 import { providerSwitch, setProviderSwitch, switchAccounts } from './UsageAutoSwitch';
 import { useI18n } from '../i18n';
+import { DetailRow } from '../providers/DetailRow';
 import { openSettings } from '../settings/openSettings';
 import { setUi, update, useStore } from '../store';
-import { Badge, Button, Card, Field, Item, PanelList, Select, Switch } from '../ui';
+import { Badge, Button, Field, Item, PanelList, Select, Switch } from '../ui';
 
 type Window = 'fiveHour' | 'sevenDay';
 
@@ -174,7 +175,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
     <Button size="sm" icon="plus" testId="provider-account-add" disabled={!!accountsReadOnly && login === 'new'} onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: login } } })}>{tr('Dodaj konto')}</Button>
   );
   return (
-    <Card title={tr('Konta')} actions={addAccount || undefined} testId="provider-accounts">
+    <DetailRow title={tr('Konta')} action={addAccount || undefined} testId="provider-accounts">
       <div className="providers-form">
         {!settings.showAiUsage && <p className="providers-note">{tr('Działa tylko przy włączonych pierścieniach limitów.')}</p>}
         {settings.showAiUsage && !accounts.length && <p className="providers-note">{tr('Brak podłączonych kont. Dodaj konto, aby zobaczyć limity.')}</p>}
@@ -203,6 +204,6 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
           {choice('primary', tr('Konto podstawowe'), tr('Brak'))}
         </>}
       </div>
-    </Card>
+    </DetailRow>
   );
 }

@@ -26,8 +26,8 @@ const withKeys = (rows: EnvRow[]): Row[] => rows.map((row) => ({ ...row, key: ++
 /** Keeps the focus where it is when a row's own control is pressed: leaving the row would save it half done. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-/** `secretNames`: secrets the provider needs (the key of an endpoint); they are listed even while they are not set. */
-export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: ProviderId; secretNames?: readonly string[]; /** The app saved or removed a secret. */ onSecretsChanged?: () => void }) {
+/** `secretNames`: secrets the provider needs; they are listed even while they are not set. `keyName`: the API key, which has a row of its own on the page. */
+export function EnvEditor({ id, secretNames = [], keyName = null, onSecretsChanged }: { id: ProviderId; secretNames?: readonly string[]; keyName?: string | null; /** The app saved or removed a secret. */ onSecretsChanged?: () => void }) {
   const { tr } = useI18n();
   const baseId = useId();
   const [rows, setRows] = useState<Row[]>(() => withKeys([
@@ -55,7 +55,7 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
     mustRead.current = names === null;
     setUnread(names === null);
     if (names === null) return;
-    const set = new Set(names);
+    const set = new Set(names.filter((name) => name !== keyName));
     change((list) => [
       ...list.map((row) => (row.secret && set.delete(row.name) ? { ...row, isSet: true } : row)),
       ...withKeys([...set].map((name) => ({ name, value: '', secret: true, isSet: true }))),
@@ -152,7 +152,7 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
 
   return (
     <div className="providers-env" data-testid="provider-env">
-      <Callout tone="info">{tr('Agent może odczytać swoje zmienne środowiskowe, także sekrety. Dodawaj tylko te, których potrzebuje.')}</Callout>
+      <p className="providers-note">{tr('Agent może odczytać swoje zmienne środowiskowe, także sekrety. Dodawaj tylko te, których potrzebuje.')}</p>
       {id === 'codex' && <p className="providers-note">{tr('Codex łączy się z bramką przez ustawienia -c, które unimux dodaje sam.')}</p>}
       {unread && <Callout tone="danger">{tr('Nie udało się odczytać listy sekretów.')}</Callout>}
       {rows.length > 0 && (

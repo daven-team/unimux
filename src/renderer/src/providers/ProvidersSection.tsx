@@ -1,143 +1,112 @@
-// Settings > Dostawcy (1.3.0, plan 04): the default provider, the connected providers and all the others, each with its
-// status, version and on/off switch.
+// Settings > Dostawcy i konta: what new chats start with, the providers in use with at most one button each, and those that can
+// be added. A click opens the page of one.
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import {
-  groupProviders, hasUpdate, normalizeDefaultModel, providerDisplayName, statusBadge,
-  type ProviderId, type ProviderNameSource, type ProviderView,
+  groupProviders, hasUpdate, isCustomOrEndpointKey, providerDisplayName, providerSignInMethods, STATUS_LABEL_KEYS,
+  type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { ensureProviderProfile } from '../../../shared/profiles';
-import { setProviderEnabled, updateSettings } from '../../../shared/state';
-import { AccountsSettings } from '../components/AccountsSettings';
+import { updateSettings } from '../../../shared/state';
+import { offerInstall } from '../actions';
+import { noteProviderViews } from '../agent/providerReady';
 import { ProviderIcon } from '../components/ProviderIcons';
+import { SettingLink, SettingRow, SettingsCard } from '../components/SettingRow';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { update, useStore } from '../store';
-import { Badge, Button, Card, EmptyState, Field, IconButton, Item, PanelList, SearchField, Select, Skeleton, Switch, Tooltip } from '../ui';
+import { Button, Card, EmptyState, IconButton, Item, PanelList, SearchField, Skeleton, toast } from '../ui';
+import { useUsage } from '../usage';
 import { CustomProviderForm } from './CustomProviderForm';
-import { DraftField } from './DraftField';
 import { EndpointForm } from './EndpointForm';
+import { ProviderModel, saveModelChoice } from './ModelChoice';
 import { ProviderDetail } from './ProviderDetail';
-import { useUpdateAll } from './updates';
-import { useProviders } from './useProviders';
+import { startProviderSignIn } from './signIn';
+import { turnOn } from './turnOn';
+import { runningWords, startProviderUpdate, useUpdateAll } from './updates';
+import { useFocusBack } from './useFocusBack';
+import { useOnDisk, useProviders } from './useProviders';
 import './providers.css';
 
 /** The `data-settings-row` and test id of one searchable row (settings/registry.ts). */
 const settingsRow = (id: string) => ({ 'data-settings-row': `providers.${id}`, 'data-testid': `settings-row-providers.${id}` });
 
-/** New cells start with the first profile of the default provider, so choosing one makes sure it has a profile. */
-const chooseDefaultProvider = (id: ProviderId) =>
-  update((s) => updateSettings(ensureProviderProfile(s, id), { defaultProvider: id }));
+/** With fewer to add nobody needs a search. */
+const SEARCH_FROM = 5;
 
-/** Saves the default model; an empty one removes the setting (the provider's own default). */
-const saveDefaultModel = (model: string | undefined) => update((s) => {
-  if (s.settings.defaultModel === model) return s;
-  if (model !== undefined) return updateSettings(s, { defaultModel: model });
-  const { defaultModel: _removed, ...settings } = s.settings;
-  return { ...s, settings };
-});
-
-function DefaultModelField() {
-  const { tr } = useI18n();
-  const saved = useStore((st) => st.s.settings.defaultModel);
-  return (
-    <DraftField
-      label={tr('Model')}
-      error={tr('Nieprawidłowa nazwa modelu')}
-      saved={saved}
-      placeholder={tr('Domyślny model dostawcy')}
-      parse={normalizeDefaultModel}
-      onSave={saveDefaultModel}
-      testId="provider-default-model"
-    />
-  );
-}
-
-function DefaultProviderCard({ views, loading }: { views: ProviderView[]; loading: boolean }) {
+/** What new agents, chats and cells start with. */
+function DefaultRow() {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
-  // Absent = Claude (Settings.defaultProvider). A default that is turned off or unknown stays listed, so the choice is visible.
-  const current = settings.defaultProvider ?? 'claude';
-  const enabled = views.filter((view) => view.enabled);
-  const listed = enabled.some((view) => view.id === current);
-  const name = providerDisplayName(current, settings as ProviderNameSource);
+  // Absent = Claude (Settings.defaultProvider).
+  const provider = settings.defaultProvider ?? 'claude';
   return (
-    <Card title={tr('Domyślny dostawca')} data-settings-row="providers.default" testId="settings-row-providers.default">
-      <div className="providers-default">
-        <Field label={tr('Dostawca')} hint={tr('Nowe komórki i nowi agenci zaczynają od tego dostawcy.')}>
-          <Select value={current} testId="provider-default-select" onChange={(e) => chooseDefaultProvider(e.target.value)}>
-            {!listed && <option value={current}>{loading ? name : tr('{name} (niedostępny)', { name })}</option>}
-            {enabled.map((view) => <option key={view.id} value={view.id}>{view.displayName}</option>)}
-          </Select>
-        </Field>
-        <DefaultModelField />
-      </div>
-    </Card>
+    <SettingRow rowId="default" title={tr('Nowi agenci i czaty')} hint={providerDisplayName(provider, settings)}>
+      <ProviderModel
+        id={provider}
+        offers={() => true}
+        testId="provider-default-model"
+        // New cells start with the first profile of the default provider, so choosing one makes sure it has a profile.
+        onChange={(choice, id) => update((s) => saveModelChoice(updateSettings(ensureProviderProfile(s, id), { defaultProvider: id }), id, choice))}
+      />
+    </SettingRow>
   );
 }
 
-/** The on/off switch of a provider; one with running sessions cannot be turned off and says why. */
-function EnableSwitch({ view }: { view: ProviderView }) {
+/** A provider in use: quiet while all is well, else what is to be done and the one button for it. */
+function ProviderRow({ view, email, onOpen, onAct, openRef }: { view: ProviderView; email?: string; onOpen: () => void; /** Its button opens a window. */ onAct: () => void; openRef?: Ref<HTMLButtonElement> }) {
   const { tr } = useI18n();
-  const locked = view.enabled && view.runningSessions > 0;
-  const reason = tr('Zatrzymaj sesje tego dostawcy, aby go wyłączyć.');
-  const control = (
-    <Switch
-      checked={view.enabled}
-      disabled={locked}
-      label={tr('Włącz {name}', { name: view.displayName })}
-      aria-description={locked ? reason : undefined}
-      testId={`provider-enable-${view.id}`}
-      onChange={(on) => update((s) => setProviderEnabled(s, view.id, on))}
-    />
-  );
-  // The tooltip sits on a wrapper: a disabled button gets no pointer events of its own.
-  return locked ? <Tooltip content={reason}><span className="providers-switch">{control}</span></Tooltip> : <span className="providers-switch">{control}</span>;
-}
+  const customs = useStore((st) => st.s.settings.customProviders);
+  const [isStarting, setStarting] = useState(false);
+  const { id, status } = view;
+  const methods = providerSignInMethods(id, customs);
 
-/** What the rows of both lists share: `onOpen` opens a detail page, `returnRef` gets the chevron of the row `returnTo`. */
-interface RowOptions { onOpen: (id: ProviderId) => void; returnTo: ProviderId | null; returnRef: Ref<HTMLButtonElement> }
+  const startUpdate = async () => {
+    onAct();
+    setStarting(true);
+    if (await startProviderUpdate(id, { from: view.version, to: view.newer ? view.latest : undefined }) === 'running') toast({ tone: 'neutral', text: runningWords(view) });
+    setStarting(false);
+  };
 
-function ProviderRow({ view, onOpen, returnTo, returnRef }: { view: ProviderView } & RowOptions) {
-  const { tr } = useI18n();
-  const open = () => onOpen(view.id);
-  const badge = statusBadge(view, useStore((st) => st.s.settings.customProviders));
+  let words = email;
+  let action = null;
+  if (status === 'notInstalled') {
+    words = tr('Nie znaleziono programu');
+    if (!id.startsWith('custom-')) action = <Button size="sm" testId={`provider-install-${id}`} onClick={() => { onAct(); offerInstall(id); }}>{tr('Zainstaluj')}</Button>;
+  } else if (status === 'signInNeeded') {
+    words = tr('Wymaga logowania');
+    if (methods.length || !isCustomOrEndpointKey(id)) action = <Button size="sm" testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
+  } else if (hasUpdate(view)) {
+    words = view.version && view.latest && view.newer ? tr('{from} do {to}', { from: view.version, to: view.latest }) : tr(STATUS_LABEL_KEYS[status]);
+    if (view.updatable) action = <Button size="sm" loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Aktualizuj')}</Button>;
+  } else if (status === 'connecting' || status === 'error') words = tr(STATUS_LABEL_KEYS[status]);
+
   return (
     <Item
       className="providers-row"
-      testId={`provider-row-${view.id}`}
-      media={<ProviderIcon provider={view.id} size={20} />}
+      testId={`provider-row-${id}`}
+      media={<ProviderIcon provider={id} size={20} />}
       title={view.displayName}
-      meta={<>
-        {view.version ? <span className="providers-version">{view.version}</span> : null}
-        <Badge tone={badge.tone}>{tr(badge.label)}</Badge>
-      </>}
+      description={words}
       actions={<>
-        <EnableSwitch view={view} />
-        <IconButton ref={view.id === returnTo ? returnRef : undefined} icon="chevron-right" label={tr('Szczegóły')} size="sm" testId={`provider-open-${view.id}`} onClick={open} />
+        {action}
+        <IconButton ref={openRef} icon="chevron-right" label={tr('Szczegóły')} size="sm" testId={`provider-open-${id}`} onClick={onOpen} />
       </>}
-      onClick={open}
+      onClick={onOpen}
     />
   );
 }
 
-function ProviderList({ label, views, ...row }: { label: string; views: ProviderView[] } & RowOptions) {
+/** A provider that can be added: the click opens its page, and one that is on this disk is used at once. */
+function ProviderTile({ view, isHere, onOpen, onUse, openRef }: { view: ProviderView; isHere: boolean; onOpen: () => void; onUse: () => void; openRef?: Ref<HTMLButtonElement> }) {
+  const { tr } = useI18n();
   return (
-    <Card padding="none">
-      <PanelList ariaLabel={label}>
-        {views.map((view) => <ProviderRow key={view.id} view={view} {...row} />)}
-      </PanelList>
-    </Card>
-  );
-}
-
-/** Placeholder rows until the first list arrives. */
-function LoadingRows() {
-  return (
-    <Card>
-      <div className="providers-loading">
-        {[0, 1, 2].map((i) => <Skeleton key={i} height={28} />)}
-      </div>
-    </Card>
+    <li className="provider-tile" data-testid={`provider-row-${view.id}`}>
+      <Button ref={openRef} variant="ghost" className="provider-tile__open" testId={`provider-open-${view.id}`} onClick={onOpen}>
+        <ProviderIcon provider={view.id} size={20} />
+        <span className="provider-tile__name">{view.displayName}</span>
+      </Button>
+      {isHere && <Button size="sm" aria-label={`${tr('Użyj')}: ${view.displayName}`} testId={`provider-use-${view.id}`} onClick={onUse}>{tr('Użyj')}</Button>}
+    </li>
   );
 }
 
@@ -151,27 +120,34 @@ let followedLink = 0;
 export default function ProvidersSection() {
   const { tr } = useI18n();
   const { views, loading, failed, refresh } = useProviders();
+  const onDisk = useOnDisk();
+  const { providers: usageCards } = useUsage();
   const customs = useStore((st) => st.s.settings.customProviders);
   const endpoints = useStore((st) => st.s.settings.endpoints);
   // The user's own commands and endpoints run only with the providers feature, like every provider beyond Claude and Codex.
   const ownOn = useFeature('providers');
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState<'custom' | 'endpoint' | null>(null);
-  /** The provider whose detail page is open, and the one whose page was open last. */
+  /** The provider whose page is open, and the one that has the keyboard when the list is back. */
   const [opened, setOpened] = useState<ProviderId | null>(null);
-  const [returnTo, setReturnTo] = useState<ProviderId | null>(null);
+  const [returnTo, setReturnTo] = useState<{ id: ProviderId | null }>({ id: null });
   const returnRef = useRef<HTMLButtonElement>(null);
-  // Back from the detail page: the focus returns to the row it was opened from. Only then, never when that row mounts again
-  // (a search, or a switch that moves it to the other list).
-  useEffect(() => { if (opened === null) returnRef.current?.focus(); }, [opened]);
-  // A deep link opens the page of its provider; one to a row of this section (the account switcher, say) leaves the detail
-  // page: the rows are on the list.
+  // Back from a page the focus returns to the row it was opened from, and "Użyj" takes it to the row that came. Only then,
+  // never when that row mounts again for another reason (a search).
+  useEffect(() => { if (opened === null) returnRef.current?.focus(); }, [opened, returnTo]);
+  // The button of a row that opened a window may be gone after it; the row is still there.
+  const acted = useRef<ProviderId | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useFocusBack(() => (acted.current ? root.current?.querySelector<HTMLElement>(`[data-testid="provider-open-${acted.current}"]`) : null));
+  // The picker of the models reads the providers from here too.
+  useEffect(() => { if (views.length) noteProviderViews(views); }, [views]);
+  // A deep link opens the page of its provider; one to a row of this section leaves it.
   const link = useStore((st) => st.ui.settingsSection);
   useEffect(() => {
     if (!link || link.seq === followedLink) return;
     followedLink = link.seq;
     setOpened(link.provider ?? null);
-    setReturnTo(link.provider ?? null);
+    setReturnTo({ id: link.provider ?? null });
   }, [link]);
   const updateAll = useUpdateAll(views);
   const [startingAll, setStartingAll] = useState(false);
@@ -182,59 +158,75 @@ export default function ProvidersSection() {
   };
   const headingId = useId();
   const searched = query.trim();
-  const { connected, others } = groupProviders(views, query);
-  const nothing = !connected.length && !others.length;
-  const open = (id: ProviderId) => { setAdding(null); setOpened(id); setReturnTo(id); };
-  const rows: RowOptions = { onOpen: open, returnTo, returnRef };
+  const { inUse, toAdd } = groupProviders(views, onDisk, query);
+  const canSearch = views.filter((view) => !view.enabled).length >= SEARCH_FROM;
+  const open = (id: ProviderId) => { setAdding(null); setOpened(id); setReturnTo({ id }); };
+  const use = (view: ProviderView) => { void turnOn(view); setReturnTo({ id: view.id }); };
+  const refOf = (id: ProviderId) => (id === returnTo.id ? returnRef : undefined);
 
   const added = [...(customs ?? []), ...(endpoints ?? [])].find((own) => own.id === opened);
   const shown = views.find((view) => view.id === opened) ?? (added && addedView(added.id, added.name));
-  if (shown) return <ProviderDetail key={shown.id} view={shown} onBack={() => setOpened(null)} onChecked={refresh} />;
+  if (shown) return <ProviderDetail key={shown.id} view={shown} isOnDisk={onDisk.includes(shown.id)} onBack={() => setOpened(null)} onChecked={refresh} />;
 
-  const connectedBody = () => {
-    if (loading) return <LoadingRows />;
+  const inUseBody = () => {
+    if (loading) return <Card><div className="providers-loading">{[0, 1, 2].map((i) => <Skeleton key={i} height={28} />)}</div></Card>;
     if (failed && !views.length) {
       return <EmptyState icon="plug" title={tr('Nie udało się wczytać dostawców.')} actions={<Button onClick={() => void refresh()}>{tr('Spróbuj ponownie')}</Button>} />;
     }
-    if (connected.length) return <ProviderList label={tr('Włączeni')} views={connected} {...rows} />;
-    if (!searched) return <EmptyState icon="plug" title={tr('Nie ma tu jeszcze żadnego dostawcy')} description={tr('Włącz dostawcę z listy poniżej.')} />;
-    return nothing ? <EmptyState icon="search" title={tr('Brak wyników dla „{query}”', { query: searched })} /> : null;
+    if (!inUse.length) return <EmptyState icon="plug" title={tr('Nie ma tu jeszcze żadnego dostawcy')} />;
+    return (
+      <Card padding="none">
+        <PanelList ariaLabel={tr('Twoi dostawcy')}>
+          {inUse.map((view) => (
+            <ProviderRow
+              key={view.id}
+              view={view}
+              email={usageCards.find((card) => card.provider === view.id && card.active && card.status !== 'signedOut')?.email}
+              onOpen={() => open(view.id)}
+              onAct={() => { acted.current = view.id; }}
+              openRef={refOf(view.id)}
+            />
+          ))}
+        </PanelList>
+      </Card>
+    );
   };
 
-  return <>
-    <div className="providers-page">
-      <DefaultProviderCard views={views} loading={loading} />
+  return (
+    <div ref={root} className="providers-page">
+      {(loading || inUse.length > 0) && <SettingsCard><DefaultRow /></SettingsCard>}
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
         <div className="providers-head">
-          <h3 id={`${headingId}-connected`} className="providers-title">{tr('Włączeni')}</h3>
-          <div className="providers-actions providers-tools">
-            {views.some((view) => view.enabled && hasUpdate(view)) && <Button icon="download" loading={startingAll} testId="provider-update-all" onClick={() => void startAll()}>{tr('Aktualizuj wszystkie')}</Button>}
-            <SearchField className="providers-search" value={query} placeholder={tr('Szukaj dostawcy')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />
-          </div>
+          <h3 id={`${headingId}-connected`} className="providers-title">{tr('Twoi dostawcy')}</h3>
+          {inUse.filter(hasUpdate).length > 1 && <Button size="sm" loading={startingAll} keepsFocus testId="provider-update-all" onClick={() => void startAll()}>{tr('Aktualizuj wszystkie')}</Button>}
         </div>
-        {connectedBody()}
+        {inUseBody()}
       </section>
-      {(others.length > 0 || (ownOn && !searched && !loading)) && (
+      {!loading && (
         <section className="providers-group" aria-labelledby={`${headingId}-others`} {...settingsRow('others')}>
-          <h3 id={`${headingId}-others`} className="providers-title">{tr('Inni dostawcy')}</h3>
-          {/* The user's own commands and endpoints come last in the list. */}
-          <div className="providers-group" {...settingsRow('custom')}>
-            {ownOn && (
-              <div className="providers-actions">
-                <Button size="sm" icon="plus" testId="provider-add-custom" onClick={() => setAdding('custom')}>{tr('Dodaj własne polecenie')}</Button>
-                <Button size="sm" icon="plus" testId="provider-add-endpoint" onClick={() => setAdding('endpoint')}>{tr('Dodaj punkt końcowy')}</Button>
-              </div>
-            )}
-            {others.length > 0 && <ProviderList label={tr('Inni dostawcy')} views={others} {...rows} />}
+          <div className="providers-head">
+            <h3 id={`${headingId}-others`} className="providers-title">{tr('Dodaj dostawcę')}</h3>
+            {canSearch && <SearchField className="providers-search" value={query} placeholder={tr('Szukaj')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />}
           </div>
+          {toAdd.length > 0 && (
+            <ul className="provider-tiles">
+              {toAdd.map((view) => (
+                <ProviderTile key={view.id} view={view} isHere={onDisk.includes(view.id) || isCustomOrEndpointKey(view.id)} onOpen={() => open(view.id)} onUse={() => use(view)} openRef={refOf(view.id)} />
+              ))}
+            </ul>
+          )}
+          {!toAdd.length && searched !== '' && <p className="providers-note" role="status">{tr('Brak wyników dla „{query}”', { query: searched })}</p>}
+          {ownOn && (
+            <div className="providers-actions" {...settingsRow('custom')}>
+              <Button variant="ghost" icon="plus" testId="provider-add-custom" onClick={() => setAdding('custom')}>{tr('Własne polecenie')}</Button>
+              <Button variant="ghost" icon="plus" testId="provider-add-endpoint" onClick={() => setAdding('endpoint')}>{tr('Własny adres API')}</Button>
+            </div>
+          )}
         </section>
       )}
+      <SettingsCard><SettingLink rowId="accounts" title={tr('Konta i limity')} page="accounts" /></SettingsCard>
       {adding === 'custom' && <CustomProviderForm onSaved={open} onClose={() => setAdding(null)} />}
       {adding === 'endpoint' && <EndpointForm onSaved={open} onClose={() => setAdding(null)} />}
     </div>
-    <section className="settings-group settings-group-head">
-      <h3 className="settings-group-title">{tr('Konta i limity')}</h3>
-    </section>
-    <AccountsSettings />
-  </>;
+  );
 }

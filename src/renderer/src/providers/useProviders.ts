@@ -1,6 +1,6 @@
 // The rows of the Providers page: the backend's list, read again whenever something it depends on changed.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { withProviderChoices, type ProviderView } from '../../../shared/providers';
+import { withProviderChoices, type ProviderId, type ProviderView } from '../../../shared/providers';
 import type { UsageState } from '../../../shared/usage';
 import { useStore } from '../store';
 import { onKeySaved } from './signIn';
@@ -82,4 +82,21 @@ export function useProviders(): ProvidersList {
 
   const views = useMemo(() => withProviderChoices(list ?? [], prefs), [list, prefs]);
   return { views, loading: list === null && !failed, failed, refresh };
+}
+
+/** The providers whose program lies on this disk, on or off; empty while nobody knows. */
+export function useOnDisk(): readonly ProviderId[] {
+  const settingsShown = useStore((st) => st.ui.settingsActive);
+  const [ids, setIds] = useState<readonly ProviderId[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = async () => {
+      const found = await window.mc.providers.onDisk().catch(() => null);
+      if (alive && found) setIds(found);
+    };
+    void read();
+    const stop = window.mc.on('cli:changed', () => void read());
+    return () => { alive = false; stop(); };
+  }, [settingsShown]);
+  return ids;
 }

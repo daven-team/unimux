@@ -30,7 +30,7 @@ export function switchUseful(providers: ProviderUsage[], provider: UsageProvider
 export const setAutoSwitch = (change: (current: AutoSwitchSettings) => AutoSwitchSettings) =>
   update((st) => updateSettings(st, { accountSwitch: change(st.settings.accountSwitch) }));
 
-/** Settings at a row of the "Konta i limity" section (by default the switcher's). */
+/** Settings at a row of the page "Konta i limity" (by default the switcher's). */
 export const openAccountSettings = (focus = 'settings-switch-enabled') => openSettings('providers', { focus });
 
 /** Whether the switcher watches a provider's accounts, and why its switch cannot be turned on now (a message key, else null). */
