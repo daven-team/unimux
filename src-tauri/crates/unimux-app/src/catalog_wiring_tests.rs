@@ -276,7 +276,7 @@ async fn skill_copies_follow_the_enabled_providers() {
     std::fs::write(folder.join("SKILL.md"), skill("deploy", "one").as_str().unwrap()).unwrap();
     let copy = ctx.data_dir.join("zażółć gęślą/.agents/skills/deploy/SKILL.md");
     assert_eq!(refresh(&ctx).list_skills(Some("p1"))[0].read_by, ["claude"]);
-    assert!(!lock_file(&ctx).exists(), "looking at the skills copies nothing");
+    assert!(!lock_file(&ctx).exists(), "nobody needs a copy");
 
     // A change that leaves the providers as they are copies nothing either.
     set(
@@ -310,6 +310,20 @@ async fn until_there(ctx: &TestContext, copy: &Path) {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     panic!("no copy was made");
+}
+
+/// Skills that were on the disk before unimux: whoever lists them finds them in every CLI, without a question.
+#[tokio::test]
+async fn the_first_list_of_the_skills_makes_their_copies() {
+    let ctx = context(json!({}));
+    let r = router(&ctx);
+    let copy = skill_without_copy(&ctx);
+    invoke(&r, "catalog:list", vec![json!("p1")]).await;
+    refresh(&ctx);
+    assert!(!copy.exists() && !lock_file(&ctx).exists(), "a look at the agents or a focused window writes nothing");
+    let list = invoke(&r, "skills:list", vec![json!("p1")]).await;
+    assert_eq!((&list[0]["mirrors"][0]["status"], &list[0]["readBy"]), (&json!("inSync"), &json!(["claude", "codex"])));
+    assert_eq!(json!(read(&copy)), skill("deploy", "one"));
 }
 
 /// Review finding: the change was missed when nothing had used the catalog before it.

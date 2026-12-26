@@ -82,8 +82,8 @@ export function libraryFields(item: LibraryItem): LibraryFields {
 
 // ── search and the visible list ─────────────────────────────────────────────
 
-/** The chips above the list. */
-export type LibraryFilter = 'all' | 'notes' | 'prompts' | 'pinned' | 'project';
+/** What the list shows. Anything else there may be (the pins and the project of older versions) shows all of it. */
+export type LibraryFilter = 'all' | 'notes' | 'prompts';
 export interface LibraryQuery { terms: string[]; tags: string[]; kind: LibraryKind | null }
 
 const KIND_WORDS: Record<string, LibraryKind> = {
@@ -128,7 +128,7 @@ export function libraryMatches(f: LibraryFields, q: LibraryQuery): boolean {
 }
 
 /**
- * The cards of the list: items of the active project or of none, narrowed by the chip and the search field, in the chosen
+ * The cards of the list: items of the active project or of none, narrowed by the kind and the search field, in the chosen
  * order (pinned first) and at most `max` (500 by default).
  */
 export function visibleLibrary(
@@ -143,8 +143,6 @@ export function visibleLibrary(
     if (f.projectId && f.projectId !== o.projectId) continue;
     if (o.filter === 'notes' && f.kind !== 'note') continue;
     if (o.filter === 'prompts' && f.kind !== 'prompt') continue;
-    if (o.filter === 'pinned' && !f.pinned) continue;
-    if (o.filter === 'project' && (!o.projectId || f.projectId !== o.projectId)) continue;
     if (q.kind && f.kind !== q.kind) continue;
     if (!libraryMatches(f, q)) continue;
     out.push(f);

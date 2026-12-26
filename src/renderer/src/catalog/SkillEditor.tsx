@@ -1,4 +1,4 @@
-/** The editor of a `SKILL.md`: a new skill from its fields, a copy under another name, or the file as it is. */
+/** The editor of a skill: what it teaches in plain words, for a new one, a copy or one written so, or the file as it is. */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { CatalogResult } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
@@ -16,9 +16,11 @@ import { Input } from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Textarea } from '../ui/Textarea';
 import { request } from './agentActions';
-import { copyName, DESCRIPTION_PROBLEM, NAME_PROBLEM } from './agentForm';
-import { saySkillError, SKILL_ERRORS, skillProblemText } from './skillActions';
-import { isSkillName, newSkillText, withSkillName } from './skillsView';
+import { copyName } from './agentForm';
+import { skillNameOf } from './newAgent';
+import { sayFailedCopies, saySkillError, SKILL_ERRORS, skillProblemText } from './skillActions';
+import { SkillReaders, type CopyQuestion } from './SkillCopies';
+import { realProblems, skillFileOf, withSkillName, writtenIn } from './skillsView';
 
 export type SkillEditorTarget =
   | { kind: 'new' }
@@ -28,8 +30,12 @@ export interface SkillEditorProps {
   target: SkillEditorTarget;
   /** The project whose skills the page shows; `null` without one that has a folder. */
   projectId: string | null;
-  /** The skills there are, for a free name of a copy. */
+  /** The skills there are, in step with their files. */
   skills: readonly SkillEntry[];
+  /** What the page calls a skill. */
+  titleOf: (skill: SkillEntry) => string;
+  /** Shows what a person has to decide about the skill. */
+  onLook: (skillRef: string, about: CopyQuestion) => void;
   onClose: () => void;
 }
 
@@ -37,8 +43,7 @@ export interface SkillEditorProps {
 interface Source { entry: SkillEntry | null; text: string }
 type Failure = Extract<CatalogResult<object>, { ok: false }>;
 
-const SCOPE_LABELS: Record<SkillScope, MessageKey> = { project: 'Projekt', user: 'Użytkownik' };
-const MAX_DESCRIPTION = 1024;
+const SCOPE_LABELS: Record<SkillScope, MessageKey> = { user: 'Wszystkie projekty', project: 'Ten projekt' };
 
 interface FormProps extends Omit<SkillEditorProps, 'target'> {
   kind: SkillEditorTarget['kind'];
@@ -48,47 +53,71 @@ interface FormProps extends Omit<SkillEditorProps, 'target'> {
   onReload: () => void;
 }
 
-function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }: FormProps) {
+function SkillForm({ kind, source, projectId, skills, titleOf, hold, onReload, onLook, onClose }: FormProps) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const isEdit = kind === 'edit';
+  const namesIn = (scope: SkillScope) => skills.filter((skill) => skill.scope === scope).map((skill) => skill.name);
   const [initial] = useState(() => {
-    if (kind !== 'copy' || !source.entry) return { name: '', scope: projectId ? 'project' as SkillScope : 'user' as SkillScope, description: '', text: source.text };
+    const written = kind === 'new' ? '' : writtenIn(source.text);
+    if (kind !== 'copy' || !source.entry) return { name: '', scope: 'user' as SkillScope, file: source.text, written };
     const { name: from, scope } = source.entry;
-    const name = copyName(from, skills.filter((skill) => skill.scope === scope).map((skill) => skill.name));
-    return { name, scope, description: '', text: withSkillName(source.text, name) };
+    const name = copyName(from, namesIn(scope));
+    return { name, scope, file: withSkillName(source.text, name), written };
   });
-  const [form, setForm] = useState(initial);
+  /** The whole file is shown: its head says more than what the user wrote, or they asked for it. */
+  const [isFile, setFile] = useState(initial.written === null);
+  const [form, setForm] = useState({ name: initial.name, scope: initial.scope, text: initial.written ?? initial.file });
   const [isBusy, setBusy] = useState(false);
   const [isTried, setTried] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
-  const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const lessonField = useRef<HTMLTextAreaElement>(null);
+  const body = useRef<HTMLDivElement>(null);
 
-  const isDirty = (Object.keys(form) as (keyof typeof form)[]).some((key) => form[key] !== initial[key]);
+  const isSameText = form.text === (isFile ? initial.file : initial.written);
+  const isDirty = !isSameText || form.name !== initial.name || form.scope !== initial.scope;
   hold.current = isDirty || isBusy;
   useUnsavedEdits(isDirty);
   const change = (part: Partial<typeof form>) => setForm((now) => ({ ...now, ...part }));
-  const rename = (name: string) => setForm((now) => ({ ...now, name, text: kind === 'copy' ? withSkillName(now.text, name) : now.text }));
+  // The name of the folder, by which the agents call it.
+  const folderOf = (name: string) => skillNameOf(name, namesIn(form.scope));
+  const plain = isEdit ? source.entry!.name : folderOf(form.name);
+  const rename = (name: string) => change({ name, ...(isFile && folderOf(name) ? { text: withSkillName(form.text, folderOf(name)) } : {}) });
 
-  const isNameWrong = !isEdit && !isSkillName(form.name);
-  const length = form.description.trim().length;
-  const isDescriptionWrong = kind === 'new' && (length === 0 || length > MAX_DESCRIPTION);
+  const isNameWrong = plain === '';
+  /** What is written; `null` without a word of what the skill is for. */
+  function fileText(): string | null {
+    if (isEdit && isSameText) return source.text;
+    return isFile ? (isEdit ? form.text : withSkillName(form.text, plain)) : skillFileOf(plain || 'skill', form.text);
+  }
+  const text = fileText();
+  const isLessonMissing = text === null;
+
+  function showFile(): void {
+    change({ text: text ?? initial.file });
+    setFile(true);
+    // The button goes with the field.
+    body.current?.closest<HTMLElement>('[data-testid="skill-editor"]')?.focus();
+  }
 
   async function save(): Promise<void> {
     if (isBusy) return;
     setTried(true);
-    if (isNameWrong || isDescriptionWrong) {
-      (isNameWrong ? nameField : descriptionField).current?.focus();
+    if (isNameWrong || text === null) {
+      (isNameWrong ? nameField : lessonField).current?.focus();
       return;
     }
     setBusy(true);
-    const skillRef = isEdit ? source.entry!.skillRef : form.scope === 'project' ? `project:${projectId}:${form.name}` : `user:${form.name}`;
-    const text = kind === 'new' ? newSkillText(form.name, form.description, form.text) : form.text;
+    const skillRef = isEdit ? source.entry!.skillRef : form.scope === 'project' ? `project:${projectId}:${plain}` : `user:${plain}`;
     const result = await request(() => window.mc.skills.save(skillRef, text, isEdit ? source.entry!.hash : null));
     setBusy(false);
-    if (result.ok) onClose();
-    else setFailure(result);
+    if (!result.ok) {
+      setFailure(result);
+      return;
+    }
+    sayFailedCopies(result.entry);
+    onClose();
   }
 
   async function close(): Promise<void> {
@@ -108,7 +137,7 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
     void save();
   }
 
-  const problems = failure ? failure.problems ?? [] : isEdit ? source.entry!.problems : [];
+  const problems = failure ? failure.problems ?? [] : isEdit ? realProblems(source.entry!) : [];
   const problemList = problems.length > 0 && <ul className="catalog-skill__problems">{problems.map((p, i) => <li key={i}>{skillProblemText(p)}</li>)}</ul>;
   let notice: ReactNode = null;
   if (failure?.code === 'conflict') {
@@ -123,15 +152,15 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
     notice = <Callout tone="warning" testId="skill-editor-problems">{problemList}</Callout>;
   }
 
-  const textLabel = tr(kind === 'new' ? 'Instrukcje' : 'Zawartość SKILL.md');
+  const live = isEdit ? skills.find(({ skillRef }) => skillRef === source.entry!.skillRef) ?? source.entry! : null;
 
   return (
     <Dialog
       open
-      size="xl"
+      size={isFile ? 'xl' : 'lg'}
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={isEdit ? source.entry!.name : tr('Nowa umiejętność')}
+      title={live ? titleOf(live) : tr('Nowa umiejętność')}
       testId="skill-editor"
       className="catalog-skill-editor"
       initialFocus={isEdit ? 'dialog' : nameField}
@@ -143,49 +172,39 @@ function SkillForm({ kind, source, projectId, skills, hold, onReload, onClose }:
         </>
       )}
     >
-      <div className="catalog-skill-editor__form">
+      <div ref={body} className={isFile ? 'catalog-skill-editor__form' : 'catalog-skill-editor__form is-short'}>
         {notice}
-        {isEdit ? <code className="catalog-skill-editor__path" title={source.entry!.path}>{source.entry!.path}</code> : (
+        {!isEdit && (
           <div className="catalog-skill-editor__pair">
-            <Field label={tr('Nazwa')} error={isTried && isNameWrong ? tr(NAME_PROBLEM) : null}>
+            <Field label={tr('Nazwa')} hint={plain !== '' && plain !== form.name ? tr('Agenci zobaczą ją jako: {name}', { name: plain }) : undefined} error={isTried && isNameWrong ? tr('Podaj nazwę') : null}>
               <Input ref={nameField} value={form.name} onChange={rename} testId="skill-editor-name" />
             </Field>
-            <div className="catalog-skill-editor__scope">
-              <span className="ui-field__label">{tr('Miejsce')}</span>
-              <SegmentedControl
-                ariaLabel={tr('Miejsce')}
-                value={form.scope}
-                options={(projectId ? ['project', 'user'] as const : ['user'] as const).map((value) => ({ value, label: tr(SCOPE_LABELS[value]), testId: `skill-editor-scope-${value}` }))}
-                onChange={(scope: SkillScope) => change({ scope })}
-              />
-            </div>
+            {projectId && (
+              <div className="catalog-skill-editor__scope">
+                <span className="ui-field__label">{tr('Miejsce')}</span>
+                <SegmentedControl
+                  ariaLabel={tr('Miejsce')}
+                  value={form.scope}
+                  options={(['user', 'project'] as const).map((value) => ({ value, label: tr(SCOPE_LABELS[value]), testId: `skill-editor-scope-${value}` }))}
+                  onChange={(scope: SkillScope) => change({ scope })}
+                />
+              </div>
+            )}
           </div>
         )}
         {kind === 'copy' && <p className="catalog-skill-editor__hint">{tr('Kopia ma tylko plik SKILL.md, bez innych plików umiejętności.')}</p>}
-        {kind === 'new' && (
-          <Field label={tr('Opis')} error={isTried && isDescriptionWrong ? tr(DESCRIPTION_PROBLEM) : null}>
-            <Textarea
-              ref={descriptionField}
-              value={form.description}
-              onChange={(description) => change({ description })}
-              rows={2}
-              autoGrow
-              maxRows={6}
-              placeholder={tr('Kiedy agent ma użyć tej umiejętności')}
-              testId="skill-editor-description"
-            />
+        {!isFile ? (
+          <Field className="catalog-skill-editor__lesson" label={tr('Czego ma nauczyć agenta?')} error={isTried && isLessonMissing ? tr('Napisz, czego ma nauczyć agenta') : null}>
+            <Textarea ref={lessonField} value={form.text} onChange={(text) => change({ text })} rows={8} autoGrow maxRows={18} placeholder={tr('Kiedy po nią sięgnąć i co wtedy zrobić')} testId="skill-editor-text" />
           </Field>
+        ) : (
+          <div className="catalog-skill-editor__text">
+            <span className="ui-field__label" aria-hidden="true">{tr('Instrukcje')}</span>
+            <LazyTextCodeEditor value={form.text} language="markdown" onChange={(text) => change({ text })} ariaLabel={tr('Instrukcje')} onKeyDown={onKeyDown} />
+          </div>
         )}
-        <div className="catalog-skill-editor__text">
-          <span className="ui-field__label" aria-hidden="true">{textLabel}</span>
-          <LazyTextCodeEditor
-            value={form.text}
-            language="markdown"
-            onChange={(text) => change({ text })}
-            ariaLabel={textLabel}
-            onKeyDown={onKeyDown}
-          />
-        </div>
+        {!isFile && kind !== 'new' && <Button variant="link" size="sm" className="catalog-skill-editor__whole" onClick={showFile} testId="skill-editor-file">{tr('Pokaż cały plik')}</Button>}
+        {live && <SkillReaders skill={live} onLook={(about) => onLook(live.skillRef, about)} />}
       </div>
     </Dialog>
   );

@@ -561,6 +561,15 @@ describe('agent editor', () => {
     expect(marked).toEqual(['Not found: gone']);
   });
 
+  it('calls a ready skill as its page does, and writes the name of its folder', async () => {
+    const { skillChoice } = await load('catalog/skillChoice');
+    const { starterSkill } = await load('starterGallery/content/skills');
+    const ready = { ...skill('user:bug-report', false), description: starterSkill('bug-report').description };
+    const { options, notes, nameOf } = skillChoice({ skills: ['bug-report'], scope: 'unimux' }, null, [ready, skill('user:lint')]);
+    expect([options, options.map(nameOf)]).toEqual([['bug-report', 'lint'], ['Bug report', 'lint']]);
+    expect(notes[0]).toContain('Bug report');
+  });
+
   it('says what the chosen skills mean, and which of them the agent does not get', async () => {
     files = [entry('unimux:reviewer', {}, { unimux: fields({ skills: ['lint', 'off', 'of-project-b'] }) })];
     await open({ duplicateOf: 'unimux:reviewer' });

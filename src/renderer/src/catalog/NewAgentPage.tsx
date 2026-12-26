@@ -39,6 +39,7 @@ import { FacePicker } from './FacePicker';
 import { displayNameOf, hasMore, withBase, withoutBase, type NewAgent } from './newAgent';
 import { createAgent, failureText } from './newAgentActions';
 import { changeNewAgent, leaveNewAgent, useFreeName, useNewAgent } from './newAgentStore';
+import { skillLabels } from './skillTitle';
 import './newAgent.css';
 
 const MAX_TYPED_NAME = 60;
@@ -115,10 +116,11 @@ function PermissionRow({ level, provider }: { level: PermissionLevel; provider: 
 
 function SkillsRow({ form: { skills: chosen, base }, own }: { form: NewAgent; own: OwnItems | null }) {
   const { tr } = useI18n();
-  /** One that the ready agent brings is called as under the button; the user's own have only the name of their folder. */
+  const labelOf = skillLabels(own?.skills ?? []);
+  /** One that the ready agent brings is called as under the button. */
   function nameOf(id: string): string {
     const skill = base?.skills.includes(id) ? starterSkill(id) : undefined;
-    return skill && !(own && neededSkill(skill, own) === 'own') ? tr(skill.title) : id;
+    return skill && !(own && neededSkill(skill, own) === 'own') ? tr(skill.title) : labelOf(id);
   }
   const left = [...new Set((own?.skills ?? []).filter(({ enabled }) => enabled).map(({ name }) => name))].filter((name) => !chosen.includes(name)).sort();
   return (
@@ -130,7 +132,7 @@ function SkillsRow({ form: { skills: chosen, base }, own }: { form: NewAgent; ow
         {left.length > 0 && (
           <Select value="" aria-label={tr('Umiejętności')} className="new-agent__add" testId="agent-new-skill-add" onChange={(e) => changeNewAgent({ skills: [...chosen, e.target.value] })}>
             <option value="" disabled>{tr('Dodaj…')}</option>
-            {left.map((name) => <option key={name} value={name}>{name}</option>)}
+            {left.map((name) => <option key={name} value={name}>{nameOf(name)}</option>)}
           </Select>
         )}
         {left.length === 0 && chosen.length === 0 && <span className="new-agent__quiet">{tr('Nie ma jeszcze umiejętności')}</span>}

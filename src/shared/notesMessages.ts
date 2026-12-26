@@ -3,7 +3,6 @@
 export const notesMessages = {
   'Notatki': ['Notes', 'Notizen', 'Notas', 'Notes', 'Notas'],
   'Nowa notatka': ['New note', 'Neue Notiz', 'Nueva nota', 'Nouvelle note', 'Nova nota'],
-  'Nowa notatka tylko w tym projekcie': ['New note for this project only', 'Neue Notiz nur für dieses Projekt', 'Nueva nota solo para este proyecto', 'Nouvelle note pour ce projet uniquement', 'Nova nota só para este projeto'],
   'Notatka bez nazwy': ['Untitled note', 'Unbenannte Notiz', 'Nota sin título', 'Note sans titre', 'Nota sem título'],
   'Nazwa notatki': ['Note name', 'Name der Notiz', 'Nombre de la nota', 'Nom de la note', 'Nome da nota'],
   'Treść notatki': ['Note text', 'Text der Notiz', 'Texto de la nota', 'Texte de la note', 'Texto da nota'],
@@ -25,7 +24,6 @@ export const notesMessages = {
   'Kolejność': ['Order', 'Reihenfolge', 'Orden', 'Ordre', 'Ordem'],
   'Własna (przeciągnij)': ['Custom (drag)', 'Eigene (ziehen)', 'Personalizado (arrastrar)', 'Personnalisé (glisser)', 'Personalizada (arrastar)'],
   'Ostatnio zmienione': ['Recently changed', 'Zuletzt geändert', 'Modificadas recientemente', 'Modifiées récemment', 'Alteradas recentemente'],
-  'Przypięte': ['Pinned', 'Angeheftet', 'Fijadas', 'Épinglées', 'Afixadas'],
   'Pozostałe': ['Others', 'Weitere', 'Otras', 'Autres', 'Outras'],
   'Odepnij': ['Unpin', 'Lösen', 'Desfijar', 'Désépingler', 'Desafixar'],
   'Przypnij na górze': ['Pin to the top', 'Oben anheften', 'Fijar arriba', 'Épingler en haut', 'Afixar no topo'],

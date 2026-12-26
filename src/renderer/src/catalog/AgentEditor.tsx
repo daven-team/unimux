@@ -177,7 +177,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const change = (part: Partial<AgentForm>) => setForm((now) => ({ ...now, ...part }));
 
   const providers = [...new Set([...entries.filter((e) => e.scope === 'builtin').map(agentName), form.provider])];
-  const { options: skillNames, notes: skillsNotes } = skillChoice(form, source, skills);
+  const { options: skillNames, notes: skillsNotes, nameOf: skillLabel } = skillChoice(form, source, skills);
   const skillsHint = [tr('Agent dostaje ich listę na początku nowej rozmowy i używa ich, gdy pasują do zadania. Może widzieć też inne umiejętności.'), ...skillsNotes].join(' ');
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
   const hasServers = servers.length > 0 || initial.mcpServers.length > 0;
@@ -356,6 +356,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               hint={skillsHint}
               names={form.skills}
               options={skillNames}
+              nameOf={skillLabel}
               none={tr('Nie ma jeszcze umiejętności')}
               onChange={(names) => change({ skills: names })}
               testId="agent-editor-skills"

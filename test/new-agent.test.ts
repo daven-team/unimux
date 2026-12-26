@@ -7,7 +7,7 @@ import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 
 /** Outside the node TypeScript project, so it is imported through a computed path. */
 const src = '../src/renderer/src/';
-const { freeLook, emptyAgent, withBase, withoutBase, hasMore, displayNameOf, fileNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
+const { freeLook, emptyAgent, withBase, withoutBase, hasMore, displayNameOf, fileNameOf, skillNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
 const { STARTER_AGENTS } = await import(/* @vite-ignore */ `${src}starterGallery/content/agents`);
 const { addedAgent } = await import(/* @vite-ignore */ `${src}starterGallery/drafts`);
 
@@ -34,6 +34,10 @@ describe('the name of the file', () => {
     const next = fileNameOf('a'.repeat(200), ['a'.repeat(64)]);
     expect([next.length, next.endsWith('-2')]).toEqual([64, true]);
     expect(fileNameOf('Reviewer', ['reviewer', 'reviewer-2'])).toBe('reviewer-3');
+  });
+
+  it('names the folder of a skill by what was typed, and by a free word of ours when no letter can stay', () => {
+    expect(['Łódź: testy!', ' ', 'Проверка', 'con'].map((typed) => skillNameOf(typed, ['skill', 'lodz-testy']))).toEqual(['lodz-testy', '', 'skill-2', 'skill-con']);
   });
 });
 

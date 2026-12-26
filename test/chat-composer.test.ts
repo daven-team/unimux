@@ -966,6 +966,18 @@ describe('prompts behind "/"', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('finds a ready skill by the name the user knows, and gives the agent the name of its folder', async () => {
+    const { description } = (await import(/* @vite-ignore */ `${src}starterGallery/content/skills`)).starterSkill('bug-report');
+    const skill = { skillRef: 'user:bug-report', name: 'bug-report', scope: 'user', path: '', description, projectId: null, enabled: true, readBy: ['claude'] };
+    skills.mockResolvedValue([skill]);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl' } })));
+    await slash('zgłoszenie');
+    expect(q('chat-skill-user:bug-report').textContent).toBe('Zgłoszenie błędu');
+    await press(field(), 'Enter');
+    expect(field().value).toBe('Użyj umiejętności „bug-report”: ');
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } })));
+  });
+
   it('leaves a command of the agent alone that is only a part of the name of a skill', async () => {
     const skill = (name: string) => ({ skillRef: `user:${name}`, name, description: '', projectId: null, enabled: true, readBy: ['claude'] });
     skills.mockResolvedValue([skill('a-check'), skill('strategic-compact'), skill('check-api')]);

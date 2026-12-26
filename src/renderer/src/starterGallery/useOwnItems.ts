@@ -1,11 +1,8 @@
 /** What the user already has of what the gallery offers, in step with the app. */
 import { useEffect, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
-import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import type { SkillEntry, SkillScope } from '../../../shared/skills';
-import type { Workflow } from '../../../shared/workflows';
-import { agentName } from '../catalog/agentForm';
-import { withSkillName } from '../catalog/skillsView';
+import type { SkillEntry } from '../../../shared/skills';
+import { bodyOf } from '../catalog/skillsView';
 import { STARTER_SKILLS } from './content/skills';
 import type { StarterSkill } from './types';
 
@@ -16,10 +13,40 @@ export interface OwnItems {
   skills: readonly SkillEntry[];
   /** Those that may be a skill of the gallery, with their text. */
   skillTexts: readonly OwnSkill[];
-  workflows: readonly Workflow[];
 }
 
-const maybeOurs = (entry: SkillEntry): boolean => STARTER_SKILLS.some((item) => item.id === entry.name || item.description === entry.description);
+const maybeOurs = (entry: SkillEntry): boolean => STARTER_SKILLS.some((item) => item.id === entry.name);
+
+/** Their instructions of a skill under the name of a ready one, with what they were read of; `null` when they cannot be read. */
+type OwnTexts = Readonly<Record<string, { hash: string; body: string | null }>>;
+
+/**
+ * The ready skills the user does not have yet, on or off: neither the same thing under any name, nor one with other words in
+ * its head. What only has the name of a ready one is another skill. No agent is told about one that a link leads out of its project.
+ */
+export function useReadySkills(skills: readonly SkillEntry[]): StarterSkill[] {
+  const own = skills.filter(({ problems }) => problems.every(({ code }) => code !== 'leadsOutside'));
+  const isSame = (item: StarterSkill) => own.some(({ description }) => description === item.description);
+  const namesakes = own.filter(({ scope, name }) => scope === 'user' && STARTER_SKILLS.some((item) => item.id === name && !isSame(item)));
+  const [texts, setTexts] = useState<OwnTexts>({});
+  useEffect(() => {
+    let isLive = true;
+    for (const { skillRef, hash } of namesakes) {
+      if (texts[skillRef]?.hash === hash) continue;
+      const note = (body: string | null) => { if (isLive) setTexts((now) => ({ ...now, [skillRef]: { hash, body } })); };
+      window.mc.skills.read(skillRef).then((file) => note(file.ok ? bodyOf(file.text) : null), () => note(null));
+    }
+    return () => { isLive = false; };
+  }, [namesakes.map(({ skillRef, hash }) => `${skillRef} ${hash}`).join()]);
+  return STARTER_SKILLS.filter((item) => {
+    if (isSame(item)) return false;
+    const namesake = namesakes.find(({ name }) => name === item.id);
+    if (!namesake) return true;
+    const read = texts[namesake.skillRef];
+    // Until it was read it may be the same.
+    return read?.hash === namesake.hash && read.body !== bodyOf(item.text);
+  });
+}
 
 async function readSkills(projectId: string | null): Promise<Pick<OwnItems, 'skills' | 'skillTexts'>> {
   const skills = await window.mc.skills.list(projectId ?? undefined);
@@ -46,30 +73,16 @@ export function useOwnItems(projectId: string | null): OwnItems | null {
     };
     const agents = reader(async () => ({ agents: await window.mc.catalog.list(projectId ?? undefined) }), { agents: [] });
     const skills = reader(() => readSkills(projectId), { skills: [], skillTexts: [] });
-    const workflows = reader(async () => ({ workflows: projectId ? await window.mc.workflows.list(projectId) : [] }), { workflows: [] });
-    for (const read of [agents, skills, workflows]) read();
-    const offs = [window.mc.on('catalog:changed', agents), window.mc.on('skills:changed', skills), window.mc.on('routines:changed', workflows)];
+    for (const read of [agents, skills]) read();
+    const offs = [window.mc.on('catalog:changed', agents), window.mc.on('skills:changed', skills)];
     return () => {
       isLive = false;
       for (const off of offs) off();
     };
   }, [projectId]);
-  const { agents, skills, skillTexts, workflows } = state.projectId === projectId ? state.own : {};
-  return agents && skills && skillTexts && workflows ? { agents, skills, skillTexts, workflows } : null;
+  const { agents, skills, skillTexts } = state.projectId === projectId ? state.own : {};
+  return agents && skills && skillTexts ? { agents, skills, skillTexts } : null;
 }
-
-const isSkillOf = (item: StarterSkill) => ({ entry, text }: OwnSkill): boolean => text.trim() === withSkillName(item.text, entry.name).trim();
-
-/** The agents are told about it: it is turned on, and no link leads it out of its project. */
-const isUsable = ({ enabled, problems }: SkillEntry): boolean => enabled && problems.every(({ code }) => code !== 'leadsOutside');
-
-/** The skill with the same text that the agents can use, whatever its name; `scope`: only one of that place. */
-export const addedSkill = (item: StarterSkill, own: OwnItems, scope?: SkillScope): SkillEntry | undefined =>
-  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => isUsable(entry) && (scope === undefined || entry.scope === scope))?.entry;
-
-/** The same skill in that place, turned off. */
-export const disabledSkill = (item: StarterSkill, own: OwnItems, scope: SkillScope): SkillEntry | undefined =>
-  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => !entry.enabled && entry.scope === scope)?.entry;
 
 /** What an agent of the gallery finds under the name of a skill it needs. */
 export type NeededSkill = 'new' | 'same' | 'own' | 'disabled';
@@ -79,11 +92,3 @@ export function neededSkill(item: StarterSkill, own: OwnItems): NeededSkill {
   if (!entry.enabled) return 'disabled';
   return own.skillTexts.some((skill) => skill.entry === entry && skill.text.trim() === item.text.trim()) ? 'same' : 'own';
 }
-
-/** The providers an agent may run on: those the user turned on that have an Agent mode. */
-export const agentProviders = (agents: readonly AgentEntry[]): string[] => agents
-  .filter(({ scope }) => scope === 'builtin').map(agentName)
-  .filter((id) => PROVIDER_REGISTRY.every((p) => p.id !== id || p.agentTransport));
-
-/** Those of `providers` for which unimux copies the skills, because they do not read the Claude folder. */
-export const copyProviders = (providers: readonly string[]): string[] => providers.filter((id) => PROVIDER_REGISTRY.some((p) => p.id === id && p.copiesSkills));

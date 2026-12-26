@@ -5,9 +5,6 @@ import type { Language } from '../../../shared/languages';
 import type { PromptId } from './content/prompts';
 import type { StarterWorkflow, WorkflowId } from './content/workflows';
 
-export const GALLERY_TABS = ['skills', 'prompts', 'workflows'] as const;
-export type GalleryTab = (typeof GALLERY_TABS)[number];
-
 interface StarterBase {
   /** Unique in the gallery; for an agent and a skill also the name of its file. */
   id: string;
@@ -49,5 +46,5 @@ export interface StarterFlow extends StarterBase {
   flow: StarterWorkflow;
 }
 
-/** What the page of the gallery shows; the ready agents stand on the page of a new agent. */
+/** What a list of ready things shows; the ready agents stand on the page of a new agent. */
 export type StarterItem = StarterSkill | StarterPrompt | StarterFlow;

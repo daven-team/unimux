@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// The gallery page: what it shows, what it writes and what it never writes over.
+// The ready skills, prompts and workflows where such a thing is made: what they show, what they write and what they never write over.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
 import type { Workflow } from '../src/shared/workflows';
-import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
@@ -53,10 +53,9 @@ const saveSkill = vi.fn(async (ref: string, text: string, _hash: string | null) 
 });
 const saveWorkflow = vi.fn(async (workflow: Workflow) => ({ ok: true, workflow: { ...workflow, id: 'w1', version: 1 } }));
 
-let React: any; let store: any; let parts: any[]; let content: any; let gallery: any; let agentUi: any; let page: Mounted;
+let React: any; let store: any; let parts: Record<string, any>; let content: any; let gallery: any; let agentUi: any; let page: Mounted;
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (testId: string) => act(async () => { q(testId).click(); });
-const type = (testId: string, text: string) => typeInto((q(testId).matches('input') ? q(testId) : q(testId).querySelector('input')) as HTMLInputElement, text);
 const path = () => document.querySelector('.starter-preview__facts .starter-preview__path')?.textContent;
 
 beforeAll(async () => {
@@ -90,12 +89,20 @@ beforeAll(async () => {
   content = await load('starterGallery/content/index');
   gallery = await load('starterGallery/openGallery');
   agentUi = await load('agent/agentUi');
-  parts = [(await load('starterGallery/GalleryPage')).default, (await load('ui/ConfirmDialog')).ConfirmHost];
+  // The shelves of the prompts and of the workflows stand in the Library and on the page of the workflows.
+  const { ShelfHost } = await load('starterGallery/ShelfHost');
+  const shelf = (kind: string) => () => React.createElement(ShelfHost, { kind });
+  parts = { skills: (await load('catalog/SkillsPage')).default, prompts: shelf('prompts'), workflows: shelf('workflows') };
+  await Promise.all(['PromptShelf', 'WorkflowShelf'].map((file) => load(`starterGallery/${file}`)));
 }, 60_000);
 
+/** Opens the shelf of a kind anew, and one thing of it. */
 const show = async (tab: string, id?: string) => {
+  await page?.unmount();
+  page = await mount(React.createElement(parts[tab]));
   await act(async () => { gallery.openGallery(tab); });
-  if (id) await click(`gallery-open-${id}`);
+  if (tab !== 'skills') await act(() => vi.waitFor(() => expect(q('shelf')).not.toBeNull()));
+  if (id) await click(`starter-${id}`);
 };
 
 beforeEach(async () => {
@@ -113,25 +120,28 @@ beforeEach(async () => {
     snippets: [],
   }));
   agentUi.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
-  page = await mount(React.createElement('div', null, ...parts.map((part, i) => React.createElement(part, { key: i }))));
   await show('skills');
 });
 afterEach(() => page.unmount());
 
-describe('the gallery page', () => {
-  it('shows the items of each tab and finds one by a word, with the number of hits on every tab', async () => {
-    expect(document.querySelectorAll('[data-testid^="gallery-item-"]')).toHaveLength(content.STARTER_SKILLS.length);
-    // The agents stand on the page of a new agent.
-    expect(q('gallery-tab-agents')).toBeNull();
-    expect(await axeViolations(page.container)).toEqual([]);
-    await type('gallery-search', 'commit');
-    expect(q('gallery-item-commit-message')).not.toBeNull();
-    expect(q('gallery-item-bug-report')).toBeNull();
-    expect(q('gallery-tab-prompts').textContent).toMatch(/[1-9]$/);
-    await click('gallery-tab-prompts');
-    expect(q('gallery-item-split-commits')).not.toBeNull();
-    await type('gallery-search', 'zzz');
-    expect(q('gallery-none').textContent).toContain('zzz');
+describe('the ready things', () => {
+  it('leads to each kind where it is made', async () => {
+    store.setUi({ railView: null });
+    await act(async () => gallery.openGallery('skills'));
+    expect([store.getUi().railView, q('shelf')]).toEqual(['skills', null]);
+    expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(content.STARTER_SKILLS.length);
+    await show('prompts');
+    expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(content.STARTER_PROMPTS.length);
+    expect(await axeViolations(q('shelf'))).toEqual([]);
+    // The library stands beside the page that is open.
+    expect(store.getUi()).toMatchObject({ railView: 'skills', pageRight: 'skills' });
+    await show('workflows');
+    expect(store.getUi().railView).toBe('workflows');
+    // A workflow needs an agent first, so its row only shows it.
+    expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(0);
+    await page.unmount();
+    page = await mount(React.createElement(parts.workflows));
+    expect(q('shelf'), 'a shelf left with its page').toBeNull();
   });
 
   it('shows the whole text of every item before it is added', async () => {
@@ -155,73 +165,58 @@ describe('the gallery page', () => {
     expect(await axeViolations(q('gallery-preview'))).toEqual([]);
   });
 
-  it('says for which CLIs a new skill makes unimux copy the skills, and nothing when there are none', async () => {
-    await show('skills', 'bug-report');
-    expect(q('gallery-copies').textContent).toContain('copies of all your skills for Codex');
-    await page.unmount();
-    providers = ['claude', 'opencode'];
-    page = await mount(React.createElement(parts[0]));
-    await show('skills', 'bug-report');
-    expect(q('gallery-copies')).toBeNull();
+  it('opens a ready skill at once, whatever is still being read', async () => {
+    const list = vi.spyOn(window.mc.catalog, 'list').mockReturnValue(new Promise(() => undefined));
+    await click('starter-bug-report');
+    expect([q('gallery-text') !== null, (q('gallery-add') as HTMLButtonElement).disabled]).toEqual([true, false]);
+    list.mockRestore();
+  });
+
+  it('goes on at the next ready skill when one was added in its preview', async () => {
+    const shown = () => [...document.querySelectorAll('[data-testid^="starter-add-"]')];
+    const next = shown()[1].getAttribute('data-testid')!;
+    const first = shown()[0].getAttribute('data-testid')!.slice('starter-add-'.length);
+    q(`starter-${first}`).focus();
+    await click(`starter-${first}`);
+    await click('gallery-add');
+    await click('gallery-close');
+    expect(document.activeElement).toBe(q(next));
+    expect(document.querySelector('[role="status"].sr-only')!.textContent).toMatch(/^Skill added: /);
   });
 
   it('adds a skill for every project or for this one, under a free name that its file has too', async () => {
     await page.unmount();
     skills.set('project:p:bug-report', { entry: skillEntry('project:p:bug-report', 'mine'), text: 'mine' });
-    page = await mount(React.createElement(parts[0]));
     await show('skills', 'bug-report');
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report');
+    expect(path()).toBe('~/.claude/skills/bug-report/SKILL.md');
     await click('gallery-scope-project');
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
     expect(path()).toBe('C:\\project\\skills\\bug-report-2\\SKILL.md');
     await click('gallery-add');
     const [ref, text] = saveSkill.mock.calls[0];
     expect(ref).toBe('project:p:bug-report-2');
     expect(text).toContain('---\nname: bug-report-2\n');
     expect(skills.get('project:p:bug-report')!.text).toBe('mine');
-    // It counts as the skill of the gallery under its new name, and opens for editing.
-    expect(q('gallery-has-bug-report')).not.toBeNull();
+    // The preview stays open and leads to the editor.
+    expect(q('gallery-added')).not.toBeNull();
     await click('gallery-edit');
     expect((q('text') as HTMLTextAreaElement).value).toBe(text);
   });
 
-  it('adds a skill for every project next to one of this project, and one that is turned off again', async () => {
-    await page.unmount();
+  it('has on the shelf what the user does not have, on or off, and what no agent is told about', async () => {
     const { text } = content.STARTER_SKILLS.find((s: any) => s.id === 'bug-report');
-    skills.set('project:p:bug-report', { entry: skillEntry('project:p:bug-report', text), text });
-    page = await mount(React.createElement(parts[0]));
+    const on = () => q('starter-bug-report') !== null;
+    skills.set('project:p:mine', { entry: skillEntry('project:p:mine', text), text });
+    await show('skills');
+    expect(on(), 'the same one under another name').toBe(false);
+    const other = text.replace(/^description: .*$/m, 'description: Mine');
+    skills = new Map([['user:bug-report', { entry: skillEntry('user:bug-report', other, false), text: other }]]);
+    await show('skills');
+    expect([on(), q('skill-row-user-bug-report') !== null], 'changed and turned off').toEqual([false, true]);
+    // Behind a link that leads out of the project.
+    skills = new Map([['project:p:bug-report', { entry: { ...skillEntry('project:p:bug-report', text), problems: [{ code: 'leadsOutside', field: null, detail: 'C:\\other' }] }, text }]]);
     await show('skills', 'bug-report');
-    expect(q('gallery-add')).not.toBeNull();
-    // The other place has it, and the choice of the place stays with its focus.
-    q('gallery-scope-project').focus();
     await click('gallery-scope-project');
-    expect(q('gallery-added')).not.toBeNull();
-    expect(document.activeElement).toBe(q('gallery-scope-project'));
-    await click('gallery-scope-user');
-    await click('gallery-add');
-    expect(saveSkill.mock.calls[0][0]).toBe('user:bug-report');
-    expect(document.activeElement).toBe(q('gallery-edit'));
-
-    await page.unmount();
-    skills = new Map([['user:bug-report', { entry: skillEntry('user:bug-report', text, false), text }]]);
-    page = await mount(React.createElement(parts[0]));
-    expect(q('gallery-has-bug-report')).toBeNull();
-    await click('gallery-open-bug-report');
-    expect(q('gallery-disabled')).not.toBeNull();
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
-  });
-
-  it('adds a skill that this project has only behind a link out of it, which no agent is told about', async () => {
-    await page.unmount();
-    const { text } = content.STARTER_SKILLS.find((s: any) => s.id === 'bug-report');
-    const entry = { ...skillEntry('project:p:bug-report', text), problems: [{ code: 'leadsOutside', detail: 'C:\\other' }] } as ReturnType<typeof skillEntry>;
-    skills.set('project:p:bug-report', { entry, text });
-    page = await mount(React.createElement(parts[0]));
-    await show('skills', 'bug-report');
-    expect(q('gallery-has-bug-report')).toBeNull();
-    await click('gallery-scope-project');
-    expect(q('gallery-added')).toBeNull();
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
+    expect(path()).toBe('C:\\project\\skills\\bug-report-2\\SKILL.md');
   });
 
   it('adds a prompt that only another project has', async () => {
@@ -229,10 +224,10 @@ describe('the gallery page', () => {
     const inProject = (projectId: string) => store.update((s: any) => ({ ...s, snippets: [{ id: 's1', name: 'Plan first', text: texts.en, autoSend: false, projectId }] }));
     await act(async () => inProject('other'));
     await show('prompts', 'plan-first');
-    expect(q('gallery-has-plan-first')).toBeNull();
+    expect(q('starter-has-plan-first')).toBeNull();
     expect(q('gallery-add')).not.toBeNull();
     await act(async () => inProject('p'));
-    expect(q('gallery-has-plan-first')).not.toBeNull();
+    expect(q('starter-has-plan-first')).not.toBeNull();
     expect(q('gallery-add')).toBeNull();
   });
 
@@ -247,10 +242,11 @@ describe('the gallery page', () => {
     expect(q('gallery-add')).toBeNull();
     // Still the same prompt after a change of the language.
     await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'de' } })); });
-    expect(q('gallery-has-plan-first')).not.toBeNull();
+    expect(q('starter-has-plan-first')).not.toBeNull();
+    store.setUi({ railView: 'skills' });
     await click('gallery-edit');
     // Beside the page, and only for as long as it is open.
-    expect([store.getUi().pageRight, store.getS().libraryOpen]).toEqual(['gallery', false]);
+    expect([store.getUi().pageRight, store.getS().libraryOpen, q('shelf')]).toEqual(['skills', false, null]);
   });
 
   it('opens a workflow in the editor and saves nothing before the user does', async () => {
@@ -268,10 +264,9 @@ describe('the gallery page', () => {
     const { workflowDraft } = await load('starterGallery/drafts');
     const item = content.STARTER_WORKFLOWS[0];
     workflows = [{ ...workflowDraft(item, 'fr', 'unimux:x', 'Ma revue', 'p'), id: 'w', version: 3 }];
-    page = await mount(React.createElement(parts[0]));
     await show('workflows');
-    expect(q(`gallery-has-${item.id}`)).not.toBeNull();
-    expect(q(`gallery-has-${content.STARTER_WORKFLOWS[1].id}`)).toBeNull();
+    expect(q(`starter-has-${item.id}`)).not.toBeNull();
+    expect(q(`starter-has-${content.STARTER_WORKFLOWS[1].id}`)).toBeNull();
   });
 
 });

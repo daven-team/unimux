@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { foldText } from '../../../shared/noteTools';
 import { libraryItems, visibleLibrary } from '../../../shared/library';
 import type { SkillEntry } from '../../../shared/skills';
+import { skillLabel } from '../catalog/skillTitle';
 import { useI18n } from '../i18n';
 import { getS } from '../store';
 import { usePortalHost } from '../ui/layers';
@@ -12,7 +13,7 @@ import { Menu } from '../ui/Menu';
 import type { MenuItem } from '../ui/types';
 
 /** One row of the menu. */
-export type SlashChoice = { kind: 'prompt' | 'skill'; id: string; name: string };
+export type SlashChoice = { kind: 'prompt' | 'skill'; id: string; name: string; /** What the user calls it, where that is not its name. */ title?: string };
 
 /** The prompts a project can use whose name holds `query`, in the order of the Library. */
 export function slashPrompts(projectId: string, query: string): SlashChoice[] {
@@ -23,23 +24,28 @@ export function slashPrompts(projectId: string, query: string): SlashChoice[] {
     .map(({ id, name }) => ({ kind: 'prompt', id, name }));
 }
 
+const shownName = ({ name, title = name }: Pick<SlashChoice, 'name' | 'title'>): string => title;
+/** By its name or by what the user calls it. */
+const begins = ({ name, title = name }: Pick<SlashChoice, 'name' | 'title'>, wanted: string): boolean => [name, title].some((text) => foldText(text).startsWith(wanted));
+
 /** What Enter picks while the focus is in the field: the first row. A skill only by the start of its name, else the text goes to
  *  the agent: "/compact" is its own command, also for a user with a skill "strategic-compact". */
 export function enterChoice(choices: readonly SlashChoice[], query: string): SlashChoice | null {
   const [first] = choices;
-  return first && (first.kind === 'prompt' || foldText(first.name).startsWith(foldText(query.trim()))) ? first : null;
+  return first && (first.kind === 'prompt' || begins(first, foldText(query.trim()))) ? first : null;
 }
 
-/** The skills that the CLI of `provider` loads whose name holds `query`, first those that begin with it; one of the project goes before one of the user with its name. */
+/** The skills that the CLI of `provider` loads whose name or title holds `query`, first those that begin with it; one of the project goes before one of the user with its name. */
 export function slashSkills(skills: readonly SkillEntry[], provider: string, query: string): SlashChoice[] {
   const wanted = foldText(query.trim());
-  const usable = skills.filter(({ enabled, readBy, name }) => enabled && readBy.includes(provider) && foldText(name).includes(wanted));
+  const usable = skills.filter(({ enabled, readBy }) => enabled && readBy.includes(provider));
   const own = new Set(usable.filter(({ projectId }) => projectId !== null).map(({ name }) => name));
-  const isLater = ({ name }: SkillEntry): number => (foldText(name).startsWith(wanted) ? 0 : 1);
+  const isLater = (choice: SlashChoice): number => (begins(choice, wanted) ? 0 : 1);
   return usable
     .filter(({ projectId, name }) => projectId !== null || !own.has(name))
-    .sort((a, b) => isLater(a) - isLater(b) || a.name.localeCompare(b.name))
-    .map(({ skillRef, name }) => ({ kind: 'skill', id: skillRef, name }));
+    .map((skill): SlashChoice => ({ kind: 'skill', id: skill.skillRef, name: skill.name, title: skillLabel(skill) }))
+    .filter((choice) => [choice.name, shownName(choice)].some((text) => foldText(text).includes(wanted)))
+    .sort((a, b) => isLater(a) - isLater(b) || shownName(a).localeCompare(shownName(b)));
 }
 
 /** The skills of the user and of the project, read when the menu opens; the ones of before until then, `null` before the first time. */
@@ -99,7 +105,7 @@ export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, on
   /** The rows of one kind under their name; nothing when there is none. */
   function group(kind: SlashChoice['kind'], header: string): MenuItem[] {
     const rows = choices.filter((choice) => choice.kind === kind).map((choice) => ({
-      id: choice.id, label: choice.name.trim() || tr('Prompt bez nazwy'), testId: `chat-${kind}-${choice.id}`, onSelect: () => onPick(choice),
+      id: choice.id, label: shownName(choice).trim() || tr('Prompt bez nazwy'), testId: `chat-${kind}-${choice.id}`, onSelect: () => onPick(choice),
     }));
     return rows.length > 0 ? [{ header }, ...rows] : [];
   }

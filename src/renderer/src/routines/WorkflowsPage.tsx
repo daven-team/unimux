@@ -4,6 +4,7 @@ import type { RoutineView } from '../../../shared/routines';
 import type { Workflow, WorkflowRunState } from '../../../shared/workflows';
 import { useI18n } from '../i18n';
 import { openGallery } from '../starterGallery/openGallery';
+import { ShelfHost } from '../starterGallery/ShelfHost';
 import { toast, useStore } from '../store';
 import { Button, Callout, Dialog, EmptyState, Field, IconButton, Input, openMenuAt, Skeleton, useConfirm } from '../ui';
 import { forgetWanted, useBroughtUp, useWantedRun } from './openRuns';
@@ -217,7 +218,8 @@ export function WorkflowsPage() {
     <div className="schedule-page" data-testid="workflows-page">
       <header className="schedule-head">
         <h1 className="schedule-title">{tr('Przepływy pracy')}</h1>
-        <Button icon="layout" testId="workflows-gallery" onClick={() => openGallery('workflows')}>{tr('Galeria')}</Button>
+        {/* An empty page has it in the middle. */}
+        {workflows?.length !== 0 && <Button icon="layout" testId="workflows-gallery" onClick={() => openGallery('workflows')}>{tr('Gotowe przepływy pracy')}</Button>}
         <Button
           variant="primary"
           icon="plus"
@@ -238,7 +240,7 @@ export function WorkflowsPage() {
         ? <EmptyState icon="warning" title={tr('Nie udało się wczytać tego widoku.')} actions={<Button testId="workflows-retry" onClick={reload}>{tr('Spróbuj ponownie')}</Button>} />
         : <Skeleton lines={4} />)}
       {workflows?.length === 0 && (
-        <EmptyState icon="workflows" title={tr('Nie ma jeszcze przepływów pracy')} description={tr('Przepływ pracy prowadzi agentów krok po kroku: z warunkami, skryptami i Twoim zatwierdzeniem.')} actions={<Button testId="workflows-empty-gallery" onClick={() => openGallery('workflows')}>{tr('Zobacz gotowe w galerii')}</Button>} testId="workflows-empty" />
+        <EmptyState icon="workflows" title={tr('Nie ma jeszcze przepływów pracy')} description={tr('Przepływ pracy prowadzi agentów krok po kroku: z warunkami, skryptami i Twoim zatwierdzeniem.')} actions={<Button testId="workflows-empty-gallery" onClick={() => openGallery('workflows')}>{tr('Gotowe przepływy pracy')}</Button>} testId="workflows-empty" />
       )}
       {workflows !== null && workflows.length > 0 && (
         <ul className="schedule-routines" aria-label={tr('Przepływy pracy')}>
@@ -269,6 +271,7 @@ export function WorkflowsPage() {
       {dialog?.kind === 'edit' && <WorkflowEditor workflow={dialog.workflow} onSave={save} onClose={closeDialog} />}
       {dialog?.kind === 'run' && <VariablesDialog workflow={dialog.workflow} onStart={(vars) => start(dialog.workflow, vars)} onClose={closeDialog} />}
       {dialog?.kind === 'versions' && <VersionsDialog workflow={dialog.workflow} onClose={closeDialog} />}
+      <ShelfHost kind="workflows" />
     </div>
   );
 }

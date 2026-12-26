@@ -44,8 +44,8 @@ describe('library search', () => {
     expect(ids({})).toEqual(['n2', 'p1', 'p2', 'n1']);
     expect(ids({ filter: 'notes' })).toEqual(['n2', 'n1']);
     expect(ids({ filter: 'prompts' })).toEqual(['p1', 'p2']);
-    expect(ids({ filter: 'pinned' })).toEqual(['n2']);
-    expect(ids({ filter: 'project' })).toEqual(['n2', 'p2']);
+    // The filters of older versions are gone: the list shows everything instead of nothing.
+    for (const filter of ['pinned', 'project']) expect(ids({ filter: filter as 'all' }), filter).toEqual(ids({}));
     expect(ids({ query: '#ops' })).toEqual(['p1', 'n1']);
     expect(ids({ query: 'typ:notatka' })).toEqual(['n2', 'n1']);
     expect(ids({ sort: 'recent' })).toEqual(['n2', 'n1', 'p1', 'p2']);

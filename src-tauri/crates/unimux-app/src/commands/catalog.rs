@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use unimux_catalog::{AgentDefinition, AgentEntry, AgentScope, Bin, CatalogError, CatalogStore, SkillEntry};
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
-use crate::catalog_wiring::{emit_changed, ensure_catalog, follow_changes, lock_file, refresh, resolve_launch, sync_skills};
+use crate::catalog_wiring::{
+    emit_changed, ensure_catalog, follow_changes, lock_file, refresh, refresh_skills, resolve_launch, sync_skills,
+};
 use crate::context::AppContext;
 
 /// Runs `f` on the blocking pool: it reads and writes files.
@@ -102,7 +104,7 @@ fn serve<F>(
 fn register_skills(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     serve(r, ctx, "skills:list", |call| {
         let project: Option<String> = call.arg_as(0)?;
-        Ok(move |ctx: &Arc<AppContext>| json!(refresh(ctx).list_skills(project.as_deref())))
+        Ok(move |ctx: &Arc<AppContext>| json!(refresh_skills(ctx).list_skills(project.as_deref())))
     });
     serve(r, ctx, "skills:read", |call| {
         let skill: String = call.arg_as(0)?;

@@ -172,6 +172,7 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'schedule', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
   { id: 'workflows', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
   { id: 'skills', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: true }, feature: 'agentMode' },
+  // Nor has `gallery`: what is ready stands where such a thing is made.
   { id: 'gallery', group: 'pages', mode: 'agent', kind: 'view', defaultPinned: { cli: false, agent: false }, feature: 'agentMode' },
   { id: 'mcpServers', group: 'pages', mode: 'both', kind: 'view', defaultPinned: { cli: false, agent: false } },
 ];
