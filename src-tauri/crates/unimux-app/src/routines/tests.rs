@@ -16,7 +16,7 @@ use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::{AgentTransport, ProviderId};
 use unimux_routines::WaitOwner;
 
-use super::starts::{CellPrompt, GRID_NAME, send_to_cell};
+use super::starts::{CellPrompt, send_to_cell};
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
@@ -470,16 +470,8 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let to_claude = CellPrompt {
-        project_id: "p",
-        profile_id: "claude",
-        last: None,
-        name: "Report",
-        grid: GRID_NAME,
-        prompt: "x",
-        id: "one",
-        keep: true,
-    };
+    let to_claude =
+        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", prompt: "x", id: "one", keep: true };
     let send = async |last: Option<&str>, prompt: &str| {
         let prompt = CellPrompt { last, prompt, ..to_claude };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
@@ -488,7 +480,7 @@ async fn a_cell_is_used_again_only_while_it_works() {
 
     let first = send(None, "One").await.unwrap();
     let (project, grid, made) = cell(&first);
-    assert_eq!((&grid["name"], &made["name"], &made["profileId"]), (&json!("Schedule"), &json!("Report"), &json!("claude")));
+    assert_eq!((&grid["name"], &made["name"], &made["profileId"]), (&json!("Automations"), &json!("Report"), &json!("claude")));
     assert_eq!(made["startupPrompt"], json!("One"));
     assert_eq!(project["tabs"].as_array().unwrap().len(), 2);
 
@@ -527,16 +519,7 @@ async fn a_provider_that_is_turned_off_gets_no_prompt() {
         lab.ctx.state.change(edit, None, false).unwrap();
     };
     let send = async |last: Option<&str>| {
-        let prompt = CellPrompt {
-            project_id: "p",
-            profile_id: "g",
-            last,
-            name: "Report",
-            grid: GRID_NAME,
-            prompt: "x",
-            id: "one",
-            keep: true,
-        };
+        let prompt = CellPrompt { project_id: "p", profile_id: "g", last, name: "Report", prompt: "x", id: "one", keep: true };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
     };
     gemini_is(true);
@@ -579,16 +562,8 @@ async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits()
         AutomationService::new(lab.ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))))
     };
     let send = async |team| {
-        let prompt = CellPrompt {
-            project_id: "p",
-            profile_id: "claude",
-            last: None,
-            name: "Report",
-            grid: GRID_NAME,
-            prompt: "x",
-            id: "one",
-            keep: true,
-        };
+        let prompt =
+            CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", prompt: "x", id: "one", keep: true };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell).unwrap_err()
     };
     assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");

@@ -34,8 +34,10 @@ const NOT_INSTALLED: &str = "Dostawca nie jest zainstalowany";
 const PROVIDER_OFF: &str = "Dostawca tego profilu jest wyłączony, więc agent nie dostał polecenia.";
 const QUEUE_FULL: &str = "Kolejka poleceń tej komórki jest pełna.";
 const TOO_LONG: &str = "Polecenie jest za długie dla kolejki komórki (najwyżej 20 000 znaków).";
-/// The name of the grid for the cells of routines, in the language of the user.
-pub(super) const GRID_NAME: &str = "Harmonogram";
+/// The name of the grid for the cells of automations, in the language of the user.
+const GRID_NAME: &str = "Automatyzacje";
+/// What it was called before 1.3.0 was out: such a grid keeps its name and its cells.
+const OLD_GRID_NAMES: [&str; 2] = ["Harmonogram", "Przepływy"];
 
 /// The limits of the team service.
 const CELLS_PER_GRID: usize = 20;
@@ -197,8 +199,6 @@ pub struct CellPrompt<'a> {
     pub last: Option<&'a str>,
     /// The name of a new cell.
     pub name: &'a str,
-    /// The grid of a new cell: a Polish key.
-    pub grid: &'static str,
     pub prompt: &'a str,
     /// Of the prompt while it is in the queue of the cell.
     pub id: &'a str,
@@ -218,7 +218,7 @@ pub struct ToCell {
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
-    CellPrompt { project_id, profile_id, last, name, grid, prompt, id, keep }: CellPrompt<'_>,
+    CellPrompt { project_id, profile_id, last, name, prompt, id, keep }: CellPrompt<'_>,
 ) -> Result<ToCell, String> {
     still_open(ctx)?;
     let state = ctx.state.get();
@@ -242,10 +242,10 @@ pub async fn send_to_cell(
     }
     let name = utf16::slice(name.trim(), 0, CELL_NAME_UNITS);
     let cells = json!([{ "profileId": profile_id, "name": name.trim(), "prompt": prompt }]);
-    let (op, args) = match free_grid(project, grid) {
+    let (op, args) = match free_grid(project) {
         Some(grid) => ("add_agents", json!({ "projectId": project_id, "gridId": grid, "cells": cells })),
         None => {
-            let name = translate(&language(&state), grid, &[]);
+            let name = translate(&language(&state), GRID_NAME, &[]);
             ("create_grid", json!({ "projectId": project_id, "name": name, "cells": cells }))
         }
     };
@@ -301,9 +301,10 @@ fn belongs(state: &Value, cell: &str, project_id: &str, profile_id: &str) -> boo
     })
 }
 
-/// A grid named `key` with room for one more cell. The user may have changed the language since it was made.
-fn free_grid<'a>(project: &'a Value, key: &str) -> Option<&'a str> {
-    let names = LANGUAGES.map(|language| translate(language, key, &[]));
+/// The grid of the automations with room for one more cell. The user may have changed the language since it was made.
+fn free_grid(project: &Value) -> Option<&str> {
+    let keys = [GRID_NAME].into_iter().chain(OLD_GRID_NAMES);
+    let names: Vec<String> = keys.flat_map(|key| LANGUAGES.map(|language| translate(language, key, &[]))).collect();
     let grids = model::list(project, "tabs").iter();
     let mut free = grids.filter(|grid| {
         let name = model::text(grid, "name");
@@ -322,10 +323,12 @@ mod tests {
 
     #[test]
     fn the_grid_is_found_in_any_language_and_only_with_room() {
-        let free = |tabs: Value| free_grid(&json!({ "tabs": tabs }), GRID_NAME).map(str::to_string);
+        let free = |tabs: Value| free_grid(&json!({ "tabs": tabs })).map(str::to_string);
         assert_eq!(free(json!([grid("a", "Work", 1)])), None);
         assert_eq!(free(json!([grid("a", "Harmonogram", 20), grid("b", "Schedule", 3)])).as_deref(), Some("b"));
-        assert_eq!(free(json!([grid("a", "Harmonogram", 20)])), None);
+        assert_eq!(free(json!([grid("a", "Automatyzacje", 20)])), None);
+        assert_eq!(free(json!([grid("a", "Automations", 1)])).as_deref(), Some("a"));
+        assert_eq!(free(json!([grid("a", "Workflows", 1)])).as_deref(), Some("a"), "one from before");
     }
 
     #[test]

@@ -973,16 +973,8 @@ async fn cell_lab() -> CellLab {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let prompt = CellPrompt {
-        project_id: "p",
-        profile_id: "claude",
-        last: None,
-        name: "Tests",
-        grid: GRID_NAME,
-        prompt: "Run.",
-        id: "sent",
-        keep: false,
-    };
+    let prompt =
+        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Tests", prompt: "Run.", id: "sent", keep: false };
     let cell = send_to_cell(&lab.ctx, &team, prompt).await.unwrap().cell;
     CellLab { lab, team, cell }
 }
@@ -1061,16 +1053,8 @@ impl CellLab {
 async fn a_cell_that_the_pause_refused_is_no_failed_step() {
     let lab = cell_lab().await;
     set(&lab.lab.ctx, "/automation/paused", json!(true));
-    let prompt = CellPrompt {
-        project_id: "p",
-        profile_id: "claude",
-        last: None,
-        name: "Two",
-        grid: GRID_NAME,
-        prompt: "Run.",
-        id: "sent",
-        keep: false,
-    };
+    let prompt =
+        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Two", prompt: "Run.", id: "sent", keep: false };
     let refused = send_to_cell(&lab.lab.ctx, &lab.team, prompt).await.map_err(of_the_runner);
     assert_eq!(refused.map(|to| to.cell), Err(PAUSED.to_string()));
     assert_eq!(of_the_runner("Other.".into()), "Other.");
@@ -1080,7 +1064,7 @@ async fn a_cell_that_the_pause_refused_is_no_failed_step() {
 async fn a_cell_has_done_its_step_when_it_worked_and_is_ready() {
     let lab = cell_lab().await;
     let (_, grid, made) = model::find(&lab.lab.ctx.state.get(), &lab.cell).unwrap();
-    assert_eq!((&grid["name"], &made["name"]), (&json!("Workflows"), &json!("Tests")));
+    assert_eq!((&grid["name"], &made["name"]), (&json!("Automations"), &json!("Tests")));
     let turn = lab.turn(true);
     // The start of the CLI, before it has the prompt.
     lab.status("working").await;
