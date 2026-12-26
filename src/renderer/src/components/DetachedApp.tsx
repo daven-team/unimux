@@ -28,6 +28,7 @@ import { initAgentPrompt } from '../agentPrompt';
 import { followCells } from '../statusFollow';
 import { useSshStore } from '../sshStore';
 import { getS, setStateOverlay, setUi, toast, useStore } from '../store';
+import { followFontSize } from '../terminals/fontSize';
 import { terminals } from '../terminals/TerminalManager';
 import { isPermissionAnswer } from '../../../shared/permissionAction';
 import { profileOptionLabel } from '../cliUi';
@@ -115,6 +116,7 @@ async function boot(): Promise<void> {
   useStore.getState().init(snapshot);
   terminals.setScrollback(getS().settings.scrollbackLines);
   useStore.subscribe((st, prev) => { if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines); });
+  followFontSize();
   takeOverRunning();
   await initSsh().catch((error) => reportError('boot', error));
   // 1.0.9: this window serves the prompt queues of the cells it holds.

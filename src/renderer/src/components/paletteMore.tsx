@@ -17,7 +17,7 @@ import { getThread, initThreadIndex, listThreads } from '../agent/threadIndex';
 import { catalogAgents } from '../catalog/agentFeed';
 import { featureFlags, featureOn } from '../features';
 import { openSettings } from '../settings/openSettings';
-import { orderedSettingsSections, searchableRows } from '../settings/registry';
+import { searchableRows, visibleSections } from '../settings/registry';
 import { getAppMode, setAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
 import type { PaletteEntry } from './CommandPalette';
@@ -131,13 +131,10 @@ function requestEntries(tr: Translate): PaletteEntry[] {
 
 /** The sections of Settings and their rows. The rows of the shortcuts are left out: they have the names of the actions. */
 export function settingsEntries(tr: Translate): PaletteEntry[] {
-  const flags = featureFlags();
-  const isOn = ({ feature }: { feature?: keyof typeof flags }) => !feature || flags[feature];
   const kind = tr('Ustawienia');
-  return orderedSettingsSections().filter(isOn).flatMap((section) => {
+  return visibleSections({ state: getS(), flags: featureFlags(), platform: window.mc.platform }).flatMap((section) => {
     const title = tr(section.titleKey);
-    const shown = section.id === 'shortcuts' ? [] : section.rows.filter((row) => isOn(row) && row.titleKey !== section.titleKey);
-    const rows = searchableRows([{ ...section, rows: shown }], window.mc.platform === 'darwin' ? 'darwin' : 'win32');
+    const rows = searchableRows([{ ...section, rows: section.id === 'shortcuts' ? [] : section.rows.filter((row) => row.titleKey !== section.titleKey) }]);
     return [
       { kind, title, icon: section.icon, run: () => openSettings(section.id) },
       ...rows.map((row): PaletteEntry => {

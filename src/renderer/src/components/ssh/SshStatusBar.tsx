@@ -153,7 +153,7 @@ function Bar({ cell }: { cell: Cell }) {
     e.stopPropagation();
     const shownItems = shownBarItems(toggles);
     const entries: MenuItem[] = [
-      { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
+      { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > Zaawansowane.')); } },
       { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
       { separator: true },
       { header: tr('Elementy paska') },

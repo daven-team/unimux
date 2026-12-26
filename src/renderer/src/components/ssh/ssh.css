@@ -111,13 +111,6 @@
 .ssh-known-main > .ssh-key-type { margin: 0; }
 .ssh-known-host { min-width: 0; color: var(--text-primary); font-size: var(--text-md); overflow-wrap: anywhere; }
 .ssh-known-date { color: var(--text-secondary); font-size: var(--text-xs); }
-/* Settings > SSH: one entry per grid row (host, type, date and the button, the fingerprint across the whole width below). */
-.ssh-known { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.ssh-known tbody { display: block; }
-.ssh-known tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: baseline; border-bottom: 1px solid var(--border-subtle); }
-.ssh-known tr:last-child { border-bottom: 0; }
-.ssh-known td { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
-.ssh-known td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; padding-top: 0; }
 
 /* A narrow view (a small window with a side panel): less padding, so the host column keeps its room. */
 @container (max-width: 640px) {

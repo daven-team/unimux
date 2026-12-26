@@ -210,7 +210,7 @@ describe('providers page', () => {
 
   it('is a Settings section whose rows the page renders', async () => {
     const section = registry.SETTINGS_SECTIONS.find((s: { id: string }) => s.id === 'providers');
-    expect([section.titleKey, section.icon, section.group]).toEqual(['Dostawcy', 'plug', 'agents']);
+    expect([section.titleKey, section.icon, section.group]).toEqual(['Dostawcy i konta', 'plug', 'app']);
     // The two Codex rows of the switcher show only while it covers Codex.
     store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, codex: true } }));
     const { container, unmount } = await mount(h(context.Provider, { value: 'providers' }, h(page.default)));

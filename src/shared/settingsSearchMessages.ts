@@ -2,7 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key. The group title "Aplikacja" is in
 // monitorMessages, "Agenci" in automationMessages.
 export const settingsSearchMessages = {
-  'Połączenia': ['Connections', 'Verbindungen', 'Conexiones', 'Connexions', 'Ligações'],
   'Dostawcy': ['Providers', 'Anbieter', 'Proveedores', 'Fournisseurs', 'Fornecedores'],
   'Wygląd': ['Appearance', 'Darstellung', 'Apariencia', 'Apparence', 'Aparência'],
   'Wyniki wyszukiwania': ['Search results', 'Suchergebnisse', 'Resultados de la búsqueda', 'Résultats de la recherche', 'Resultados da pesquisa'],

@@ -54,4 +54,3 @@
 
 /* Settings > SSH: the items of the bar as a row of checkboxes. */
 .ssh-bar-setting-items { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3) var(--space-6); }
-.ssh-bar-setting-off { opacity: .45; }

@@ -17,7 +17,7 @@ beforeAll(async () => {
   React = await import('react');
   ({ ConfirmHost: host } = await load('ui/ConfirmDialog'));
   ({ withFolderTrust } = await load('agent/folderTrust'));
-  ({ TrustedFoldersRow: row } = await load('agent/TrustedFoldersRow'));
+  ({ TrustedFoldersPage: row } = await load('agent/TrustedFoldersPage'));
   ({ toastRows } = await load('ui/Toast'));
   const store = await load('store');
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } }));
@@ -112,6 +112,6 @@ describe('trusted folders in the settings', () => {
   it('says when there are none', async () => {
     trustedFolders.mockResolvedValue([]);
     mounted = await mount(React.createElement(row));
-    expect(mounted.container.textContent).toContain('No folder has been trusted yet.');
+    expect(mounted.container.textContent).toContain('No trusted folders');
   });
 });

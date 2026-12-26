@@ -1,3 +1,93 @@
 // The sections of the settings.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const settingsCalmMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const settingsCalmMessages = {
+  // The sections and what opens in them.
+  'Sekcja ustawień': ['Settings section', 'Einstellungsbereich', 'Sección de ajustes', 'Section des paramètres', 'Secção das definições'],
+  'Ten komputer': ['This computer', 'Dieser Computer', 'Este equipo', 'Cet ordinateur', 'Este computador'],
+  'Czaty': ['Chats', 'Chats', 'Chats', 'Chats', 'Chats'],
+  'Powiadomienia': ['Notifications', 'Benachrichtigungen', 'Notificaciones', 'Notifications', 'Notificações'],
+  'Skróty': ['Shortcuts', 'Tastenkürzel', 'Atajos', 'Raccourcis', 'Atalhos'],
+  'Dostawcy i konta': ['Providers and accounts', 'Anbieter und Konten', 'Proveedores y cuentas', 'Fournisseurs et comptes', 'Fornecedores e contas'],
+  'Działanie aplikacji': ['App behaviour', 'App-Verhalten', 'Comportamiento de la app', 'Comportement de l’app', 'Comportamento da app'],
+  'Terminal i SSH': ['Terminal and SSH', 'Terminal und SSH', 'Terminal y SSH', 'Terminal et SSH', 'Terminal e SSH'],
+  'Nie udało się zapisać.': ['Could not save.', 'Speichern fehlgeschlagen.', 'No se pudo guardar.', 'Enregistrement impossible.', 'Não foi possível guardar.'],
+
+  // Ogólne, Wygląd.
+  'Język': ['Language', 'Sprache', 'Idioma', 'Langue', 'Idioma'],
+  'Jest nowa wersja {version}': ['Version {version} is available', 'Version {version} ist verfügbar', 'La versión {version} está disponible', 'La version {version} est disponible', 'A versão {version} está disponível'],
+  'Gęstość': ['Density', 'Dichte', 'Densidad', 'Densité', 'Densidade'],
+  'Rozmiar tekstu terminala': ['Terminal text size', 'Textgröße im Terminal', 'Tamaño del texto del terminal', 'Taille du texte du terminal', 'Tamanho do texto do terminal'],
+  'czcionka': ['font', 'Schrift', 'fuente', 'police', 'tipo de letra'],
+
+  // Czaty.
+  'Klawisz wysyłania': ['Send key', 'Sendetaste', 'Tecla para enviar', 'Touche d’envoi', 'Tecla de envio'],
+  'enter': ['enter', 'Eingabetaste', 'intro', 'entrée', 'enter'],
+  'Nowe czaty': ['New chats', 'Neue Chats', 'Chats nuevos', 'Nouveaux chats', 'Novos chats'],
+  'Działaj samodzielnie w projekcie': ['Work on its own in the project', 'Im Projekt selbstständig arbeiten', 'Trabajar por su cuenta en el proyecto', 'Agir seul dans le projet', 'Agir sozinho no projeto'],
+  'Kroki agenta': ['Agent steps', 'Schritte des Agenten', 'Pasos del agente', 'Étapes de l’agent', 'Passos do agente'],
+
+  // Powiadomienia.
+  'Sygnał systemu': ['System sound', 'Systemton', 'Sonido del sistema', 'Son du système', 'Som do sistema'],
+
+  // Działanie aplikacji.
+  'Uruchamiaj unimux razem z systemem': ['Start unimux with the system', 'unimux mit dem System starten', 'Iniciar unimux con el sistema', 'Lancer unimux avec le système', 'Iniciar o unimux com o sistema'],
+  'Startuje po cichu, bez otwierania okna.': ['It starts quietly, without opening a window.', 'Startet leise, ohne ein Fenster zu öffnen.', 'Arranca en silencio, sin abrir una ventana.', 'Démarre discrètement, sans ouvrir de fenêtre.', 'Arranca em silêncio, sem abrir uma janela.'],
+  'Wyłączone w Menedżerze zadań. Włącz tutaj, aby przywrócić.': ['Turned off in Task Manager. Turn on here to restore.', 'Im Task-Manager ausgeschaltet. Hier einschalten, um es wiederherzustellen.', 'Desactivado en el Administrador de tareas. Actívalo aquí para restaurarlo.', 'Désactivé dans le Gestionnaire des tâches. Activez ici pour rétablir.', 'Desativado no Gestor de Tarefas. Ative aqui para repor.'],
+  'Ten komputer nie pozwala tego ustawić.': ['This computer does not allow this.', 'Dieser Computer lässt das nicht zu.', 'Este equipo no lo permite.', 'Cet ordinateur ne le permet pas.', 'Este computador não permite isto.'],
+  'Zostaw unimux w tle po zamknięciu okna': ['Keep unimux running after the window closes', 'unimux nach dem Schließen im Hintergrund lassen', 'Mantener unimux en segundo plano al cerrar', 'Garder unimux en arrière-plan après la fermeture', 'Manter o unimux em segundo plano ao fechar'],
+  'Agenci i zaplanowane zadania pracują dalej.': ['Agents and scheduled tasks keep working.', 'Agenten und geplante Aufgaben arbeiten weiter.', 'Los agentes y las tareas programadas siguen.', 'Les agents et les tâches planifiées continuent.', 'Os agentes e as tarefas agendadas continuam.'],
+  'Nie usypiaj komputera': ['Keep the computer awake', 'Computer wach halten', 'Mantener el equipo activo', 'Garder l’ordinateur éveillé', 'Manter o computador ativo'],
+  'Gdy agenci pracują': ['While agents work', 'Wenn Agenten arbeiten', 'Mientras los agentes trabajan', 'Quand des agents travaillent', 'Enquanto os agentes trabalham'],
+  'Zawsze, gdy działa unimux': ['Whenever unimux runs', 'Immer, wenn unimux läuft', 'Siempre que unimux esté abierto', 'Tant qu’unimux est ouvert', 'Sempre que o unimux estiver aberto'],
+  'Nigdy': ['Never', 'Nie', 'Nunca', 'Jamais', 'Nunca'],
+  'Tylko przy zasilaniu z sieci. Ekran może się wyłączyć.': ['Only on mains power. The screen may turn off.', 'Nur im Netzbetrieb. Der Bildschirm darf ausgehen.', 'Solo con corriente. La pantalla puede apagarse.', 'Sur secteur seulement. L’écran peut s’éteindre.', 'Só com o carregador ligado. O ecrã pode desligar-se.'],
+  'Ekran może się wyłączyć.': ['The screen may turn off.', 'Der Bildschirm darf ausgehen.', 'La pantalla puede apagarse.', 'L’écran peut s’éteindre.', 'O ecrã pode desligar-se.'],
+  'Wyspa': ['Island', 'Insel', 'Isla', 'Îlot', 'Ilha'],
+  'Mała pigułka u góry ekranu.': ['A small pill at the top of the screen.', 'Eine kleine Pille oben am Bildschirm.', 'Una pequeña píldora arriba en la pantalla.', 'Une petite pastille en haut de l’écran.', 'Uma pequena pílula no topo do ecrã.'],
+  'Dok agentów': ['Agent dock', 'Agenten-Dock', 'Dock de agentes', 'Dock des agents', 'Doca de agentes'],
+  'Twoi agenci przy krawędzi ekranu.': ['Your agents at the edge of the screen.', 'Deine Agenten am Bildschirmrand.', 'Tus agentes en el borde de la pantalla.', 'Vos agents au bord de l’écran.', 'Os seus agentes na margem do ecrã.'],
+  'autostart': ['autostart', 'Autostart', 'inicio automático', 'démarrage automatique', 'arranque automático'],
+  'zasobnik': ['tray', 'Infobereich', 'bandeja', 'zone de notification', 'bandeja'],
+  'tło': ['background', 'Hintergrund', 'segundo plano', 'arrière-plan', 'segundo plano'],
+  'zamykanie': ['closing', 'Schließen', 'cerrar', 'fermeture', 'fechar'],
+  'uśpienie': ['sleep', 'Ruhezustand', 'suspensión', 'veille', 'suspensão'],
+  'bateria': ['battery', 'Akku', 'batería', 'batterie', 'bateria'],
+
+  // Terminal i SSH.
+  'Powłoka': ['Shell', 'Shell', 'Shell', 'Shell', 'Shell'],
+  'Przywracaj połączenia SSH': ['Restore SSH connections', 'SSH-Verbindungen wiederherstellen', 'Restaurar las conexiones SSH', 'Rétablir les connexions SSH', 'Restaurar as ligações SSH'],
+  'Po ponownym uruchomieniu unimux.': ['After unimux restarts.', 'Nach einem Neustart von unimux.', 'Al reiniciar unimux.', 'Après un redémarrage d’unimux.', 'Após reiniciar o unimux.'],
+  'Zapamiętane hasła kluczy': ['Remembered key passphrases', 'Gemerkte Schlüsselpasswörter', 'Contraseñas de claves recordadas', 'Phrases secrètes mémorisées', 'Palavras-passe de chaves memorizadas'],
+  'Historia poleceń SSH': ['SSH command history', 'SSH-Befehlsverlauf', 'Historial de comandos SSH', 'Historique des commandes SSH', 'Histórico de comandos SSH'],
+  'Wszystkie hosty': ['All hosts', 'Alle Hosts', 'Todos los hosts', 'Tous les hôtes', 'Todos os hosts'],
+  'Tylko do odczytu: nie da się zapisać pliku {file}': ['Read-only: cannot write the file {file}', 'Schreibgeschützt: Die Datei {file} lässt sich nicht speichern', 'Solo lectura: no se puede guardar el archivo {file}', 'Lecture seule : impossible d’enregistrer le fichier {file}', 'Só de leitura: não é possível guardar o ficheiro {file}'],
+  'Motyw dla wszystkich hostów zmienisz w Ustawienia > Terminal i SSH.': ['Change the theme of all hosts in Settings > Terminal and SSH.', 'Das Design aller Hosts änderst du unter Einstellungen > Terminal und SSH.', 'Cambia el tema de todos los hosts en Ajustes > Terminal y SSH.', 'Changez le thème de tous les hôtes dans Paramètres > Terminal et SSH.', 'Altere o tema de todos os hosts em Definições > Terminal e SSH.'],
+
+  // Zaawansowane and the lists that open from it.
+  'Własne polecenia terminala': ['Custom terminal commands', 'Eigene Terminalbefehle', 'Comandos de terminal propios', 'Commandes de terminal personnalisées', 'Comandos de terminal próprios'],
+  'Własne serwery MCP': ['Custom MCP servers', 'Eigene MCP-Server', 'Servidores MCP propios', 'Serveurs MCP personnalisés', 'Servidores MCP próprios'],
+  'Brak zaufanych folderów': ['No trusted folders', 'Keine vertrauenswürdigen Ordner', 'No hay carpetas de confianza', 'Aucun dossier approuvé', 'Sem pastas de confiança'],
+  'Zaufane strony': ['Trusted sites', 'Vertrauenswürdige Seiten', 'Sitios de confianza', 'Sites approuvés', 'Sites de confiança'],
+  'Brak zaufanych stron': ['No trusted sites', 'Keine vertrauenswürdigen Seiten', 'No hay sitios de confianza', 'Aucun site approuvé', 'Sem sites de confiança'],
+  'Skrypty kart': ['Card scripts', 'Kartenskripte', 'Scripts de las tarjetas', 'Scripts des cartes', 'Scripts dos cartões'],
+  'Wstrzymaj wszystkie skrypty': ['Pause all scripts', 'Alle Skripte anhalten', 'Pausar todos los scripts', 'Suspendre tous les scripts', 'Pausar todos os scripts'],
+  'Wstrzymane': ['Paused', 'Angehalten', 'En pausa', 'En pause', 'Em pausa'],
+  'Także skrypty harmonogramu i przepływów pracy. Karty zachowują ostatnie wartości.': ['Also those of schedules and workflows. Cards keep their last values.', 'Auch die von Zeitplan und Workflows. Karten behalten ihre letzten Werte.', 'También los de tareas y flujos. Las tarjetas conservan sus valores.', 'Aussi ceux du planning et des workflows. Les cartes gardent leurs valeurs.', 'Também os de tarefas e fluxos. Os cartões mantêm os valores.'],
+  'Zapytania SQL, które zawsze pytają': ['SQL queries that always ask', 'SQL-Abfragen, die immer nachfragen', 'Consultas SQL que siempre preguntan', 'Requêtes SQL qui demandent toujours', 'Consultas SQL que perguntam sempre'],
+  'Funkcje PostgreSQL': ['PostgreSQL functions', 'PostgreSQL-Funktionen', 'Funciones de PostgreSQL', 'Fonctions PostgreSQL', 'Funções PostgreSQL'],
+  'Jedna nazwa w wierszu. nazwa* obejmuje każdą, która tak się zaczyna.': ['One name per line. name* covers every name that starts with it.', 'Ein Name pro Zeile. name* gilt für alle, die so beginnen.', 'Un nombre por línea. nombre* incluye los que empiezan así.', 'Un nom par ligne. nom* couvre ceux qui commencent ainsi.', 'Um nome por linha. nome* abrange os que começam assim.'],
+  'Te pytają zawsze:': ['These always ask:', 'Diese fragen immer nach:', 'Estas siempre preguntan:', 'Celles-ci demandent toujours :', 'Estas perguntam sempre:'],
+  'Historia terminala (wiersze)': ['Terminal history (lines)', 'Terminalverlauf (Zeilen)', 'Historial del terminal (líneas)', 'Historique du terminal (lignes)', 'Histórico do terminal (linhas)'],
+  '{count} (domyślnie)': ['{count} (default)', '{count} (Standard)', '{count} (predeterminado)', '{count} (par défaut)', '{count} (predefinição)'],
+  'Obrazy i pliki rozmów': ['Pictures and files of chats', 'Bilder und Dateien der Chats', 'Imágenes y archivos de los chats', 'Images et fichiers des chats', 'Imagens e ficheiros dos chats'],
+  'Zapisana historia': ['Saved history', 'Gespeicherter Verlauf', 'Historial guardado', 'Historique enregistré', 'Histórico guardado'],
+  'Sejf haseł': ['Password vault', 'Passworttresor', 'Almacén de contraseñas', 'Coffre de mots de passe', 'Cofre de palavras-passe'],
+  'Klucze i hasła znikają po zamknięciu aplikacji.': ['Keys and passwords are gone once the app closes.', 'Schlüssel und Passwörter gehen beim Schließen der App verloren.', 'Las claves y contraseñas se pierden al cerrar la app.', 'Les clés et mots de passe disparaissent à la fermeture.', 'As chaves e palavras-passe perdem-se ao fechar a app.'],
+  'Używaj karty graficznej': ['Use the graphics card', 'Grafikkarte verwenden', 'Usar la tarjeta gráfica', 'Utiliser la carte graphique', 'Usar a placa gráfica'],
+  'Wyłącz, gdy widzisz czarne plamy lub migotanie. Działa po ponownym uruchomieniu.': ['Turn off if you see black patches or flicker. Needs a restart.', 'Bei schwarzen Flecken oder Flackern ausschalten. Wirkt nach einem Neustart.', 'Desactívala si ves manchas negras o parpadeo. Requiere reiniciar.', 'À désactiver si l’écran scintille ou noircit. Demande un redémarrage.', 'Desative se vir manchas pretas ou cintilação. Requer reiniciar.'],
+  'Włączone': ['On', 'An', 'Activado', 'Activé', 'Ativado'],
+  'Ustawienia z poprzedniej wersji': ['Settings from the previous version', 'Einstellungen der vorigen Version', 'Ajustes de la versión anterior', 'Paramètres de la version précédente', 'Definições da versão anterior'],
+  'Ustawienia z poprzedniej wersji ({n})': ['Settings from the previous version ({n})', 'Einstellungen der vorigen Version ({n})', 'Ajustes de la versión anterior ({n})', 'Paramètres de la version précédente ({n})', 'Definições da versão anterior ({n})'],
+  'Przywrócono domyślne': ['Defaults restored', 'Standard wiederhergestellt', 'Valores predeterminados restaurados', 'Valeurs par défaut rétablies', 'Predefinições repostas'],
+  'Komórki z ukrytym paskiem': ['Cells with the bar hidden', 'Zellen mit ausgeblendeter Leiste', 'Celdas con la barra oculta', 'Cellules avec la barre masquée', 'Células com a barra oculta'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

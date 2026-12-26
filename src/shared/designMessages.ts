@@ -9,7 +9,6 @@ export const designMessages = {
   '{row}: więcej komórek': ['{row}: more cells', '{row}: mehr Zellen', '{row}: más celdas', '{row} : plus de cellules', '{row}: mais células'],
   // Settings > Wygląd.
   'Odstęp między komórkami': ['Space between cells', 'Abstand zwischen Zellen', 'Espacio entre celdas', 'Espace entre les cellules', 'Espaço entre células'],
-  'Gęstość interfejsu': ['Interface density', 'Oberflächendichte', 'Densidad de la interfaz', 'Densité de l’interface', 'Densidade da interface'],
   'Wygodna': ['Comfortable', 'Komfortabel', 'Cómoda', 'Confortable', 'Confortável'],
   'Zwarta': ['Compact', 'Kompakt', 'Compacta', 'Compacte', 'Compacta'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

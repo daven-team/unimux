@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { Card } from '../ui';
+import { Button, Card } from '../ui';
+import type { SettingsPageId } from '../settings/registry';
 import '../settings/settings.css';
 
 /** 1.3.0: the id of the Settings section a row is rendered in (SettingsPage provides it around each section). */
@@ -20,8 +21,7 @@ export const useSettingsRowAttrs = (rowId: string) => settingsRowAttrs(useContex
 
 /**
  * One setting: its title and hint on the left, the control on the right. `rowId` is the row's id in its section: the
- * control's `htmlFor` without `settings-` (`settings-scrollback` is `scrollback`), else the kebab of its English title. The rows
- * of "Wygląd" are named by plan 02 (`cellGap`, `density`, `fontSize`).
+ * control's `htmlFor` without `settings-` (`settings-scrollback` is `scrollback`), else the kebab of its English title.
  */
 export function SettingRow({ rowId, title, hint, htmlFor, children }: { rowId: string; title: ReactNode; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
   const marks = useSettingsRowAttrs(rowId);
@@ -38,6 +38,24 @@ export function SettingRow({ rowId, title, hint, htmlFor, children }: { rowId: s
 export function SettingsRowSection({ rowId, className, children }: { rowId: string; className?: string; children: ReactNode }) {
   const marks = useSettingsRowAttrs(rowId);
   return <section {...marks} className={className}>{children}</section>;
+}
+
+/** Opens the page of a list inside the section (SettingsPage provides it). */
+export const SettingsPageContext = createContext<(page: SettingsPageId) => void>(() => undefined);
+
+/** The row a link or the search is on its way to: a closed list opens for it (SettingsPage provides it). */
+export const SettingsTargetContext = createContext<string | null>(null);
+
+/** A row that opens a page: its title, what is there now and an arrow. The whole row is the button. */
+export function SettingLink({ rowId, title, value, page, onOpen }: { rowId: string; title: string; value?: ReactNode; page?: SettingsPageId; onOpen?: () => void }) {
+  const marks = useSettingsRowAttrs(rowId);
+  const openPage = useContext(SettingsPageContext);
+  return <div {...marks} className="setting-link">
+    <Button variant="ghost" iconRight="chevron-right" onClick={() => (page ? openPage(page) : onOpen?.())}>
+      <span className="setting-link-title">{title}</span>
+      {value !== undefined && value !== '' && <span className="setting-link-value">{value}</span>}
+    </Button>
+  </div>;
 }
 
 /** The card of settings rows, one under another with a line between them. */

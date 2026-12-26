@@ -38,12 +38,12 @@ export const usageLedgerMessages = {
     "Certains modèles n'ont pas de prix ({models}) ; le coût ne les inclut pas.",
     'Alguns modelos não têm preço ({models}); o custo não os inclui.',
   ],
-  'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawieniach, w sekcji Użycie.': [
-    'The price of your {providers} plan is not known, so "Actually paid", the savings and the value per $1 leave it out. You can choose the plan in Settings, under Usage.',
-    'Der Preis deines Plans bei {providers} ist nicht bekannt, daher fehlt er in „Tatsächlich bezahlt“, der Ersparnis und dem Wert pro 1 $. Du kannst den Plan in den Einstellungen unter Nutzung wählen.',
-    'No se sabe cuánto cuesta tu plan de {providers}, así que «Pagado realmente», el ahorro y el valor por 1 $ no lo incluyen. Puedes elegir el plan en Ajustes, en la sección Uso.',
-    "Le prix de votre forfait {providers} n'est pas connu : « Réellement payé », l'économie et la valeur pour 1 $ ne l'incluent donc pas. Vous pouvez choisir le forfait dans Paramètres, section Utilisation.",
-    'Não se sabe quanto custa o plano {providers}, por isso "Pago de facto", a poupança e o valor por 1 $ não o incluem. Pode escolher o plano em Definições, na secção Uso.',
+  'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawienia > Zaawansowane.': [
+    'The price of your {providers} plan is not known, so "Actually paid", the savings and the value per $1 leave it out. You can choose the plan in Settings > Advanced.',
+    'Der Preis deines Plans bei {providers} ist nicht bekannt, daher fehlt er in „Tatsächlich bezahlt“, der Ersparnis und dem Wert pro 1 $. Du kannst den Plan unter Einstellungen > Erweitert wählen.',
+    'No se sabe cuánto cuesta tu plan de {providers}, así que «Pagado realmente», el ahorro y el valor por 1 $ no lo incluyen. Puedes elegir el plan en Ajustes > Avanzado.',
+    "Le prix de votre forfait {providers} n'est pas connu : « Réellement payé », l'économie et la valeur pour 1 $ ne l'incluent donc pas. Vous pouvez choisir le forfait dans Paramètres > Avancé.",
+    'Não se sabe quanto custa o plano {providers}, por isso "Pago de facto", a poupança e o valor por 1 $ não o incluem. Pode escolher o plano em Definições > Avançado.',
   ],
   'Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.': [
     'A newer unimux version wrote the usage log; it is shown unchanged.',

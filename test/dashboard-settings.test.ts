@@ -40,7 +40,7 @@ beforeAll(async () => {
   [section, store] = await Promise.all([load('settings/sections/DashboardSection'), load('store')]);
   react = await import('react');
   server = await import('react-dom/server');
-  inSettings = () => react.createElement(context.SettingsSectionContext.Provider, { value: 'dashboard' }, react.createElement(section.DashboardSection));
+  inSettings = () => react.createElement(context.SettingsSectionContext.Provider, { value: 'advanced' }, react.createElement(section.DashboardSection));
 }, 60000);
 
 const script = (more: Partial<ScriptInfo> = {}): ScriptInfo => ({
@@ -69,7 +69,7 @@ describe('DashboardScriptsList', () => {
   it('lists the scripts with owner, interval, consent and actions', () => {
     const m = html(list([script({ consent: 'changed' })]));
     for (const part of ['Open PRs', 'Builder', 'every 15 min', 'node .unimux/dashboard/prs.js', en('Skrypt się zmienił'), en('Pokaż zgodę'),
-      en('Wstrzymaj odświeżanie'), en('Odśwież teraz'), 'data-settings-row="dashboard.scripts"']) expect(m).toContain(part);
+      en('Wstrzymaj odświeżanie'), en('Odśwież teraz')]) expect(m).toContain(part);
   });
   it('has a class of its own: the button of the Dashboard that opens it moves to the right', () => {
     const m = html(list([script()]));
@@ -102,7 +102,7 @@ describe('the section', () => {
   it('pauses and resumes every script', async () => {
     scripts.mockResolvedValue([script()]);
     mounted = await mount(inSettings());
-    const control = document.querySelector<HTMLElement>('[data-settings-row="dashboard.scriptsPaused"] [role="switch"]')!;
+    const control = document.querySelector<HTMLElement>('[data-settings-row="advanced.scriptsPaused"] [role="switch"]')!;
     expect([control.getAttribute('aria-checked'), button('a', 'run')!.disabled]).toEqual(['false', false]);
     await click(control);
     expect([paused(), control.getAttribute('aria-checked'), button('a', 'run')!.disabled]).toEqual([true, 'true', true]);
@@ -130,7 +130,7 @@ describe('the section', () => {
     for (const id of ['a', 'b']) expect(row(id).querySelectorAll('button')).toHaveLength(0);
     expect(mounted.container.textContent).toContain(en('Pulpit jest teraz tylko do odczytu.'));
     // It is a setting, not a part of the dashboard.
-    expect(document.querySelector('[data-settings-row="dashboard.scriptsPaused"] [role="switch"]')).not.toBeNull();
+    expect(document.querySelector('[data-settings-row="advanced.scriptsPaused"] [role="switch"]')).not.toBeNull();
   });
   it('reads the list again after a change and after a question, and the newest answer counts', async () => {
     mounted = await mount(inSettings());
@@ -156,14 +156,5 @@ describe('the section', () => {
     scripts.mockRejectedValue(new Error('no'));
     mounted = await mount(inSettings());
     expect(mounted.container.textContent).toContain(en('Nie udało się wczytać tego widoku.'));
-  });
-});
-
-describe('the registry entry', () => {
-  it('is in the agents group behind the dashboard feature', async () => {
-    const { SETTINGS_SECTIONS } = await import(/* @vite-ignore */ `${base}settings/registry`);
-    const entry = SETTINGS_SECTIONS.find((s: { id: string }) => s.id === 'dashboard');
-    expect(entry).toMatchObject({ titleKey: 'Pulpit', icon: 'dashboard', group: 'agents', feature: 'dashboard' });
-    expect(entry.rows.map((r: { id: string }) => r.id)).toEqual(['scriptsPaused', 'scripts']);
   });
 });

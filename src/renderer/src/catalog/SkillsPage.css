@@ -26,10 +26,6 @@
 .catalog-skill__problems { margin: 0; padding-left: var(--space-6); }
 .catalog-skill__problems > li:only-child { margin-left: calc(-1 * var(--space-6)); list-style: none; }
 
-/* Settings: a line per skill. */
-.catalog-skill-lines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.catalog-skill-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-5); padding: var(--space-3) 0; }
-
 .catalog-skill-editor__form { display: flex; flex-direction: column; gap: var(--space-5); height: min(600px, 100vh - 240px); min-height: 280px; }
 .catalog-skill-editor__form > * { flex: none; }
 .catalog-skill-editor__form > .catalog-skill-editor__text { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-height: 180px; }

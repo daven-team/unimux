@@ -1,46 +1,75 @@
-// Settings, section "Terminal": shell, scrollback and the background start of sessions. Moved from SettingsPage
-// (1.3.0 settings registry); the row ids are declared in settings/registry.ts.
+// Settings, section "Terminal i SSH": the shell of new terminals and what the terminals of servers share. The row ids are
+// declared in settings/registry.ts.
+import { useEffect, useState } from 'react';
 import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
-import { update, useStore } from '../../store';
-import { Select } from '../../ui';
-import { updateSettings } from '../../../../shared/state';
-import type { ShellKind } from '../../../../shared/types';
+import { askChoice, toast, update, useStore } from '../../store';
+import { forgetHistory } from '../../terminals/sshAutocomplete';
+import { Button, openMenuAt, Select, Switch } from '../../ui';
+import type { SshHistoryStatus } from '../../../../shared/commandHistory';
 import { shellsForPlatform } from '../../../../shared/platform';
-import { BACKGROUND_LOAD_MODES, BACKGROUND_MAX_CELLS, normalizeBackgroundLoad, type BackgroundLoadMode } from '../../../../shared/backgroundLoad';
-import type { MessageKey } from '../../../../shared/i18n';
-import { DEFAULT_SCROLLBACK_LINES, normalizeScrollback, SCROLLBACK_CHOICES } from '../../../../shared/terminalLimits';
+import { SSH_THEMES, sshThemeById, type SshThemeId } from '../../../../shared/sshThemes';
+import { updateSettings } from '../../../../shared/state';
+import type { Settings, ShellKind } from '../../../../shared/types';
 
-const BACKGROUND_LABEL: Record<BackgroundLoadMode, MessageKey> = { visible: 'Tylko widoczne (jak dotąd)', project: 'Zakładki aktywnego projektu', all: 'Wszystkie projekty' };
-const BACKGROUND_HINT: Record<BackgroundLoadMode, MessageKey> = {
-  visible: 'Sesje startują dopiero po otwarciu zakładki. Zakładki bez uruchomionych sesji nie pokazują statusu ani alertów.',
-  project: 'Pozostałe zakładki aktywnego projektu startują w tle (do {max} sesji po uruchomieniu). Inne projekty i reszta sesji startują po otwarciu.',
-  all: 'Zakładki wszystkich projektów startują w tle, po kolei (do {max} sesji po uruchomieniu). Reszta startuje po otwarciu. Zużywa więcej pamięci i procesora.',
-};
+/** The commands remembered for the hints, host by host; a file that cannot be written says why. */
+function CommandHistoryRow() {
+  const { tr } = useI18n();
+  const hosts = useStore((st) => st.s.sshHosts);
+  const [status, setStatus] = useState<SshHistoryStatus | null>(null);
+  const load = () => void window.mc.sshHistory.status().then(setStatus, () => setStatus({ counts: {}, readOnly: false, file: '' }));
+  useEffect(load, []);
+  const withHistory = hosts.filter((h) => (status?.counts[h.id] ?? 0) > 0);
+
+  const clear = async (hostId: string | null) => {
+    const host = hostId ? hosts.find((h) => h.id === hostId) : undefined;
+    const question = host ? tr('Wyczyścić historię poleceń hosta {name}?', { name: host.label }) : tr('Wyczyścić historię poleceń wszystkich hostów?');
+    const choice = await askChoice(question, tr('Zapamiętane polecenia znikną z podpowiedzi.'), [{ label: tr('Wyczyść historię poleceń'), value: 'yes', danger: true }]);
+    if (choice !== 'yes') return;
+    const result = await window.mc.sshHistory.clear(hostId).catch(() => ({ ok: false }));
+    forgetHistory(hostId);
+    toast(result.ok ? tr('Historia poleceń wyczyszczona') : tr('Nie udało się wyczyścić historii poleceń'), result.ok ? 'info' : 'error');
+    load();
+  };
+
+  const label = `${tr('Wyczyść')}: ${tr('Historia poleceń SSH')}`;
+  return (
+    <SettingRow rowId="clear-all-command-history" title={tr('Historia poleceń SSH')} hint={status?.readOnly && status.file
+      ? <span role="alert">{tr('Tylko do odczytu: nie da się zapisać pliku {file}', { file: status.file })}</span> : undefined}>
+      {status && withHistory.length === 0 && <span className="setting-value">{tr('Brak')}</span>}
+      {withHistory.length === 1 && <Button disabled={status?.readOnly} aria-label={label} onClick={() => void clear(withHistory[0].id)}>{tr('Wyczyść')}</Button>}
+      {withHistory.length > 1 && (
+        <Button iconRight="chevron-down" disabled={status?.readOnly} aria-label={label} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
+          ...withHistory.map((h) => ({ id: h.id, label: h.label, onSelect: () => void clear(h.id) })),
+          { separator: true as const },
+          { id: 'all', label: tr('Wszystkie hosty'), danger: true, onSelect: () => void clear(null) },
+        ])}>{tr('Wyczyść')}</Button>
+      )}
+    </SettingRow>
+  );
+}
 
 export function TerminalSection() {
-  const { tr, language } = useI18n();
+  const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
-  const setSetting = (patch: Partial<typeof settings>) => update((st) => updateSettings(st, patch));
+  const setSetting = (patch: Partial<Settings>) => update((st) => updateSettings(st, patch));
   return <SettingsGroup>
-    <SettingRow rowId="shell" title={tr('Shell')} htmlFor="settings-shell" hint={tr('Powłoka uruchamiana w nowych komórkach shell.')}>
+    <SettingRow rowId="shell" title={tr('Powłoka')} htmlFor="settings-shell">
       <Select id="settings-shell" value={settings.shell} onChange={(e) => setSetting({ shell: e.target.value as ShellKind })}>
         {shellsForPlatform(window.mc.platform).map((shell) => <option key={shell.code} value={shell.code}>{shell.name}</option>)}
       </Select>
     </SettingRow>
-    <SettingRow rowId="scrollback" title={tr('Historia przewijania terminala')} htmlFor="settings-scrollback" hint={tr('Ile wierszy historii trzyma każdy terminal. Więcej wierszy to więcej pamięci. Zmiana działa od razu we wszystkich terminalach; zmniejszenie usuwa najstarsze wiersze.')}>
-      <Select id="settings-scrollback" value={settings.scrollbackLines}
-        onChange={(e) => setSetting({ scrollbackLines: normalizeScrollback(Number(e.target.value)) })}>
-        {SCROLLBACK_CHOICES.map((lines) => <option key={lines} value={lines}>
-          {tr(lines === DEFAULT_SCROLLBACK_LINES ? '{count} wierszy (domyślnie)' : '{count} wierszy', { count: lines.toLocaleString(language) })}
-        </option>)}
+    <SettingRow rowId="ssh-theme" title={tr('Motyw terminala SSH')} htmlFor="settings-ssh-theme">
+      <Select id="settings-ssh-theme" value={sshThemeById(settings.sshTheme).id} onChange={(e) => setSetting({ sshTheme: e.target.value as SshThemeId })}>
+        {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
       </Select>
     </SettingRow>
-    <SettingRow rowId="background-load" title={tr('Wczytywanie sesji w tle po uruchomieniu')} htmlFor="settings-background-load" hint={tr(BACKGROUND_HINT[settings.backgroundLoad], { max: BACKGROUND_MAX_CELLS })}>
-      <Select id="settings-background-load" value={settings.backgroundLoad}
-        onChange={(e) => setSetting({ backgroundLoad: normalizeBackgroundLoad(e.target.value) })}>
-        {BACKGROUND_LOAD_MODES.map((mode) => <option key={mode} value={mode}>{tr(BACKGROUND_LABEL[mode])}</option>)}
-      </Select>
+    <SettingRow rowId="ssh-restore" title={tr('Przywracaj połączenia SSH')} htmlFor="settings-ssh-restore" hint={tr('Po ponownym uruchomieniu unimux.')}>
+      <Switch id="settings-ssh-restore" label={tr('Przywracaj połączenia SSH')} checked={settings.sshRestoreSessions === true} onChange={(on) => setSetting({ sshRestoreSessions: on })} />
     </SettingRow>
+    <SettingRow rowId="forget-remembered-key-passphrases" title={tr('Zapamiętane hasła kluczy')}>
+      <Button aria-label={`${tr('Zapomnij')}: ${tr('Zapamiętane hasła kluczy')}`} onClick={() => void window.mc.ssh.forgetPassphrases().then(() => toast(tr('Zapomniano zapamiętane hasła kluczy')))}>{tr('Zapomnij')}</Button>
+    </SettingRow>
+    <CommandHistoryRow />
   </SettingsGroup>;
 }

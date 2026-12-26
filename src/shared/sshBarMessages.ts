@@ -1,4 +1,4 @@
-// Texts of the SSH status bar (1.0.7: the bar, its hover cards and menu, Settings > SSH). Each row: English, German, Spanish,
+// Texts of the SSH status bar (1.0.7: the bar, its hover cards and menu, Settings > Advanced). Each row: English, German, Spanish,
 // French, Portuguese. Polish is the key.
 export const sshBarMessages = {
   'Pasek stanu serwera': ['Server status bar', 'Serverstatusleiste', 'Barra de estado del servidor', 'Barre d’état du serveur', 'Barra de estado do servidor'],
@@ -28,23 +28,15 @@ export const sshBarMessages = {
   'Ukryj pasek w tej komórce': ['Hide the bar in this cell', 'Leiste in dieser Zelle ausblenden', 'Ocultar la barra en esta celda', 'Masquer la barre dans cette cellule', 'Ocultar a barra nesta célula'],
   'Ukryj pasek we wszystkich komórkach SSH': ['Hide the bar in all SSH cells', 'Leiste in allen SSH-Zellen ausblenden', 'Ocultar la barra en todas las celdas SSH', 'Masquer la barre dans toutes les cellules SSH', 'Ocultar a barra em todas as células SSH'],
   'Elementy paska': ['Bar items', 'Elemente der Leiste', 'Elementos de la barra', 'Éléments de la barre', 'Elementos da barra'],
-  'Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.': [
-    'Bar hidden in this cell. Bring it back in Settings > SSH.',
-    'Leiste in dieser Zelle ausgeblendet. Unter Einstellungen > SSH holst du sie zurück.',
-    'Barra oculta en esta celda. Puedes recuperarla en Ajustes > SSH.',
-    'Barre masquée dans cette cellule. Réaffichez-la dans Paramètres > SSH.',
-    'Barra ocultada nesta célula. Pode repô-la em Definições > SSH.',
+  'Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > Zaawansowane.': [
+    'Bar hidden in this cell. Bring it back in Settings > Advanced.',
+    'Leiste in dieser Zelle ausgeblendet. Unter Einstellungen > Erweitert holst du sie zurück.',
+    'Barra oculta en esta celda. Puedes recuperarla en Ajustes > Avanzado.',
+    'Barre masquée dans cette cellule. Réaffichez-la dans Paramètres > Avancé.',
+    'Barra ocultada nesta célula. Pode repô-la em Definições > Avançado.',
   ],
   'Pasek stanu': ['Status bar', 'Statusleiste', 'Barra de estado', 'Barre d’état', 'Barra de estado'],
   'Pasek stanu pod terminalami SSH': ['Status bar under SSH terminals', 'Statusleiste unter SSH-Terminals', 'Barra de estado bajo los terminales SSH', 'Barre d’état sous les terminaux SSH', 'Barra de estado sob os terminais SSH'],
-  'Pod terminalem połączonej komórki SSH: system i nazwa hosta, procesor, pamięć, sieć, czas działania, zalogowani użytkownicy i zajętość dysku. Dane są odczytywane co 3 sekundy tym samym połączeniem SSH (krótki skrypt sh, bez ponownego logowania i bez wpisów w historii powłoki), tylko gdy komórka jest widoczna. Prawy przycisk myszy na pasku ukrywa go lub wybrane elementy.': [
-    'Under the terminal of a connected SSH cell: the system and host name, CPU, memory, network, uptime, logged-in users and disk usage. The data is read every 3 seconds over the same SSH connection (a short sh script, without signing in again and without entries in the shell history), only while the cell is visible. Right-click the bar to hide it or single items.',
-    'Unter dem Terminal einer verbundenen SSH-Zelle: System und Hostname, CPU, Speicher, Netzwerk, Laufzeit, angemeldete Benutzer und Belegung des Datenträgers. Die Daten werden alle 3 Sekunden über dieselbe SSH-Verbindung gelesen (ein kurzes sh-Skript, ohne erneute Anmeldung und ohne Einträge im Shell-Verlauf), nur solange die Zelle sichtbar ist. Ein Rechtsklick auf die Leiste blendet sie oder einzelne Elemente aus.',
-    'Bajo el terminal de una celda SSH conectada: el sistema y el nombre del host, CPU, memoria, red, tiempo activo, usuarios conectados y uso del disco. Los datos se leen cada 3 segundos por la misma conexión SSH (un breve script sh, sin volver a iniciar sesión y sin entradas en el historial de la shell), solo mientras la celda está visible. Con el botón derecho sobre la barra la ocultas o eliges sus elementos.',
-    'Sous le terminal d’une cellule SSH connectée : le système et le nom d’hôte, le processeur, la mémoire, le réseau, le temps de fonctionnement, les utilisateurs connectés et l’occupation du disque. Les données sont lues toutes les 3 secondes par la même connexion SSH (un court script sh, sans nouvelle authentification ni entrée dans l’historique du shell), seulement quand la cellule est visible. Un clic droit sur la barre la masque, elle ou certains éléments.',
-    'Sob o terminal de uma célula SSH ligada: o sistema e o nome do host, CPU, memória, rede, tempo ativo, utilizadores com sessão iniciada e ocupação do disco. Os dados são lidos a cada 3 segundos pela mesma ligação SSH (um pequeno script sh, sem iniciar sessão de novo e sem entradas no histórico da shell), apenas enquanto a célula está visível. Um clique direito na barra oculta-a ou a elementos escolhidos.',
-  ],
-  'Komórki z ukrytym paskiem: {count}': ['Cells with the bar hidden: {count}', 'Zellen mit ausgeblendeter Leiste: {count}', 'Celdas con la barra oculta: {count}', 'Cellules dont la barre est masquée : {count}', 'Células com a barra ocultada: {count}'],
   'Pokaż we wszystkich': ['Show in all', 'In allen anzeigen', 'Mostrar en todas', 'Afficher partout', 'Mostrar em todas'],
   'Czas działania serwera: {time}': ['Server uptime: {time}', 'Laufzeit des Servers: {time}', 'Tiempo activo del servidor: {time}', 'Temps de fonctionnement du serveur : {time}', 'Tempo ativo do servidor: {time}'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

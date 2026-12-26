@@ -2,7 +2,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
-import { displayCombo, parseDefault } from '../../../shared/shortcuts';
 import { errorText, tr as say, useI18n } from '../i18n';
 import { getS, toast } from '../store';
 import { Button } from '../ui/Button';
@@ -23,9 +22,8 @@ import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueue
 import { useShownCard } from './questionAnswer';
 import { getThread, isStarting, useThread } from './threadIndex';
 import { usePendingApprovals, useThreadValue } from './threadStore';
+import { isSending, modText, useSendKey } from './sendKey';
 import { chatWire } from './wire';
-
-const keyText = (keys: string): string => displayCombo(parseDefault(keys, window.mc.platform)!, window.mc.platform);
 
 /** Tells the user when the service refused a change of the queue; whether it took it. */
 async function saveQueue(threadId: string, items: QueuedMessage[]): Promise<boolean> {
@@ -68,6 +66,7 @@ function useQueueTitle(threadId: string, count: number): string {
 
 export function QueuePanel({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
+  const sendKey = useSendKey();
   const queue = useThreadValue(threadId, (m) => m.queue);
   // At rest the message starts the next turn, which every provider can. While a turn runs it has to go into that one.
   const isWorking = useThreadValue(threadId, (m) => m.working);
@@ -227,8 +226,8 @@ export function QueuePanel({ threadId }: { threadId: string }) {
     openMenu(x, y, [
       ...(isSendable ? [{ id: 'send', label: tr('Wyślij teraz'), onSelect: () => void sendNow(item) }] : []),
       { id: 'edit', label: tr('Edytuj'), onSelect: () => setEditing(editOf(item)) },
-      { id: 'up', label: tr('Przesuń wyżej'), shortcut: keyText('Alt+Up'), disabled: at === 0, testId: `chat-queue-up-${id}`, onSelect: () => move(id, -1) },
-      { id: 'down', label: tr('Przesuń niżej'), shortcut: keyText('Alt+Down'), disabled: at === items.length - 1, testId: `chat-queue-down-${id}`, onSelect: () => move(id, 1) },
+      { id: 'up', label: tr('Przesuń wyżej'), shortcut: modText('Alt+Up'), disabled: at === 0, testId: `chat-queue-up-${id}`, onSelect: () => move(id, -1) },
+      { id: 'down', label: tr('Przesuń niżej'), shortcut: modText('Alt+Down'), disabled: at === items.length - 1, testId: `chat-queue-down-${id}`, onSelect: () => move(id, 1) },
       { separator: true },
       { id: 'remove', label: tr('Usuń'), danger: true, onSelect: () => remove(id) },
     ]);
@@ -298,7 +297,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Escape') endEdit();
-                      else if (e.key === 'Enter' && !e.shiftKey) saveEdit();
+                      else if (e.key === 'Enter' && isSending(e, sendKey)) saveEdit();
                       else return;
                       e.preventDefault();
                       e.stopPropagation();

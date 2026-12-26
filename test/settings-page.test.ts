@@ -50,20 +50,26 @@ beforeEach(async () => {
 });
 afterEach(() => view.unmount());
 
-// jsdom has no layout and no container queries, so this reads the stylesheet.
-it('the section list above a narrow page leaves room for the open section', () => {
-  const css = readFileSync('src/renderer/src/settings/settings.css', 'utf8');
-  const narrow = css.slice(css.indexOf('@container (max-width: 680px)')).split('\n}')[0];
-  expect(css).toMatch(/\n\.settings-nav \{[^}]*overflow-y: auto/);
-  const nav = /\.settings-nav \{([^}]*)\}/.exec(narrow)![1];
-  expect(nav).toMatch(/max-height: \d+%/);
-  expect(nav).not.toContain('visible');
-});
-
 /** The rules of the first `@container (max-width: <width>)` block of a stylesheet. */
 const narrowRules = (css: string, width: number) => css.slice(css.indexOf(`@container (max-width: ${width}px)`)).split('\n}')[0];
 const sheet = (path: string) => readFileSync(`src/renderer/src/${path}`, 'utf8');
 const rule = (css: string, selector: string) => css.split('\n').find((line) => line.trim().startsWith(`${selector} {`)) ?? '';
+
+// jsdom has no layout and no container queries, so this reads the stylesheet.
+it('a narrow page has one Select in place of the list, with the search beside it', () => {
+  const css = sheet('settings/settings.css');
+  expect(rule(css, '.settings-nav > .settings-nav-select')).toContain('display: none');
+  const narrow = narrowRules(css, 680);
+  expect(rule(narrow, '.settings-nav > .settings-nav-list')).toContain('display: none');
+  expect(rule(narrow, '.settings-nav > .settings-nav-select')).toContain('display: flex');
+  expect(rule(narrow, '.settings-nav')).toContain('flex-direction: row');
+});
+
+it('the list looks like the left panel and the content like a page', () => {
+  const css = sheet('settings/settings.css');
+  expect(css).toMatch(/\n\.settings-nav \{[^}]*overflow-y: auto[^}]*background: var\(--surface-sidebar\)/);
+  expect(rule(css, '.settings-column')).toContain('max-width: var(--page-w-list)');
+});
 
 it('a long section name takes a second line and the hint of the search fits the list in every language', async () => {
   const label = rule(sheet('settings/settings.css'), '.settings-nav-label');
@@ -109,8 +115,9 @@ it('the rows of lists and the agent profiles keep their names in a narrow page',
 describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
-    expect(tabs).toEqual(['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'agentMode', 'skills', 'mcpServers', 'dashboard', 'schedule', 'ssh'].map((id) => `settings-section-${id}`));
-    expect(view.container.querySelectorAll('.settings-nav-group')).toHaveLength(3);
+    // "Działanie aplikacji" comes with the first of its parts (settings/services.ts).
+    expect(tabs).toEqual(['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'terminal', 'advanced'].map((id) => `settings-section-${id}`));
+    expect([...view.container.querySelectorAll('.settings-nav-group')].map((g) => [g.textContent, g.nextElementSibling?.getAttribute('data-testid')])).toEqual([['Ten komputer', 'settings-section-terminal']]);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);
     await press($('[data-testid="settings-section-general"]')!, 'ArrowDown');
@@ -162,6 +169,43 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     expect($('[data-search-match]')).toBeNull();
   });
 
+  it('a list opens on a page of its own and gives the keyboard back to its row', async () => {
+    await act(async () => $('[data-testid="settings-section-advanced"]')!.click());
+    await until(() => !!row('advanced.agent-sql-ask'));
+    await act(async () => row('advanced.agent-sql-ask')!.querySelector('button')!.click());
+    await until(() => !!document.getElementById('settings-agent-sql-ask'));
+    expect(title()).toBe('Zapytania SQL, które zawsze pytają');
+    await until(() => document.activeElement === $('[data-testid="settings-back"]'));
+    expect($('[data-testid="settings-section-advanced"]')!.getAttribute('aria-selected')).toBe('true');
+    expect(await axeViolations($('[data-testid="settings-page"]')!)).toEqual([]);
+    await act(async () => $('[data-testid="settings-back"]')!.click());
+    await until(() => !!document.activeElement && !!row('advanced.agent-sql-ask')?.contains(document.activeElement));
+    expect(title()).toBe('Zaawansowane');
+  });
+
+  it('a link with an old id opens what has taken its place: a page, a row on it, the list of what was changed', async () => {
+    await act(async () => open.openSettings('agents', { row: 'agent-sql-ask' }));
+    await until(() => title() === 'Zapytania SQL, które zawsze pytają');
+    await act(async () => open.openSettings('dashboard', { row: 'scriptsPaused' }));
+    await until(() => !!row('advanced.scriptsPaused')?.hasAttribute('data-search-match'));
+    expect(title()).toBe('Skrypty kart');
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshAutocomplete: false } })));
+    await act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
+    await until(() => !!row('advanced.ssh-autocomplete')?.hasAttribute('data-search-match'));
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshAutocomplete: undefined } })));
+    // Nothing of it was changed, or the part is not there yet: the section, or the first one.
+    await act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
+    await until(() => title() === 'Zaawansowane' && !!row('advanced.profiles'));
+    await act(async () => open.openSettings('dock'));
+    await until(() => title() === 'Ogólne');
+  });
+
+  it('the Select of a narrow page opens a section', async () => {
+    await act(async () => $('[data-testid="settings-section-select"]')!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === 'Terminal i SSH')!.click());
+    await until(() => !!row('terminal.shell'));
+  });
+
   const field = () => $('[data-testid="settings-search"] input') as HTMLInputElement;
   const hits = () => [...view.container.querySelectorAll<HTMLElement>('[data-testid^="settings-hit-"]')];
   const hitIds = () => hits().map((el) => el.dataset.testid!.slice('settings-hit-'.length));
@@ -175,7 +219,7 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     expect($('[data-settings-row]')).toBeNull();
     expect($('[data-search-hidden]')).toBeNull();
     const group = hits()[0].closest('[role=group]')!;
-    expect(document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent).toBe('Powiadomienia i dźwięki');
+    expect(document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent).toBe('Powiadomienia');
     expect(document.getElementById(field().getAttribute('aria-activedescendant')!)?.getAttribute('aria-selected')).toBe('true');
     expect(await axeViolations(view.container)).toEqual([]);
     await press(field(), 'Escape');
@@ -185,7 +229,7 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
   });
 
   it('the arrows move the selection and Enter opens the row, marks it for a moment and focuses its control', async () => {
-    await typeInto(field(), 'panel');
+    await typeInto(field(), 'dzwiek');
     const ids = hitIds();
     expect(ids.length).toBeGreaterThan(2);
     expect(selectedHit()).toBe(ids[0]);
@@ -195,7 +239,7 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await press(field(), 'ArrowDown');
     await press(field(), 'ArrowUp');
     expect(selectedHit()).toBe(ids[1]);
-    await typeInto(field(), 'rozmiar czcionki');
+    await typeInto(field(), 'rozmiar tekstu');
     expect(selectedHit()).toBe('appearance.fontSize');
     await press(field(), 'Enter');
     await until(() => !!row('appearance.fontSize')?.hasAttribute('data-search-match'));
@@ -215,9 +259,14 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await setFeatures({ agentMode: false });
     try {
       expect(hitIds()).not.toContain('shortcuts.mode.toggle');
-      expect($('[data-testid="settings-section-agentMode"]')).toBeNull();
+      expect($('[data-testid="settings-section-chat"]')).toBeNull();
     } finally {
       await setFeatures({});
+    }
+    // By the names people know them by.
+    for (const [query, id] of [['mcp', 'advanced.mcpServers'], ['umiejętności', 'advanced.skills'], ['skrypt', 'advanced.scripts'], ['czcionka', 'appearance.fontSize'], ['shell', 'terminal.shell'], ['aktualizacje', 'general.version']]) {
+      await typeInto(field(), query);
+      expect(hitIds(), query).toContain(id);
     }
     await typeInto(field(), 'xyzzy');
     expect(hits()).toHaveLength(0);

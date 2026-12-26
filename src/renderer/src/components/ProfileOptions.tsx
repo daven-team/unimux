@@ -7,7 +7,7 @@ import './profileOptions.css';
 
 export function ProfileOptions({ profile, onChange }: { profile: Profile; onChange(args: string): void }) {
   const { tr } = useI18n();
-  if (profile.cli === 'shell') return <p className="settings-note">{tr('Profil powłoki uruchamia zwykły terminal, bez opcji agenta.')}</p>;
+  if (profile.cli === 'shell') return null;
   const presets = presetsFor(profile.cli);
   const command = commandPreview(profile.cli, profile.args);
   const argsId = `settings-profile-args-${profile.id}`;

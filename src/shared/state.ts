@@ -406,6 +406,13 @@ export function moveNote(s: AppState, id: string, targetId: string | null, edge:
 export const removeNote = (s: AppState, id: string): AppState => ({ ...s, notes: s.notes.filter((x) => x.id !== id) });
 export const updateSettings = (s: AppState, patch: Partial<Settings>): AppState => ({ ...s, settings: { ...s.settings, ...patch } });
 
+/** The settings that `next` has changed, to make the same change once more; null when more than the settings changed, or nothing. */
+export function changedSettings(base: AppState, next: AppState): Partial<Settings> | null {
+  const isOther = (Object.keys({ ...base, ...next }) as (keyof AppState)[]).some((key) => key !== 'settings' && base[key] !== next[key]);
+  const keys = (Object.keys({ ...base.settings, ...next.settings }) as (keyof Settings)[]).filter((key) => base.settings[key] !== next.settings[key]);
+  return isOther || keys.length === 0 ? null : Object.fromEntries(keys.map((key) => [key, next.settings[key]]));
+}
+
 /**
  * Turns a provider on or off (`settings.providers[id].enabled`). Turning it on also gives it a cell profile
  * (ensureProviderProfile); turning it off keeps the profile (its cells then start a plain shell with a notice).

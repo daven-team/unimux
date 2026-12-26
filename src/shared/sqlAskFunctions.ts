@@ -1,4 +1,4 @@
-// Settings > Agents "PostgreSQL functions that always ask" (1.2.8): the unimux MCP `query` of an agent asks the user first
+// Settings > Advanced "PostgreSQL functions that always ask" (1.2.8): the unimux MCP `query` of an agent asks the user first
 // when a PostgreSQL statement calls one of these, like a write. The built-in list is the Rust one (PG_SIDE_EFFECTS in
 // src-tauri/crates/unimux-app/src/mcp_app/db_query.rs, test/settings.test.ts keeps them equal); the user's entries
 // (`settings.agentSqlAskFunctions`) only add to it. The Rust port of the normalization is normalize_sql_ask_functions in

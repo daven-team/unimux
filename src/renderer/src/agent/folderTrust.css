@@ -1,8 +1,5 @@
-/* The question about a folder, and the list of the trusted ones in Settings. */
+/* The question about a folder. */
 .folder-trust { display: flex; flex-direction: column; gap: var(--space-4); white-space: normal; }
 .folder-trust code { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .folder-trust__path { color: var(--text-primary); }
 .folder-trust__files { margin: var(--space-2) 0 0; padding-left: var(--space-6); }
-.trusted-folders { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) 0; }
-.trusted-folders__row { display: flex; align-items: center; gap: var(--space-4); }
-.trusted-folders__row code { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }

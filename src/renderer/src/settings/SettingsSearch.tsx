@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { rankSettingsRows, searchText, type SettingsHit } from '../../../shared/settingsSearch';
 import { polishPlural } from '../../../shared/teamPanel';
 import { useI18n } from '../i18n';
-import { Chip, EmptyState, Item, PanelList, SearchField } from '../ui';
+import { EmptyState, Item, PanelList, SearchField } from '../ui';
 import { searchableRows, type SettingsRowDef, type SettingsSectionDef } from './registry';
 
 export interface SettingsSearchProps {
@@ -44,7 +44,7 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
   const input = useRef<HTMLInputElement>(null);
   const searching = searchText(query) !== '';
   const groups = useMemo(
-    () => groupHits(rankSettingsRows(searchableRows(sections, window.mc.platform === 'darwin' ? 'darwin' : 'win32'), query, tr), sections),
+    () => groupHits(rankSettingsRows(searchableRows(sections), query, tr), sections),
     [sections, query, tr],
   );
   const shown = groups.flatMap((group) => group.hits);
@@ -67,10 +67,13 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
     document.getElementById(optionId(index))?.scrollIntoView({ block: 'nearest' });
   };
 
-  const results = <>
-    <div className="settings-results-head">
+  /** What two hits of one name belong to. */
+  const aboutRow = ({ descriptionKey, keywords }: SettingsRowDef) => { const key = descriptionKey ?? keywords?.[0]; return key && tr(key); };
+
+  const results = <div className="settings-column">
+    <div className="settings-head">
       <h2 data-testid="settings-content-title">{tr('Wyniki wyszukiwania')}</h2>
-      <Chip role="status">{tr(COUNT[polishPlural(shown.length)], { count: shown.length })}</Chip>
+      <span role="status" className="sr-only">{tr(COUNT[polishPlural(shown.length)], { count: shown.length })}</span>
     </div>
     {shown.length === 0
       ? <EmptyState icon="search" title={tr('Nic nie znaleziono.')} />
@@ -85,11 +88,11 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
         {groups.map(({ section, hits }) => <div key={section.id} role="group" aria-labelledby={`${id}-${section.id}`} className="settings-results-group">
           <div id={`${id}-${section.id}`} role="presentation" className="settings-results-title">{tr(section.titleKey)}</div>
           {hits.map(({ hit, row, index }) => <Item key={row.id} id={optionId(index)} testId={`settings-hit-${section.id}.${row.id}`}
-            title={tr(row.titleKey)} description={row.descriptionKey ? tr(row.descriptionKey) : undefined}
+            title={tr(row.titleKey)} description={shown.some((other) => other.row !== row && other.row.titleKey === row.titleKey) ? aboutRow(row) : undefined}
             selected={index === selected} onFocus={() => setPicked({ query, index })} onClick={() => onOpen(hit)} />)}
         </div>)}
       </PanelList>}
-  </>;
+  </div>;
 
   return <>
     <SearchField ref={input} testId="settings-search" className="settings-search" value={query} onChange={onQuery} onKeyDown={onFieldKey}

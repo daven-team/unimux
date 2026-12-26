@@ -78,7 +78,7 @@ describe('usage view', () => {
     const r = { ...report, missingUsage: [], unpriced: [], historyFrom: null, unknownPlans: ['codex'] };
     const banners = usageBanners(r, { ...status, historyFrom: null }, (id) => id.toUpperCase());
     expect(banners.map((b) => [b.tone, b.params])).toEqual([['warning', { providers: 'CODEX' }]]);
-    expect(banners[0].key).toContain('w Ustawieniach, w sekcji Użycie');
+    expect(banners[0].key).toContain('w Ustawienia > Zaawansowane');
   });
   it('raises nothing when there is nothing to say, and no file count before the files are listed', () => {
     const quiet = { ...report, missingUsage: [], unpriced: [], historyFrom: null };

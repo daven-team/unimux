@@ -193,7 +193,7 @@ export function usageBanners(report: UsageReport, status: LedgerStatus, provider
   if (report.unknownPlans?.length) {
     out.push({
       tone: 'warning',
-      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawieniach, w sekcji Użycie.',
+      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawienia > Zaawansowane.',
       params: { providers: unique(report.unknownPlans.map(providerName)) },
     });
   }
