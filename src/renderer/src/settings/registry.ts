@@ -123,7 +123,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'others', titleKey: 'Dodaj dostawcę', keywords: ['Inni dostawcy'] },
       { id: 'custom', titleKey: 'Własne polecenie', keywords: ['Własny adres API', 'Własne polecenia i punkty końcowe'] },
       { id: 'accounts', page: 'accounts', titleKey: 'Konta i limity', keywords: ['Switcher kont', 'Ostrzeżenia o limitach'] },
-      { id: 'switch-enabled', page: 'accounts', titleKey: 'Przełączaj konta, gdy skończy się limit', keywords: ['Switcher kont', 'Przełączaj konto Claude automatycznie', 'Także konta Codex'] },
+      { id: 'switch-enabled', page: 'accounts', titleKey: 'Przełączaj konta, gdy skończy się limit', keywords: ['Switcher kont', 'Przełączaj konto Claude automatycznie', 'Także konta Codex', 'Przełączanie kont…'] },
       // Only who had the accounts of Codex left out sees their own switch.
       { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => isCodexLeftOut(state.settings.accountSwitch) },
       { id: 'switch-mode', page: 'accounts', titleKey: 'Zanim przełączysz', keywords: ['Switcher kont', 'Gdy jest konto z zapasem'] },
