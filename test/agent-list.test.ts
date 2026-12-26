@@ -309,7 +309,7 @@ describe('the group on top', () => {
     );
     expect(hidden()).toBe(5);
     expect(rows().slice(0, 5)).toEqual(['need-cell-x', 'thread-item-d', 'thread-item-c', 'thread-item-b', 'thread-item-a']);
-    expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: Bash');
+    expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: polecenie');
     expect(line('thread-item-d')).toBe('blog · Pytanie d');
     expect(line('thread-item-a')).toBe('Pytanie a');
     runs.mockResolvedValue([run]);

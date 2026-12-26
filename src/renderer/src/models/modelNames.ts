@@ -28,6 +28,12 @@ const DATED = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-(?:\d{8}|latest))?(\[1m\
 /** The order of the names before Claude 4. */
 const OLDER = /^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)(?:-(?:\d{8}|latest))?(\[1m\])?$/;
 
+/** `gpt-6.2-sol` as people write it, "GPT-6.2 Sol"; null for a name of another kind. */
+function gptName(name: string): string | null {
+  const parts = /^gpt-(\d[\d.]*[a-z]?)((?:-[a-z]+)*)$/i.exec(name);
+  return parts && [`GPT-${parts[1]}`, ...parts[2].split('-').filter(Boolean).map(capital)].join(' ');
+}
+
 /** The family and the version of one of Claude's own names. */
 function claudeParts(id: string): { family: string; version: string; isLong: boolean } | null {
   const alias = ALIAS.exec(id);
@@ -78,7 +84,7 @@ export function modelLook(provider: ProviderId, { id, label = id, group, free }:
     name = behind[1];
   }
   if (isFree) name = name.replace(/\s+\(?free\)?$/i, '') || name;
-  return { name, house: house && houseName(house), isFree };
+  return { name: gptName(name) ?? name, house: house && houseName(house), isFree };
 }
 
 /** The labels the providers gave their models, by provider and id: an answer names only the id of its model. */
@@ -115,14 +121,15 @@ export function modelName(provider: ProviderId, id: string, label?: string): str
   return [name, isShared && house, isFree && tr('Darmowy')].filter(Boolean).join(' \u00B7 ');
 }
 
-const FAMILY = /^claude-/;
-
-/** The name of a model whose provider nobody noted (the tables of the usage). */
-export const modelNameOf = (id: string): string => {
-  if (FAMILY.test(id)) return modelName('claude', id);
+/** The name of a model whose provider nobody noted (the tables of the usage, an answer, a cell). */
+export function modelNameOf(id: string): string {
+  if (claudeParts(id)) return modelName('claude', id);
   for (const [provider, models] of told) if (models.has(id)) return modelName(provider, id);
-  return id;
-};
+  // Behind its house, with a point in its version or a date: `anthropic/claude-sonnet-5.5`, `gpt-5.5-20260901`.
+  const own = id.slice(id.lastIndexOf('/') + 1).replace(/-(?:\d{8}|latest)$/, '');
+  const dashed = own.replace(/(\d)\.(\d)/, '$1-$2');
+  return claudeParts(dashed) ? modelName('claude', dashed) : gptName(own) ?? (own || id);
+}
 
 const EFFORTS: Readonly<Record<string, MessageKey>> = {
   none: 'Bez namysłu', off: 'Bez namysłu', minimal: 'Minimalny', low: 'Niski', medium: 'Średni', high: 'Wysoki', xhigh: 'Bardzo wysoki', max: 'Maksymalny', ultra: 'Ultra',

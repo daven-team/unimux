@@ -364,7 +364,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           )}
           {hasServers && (
             <NameList
-              label={tr('Serwery MCP')}
+              label={tr('Własne narzędzia')}
               names={form.mcpServers}
               options={servers}
               onChange={(mcpServers) => change({ mcpServers })}
@@ -374,10 +374,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           {isClaude && (hasServers || initial.strictMcp) && (
             <div className="catalog-editor__row">
               <span className="catalog-editor__switch-text">
-                <span>{tr('Tylko te serwery MCP')}</span>
+                <span>{tr('Tylko te własne narzędzia')}</span>
                 <span className="ui-field__hint">{tr('Bez serwerów z konfiguracji Claude Code.')}</span>
               </span>
-              <Switch checked={form.strictMcp} onChange={(strictMcp) => change({ strictMcp })} label={tr('Tylko te serwery MCP')} testId="agent-editor-strict-mcp" />
+              <Switch checked={form.strictMcp} onChange={(strictMcp) => change({ strictMcp })} label={tr('Tylko te własne narzędzia')} testId="agent-editor-strict-mcp" />
             </div>
           )}
           {(isClaude || form.subagents.length > 0) && (

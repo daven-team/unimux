@@ -96,7 +96,7 @@ describe('a question and the field', () => {
     await askQuestion(which);
     expect([field().placeholder, field().getAttribute('aria-label')]).toEqual(['Type your answer', 'Type your answer']);
     await write('mysql');
-    expect(q('chat-send').getAttribute('aria-label')).toBe('Answer');
+    expect(q('chat-send').getAttribute('aria-label')).toBe('Reply');
     expect(q('chat-held').textContent).toBe('');
     await enter();
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'mysql' } }]]);
@@ -219,7 +219,7 @@ describe('the card of a question and what is written for it', () => {
     await click(q('question-submit-r1'));
     expect(field().value).toBe('');
     await act(async () => answer({ ok: false, code: 'failed', message: 'gone' }));
-    expect([field().value, q('chat-send').getAttribute('aria-label')]).toEqual(['also c', 'Answer']);
+    expect([field().value, q('chat-send').getAttribute('aria-label')]).toEqual(['also c', 'Reply']);
     respond.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
     await click(q('question-submit-r1'));
     await write('by the way');

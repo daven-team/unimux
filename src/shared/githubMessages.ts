@@ -50,13 +50,7 @@ export const githubMessages = {
   'Kod skopiowany. Wklej go na stronie GitHuba.': ['Code copied. Paste it on the GitHub page.', 'Code kopiert. Füge ihn auf der GitHub-Seite ein.', 'Código copiado. Pégalo en la página de GitHub.', 'Code copié. Collez-le sur la page GitHub.', 'Código copiado. Cole-o na página do GitHub.'],
   'Tworzę repozytorium na GitHubie i wysyłam gałąź {branch}…': ['Creating the repository on GitHub and pushing branch {branch}…', 'Repository wird auf GitHub erstellt und Branch {branch} gepusht…', 'Creando el repositorio en GitHub y enviando la rama {branch}…', 'Création du dépôt sur GitHub et envoi de la branche {branch}…', 'A criar o repositório no GitHub e a enviar o ramo {branch}…'],
   'Opublikowano na GitHubie: {name}': ['Published to GitHub: {name}', 'Auf GitHub veröffentlicht: {name}', 'Publicado en GitHub: {name}', 'Publié sur GitHub : {name}', 'Publicado no GitHub: {name}'],
-  'Logowanie zostanie zapamiętane tylko do zamknięcia aplikacji (szyfrowanie systemowe jest niedostępne).': [
-    'The sign-in is kept only until the app closes (system encryption is not available).',
-    'Die Anmeldung wird nur bis zum Schließen der App gespeichert (Systemverschlüsselung ist nicht verfügbar).',
-    'El inicio de sesión solo se guarda hasta cerrar la aplicación (el cifrado del sistema no está disponible).',
-    'La connexion n’est conservée que jusqu’à la fermeture de l’application (le chiffrement du système n’est pas disponible).',
-    'A sessão só é guardada até fechar a aplicação (a encriptação do sistema não está disponível).',
-  ],
+  'Logowanie zostanie zapamiętane tylko do zakończenia unimux (szyfrowanie systemowe jest niedostępne).': ['The sign-in is kept only until unimux quits (system encryption is not available).', 'Die Anmeldung wird nur bis zum Beenden von unimux gespeichert (Systemverschlüsselung ist nicht verfügbar).', 'El inicio de sesión solo se guarda hasta salir de unimux (el cifrado del sistema no está disponible).', 'La connexion n’est conservée que jusqu’à la fermeture complète de unimux (le chiffrement du système n’est pas disponible).', 'A sessão só é guardada até sair do unimux (a encriptação do sistema não está disponível).'],
   // Sent by main (src/main/github)
   'Nazwa repozytorium może mieć do 100 znaków: litery, cyfry, kropki, myślniki i podkreślenia.': [
     'A repository name has up to 100 characters: letters, digits, dots, hyphens and underscores.',

@@ -172,13 +172,13 @@ const OLD_TITLES: Record<string, string> = {
   'agents.agent-sql-ask': 'Funkcje PostgreSQL, które zawsze pytają o zgodę', 'agents.delegation-mode': 'Kiedy koordynator tworzy agentów',
   'agents.delegation-max': 'Najwięcej agentów naraz', 'agents.memberWorktrees': 'Osobny worktree dla agentów pomocniczych',
   'agents.trustedFolders': 'Zaufane foldery', 'skills.list': 'Umiejętności', 'skills.mirrors': 'Kopie dla innych CLI', 'mcpServers.list': 'Serwery MCP',
-  'mcpServers.import': 'Importuj serwery MCP', 'dashboard.scriptsPaused': 'Wstrzymaj wszystkie skrypty odświeżania',
-  'dashboard.scripts': 'Skrypty odświeżania', 'schedule.routinesEnabled': 'Uruchamiaj zadania z harmonogramu', 'usage.plans': 'Plany i koszty',
+  'mcpServers.import': 'Importuj narzędzia', 'dashboard.scriptsPaused': 'Wstrzymaj wszystkie skrypty odświeżania',
+  'dashboard.scripts': 'Skrypty odświeżania', 'schedule.routinesEnabled': 'Uruchamiaj automatyzacje', 'usage.plans': 'Plany i koszty',
   'usage.history': 'Historia użycia', 'usage.reset': 'Wyczyść dziennik i wczytaj od nowa', 'ssh.ssh-vault': 'Sejf SSH',
   'ssh.forget-remembered-key-passphrases': 'Zapomnij zapamiętane hasła kluczy', 'ssh.ssh-restore': 'Przywracaj sesje SSH po ponownym uruchomieniu',
   'ssh.ssh-bar': 'Pasek stanu pod terminalami SSH', 'ssh.bar-items': 'Elementy paska', 'ssh.cells-with-the-bar-hidden': 'Pokaż we wszystkich',
   'ssh.ssh-autocomplete': 'Podpowiedzi poleceń w terminalach SSH', 'ssh.ssh-path-complete': 'Dopełnianie ścieżek z serwera',
-  'ssh.clear-all-command-history': 'Wyczyść całą historię poleceń', 'agentMode.defaultPermission': 'Domyślne uprawnienia nowych wątków',
+  'ssh.clear-all-command-history': 'Wyczyść całą historię poleceń', 'agentMode.defaultPermission': 'Domyślne uprawnienia nowych czatów',
   'agentMode.turnSteps': 'Kroki zakończonej tury', 'agentMode.mediaSpace': 'Obrazy i pliki czatów',
 };
 

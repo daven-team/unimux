@@ -12,7 +12,7 @@ describe('schedule text', () => {
     expect([60, 120, 1440, 2880, 10_080].map((minutes) => says({ kind: 'interval', minutes, anchor: 0 }))).toEqual(['Co godzinę', 'Co 2 godziny', 'Co 24 godziny', 'Co 2 dni', 'Co 7 dni']);
     expect(says({ kind: 'cron', expr: '0 9 * * 1' })).toBe('Cron: 0 9 * * 1');
     expect(says({ kind: 'cron', expr: '*/15 9-17 * * 1-5' })).toBe('Cron: */15 9-17 * * 1-5');
-    expect(says({ kind: 'hourly', minute: 5 })).toBe('Co godzinę o xx:05');
+    expect([0, 5].map((minute) => says({ kind: 'hourly', minute }))).toEqual(['Co godzinę', 'Co godzinę, 5 min po pełnej']);
     expect(says({ kind: 'weekdays', time: '07:30' })).toBe('W dni robocze o 07:30');
     expect(says({ kind: 'weekly', day: 0, time: '08:00' })).toBe('Co tydzień: niedziela, 08:00');
     expect(says({ kind: 'weekly', day: 1, time: '08:00' }, 'en')).toBe('Co tydzień: Monday, 08:00');

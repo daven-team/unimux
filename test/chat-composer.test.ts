@@ -1437,10 +1437,10 @@ describe('composer of a draft', () => {
     expect(field().value).toBe('again');
     expect(q('chat-failure').textContent).toBe('Something went wrongSzczegóły');
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({
-      code: 'capReached', key: 'Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.',
+      code: 'capReached', key: 'Ten agent ma już 50 otwartych czatów. Zarchiwizuj nieużywany, aby otworzyć następny.',
     }));
     await press(field(), 'Enter');
-    expect(q('chat-failure').textContent).toContain('50 open threads');
+    expect(q('chat-failure').textContent).toContain('50 open chats');
     expect(send).not.toHaveBeenCalled();
   });
 

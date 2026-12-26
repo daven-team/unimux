@@ -221,7 +221,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
         {auth?.deviceFlow ? (
           <div className="gh-publish-actions">
             <Button variant="primary" size="sm" loading={starting} onClick={() => void signIn()}>{tr('Zaloguj się do GitHuba')}</Button>
-            {auth.storage === 'unavailable' && <span className="gh-publish-small">{tr('Logowanie zostanie zapamiętane tylko do zamknięcia aplikacji (szyfrowanie systemowe jest niedostępne).')}</span>}
+            {auth.storage === 'unavailable' && <span className="gh-publish-small">{tr('Logowanie zostanie zapamiętane tylko do zakończenia unimux (szyfrowanie systemowe jest niedostępne).')}</span>}
           </div>
         ) : (
           <>

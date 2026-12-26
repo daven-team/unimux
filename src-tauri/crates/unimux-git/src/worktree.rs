@@ -37,9 +37,9 @@ pub const MAX_BUFFER: usize = 64 * 1024 * 1024;
 /// `TIMEOUT_MESSAGE`.
 pub const TIMEOUT_MESSAGE: &str = "Git nie odpowiedział w wyznaczonym czasie.";
 /// No free `<repo>-wt-<name>` among 99 candidates.
-pub const NO_FREE_NAME: &str = "Nie udało się znaleźć wolnej nazwy dla worktree";
+pub const NO_FREE_NAME: &str = "Nie udało się znaleźć wolnej nazwy dla kopii plików";
 /// Removing a worktree would delete the ones inside it.
-pub const HOLDS_WORKTREES: &str = "W tym worktree są inne worktree. Usuń je najpierw.";
+pub const HOLDS_WORKTREES: &str = "W tej kopii plików są inne. Usuń je najpierw.";
 /// Git for Windows stops at paths over 260 characters without it.
 const LONG_PATHS: [&str; 2] = ["-c", "core.longpaths=true"];
 /// Ignored folders that an install, a build or a test run makes again.

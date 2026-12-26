@@ -38,14 +38,14 @@ pub const APPROVAL_EXPIRED: &str = "Prośba o zgodę wygasła bez odpowiedzi i z
 /// The answer to a question somebody answered or closed meanwhile.
 pub const QUESTION_NOT_OPEN: &str = "To pytanie nie jest już otwarte.";
 pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamknij ją tam, aby kontynuować tutaj.";
-pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.";
+pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny czat. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.";
 /// The 50 is `thread_rules::MAX_OPEN_PER_AGENT`.
-pub const OPEN_THREADS: &str = "Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.";
+pub const OPEN_THREADS: &str = "Ten agent ma już 50 otwartych czatów. Zarchiwizuj nieużywany, aby otworzyć następny.";
 pub const AGENT_UNREADABLE: &str =
-    "Nie można odczytać definicji agenta tego wątku. Popraw albo przywróć jej plik i wyślij wiadomość ponownie.";
+    "Nie można odczytać pliku tego agenta. Popraw go albo przywróć i wyślij wiadomość ponownie.";
 pub const PROJECT_REMOVED: &str =
-    "Projekt tego wątku został usunięty z unimux, więc agent nie może tu dalej pracować. Zacznij nowy wątek w innym projekcie.";
-pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
+    "Projekt tego czatu został usunięty z unimux, więc agent nie może tu dalej pracować. Zacznij nowy czat w innym projekcie.";
+pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym czacie.";
 /// `{provider}`.
 pub const FOLDER_NOT_TRUSTED: &str =
     "{provider} nie ufa temu folderowi. Otwórz go raz w {provider} i zaufaj mu, potem spróbuj ponownie.";
@@ -57,26 +57,26 @@ pub const LIMIT_IS_OVER: &str = "Limit już minął. Spróbuj ponownie.";
 pub const LIMIT_WITHOUT_END: &str = "Nie wiadomo, kiedy limit się skończy.";
 pub const GOES_ON_ALREADY: &str = "Ten czat działa już dalej.";
 /// `{provider}`.
-pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
+pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.";
 /// A project's file never gives full access; the copy is the user's own choice.
 pub const PROJECT_AGENT_ASKS_NOBODY: &str = "Ten agent pochodzi z plików projektu, a jego dostawca nie pyta o zgodę, więc miałby pełny dostęp. Jeśli mu ufasz, zduplikuj go do swoich agentów i uruchom kopię.";
 /// The permission prompts of this provider go through the unimux MCP server, which did not run when the session started.
 pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrzucam wszystko, co jej wymaga. Spróbuj w nowym czacie.";
 
 /// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
-pub const WORKTREE_KEPT: &str = "Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
+pub const WORKTREE_KEPT: &str = "Kopia plików {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
 /// `{path}`. This and the next three in `src/shared/safetyMessages.ts`.
 pub const WORKTREE_CONTENTS: &str =
-    "Worktree {path} zostaje: są w nim pliki pomijane przez gita, inne worktree albo repozytoria.";
+    "Kopia plików {path} zostaje: są w niej pliki pomijane przez gita, inne kopie albo repozytoria.";
 /// `{path}`.
-pub const WORKTREE_FOLDER: &str = "Usunięto worktree, ale jego folder został na dysku: {path}";
+pub const WORKTREE_FOLDER: &str = "Usunięto kopię plików, ale jej folder został na dysku: {path}";
 /// One that git was still making when it was stopped. `{path}`.
-pub const WORKTREE_UNFINISHED: &str = "Nie udało się usunąć niedokończonego worktree, więc zostaje na dysku: {path}";
-pub const WORKTREE_IN_USE: &str = "Worktree zostaje: używa go inna komórka lub zamknięta siatka.";
+pub const WORKTREE_UNFINISHED: &str = "Nie udało się usunąć niedokończonej kopii plików, więc zostaje na dysku: {path}";
+pub const WORKTREE_IN_USE: &str = "Kopia zostaje: używa jej komórka lub zamknięta siatka.";
 /// `{path}`: an archived thread, while threads may be missing from a damaged index. In `src/shared/savedDataMessages.ts`.
-pub const WORKTREE_LATER: &str = "Worktree {path} zostaje: lista wątków była uszkodzona i może w nim pracować wątek, którego teraz brakuje. unimux spróbuje usunąć worktree, gdy w folderze danych nie będzie już kopii uszkodzonej listy.";
+pub const WORKTREE_LATER: &str = "Kopia plików {path} zostaje: lista czatów była uszkodzona i może w niej pracować czat, którego teraz brakuje. unimux spróbuje ją usunąć, gdy w folderze danych nie będzie już uszkodzonej listy.";
 /// `{error}`. In `src/shared/messages.ts`.
-pub const WORKTREE_FAILED: &str = "Nie udało się usunąć worktree: {error}";
+pub const WORKTREE_FAILED: &str = "Nie udało się usunąć kopii plików: {error}";
 
 /// The title of a branch in the parent's words. `{title}`.
 pub const BRANCH_TITLE: &str = "{title} (gałąź)";
@@ -109,9 +109,9 @@ pub const ANSWER: &str = "Odpowiedz";
 pub const DENY: &str = "Odmów";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
 pub const MCP_SERVER_TAKEN: &str =
-    "Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
+    "Pominięto serwer narzędzi {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server, `{provider}`.
-pub const MCP_SERVER_HTTP: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
+pub const MCP_SERVER_HTTP: &str = "Pominięto serwer narzędzi {name}: {provider} nie przyjmuje serwerów HTTP.";
 /// In `src/shared/agentDefMessages.ts`, and the next one. Also for the cells.
 pub const SKILLS_BESIDE_CODEX: &str =
     "Agent nie dostał listy swoich umiejętności, bo zastąpiłaby ona developer_instructions z konfiguracji Codexa.";

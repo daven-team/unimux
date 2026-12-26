@@ -44,18 +44,6 @@ export function turnTime({ durationMs }: { durationMs: number }): string | null 
   return durationMs < 1000 ? null : formatDuration(durationMs);
 }
 
-const capital = (word: string): string => word.slice(0, 1).toUpperCase() + word.slice(1);
-
-/** The name of a model as people say it: "Sonnet 5.5", "GPT-5.5 Codex"; the id of one that is written another way. */
-export function modelText(id: string): string {
-  const name = id.slice(id.lastIndexOf('/') + 1).replace(/\[.*\]$/, '').replace(/-(?:\d{8}|latest)$/, '');
-  const claude = /^claude-(?:([a-z]+)-(\d+(?:[-.]\d+)?)|(\d+(?:[-.]\d+)?)-([a-z]+))$/.exec(name);
-  if (claude) return `${capital(claude[1] ?? claude[4])} ${(claude[2] ?? claude[3]).replace('-', '.')}`;
-  const gpt = /^gpt-([\d.]+[a-z]?)((?:-[a-z]+)*)$/.exec(name);
-  if (gpt) return ['GPT-' + gpt[1], ...gpt[2].split('-').filter(Boolean).map(capital)].join(' ');
-  return name;
-}
-
 /** "Dziś 14:05", "Wczoraj 14:05", then with the date. `today`: the start of the day. */
 export function stampText(at: number, today: number, language: Language): string {
   const time = new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });

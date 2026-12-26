@@ -171,7 +171,7 @@
         "kind": "approval",
         "id": "agree",
         "title": "Permission for the notes",
-        "text": "{{notes}}\n\nApprove to save this text in the project. Reject to save nothing; the draft stays in the thread of the agent, where you can ask for changes."
+        "text": "{{notes}}\n\nApprove to save this text in the project. Reject to save nothing; the draft stays in the chat of the agent, where you can ask for changes."
       },
       {
         "kind": "prompt",

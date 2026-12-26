@@ -28,7 +28,11 @@ describe('the language of states', () => {
 
   it('has a word for each state but rest, with its detail', () => {
     expect(APP_STATES.filter((state) => wordOf(state) === null)).toEqual(['rest']);
-    expect(wordOf('permission', { what: 'Bash' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: 'Bash' } });
+    expect(wordOf('permission', { what: 'npm test' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: 'npm test' } });
+    // A cell knows the tool only: nobody has to know its name.
+    expect(['Bash', 'Edit', 'WebFetch', 'Read', 'ExitPlanMode'].map((what) => wordOf('permission', { what })!.key))
+      .toEqual(['polecenie', 'zmiana pliku', 'internet', 'odczyt pliku', 'plan'].map((word) => `Czeka na zgodę: ${word}`));
+    expect(wordOf('permission', { what: 'mcp__github__create_issue' })!.params).toEqual({ what: 'create issue' });
     expect(wordOf('missed', { what: 'Bash' })).toEqual({ key: 'Nie doczekał się zgody: {what}', params: { what: 'Bash' } });
     expect(wordOf('limit', { time: '14:30' })).toEqual({ key: 'Limit do {time}', params: { time: '14:30' } });
     for (const state of APP_STATES) {

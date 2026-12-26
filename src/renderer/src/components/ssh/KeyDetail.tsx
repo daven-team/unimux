@@ -139,7 +139,7 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
           problem={problem && <Problem testId="ssh-key-problem">{problem}</Problem>}>
           {readOnly && <Callout tone="warning" testId="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</Callout>}
           {keyInfo.locked && <Problem testId="ssh-key-locked">{tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.')}</Problem>}
-          {keyInfo.ephemeral && <Callout tone="info">{tr('Tylko do zamknięcia aplikacji')}</Callout>}
+          {keyInfo.ephemeral && <Callout tone="info">{tr('Tylko do zakończenia unimux')}</Callout>}
           <Field label={tr('Nazwa')}>
             <Input data-field="keyLabel" value={saving ?? draft.label} maxLength={80} disabled={readOnly} onChange={(label) => { if (saving === null) set({ label }); }} />
           </Field>

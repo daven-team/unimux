@@ -8,7 +8,7 @@ import { CLI_NAMES } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
 import { formatAgo } from '../../../shared/i18n';
 import { isMachineText } from '../../../shared/machineText';
-import { modelText } from '../agent/chatText';
+import { modelNameOf } from '../models/modelNames';
 import { machineLine, shownTitle } from '../agent/machineLine';
 import { copySessionId, focusedCellUse, openCellOf, resumeConversation, type FocusedUse } from '../conversationSearch';
 import { useI18n } from '../i18n';
@@ -265,7 +265,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
                 <div className="conv-preview-meta">
                   <Badge provider={current.cli}>{CLI_NAMES[current.cli]}</Badge>
-                  {current.model && <span title={current.model}>{modelText(current.model)}</span>}
+                  {current.model && <span title={current.model}>{modelNameOf(current.model)}</span>}
                   <span title={current.cwd}>{current.cwd}</span>
                   <span>{tr('Wiadomości: {count}', { count: current.messages })}</span>
                   <span title={new Date(current.startedAt).toLocaleString(language)}>{tr('Rozpoczęta {when}', { when: formatAgo(language, current.startedAt) })}</span>

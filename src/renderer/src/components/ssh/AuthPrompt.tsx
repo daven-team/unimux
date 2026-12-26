@@ -57,12 +57,12 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
         return field.text ? <Field key={i} label={field.text}>{input}</Field> : <Fragment key={i}>{input}</Fragment>;
       })}
       {prompt.kind === 'passphrase' && (
-        <Checkbox testId="ssh-prompt-remember" checked={remember} onChange={setRemember} label={tr('Pamiętaj do zamknięcia aplikacji')} />
+        <Checkbox testId="ssh-prompt-remember" checked={remember} onChange={setRemember} label={tr('Pamiętaj do zakończenia unimux')} />
       )}
       {prompt.kind === 'password' && (
-        <span className="ssh-prompt-check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zamknięcia aplikacji') : undefined}>
+        <span className="ssh-prompt-check" title={memoryOnly ? tr('Bezpieczne przechowywanie haseł jest niedostępne na tym komputerze - hasło zostanie zapamiętane tylko do zakończenia unimux') : undefined}>
           <Checkbox testId="ssh-prompt-remember" disabled={!prompt.canSave} checked={remember} onChange={setRemember}
-            label={<>{tr('Zapisz hasło')}{memoryOnly && <span className="ssh-dim"> ({tr('do zamknięcia aplikacji')})</span>}</>} />
+            label={<>{tr('Zapisz hasło')}{memoryOnly && <span className="ssh-dim"> ({tr('do zakończenia unimux')})</span>}</>} />
         </span>
       )}
       {prompt.kind === 'sudo' && <p className="ssh-card-hint">{tr('Hasło sudo nie jest zapisywane.')}</p>}

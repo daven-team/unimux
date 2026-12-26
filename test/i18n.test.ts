@@ -3,7 +3,6 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { formatAgo, translate, translateError, type MessageKey } from '../src/shared/i18n';
 import { detectLanguage, isLanguage, LANGUAGES } from '../src/shared/languages';
-import { mcpServersMessages } from '../src/shared/mcpServersMessages';
 import { messages } from '../src/shared/messages';
 import { defaultState, normalizeState, updateSettings } from '../src/shared/state';
 
@@ -54,11 +53,10 @@ describe('app languages', () => {
   });
 
   it('has one word for a grid and one for the dashboard in every language', () => {
-    // Without the placeholder {grid}, the MCP tool and the text that threads of earlier 1.3.0 builds have in their logs.
-    const stored = 'Worktree zostaje: używa go inna komórka lub zamknięty grid.';
+    // Without the placeholder {grid} and the tool of the agents.
     const isOther = (text: string) => /grid|dashboard/i.test(text.replace(/\{grid\}|(narzędziem|herramienta|l’outil|ferramenta) dashboard/g, ''));
     for (const language of ['pl', 'es', 'fr', 'pt'] as const) {
-      expect((Object.keys(messages) as MessageKey[]).filter((key) => key !== stored && isOther(translate(language, key))), language).toEqual([]);
+      expect((Object.keys(messages) as MessageKey[]).filter((key) => isOther(translate(language, key))), language).toEqual([]);
     }
     expect((Object.keys(messages) as MessageKey[]).filter((key) => /\bgrid/i.test(translate('de', key).replace(/\{grid\}/g, '')))).toEqual([]);
   });
@@ -81,16 +79,20 @@ describe('app languages', () => {
   });
 
   it('keeps MCP and the words of a team with roles out of the texts of the window', () => {
-    // MCP stays where it is about the servers the user adds, and in what the user is asked to allow about them.
-    const allowed = [
-      'Tylko te serwery MCP', 'Nie znaleziono serwera MCP: {detail}', 'Serwery MCP', 'Własne serwery MCP',
-      '{state} serwer MCP {target}', 'zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP',
-    ];
-    const own = new Set(Object.keys(mcpServersMessages));
+    // MCP stands once, where the page of the user's own servers says what they are, and in what the search finds that page by.
+    const allowed = ['Serwery MCP', 'Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.'];
     const words = /\bMCP\b|koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i;
-    const said = Object.keys(messages).filter((key) => words.test(key) && !own.has(key));
+    const said = Object.keys(messages).filter((key) => words.test(key));
     expect(said.filter((key) => !allowed.includes(key))).toEqual([]);
     expect(allowed.filter((key) => !said.includes(key)), 'no longer needed').toEqual([]);
+  });
+
+  it('calls a chat a chat, and a worktree a separate copy of the files outside Git', () => {
+    const keys = Object.keys(messages);
+    expect(keys.filter((key) => /wąt(ek|k)/i.test(key))).toEqual([]);
+    expect(keys.filter((key) => /worktree/i.test(key))).toEqual([
+      'To nie jest worktree tego repozytorium.', 'Panel pokazuje worktree, więc gałąź {branch} zostanie domyślną gałęzią nowego repozytorium.',
+    ]);
   });
 
   it('has the quotation marks of each language', () => {

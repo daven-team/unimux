@@ -255,7 +255,7 @@ async fn a_thread_of_an_agent_that_mixes_up_the_servers_of_its_sessions_has_its_
 
 #[tokio::test]
 async fn an_agent_without_http_servers_starts_with_a_notice_about_the_ones_it_misses() {
-    const LEFT_OUT: &str = "Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.";
+    const LEFT_OUT: &str = "Pominięto serwer narzędzi {name}: {provider} nie przyjmuje serwerów HTTP.";
     for (provider, missing) in [("cline", vec!["api"]), ("kimi", vec![])] {
         let h = Harness::with(provider, "stream-text", |deps, _| {
             let mut api = user_server();
@@ -381,7 +381,7 @@ async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
     assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text, .. } if text == "I will start with")));
 }
 
-const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym wątku.";
+const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym czacie.";
 
 #[tokio::test]
 async fn a_lost_session_starts_a_new_one_with_a_notice() {

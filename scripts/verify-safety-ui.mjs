@@ -62,7 +62,7 @@ try {
   const first = await text(DIALOG);
   if (!first.includes('Commity, których nie ma w main: 1')) throw new Error(`first dialog lacks the commit count: ${first}`);
   ok('the removal dialog shows 1 uncommitted file and 1 unmerged commit');
-  await click(FOOT_BUTTON, 'Usuń worktree i branch');
+  await click(FOOT_BUTTON, 'Usuń kopię i gałąź');
   await until(`[...document.querySelectorAll(${js(DANGER)})].some((b) => b.textContent.includes('Usuń mimo to'))`, 'second confirmation');
   const second = await evaluate(`[...document.querySelectorAll(${js(DANGER)})].map((b) => b.textContent).join(' | ')`);
   if (!second.includes('pliki (1)') || !second.includes('commity (1)')) throw new Error(`second confirmation lacks the counts: ${second}`);
@@ -80,7 +80,7 @@ try {
   // The folder goes first, the branch right after it.
   while ((existsSync(worktree) || git(project, 'branch', '--list', 'mc/agent').trim()) && Date.now() - t0 < 20000) await sleep(200);
   const toast = await evaluate(`[...document.querySelectorAll(${JSON.stringify(tid('toast'))})].map((t) => t.textContent).join(' | ')`);
-  if (toast && !toast.includes('Usunięto worktree')) throw new Error(`unexpected toast: ${toast}`);
+  if (toast && !toast.includes('Usunięto kopię plików')) throw new Error(`unexpected toast: ${toast}`);
   if (existsSync(worktree)) throw new Error('the worktree folder is still there');
   if (git(project, 'branch', '--list', 'mc/agent').trim()) throw new Error('the branch is still there');
   ok('"Remove anyway" removed the worktree folder and its unmerged branch');

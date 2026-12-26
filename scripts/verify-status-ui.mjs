@@ -199,7 +199,7 @@ try {
   await typeInto(ids.claude, 'SCENARIO_TOOL remove it');
   await sleep(300);
   await key(ids.claude, '\r', 'Enter: SCENARIO_TOOL');
-  await expectPill('claude', 'Czeka na zgodę: Bash', 'claude: permission dialog shows "Czeka na zgodę: Bash" within 2 s', 2000);
+  await expectPill('claude', 'Czeka na zgodę: polecenie', 'claude: permission dialog shows "Czeka na zgodę: polecenie" within 2 s', 2000);
   await expectMark(`=== 'badge-needsYou'`, 'the tab and the project show that a cell needs you, not a finished turn');
   await sleep(1000);
   await key(ids.claude, '\r', 'Enter (allow)');

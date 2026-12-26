@@ -33,7 +33,7 @@ use crate::context::AppContext;
 use crate::mcp_app::routines::project_of;
 
 /// The title of a notification that names no routine.
-const SCHEDULE: &str = "Harmonogram";
+const SCHEDULE: &str = "Automatyzacje";
 
 /// How often and how long a switch is tried again while something else changes the accounts.
 const SWITCH_AGAIN: Duration = Duration::from_secs(1);

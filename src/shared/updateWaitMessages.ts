@@ -2,7 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const updateWaitMessages = {
   'Aktualizacja przerwie pracę w toku': ['The update would interrupt work in progress', 'Das Update würde laufende Arbeit unterbrechen', 'La actualización interrumpiría el trabajo en curso', 'La mise à jour interromprait le travail en cours', 'A atualização interromperia o trabalho em curso'],
-  'Zaktualizować aplikację?': ['Update the app?', 'App aktualisieren?', '¿Actualizar la aplicación?', 'Mettre à jour l’application ?', 'Atualizar a aplicação?'],
   'Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.': [
     'The update closes the app and starts the new version. Agent conversations come back after the restart (the app resumes their sessions), but an interrupted turn is lost.',
     'Das Update schließt die App und startet die neue Version. Die Gespräche der Agenten kommen nach dem Neustart zurück (die App setzt ihre Sitzungen fort), aber ein unterbrochener Durchgang geht verloren.',

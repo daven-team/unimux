@@ -11,7 +11,7 @@ const PROBLEMS: Record<ProblemCode, MessageKey> = {
   descriptionLength: DESCRIPTION_PROBLEM,
   unknownProvider: 'Nieznany dostawca: {detail}',
   unknownSkill: 'Nie znaleziono umiejętności: {detail}',
-  unknownMcpServer: 'Nie znaleziono serwera MCP: {detail}',
+  unknownMcpServer: 'Nie znaleziono serwera narzędzi: {detail}',
   unknownSubagent: 'Nie znaleziono subagenta: {detail}',
   badPermission: 'Nieznany poziom uprawnień: {detail}. Agent pyta o zgodę.',
   badEffort: 'Nieznany poziom wysiłku: {detail}. Agent użyje domyślnego.',

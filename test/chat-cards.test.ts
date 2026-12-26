@@ -5,6 +5,7 @@ import * as text from '../src/renderer/src/agent/chatText';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import { rowsOf } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
+import { noticeKey } from '../src/shared/oldNotices';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 const openLocalFile = vi.fn();
@@ -357,8 +358,6 @@ describe('chat cards', () => {
   });
 
   it('names a model as people say it, and a moment by its day', () => {
-    expect(['claude-sonnet-5-5-20260901', 'claude-opus-5', 'claude-3-5-haiku-20241022', 'anthropic/claude-sonnet-5.5', 'claude-sonnet-5-5[1m]', 'gpt-5.5-codex', 'gpt-5', 'openrouter/qwen/qwen4-coder', 'x'].map(text.modelText))
-      .toEqual(['Sonnet 5.5', 'Opus 5', 'Haiku 3.5', 'Sonnet 5.5', 'Sonnet 5.5', 'GPT-5.5 Codex', 'GPT-5', 'qwen4-coder', 'x']);
     const today = new Date(2026, 11, 25).getTime();
     const stamp = (...at: [number, number, number, number, number]) => text.stampText(new Date(...at).getTime(), today, 'pl');
     expect([stamp(2026, 11, 25, 14, 5), stamp(2026, 11, 24, 9, 30), stamp(2026, 10, 3, 9, 30)]).toEqual(['Dziś 14:05', 'Wczoraj 09:30', '3 listopada 09:30']);
@@ -367,7 +366,7 @@ describe('chat cards', () => {
 
   it('says a notice of an earlier build in the words it has now', async () => {
     const key = 'Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.';
-    mounted = await mount(row('notice', { kind: 'notice', id: 'notice:0', level: 'warning', key, params: { provider: 'Claude' } }));
+    mounted = await mount(row('notice', { kind: 'notice', id: 'notice:0', level: 'warning', key: noticeKey(key), params: { provider: 'Claude' } }));
     expect(mounted.container.textContent).toBe('I cannot ask for your permission right now, so I refuse everything that needs it. Try in a new chat.');
   });
 

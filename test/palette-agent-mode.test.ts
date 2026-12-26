@@ -123,7 +123,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Serwery MCP']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Własne narzędzia']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 
@@ -333,6 +333,6 @@ describe('the palette in 1.3.0', () => {
     }
     expect([chatList, providers, catalog].map((f) => f.mock.calls.length)).toEqual(asked);
     await search('serwery mcp');
-    expect(titles()).toContain('Serwery MCP');
+    expect(titles()).toContain('Własne narzędzia');
   });
 });

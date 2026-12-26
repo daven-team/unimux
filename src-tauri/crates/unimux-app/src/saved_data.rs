@@ -28,17 +28,17 @@ pub const STATE_LOST: &str =
 pub const STATE_GONE_WHOLE: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Zapisane hasła i historia zostały w folderze danych.";
 pub const STATE_GONE_BUT_COPY: &str = "Brakowało pliku z projektami i ustawieniami, więc unimux zaczyna od nowa. Starsza kopia, która może być uszkodzona, to {file}.";
 pub const THREADS_LOST: &str =
-    "Nie udało się odczytać listy wątków, więc jest pusta. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
+    "Nie udało się odczytać listy czatów, więc jest pusta. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
 pub const THREADS_LOST_BUT_BAK: &str =
-    "Nie udało się odczytać listy wątków, więc jest pusta. Rozmowy zostały na dysku, a ostatnia dobra lista to {file}.";
+    "Nie udało się odczytać listy czatów, więc jest pusta. Rozmowy zostały na dysku, a ostatnia dobra lista to {file}.";
 pub const THREADS_PARTLY_LOST: &str =
-    "Nie udało się odczytać części listy wątków. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
+    "Nie udało się odczytać części listy czatów. Rozmowy zostały na dysku. Uszkodzony plik listy to {file}.";
 pub const THREADS_PARTLY_LOST_BUT_BAK: &str =
-    "Nie udało się odczytać części listy wątków. Rozmowy zostały na dysku, a ostatnia dobra lista to {file}.";
+    "Nie udało się odczytać części listy czatów. Rozmowy zostały na dysku, a ostatnia dobra lista to {file}.";
 pub const THREADS_GONE: &str =
-    "Brakowało pliku z listą wątków, więc lista jest pusta. Rozmowy i czekające wiadomości zostały w folderze danych.";
+    "Brakowało pliku z listą czatów, więc lista jest pusta. Rozmowy i czekające wiadomości zostały w folderze danych.";
 /// Why it is not known who works in a worktree.
-pub const THREADS_MAY_LACK: &str = "Na liście wątków może brakować wątku, który pracuje w tym worktree. Gdy przywrócisz listę albo zdecydujesz, że nie potrzebujesz brakujących wątków, usuń z folderu {folder} pliki, których nazwy zaczynają się od threads.json.unreadable, i uruchom unimux ponownie.";
+pub const THREADS_MAY_LACK: &str = "Na liście czatów może brakować czatu, który pracuje w tej kopii plików. Gdy przywrócisz listę albo zdecydujesz, że nie potrzebujesz brakujących czatów, usuń z folderu {folder} pliki, których nazwy zaczynają się od threads.json.unreadable, i uruchom unimux ponownie.";
 pub const DATA_PARTLY_LOST: &str = "Część zapisanych danych była uszkodzona i może jej brakować. Kopia pliku to {file}.";
 
 /// The lists of state.json with something stored under their ids.

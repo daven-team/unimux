@@ -56,7 +56,7 @@ describe('closing a cell whose worktree a chat thread uses', () => {
     list.mockRejectedValueOnce(new Error('closing'));
     await actions.removeCell('c1');
     expect([cells(), inspectWorktree.mock.calls.length, removeWorktree.mock.calls.length]).toEqual([['c2'], 0, 0]);
-    expect(lastToast()).toBe('Nie udało się sprawdzić stanu worktree: closing');
+    expect(lastToast()).toBe('Nie udało się sprawdzić kopii plików: closing');
   });
 
   it('keeps the worktree of an open thread without a question', async () => {
@@ -64,7 +64,7 @@ describe('closing a cell whose worktree a chat thread uses', () => {
     list.mockResolvedValueOnce([thread({ worktree })]);
     await actions.removeCell('c1');
     expect([cells(), inspectWorktree.mock.calls.length, removeWorktree.mock.calls.length]).toEqual([['c2'], 0, 0]);
-    expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+    expect(lastToast()).toBe('Kopia zostaje: pracuje w niej otwarty czat.');
   });
 
   it('counts the threads of the file while Agent mode is off, when the index lists none', async () => {
@@ -74,7 +74,7 @@ describe('closing a cell whose worktree a chat thread uses', () => {
       saved.mockResolvedValueOnce([thread({ cwd: 'C:/p-wt-grid-1/src' })]);
       await actions.removeCell('c1');
       expect([cells(), inspectWorktree.mock.calls.length, removeWorktree.mock.calls.length]).toEqual([['c2'], 0, 0]);
-      expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+      expect(lastToast()).toBe('Kopia zostaje: pracuje w niej otwarty czat.');
     } finally { await loadFeatures(); }
   });
 
@@ -93,7 +93,7 @@ describe('closing a cell whose worktree a chat thread uses', () => {
     dialog.onChoose('remove');
     await closed;
     expect([cells(), removeWorktree.mock.calls.length]).toEqual([['c2'], 1]);
-    expect(lastToast()).toBe('Worktree zostaje: pracuje w nim otwarty wątek.');
+    expect(lastToast()).toBe('Kopia zostaje: pracuje w niej otwarty czat.');
   });
 });
 
@@ -117,15 +117,16 @@ describe('what the question about the worktree of a cell says', () => {
     expect(removeWorktree.mock.calls).toEqual([['C:\\p', worktree, true, lost]]);
   });
 
-  it('offers no removal of a worktree that holds others', async () => {
+  it('keeps one that holds others or cannot be checked, and only says so: there is nothing to choose', async () => {
     inspectWorktree.mockResolvedValue({ ok: true, inspection: { ...inspection, worktrees: ['C:/p-wt-grid-1/.claude/worktrees/x'] } });
-    const closed = actions.removeCell('c1');
-    const dialog = await asked();
-    expect(dialog.body).toContain('W tym worktree są inne. Najpierw usuń: C:/p-wt-grid-1/.claude/worktrees/x');
-    expect(JSON.stringify(dialog)).not.toContain('Usuń worktree');
-    dialog.onChoose('keep');
-    await closed;
-    expect([cells(), removeWorktree.mock.calls.length]).toEqual([['c2'], 0]);
+    await actions.removeCell('c1');
+    expect([cells(), removeWorktree.mock.calls.length, store.getUi().dialog]).toEqual([['c2'], 0, null]);
+    expect(lastToast()).toBe('W tej kopii są inne. Najpierw usuń: C:/p-wt-grid-1/.claude/worktrees/x Kopia zostanie na dysku.');
+    store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], tabs: [{ ...s.projects[0].tabs[0], layout: layoutForCount(2), cells: [{ id: 'c1', profileId: 'shell', worktree }, { id: 'c2', profileId: 'shell' }] }] }] }));
+    inspectWorktree.mockResolvedValue({ ok: false, error: 'git is gone' });
+    await actions.removeCell('c1');
+    expect([cells(), removeWorktree.mock.calls.length, store.getUi().dialog]).toEqual([['c2'], 0, null]);
+    expect(lastToast()).toBe('Nie udało się sprawdzić kopii plików: git is gone Kopia zostanie na dysku.');
   });
 
   it('says that only the folder stayed', async () => {
@@ -133,6 +134,6 @@ describe('what the question about the worktree of a cell says', () => {
     const closed = actions.removeCell('c1');
     (await asked()).onChoose('remove');
     await closed;
-    expect(lastToast()).toBe('Usunięto worktree, ale jego folder został na dysku: p-wt-grid-1');
+    expect(lastToast()).toBe('Usunięto kopię plików, ale jej folder został na dysku: p-wt-grid-1');
   });
 });

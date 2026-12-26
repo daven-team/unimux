@@ -8,7 +8,7 @@ import { messages } from '../src/shared/messages';
 vi.mock('../src/shared/messages', () => ({ messages: {} }));
 const table = messages as unknown as Record<string, string[]>;
 
-const key = 'Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.';
+const key = 'Ten agent ma już 50 otwartych czatów. Zarchiwizuj nieużywany, aby otworzyć następny.';
 const text = 'This agent already has 50 open threads. Archive an unused one to open another.';
 
 beforeEach(() => { for (const known of Object.keys(table)) delete table[known]; });

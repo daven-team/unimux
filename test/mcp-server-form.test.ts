@@ -45,7 +45,7 @@ describe('the form model', () => {
   it('says so instead of losing what is over the limits of the settings', () => {
     const args = Array.from({ length: 65 }, (_, i) => `a${i}`).join('\n');
     expect(formProblems({ ...EMPTY, name: 'b', command: 'x', args }, [])).toEqual(['Serwer ma za dużo pozycji albo zbyt długie wartości']);
-    expect(formProblems({ ...EMPTY, name: 'b', command: 'x' }, Array.from({ length: 50 }, (_, i) => ({ ...GH, name: `s${i}` })))).toEqual(['Można mieć najwyżej 50 serwerów MCP']);
+    expect(formProblems({ ...EMPTY, name: 'b', command: 'x' }, Array.from({ length: 50 }, (_, i) => ({ ...GH, name: `s${i}` })))).toEqual(['Można mieć najwyżej 50 serwerów']);
   });
   it('never puts secret values into the definition', () => {
     const def = defFromForm({ ...EMPTY, name: 'b', command: 'x', secretEnv: [{ name: 'K', value: 'v' }] });

@@ -27,12 +27,27 @@ export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | 
   return MARKS[state];
 }
 
+const COMMAND_TOOLS = ['Bash', 'PowerShell', 'shell', 'local_shell', 'exec_command'];
+const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'];
+const WEB_TOOLS = ['WebFetch', 'WebSearch'];
+
+/** What an agent asks for in people's words: a cell knows only the name of the tool, a chat the request itself. */
+function askWord(what: string): { key: MessageKey; params?: MessageParams } {
+  if (COMMAND_TOOLS.includes(what)) return { key: 'Czeka na zgodę: polecenie' };
+  if (EDIT_TOOLS.includes(what)) return { key: 'Czeka na zgodę: zmiana pliku' };
+  if (WEB_TOOLS.includes(what)) return { key: 'Czeka na zgodę: internet' };
+  if (what === 'Read') return { key: 'Czeka na zgodę: odczyt pliku' };
+  if (what === 'ExitPlanMode') return { key: 'Czeka na zgodę: plan' };
+  // `mcp__github__create_issue`: the last part says what it does.
+  return { key: 'Czeka na zgodę: {what}', params: { what: what.replace(/^mcp__.+?__/, '').replace(/_/g, (sign) => (what.startsWith('mcp__') ? ' ' : sign)) } };
+}
+
 /** The word of a state; `what` is the request that waits, `time` when a limit ends. Null when there is nothing to say. */
 export function wordOf(state: AppState, { what, time }: { what?: string; time?: string } = {}): { key: MessageKey; params?: MessageParams } | null {
   switch (state) {
     case 'working': return { key: 'Pracuje' };
     case 'question': return { key: 'Ma pytanie' };
-    case 'permission': return what ? { key: 'Czeka na zgodę: {what}', params: { what } } : { key: 'Czeka na zgodę' };
+    case 'permission': return what ? askWord(what) : { key: 'Czeka na zgodę' };
     case 'missed': return what ? { key: 'Nie doczekał się zgody: {what}', params: { what } } : { key: 'Przerwane' };
     case 'done': return { key: 'Gotowe' };
     case 'failed': return { key: 'Błąd' };

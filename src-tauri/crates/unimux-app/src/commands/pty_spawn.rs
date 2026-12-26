@@ -805,7 +805,7 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         && let Some(mcp) = &opts.mcp
     {
         for name in opts.typed_codex_overrides(mcp).1 {
-            let key = "Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
+            let key = "Pominięto serwer narzędzi {name}: powłoka komórki nie przekaże jego ustawień do Codexa.";
             crate::mcp_servers::notice(ctx, Some(cell), key, &[("name", &name)]);
         }
     }
