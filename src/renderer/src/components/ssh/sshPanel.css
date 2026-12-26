@@ -5,6 +5,10 @@
 .ssh-panel-none { margin: 0; padding: var(--space-3) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
 .ssh-panel-foot { margin: 0; padding: var(--space-2) var(--space-4) var(--space-2) var(--space-6); border-top: 1px solid var(--border-subtle); }
 
+/* The picked host keeps its buttons in view: a click shows what can be done with it. The one that is open on the right has a quiet fill. */
+.ssh-tree [data-host-id].is-selected > .ui-tree-row__actions { display: inline-flex; }
+.ssh-tree [aria-current='true']:not(.is-selected) { background: var(--surface-active); }
+
 /* The chevron of a group stands after its name and shows under the pointer and while the group is folded. */
 .ssh-tree .ssh-panel-group { background: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .ssh-tree .ssh-panel-group:not(:first-child) { margin-top: var(--space-4); }

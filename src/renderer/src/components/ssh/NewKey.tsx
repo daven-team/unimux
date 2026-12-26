@@ -3,7 +3,7 @@
 // is left, passphrases when they are used, and all of them when the form is out of sight (D4).
 import { useContext, useEffect, useRef, useState, type DragEvent } from 'react';
 import type { NewFormKind } from '../../../../shared/rightPanel';
-import { DEFAULT_KEY_BITS, draftErrorKey, formDirty, KEY_SIZES, READ_ONLY_VAULT_HINT, newKeyProblem, type DraftResult, type SshKeyType } from '../../../../shared/ssh';
+import { DEFAULT_KEY_BITS, draftErrorKey, formDirty, KEY_SIZES, READ_ONLY_VAULT_HINT, newKeyProblem, type DraftResult, type SshKeyInfo, type SshKeyType } from '../../../../shared/ssh';
 import { useI18n } from '../../i18n';
 import { NewFormContext } from '../../shell/formRegistry';
 import { dropForm, openNewForm, setFormDirty, useForms } from '../../shell/formStore';
@@ -16,7 +16,7 @@ import { Facts } from '../../ui/Facts';
 import { Problem } from '../../ui/Problem';
 import { keyName } from './keyType';
 import { useClearWhenHidden, useFormShown } from './paneVisibility';
-import { useSshPanel } from './panelRows';
+import { pickInSshPanel } from './panelRows';
 import { PublicKey } from './PublicKey';
 import './ssh.css';
 import './sshForms.css';
@@ -56,14 +56,15 @@ export function NewKey() {
   held.current = draft?.draftId ?? null;
   useEffect(() => () => { if (held.current) window.mc.ssh.discardDraft(held.current); }, []);
 
-  const done = (keyId: string): void => {
+  const done = (keyId: string, made?: SshKeyInfo): void => {
     held.current = null;
+    if (made) useSshStore.getState().addKey(made);
     dropForm('sshKey');
     const isBack = start?.form !== undefined && useForms.getState().open.some((f) => f.kind === start.form);
     if (isBack) openNewForm(start.form!);
     if (start?.onMade?.(keyId)) return;
     openSshPanel('keys');
-    useSshPanel.setState({ picked: `key:${keyId}` });
+    pickInSshPanel(`key:${keyId}`);
     void openSshDetail({ kind: 'sshKey', id: keyId });
   };
   const takeDraft = (r: DraftResult | { ok: false; error: 'cancelled' }): void => {
@@ -86,7 +87,7 @@ export function NewKey() {
     setPassphrase(''); setRepeat('');
     const r = await window.mc.ssh.generateKey({ label: label.trim(), type, bits: KEY_SIZES[type].length > 1 ? bits : undefined, comment: comment.trim() || undefined, passphrase: value || undefined, savePassphrase: !!value && savePassphrase });
     setBusy(false);
-    if (r.ok) done(r.key.id); else setProblem(tr(draftErrorKey(r.error) ?? 'Nieznany błąd SSH'));
+    if (r.ok) done(r.key.id, r.key); else setProblem(tr(draftErrorKey(r.error) ?? 'Nieznany błąd SSH'));
   };
   const pasteDraft = async (): Promise<void> => {
     const text = privateText;
@@ -127,7 +128,7 @@ export function NewKey() {
     setBusy(true);
     const r = await window.mc.ssh.commitDraft({ draftId: draft.draftId, label: label.trim() || tr('Klucz'), savePassphrase });
     setBusy(false);
-    if (r.ok) done(r.key.id);
+    if (r.ok) done(r.key.id, r.key);
     else setProblem(tr(r.error === 'failed' ? 'Nie udało się zapisać zmian' : draftErrorKey(r.error) ?? 'Nieznany błąd SSH'));
   };
 

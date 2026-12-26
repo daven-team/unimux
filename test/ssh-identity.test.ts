@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { hostFormDirty, hostsUsingKey, hostToDraft, validateHostDraft, type SshHost, type SshHostDraft } from '../src/shared/ssh';
 import {
   hostsUsingIdentity, identitiesUsingKey, identityCredential, identityCredentialText, identityFormDirty, identityToDraft, matchIdentities,
-  removeKeyQuestion, removeSshIdentity, upsertSshIdentity, validateIdentityDraft, type SshIdentity,
+  removeIdentityQuestion, removeKeyQuestion, removeSshIdentity, upsertSshIdentity, validateIdentityDraft, type SshIdentity,
 } from '../src/shared/sshIdentity';
 import { ctrlPick } from '../src/shared/sshView';
 import { addSshHost, defaultState } from '../src/shared/state';
@@ -99,10 +99,11 @@ describe('identity state', () => {
     const withKey = identity(1, { keyId: KEY });
     expect(identitiesUsingKey([withKey, identity(2), identity(3, { keyId: OTHER_KEY })], KEY)).toEqual([withKey]);
     expect(identitiesUsingKey([], KEY)).toEqual([]);
-    expect(removeKeyQuestion('main', 0, 1)).toEqual({ key: 'Klucz jest używany przez {count} tożsamości. Usunąć go?', params: { count: 1 } });
-    expect(removeKeyQuestion('main', 2, 1)).toEqual({ key: 'Klucz jest używany przez {hosts} hostów i {identities} tożsamości. Usunąć go?', params: { hosts: 2, identities: 1 } });
-    expect(removeKeyQuestion('main', 3, 0)).toEqual({ key: 'Klucz jest używany przez {count} hostów. Usunąć go?', params: { count: 3 } });
+    expect(removeKeyQuestion('main', 0, 1)).toEqual({ key: 'Klucz jest używany przez {count} tożsamość. Usunąć go?', params: { count: 1 } });
+    expect(removeKeyQuestion('main', 2, 1)).toEqual({ key: 'Klucz jest używany (hosty: {hosts}, tożsamości: {identities}). Usunąć go?', params: { hosts: 2, identities: 1 } });
+    expect([1, 3, 5].map((n) => removeKeyQuestion('main', n, 0).key)).toEqual(['Klucz jest używany przez {count} host. Usunąć go?', 'Klucz jest używany przez {count} hosty. Usunąć go?', 'Klucz jest używany przez {count} hostów. Usunąć go?']);
     expect(removeKeyQuestion('main', 0, 0)).toEqual({ key: 'Usunąć klucz {name}?', params: { name: 'main' } });
+    expect([0, 1, 22, 12].map((n) => removeIdentityQuestion('main', n).key)).toEqual(['Usunąć tożsamość {name}?', 'Tożsamość jest używana przez {count} host. Usunąć ją?', 'Tożsamość jest używana przez {count} hosty. Usunąć ją?', 'Tożsamość jest używana przez {count} hostów. Usunąć ją?']);
   });
 });
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { ANY_WORK, type NewFormKind } from '../../../../shared/rightPanel';
 import { useFrame } from '../../shell/rightPanelStore';
+import { changeSshDetail, type SshThingKind } from '../../sshDetails';
 
 /** Whether the detail that was opened from the left panel is on the screen. */
 export const useDetailShown = (): boolean => useFrame((frame) => frame.right > 0 && frame.view.detail?.owner === ANY_WORK);
@@ -15,4 +16,13 @@ export function useClearWhenHidden(isShown: boolean, clear: () => void): void {
   const latest = useRef(clear);
   latest.current = clear;
   useEffect(() => { if (!isShown) latest.current(); }, [isShown]);
+}
+
+/** Tells the detail that a secret stands in its form: it is asked about before the form goes, and goes with the form. */
+export function useSecretReport(kind: SshThingKind, id: string | undefined, hasSecret: boolean): void {
+  useEffect(() => {
+    if (id === undefined) return;
+    changeSshDetail({ kind, id }, { hasSecret });
+    return () => changeSshDetail({ kind, id }, { hasSecret: false });
+  }, [kind, id, hasSecret]);
 }

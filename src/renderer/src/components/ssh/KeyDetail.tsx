@@ -2,21 +2,21 @@
 // file through main, or is shown after an explicit, confirmed "Pokaż klucz prywatny" (0.9.2): the text lives only in the state
 // of PrivateKey and is dropped on "Ukryj klucz", when the panel is out of sight or closes, on another key and after 2 minutes.
 // "Zastąp klucz prywatny" sends a pasted key to main, which parses and stores it; the form is cleared on submit.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { MessageKey } from '../../../../shared/i18n';
 import { draftErrorKey, formDirty, READ_ONLY_VAULT_HINT, hostsUsingKey, replaceKeyErrorKey, type KeyError, type SshKeyInfo } from '../../../../shared/ssh';
 import { identitiesUsingKey, removeKeyQuestion } from '../../../../shared/sshIdentity';
 import { useI18n } from '../../i18n';
 import { RightHead } from '../../shell/RightHead';
-import { changeSshDetail, finishSshDetail, retitleSshDetail, useSshDetail } from '../../sshDetails';
+import { changeSshDetail, finishSshDetail, openDetailOf, retitleSshDetail, useSshDetail } from '../../sshDetails';
 import { useSshStore } from '../../sshStore';
 import { askChoice, toast, useStore } from '../../store';
 import { Button, Callout, Checkbox, Field, Input, Textarea } from '../../ui';
-import { FormMore } from '../../ui/DetailForm';
+import { DetailForm, FormMore } from '../../ui/DetailForm';
 import { Facts } from '../../ui/Facts';
 import { Problem } from '../../ui/Problem';
 import { keyName } from './keyType';
-import { useClearWhenHidden, useDetailShown } from './paneVisibility';
+import { useClearWhenHidden, useDetailShown, useSecretReport } from './paneVisibility';
 import { PublicKey } from './PublicKey';
 import { UsedBy } from './UsedBy';
 import './ssh.css';
@@ -32,6 +32,9 @@ type ReportSecret = (name: string, isTyped: boolean) => void;
 
 /** A failed change of a stored key is a write failure, not a failed generation. */
 const changeErrorKey = (error: KeyError): MessageKey | null => (error === 'failed' ? 'Nie udało się zapisać zmian' : draftErrorKey(error));
+
+/** A field with a button of its own: Enter presses that one, not the one of the form. */
+const onEnter = (run: () => void) => (e: KeyboardEvent): void => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); run(); } };
 
 export function KeyDetail() {
   const open = useSshDetail((st) => (st.open?.kind === 'sshKey' ? st.open : null));
@@ -52,6 +55,8 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
   const hosts = useMemo(() => hostsUsingKey(allHosts, keyInfo.id, identities), [allHosts, keyInfo.id, identities]);
   // Identities that carry this key (also the ones no host uses yet): deleting the key takes it from them.
   const keyIdentities = useMemo(() => identitiesUsingKey(identities, keyInfo.id).sort((a, b) => a.label.localeCompare(b.label)), [identities, keyInfo.id]);
+  const latest = useRef(draft);
+  latest.current = draft;
   const isShown = useDetailShown();
   const [problem, setProblem] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState('');
@@ -60,13 +65,14 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
   const [secrets, setSecrets] = useState<Readonly<Record<string, boolean>>>({});
   const report: ReportSecret = (name, isTyped) => setSecrets((now) => (now[name] === isTyped ? now : { ...now, [name]: isTyped }));
   const hasSecret = passphrase !== '' || Object.values(secrets).includes(true);
-  useEffect(() => { changeSshDetail({ hasSecret }); return () => changeSshDetail({ hasSecret: false }); }, [hasSecret]);
+  const target = { kind: 'sshKey', id: keyInfo.id } as const;
+  useSecretReport('sshKey', keyInfo.id, hasSecret);
+  /** The name on its way to the vault: it is no change that waits any more. */
+  const [saving, setSaving] = useState<string | null>(null);
   const set = (patch: Partial<KeyDraft>): void => {
-    const next = { ...draft, ...patch };
-    changeSshDetail({ draft: next.label.trim() !== keyInfo.label || next.certificate.trim() ? next : null });
+    const next = { ...latest.current, ...patch };
+    changeSshDetail(target, { draft: next.label.trim() !== keyInfo.label || next.certificate.trim() ? next : null });
   };
-  const latest = useRef(draft);
-  latest.current = draft;
   // A rename elsewhere shows up in the field, unless something else was typed there.
   const stored = useRef(keyInfo.label);
   useEffect(() => {
@@ -82,10 +88,30 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
     setProblem(message ? tr(message) : null);
     return r.ok;
   };
-  const saveLabel = (): void => {
-    const next = draft.label.trim();
-    if (!next || next === keyInfo.label) { set({ label: keyInfo.label }); return; }
-    void change(window.mc.ssh.updateKey({ id: keyInfo.id, label: next })).then((ok) => { const { certificate } = latest.current; if (ok) changeSshDetail({ draft: certificate.trim() ? { label: next, certificate } : null }); });
+  const typedName = draft.label.trim();
+  const isRenamed = typedName !== '' && typedName !== keyInfo.label;
+  const save = async (): Promise<void> => {
+    if (!isRenamed || saving !== null) return;
+    setSaving(typedName);
+    set({ label: keyInfo.label });
+    const r = await window.mc.ssh.updateKey({ id: keyInfo.id, label: typedName });
+    setSaving(null);
+    const message = r.ok ? null : changeErrorKey(r.error);
+    const open = openDetailOf(target);
+    if (!open) { if (message) toast(`${typedName}: ${tr(message)}`, 'error'); return; }
+    setProblem(message ? tr(message) : null);
+    if (!r.ok) { set({ label: typedName }); return; }
+    // A certificate or a passphrase still waits for its own button.
+    if (open.draft === null && !open.hasSecret) finishSshDetail(keyInfo.id);
+    else if (open.draft !== null) changeSshDetail(target, { draft: { ...latest.current, label: typedName } });
+  };
+  const saveCertificate = async (): Promise<void> => {
+    if (await change(window.mc.ssh.updateKey({ id: keyInfo.id, certificate: draft.certificate.trim() }))) set({ certificate: '' });
+  };
+  const savePassphrase = (): void => {
+    if (!passphrase || keyInfo.locked) return;
+    setPassphrase('');
+    void change(window.mc.ssh.updateKey({ id: keyInfo.id, passphrase: { save: passphrase } }));
   };
   const exportKey = async (): Promise<void> => {
     const r = await window.mc.ssh.exportPrivateKey(keyInfo.id);
@@ -100,7 +126,7 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
   };
   return (
     <>
-      <RightHead remark={keyName(keyInfo.type)} more={[
+      <RightHead remark={tr('Klucz')} more={[
         { id: 'export', label: tr('Zapisz klucz prywatny do pliku...'), disabled: keyInfo.locked, onSelect: () => void exportKey() },
         ...(readOnly ? [] : [
           { id: 'replace', label: tr('Zastąp klucz prywatny'), onSelect: () => setReplacing(true) },
@@ -109,14 +135,13 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
         ]),
       ]} />
       <div data-testid="ssh-detail" className="ssh-detail">
-        <div data-testid="ssh-editor" className="ssh-key">
+        <DetailForm key={keyInfo.id} testId="ssh-editor" submitTestId="ssh-editor-save" submitLabel={tr('Zapisz')} disabled={readOnly || !isRenamed} busy={saving !== null} onSubmit={() => void save()}
+          problem={problem && <Problem testId="ssh-key-problem">{problem}</Problem>}>
           {readOnly && <Callout tone="warning" testId="ssh-banner-warn">{tr(READ_ONLY_VAULT_HINT)}</Callout>}
           {keyInfo.locked && <Problem testId="ssh-key-locked">{tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.')}</Problem>}
           {keyInfo.ephemeral && <Callout tone="info">{tr('Tylko do zamknięcia aplikacji')}</Callout>}
-          {problem && <Problem testId="ssh-key-problem">{problem}</Problem>}
           <Field label={tr('Nazwa')}>
-            <Input data-field="keyLabel" value={draft.label} maxLength={80} disabled={readOnly} onChange={(label) => set({ label })} onBlur={saveLabel}
-              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+            <Input data-field="keyLabel" value={saving ?? draft.label} maxLength={80} disabled={readOnly} onChange={(label) => { if (saving === null) set({ label }); }} />
           </Field>
           <Facts testId="ssh-facts" items={[
             { label: tr('Typ'), value: keyName(keyInfo.type) },
@@ -135,19 +160,19 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
               {!readOnly && <>
                 <Field label={tr('Certyfikat')}><Textarea className="ssh-mono-input" data-field="certificate" rows={2} value={draft.certificate} spellCheck={false} onChange={(certificate) => set({ certificate })} /></Field>
                 <div className="ssh-buttons">
-                  <Button disabled={!draft.certificate.trim()} onClick={() => void change(window.mc.ssh.updateKey({ id: keyInfo.id, certificate: draft.certificate.trim() })).then((ok) => { if (ok) changeSshDetail({ draft: null }); })}>{tr('Zastąp certyfikat')}</Button>
+                  <Button disabled={!draft.certificate.trim()} onClick={() => void saveCertificate()}>{tr(keyInfo.certificate ? 'Zastąp certyfikat' : 'Dodaj certyfikat')}</Button>
                   {keyInfo.certificate && <Button onClick={() => void change(window.mc.ssh.updateKey({ id: keyInfo.id, certificate: null }))}>{tr('Usuń certyfikat')}</Button>}
                 </div>
               </>}
               {keyInfo.encrypted && !readOnly && (keyInfo.passphraseSaved
-                ? <div className="ssh-buttons"><Button onClick={() => void change(window.mc.ssh.updateKey({ id: keyInfo.id, passphrase: { forget: true } }))}>{tr('Zapomnij zapisane hasło')}</Button></div>
+                ? <div className="ssh-buttons"><Button onClick={() => void change(window.mc.ssh.updateKey({ id: keyInfo.id, passphrase: { forget: true } }))}>{tr('Usuń zapisane hasło klucza')}</Button></div>
                 : <>
-                  <Field label={tr('Hasło klucza')}><Input type="password" autoComplete="off" data-field="keyPassphrase" value={passphrase} maxLength={1024} onChange={setPassphrase} /></Field>
-                  <div className="ssh-buttons"><Button disabled={!passphrase || keyInfo.locked} onClick={() => { const value = passphrase; setPassphrase(''); void change(window.mc.ssh.updateKey({ id: keyInfo.id, passphrase: { save: value } })); }}>{tr('Zapisz hasło klucza')}</Button></div>
+                  <Field label={tr('Hasło klucza')}><Input type="password" autoComplete="off" data-field="keyPassphrase" value={passphrase} maxLength={1024} onChange={setPassphrase} onKeyDown={onEnter(savePassphrase)} /></Field>
+                  <div className="ssh-buttons"><Button disabled={!passphrase || keyInfo.locked} onClick={savePassphrase}>{tr('Zapisz hasło klucza')}</Button></div>
                 </>)}
             </FormMore>
           )}
-        </div>
+        </DetailForm>
       </div>
     </>
   );
@@ -228,12 +253,12 @@ function PrivateKey({ keyInfo, readOnly, isShown, isReplacing, onReplacing, onSe
         <div data-testid="ssh-replace-form" className="ssh-private-form">
           <Field label={tr('Nowy klucz prywatny')}><Textarea className="ssh-mono-input" data-field="replacement" rows={6} spellCheck={false} autoComplete="off" value={text} onChange={setText} /></Field>
           <Field label={tr('Hasło klucza (jeśli jest zaszyfrowany)')}>
-            <Input type="password" autoComplete="off" data-field="replacementPassphrase" value={passphrase} maxLength={1024} onChange={setPassphrase} />
+            <Input type="password" autoComplete="off" data-field="replacementPassphrase" value={passphrase} maxLength={1024} onChange={setPassphrase} onKeyDown={onEnter(() => void replace())} />
           </Field>
           <Checkbox checked={savePassphrase} disabled={!passphrase} onChange={setSavePassphrase} label={tr('Zapisz hasło klucza')} />
           <div className="ssh-buttons">
             <Button onClick={cancelReplace}>{tr('Anuluj')}</Button>
-            <Button variant="primary" testId="ssh-editor-primary" disabled={!text.trim() || isBusy} onClick={() => void replace()}>{tr('Zastąp klucz prywatny')}</Button>
+            <Button testId="ssh-editor-primary" disabled={!text.trim() || isBusy} onClick={() => void replace()}>{tr('Zastąp klucz prywatny')}</Button>
           </div>
         </div>
       ) : revealed === null ? (

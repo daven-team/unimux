@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
-const did = vi.hoisted(() => ({ connect: vi.fn(async () => undefined), sftp: vi.fn() }));
+const did = vi.hoisted(() => ({ connect: vi.fn(async () => true), sftp: vi.fn() }));
 vi.mock('../src/renderer/src/ssh', async (original) => ({ ...await original<any>(), openHostInCell: did.connect }));
 vi.mock('../src/renderer/src/sftp', async (original) => ({ ...await original<any>(), openSftp: did.sftp }));
 
@@ -14,11 +14,11 @@ const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${
 const KEY = { id: 'k', label: 'laptop', type: 'ssh-ed25519', bits: 256, fingerprint: 'SHA256:kkk', comment: '', publicKey: 'ssh-ed25519 AAAA', encrypted: true, passphraseSaved: false, locked: false, ephemeral: false, createdAt: 1 };
 const generateKey = vi.fn(async (): Promise<any> => ({ ok: false, error: 'failed' }));
 const mc = {
-  setPassword: vi.fn(async () => ({ ok: true })), clearPassword: vi.fn(async () => ({ ok: true })), setIdentityPassword: vi.fn(async () => ({ ok: true })),
+  setPassword: vi.fn(async () => ({ ok: true })), clearPassword: vi.fn(async () => ({ ok: true })), setIdentityPassword: vi.fn(async () => ({ ok: true })), clearIdentityPassword: vi.fn(async () => ({ ok: true })),
   updateKey: vi.fn(async () => ({ ok: true })), revealPrivateKey: vi.fn(async (): Promise<any> => ({ ok: true, privateKey: 'PRIVATE TEXT' })),
   replacePrivateKey: vi.fn(async () => ({ ok: true, key: KEY, publicKeyChanged: true, certificateRemoved: false })), discardDraft: vi.fn(), generateKey,
 };
-let h: any; let store: any; let ssh: any; let details: any; let right: any; let forms: any; let guard: any; let panel: any; let Screen: any; let REVEAL_MS: number;
+let h: any; let store: any; let ssh: any; let details: any; let right: any; let forms: any; let guard: any; let panel: any; let toasts: any; let Screen: any; let REVEAL_MS: number;
 let mounted: Mounted;
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -31,6 +31,7 @@ beforeAll(async () => {
   right = await load('shell/rightPanelStore');
   forms = await load('shell/formStore');
   guard = await load('shell/unsavedEdits');
+  toasts = await load('ui/Toast');
   panel = (await load('components/ssh/panelRows')).useSshPanel;
   for (const file of ['HostForms', 'NewKey', 'IdentityForms']) await load(`components/ssh/${file}`);
   ({ REVEAL_MS } = await load('components/ssh/KeyDetail'));
@@ -46,6 +47,7 @@ const vault = (patch = {}) => ({ storage: 'dpapi', keys: [KEY], savedPasswords: 
 beforeEach(async () => {
   for (const f of [...Object.values(did), ...Object.values(mc)]) (f as any).mockClear();
   store.setUi({ dialog: null, settingsActive: false, railView: null, sidebarView: 'files' });
+  panel.setState({ picked: null, isByKey: false, query: '', chosen: [], folded: [] });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, settings: { ...st.s.settings, language: 'pl' }, libraryOpen: false, projects: [],
     sshHosts: [{ ...HOST, id: 'w1', label: 'web-1', address: '10.0.0.4' }, { ...HOST, id: 'w2', label: 'web-2', address: '10.0.0.5' }],
@@ -74,6 +76,7 @@ const shown = () => details.useSshDetail.getState().open?.id ?? null;
 describe('a new host', () => {
   it('is made in the middle; "Połącz" stores it with its password and connects a cell to it', async () => {
     await newForm('sshHost');
+    expect(guard.hasUnsavedEdits()).toBe(false);
     expect([document.activeElement, $('ssh-editor-connect')!.classList.contains('ui-button--primary')]).toEqual([field('address'), true]);
     expect(await axeViolations($('ssh-editor')!)).toEqual([]);
     await click($('ssh-editor-connect'));
@@ -81,7 +84,7 @@ describe('a new host', () => {
     await typeInto(field('address'), 'db.lan');
     await typeInto(field('username'), 'root');
     await typeInto(field('password'), 'secret');
-    expect(guard.hasUnsaved?.() ?? true).toBe(true);
+    expect(guard.hasUnsavedEdits()).toBe(true);
     await click($('ssh-editor-connect'));
     const made = store.getS().sshHosts[2];
     expect(made).toMatchObject({ label: 'db.lan', address: 'db.lan', port: 22, username: 'root' });
@@ -96,6 +99,26 @@ describe('a new host', () => {
     await click($('ssh-editor-save'));
     const made = store.getS().sshHosts[2];
     expect([did.connect.mock.calls.length, store.getUi().sidebarView, panel.getState().picked]).toEqual([0, 'ssh', `host:${made.id}`]);
+  });
+
+  it('"Połącz" that brings no cell up shows the host in the list: it is saved', async () => {
+    did.connect.mockResolvedValueOnce(false);
+    await newForm('sshHost');
+    await typeInto(field('address'), 'nas');
+    await typeInto(field('username'), 'root');
+    await click($('ssh-editor-connect'));
+    expect([did.connect.mock.calls.length, store.getUi().sidebarView, panel.getState().picked]).toEqual([1, 'ssh', `host:${store.getS().sshHosts[2].id}`]);
+  });
+
+  it('Ctrl+Enter saves a tag that is still being typed', async () => {
+    await newForm('sshHost');
+    await typeInto(field('address'), 'nas');
+    await typeInto(field('username'), 'root');
+    await click($('ssh-form-more'));
+    const tags = document.querySelector<HTMLInputElement>('.ssh-tags > input')!;
+    await typeInto(tags, ' prod ');
+    await press(tags, 'Enter', { ctrlKey: true });
+    expect(store.getS().sshHosts[2]).toMatchObject({ address: 'nas', tags: ['prod'] });
   });
 
   it('asks before its tab closes with something typed', async () => {
@@ -128,6 +151,18 @@ describe('a new host', () => {
 });
 
 describe('a new key', () => {
+  it('opens on the right as soon as it is made, before the list of the vault has it', async () => {
+    await newForm('sshKey');
+    await typeInto(field('newKeyLabel'), 'fresh');
+    const made = { ...KEY, id: 'k2', label: 'fresh' };
+    generateKey.mockResolvedValueOnce({ ok: true, key: made });
+    await click($('ssh-editor-primary'));
+    await vi.waitFor(() => act(async () => expect(field('keyLabel')?.value).toBe('fresh')));
+    expect([shown(), panel.getState().picked]).toEqual(['k2', 'key:k2']);
+    await run(() => ssh.getState().setVault(vault({ keys: [KEY, made] })));
+    expect([shown(), ssh.getState().vault.keys.length]).toEqual(['k2', 2]);
+  });
+
   it('offers the post-quantum type with a hint and without a size', async () => {
     await newForm('sshKey');
     expect(all('select-trigger').map((t) => t.textContent)).toEqual(['Ed25519']);
@@ -162,7 +197,9 @@ describe('a new key', () => {
 describe('a saved host on the right', () => {
   it('asks before another host, key or identity takes the place of unsaved changes', async () => {
     await open('sshHost', 'w1');
+    expect(guard.hasUnsavedEdits()).toBe(false);
     await typeInto(field('label'), 'shop');
+    expect(guard.hasUnsavedEdits()).toBe(true);
     for (const [kind, id] of [['sshHost', 'w2'], ['sshKey', 'k'], ['sshIdentity', 'i']]) {
       await run(() => { void details.openSshDetail({ kind, id }); });
       expect(asked().title).toBe('Odrzucić niezapisane zmiany?');
@@ -195,6 +232,21 @@ describe('a saved host on the right', () => {
     await answer('');
     await click($('ssh-editor-save'));
     expect([mc.clearPassword.mock.calls, shown()]).toEqual([[['w1']], null]);
+  });
+
+  it('the password that is to go stays marked while the panel is put away', async () => {
+    await run(() => ssh.setState({ vault: vault({ savedPasswords: ['w1'], savedIdentityPasswords: ['i'] }) }));
+    for (const [kind, id, cleared] of [['sshHost', 'w1', mc.clearPassword], ['sshIdentity', 'i', mc.clearIdentityPassword]] as const) {
+      await open(kind, id);
+      await click($('right-panel')!.querySelector<HTMLElement>('[aria-haspopup="menu"]'));
+      await item('Usuń zapisane hasło');
+      await run(() => right.hideRight());
+      await run(() => right.toggleRightPanel());
+      await vi.waitFor(() => act(async () => expect($('ssh-editor')).not.toBeNull()));
+      expect([shown(), field('password').dataset.state]).toEqual([id, undefined]);
+      await click($('ssh-editor-save'));
+      expect([shown(), cleared.mock.calls.length]).toEqual([null, 1]);
+    }
   });
 
   it('"Pliki" opens the files of the host', async () => {
@@ -233,6 +285,58 @@ describe('a saved identity and a saved key', () => {
     await click($('ssh-editor-save'));
     expect([store.getS().sshIdentities[0].username, mc.setIdentityPassword.mock.calls, shown()]).toEqual(['root', [['i', 'secret']], null]);
     expect(JSON.stringify(store.getS())).not.toContain('secret');
+  });
+
+  it('the new name of a key is stored with "Zapisz", and not when it is thrown away', async () => {
+    await open('sshKey', 'k');
+    const isOff = () => ($('ssh-editor-save') as HTMLButtonElement).disabled || $('ssh-editor-save')!.getAttribute('aria-disabled') === 'true';
+    expect(isOff()).toBe(true);
+    await run(() => field('keyLabel').focus());
+    await typeInto(field('keyLabel'), 'work');
+    expect(isOff()).toBe(false);
+    await run(() => field('keyLabel').blur());
+    await press(field('keyLabel'), 'Escape');
+    expect(asked().title).toBe('Odrzucić niezapisane zmiany?');
+    await answer('yes');
+    expect([shown(), mc.updateKey.mock.calls]).toEqual([null, []]);
+    await open('sshKey', 'k');
+    expect(field('keyLabel').value).toBe('laptop');
+    await typeInto(field('keyLabel'), ' work ');
+    await click($('ssh-editor-save'));
+    expect([shown(), mc.updateKey.mock.calls]).toEqual([null, [[{ id: 'k', label: 'work' }]]]);
+  });
+
+  it('a name on its way to the vault asks nothing and leaves what is typed elsewhere alone; a failure is said', async () => {
+    let give: (r: unknown) => void = () => undefined;
+    mc.updateKey.mockImplementationOnce(() => new Promise<any>((resolve) => { give = resolve; }));
+    await open('sshKey', 'k');
+    await typeInto(field('keyLabel'), 'work');
+    await click($('ssh-editor-save'));
+    expect([field('keyLabel').value, guard.hasUnsavedEdits()]).toEqual(['work', false]);
+    await open('sshHost', 'w1');
+    expect([asked(), shown()]).toEqual([null, 'w1']);
+    await typeInto(field('label'), 'shop');
+    await run(() => give({ ok: false, error: 'failed' }));
+    expect([shown(), field('label').value, toasts.toastRows().at(-1)?.text]).toEqual(['w1', 'shop', 'work: Nie udało się zapisać zmian']);
+    // Still on the screen: the typed name is back in its field.
+    await run(() => { void details.openSshDetail({ kind: 'sshKey', id: 'k' }); });
+    await answer('yes');
+    mc.updateKey.mockResolvedValueOnce({ ok: false, error: 'failed' } as any);
+    await vi.waitFor(() => act(async () => expect(field('keyLabel')).not.toBeNull()));
+    await typeInto(field('keyLabel'), 'work');
+    await click($('ssh-editor-save'));
+    expect([shown(), field('keyLabel').value, $('ssh-key-problem')!.textContent]).toEqual(['k', 'work', expect.stringContaining('Nie udało się zapisać zmian')]);
+  });
+
+  it('Enter in the passphrase saves the passphrase and leaves the typed name', async () => {
+    await open('sshKey', 'k');
+    expect($('right-panel')!.textContent).toContain('Klucz');
+    await typeInto(field('keyLabel'), 'work');
+    await click($('ssh-form-more'));
+    expect([...$('ssh-editor')!.querySelectorAll('button')].map((b) => b.textContent)).toContain('Dodaj certyfikat');
+    await typeInto(field('keyPassphrase'), 'secret');
+    await press(field('keyPassphrase'), 'Enter');
+    expect([mc.updateKey.mock.calls, field('keyLabel').value, shown()]).toEqual([[[{ id: 'k', passphrase: { save: 'secret' } }]], 'work', 'k']);
   });
 
   it('a typed passphrase of the key counts as unsaved, and goes with the panel', async () => {

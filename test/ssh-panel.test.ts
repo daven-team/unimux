@@ -5,12 +5,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
-const did = vi.hoisted(() => ({ connect: vi.fn(async () => undefined), grid: vi.fn(async () => undefined), sftp: vi.fn(), remove: vi.fn() }));
+const did = vi.hoisted(() => ({ connect: vi.fn(async () => true), grid: vi.fn(async () => undefined), sftp: vi.fn(), remove: vi.fn() }));
 vi.mock('../src/renderer/src/ssh', async (original) => ({ ...await original<any>(), openHostInCell: did.connect, openHostsAsGrid: did.grid, confirmRemoveSshHost: did.remove }));
 vi.mock('../src/renderer/src/sftp', async (original) => ({ ...await original<any>(), openSftp: did.sftp }));
 
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let h: any; let store: any; let ssh: any; let detail: any; let right: any; let forms: any; let panel: any; let Screen: any;
+let h: any; let store: any; let ssh: any; let detail: any; let right: any; let forms: any; let panel: any; let reveal: (row: string) => void; let Screen: any;
 let mounted: Mounted;
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -22,7 +22,9 @@ beforeAll(async () => {
   detail = (await load('sshDetails')).useSshDetail;
   right = await load('shell/rightPanelStore');
   forms = (await load('shell/formStore')).useForms;
-  panel = (await load('components/ssh/panelRows')).useSshPanel;
+  ({ useSshPanel: panel, revealInSshPanel: reveal } = await load('components/ssh/panelRows'));
+  Element.prototype.scrollIntoView = () => undefined; // jsdom has none
+  if (!globalThis.CSS?.escape) vi.stubGlobal('CSS', { escape: (text: string) => text });
   const { SshPanel } = await load('components/ssh/SshPanel');
   const { SshPanelActions } = await load('components/ssh/SshPanelActions');
   const { RightPanel } = await load('shell/RightPanel');
@@ -47,7 +49,7 @@ beforeEach(async () => {
   store.useStore.setState((st: any) => ({ ready: true, s: { ...st.s, settings: { ...st.s.settings, language: 'pl' }, libraryOpen: false, projects: [], sshHosts: HOSTS, sshIdentities: [{ id: 'i', label: 'Deploy', username: 'deploy', createdAt: 1, updatedAt: 1 }] } }));
   ssh.setState({ section: 'hosts', vault: vault(), sessions: {} });
   detail.setState({ open: null });
-  panel.setState({ picked: null });
+  panel.setState({ picked: null, isByKey: false, query: '', chosen: [], folded: [] });
   forms.setState({ open: [], front: null });
   right.useRightPanel.setState({ available: 1400, last: 'right', tab: null, details: {} });
   mounted = await mount(h(Screen));
@@ -131,14 +133,60 @@ describe('hosts', () => {
     expect(did.sftp.mock.calls).toEqual([[{ hostId: 'pi' }]]);
   });
 
-  it('opens on the right behind its pencil, where the filled button connects while nothing is changed', async () => {
+  it('Shift takes a range, and goes on from the same host', async () => {
+    await click($('ssh-tile-w1'));
+    await click($('ssh-tile-pi'), { shiftKey: true });
+    expect(marked()).toEqual(['web-1', 'web-2', 'pi']);
+    await click($('ssh-tile-w2'), { shiftKey: true });
+    expect([marked(), $('ssh-panel-selection')!.textContent]).toEqual([['web-1', 'web-2'], '2 zaznaczoneOtwórz siatkę']);
+    await click($('ssh-tile-pi'));
+    expect([marked(), $('ssh-panel-selection')]).toEqual([['pi'], null]);
+  });
+
+  it('says how a host is connected, and its row has a button for it', async () => {
+    expect($('ssh-tile-w1')!.title).toBe('Dwuklik lub Enter: połącz\nShift i klik: zaznacz kilka');
+    const plug = $('ssh-tile-w1')!.querySelector<HTMLElement>('[data-testid="ssh-host-connect"]')!;
+    expect(plug.getAttribute('aria-label')).toBe('Połącz: web-1');
+    await click(plug);
+    expect(did.connect.mock.calls).toEqual([['w1', 'cell']]);
+  });
+
+  it('a host pointed at from outside is in view: no folded group and no search hides it', async () => {
+    await click($('ssh-tile-w2'));
+    await click($('ssh-tile-pi'), { ctrlKey: true });
+    await click($('ssh-group-head'));
+    await typeInto($('ssh-search')!.querySelector('input')!, 'pi.lan');
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(rows()).toEqual(['Bez grupy', 'pi']);
+    await act(async () => reveal('host:w1'));
+    await vi.waitFor(() => act(async () => expect(document.activeElement).toBe($('ssh-tree'))));
+    expect([rows(), marked(), localStorage.getItem('mc-ssh-groups-v1')]).toEqual([['production', 'web-1', 'web-2', 'Bez grupy', 'pi'], ['web-1'], '[]']);
+  });
+
+  it('a search is over with the panel', async () => {
+    await typeInto($('ssh-search')!.querySelector('input')!, 'pi.lan');
+    await mounted.unmount();
+    mounted = await mount(h(Screen));
+    expect(rows()).toHaveLength(5);
+  });
+
+  it('the host open on the right and the picked one are told apart', async () => {
+    await click($('ssh-tile-w1')!.querySelector<HTMLElement>('[data-testid="ssh-host-edit"]'));
+    await click($('ssh-tile-pi'));
+    expect([marked(), [...document.querySelectorAll('[aria-current="true"]')].map((el) => el.getAttribute('data-testid'))]).toEqual([['pi'], ['ssh-tile-w1']]);
+  });
+
+  it('opens on the right behind its pencil, where the buttons keep their places whatever is typed', async () => {
     await click($('ssh-tile-w1')!.querySelector<HTMLElement>('[data-testid="ssh-host-edit"]'));
     await vi.waitFor(() => act(async () => expect($('ssh-editor')).not.toBeNull()));
     expect([$('right-panel')!.getAttribute('aria-label'), document.querySelector<HTMLInputElement>('[data-field="address"]')!.value]).toEqual(['web-1', '10.0.0.4']);
-    expect([$('ssh-editor-connect')!.classList.contains('ui-button--primary'), $('ssh-editor-save')]).toEqual([true, null]);
+    const buttons = () => [...$('ssh-editor')!.querySelectorAll<HTMLButtonElement>('.ui-detail-form__buttons button')].map((el) => [el.textContent, el.classList.contains('ui-button--primary')]);
+    const FOOT = [['Pliki', false], ['Zapisz', false], ['Połącz', true]];
+    const isOff = () => ($('ssh-editor-save') as HTMLButtonElement).disabled || $('ssh-editor-save')!.getAttribute('aria-disabled') === 'true';
+    expect([buttons(), isOff()]).toEqual([FOOT, true]);
     expect(await axeViolations($('right-panel')!)).toEqual([]);
     await typeInto(document.querySelector<HTMLInputElement>('[data-field="label"]')!, 'shop');
-    expect([$('ssh-editor-save')!.classList.contains('ui-button--primary'), $('ssh-editor-connect')!.classList.contains('ui-button--primary')]).toEqual([true, false]);
+    expect([buttons(), isOff()]).toEqual([FOOT, false]);
     await click($('ssh-editor-save'));
     expect([store.getS().sshHosts[0].label, detail.getState().open]).toEqual(['shop', null]);
   });
@@ -156,6 +204,16 @@ describe('keys and identities', () => {
     await click($('ssh-identity-tile-i'));
     await vi.waitFor(() => act(async () => expect(document.querySelector('[data-field="identityUsername"]')).not.toBeNull()));
     expect($('right-panel')!.getAttribute('aria-label')).toBe('Deploy');
+  });
+
+  it('only the open one is marked: the arrows move the focus line, not the mark', async () => {
+    await click($('ssh-key-tile-k'));
+    const tree = $('ssh-tree')!;
+    await act(async () => tree.focus());
+    await press(tree, 'End');
+    expect([marked(), document.getElementById(tree.getAttribute('aria-activedescendant')!)?.dataset.key]).toEqual([['laptop'], 'identity:i']);
+    await click($('right-panel-close'));
+    expect(marked()).toEqual([]);
   });
 });
 

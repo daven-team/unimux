@@ -2,8 +2,8 @@
 .ssh-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .ssh-new { flex: 1 1 auto; justify-content: safe center; }
 .ssh-new-locked { width: 100%; max-width: var(--form-w); margin: auto; }
-.ssh-key, .ssh-known-hosts { display: flex; flex: 1; flex-direction: column; gap: var(--space-6); min-height: 0; padding: var(--space-5) var(--space-6) var(--space-8); overflow-y: auto; }
-.ssh-key > *, .ssh-known-hosts > * { flex: none; }
+.ssh-known-hosts { display: flex; flex: 1; flex-direction: column; gap: var(--space-6); min-height: 0; padding: var(--space-5) var(--space-6) var(--space-8); overflow-y: auto; }
+.ssh-known-hosts > * { flex: none; }
 
 .ssh-form-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: var(--row-h); }
 .ssh-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }

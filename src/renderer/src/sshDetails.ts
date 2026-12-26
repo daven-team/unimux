@@ -69,9 +69,15 @@ export function retitleSshDetail(): void {
   if (open && nameOf(open.kind, open.id) !== null) show(open.kind, open.id);
 }
 
-/** The form of the open detail tells what it holds; an unknown field stays as it was. */
-export function changeSshDetail(change: Partial<Pick<OpenDetail, 'draft' | 'hasSecret'>>): void {
+/** The detail while it is still the open one. */
+export function openDetailOf({ kind, id }: { kind: RightDetailKind; id: string }): OpenDetail | null {
   const { open } = useSshDetail.getState();
+  return open?.kind === kind && open.id === id ? open : null;
+}
+
+/** The form of a detail tells what it holds; an unknown field stays as it was. Once another one took its place it tells nothing. */
+export function changeSshDetail(of: { kind: RightDetailKind; id: string }, change: Partial<Pick<OpenDetail, 'draft' | 'hasSecret'>>): void {
+  const open = openDetailOf(of);
   if (!open || Object.entries(change).every(([key, value]) => open[key as keyof typeof change] === value)) return;
   useSshDetail.setState({ open: { ...open, ...change } });
   markUnsaved(UNSAVED, isDirty(), tr('Niezapisane zmiany: {name}', { name: nameOf(open.kind, open.id) ?? '' }));

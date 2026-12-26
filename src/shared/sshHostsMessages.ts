@@ -12,12 +12,12 @@ export const sshHostsMessages = {
   'Hosty używające tożsamości': ['Hosts using this identity', 'Hosts mit dieser Identität', 'Hosts que usan esta identidad', 'Hôtes utilisant cette identité', 'Anfitriões que usam esta identidade'],
   'Tożsamości używające klucza': ['Identities using this key', 'Identitäten mit diesem Schlüssel', 'Identidades que usan esta clave', 'Identités utilisant cette clé', 'Identidades que usam esta chave'],
   'Klucz jest używany przez {count} tożsamości. Usunąć go?': ['The key is used by {count} identities. Delete it?', 'Der Schlüssel wird von {count} Identitäten verwendet. Löschen?', 'La clave la usan {count} identidades. ¿Eliminarla?', 'La clé est utilisée par {count} identités. La supprimer ?', 'A chave é usada por {count} identidades. Eliminá-la?'],
-  'Klucz jest używany przez {hosts} hostów i {identities} tożsamości. Usunąć go?': [
-    'The key is used by {hosts} hosts and {identities} identities. Delete it?',
-    'Der Schlüssel wird von {hosts} Hosts und {identities} Identitäten verwendet. Löschen?',
-    'La clave la usan {hosts} hosts y {identities} identidades. ¿Eliminarla?',
-    'La clé est utilisée par {hosts} hôtes et {identities} identités. La supprimer ?',
-    'A chave é usada por {hosts} anfitriões e {identities} identidades. Eliminá-la?',
+  'Klucz jest używany (hosty: {hosts}, tożsamości: {identities}). Usunąć go?': [
+    'The key is in use (hosts: {hosts}, identities: {identities}). Delete it?',
+    'Der Schlüssel wird verwendet (Hosts: {hosts}, Identitäten: {identities}). Löschen?',
+    'La clave está en uso (hosts: {hosts}, identidades: {identities}). ¿Eliminarla?',
+    'La clé est utilisée (hôtes : {hosts}, identités : {identities}). La supprimer ?',
+    'A chave está em uso (anfitriões: {hosts}, identidades: {identities}). Eliminá-la?',
   ],
   'klucz i hasło': ['key and password', 'Schlüssel und Passwort', 'clave y contraseña', 'clé et mot de passe', 'chave e palavra-passe'],
   'klucz': ['key', 'Schlüssel', 'clave', 'clé', 'chave'],

@@ -1,11 +1,11 @@
-// The SSH tool on the left: the saved hosts in groups, or the keys with the identities. A click picks a host, a double click or
-// Enter connects a cell of the grid to it; Ctrl+click takes several, which open as a grid. A key or an identity opens in the
-// right panel, like a host behind its pencil.
-import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+// The SSH tool on the left: the saved hosts in groups, or the keys with the identities. A click picks a host, a double click, Enter
+// or the plug in its row connects a cell of the grid to it; Ctrl+click and Shift+click take several, which open as a grid. A key
+// or an identity opens in the right panel, like a host behind its pencil.
+import { memo, useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MessageKey } from '../../../../shared/i18n';
-import { parseFoldedGroups, userAtEndpoint, type SshHost, type SshKeyInfo } from '../../../../shared/ssh';
+import { userAtEndpoint, type SshHost, type SshKeyInfo } from '../../../../shared/ssh';
 import { identityCredential, identityCredentialText, type SshIdentity } from '../../../../shared/sshIdentity';
-import { selectedText } from '../../../../shared/sftpView';
+import { clickSelect, selectedText } from '../../../../shared/sftpView';
 import { ctrlPick, hostRows, hostTileState, visibleSelection, type HostRow, type HostTileState, type SshSection } from '../../../../shared/sshView';
 import { duplicateSshHost, updateSshHost } from '../../../../shared/state';
 import { useI18n } from '../../i18n';
@@ -22,11 +22,9 @@ import { TreeRow } from '../../ui/TreeRow';
 import { PanelEmpty } from '../PanelEmpty';
 import { HostIcon } from './HostIcon';
 import { keyName } from './keyType';
-import { useSshPanel } from './panelRows';
+import { foldGroup, useSshPanel } from './panelRows';
 import './sshPanel.css';
 
-/** Folded groups are a view preference of this computer (localStorage, like other foldings). */
-const FOLD_KEY = 'mc-ssh-groups-v1';
 const STATE_LABEL: Record<HostTileState, MessageKey> = { connected: 'połączono', connecting: 'łączenie…', error: 'błąd połączenia', idle: 'rozłączono' };
 
 type KeyRow =
@@ -36,7 +34,9 @@ type KeyRow =
 type Row = HostRow | KeyRow;
 
 const canPick = (row: Row): boolean => row.type !== 'heading';
-const pick = (picked: string | null): void => useSshPanel.setState({ picked });
+const setQuery = (query: string): void => useSshPanel.setState({ query });
+const setChosen = (chosen: readonly string[]): void => useSshPanel.setState({ chosen });
+const setByKey = (isByKey: boolean): void => useSshPanel.setState({ isByKey });
 
 export const SshPanel = memo(function SshPanel() {
   const { tr } = useI18n();
@@ -48,12 +48,13 @@ export const SshPanel = memo(function SshPanel() {
   const projects = useStore((st) => st.s.projects);
   const cells = useMemo(() => projects.flatMap((p) => p.tabs.flatMap((t) => t.cells)), [projects]);
   const shownDetail = useSshDetail((st) => (st.open ? `${st.open.kind}:${st.open.id}` : null));
-  const picked = useSshPanel((st) => st.picked);
-  const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const [folded, setFolded] = useState<string[]>(() => parseFoldedGroups(localStorage.getItem(FOLD_KEY)));
-  const [isByKey, setByKey] = useState(false);
+  const { picked, isByKey, query, chosen, folded } = useSshPanel();
+  // A search is over with the panel it stands in.
+  useEffect(() => () => useSshPanel.setState({ query: '', chosen: [], isByKey: false }), []);
   const tree = useRef<HTMLDivElement>(null);
+  /** Where a range of Shift+click starts, while one follows another; else at the picked host. */
+  const rangeFrom = useRef<string | null>(null);
+  const pick = (key: string | null): void => { rangeFrom.current = null; useSshPanel.setState({ picked: key }); };
 
   const keys = vault?.keys ?? [];
   const isEmpty = section === 'hosts' ? !hosts.length : !keys.length && !identities.length;
@@ -83,10 +84,7 @@ export const SshPanel = memo(function SshPanel() {
   const openGrid = (ids: readonly string[]): void => { setChosen([]); void openHostsAsGrid([...ids]); };
   const toggleGroup = (name: string): void => {
     // A search shows every group open.
-    if (query.trim()) return;
-    const next = folded.includes(name) ? folded.filter((other) => other !== name) : [...folded, name];
-    setFolded(next);
-    try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* the folding of this session stays */ }
+    if (!query.trim()) foldGroup(name, !folded.includes(name));
   };
   const renameGroup = async (name: string): Promise<void> => {
     const next = (await askText(tr('Zmień nazwę grupy'), name))?.trim();
@@ -99,6 +97,15 @@ export const SshPanel = memo(function SshPanel() {
     pick(`host:${host.id}`);
   };
 
+  /** Shift+click: every host from the picked one to this one, added to the others with Ctrl. */
+  const takeRange = (host: SshHost, isAdding: boolean): void => {
+    const anchor = rangeFrom.current ?? (picked?.startsWith('host:') ? picked.slice(5) : null);
+    const { paths } = clickSelect({ paths: selected, anchor, focus: null }, shownHosts.map((h) => h.id), host.id, { shift: true, toggle: isAdding });
+    setChosen(paths.length > 1 ? paths : []);
+    pick(`host:${host.id}`);
+    rangeFrom.current = anchor ?? host.id;
+  };
+
   /** What Enter and a double click do. */
   const run = (row: Row, isKey: boolean): void => {
     if (row.type === 'host') connect(row.host.id);
@@ -109,6 +116,7 @@ export const SshPanel = memo(function SshPanel() {
   const onClick = (e: MouseEvent, row: Row): void => {
     if (!canPick(row)) return;
     if (row.type === 'host') {
+      if (e.shiftKey) { takeRange(row.host, e.ctrlKey || e.metaKey); return; }
       if (e.ctrlKey || e.metaKey) { takeSeveral(row.host); return; }
       setChosen([]);
     }
@@ -210,10 +218,16 @@ export const SshPanel = memo(function SshPanel() {
         const state = hostTileState(host.id, cells, sessions);
         return {
           testId: `ssh-tile-${host.id}`, 'data-host-id': host.id, 'aria-level': hasGroups ? 2 : 1, name: host.label, second: userAtEndpoint(host),
+          title: `${tr('Dwuklik lub Enter: połącz')}\n${tr('Shift i klik: zaznacz kilka')}`,
+          // Its details are open on the right: that is not the picked one.
+          'aria-current': shownDetail === `sshHost:${host.id}` || undefined,
           'aria-label': [host.label, userAtEndpoint(host), ...(host.tags ?? []), tr(STATE_LABEL[state])].join(', '),
           icon: <HostIcon host={host} />,
           state: state === 'idle' ? undefined : <span data-testid="ssh-state" data-state={state} className={`ssh-state ${state}`} title={tr(STATE_LABEL[state])} />,
-          actions: <IconButton icon="edit" size="sm" testId="ssh-host-edit" tabIndex={-1} label={`${tr('Edytuj host')}: ${host.label}`} onClick={() => { pick(row.key); void openSshDetail({ kind: 'sshHost', id: host.id }); }} />,
+          actions: <>
+            <IconButton icon="plug" size="sm" testId="ssh-host-connect" tabIndex={-1} label={`${tr('Połącz')}: ${host.label}`} onClick={() => { pick(row.key); connect(host.id); }} />
+            <IconButton icon="edit" size="sm" testId="ssh-host-edit" tabIndex={-1} label={`${tr('Edytuj host')}: ${host.label}`} onClick={() => { pick(row.key); void openSshDetail({ kind: 'sshHost', id: host.id }); }} />
+          </>,
         };
       }
       case 'key': return {
@@ -228,10 +242,10 @@ export const SshPanel = memo(function SshPanel() {
       };
     }
   };
+  /** A host is marked while it is picked; a key or an identity while it is open on the right, and the keys move only the focus line. */
   const isMarked = (row: Row): boolean => {
     if (row.type === 'host') return selected.length ? selected.includes(row.host.id) : picked === row.key;
-    if (row.type === 'key') return shownDetail === `sshKey:${row.info.id}` || picked === row.key;
-    return row.type === 'identity' && (shownDetail === `sshIdentity:${row.identity.id}` || picked === row.key);
+    return (row.type === 'key' && shownDetail === `sshKey:${row.info.id}`) || (row.type === 'identity' && shownDetail === `sshIdentity:${row.identity.id}`);
   };
   const cursorAt = rows.findIndex((row) => row.key === picked);
 
@@ -253,7 +267,7 @@ export const SshPanel = memo(function SshPanel() {
           onMouseDown={() => setByKey(false)} onBlur={() => setByKey(false)}>
           {rows.map((row, i) => (
             <TreeRow key={row.key} id={`ssh-row-${i}`} data-key={row.key} {...look(row)} selected={isMarked(row)} focused={isByKey && row.key === picked}
-              onClick={(e) => onClick(e, row)} onDoubleClick={(e) => { if (row.type === 'host' && !e.ctrlKey && !e.metaKey) run(row, false); }}
+              onClick={(e) => onClick(e, row)} onDoubleClick={(e) => { if (row.type === 'host' && !e.ctrlKey && !e.metaKey && !e.shiftKey) run(row, false); }}
               onContextMenu={(e) => { e.preventDefault(); if (!canPick(row)) return; pick(row.key); rowMenu(row, e.clientX, e.clientY); }} />
           ))}
         </div>

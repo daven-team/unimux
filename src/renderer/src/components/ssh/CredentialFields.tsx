@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { NewFormContext } from '../../shell/formRegistry';
 import { openNewForm } from '../../shell/formStore';
 import { useSshStore } from '../../sshStore';
+import { detachedId } from '../../windowRole';
 import { Field, Icon, IconButton, Input, Select } from '../../ui';
 import { keyName } from './keyType';
 import type { NewKeyStart } from './NewKey';
@@ -28,7 +29,7 @@ export function PasswordField({ value, onChange, isSaved, isLocked }: { value: s
 
 const NEW_KEY = ':new';
 
-/** The key of a host or an identity. A new one is made in its own tab, and this field takes it when it is there. */
+/** The key of a host or an identity. A new one is made in its own tab, which only the main window has, and this field takes it when it is there. */
 export function KeyField({ keyId, onChange }: { keyId?: string; onChange: (keyId: string | undefined) => void }) {
   const { tr } = useI18n();
   const keys = useSshStore((st) => st.vault?.keys) ?? [];
@@ -45,7 +46,7 @@ export function KeyField({ keyId, onChange }: { keyId?: string; onChange: (keyId
         <option value="">{tr('Brak')}</option>
         {keys.map((key) => <option key={key.id} value={key.id}>{`${key.label} (${keyName(key.type)})`}</option>)}
         {keyId && !keys.some((key) => key.id === keyId) && <option value={keyId}>{tr('Klucz przypisany do hosta nie istnieje')}</option>}
-        {!readOnly && <option value={NEW_KEY}>{tr('Nowy klucz...')}</option>}
+        {!readOnly && detachedId === null && <option value={NEW_KEY}>{tr('Nowy klucz...')}</option>}
       </Select>
     </Field>
   );

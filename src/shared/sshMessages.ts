@@ -105,7 +105,6 @@ export const sshMessages = {
   'Powtórz hasło klucza': ['Repeat passphrase', 'Passphrase wiederholen', 'Repite la frase de contraseña', 'Répétez la phrase secrète', 'Repita a frase-passe'],
   'Hasła się różnią': ['Passphrases do not match', 'Die Passphrasen stimmen nicht überein', 'Las frases de contraseña no coinciden', 'Les phrases secrètes ne correspondent pas', 'As frases-passe não coincidem'],
   'Zapisz hasło klucza': ['Save key passphrase', 'Passphrase des Schlüssels speichern', 'Guardar la frase de contraseña', 'Enregistrer la phrase secrète', 'Guardar a frase-passe'],
-  'Zapomnij zapisane hasło': ['Forget saved passphrase', 'Gespeicherte Passphrase vergessen', 'Olvidar la frase de contraseña guardada', 'Oublier la phrase secrète enregistrée', 'Esquecer a frase-passe guardada'],
   'Kopiuj klucz publiczny': ['Copy public key', 'Öffentlichen Schlüssel kopieren', 'Copiar clave pública', 'Copier la clé publique', 'Copiar chave pública'],
   'Skopiowano klucz publiczny': ['Public key copied', 'Öffentlicher Schlüssel kopiert', 'Clave pública copiada', 'Clé publique copiée', 'Chave pública copiada'],
   'Usuń klucz': ['Delete key', 'Schlüssel löschen', 'Eliminar clave', 'Supprimer la clé', 'Eliminar chave'],
