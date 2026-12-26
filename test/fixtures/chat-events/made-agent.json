@@ -1,0 +1,169 @@
+[
+ {
+  "provider": "claude",
+  "messages": [
+   {
+    "type": "assistant",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_1",
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "c",
+       "name": "mcp__unimux__unimux_more",
+       "input": {
+        "action": "call",
+        "arguments": {
+         "instructions": "<LONG>",
+         "action": "create",
+         "name": "tester",
+         "description": "Runs tests."
+        },
+        "name": "agents"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "parent_tool_use_id": null,
+    "tool_use_result": [
+     {
+      "type": "text",
+      "text": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}"
+     }
+    ],
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "c",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}"
+        }
+       ],
+       "is_error": false
+      }
+     ]
+    }
+   }
+  ],
+  "item": {
+   "kind": "toolCall",
+   "server": "unimux",
+   "name": "unimux_more",
+   "resultSummary": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}",
+   "isError": false
+  }
+ },
+ {
+  "provider": "codex",
+  "messages": [
+   {
+    "method": "item/completed",
+    "params": {
+     "threadId": "t",
+     "turnId": "u",
+     "completedAtMs": 2000,
+     "item": {
+      "type": "mcpToolCall",
+      "id": "c",
+      "server": "unimux",
+      "tool": "unimux_more",
+      "status": "completed",
+      "arguments": {
+       "action": "call",
+       "arguments": {
+        "instructions": "<LONG>",
+        "action": "create",
+        "name": "tester",
+        "description": "Runs tests."
+       },
+       "name": "agents"
+      },
+      "result": {
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}"
+        }
+       ]
+      },
+      "error": null
+     }
+    }
+   }
+  ],
+  "item": {
+   "kind": "toolCall",
+   "server": "unimux",
+   "name": "unimux_more",
+   "resultSummary": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}",
+   "isError": false
+  }
+ },
+ {
+  "provider": "acp",
+  "messages": [
+   {
+    "method": "session/update",
+    "params": {
+     "sessionId": "s",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "c",
+      "title": "unimux_more (unimux)",
+      "kind": "other",
+      "status": "in_progress",
+      "rawInput": {
+       "action": "call",
+       "arguments": {
+        "instructions": "<LONG>",
+        "action": "create",
+        "name": "tester",
+        "description": "Runs tests."
+       },
+       "name": "agents"
+      }
+     }
+    }
+   },
+   {
+    "method": "session/update",
+    "params": {
+     "sessionId": "s",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "c",
+      "status": "completed",
+      "content": [
+       {
+        "type": "content",
+        "content": {
+         "type": "text",
+         "text": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}"
+        }
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "item": {
+   "kind": "toolCall",
+   "server": null,
+   "name": "unimux_more (unimux)",
+   "resultSummary": "{\"created\":true,\"agentRef\":\"unimux:tester\",\"name\":\"tester\",\"scope\":\"unimux\",\"description\":\"Runs tests.\",\"provider\":\"claude\"}",
+   "isError": false,
+   "action": {
+    "kind": "other"
+   }
+  }
+ }
+]

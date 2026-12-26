@@ -363,7 +363,8 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
     Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
-/// A new agent in the unimux folder, by default of the caller's own provider.
+/// A new agent in the unimux folder, by default of the caller's own provider. The answer begins with `created` and the ref:
+/// a chat knows it by them (`madeAgent.ts`), also when it keeps only the first part of the call and of the answer.
 async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     check_face(call)?;
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
@@ -391,7 +392,11 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             return Ok(json!({ "denied": true }));
         }
     }
-    save(bridge, &agent, &def, None).await
+    let mut made = json!({ "created": true });
+    if let (Some(made), Value::Object(agent)) = (made.as_object_mut(), save(bridge, &agent, &def, None).await?) {
+        made.extend(agent);
+    }
+    Ok(made)
 }
 
 /// Whether `new` lets the agent do more than `old`: a permission set or raised, a tool or a server added, another provider.
