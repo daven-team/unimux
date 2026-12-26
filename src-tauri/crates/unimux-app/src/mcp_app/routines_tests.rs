@@ -11,6 +11,11 @@ use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
 const REPORT: &str = "---\nname: report\ndescription: Writes reports.\n---\nWrite.\n";
 const ROOT: &str = "---\nname: root\ndescription: May do anything.\nunimux:\n  permission: full\n---\nWork.\n";
 
+/// Whether the question says that allowing it lets the automations run.
+pub(super) fn says_wakes(question: &Value) -> bool {
+    question["notes"].as_array().is_some_and(|notes| notes.iter().any(|note| note["key"] == WAKES))
+}
+
 struct Lab {
     ctx: TestContext,
     bridge: Arc<AppBridge>,
@@ -112,7 +117,7 @@ async fn create_asks_then_saves_in_the_callers_project() {
 
     let (question, made) = lab.asked(nightly(), true).await;
     // They run already, so nothing more is agreed to.
-    assert!(question["params"].get("note").is_none(), "{question}");
+    assert!(!says_wakes(&question), "{question}");
     let made = made.unwrap();
     let routine = lab.routines().remove(0);
     assert_eq!(made["routineId"], json!(routine.id));
@@ -324,11 +329,11 @@ async fn the_first_automation_wakes_them_when_the_question_said_so() {
     let on = || routines_on(&lab.ctx.state.get());
     // One that is off starts nothing, so its question says nothing of it.
     let (question, made) = lab.asked(with(nightly(), json!({ "enabled": false })), true).await;
-    assert!(question["params"].get("note").is_none(), "{question}");
+    assert!(!says_wakes(&question), "{question}");
     assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
 
     let (question, denied) = lab.asked(nightly(), false).await;
-    assert_eq!(question["params"]["note"], json!(WAKES));
+    assert!(says_wakes(&question), "{question}");
     assert_eq!((denied, on()), (Ok(json!({ "denied": true })), false));
 
     let made = lab.asked(nightly(), true).await.1.unwrap();
@@ -343,7 +348,7 @@ async fn an_automation_beside_others_that_are_paused_wakes_nothing() {
     let mine = lab.saved(json!({}));
     let on = || routines_on(&lab.ctx.state.get());
     let (question, made) = lab.asked(nightly(), true).await;
-    assert!(question["params"].get("note").is_none(), "{question}");
+    assert!(!says_wakes(&question), "{question}");
     assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
 
     // Another one came while the user was asked: the promise was about one automation.
@@ -353,7 +358,7 @@ async fn an_automation_beside_others_that_are_paused_wakes_nothing() {
     lab.sent.lock().clear();
     let answer = async {
         let question = sent_event(&lab.sent, "mcp:confirm").await;
-        assert_eq!(question["params"]["note"], json!(WAKES));
+        assert!(says_wakes(&question), "{question}");
         lab.saved(json!({ "name": mine.name }));
         lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
     };
@@ -378,6 +383,16 @@ async fn a_missed_day_is_made_up_for_unless_the_agent_says_otherwise() {
     let mine = lab.saved(json!({}));
     lab.asked(json!({ "action": "update", "routineId": mine.id, "time": "09:00" }), true).await.1.unwrap();
     assert_eq!(policy(&json!(mine.id)), MissedPolicy::Skip);
+}
+
+/// Claude asked nothing about the run because its agent had full access, and by now it has not.
+#[tokio::test]
+async fn a_run_that_owes_a_question_asks() {
+    let lab = lab();
+    let mine = lab.saved(json!({}));
+    let run = crate::mcp_app::tests::call("routines", "runNow", json!({ "action": "runNow", "routineId": mine.id }));
+    crate::mcp_app::tests::owes_and_asks(&lab.bridge, &lab.sent, AppCall { cell: "c1".into(), ..run }).await;
+    assert!(lab.service().engine.history(&mine.id).is_empty());
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { fileName } from './agent/chatText';
 import type { MessageKey } from '../../shared/i18n';
 import { errorText, tr } from './i18n';
@@ -35,6 +36,8 @@ import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { leaveMainViews, showSidePanel } from './shell/railView';
+import { visibleText } from './dashboard/scriptText';
+import { requestConfirm } from './ui/ConfirmDialog';
 import { hasModalLayer } from './ui/layers';
 import { cancelReconnectAtStart, connectOnMount, reconnectCell, startSshCell } from './ssh';
 import { terminals } from './terminals/TerminalManager';
@@ -1106,18 +1109,34 @@ export function sendSnippet(snippet: Snippet, target: 'focused' | 'all' | { cell
   } else ids = [target.cellId];
   // A snippet with {{variables}} asks for their values first and is filled in for each cell (snippetSend.ts).
   if (snippetNeedsValues(snippet)) {
-    void fillSnippetForCells(snippet, ids, entered).then((texts) => { if (texts?.size) deliverSnippet([...texts.keys()], (id) => texts.get(id)!, snippet.autoSend); });
+    void fillSnippetForCells(snippet, ids, entered).then((texts) => { if (texts?.size) void deliverSnippet([...texts.keys()], (id) => texts.get(id)!, snippet.autoSend); });
     return;
   }
-  deliverSnippet(ids, () => snippet.text, snippet.autoSend);
+  void deliverSnippet(ids, () => snippet.text, snippet.autoSend);
 }
 
-function deliverSnippet(ids: string[], textFor: (cellId: string) => string, autoSend: boolean): void {
+/** A program that takes no paste as one block runs every line of it, and an agent may have written the text: all of it is shown first. */
+function confirmLines(texts: Set<string>): Promise<boolean> {
+  const shown = createElement('pre', { key: 'text', tabIndex: 0 }, visibleText([...texts].join('\n\n')));
+  return requestConfirm({
+    title: tr('Wkleić tekst wiersz po wierszu?'),
+    message: [tr('Ten terminal nie przyjmuje wielu linii naraz, więc każda z nich uruchomi się od razu jako osobne polecenie.'), shown],
+    confirmLabel: tr('Wklej'),
+    cautious: true,
+  });
+}
+
+async function deliverSnippet(ids: string[], textFor: (cellId: string) => string, autoSend: boolean): Promise<void> {
   // Cells that never started have no agent to receive the text yet (it would hit the bare shell
   // before the launch command): start them, but don't paste.
   const ready = ids.filter((id) => started.has(id));
   ids.filter((id) => !started.has(id)).forEach((id) => ensureStarted(id));
   if (ready.length < ids.length) toast(tr('Komórki w trakcie startu: {count}. Wklej do nich ponownie za chwilę.', { count: ids.length - ready.length }));
-  for (const id of ready) terminals.paste(id, textFor(id), autoSend);
+  const takesLines = (id: string) => /[\r\n]/.test(textFor(id)) && !terminals.bracketedPaste(id);
+  const byLine = new Set(ready.filter(takesLines));
+  for (const id of ready) if (!byLine.has(id)) terminals.paste(id, textFor(id), autoSend);
   if (ids.length === 1) focusCell(ids[0]);
+  if (byLine.size > 0 && await confirmLines(new Set([...byLine].map(textFor)))) {
+    for (const id of byLine) if (started.has(id)) terminals.paste(id, textFor(id), autoSend);
+  }
 }

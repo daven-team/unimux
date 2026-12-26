@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_ipc::{Call, Caller, Contract, Reply, RouterBuilder};
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::{NO_ANSWER, Said};
-use unimux_mcp::{AppActions, AppCall, OpError};
+use unimux_mcp::{AppActions, AppCall, ConfirmText, OpError};
 
 use super::window::NOT_READY;
 use super::{AppBridge, Attention, Emit, Unanswered};
@@ -65,7 +65,26 @@ pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
         progress: None,
         pinned: Value::Null,
         unanswered: Arc::default(),
+        refusal: Arc::default(),
+        gone: CancellationToken::new(),
+        owed: Default::default(),
     }
+}
+
+/// Runs a call that owes a question about something the handler asks nothing about: the user says no to the question that comes
+/// all the same.
+pub(crate) async fn owes_and_asks(bridge: &Arc<AppBridge>, sent: &Sent, call: AppCall) {
+    use unimux_mcp::apptools::{find, registry::CONFIRM_ANY};
+    call.owed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (def, name) = (find(&call.group, &call.action).unwrap(), format!("{} {}", call.group, call.action));
+    sent.lock().clear();
+    let answer = async {
+        let question = sent_event(sent, "mcp:confirm").await;
+        assert_eq!((&question["actionKey"], &question["params"]["name"]), (&json!(CONFIRM_ANY), &json!(name)));
+        bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+    };
+    let (result, ()) = tokio::join!(AppActions::run(&**bridge, call, def), answer);
+    assert_eq!(result, Ok(json!({ "denied": true })), "{name}");
 }
 
 /// The last event of a name.
@@ -316,7 +335,7 @@ async fn confirm_answer_true_allows() {
 async fn ask_follows_the_gate_and_the_settings() {
     let (_dir, ctx, _router, bridge, sent) = bridge();
     let c = call("databases", "query", json!({}));
-    assert_eq!(bridge.ask(&c, Gate::Read, "x {target}", "db").await, Ok(true));
+    assert_eq!(bridge.ask_text(&c, Gate::Read, ConfirmText::new("x {target}", "db")).await, Ok(true));
     ctx.state
         .change(
             |s| {
@@ -329,12 +348,13 @@ async fn ask_follows_the_gate_and_the_settings() {
         )
         .unwrap();
     // Questions off: Confirm goes on without a dialog, AlwaysConfirm still asks.
-    assert_eq!(bridge.ask(&c, Gate::Confirm, "x {target}", "db").await, Ok(true));
+    assert_eq!(bridge.ask_text(&c, Gate::Confirm, ConfirmText::new("x {target}", "db")).await, Ok(true));
     assert!(last(&sent, "mcp:confirm").is_none());
     let asking = tokio::spawn({
         let (b, c) = (bridge.clone(), c.clone());
         async move {
-            b.ask(&c, Gate::AlwaysConfirm, "wykonać w bazie {target} zapytanie, które zmienia dane: {command}", "db").await
+            let key = "wykonać w bazie {target} zapytanie, które zmienia dane: {command}";
+            b.ask_text(&c, Gate::AlwaysConfirm, ConfirmText::new(key, "db")).await
         }
     });
     let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();
@@ -461,6 +481,16 @@ async fn the_dialog_names_keys_and_public_repositories() {
     let c = call("ssh", "installKey", json!({ "action": "installKey", "hostId": host, "keyId": key_id }));
     let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "web")).await.unwrap();
     assert_eq!(text.target, "web (root@10.0.0.5:2222)");
+    assert_eq!(text.pinned["endpoint"], "web (root@10.0.0.5:2222)", "the run installs nowhere else");
+    ctx.saver.stop();
+    // Signed in to GitHub, as nobody else is asked about a publish.
+    let ctx = crate::chat_wiring::tests::test_context_with(Default::default(), state());
+    let (bridge, _sent) = bridge_over(
+        &ctx,
+        &[crate::commands::git::register, |r, _| {
+            r.invoke("github:status", |_| async { Ok(json!({ "signedIn": true })) });
+        }],
+    );
     let def = find("git", "publish").unwrap();
     let publish = |private: Option<bool>| {
         let mut args = json!({ "action": "publish", "projectId": "p", "name": "acme-internal" });
@@ -478,5 +508,4 @@ async fn the_dialog_names_keys_and_public_repositories() {
             bridge.describe(&publish(private), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await.unwrap();
         assert_eq!((shown.action_key, shown.target.as_str()), (def.confirm.unwrap(), "acme-internal (/p)"));
     }
-    ctx.saver.stop();
 }

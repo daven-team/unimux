@@ -563,7 +563,7 @@ async fn a_branch_begins_with_the_message_it_branches_from() {
 
 fn question_of_unimux() -> AppAsk {
     let line = AppAskLine { key: "Odmów".into(), params: BTreeMap::new() };
-    AppAsk { title_key: "Zezwól".into(), params: BTreeMap::new(), lines: vec![line], cancel_first: true }
+    AppAsk { title_key: "Zezwól".into(), params: BTreeMap::new(), lines: vec![line], cancel_first: true, ..Default::default() }
 }
 
 /// Asks in a thread that works; the answer comes over the channel.
@@ -589,7 +589,7 @@ async fn unimux_asks_in_the_chat_and_hears_the_first_answer() {
         let open = h.svc.pending_all().pop().expect("a request, also with full access");
         assert_eq!((&open.thread, open.request.app), (&t, Some(question_of_unimux())));
         let shown = h.thread(&t);
-        assert_eq!((shown.status, shown.asks.unwrap().text.as_str()), (ThreadStatus::NeedsYou, "Zezwól"));
+        assert_eq!((shown.status, shown.asks.unwrap().text.as_str()), (ThreadStatus::NeedsYou, "Zezwól; Odmów"));
         let id = open.request.request_id;
         let decision = ApprovalDecision { option_id: option.into(), note: note.map(str::to_string), ..Default::default() };
         h.svc.respond(&id, decision.clone()).await.unwrap();
@@ -619,7 +619,7 @@ async fn a_question_of_unimux_ends_with_its_turn_its_time_or_its_caller() {
     assert!(!answer.is_finished(), "it waits as long as a permission");
     h.settle_for(Duration::from_secs(2 * 60)).await;
     assert_eq!(answer.await.unwrap().unwrap(), AppAnswer::Expired);
-    assert_eq!(h.thread(&t).missed.unwrap().text, "Zezwól");
+    assert_eq!(h.thread(&t).missed.unwrap().text, "Zezwól; Odmów");
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
 

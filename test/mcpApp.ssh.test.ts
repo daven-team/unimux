@@ -131,6 +131,17 @@ describe('mcp ssh hosts', () => {
     expect((await run('updateHost', { hostId: H2, keyId: KEY })).note).toMatch(/identity/);
   });
 
+  it('changes a host only as the user was asked about it', async () => {
+    const host = stored(H1);
+    const asked = (address: string) => [[H1, address, host.port, host.identityId ?? null, host.startupCommand ?? null]];
+    await expect(run('updateHost', { hostId: H1, label: 'x', agreedHosts: asked('old.example') })).rejects.toThrow(/changed while the user was asked/);
+    expect(stored(H1)).toEqual(host);
+    await run('updateHost', { hostId: H1, label: 'x', agreedHosts: asked(host.address) });
+    expect(stored(H1).label).toBe('x');
+    expect(stored(H1)).not.toHaveProperty('agreedHosts');
+    await expect(run('removeIdentity', { identityId: I1, agreedHosts: [] })).rejects.toThrow(/changed while the user was asked/);
+  });
+
   it('removes a host (the user already allowed it) and says how many SSH cells pointed to it', async () => {
     store.update((s: any) => ({ ...s, projects: s.projects.map((p: any) => ({ ...p, tabs: p.tabs.map((t: any) => ({ ...t, cells: [...t.cells, { id: 'sshc', profileId: 'shell', ssh: { hostId: H1 } }] })) })) }));
     const r = await run('removeHost', { hostId: H1 });

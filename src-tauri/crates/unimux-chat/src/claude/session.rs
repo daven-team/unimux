@@ -31,6 +31,7 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
     SessionSpec, SessionStarted, UserInput, piped_start,
 };
+use crate::approvals::question_minutes;
 use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
 use crate::ids::{RequestId, ThreadId};
@@ -411,8 +412,8 @@ impl ProviderAdapter for ClaudeAdapter {
 
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
         async move {
-            // A minute more than the user has: the answer to a request that expired still reaches the CLI.
-            let timeout_ms = (u64::from(self.deps.settings().approval_timeout_minutes) + 1) * 60_000;
+            // The answer to a request that expired still reaches the CLI.
+            let timeout_ms = question_minutes(self.deps.settings().approval_timeout_minutes) * 60_000;
             let (thread, cwd, model) = (spec.thread.clone(), spec.cwd.clone(), spec.model.clone());
             let resumes = spec.resume.is_some();
             let dirs = self.dirs.clone();

@@ -12,18 +12,18 @@ use unimux_chat::adapter::PermissionLevel;
 use unimux_core::i18n::translate;
 use unimux_mcp::apptools::registry::{
     CONFIRM_AUTOMATION_RUN_FULL, CONFIRM_ROUTINE_BOTH_FULL, CONFIRM_ROUTINE_CHANGE_FULL, CONFIRM_ROUTINE_CREATE_FULL,
-    CONFIRM_ROUTINE_PROFILE_FULL,
+    CONFIRM_ROUTINE_PROFILE_FULL, CONFIRM_ROUTINE_RUN_BOTH, CONFIRM_ROUTINE_RUN_FOLLOWED,
 };
 use unimux_mcp::apptools::{Gate, THREAD_ACTOR_PREFIX};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::{
-    Agreed, CellMode, MissedPolicy, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate,
+    Agreed, CellMode, MissedPolicy, Routine, RoutineTarget, Schedule, Trigger, Workflow, clock_text, next_due, time_at, validate,
 };
 
 use super::caller::caller_of;
-use super::workflows::{agreed_to_follow, full_followers, names_of};
+use super::workflows::{full_followers, names_of};
 use super::{AppBridge, agents, not_implemented};
 use crate::context::AppContext;
 use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
@@ -182,7 +182,7 @@ pub(super) fn would_wake(state: &Value, service: &RoutineService) -> bool {
 
 /// The question of an automation that [`would_wake`] says so, and the run looks for that promise.
 pub(super) fn says_it_wakes(question: ConfirmText) -> ConfirmText {
-    question.with("note", WAKES).pin(json!(WAKES))
+    question.note(WAKES, []).pin(json!(WAKES))
 }
 
 /// The user allowed a question that said it, and it still holds: an agent alone wakes nothing.
@@ -208,34 +208,58 @@ pub(super) fn wake(bridge: &AppBridge) -> Result<bool, OpError> {
     Ok(bridge.ctx()?.state.change(on, None, false).is_ok())
 }
 
-/// What the user agreed to for a run that an agent starts: the routine when its agent has full access, and the workflows that
-/// follow it. `None` when they refused.
+/// Whether a `runNow` asks the user, see [`agreed_to_run`].
+pub(super) async fn run_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let project = own_project(bridge, call).await?;
+    let service = service_of(bridge).await?;
+    let Some(routine) = named_routine(&service, call, &project)? else { return Ok(false) };
+    let (own, followers) = set_off(bridge, &service, &routine).await?;
+    Ok(!own.full_access.is_empty() || !followers.is_empty())
+}
+
+/// What a run of the routine sets off: the routine itself, and the workflows with full access that start after it.
+async fn set_off(
+    bridge: &AppBridge,
+    service: &Arc<RoutineService>,
+    routine: &Routine,
+) -> Result<(Agreed, Vec<(Agreed, Workflow)>), OpError> {
+    let (ctx, own) = (bridge.ctx()?, routine.clone());
+    let own = blocking(move || agreed::of_routine(&ctx, &own)).await?;
+    let followers = full_followers(bridge, service, project_of(routine), &Trigger::Routine(routine.id.clone())).await?;
+    Ok((own, followers))
+}
+
+/// What the user agreed to for a run that an agent starts: the routine when its agent has full access and the workflows that
+/// follow it, in one question. `None` when they refused.
 async fn agreed_to_run(
     bridge: &AppBridge,
     call: &AppCall,
     service: &Arc<RoutineService>,
     routine: &Routine,
 ) -> Result<Option<Vec<Agreed>>, OpError> {
-    let now = async || {
-        let (ctx, routine) = (bridge.ctx()?, routine.clone());
-        blocking(move || agreed::of_routine(&ctx, &routine)).await
+    let before = set_off(bridge, service, routine).await?;
+    let (own, followers) = &before;
+    let key = match (own.full_access.is_empty(), followers.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(CONFIRM_AUTOMATION_RUN_FULL),
+        (true, false) => Some(CONFIRM_ROUTINE_RUN_FOLLOWED),
+        (false, false) => Some(CONFIRM_ROUTINE_RUN_BOTH),
     };
-    let own = now().await?;
-    if !own.full_access.is_empty() {
-        let question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, routine.name.clone()).with_prompt(&routine.prompt);
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(None);
+    let question = key.map(|key| {
+        let question = ConfirmText::new(key, routine.name.clone()).with_prompt(&routine.prompt);
+        match followers.is_empty() {
+            true => question,
+            false => question.with("workflows", names_of(bridge, followers, project_of(routine))),
         }
-    }
-    let trigger = Trigger::Routine(routine.id.clone());
-    let Some(mut agreed) = agreed_to_follow(bridge, call, service, project_of(routine), trigger).await? else {
+    });
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
         return Ok(None);
-    };
-    if now().await? != own {
+    }
+    if set_off(bridge, service, routine).await? != before {
         return Err(OpError::message(CHANGED));
     }
-    agreed.push(own);
-    Ok(Some(agreed))
+    let (own, followers) = before;
+    Ok(Some(followers.into_iter().map(|(agreed, _)| agreed).chain([own]).collect()))
 }
 
 pub(super) async fn own_project(bridge: &AppBridge, call: &AppCall) -> Result<String, OpError> {

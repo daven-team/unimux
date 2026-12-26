@@ -32,7 +32,7 @@ use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_git::Worktree;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
 use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
-use unimux_mcp::unasked::OwnRead;
+use unimux_mcp::unasked::{OwnCall, Pass};
 use unimux_providers::blocklist::BlockEntry;
 use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId};
 
@@ -43,7 +43,7 @@ use crate::chat_usage::{self, ChatUsageSink, EarlyUsage};
 use crate::context::AppContext;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
-use crate::mcp_app::vouch;
+use crate::mcp_app::{AppBridge, own_question, vouch};
 use crate::providers::signin::AcpSignIn;
 use crate::providers::{ProviderService, own_descriptors, set_env};
 
@@ -252,11 +252,13 @@ pub(crate) fn blocking<T>(f: impl FnOnce() -> T) -> T {
 /// The `approval` MCP tool's way to the chat service. Holds the context weakly: the MCP server is a static.
 pub struct ChatApprovalBridge {
     ctx: Weak<AppContext>,
+    /// Knows which calls of the app tools ask themselves.
+    tools: Weak<AppBridge>,
 }
 
 impl ChatApprovalBridge {
-    pub fn new(ctx: &Arc<AppContext>) -> Arc<ChatApprovalBridge> {
-        Arc::new(ChatApprovalBridge { ctx: Arc::downgrade(ctx) })
+    pub fn new(ctx: &Arc<AppContext>, tools: &Arc<AppBridge>) -> Arc<ChatApprovalBridge> {
+        Arc::new(ChatApprovalBridge { ctx: Arc::downgrade(ctx), tools: Arc::downgrade(tools) })
     }
 
     /// The running chat service; none is made for a call.
@@ -278,12 +280,27 @@ impl ApprovalBridge for ChatApprovalBridge {
         }
     }
 
-    fn vouches(&self, thread_id: &str, read: OwnRead) -> BoxFuture<'static, bool> {
+    fn vouches(&self, thread_id: &str, call: OwnCall) -> BoxFuture<'static, bool> {
         let thread = self.chat().and_then(|chat| chat.thread(&ThreadId(thread_id.to_string())));
-        let (Some(ctx), Some(thread)) = (self.ctx.upgrade(), thread) else { return async { false }.boxed() };
-        // It reads the agent files.
-        let vouched = tokio::task::spawn_blocking(move || vouch::vouches(&ctx, &thread, &read));
-        async move { vouched.await.unwrap_or(false) }.boxed()
+        let (Some(ctx), Some(thread), tools) = (self.ctx.upgrade(), thread, self.tools.upgrade()) else {
+            return async { false }.boxed();
+        };
+        async move {
+            let (id, own) = (thread.id.0.clone(), call.clone());
+            // It reads the agent files.
+            let vouched = tokio::task::spawn_blocking(move || vouch::vouches(&ctx, &thread, &own)).await.unwrap_or(false);
+            if !matches!(call.pass, Pass::AsksItself | Pass::MayAsk) {
+                return vouched;
+            }
+            let Some(tools) = tools else { return false };
+            let asks = vouched && own_question::is_sure(&tools, &id, call.clone()).await;
+            let promised = asks && tools.promise_question(&id, &call);
+            if !promised {
+                tools.forget_late_promises(&id, &call);
+            }
+            promised
+        }
+        .boxed()
     }
 }
 
@@ -429,6 +446,9 @@ impl ChatDeps for AppChatDeps {
     fn revoke_mcp(&self, thread: &ThreadId) {
         if let Some(server) = crate::commands::mcp::server() {
             server.revoke_cell(&thread_key(&thread.0));
+        }
+        if let Some(tools) = crate::commands::mcp::app_tools() {
+            tools.forget_promises(&thread.0);
         }
     }
 

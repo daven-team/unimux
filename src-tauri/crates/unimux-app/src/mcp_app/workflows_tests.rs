@@ -1,6 +1,7 @@
 //! The `workflows` group through the tools of the MCP server.
 
 use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::apptools::registry::{CONFIRM_ROUTINE_RUN_BOTH, CONFIRM_ROUTINE_RUN_FOLLOWED, CONFIRM_WAIT_FOLLOWED};
 use unimux_mcp::apptools::workflow_help::STEPS_HELP;
 use unimux_mcp::host::plain_ctx;
 use unimux_mcp::{AutomationService, CallError, McpTools, ToolHost};
@@ -151,7 +152,7 @@ async fn mcp_create_asks_and_validates() {
 
     // The first one that starts by itself lets them all run, and the question said so.
     let on = || routines_on(&lab.ctx.state.get());
-    assert!(question["params"]["note"].is_string() && !on(), "{question}");
+    assert!(question["notes"].as_array().is_some_and(|notes| notes.len() == 1) && !on(), "{question}");
     let (_, made) = lab.asked(create("W", "wait:deploy", &steps), true).await;
     let made = made.unwrap();
     let saved = lab.workflows().store.list(None).remove(0);
@@ -207,6 +208,11 @@ async fn an_agent_starts_and_follows_the_workflows_of_its_project() {
     let elsewhere = lab.call_as("c2", run(json!(["branch=main"]))).await.unwrap_err();
     assert!(elsewhere.contains("Workflow not found"), "{elsewhere}");
     assert_eq!(lab.call_as("c2", json!({ "action": "list" })).await.unwrap(), json!({ "workflows": [] }));
+
+    // Claude asked nothing about the run because an agent of it had full access, and by now none has.
+    let owed = crate::mcp_app::tests::call("workflows", "run", run(json!(["branch=main"])));
+    crate::mcp_app::tests::owes_and_asks(&lab.bridge, &lab.sent, AppCall { cell: "c1".into(), ..owed }).await;
+    assert!(lab.workflows().runner.runs(None).is_empty());
 
     let started = lab.call(run(json!(["branch=main=1"]))).await.unwrap();
     let status = json!({ "action": "status", "runId": started["runId"] });
@@ -281,6 +287,7 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     let gone = json!({ "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" });
     let (followed, alone) = (routine("Followed", gone.clone()), routine("Alone", gone));
     let free = routine("Free", json!({ "kind": "agent", "projectId": "p", "agentRef": "unimux:root" }));
+    let both = routine("Both", json!({ "kind": "agent", "projectId": "p", "agentRef": "unimux:root" }));
     let follow = |name: &str, project: &str, trigger: &str, agent: &str| {
         let step = json!({ "kind": "prompt", "id": "a", "title": "A", "template": "{{payload}}",
             "target": { "kind": "agent", "agentRef": agent } });
@@ -290,6 +297,7 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     follow("After", "p", &format!("routine:{followed}"), "unimux:root");
     // The user may put a workflow after a routine of another project, and it starts too.
     follow("Elsewhere", "q", &format!("routine:{followed}"), "unimux:root");
+    follow("Last", "p", &format!("routine:{both}"), "unimux:root");
     follow("Deploy", "p", "wait:deploy", "unimux:root");
     follow("Calm", "p", "wait:ci", "builtin:claude");
     follow("Other", "q", "wait:ci", "unimux:root");
@@ -297,16 +305,22 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     let run_now = |id: &str| json!({ "action": "runNow", "routineId": id });
     let wait = |name: &str| json!({ "action": "create", "name": name, "timeoutMinutes": 5 });
     let denied = Ok(json!({ "denied": true }));
-    for (group, args, key, target) in [
-        ("routines", run_now(&followed), CONFIRM_AUTOMATION_RUN_FULL, "After, Elsewhere (Q)"),
-        ("routines", run_now(&free), CONFIRM_AUTOMATION_RUN_FULL, "Free"),
-        ("waits", wait(" deploy "), CONFIRM_AUTOMATION_RUN_FULL, "Deploy"),
+    for (group, args, key, target, workflows) in [
+        ("routines", run_now(&followed), CONFIRM_ROUTINE_RUN_FOLLOWED, "Followed", Some("After, Elsewhere (Q)")),
+        ("routines", run_now(&free), CONFIRM_AUTOMATION_RUN_FULL, "Free", None),
+        ("routines", run_now(&both), CONFIRM_ROUTINE_RUN_BOTH, "Both", Some("Last")),
+        ("waits", wait(" deploy "), CONFIRM_WAIT_FOLLOWED, "deploy", Some("Deploy")),
     ] {
+        lab.sent.lock().clear();
         let (question, answer) = lab.asked_in(group, args, false).await;
         assert_eq!((&question["actionKey"], &question["target"]), (&json!(key), &json!(target)));
-        assert_eq!(answer, denied);
+        assert_eq!(question["params"]["workflows"], json!(workflows));
+        assert_eq!(answer, denied, "one question for all of it");
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 1);
     }
-    assert!(service.waits.list(None).is_empty() && [&followed, &free].iter().all(|id| service.engine.history(id).is_empty()));
+    assert!(
+        service.waits.list(None).is_empty() && [&followed, &free, &both].iter().all(|id| service.engine.history(id).is_empty())
+    );
     assert!(lab.asked_in("waits", wait("deploy"), true).await.1.unwrap()["waitId"].is_string());
 
     // Nothing of it has full access.
@@ -363,7 +377,7 @@ async fn a_workflow_with_full_access_starts_later_only_as_the_user_agreed_to_it(
         let agreed = if trigger == "wait:ci" {
             let args = json!({ "action": "create", "name": "ci", "timeoutMinutes": 60 });
             let (question, made) = lab.asked_in("waits", args, true).await;
-            assert_eq!(question["target"], "Same, Edited");
+            assert_eq!(question["params"]["workflows"], "Same, Edited");
             made.unwrap();
             // As a later run of unimux reads it.
             let file = lab.ctx.data_dir.join("automation/waits.json");
@@ -371,7 +385,7 @@ async fn a_workflow_with_full_access_starts_later_only_as_the_user_agreed_to_it(
         } else {
             let args = json!({ "action": "runNow", "routineId": routine.id });
             let (question, failed) = lab.asked_in("routines", args, true).await;
-            assert_eq!(question["target"], "Same, Edited");
+            assert_eq!(question["params"]["workflows"], "Same, Edited");
             failed.unwrap_err();
             let file = std::fs::read(lab.ctx.data_dir.join("automation/routines.json")).unwrap();
             let kept = serde_json::from_slice::<Value>(&file).unwrap()["runs"][0]["agreed"].clone();
@@ -410,7 +424,7 @@ async fn a_wait_is_not_made_when_its_workflow_changed_during_the_question() {
     };
     let create = lab.call_in("waits", "c1", json!({ "action": "create", "name": "ci", "timeoutMinutes": 5 }));
     let (made, ()) = tokio::join!(create, answer);
-    assert_eq!(made, Err(FOLLOWERS_CHANGED.into()));
+    assert_eq!(made, Err("What starts with this changed while the user was asked. Do it again.".into()));
     assert!(RoutineService::ensure(&lab.ctx).waits.list(None).is_empty());
 }
 

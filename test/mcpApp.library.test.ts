@@ -51,6 +51,12 @@ const project = (id: string, tabs: unknown[] = []) => ({ id, name: id.toUpperCas
 const ctx = { cellId: 'c1', projectId: 'p1' };
 const run = (action: string, args: Record<string, unknown> = {}, who = ctx as { cellId: string; projectId: string | null }) =>
   library[action]({ action, ...args }, who);
+/** A send as it comes from the core: with the text the user agreed to. */
+const send = (args: Record<string, unknown>) => {
+  const s = store.getS();
+  const item = [...s.snippets, ...s.notes].find((i: { id: string }) => i.id === args.itemId) as { text: string } | undefined;
+  return run('send', { agreedText: item?.text, ...args });
+};
 
 beforeEach(() => {
   queueSpy.mockClear();
@@ -190,46 +196,56 @@ describe('library', () => {
 
   it('send refuses two targets and prompts with variables', async () => {
     const one = 'Give exactly one of cellId and threadId.';
-    await expect(run('send', { itemId: 's1', cellId: 'c2', threadId: 't1' })).rejects.toThrow(one);
-    await expect(run('send', { itemId: 's1' })).rejects.toThrow(one);
+    await expect(send({ itemId: 's1', cellId: 'c2', threadId: 't1' })).rejects.toThrow(one);
+    await expect(send({ itemId: 's1' })).rejects.toThrow(one);
     for (const target of [{ cellId: 'c2' }, { threadId: 't1' }]) {
-      await expect(run('send', { itemId: 's2', ...target })).rejects.toThrow('This prompt has variables; fill them in unimux.');
+      await expect(send({ itemId: 's2', ...target })).rejects.toThrow('This prompt has variables; fill them in unimux.');
     }
     expect(queueSpy).not.toHaveBeenCalled();
     expect(chatSend).not.toHaveBeenCalled();
   });
 
   it('send to a cell queues the text', async () => {
-    expect(await run('send', { itemId: 's1', cellId: 'c2' })).toEqual({ queued: true, itemId: 's1', cellId: 'c2' });
+    expect(await send({ itemId: 's1', cellId: 'c2' })).toEqual({ queued: true, itemId: 's1', cellId: 'c2' });
     expect(queueSpy).toHaveBeenCalledWith('c2', 'Review the diff.\nBe strict.');
     // A note goes out as it is: its braces are no variables.
-    await run('send', { itemId: 'n2', cellId: 'c2' });
+    await send({ itemId: 'n2', cellId: 'c2' });
     const cell = store.getS().projects[0].tabs[0].cells[1];
     expect(cell.promptQueue.items.map((i: { text: string }) => i.text)).toEqual(['Review the diff.\nBe strict.', 'mustache {{name}} stays']);
   });
 
   it('send refuses a cell that cannot take the text instead of dropping it', async () => {
-    await expect(run('send', { itemId: 's1', cellId: 'gone' })).rejects.toThrow('Cell not found: gone.');
-    for (const cellId of ['sh', 'remote']) await expect(run('send', { itemId: 's1', cellId })).rejects.toThrow('has no prompt queue');
+    await expect(send({ itemId: 's1', cellId: 'gone' })).rejects.toThrow('Cell not found: gone.');
+    for (const cellId of ['sh', 'remote']) await expect(send({ itemId: 's1', cellId })).rejects.toThrow('has no prompt queue');
     const long = await run('create', { kind: 'note', name: 'Long', text: 'x'.repeat(20_001) });
-    await expect(run('send', { itemId: long.itemId, cellId: 'c2' })).rejects.toThrow('20000 characters');
+    await expect(send({ itemId: long.itemId, cellId: 'c2' })).rejects.toThrow('20000 characters');
     const empty = await run('create', { kind: 'note', name: 'Empty', text: ' \n' });
-    await expect(run('send', { itemId: empty.itemId, cellId: 'c2' })).rejects.toThrow('has no text');
+    await expect(send({ itemId: empty.itemId, cellId: 'c2' })).rejects.toThrow('has no text');
     expect(queueSpy).not.toHaveBeenCalled();
-    for (let i = 0; i < 50; i++) await run('send', { itemId: 's1', cellId: 'c2' });
-    await expect(run('send', { itemId: 's1', cellId: 'c2' })).rejects.toThrow('queue of the cell is full');
+    for (let i = 0; i < 50; i++) await send({ itemId: 's1', cellId: 'c2' });
+    await expect(send({ itemId: 's1', cellId: 'c2' })).rejects.toThrow('queue of the cell is full');
   });
 
   it('send to a thread is a queued message, a refusal reaches the agent', async () => {
-    expect(await run('send', { itemId: 's1', threadId: 't1' })).toEqual({ queued: true, itemId: 's1', threadId: 't1' });
+    expect(await send({ itemId: 's1', threadId: 't1' })).toEqual({ queued: true, itemId: 's1', threadId: 't1' });
     expect(chatSend).toHaveBeenCalledWith('t1', { text: 'Review the diff.\nBe strict.', attachments: [] }, 'queue');
     chatSend.mockResolvedValue({ ok: false, code: 'unknownThread', message: 'no such thread' });
-    await expect(run('send', { itemId: 's1', threadId: 't9' })).rejects.toThrow('no such thread');
+    await expect(send({ itemId: 's1', threadId: 't9' })).rejects.toThrow('no such thread');
     chatSend.mockResolvedValue({ ok: false, code: 'busy' });
-    await expect(run('send', { itemId: 's1', threadId: 't9' })).rejects.toThrow('busy');
+    await expect(send({ itemId: 's1', threadId: 't9' })).rejects.toThrow('busy');
     // Nobody is there to ask about the folder: the agent reads what the user has to do, not the key of the text.
     const key = 'Nic się nie uruchomiło: ten folder nie jest jeszcze zaufany. Otwórz czat w tym projekcie, wyślij wiadomość i potwierdź, że ufasz folderowi.';
     chatSend.mockResolvedValue({ ok: false, code: 'folderUntrusted', message: key, key });
-    await expect(run('send', { itemId: 's1', threadId: 't1' })).rejects.toThrow('Nothing was started: this folder is not trusted yet. Open a chat in this project, send a message and confirm that you trust the folder.');
+    await expect(send({ itemId: 's1', threadId: 't1' })).rejects.toThrow('Nothing was started: this folder is not trusted yet. Open a chat in this project, send a message and confirm that you trust the folder.');
+  });
+
+  it('sends only the text the user agreed to', async () => {
+    const changed = 'The item changed while the user was asked, so nothing was sent.';
+    for (const target of [{ cellId: 'c2' }, { threadId: 't1' }]) {
+      await expect(send({ itemId: 's1', agreedText: 'Something else', ...target })).rejects.toThrow(changed);
+      await expect(run('send', { itemId: 's1', ...target })).rejects.toThrow(changed);
+    }
+    expect(queueSpy).not.toHaveBeenCalled();
+    expect(chatSend).not.toHaveBeenCalled();
   });
 });

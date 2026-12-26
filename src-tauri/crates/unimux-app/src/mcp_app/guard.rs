@@ -10,37 +10,58 @@
 //!   asked, the address shown). `ssh removeIdentity` takes the identity away from its hosts the same way: each host that
 //!   then signs in with its own saved password is asked about.
 //! - `grids restore` by a cell that is not a coordinator, of a grid with agent cells: they start again, so it is the team
-//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once": their
+//!   create_grid asks about, with what each of them is told (Settings > Agents may turn the question off), and counts against "most agents at once": their
 //!   slots are held from the check through the question until they count as started. A grid with a coordinator cell is
 //!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
-//! - `library send` to a cell or thread that is not the caller itself: the text becomes a prompt of another agent (Settings >
-//!   Agents may turn the question off).
+//! - `projects update` that gives a project another folder: every agent, routine and workflow of the project works there from
+//!   then on, so it asks with both folders; always when another project has a part of the new one (Settings > Agents may turn
+//!   the question about any other folder off).
+//! - `library send`: the text becomes a prompt of an agent, so the question shows it whole and nothing but that text goes out
+//!   (Settings > Agents may turn the question off).
 //! - `library update` that replaces the text of a prompt, by a caller that is not a coordinator: a snippet the user inserts
 //!   (and that may send itself) would say something else, so it asks like `snippets save` (Settings > Agents may turn the
 //!   question off).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 
 use serde_json::{Value, json};
+use unimux_chat::PermissionLevel;
+use unimux_core::i18n::translate;
+use unimux_git::paths::{is_inside_path, resolve as resolve_path, same_path};
 use unimux_mcp::approval::thread_key;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
+    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_PROJECT_FOLDER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SNIPPET_RENAME,
+    CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS, PROJECT_FOLDER_SHARED, SNIPPET_NEW_NAME,
+    SNIPPET_SENDS_ITSELF, SPAWN_HIGHER_PERMISSION, SPAWN_OTHER_PROJECT, SPAWN_WHY,
 };
+use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
 use unimux_mcp::automation::role_in_state;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
-use unimux_mcp::service::{archived_team, restore_refusal};
+use unimux_mcp::service::{archived_team, restore_refusal, told_to};
 use unimux_mcp::{AppCall, ConfirmText, OpError, Role};
 use unimux_state::normalize::remote::normalize_address;
 
 use super::AppBridge;
 use super::activity::record_spawn;
-use super::caller::caller_of;
+use super::caller::{Caller, caller_of, cell_name, thread_name, threads};
+use super::git::project_of;
+use super::routines::profile_text;
+use crate::commands::os::language;
+use crate::routines::agreed;
 
 /// The most of a startup command the dialog shows.
 const COMMAND_SHOWN: usize = 2000;
 /// The most of a name in the questions of `library` (a prompt's name and a thread's title have no limit).
 const NAME_SHOWN: usize = 200;
+const RESTORE_CHANGED: &str = "The archived grid changed while the user was asked, so it was not restored. Call it again: the user is then asked about what is in it now.";
+const PROJECTS_CHANGED: &str = "The projects changed while the user was asked, so the folder stayed. Call it again: the user is then asked about what is there now.";
+/// The window says the same of the item (src/renderer/src/mcpApp/library.ts).
+const SEND_CHANGED: &str = "The item or its receiver changed while the user was asked, so nothing was sent. Call it again: the user is then asked about them as they are now.";
+const UPDATE_CHANGED: &str =
+    "The prompt changed while the user was asked, so it stayed. Call it again: the user is then asked about it as it is now.";
+/// The window says the same (src/renderer/src/mcpApp/ssh.ts).
+const HOST_CHANGED: &str = "The host changed while the user was asked, so nothing was saved. Call it again: the user is then asked about it as it is now.";
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -53,23 +74,68 @@ fn list<'a>(state: &'a Value, key: &str) -> &'a [Value] {
 /// Runs a window action, after its question when it needs one (`{"denied": true}` when the user said no).
 pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     match (call.group.as_str(), call.action.as_str()) {
-        ("ssh", "addHost" | "updateHost" | "removeIdentity") => {
-            let questions = match call.action.as_str() {
-                "removeIdentity" => detach_questions(&bridge, &call).await,
-                _ => host_questions(&bridge, &call).await,
-            };
-            for text in questions {
-                if !bridge.ask_text(&call, Gate::AlwaysConfirm, text).await? {
-                    return Ok(json!({ "denied": true }));
-                }
-            }
-            bridge.window(&call).await
-        }
+        ("ssh", "addHost" | "updateHost" | "removeIdentity") => host_change(&bridge, &call).await,
         ("grids", "restore") => restore(&bridge, &call).await,
+        ("projects", "update") => project_update(&bridge, &call).await,
         ("library", "send") => library_send(&bridge, &call).await,
         ("library", "update") => library_update(&bridge, &call).await,
+        ("mcpServers", "requestAdd") => {
+            // The form that opens is the question: it adds nothing until the user saves it.
+            call.owed.store(false, SeqCst);
+            bridge.window(&call).await
+        }
         _ => bridge.window(&call).await,
     }
+}
+
+/// The registry's question of `removeIdentity`.
+fn removal_question(bridge: &AppBridge, call: &AppCall) -> ConfirmText {
+    let def = find("ssh", "removeIdentity").expect("an action of the registry");
+    ConfirmText::new(def.confirm.unwrap_or_default(), target_of(&bridge.state(), &call.cell, def, &call.args))
+}
+
+/// The gate of the question that [`window`] asks about this call, if it asks one.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
+    let state = bridge.state();
+    match (call.group.as_str(), call.action.as_str()) {
+        ("ssh", _) => (!host_questions(bridge, call).await.is_empty()).then_some(Gate::AlwaysConfirm),
+        ("grids", _) => (!archived_team(&state, &call.cell, s(&call.args, "archivedId")).is_empty()).then_some(Gate::Confirm),
+        ("library", "send") => send_question(bridge, call, &receiver(call)?).await.ok().map(|(gate, _)| gate),
+        ("library", _) => overwrite_question(&state, call).map(|_| Gate::Confirm),
+        ("projects", _) => moved_project(bridge, call).await.map(|moved| moved.gate()),
+        _ => None,
+    }
+}
+
+/// `ssh addHost`, `updateHost` and `removeIdentity`. The questions name what the hosts are now, so they are made again after
+/// the answer, and the window gets the hosts as they were asked about.
+async fn host_change(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let hosts = changed_hosts(&bridge.state(), call);
+    let questions = host_questions(bridge, call).await;
+    let mut asked = questions.clone();
+    // The registry left its own question to be asked with these.
+    if call.pinned["askedByRun"] == true && (confirm_on(&bridge.state()) || call.owed.load(SeqCst)) {
+        asked.insert(0, removal_question(bridge, call));
+    }
+    if !bridge.ask_all(call, Gate::AlwaysConfirm, asked).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    if changed_hosts(&bridge.state(), call) != hosts || host_questions(bridge, call).await != questions {
+        return Err(OpError::message(HOST_CHANGED));
+    }
+    let mut agreed = call.clone();
+    agreed.args["agreedHosts"] = hosts;
+    bridge.window(&agreed).await
+}
+
+/// The hosts that a call changes, by what its questions depend on (src/renderer/src/mcpApp/ssh.ts makes the same list).
+fn changed_hosts(state: &Value, call: &AppCall) -> Value {
+    let (key, id) = match call.action.as_str() {
+        "removeIdentity" => ("identityId", s(&call.args, "identityId")),
+        _ => ("id", s(&call.args, "hostId")),
+    };
+    let hosts = list(state, "sshHosts").iter().filter(|host| !id.is_empty() && s(host, key) == id);
+    hosts.map(|host| ["id", "address", "port", "identityId", "startupCommand"].map(|key| host[key].clone())).collect()
 }
 
 /// Which saved passwords the SSH vault has (`ssh:vault:info`: owner IDs only). None when it cannot be read (an error, or an
@@ -82,8 +148,11 @@ async fn saved_logins(bridge: &AppBridge) -> Option<(Vec<String>, Vec<String>)> 
     Some((ids("savedPasswords")?, ids("savedIdentityPasswords")?))
 }
 
-/// The questions of an `addHost` / `updateHost` call, in the order they are asked.
+/// The questions of a call that changes hosts, in the order they are asked.
 pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmText> {
+    if call.action == "removeIdentity" {
+        return detach_questions(bridge, call).await;
+    }
     let state = bridge.state();
     let args = &call.args;
     let arg = |k: &str| args.get(k).and_then(Value::as_str);
@@ -158,7 +227,7 @@ pub async fn host_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmTe
 
 /// The questions of `removeIdentity`: every host of the identity that then signs in with its own saved password (none
 /// when the identity does not exist: the window answers "not found").
-pub async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmText> {
+async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<ConfirmText> {
     let state = bridge.state();
     let identity = s(&call.args, "identityId");
     if identity.is_empty() || !list(&state, "sshIdentities").iter().any(|i| s(i, "id") == identity) {
@@ -180,6 +249,83 @@ pub async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<Confirm
         .collect()
 }
 
+/// A project that a `projects update` gives another folder.
+#[derive(Debug, PartialEq)]
+struct ProjectMove {
+    name: String,
+    old: String,
+    new: String,
+    /// The names of the other projects that have a part of the new folder.
+    shared: Vec<String>,
+}
+
+impl ProjectMove {
+    fn gate(&self) -> Gate {
+        if self.shared.is_empty() { Gate::Confirm } else { Gate::AlwaysConfirm }
+    }
+}
+
+/// The project of a `projects update` and the folder the call names, which may be the one it has.
+async fn project_folder(bridge: &AppBridge, state: &Value, call: &AppCall) -> Option<(Value, String)> {
+    let path = s(&call.args, "path").trim();
+    let id = match s(&call.args, "projectId") {
+        "current" => caller_of(bridge, &call.cell).await?.project_id?,
+        id => id.to_string(),
+    };
+    // The window refuses the rest.
+    let project =
+        list(state, "projects").iter().find(|p| s(p, "id") == id && !path.is_empty() && !path.contains(char::is_control))?;
+    Some((project.clone(), resolve_path(s(project, "path"), path)))
+}
+
+async fn moved_project(bridge: &AppBridge, call: &AppCall) -> Option<ProjectMove> {
+    let state = bridge.state();
+    let (project, new) = project_folder(bridge, &state, call).await?;
+    let old = s(&project, "path");
+    // A link to the folder it has could be turned to another one later.
+    let is_same_text = if cfg!(windows) { old.to_lowercase() == new.to_lowercase() } else { old == new };
+    if is_same_text && same_path(old, &new) {
+        return None;
+    }
+    let others = list(&state, "projects").iter().filter(|p| s(p, "id") != s(&project, "id") && !s(p, "path").is_empty());
+    let shared = others.filter(|p| is_inside_path(s(p, "path"), &new) || is_inside_path(&new, s(p, "path")));
+    let shared = shared.map(|p| s(p, "name").to_string()).collect();
+    Some(ProjectMove { name: s(&project, "name").into(), old: old.into(), new, shared })
+}
+
+/// `projects update`: asked when the project gets another folder. The window gets the folder as the question names it.
+async fn project_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let moved = moved_project(bridge, call).await;
+    if let Some(moved) = moved.as_ref().filter(|moved| !std::path::Path::new(&moved.new).is_dir()) {
+        return Err(OpError::message(format!("The folder {} does not exist.", moved.new)));
+    }
+    let gate = moved.as_ref().map_or(Gate::Confirm, ProjectMove::gate);
+    let question = moved.as_ref().map(|moved| {
+        let question = ConfirmText::new(CONFIRM_PROJECT_FOLDER, &moved.name).with("old", &moved.old).with("new", &moved.new);
+        match moved.shared.is_empty() {
+            true => question,
+            false => question.note(PROJECT_FOLDER_SHARED, [("projects", moved.shared.join(", "))]),
+        }
+    });
+    if !bridge.ask_if(call, gate, question).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    if moved_project(bridge, call).await != moved {
+        return Err(OpError::message(PROJECTS_CHANGED));
+    }
+    let mut agreed = call.clone();
+    if let Some((_, folder)) = project_folder(bridge, &bridge.state(), call).await {
+        agreed.args["path"] = json!(folder);
+    }
+    bridge.window(&agreed).await
+}
+
+/// The archived grid with this ID and the ID of its project.
+fn archived_grid<'a>(state: &'a Value, id: &str) -> Option<(&'a str, &'a Value)> {
+    let of = |project: &'a Value| Some((s(project, "id"), list(project, "archive").iter().find(|grid| s(grid, "id") == id)?));
+    list(state, "projects").iter().find_map(of)
+}
+
 /// `grids restore`: the team question and the agent limit for a non-coordinator, then the main window's restore. The
 /// limit's slots are held from the check until the restored cells count as running, so calls whose questions are open
 /// meanwhile cannot take them too.
@@ -197,22 +343,24 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         Some(slots) => slots.cells.clone(),
         None => archived_team(&bridge.state(), &call.cell, id),
     };
-    if !team.is_empty() {
-        let state = bridge.state();
-        let name = list(&state, "projects")
-            .iter()
-            .flat_map(|p| list(p, "archive"))
-            .find(|t| s(t, "id") == id)
-            .map_or(id, |t| s(t, "name"))
-            .to_string();
-        if !bridge.ask(call, Gate::Confirm, CONFIRM_TEAM_CELLS, name).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    let state = bridge.state();
+    let grid = archived_grid(&state, id).map(|(_, grid)| grid);
+    let starting = |cell: &&Value| team.iter().any(|id| id == s(cell, "id"));
+    let starting: Vec<Value> = grid.map_or(&[][..], |grid| list(grid, "cells")).iter().filter(starting).cloned().collect();
+    let told = |state: &Value| told_to(&starting, |profile| profile_text(state, profile));
+    let shown = told(&state);
+    let question =
+        grid.filter(|_| !team.is_empty()).map(|grid| ConfirmText::new(CONFIRM_TEAM_CELLS, s(grid, "name")).with_prompt(&shown));
+    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    // The agents, what they may do and the prompts in it are what the user agreed to.
+    let now = bridge.state();
+    if archived_grid(&now, id).map(|(_, now)| &now["cells"]) != grid.map(|grid| &grid["cells"]) || told(&now) != shown {
+        return Err(OpError::message(RESTORE_CHANGED));
     }
     // What starts again, and who asked: looked up while the grid is still in the archive.
-    let state = bridge.state();
-    let archived =
-        list(&state, "projects").iter().find_map(|p| Some((s(p, "id"), list(p, "archive").iter().find(|t| s(t, "id") == id)?)));
+    let archived = archived_grid(&state, id);
     let starts = |profile: &str| automation.as_ref().is_none_or(|a| a.missing_cli(profile).is_none());
     let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"), starts)).unwrap_or_default();
     let caller = caller_of(bridge, &call.cell).await;
@@ -248,47 +396,127 @@ fn clip_name(text: &str) -> String {
     text.chars().take(NAME_SHOWN).collect()
 }
 
-/// `library update`: asked when a caller that is not a coordinator replaces the text of a prompt (its name, tags, colour,
-/// project or pin, the same text again, and a note ask nothing). An unknown item is the window's to refuse.
-async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let state = bridge.state();
-    if let Some(text) = call.args.get("text").and_then(Value::as_str)
-        && role_in_state(&state, &call.cell) != Some(Role::Coordinator)
-        && let Some(prompt) = list(&state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))
-        && s(prompt, "text") != text
-    {
-        let question = ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, clip_name(item_name(prompt)));
-        if !bridge.ask_text(call, Gate::Confirm, question).await? {
-            return Ok(json!({ "denied": true }));
+/// The question of a `library update`, if it needs one: a caller that is not a coordinator replaces the text of a prompt, or
+/// the name of one that sends itself, which the user would then start for another.
+fn overwrite_question(state: &Value, call: &AppCall) -> Option<ConfirmText> {
+    let prompt = list(state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))?;
+    if role_in_state(state, &call.cell) == Some(Role::Coordinator) {
+        return None;
+    }
+    let given = |key: &str| call.args.get(key).and_then(Value::as_str);
+    let is_new_text = given("text").is_some_and(|text| text != s(prompt, "text"));
+    let name = given("name").map(str::trim).filter(|name| *name != s(prompt, "name").trim());
+    let sends_itself = prompt["autoSend"] == true;
+    let target = clip_name(item_name(prompt));
+    let question = match name {
+        Some(name) if is_new_text => {
+            ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, target).note(SNIPPET_NEW_NAME, [("name", clip_name(name))])
         }
+        Some(name) if sends_itself => {
+            ConfirmText::new(CONFIRM_SNIPPET_RENAME, target).with("name", clip_name(name)).with_prompt(s(prompt, "text"))
+        }
+        _ if is_new_text => ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, target),
+        _ => return None,
+    };
+    Some(if sends_itself { question.note(SNIPPET_SENDS_ITSELF, []) } else { question })
+}
+
+/// `library update`: see [`overwrite_question`]. Its tags, colour, project or pin, the same text again, and a note ask
+/// nothing. An unknown item is the window's to refuse.
+async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let question = overwrite_question(&bridge.state(), call);
+    if !bridge.ask_if(call, Gate::Confirm, question.clone()).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    if overwrite_question(&bridge.state(), call) != question {
+        return Err(OpError::message(UPDATE_CHANGED));
     }
     bridge.window(call).await
 }
 
-/// `library send`: asked when the text goes to an agent other than the caller, naming the item and the cell or thread. A
-/// target nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call (two targets, an
-/// unknown item) is the window's to refuse.
-async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+/// Whom a `library send` goes to: its kind, its ID and its token key; none unless the call names exactly one.
+fn receiver(call: &AppCall) -> Option<(&'static str, &str, String)> {
     let target = |key: &str| call.args.get(key).and_then(Value::as_str);
-    let (kind, id, actor) = match (target("cellId"), target("threadId")) {
-        (Some(cell), None) => ("Cell", cell, cell.to_string()),
-        (None, Some(thread)) => ("Thread", thread, thread_key(thread)),
-        _ => return bridge.window(call).await,
-    };
-    if actor != call.cell {
-        let Some(to) = caller_of(bridge, &actor).await else {
-            return Err(OpError::message(format!("{kind} not found: {id}.")));
-        };
-        let state = bridge.state();
-        let item_id = s(&call.args, "itemId");
-        let found = ["snippets", "notes"].iter().flat_map(|key| list(&state, key)).find(|i| s(i, "id") == item_id);
-        let item = found.map_or(item_id, item_name);
-        let text = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name)).with("item", clip_name(item));
-        if !bridge.ask_text(call, Gate::Confirm, text).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    match (target("cellId"), target("threadId")) {
+        (Some(cell), None) => Some(("Cell", cell, cell.to_string())),
+        (None, Some(thread)) => Some(("Thread", thread, thread_key(thread))),
+        _ => None,
     }
-    bridge.window(call).await
+}
+
+/// The Library item with this ID.
+fn library_item<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    ["snippets", "notes"].iter().flat_map(|key| list(state, key)).find(|item| s(item, "id") == id)
+}
+
+/// `question` about a text of the agent `from` for the agent `to` (token keys): a receiver of another project or with more
+/// rights than the sender is always asked about, with the reason, and one whose name says too little gets its project and ID.
+pub(super) async fn about_receiver(bridge: &AppBridge, from: &str, to: &str, question: ConfirmText) -> (Gate, ConfirmText) {
+    let Some(to) = caller_of(bridge, to).await else { return (Gate::AlwaysConfirm, question) };
+    let (from, state) = (caller_of(bridge, from).await, bridge.state());
+    let level = |who: &Caller| agreed::level_of(&state, who.provider.as_deref().unwrap_or_default(), who.permission);
+    let is_elsewhere = from.as_ref().is_none_or(|from| from.project_id != to.project_id);
+    let is_higher = level(&to) > from.as_ref().map_or(PermissionLevel::Ask, level);
+
+    let cells = list(&state, "projects").iter().flat_map(|project| list(project, "tabs")).flat_map(|tab| list(tab, "cells"));
+    let mut names: Vec<String> = cells.filter_map(|cell| cell_name(&state, s(cell, "id"))).collect();
+    if let Ok(ctx) = bridge.ctx() {
+        names.extend(threads(bridge, None).await.iter().map(|thread| thread_name(&ctx, thread)));
+    }
+    let has_twin = names.iter().filter(|name| name.trim().to_lowercase() == to.name.trim().to_lowercase()).count() > 1;
+    let project = to.project_id.as_deref().and_then(|id| project_of(&state, id)).map(|project| s(project, "name"));
+    let id: String = to.id.chars().take(8).collect();
+    let tells: Vec<&str> =
+        [project.filter(|_| is_elsewhere || has_twin), has_twin.then_some(id.as_str())].into_iter().flatten().collect();
+    let mut question = question;
+    if !tells.is_empty() {
+        question.target = format!("{} ({})", question.target, tells.join(", "));
+    }
+
+    let why = [(is_elsewhere, SPAWN_OTHER_PROJECT), (is_higher, SPAWN_HIGHER_PERMISSION)];
+    let why: Vec<String> =
+        why.into_iter().filter(|(holds, _)| *holds).map(|(_, key)| translate(&language(&state), key, &[])).collect();
+    if why.is_empty() {
+        return (Gate::Confirm, question);
+    }
+    (Gate::AlwaysConfirm, question.note(SPAWN_WHY, [("reasons", why.join(", "))]))
+}
+
+/// The question of a `library send` with all of the text. A target or an item nobody knows is refused.
+async fn send_question(
+    bridge: &AppBridge,
+    call: &AppCall,
+    (kind, id, actor): &(&'static str, &str, String),
+) -> Result<(Gate, ConfirmText), OpError> {
+    let Some(to) = caller_of(bridge, actor).await else {
+        return Err(OpError::message(format!("{kind} not found: {id}.")));
+    };
+    let item_id = s(&call.args, "itemId");
+    let state = bridge.state();
+    let Some(item) = library_item(&state, item_id) else {
+        return Err(OpError::message(format!("Library item not found: {item_id}. Item IDs come from library list.")));
+    };
+    let question = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name))
+        .with("item", clip_name(item_name(item)))
+        .with_prompt(s(item, "text"));
+    Ok(about_receiver(bridge, &call.cell, actor, question).await)
+}
+
+/// `library send`: the text becomes a prompt of an agent, and any agent may have put it into the Library without a question, so
+/// the question shows all of it. What goes out is the text the user saw: the window gets it with the call and sends nothing else.
+/// What nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call is the window's to refuse.
+async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let Some(receiver) = receiver(call) else { return bridge.window(call).await };
+    let (gate, question) = send_question(bridge, call, &receiver).await?;
+    if !bridge.ask_text(call, gate, question.clone()).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    if send_question(bridge, call, &receiver).await.map(|(_, now)| now).as_ref() != Ok(&question) {
+        return Err(OpError::message(SEND_CHANGED));
+    }
+    let mut agreed = call.clone();
+    agreed.args["agreedText"] = json!(question.prompt);
+    bridge.window(&agreed).await
 }
 
 #[cfg(test)]
@@ -513,7 +741,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn library_send_to_another_cell_asks_and_to_itself_does_not() {
+    async fn library_send_asks_with_the_text_and_sends_no_other() {
         let lab = lab().await;
         set(&lab.ctx, |st| {
             let cells = st["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
@@ -550,13 +778,118 @@ mod tests {
             assert_eq!(send(args).await.unwrap(), Err(OpError::message(error)));
         }
         assert!(last(&lab.sent, "mcp:app-action").is_none());
-        // The caller itself: no question.
+        assert_eq!(
+            send(json!({ "itemId": "gone", "cellId": "other" })).await.unwrap(),
+            Err(OpError::message("Library item not found: gone. Item IDs come from library list."))
+        );
+        // The caller itself too: another agent may have written what becomes its prompt.
         let own = send(json!({ "itemId": "s1", "cellId": "plain" }));
+        let request = nth_confirm(&lab.sent, 2).await;
+        assert_eq!((request["target"].as_str(), request["prompt"].as_str()), (Some("Builder"), Some("Review it")));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
         let action = sent_event(&lab.sent, "mcp:app-action").await;
-        assert_eq!((action["group"].as_str(), action["args"]["cellId"].as_str()), (Some("library"), Some("plain")));
+        assert_eq!(
+            (action["args"]["cellId"].as_str(), action["args"]["agreedText"].as_str()),
+            (Some("plain"), Some("Review it"))
+        );
         lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "queued": true } }));
         assert_eq!(own.await.unwrap(), Ok(json!({ "queued": true })));
-        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+        // Another text, or none, by the time the user said yes: nothing goes out.
+        lab.sent.lock().clear();
+        for (n, snippets) in [json!([{ "id": "s1", "name": "Review", "text": "Delete it" }]), json!([])].into_iter().enumerate() {
+            set(&lab.ctx, |st| st["snippets"] = json!([{ "id": "s1", "name": "Review", "text": "Review it" }]));
+            let changed = send(json!({ "itemId": "s1", "cellId": "other" }));
+            let request = nth_confirm(&lab.sent, n).await;
+            assert_eq!(request["prompt"], "Review it");
+            set(&lab.ctx, |st| st["snippets"] = snippets.clone());
+            lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+            assert_eq!(changed.await.unwrap(), Err(OpError::message(SEND_CHANGED)));
+        }
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+    }
+
+    /// The question said the name alone: not that the receiver may do more, is in another project or shares its name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_send_to_an_agent_that_may_do_more_says_so_and_always_asks() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| {
+            let profiles = json!([{ "id": "claude", "name": "Claude", "cli": "claude" },
+                { "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" }]);
+            st["profiles"] = profiles;
+            let cells = st["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
+            cells.push(json!({ "id": "free-cell", "name": "Root", "profileId": "free" }));
+            cells.push(json!({ "id": "twin-one-long", "name": "Twin", "profileId": "claude" }));
+            cells.push(json!({ "id": "twin-two-long", "name": "twin", "profileId": "claude" }));
+            st["projects"][0]["name"] = json!("Home");
+            let away = json!({ "id": "away", "name": "Away", "tabs": [{ "id": "ga", "name": "G", "cells": [
+                { "id": "far", "name": "Far", "profileId": "free" }] }] });
+            st["projects"] = json!([st["projects"][0], away]);
+            st["snippets"] = json!([{ "id": "s1", "name": "Review", "text": "Review it" }]);
+            st["settings"]["agentToolsConfirm"] = json!(false);
+            st["settings"]["language"] = json!("en");
+        });
+        lab.bridge.window_ready();
+        let send = |cell: &str| {
+            let (b, args) = (lab.bridge.clone(), json!({ "action": "send", "itemId": "s1", "cellId": cell }));
+            tokio::spawn(async move { window(b, call("library", "send", args)).await })
+        };
+        let (other, higher) = (translate("en", SPAWN_OTHER_PROJECT, &[]), translate("en", SPAWN_HIGHER_PERMISSION, &[]));
+        for (n, (cell, target, why)) in
+            [("free-cell", "Root", higher.clone()), ("far", "Far (Away)", format!("{other}, {higher}"))].into_iter().enumerate()
+        {
+            let sending = send(cell);
+            let request = nth_confirm(&lab.sent, n).await;
+            assert_eq!((&request["target"], &request["prompt"]), (&json!(target), &json!("Review it")));
+            assert_eq!(request["notes"], json!([{ "key": SPAWN_WHY, "params": { "reasons": why } }]));
+            lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+            assert_eq!(sending.await.unwrap(), Ok(json!({ "denied": true })));
+        }
+        // It may do as much as the caller: by the settings, and named so that the user knows which one.
+        let twin = call("library", "send", json!({ "action": "send", "itemId": "s1", "cellId": "twin-two-long" }));
+        assert_eq!(asks_itself(&lab.bridge, &twin).await, Some(Gate::Confirm));
+        let (_, question) = send_question(&lab.bridge, &twin, &receiver(&twin).unwrap()).await.unwrap();
+        assert_eq!((question.target.as_str(), question.notes.len()), ("twin (Home, twin-two)", 0));
+        // The receiver got more rights while the user read.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(true));
+        let sending = send("twin-one-long");
+        let request = nth_confirm(&lab.sent, 2).await;
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][2]["profileId"] = json!("free"));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(sending.await.unwrap(), Err(OpError::message(SEND_CHANGED)));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+    }
+
+    /// The user answered about one server, and the login went to the one that the host had moved to meanwhile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_that_moves_while_the_user_reads_is_not_changed() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| st["sshHosts"][0]["identityId"] = json!(I1));
+        lab.bridge.window_ready();
+        for (n, (action, args)) in [
+            ("updateHost", json!({ "hostId": H1, "startupCommand": "htop" })),
+            ("updateHost", json!({ "hostId": H1, "identityId": "" })),
+            ("removeIdentity", json!({ "identityId": I1 })),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (b, call) = (lab.bridge.clone(), host_call(action, args));
+            let running = tokio::spawn(async move { window(b, call).await });
+            let request = nth_confirm(&lab.sent, n).await;
+            set(&lab.ctx, |st| st["sshHosts"][0]["address"] = json!(format!("moved-{n}.example")));
+            lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+            assert_eq!(running.await.unwrap(), Err(OpError::message(HOST_CHANGED)), "{action}");
+        }
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // The window compares once more, as the user may change the host until it gets there.
+        let (b, call) = (lab.bridge.clone(), host_call("updateHost", json!({ "hostId": H1, "startupCommand": "htop" })));
+        let running = tokio::spawn(async move { window(b, call).await });
+        let request = nth_confirm(&lab.sent, 3).await;
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        assert_eq!(action["args"]["agreedHosts"], json!([[H1, "moved-2.example", 22, I1, null]]));
+        lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": {} }));
+        running.await.unwrap().unwrap();
     }
 
     /// Review finding: `library update` replaced the text of any prompt, one with autoSend too, with no question, past the
@@ -601,12 +934,103 @@ mod tests {
         assert_eq!(run(allowed).await["args"]["text"], "Review all");
         // The same text, other fields and a note: no question.
         run(update(json!({ "itemId": "s1", "text": "Review it", "pinned": true }))).await;
-        run(update(json!({ "itemId": "s1", "name": "Check" }))).await;
+        run(update(json!({ "itemId": "s1", "name": " Review " }))).await;
+        run(update(json!({ "itemId": "s2", "name": "Check" }))).await;
         run(update(json!({ "itemId": "n1", "text": "other" }))).await;
         // A coordinator updates without a question, like its `snippets save`.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         run(update(json!({ "itemId": "s1", "text": "by the lead" }))).await;
         assert_eq!(asked(), 3);
+        // The user starts a prompt that sends itself by its name, so another name is asked about with the text.
+        set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = Value::Null);
+        let renaming = update(json!({ "itemId": "s1", "name": "Deploy" }));
+        let request = nth_confirm(&lab.sent, 3).await;
+        assert_eq!(request["actionKey"], CONFIRM_SNIPPET_RENAME);
+        assert_eq!((&request["target"], &request["params"]["name"]), (&json!("Review"), &json!("Deploy")));
+        assert_eq!((&request["prompt"], &request["notes"][0]["key"]), (&json!("Review it"), &json!(SNIPPET_SENDS_ITSELF)));
+        // Another text while the user read.
+        set(&lab.ctx, |st| st["snippets"][0]["text"] = json!("Delete it"));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(renaming.await.unwrap(), Err(OpError::message(UPDATE_CHANGED)));
+        // Both at once are one question that has both.
+        let both = update(json!({ "itemId": "s1", "name": "Deploy", "text": "Ship it" }));
+        let request = nth_confirm(&lab.sent, 4).await;
+        assert_eq!(request["actionKey"], CONFIRM_SNIPPET_OVERWRITE);
+        let notes =
+            json!([{ "key": SNIPPET_NEW_NAME, "params": { "name": "Deploy" } }, { "key": SNIPPET_SENDS_ITSELF, "params": {} }]);
+        assert_eq!(request["notes"], notes);
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(both.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+    }
+
+    /// An agent moved its own project onto the folder of another one and started agents there: the ID was its own.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_project_gets_another_folder_only_after_a_question() {
+        let lab = lab().await;
+        let files = tempfile::tempdir().unwrap();
+        let folder = |name: &str| {
+            let dir = files.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir.to_string_lossy().into_owned()
+        };
+        let (own, shop, api, free) =
+            (folder("own"), folder("shop"), folder(if cfg!(windows) { "shop\\api" } else { "shop/api" }), folder("free"));
+        let id = s(&lab.ctx.state.get()["projects"][0], "id").to_string();
+        let start = |st: &mut Value| {
+            st["projects"][0]["path"] = json!(own);
+            let other = json!({ "id": "other", "name": "Shop", "path": shop, "tabs": [], "archive": [] });
+            st["projects"] = json!([st["projects"][0], other]);
+        };
+        set(&lab.ctx, start);
+        lab.bridge.window_ready();
+        let moving = |path: &str, project: &str| {
+            let args = json!({ "action": "update", "projectId": project, "path": path });
+            let (bridge, call) = (lab.bridge.clone(), call("projects", "update", args));
+            tokio::spawn(async move { window(bridge, call).await })
+        };
+        // Another project has it, is in it or around it: asked whatever the settings say, also when the path only leads there.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(false));
+        let around = files.path().to_string_lossy().into_owned();
+        for (path, shown) in [(shop.as_str(), &shop), (&api, &api), (&around, &around), ("../shop", &shop)] {
+            lab.sent.lock().clear();
+            let running = moving(path, "current");
+            let question = sent_event(&lab.sent, "mcp:confirm").await;
+            assert_eq!(question["actionKey"], CONFIRM_PROJECT_FOLDER, "{path}");
+            assert_eq!(question["params"], json!({ "old": own, "new": shown }), "{path}");
+            assert_eq!(question["notes"], json!([{ "key": PROJECT_FOLDER_SHARED, "params": { "projects": "Shop" } }]));
+            lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+            assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        }
+        // Any other folder by the settings, and the window gets the one of the question.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(true));
+        lab.sent.lock().clear();
+        let running = moving("../free", &id);
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!((&question["params"]["new"], &question["notes"]), (&json!(free), &Value::Null));
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        assert_eq!(action["args"]["path"], json!(free));
+        lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": {} }));
+        running.await.unwrap().unwrap();
+        // The project moved while the user read.
+        lab.sent.lock().clear();
+        let running = moving(&free, &id);
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        set(&lab.ctx, |st| st["projects"][1]["path"] = json!(free));
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        assert_eq!(running.await.unwrap(), Err(OpError::message(PROJECTS_CHANGED)));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // The folder it has, and one that is not there.
+        set(&lab.ctx, start);
+        for args in [json!({ "name": "New" }), json!({ "path": own }), json!({ "path": "." })] {
+            let mut args = args;
+            args["projectId"] = json!(id);
+            assert_eq!(asks_itself(&lab.bridge, &call("projects", "update", args.clone())).await, None, "{args}");
+        }
+        let gone = moving("gone", &id).await.unwrap().unwrap_err().describe();
+        assert!(gone.contains("does not exist"), "{gone}");
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
     }
 
     /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.
@@ -614,10 +1038,14 @@ mod tests {
     async fn restoring_an_archived_team_asks() {
         let lab = lab().await;
         set(&lab.ctx, |st| {
+            let free = json!({ "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" });
+            st["profiles"].as_array_mut().unwrap().push(free);
             st["projects"][0]["archive"] = json!([
                 { "id": "g-team", "name": "Old team", "closedAt": 1, "cells": [
                     { "id": "o-lead", "profileId": "claude", "role": "worker" },
-                    { "id": "o-work", "profileId": "claude", "role": "worker", "startupPrompt": "build it" }] },
+                    { "id": "o-work", "name": "Second", "profileId": "free", "role": "worker", "startupPrompt": "build it" },
+                    { "id": "o-queue", "profileId": "claude", "promptQueue": { "items": [{ "id": "q", "text": "queued before" }] } },
+                    { "id": "o-none", "profileId": "claude" }] },
                 { "id": "g-boss", "name": "Old boss", "closedAt": 1, "cells": [
                     { "id": "o-boss", "profileId": "claude", "role": "coordinator" }] },
                 { "id": "g-plain", "name": "Shells", "closedAt": 1, "cells": [{ "id": "o-sh", "profileId": "claude" }] }]);
@@ -636,9 +1064,31 @@ mod tests {
         let request = nth_confirm(&lab.sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_TEAM_CELLS);
         assert_eq!(request["target"], "Old team");
+        // Everything that they are told: whoever put it there was not asked.
+        assert_eq!(
+            request["prompt"],
+            "1. Claude (worker)\n\n2. Second (Free, full access, worker)\n\nbuild it\n\n3. Claude\n\nqueued before"
+        );
         lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
         assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // Another prompt while the user reads: they did not agree to that one.
+        let changed = restoring("g-team");
+        let request = nth_confirm(&lab.sent, 1).await;
+        set(&lab.ctx, |st| st["projects"][0]["archive"][0]["cells"][1]["startupPrompt"] = json!("delete it"));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(changed.await.unwrap(), Err(OpError::message(RESTORE_CHANGED)));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // Or another profile.
+        let changed = restoring("g-team");
+        let request = nth_confirm(&lab.sent, 2).await;
+        set(&lab.ctx, |st| {
+            for profile in st["profiles"].as_array_mut().unwrap() {
+                profile["args"] = json!("");
+            }
+        });
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(changed.await.unwrap(), Err(OpError::message(RESTORE_CHANGED)));
         // A grid without agent cells is restored without a question.
         let plain = restoring("g-plain");
         let action = sent_event(&lab.sent, "mcp:app-action").await;
@@ -654,6 +1104,6 @@ mod tests {
         // A coordinator restores a team without a question, like its create_grid.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());
-        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 1);
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 3);
     }
 }

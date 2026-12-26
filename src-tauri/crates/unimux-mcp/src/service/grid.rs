@@ -229,19 +229,44 @@ pub fn archived_team(state: &Value, actor: &str, archived_id: &str) -> Vec<Strin
     if is_lead(state, actor) {
         return Vec::new();
     }
-    let queued = |c: &Value| c.get("promptQueue").and_then(Value::as_array).is_some_and(|q| !q.is_empty());
+    let told = |c: &Value| !prompts_of(c).is_empty();
     list(state, "projects")
         .iter()
         .flat_map(|p| list(p, "archive"))
         .find(|t| text(t, "id") == Some(archived_id))
         .map(|t| {
-            list(t, "cells")
-                .iter()
-                .filter(|c| truthy(c.get("role")) || truthy(c.get("startupPrompt")) || queued(c))
-                .map(|c| js::to_string(c.get("id")))
-                .collect()
+            list(t, "cells").iter().filter(|c| truthy(c.get("role")) || told(c)).map(|c| js::to_string(c.get("id"))).collect()
         })
         .unwrap_or_default()
+}
+
+/// What the agent of a cell that is not running yet is told once it starts: the prompt of a cell to open or of a preset, the
+/// startup prompt of an archived one and those in its queue.
+fn prompts_of(cell: &Value) -> Vec<&str> {
+    let queue = cell.get("promptQueue").map_or(&[][..], |queue| list(queue, "items"));
+    let own = ["prompt", "startupPrompt"].into_iter().filter_map(|key| text(cell, key));
+    own.chain(queue.iter().filter_map(|item| text(item, "text"))).filter(|prompt| !prompt.trim().is_empty()).collect()
+}
+
+/// The agents of `cells`, each with its profile as `profile` writes it ([`crate::AppActions::profile_text`]), and everything
+/// they are told, for the question about starting them: whoever wrote the prompts was not asked about them.
+pub fn told_to(cells: &[Value], profile: impl Fn(&str) -> String) -> String {
+    let agents = cells.iter().filter(|cell| truthy(cell.get("role")) || !prompts_of(cell).is_empty());
+    let told = agents.enumerate().map(|(n, cell)| {
+        // On one line, so that no name can pass for another agent.
+        let name = text(cell, "name").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let profile = profile(text(cell, "profileId").unwrap_or_default());
+        let role = text(cell, "role").filter(|role| !role.is_empty());
+        let head = match (name.is_empty(), role) {
+            (true, None) => profile,
+            (true, Some(role)) => format!("{profile} ({role})"),
+            (false, None) => format!("{name} ({profile})"),
+            (false, Some(role)) => format!("{name} ({profile}, {role})"),
+        };
+        let head = format!("{}. {head}", n + 1);
+        std::iter::once(head.as_str()).chain(prompts_of(cell)).collect::<Vec<_>>().join("\n\n")
+    });
+    told.collect::<Vec<_>>().join("\n\n")
 }
 
 /// The profile SSH cells use: the first shell profile (as ensureShellProfile finds it).

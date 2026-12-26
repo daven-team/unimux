@@ -9,10 +9,11 @@
 //!   wait for), [`chat`] (pictures and files an agent shows in its chat).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
-//! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
-//!   AI panel's Activity list ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
-//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`]. Which of its reads need no permission
-//!   question in Agent mode: [`vouch`].
+//! - A confirmation of an Agent mode thread is a card in its chat ([`in_chat`]). Those of a terminal cell, and every password
+//!   question, use one main-window dialog ([`confirm`]). The outcome of every change goes to the AI panel's Activity list
+//!   ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
+//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`]. Which of a thread's calls need no permission
+//!   card in Agent mode: [`vouch`].
 
 pub mod activity;
 pub mod agents;
@@ -24,7 +25,9 @@ pub mod db;
 pub mod db_query;
 pub mod git;
 pub mod guard;
+pub mod in_chat;
 pub mod mcp_servers;
+pub mod own_question;
 pub mod routines;
 pub mod skills;
 pub mod spawn_ledger;
@@ -42,18 +45,23 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod usage_threads_tests;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use unimux_chat::ThreadFilter;
 use unimux_core::i18n::translate;
 use unimux_ipc::{Call, Caller, Reply, Scope};
-use unimux_mcp::approval::thread_of;
-use unimux_mcp::apptools::registry::CONFIRM_PROJECT_REMOVE_WORKING;
-use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial};
+use unimux_mcp::approval::{thread_key, thread_of};
+use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
+use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial, find, target_of};
 use unimux_mcp::service::model;
 use unimux_mcp::tools::BoxFuture;
+use unimux_mcp::unasked::OwnCall;
 use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
 
 use crate::commands::os::{NoticeKind, NoticeTarget, language};
@@ -72,6 +80,21 @@ pub enum Asking<'a> {
     /// So many questions are open now.
     Open(usize),
 }
+
+/// A call that Claude asked nothing about because unimux would, and when unimux said so.
+struct Promised {
+    actor: String,
+    group: String,
+    args: Value,
+    at: Instant,
+}
+
+/// Claude runs a call right after it heard that it may. One that comes later than this is refused: nobody was asked about it.
+const PROMISE_KEPT: Duration = Duration::from_secs(10 * 60);
+/// The most promises of one thread that wait for their call: with more of them the card of Claude stays. As many late ones are
+/// kept, to refuse their calls.
+const PROMISES_MOST: usize = 50;
+const TOO_LATE: &str = "Nobody was asked about this call in time, so it did not run. Call the tool again.";
 
 /// Nobody answered a question in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +166,17 @@ pub struct AppBridge {
     pub spawns: spawn_ledger::SpawnLedger,
     /// Held while the caps of an `agents start` are checked and the thread is made.
     pub starts: tokio::sync::Mutex<()>,
+    promised: Mutex<Vec<Promised>>,
+}
+
+impl Promised {
+    fn is_about(&self, actor: &str, group: &str, args: &Value) -> bool {
+        self.actor == actor && self.group == group && self.args == *args
+    }
+
+    fn is_late(&self) -> bool {
+        self.at.elapsed() >= PROMISE_KEPT
+    }
 }
 
 impl AppBridge {
@@ -161,6 +195,7 @@ impl AppBridge {
             emit,
             spawns: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
+            promised: Mutex::default(),
         })
     }
 
@@ -184,6 +219,36 @@ impl AppBridge {
         self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
     }
 
+    /// Unimux will ask about this call of the thread, so Claude does not: the call asks then, whatever changed before it came.
+    /// False when unimux cannot keep one more such promise: then Claude has to ask.
+    pub fn promise_question(&self, thread: &str, own: &OwnCall) -> bool {
+        let promise = Promised { actor: thread_key(thread), group: own.tool.clone(), args: own.args.clone(), at: Instant::now() };
+        let mut promised = self.promised.lock();
+        let of_thread = |p: &Promised, is_late: bool| p.actor == promise.actor && p.is_late() == is_late;
+        while promised.iter().filter(|p| of_thread(p, true)).count() > PROMISES_MOST {
+            // The oldest comes first.
+            let oldest = promised.iter().position(|p| of_thread(p, true));
+            oldest.map(|at| promised.remove(at));
+        }
+        let has_room = promised.iter().filter(|p| of_thread(p, false)).count() < PROMISES_MOST;
+        if has_room {
+            promised.push(promise);
+        }
+        has_room
+    }
+
+    /// The thread has no way to call unimux any more.
+    pub fn forget_promises(&self, thread: &str) {
+        let actor = thread_key(thread);
+        self.promised.lock().retain(|p| p.actor != actor);
+    }
+
+    /// Claude asks about this call of the thread itself, so an old promise about the same words is of a call that never came.
+    pub fn forget_late_promises(&self, thread: &str, own: &OwnCall) {
+        let actor = thread_key(thread);
+        self.promised.lock().retain(|p| !(p.is_late() && p.is_about(&actor, &own.tool, &own.args)));
+    }
+
     /// The current state (read fresh for every use).
     pub fn state(&self) -> Arc<Value> {
         self.ctx.upgrade().map(|c| c.state.get()).unwrap_or_else(|| Arc::new(Value::Null))
@@ -201,8 +266,12 @@ impl AppBridge {
         }
     }
 
-    /// Runs a window action in the main window (with the caller's project as its default).
+    /// Runs a window action in the main window (with the caller's project as its default). A call that still owes a question
+    /// asks it here at the latest.
     pub async fn window(&self, call: &AppCall) -> Result<Value, OpError> {
+        if !self.ask_if(call, Gate::Confirm, None).await? {
+            return Ok(json!({ "denied": true }));
+        }
         let project = caller::caller_of(self, &call.cell).await.and_then(|c| c.project_id);
         self.window.run(call, project).await
     }
@@ -212,36 +281,69 @@ impl AppBridge {
     /// `{"denied": true}` then; a question that nobody answered is marked in [`AppCall::unanswered`]), an error while
     /// automation is paused. [`Gate::Confirm`] asks only while Settings > Agents asks before removing, pushing and writing to
     /// servers; [`Gate::AlwaysConfirm`] always.
-    pub async fn ask(
-        &self,
-        call: &AppCall,
-        gate: Gate,
-        action_key: &'static str,
-        target: impl Into<String>,
-    ) -> Result<bool, OpError> {
-        self.ask_text(call, gate, ConfirmText::new(action_key, target)).await
+    pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
+        self.ask_all(call, gate, vec![text]).await
     }
 
-    /// [`Self::ask`] with a text that has more parameters than its target.
-    pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
-        let state = self.state();
-        if gate == Gate::Read {
-            return Ok(true);
-        }
-        if model::paused(&state) {
-            return Err(OpError::message("Automation is paused by the user."));
-        }
-        if !asks(gate, &state) {
-            return Ok(true);
-        }
-        Ok(self.user_says(call, text).await == Said::Yes)
+    /// [`Self::ask_text`] for an act that needs a question only sometimes, called right before the act also without one: a call
+    /// that owes a question ([`AppCall::owed`]) then asks about itself.
+    pub async fn ask_if(&self, call: &AppCall, gate: Gate, text: Option<ConfirmText>) -> Result<bool, OpError> {
+        self.ask_all(call, gate, text.into_iter().collect()).await
     }
 
     /// The user's own answer to a question that the pause and the settings do not touch.
     pub async fn user_says(&self, call: &AppCall, text: ConfirmText) -> Said {
-        let said = self.confirm_text(&call.cell, text.with_input(call.args.clone())).await;
-        if said == Said::Nothing {
-            call.unanswered.store(true, SeqCst);
+        self.user_says_all(call, vec![text]).await
+    }
+
+    /// [`Self::ask_text`] about everything one act needs to be asked about: a chat has it all in one card, a cell in one dialog
+    /// after the other. Without a question nobody is asked, unless the call owes one.
+    pub async fn ask_all(&self, call: &AppCall, gate: Gate, texts: Vec<ConfirmText>) -> Result<bool, OpError> {
+        let owed = call.owed.load(SeqCst);
+        if (texts.is_empty() || gate == Gate::Read) && !owed {
+            return Ok(true);
+        }
+        let state = self.state();
+        if model::paused(&state) {
+            return Err(OpError::message("Automation is paused by the user."));
+        }
+        if !owed && !asks(gate, &state) {
+            return Ok(true);
+        }
+        let texts = if texts.is_empty() { vec![self.plain_question(call).await] } else { texts };
+        let yes = self.user_says_all(call, texts).await == Said::Yes;
+        call.owed.store(false, SeqCst);
+        Ok(yes)
+    }
+
+    /// The question about a call that has none of its own by now.
+    async fn plain_question(&self, call: &AppCall) -> ConfirmText {
+        let name = format!("{} {}", call.group, call.action);
+        let Some(def) = find(&call.group, &call.action) else { return ConfirmText::new(CONFIRM_ANY, "").with("name", name) };
+        let text = ConfirmText::new(CONFIRM_ANY, target_of(&self.state(), &call.cell, def, &call.args));
+        let named = self.describe(call, def, text.clone()).await.unwrap_or(text);
+        ConfirmText::new(CONFIRM_ANY, named.target).with("name", name)
+    }
+
+    async fn user_says_all(&self, call: &AppCall, texts: Vec<ConfirmText>) -> Said {
+        let def = find(&call.group, &call.action);
+        let texts = texts.into_iter().map(|text| {
+            let text = text.with_input(call.args.clone());
+            match def {
+                Some(def) => text.of(def),
+                None => text,
+            }
+        });
+        let texts = texts.collect();
+        let said = tokio::select! {
+            biased;
+            said = self.confirm_texts(&call.cell, texts) => said,
+            () = call.gone.cancelled() => Said::Nothing,
+        };
+        match &said {
+            Said::Nothing => call.unanswered.store(true, SeqCst),
+            Said::Refused(reason) => *call.refusal.lock() = Some(reason.clone()),
+            Said::Yes | Said::No => {}
         }
         said
     }
@@ -271,6 +373,21 @@ impl AppBridge {
         m
     }
 
+    /// The first answer that is no yes, else yes.
+    async fn confirm_texts(&self, actor: &str, texts: Vec<ConfirmText>) -> Said {
+        if let Some(thread) = thread_of(actor) {
+            return in_chat::ask(self, thread, texts).await;
+        }
+        for text in texts {
+            let said = self.confirm_text(actor, text).await;
+            if said != Said::Yes {
+                return said;
+            }
+        }
+        Said::Yes
+    }
+
+    /// The dialog about a terminal cell.
     async fn confirm_text(&self, cell: &str, text: ConfirmText) -> Said {
         let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
@@ -288,6 +405,12 @@ impl AppBridge {
         }
         if text.input.is_object() {
             request.insert("input".into(), text.input);
+        }
+        if !text.notes.is_empty() {
+            let params =
+                |params: Vec<(&str, String)>| params.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<BTreeMap<_, _>>();
+            let notes = text.notes.into_iter().map(|(key, values)| json!({ "key": key, "params": params(values) }));
+            request.insert("notes".into(), notes.collect());
         }
         self.dialogs.confirm(Value::Object(request)).await
     }
@@ -325,7 +448,7 @@ impl AppBridge {
 
 impl AppActions for AppBridge {
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
-        let (me, unanswered) = (self.arc(), call.unanswered.clone());
+        let (me, unanswered, refusal) = (self.arc(), call.unanswered.clone(), call.refusal.clone());
         Box::pin(async move {
             let result = match def.runs {
                 Runs::Window => guard::window(me, call).await,
@@ -350,13 +473,26 @@ impl AppActions for AppBridge {
             };
             // The handlers only know that the user did not allow it.
             match result {
-                Ok(mut v) if v["denied"] == true && unanswered.load(SeqCst) => {
-                    v["reason"] = denial(Said::Nothing)["reason"].take();
+                Ok(mut v) if v["denied"] == true => {
+                    let refused = refusal.lock().take().map(Said::Refused);
+                    if let Some(said) = refused.or_else(|| unanswered.load(SeqCst).then_some(Said::Nothing)) {
+                        v["reason"] = denial(said)["reason"].take();
+                    }
                     Ok(v)
                 }
                 result => result,
             }
         })
+    }
+
+    fn owes_question(&self, call: &AppCall) -> Result<bool, OpError> {
+        let mut promised = self.promised.lock();
+        // The newest: an older one may be of a call that never came.
+        let found = promised.iter().rposition(|p| p.is_about(&call.cell, &call.group, &call.args));
+        match found.map(|at| promised.remove(at)) {
+            Some(promise) if promise.is_late() => Err(OpError::message(TOO_LATE)),
+            found => Ok(found.is_some()),
+        }
     }
 
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
@@ -371,6 +507,15 @@ impl AppActions for AppBridge {
     /// nothing outside its own chat, where the user goes on during the pause, so it passes.
     fn checks_pause(&self, def: &'static ActionDef) -> bool {
         matches!((def.group, def.action), ("agents", "start") | ("chat", "show" | "ask"))
+    }
+
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        routines::profile_text(state, profile_id)
+    }
+
+    fn about_receiver(&self, from: &str, to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
+        let (me, from, to) = (self.arc(), from.to_string(), to.to_string());
+        Box::pin(async move { guard::about_receiver(&me, &from, &to, question).await })
     }
 
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
@@ -397,16 +542,11 @@ impl AppActions for AppBridge {
                 list.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())).and_then(f)
             };
             let named = match (call.group.as_str(), call.action.as_str()) {
-                ("ssh", "removeKey") => {
-                    let info = me.core("ssh:vault:info", vec![]).await.unwrap_or(Value::Null);
-                    let keys = info.get("keys").and_then(Value::as_array).cloned().unwrap_or_default();
-                    found(keys, arg("keyId"), &|k| {
-                        let label = k.get("label")?.as_str()?;
-                        Some(match k.get("fingerprint").and_then(Value::as_str) {
-                            Some(f) => format!("{label} ({f})"),
-                            None => label.to_string(),
-                        })
-                    })
+                ("ssh", "removeKey") => ssh::key_name(&me, &arg("keyId")).await,
+                // The passwords that would go out with it stand in the same question.
+                ("ssh", "removeIdentity") => {
+                    let asked_by_run = !guard::host_questions(&me, &call).await.is_empty();
+                    return Ok(ConfirmText { asked_by_run, pinned: json!({ "askedByRun": asked_by_run }), ..text });
                 }
                 ("ssh", "forgetKnownHost") => {
                     let list =
@@ -415,7 +555,11 @@ impl AppActions for AppBridge {
                 }
                 ("ssh", "installKey") => {
                     let state = me.state();
-                    unimux_ssh::session::find_host(&state, &arg("hostId")).map(|h| ssh_probe::endpoint_name(h, &state))
+                    let host = unimux_ssh::session::find_host(&state, &arg("hostId"));
+                    let target = host.map_or(text.target.clone(), |h| ssh_probe::endpoint_name(h, &state));
+                    let key = ssh::key_name(&me, &arg("keyId")).await.unwrap_or_else(|| arg("keyId"));
+                    let pin = ssh_probe::install_pin_of(&me, &call).await?;
+                    return Ok(ConfirmText { target, ..text }.with("key", key).pin(pin));
                 }
                 ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
                 ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),
@@ -438,7 +582,7 @@ impl AppActions for AppBridge {
 
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         let (me, cell) = (self.arc(), cell.to_string());
-        Box::pin(async move { me.confirm_text(&cell, text).await })
+        Box::pin(async move { me.confirm_texts(&cell, vec![text]).await })
     }
 
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
@@ -448,7 +592,7 @@ impl AppActions for AppBridge {
     }
 
     fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {
-        let (me, actor) = (self.arc(), unimux_mcp::approval::thread_key(thread));
+        let (me, actor) = (self.arc(), thread_key(thread));
         Box::pin(async move {
             let c = caller::caller_of(&me, &actor).await?;
             let cwd = c.worktree.or(c.dir);

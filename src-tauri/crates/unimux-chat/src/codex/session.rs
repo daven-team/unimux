@@ -21,6 +21,7 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
     SessionSpec, SessionStarted, UserInput,
 };
+use crate::approvals::question_minutes;
 use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
 use crate::footprint::serialized;
@@ -34,10 +35,10 @@ use crate::thread::{ModelChoice, ModelInfo};
 /// How long one tool call of the unimux MCP server may take at least.
 const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
 
-/// The same when the call may wait for the user: a minute more than they have, so the answer to a question that expired still
-/// reaches Codex.
+/// The same when the call may wait for the user: [`question_minutes`], so the answer to a question that expired still reaches
+/// Codex.
 fn tool_timeout(approval_minutes: u32) -> u64 {
-    ((u64::from(approval_minutes) + 1) * 60).max(MCP_TOOL_TIMEOUT_SEC)
+    (question_minutes(approval_minutes) * 60).max(MCP_TOOL_TIMEOUT_SEC)
 }
 /// How long a stop waits for each of its calls; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
@@ -729,7 +730,7 @@ mod tests {
             "projects": { "/work": { "trust_level": "trusted" } },
             "mcp_servers.unimux.url": "http://127.0.0.1:5/mcp",
             "mcp_servers.unimux.http_headers.Authorization": "Bearer tok",
-            "mcp_servers.unimux.tool_timeout_sec": 1860,
+            "mcp_servers.unimux.tool_timeout_sec": 3660,
             "sandbox_workspace_write.writable_roots": ["/extra"],
         });
         assert_eq!(params["config"], config);
@@ -751,8 +752,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_call_lasts_longer_than_a_question_to_the_user() {
-        assert_eq!([1, 5, 9, 30, 240].map(tool_timeout), [600, 600, 600, 1860, 14_460]);
+    fn a_tool_call_lasts_longer_than_two_questions_to_the_user() {
+        assert_eq!([1, 4, 5, 30, 240].map(tool_timeout), [600, 600, 660, 3660, 28_860]);
     }
 
     struct NoSink;

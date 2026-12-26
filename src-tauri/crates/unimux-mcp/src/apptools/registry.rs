@@ -116,6 +116,16 @@ pub const CHAT_GROUP: &str = "chat";
 /// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
 /// `git push`'s own question (its registry key): asked again by the handler when the first one could not name the branch.
 pub const CONFIRM_PUSH: &str = "wysłać (push) zmiany z {target}";
+/// The same with the number of commits the remote branch does not have yet (`{count}`), when it is known.
+pub const CONFIRM_PUSH_COUNT: &str = "wysłać (push) zmiany z {target}, liczba commitów: {count}";
+/// The note to both: where the remote leads, without credentials.
+pub const PUSH_ADDRESS: &str = "Zmiany trafią pod adres {address}.";
+/// `ssh installKey`; `{key}` names the key.
+pub const CONFIRM_INSTALL_KEY: &str = "dopisać klucz publiczny {key} do ~/.ssh/authorized_keys na serwerze {target}";
+/// `dashboard setRefresh` of a chat (a cell has the window of the Dashboard): `{interval}`, `{command}`.
+pub const CONFIRM_CARD_REFRESH: &str = "odświeżać kartę {target} skryptem co {interval}: {command}";
+/// Any action (`{name}`) that would ask nothing by now, while Claude left its question to unimux.
+pub const CONFIRM_ANY: &str = "użyć narzędzia {name} ({target})";
 /// `git publish` of a private repository (the registry's own key, the default).
 pub const CONFIRM_PUBLISH: &str = "opublikować prywatne repozytorium {target} na GitHubie";
 pub const CONFIRM_QUERY_WRITE: &str = "wykonać w bazie {target} zapytanie, które zmienia dane: {command}";
@@ -123,7 +133,17 @@ pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mim
 pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
+/// The notes to it: the settings and hooks (`{names}`) by which git starts programs, and what the trust does not look at.
+pub const GIT_TRUST_NAMES: &str = "Git uruchomi tu programy i skrypty, które wskazują: {names}.";
+pub const GIT_TRUST_SCRIPTS: &str =
+    "Unimux zapyta ponownie, gdy się zmienią. Nie zauważy jednak zmian w innych skryptach, które one uruchamiają.";
+/// `projects update` that gives the project another folder (`{old}`, `{new}`), and the note when other projects (`{projects}`)
+/// have a part of it.
+pub const CONFIRM_PROJECT_FOLDER: &str = "zmienić folder projektu {target} z {old} na {new}";
+pub const PROJECT_FOLDER_SHARED: &str = "W tym folderze pracuje też inny projekt: {projects}.";
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w siatce {target}";
+/// `save_preset` of a preset whose agents get a prompt when it is opened.
+pub const CONFIRM_PRESET_PROMPTS: &str = "zapisać szablon {target} z poleceniami dla agentów";
 /// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
 pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć siatkę {target} i zatrzymać to, co w niej działa (agenci, terminale, SSH)";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
@@ -132,6 +152,11 @@ pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
 pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać prompt {target}";
 /// The same, turning autoSend on (the text is sent by itself when the snippet is inserted).
 pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać prompt {target} i włączyć mu automatyczne wysyłanie";
+/// `library update` that gives a prompt with autoSend another name (`{name}`): the user would start it for the one they know.
+pub const CONFIRM_SNIPPET_RENAME: &str = "zmienić nazwę promptu {target} na {name}";
+/// The notes to the two: the new name of a prompt that also gets another text, and that nobody presses Enter.
+pub const SNIPPET_NEW_NAME: &str = "Nowa nazwa promptu: {name}.";
+pub const SNIPPET_SENDS_ITSELF: &str = "Ten prompt wysyła się sam, gdy go użyjesz.";
 /// `snippets save` of a new snippet with autoSend on.
 pub const CONFIRM_SNIPPET_AUTO: &str = "zapisać prompt {target} z automatycznym wysyłaniem";
 /// `git publish` of a public repository (the registry's own key is the private one, the default).
@@ -145,7 +170,7 @@ pub const CONFIRM_SSH_SAVED_LOGIN: &str = "wysyłać zapisane hasło logowania h
 pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połączenia z bazą {target} do {address}";
 /// `databases update` that turns off the read-only protection the user set.
 pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
-/// `library send` to a cell or thread that is not the caller itself (`{item}`: the note or prompt).
+/// `library send` to a cell or thread, and `snippets apply` (`{item}`: the note or prompt).
 pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
 /// `skills update` of a skill that an agent other than the caller names in its definition (asked with the diff).
 pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target}, której używają też inni agenci";
@@ -154,6 +179,10 @@ pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target},
 pub const CONFIRM_SKILL_CREATE_USER: &str = "utworzyć umiejętność {target} dla wszystkich projektów";
 pub const CONFIRM_SKILL_UPDATE_OUTSIDE: &str = "zmienić umiejętność {target} spoza projektu tego agenta";
 pub const CONFIRM_SKILL_ENABLE_OUTSIDE: &str = "włączyć umiejętność {target} spoza projektu tego agenta";
+/// The same in the project of the caller (asked with the diff, unless Settings > Agents turned the questions off).
+pub const CONFIRM_SKILL_CREATE: &str = "utworzyć umiejętność {target}";
+pub const CONFIRM_SKILL_UPDATE: &str = "zmienić umiejętność {target}";
+pub const CONFIRM_SKILL_ENABLE: &str = "włączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
 /// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
@@ -166,16 +195,20 @@ pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą 
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
 /// `agents update` of the name the user sees or of the first tasks, when nothing of the above changes (asked with the diff,
+/// `agents create` of an agent that may do no more than the caller (asked with the whole file).
+pub const CONFIRM_AGENT_CREATE: &str = "utworzyć agenta {target}";
+/// `agents update` that changes only the skills of the agent.
+pub const CONFIRM_AGENT_SKILLS: &str = "zmienić umiejętności agenta {target}";
 /// always): the user picks an agent by them.
 pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
-/// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission,
-/// `{reasons}` are some of the five below, in the user's language.
-pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}";
+/// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission.
+pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch})";
+/// The note to it: why unimux asks. `{reasons}` are some of the four below, in the user's language.
+pub const SPAWN_WHY: &str = "Unimux pyta, bo: {reasons}.";
 pub const SPAWN_NON_ROOT: &str = "prosi agent uruchomiony przez innego agenta";
 pub const SPAWN_OTHER_PROVIDER: &str = "inny dostawca niż agent proszący";
 pub const SPAWN_HIGHER_PERMISSION: &str = "wyższe uprawnienia niż agent proszący";
-pub const SPAWN_DEPTH_TWO: &str = "drugi poziom zagnieżdżenia";
 pub const SPAWN_OTHER_PROJECT: &str = "inny projekt niż agent proszący";
 /// What Activity calls the start of an agent.
 pub const SPAWN_TARGET: &str = "{agent} (poziom {depth}, zleca {requester})";
@@ -196,9 +229,15 @@ pub const CONFIRM_ROUTINE_BOTH_FULL: &str = "zmienić automatyzację {target}, w
 /// `workflows create` when profiles of its steps have full access (`{profiles}` are their names).
 pub const CONFIRM_WORKFLOW_CREATE_FULL: &str = "utworzyć automatyzację {target}, w której pełny dostęp mają profile: {profiles}";
 /// `routines runNow` when its agent has full access (asked with the prompt, always), and `workflows run` when an agent of its
-/// steps has it (asked with the values of the inputs, always); also `routines runNow` and `waits create` when such a workflow
-/// starts with them.
+/// steps has it (asked with the values of the inputs, always).
 pub const CONFIRM_AUTOMATION_RUN_FULL: &str = "uruchomić automatyzację {target}, w której agent ma pełny dostęp";
+/// The first when a workflow in which an agent has full access starts after the routine, without and with full access of its own.
+pub const CONFIRM_ROUTINE_RUN_FOLLOWED: &str =
+    "uruchomić automatyzację {target}, po której rusza automatyzacja z pełnym dostępem agenta ({workflows})";
+pub const CONFIRM_ROUTINE_RUN_BOTH: &str = "uruchomić automatyzację {target}, w której agent ma pełny dostęp i po której rusza automatyzacja z pełnym dostępem agenta ({workflows})";
+/// `waits create` when such a workflow starts after the wait `{target}` (always asked).
+pub const CONFIRM_WAIT_FOLLOWED: &str =
+    "utworzyć oczekiwanie {target}, po którym rusza automatyzacja z pełnym dostępem agenta ({workflows})";
 
 /// `projects remove` when something works in the project (`{names}`): it is stopped with it.
 pub const CONFIRM_PROJECT_REMOVE_WORKING: &str =
@@ -215,10 +254,12 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_INIT_NONEMPTY,
         CONFIRM_GIT_TRUST,
         CONFIRM_TEAM_CELLS,
+        CONFIRM_PRESET_PROMPTS,
         CONFIRM_CLOSE_RUNNING,
         CONFIRM_SNIPPET_REMOVE,
         CONFIRM_SNIPPET_OVERWRITE,
         CONFIRM_SNIPPET_OVERWRITE_AUTO,
+        CONFIRM_SNIPPET_RENAME,
         CONFIRM_SNIPPET_AUTO,
         CONFIRM_PUBLISH_PUBLIC,
         CONFIRM_SSH_STARTUP,
@@ -230,11 +271,16 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_SKILL_CREATE_USER,
         CONFIRM_SKILL_UPDATE_OUTSIDE,
         CONFIRM_SKILL_ENABLE_OUTSIDE,
+        CONFIRM_SKILL_CREATE,
+        CONFIRM_SKILL_UPDATE,
+        CONFIRM_SKILL_ENABLE,
         CONFIRM_SKILL_DISABLE,
         CONFIRM_SKILL_DELETE,
         CONFIRM_MCP_SERVER_TOGGLE,
         CONFIRM_AGENT_PRIVILEGED,
         CONFIRM_AGENT_INSTRUCTIONS,
+        CONFIRM_AGENT_CREATE,
+        CONFIRM_AGENT_SKILLS,
         CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
@@ -245,9 +291,16 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_ROUTINE_CREATE_FULL,
         CONFIRM_ROUTINE_PROFILE_FULL,
         CONFIRM_ROUTINE_BOTH_FULL,
+        CONFIRM_ROUTINE_RUN_FOLLOWED,
+        CONFIRM_ROUTINE_RUN_BOTH,
+        CONFIRM_WAIT_FOLLOWED,
         CONFIRM_WORKFLOW_CREATE_FULL,
         CONFIRM_AUTOMATION_RUN_FULL,
         CONFIRM_PROJECT_REMOVE_WORKING,
+        CONFIRM_PROJECT_FOLDER,
+        CONFIRM_PUSH_COUNT,
+        CONFIRM_CARD_REFRESH,
+        CONFIRM_ANY,
     ]);
     keys
 }
@@ -458,7 +511,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         gate: Gate::AlwaysConfirm,
         idempotent: true,
         fields: &[req("hostId", Id), req("keyId", Id)],
-        confirm: Some("dopisać klucz publiczny do ~/.ssh/authorized_keys na serwerze {target}"),
+        confirm: Some(CONFIRM_INSTALL_KEY),
         // The server (the app adds its address and user).
         target: &["hostId"],
     },

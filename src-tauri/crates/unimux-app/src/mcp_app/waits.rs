@@ -4,17 +4,20 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use unimux_mcp::{AppCall, OpError};
+use unimux_mcp::apptools::Gate;
+use unimux_mcp::apptools::registry::CONFIRM_WAIT_FOLLOWED;
+use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_routines::model::LOCAL_ZONE;
 use unimux_routines::{Trigger, Wait, WaitOwner, clock_text, notify_argv, notify_command_line, notify_powershell_line};
 
 use super::caller::{CallerKind, caller_of};
 use super::routines::{arg, blocking, own_project, service_of};
-use super::workflows::agreed_to_follow;
+use super::workflows::{full_followers, names_of};
 use super::{AppBridge, not_implemented};
 use crate::routines::RoutineService;
 
 const NO_CALLER: &str = "You have no project.";
+const CHANGED: &str = "What starts with this changed while the user was asked. Do it again.";
 const NOTE: &str = "Add --payload-file <path> to pass data.";
 const POWERSHELL_NOTE: &str = "Add --payload-file <path> to pass data, in the line for PowerShell before the |.";
 
@@ -29,12 +32,19 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 CallerKind::Thread => WaitOwner::Thread { thread_id: caller.id },
             };
             let binary = std::env::current_exe().map_err(|e| OpError::message(format!("unimux does not know its path: {e}")))?;
-            let name = arg(&call, "name").unwrap_or_default().trim().to_string();
+            let (name, trigger) = trigger_of(&call);
             // The command of the answer starts these too.
-            let trigger = Trigger::Wait(name.clone());
-            let Some(agreed) = agreed_to_follow(&bridge, &call, &service, &project, trigger).await? else {
+            let followers = full_followers(&bridge, &service, &project, &trigger).await?;
+            let question = (!followers.is_empty()).then(|| {
+                ConfirmText::new(CONFIRM_WAIT_FOLLOWED, &name).with("workflows", names_of(&bridge, &followers, &project))
+            });
+            if !bridge.ask_if(&call, Gate::AlwaysConfirm, question).await? {
                 return Ok(json!({ "denied": true }));
-            };
+            }
+            if full_followers(&bridge, &service, &project, &trigger).await? != followers {
+                return Err(OpError::message(CHANGED));
+            }
+            let agreed = followers.into_iter().map(|(agreed, _)| agreed).collect();
             // What does not fit is out of range, which the store says.
             let minutes = call.args["timeoutMinutes"].as_i64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
             let made = blocking(move || service.waits.create(&name, minutes, owner, &project, agreed)).await?;
@@ -60,6 +70,19 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         }
         _ => Err(not_implemented()),
     }
+}
+
+/// The name of the wait that a `create` makes, and what starts with it.
+fn trigger_of(call: &AppCall) -> (String, Trigger) {
+    let name = arg(call, "name").unwrap_or_default().trim().to_string();
+    (name.clone(), Trigger::Wait(name))
+}
+
+/// Whether a `create` asks the user: a workflow with full access starts after the wait.
+pub(super) async fn create_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let project = own_project(bridge, call).await?;
+    let service = service_of(bridge).await?;
+    Ok(!full_followers(bridge, &service, &project, &trigger_of(call).1).await?.is_empty())
 }
 
 /// The name of the wait of a call, for Activity.

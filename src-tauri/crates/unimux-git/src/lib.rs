@@ -288,9 +288,22 @@ impl Git {
             }
         };
 
-        let mut local = trust::parse_config_list(&self.run(root, &["config", "--local", "--list", "-z"], &options).await?.stdout);
+        // The folder of the hooks as git finds it, by every configuration. Not set: git answers with an error.
+        let (local, hooks_path) = tokio::join!(
+            self.run(root, &["config", "--local", "--list", "-z"], &options),
+            self.run(root, &["config", "--type=path", "--get", "core.hooksPath"], &options),
+        );
+        let mut local = trust::parse_config_list(&local?.stdout);
         if let Ok(out) = self.run(root, &["config", "--worktree", "--list", "-z"], &options).await {
             local.extend(trust::parse_config_list(&out.stdout));
+        }
+        // What the files say that the configuration takes in. They can change like the configuration itself.
+        if local.iter().any(|entry| trust::takes_in(&entry.key)) {
+            for scope in ["--local", "--worktree"] {
+                let Ok(out) = self.run(root, &["config", scope, "--includes", "--list", "-z"], &options).await else { continue };
+                let more = trust::parse_config_list(&out.stdout).into_iter().filter(|entry| !local.contains(entry));
+                local.extend(more.collect::<Vec<_>>());
+            }
         }
         let risky = trust::dangerous_config_keys(&local);
         for key in &risky {
@@ -322,6 +335,29 @@ impl Git {
             add_key(&mut keys, key);
         }
         fingerprint.extend(hook_prints);
+        // Another folder of hooks: one that the repository names, or one inside it that the user's own configuration names.
+        if let Some(shown) =
+            hooks_path.ok().map(|out| out.stdout.trim_end_matches(['\r', '\n']).to_string()).filter(|p| !p.is_empty())
+        {
+            let is_named = |key: &String| key.eq_ignore_ascii_case("core.hooksPath");
+            let (repository, folder) = (PathBuf::from(root), paths::resolve(root, &shown));
+            // Nothing here may connect to the server of a network path: that it is named already needs the trust.
+            let is_elsewhere =
+                folder.starts_with(r"\\") && !folder.to_lowercase().starts_with(&paths::resolve(root, ".").to_lowercase());
+            if is_elsewhere {
+                fingerprint.push(format!("hooksPath:{shown}:network"));
+            } else if keys.iter().any(is_named) || paths::is_inside_path(root, &folder) {
+                let read = move || trust::configured_hooks(&repository, &PathBuf::from(folder), &shown);
+                let (hook_keys, hook_prints) = tokio::task::spawn_blocking(read).await.unwrap_or_default();
+                if !hook_prints.is_empty() && !keys.iter().any(is_named) {
+                    add_key(&mut keys, "core.hooksPath".into());
+                }
+                for key in hook_keys {
+                    add_key(&mut keys, key);
+                }
+                fingerprint.extend(hook_prints);
+            }
+        }
 
         js::js_sort(&mut keys);
         let scan = RepoScan { keys, hash: trust::fingerprint_hash(&mut fingerprint) };
@@ -379,9 +415,23 @@ impl Git {
     /// `grantTrust(dir, requestId, scope)`: "Trust this repository": scans again right now and remembers that exact
     /// configuration. Only the dedicated request calls this.
     pub async fn grant_trust(&self, dir: &str, request_id: &str, scope: Option<&str>) -> GitResult<GitTrustInfo> {
+        self.grant_trust_seen(dir, request_id, scope, None).await
+    }
+
+    /// [`Self::grant_trust`] of the configuration with the hash `seen` only: another one stays `untrusted`.
+    pub async fn grant_trust_seen(
+        &self,
+        dir: &str,
+        request_id: &str,
+        scope: Option<&str>,
+        seen: Option<&str>,
+    ) -> GitResult<GitTrustInfo> {
         self.consume(request_id)?;
         let root = self.root(dir).await?;
         let (_, scan) = self.state_of(&root, true).await?;
+        if seen.is_some_and(|seen| seen != scan.hash) {
+            return Err(GitFailure::new(GitErrorCode::Untrusted, runner::UNTRUSTED));
+        }
         if !scan.keys.is_empty() {
             // The atomic write (fsync, rename retries) runs off the async workers; the call is awaited, so the grant is on
             // disk before the answer, like the synchronous write of 1.1.4.

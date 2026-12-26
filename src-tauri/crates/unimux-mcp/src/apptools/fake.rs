@@ -2,10 +2,12 @@
 //! confirmations with a set value and runs with a set function (the crate's tests and the app's tests of the registry).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use super::{ActionDef, AppActions, AppCall, ConfirmText, Said};
 use crate::automation::OpError;
@@ -33,6 +35,8 @@ pub struct FakeApp {
     changes: Arc<Mutex<Option<Changes>>>,
     describe: Arc<Mutex<Option<Describe>>>,
     thread_project: Arc<Mutex<Option<String>>>,
+    held: Arc<Mutex<Option<Arc<Notify>>>>,
+    owed: Arc<AtomicBool>,
 }
 
 impl Default for FakeApp {
@@ -53,7 +57,17 @@ impl FakeApp {
             changes: Arc::default(),
             describe: Arc::default(),
             thread_project: Arc::default(),
+            held: Arc::default(),
+            owed: Arc::default(),
         }
+    }
+    /// The next confirmations wait until the answer is let go.
+    pub fn hold_answers(&self) -> Arc<Notify> {
+        self.held.lock().insert(Arc::default()).clone()
+    }
+    /// The next call owes the user a question (`AppActions::owes_question`).
+    pub fn owe_a_question(&self) {
+        self.owed.store(true, SeqCst);
     }
     /// Which reads change something (`AppActions::changes`).
     pub fn changes_when(&self, f: impl Fn(&str, &Value) -> bool + Send + Sync + 'static) {
@@ -111,8 +125,23 @@ impl AppActions for FakeApp {
     }
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         self.book.lock().confirms.push((cell.to_string(), text));
-        let said = *self.said.lock();
-        Box::pin(async move { said })
+        let (said, held) = (self.said.lock().clone(), self.held.lock().clone());
+        Box::pin(async move {
+            if let Some(held) = held {
+                held.notified().await;
+            }
+            said
+        })
+    }
+    fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
+        Ok(self.owed.swap(false, SeqCst))
+    }
+    /// A profile with `--yolo` has full access.
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        let profile = state["profiles"].as_array().and_then(|all| all.iter().find(|profile| profile["id"] == *profile_id));
+        let name = profile.and_then(|profile| profile["name"].as_str()).unwrap_or(profile_id);
+        let is_full = profile.and_then(|profile| profile["args"].as_str()).is_some_and(|args| args.contains("--yolo"));
+        if is_full { format!("{name}, full access") } else { name.to_string() }
     }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));

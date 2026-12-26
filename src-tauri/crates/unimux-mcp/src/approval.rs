@@ -14,7 +14,7 @@ use tokio::time::{Instant, interval_at};
 use crate::apptools::THREAD_ACTOR_PREFIX;
 use crate::catalog::McpClientKind;
 use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
-use crate::unasked::{OwnRead, needs_no_permission, own_read};
+use crate::unasked::{OwnCall, needs_no_permission, own_call};
 
 pub const APPROVAL_TOOL: &str = "approval";
 
@@ -35,9 +35,10 @@ pub trait ApprovalBridge: Send + Sync {
     /// Asks the user. `input` are the tool's arguments, the answer is the CLI's decision (`{"behavior": ...}`). Dropping the
     /// future takes the question back.
     fn request(&self, thread_id: &str, input: Value) -> BoxFuture<'static, Value>;
-    /// Whether `read` may go without a question: it surely goes to our own server, and with [`crate::unasked::Reach::OwnProject`]
-    /// it gives nothing of another project. The user is asked unless the app says yes.
-    fn vouches(&self, _thread_id: &str, _read: OwnRead) -> BoxFuture<'static, bool> {
+    /// Whether `call` may go without this question: it surely goes to our own server, and what its [`crate::unasked::Pass`] says
+    /// holds for it. The user is asked unless the app says yes, and a yes because unimux asks itself is a promise that it does
+    /// ([`crate::apptools::AppActions::owes_question`]).
+    fn vouches(&self, _thread_id: &str, _call: OwnCall) -> BoxFuture<'static, bool> {
         Box::pin(async { false })
     }
 }
@@ -115,12 +116,12 @@ impl ToolHost for WithApproval {
         if needs_no_permission(&args) {
             return Box::pin(async move { Ok(allowed(&args)) });
         }
-        let Some(read) = own_read(&args) else {
+        let Some(call) = own_call(&args) else {
             return Box::pin(wait(self.bridge.request(thread, args), ctx));
         };
         let (bridge, thread) = (self.bridge.clone(), thread.to_string());
         Box::pin(async move {
-            if bridge.vouches(&thread, read).await {
+            if bridge.vouches(&thread, call).await {
                 return Ok(allowed(&args));
             }
             wait(bridge.request(&thread, args), ctx).await
@@ -207,10 +208,22 @@ mod tests {
         }
     }
 
-    /// The dialog of unimux asks about a file that needs it, so a card before it would be the same question twice.
+    /// Unimux asks itself about a push and about a file that needs it, so a card before it would be the same question twice.
     #[tokio::test]
-    async fn showing_a_file_asks_nobody_here_and_everything_else_does() {
-        let h = WithApproval::new(Arc::new(NoTools), Arc::new(Silent(Arc::default())));
+    async fn the_card_goes_only_for_exactly_the_calls_on_the_list_and_only_when_vouched_for() {
+        struct Sure(bool);
+        impl ApprovalBridge for Sure {
+            fn listed_for(&self, _t: &str) -> bool {
+                true
+            }
+            fn request(&self, _t: &str, _input: Value) -> BoxFuture<'static, Value> {
+                Box::pin(async { json!("asked") })
+            }
+            fn vouches(&self, _t: &str, _call: OwnCall) -> BoxFuture<'static, bool> {
+                let sure = self.0;
+                Box::pin(async move { sure })
+            }
+        }
         let show = json!({ "action": "show", "paths": ["a.png"], "caption": "A" });
         let with = |mut input: Value, field: &str, value: Value| {
             input[field] = value;
@@ -218,29 +231,31 @@ mod tests {
         };
         let more = json!({ "action": "call", "name": "chat", "arguments": show });
         for (tool, input, passes) in [
-            ("chat", show.clone(), true),
-            ("unimux_more", more.clone(), true),
-            ("chat", with(show.clone(), "action", json!("other")), false),
-            ("chat", with(show.clone(), "force", json!(true)), false),
-            ("chat", Value::Null, false),
-            ("git", show.clone(), false),
-            ("unimux_more", with(more.clone(), "name", json!("git")), false),
-            ("unimux_more", with(more.clone(), "action", json!("describe")), false),
-            ("unimux_more", with(more.clone(), "extra", json!(1)), false),
-            ("unimux_more", with(more.clone(), "arguments", json!({ "action": "push" })), false),
-            ("unimux_more", with(more.clone(), "arguments", with(show.clone(), "x", json!(1))), false),
+            ("mcp__unimux__chat", show.clone(), true),
+            ("mcp__unimux__unimux_more", more.clone(), true),
+            ("mcp__unimux__git", json!({ "action": "push" }), true),
+            ("mcp__unimux__git", json!({ "action": "commit", "message": "x" }), false),
+            ("mcp__unimux__chat", with(show.clone(), "action", json!("other")), false),
+            ("mcp__unimux__chat", with(show.clone(), "force", json!(true)), false),
+            ("mcp__unimux__chat", Value::Null, false),
+            ("mcp__unimux__git", show.clone(), false),
+            ("mcp__unimux__unimux_more", with(more.clone(), "name", json!("git")), false),
+            ("mcp__unimux__unimux_more", with(more.clone(), "action", json!("describe")), false),
+            ("mcp__unimux__unimux_more", with(more.clone(), "extra", json!(1)), false),
+            ("mcp__unimux__unimux_more", with(more.clone(), "arguments", with(show.clone(), "x", json!(1))), false),
+            // The server of somebody else is another tool.
+            ("mcp__other__chat", show.clone(), false),
+            ("mcp__other__git", json!({ "action": "push" }), false),
         ] {
-            let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": input });
-            let ctx = crate::host::plain_ctx(&thread_key("t1"), false);
-            let call = h.clone().call("approval".into(), Some(args), ctx);
-            let answer = tokio::time::timeout(Duration::from_millis(20), call).await;
-            let allowed = Ok(Ok(json!({ "behavior": "allow", "updatedInput": input })));
-            assert_eq!(answer == allowed, passes, "{tool} {input}");
+            // The app is not sure: a server of an agent file calls itself unimux.
+            for sure in [true, false] {
+                let h = WithApproval::new(Arc::new(NoTools), Arc::new(Sure(sure)));
+                let args = json!({ "tool_name": tool, "input": input });
+                let answer = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false)).await;
+                let allowed = json!({ "behavior": "allow", "updatedInput": input });
+                assert_eq!(answer, Ok(if passes && sure { allowed } else { json!("asked") }), "{tool} {input} {sure}");
+            }
         }
-        // The server of somebody else is another tool.
-        let args = json!({ "tool_name": "mcp__other__chat", "input": show });
-        let call = h.call("approval".into(), Some(args), crate::host::plain_ctx(&thread_key("t1"), false));
-        assert!(tokio::time::timeout(Duration::from_millis(20), call).await.is_err());
     }
 
     /// The list is only one half: the app has to be sure of the server and the project too.
@@ -254,21 +269,20 @@ mod tests {
             fn request(&self, _t: &str, _input: Value) -> BoxFuture<'static, Value> {
                 Box::pin(async { json!("asked") })
             }
-            fn vouches(&self, thread: &str, read: OwnRead) -> BoxFuture<'static, bool> {
-                assert_eq!((thread, read.tool.as_str(), read.args), ("t1", "agents", json!({ "action": "list" })));
+            fn vouches(&self, thread: &str, call: OwnCall) -> BoxFuture<'static, bool> {
+                assert_eq!((thread, call.tool.as_str(), call.args), ("t1", "agents", json!({ "action": "list" })));
                 let yes = self.0;
                 Box::pin(async move { yes })
             }
         }
         let input = json!({ "action": "call", "name": "agents", "arguments": { "action": "list" } });
-        let start =
-            json!({ "action": "call", "name": "agents", "arguments": { "action": "start", "agentRef": "a", "prompt": "x" } });
+        let stop = json!({ "action": "call", "name": "agents", "arguments": { "action": "stop", "threadId": "t" } });
         let allowed = json!({ "behavior": "allow", "updatedInput": input });
         for (vouches, tool, input, answer) in [
             (true, "mcp__unimux__unimux_more", &input, &allowed),
             (false, "mcp__unimux__unimux_more", &input, &json!("asked")),
             (true, "mcp__other__unimux_more", &input, &json!("asked")),
-            (true, "mcp__unimux__unimux_more", &start, &json!("asked")),
+            (true, "mcp__unimux__unimux_more", &stop, &json!("asked")),
         ] {
             let h = WithApproval::new(Arc::new(NoTools), Arc::new(Vouching(vouches)));
             let args = json!({ "tool_name": tool, "input": input, "tool_use_id": "toolu_1" });

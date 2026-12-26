@@ -39,6 +39,7 @@ const FLUSH_BUDGET: Duration = Duration::from_secs(2);
 const NO_CONSENTS: &str =
     "The consents file of unimux was written by a newer version or cannot be read, so no script can be allowed.";
 const CLOSING: &str = "unimux is closing.";
+const CHANGED_SINCE: &str = "the script changed while the user was asked, so nothing was changed: call setRefresh again";
 const NO_PROJECT: &str = "the project of the script is not in unimux any more";
 
 /// What became of a `setRefresh`.
@@ -73,6 +74,18 @@ fn replace_once(text: &str, old: &str, new: &str) -> Result<String, Refusal> {
         return refused("is in the page more than once: copy a longer part");
     }
     Ok([&text[..at], new, &text[at + old.len()..]].concat())
+}
+
+/// A refresh that may go on its card, before it does.
+struct Looked {
+    change: Change,
+    /// The card with the refresh.
+    card: Card,
+    script: ConsentScript,
+    /// The user allowed another content of the script before.
+    changed: bool,
+    /// What becomes of it without a question.
+    settled: Option<SetRefreshOutcome>,
 }
 
 /// What a refresh put on a card needs next.
@@ -218,6 +231,11 @@ impl DashboardService {
 
     /// Makes a change and tells the main window its revision. Writes the file, so not on an async worker.
     pub fn apply(&self, change: Change, actor: &Actor) -> Result<Dashboard, Refusal> {
+        self.apply_and(change, actor, || {})
+    }
+
+    /// [`Self::apply`] with something to do before anybody hears of the change.
+    fn apply_and(&self, change: Change, actor: &Actor, then: impl FnOnce()) -> Result<Dashboard, Refusal> {
         let command = match &change {
             Change::SetRefresh { id, .. } | Change::Remove { id } => {
                 command_of(&self.store.snapshot(), id).map(|c| (id.clone(), c))
@@ -232,6 +250,7 @@ impl DashboardService {
         {
             self.crash.warn(&format!("dashboard: could not save that a consent ended: {e}"));
         }
+        then();
         self.changed(&dashboard);
         Ok(dashboard)
     }
@@ -295,13 +314,16 @@ impl DashboardService {
         })
     }
 
-    /// Checks the spec and its script and puts it on the card. The user is not asked again about a script they allowed.
-    fn put_refresh(&self, id: &str, spec: RefreshSpec, actor: &Actor) -> Result<PutRefresh, Refusal> {
+    /// Checks the spec and its script and changes nothing.
+    fn look_at(&self, id: &str, spec: &RefreshSpec, actor: &Actor) -> Result<Looked, Refusal> {
         if let Some(cause) = self.store.read_only() {
             return Err(Refusal::ReadOnly(cause));
         }
         let change = Change::SetRefresh { id: id.to_owned(), refresh: Some(spec.clone()) };
-        let next = apply_change(&self.store.snapshot(), &change, actor, now_ms())?;
+        let now = self.store.snapshot();
+        let next = apply_change(&now, &change, actor, now_ms())?;
+        // A consent ends with the command it was given for.
+        let is_kept = command_of(&now, id) == command_of(&next, id);
         let card = next.cards.into_iter().find(|card| card.id == id);
         let card = card.ok_or_else(|| Refusal::UnknownCard(format!("card {id} not found")))?;
         if self.consents.consents().read_only() {
@@ -314,17 +336,63 @@ impl DashboardService {
 
         let subject = card_subject(id);
         let before = self.consents.consents().hash_of(&subject);
-        self.apply(change, actor)?;
-        if self.consents.consents().hash_of(&subject).as_ref() == Some(&script.hash) {
-            return Ok(PutRefresh::Settled(SetRefreshOutcome::Allowed));
-        }
-        if late && self.has_other_program(&subject, &script) {
+        let settled = if is_kept && before.as_ref() == Some(&script.hash) {
+            Some(SetRefreshOutcome::Allowed)
+        } else if is_kept && late && self.has_other_program(&subject, &script) {
             // The next run waits for the shell too, and asks when something did change.
-            return Ok(PutRefresh::Settled(SetRefreshOutcome::Pending));
+            Some(SetRefreshOutcome::Pending)
+        } else {
+            None
+        };
+        let changed = before.is_some_and(|hash| hash != script.hash);
+        Ok(Looked { change, card, script, changed, settled })
+    }
+
+    /// Puts the refresh on the card. The user is not asked again about a script they allowed.
+    fn put_refresh(&self, id: &str, spec: RefreshSpec, actor: &Actor) -> Result<PutRefresh, Refusal> {
+        let Looked { change, card, script, changed, settled } = self.look_at(id, &spec, actor)?;
+        let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
+        self.apply(change, actor)?;
+        if let Some(outcome) = settled {
+            return Ok(PutRefresh::Settled(outcome));
         }
         self.needs_consent(&card, &spec, "the user has not allowed this script yet");
-        let changed = before.is_some_and(|hash| hash != script.hash);
         Ok(PutRefresh::Ask(Box::new(card_question(&ctx, card, &spec, script, changed))))
+    }
+
+    /// What the user has to be asked before the card gets this refresh; `None` when they allowed it. Reads the files of the script,
+    /// so not on an async worker.
+    pub fn refresh_question(&self, id: &str, spec: &RefreshSpec, actor: &Actor) -> Result<Option<ConsentSubject>, Refusal> {
+        let Looked { card, script, changed, settled, .. } = self.look_at(id, spec, actor)?;
+        let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
+        Ok(settled.is_none().then(|| card_question(&ctx, card, spec, script, changed)))
+    }
+
+    /// Puts a refresh on the card after the user answered [`Self::refresh_question`] in a chat: `agreed` is the hash they were
+    /// shown. No window asks about it any more. Writes files, so not on an async worker.
+    pub fn put_agreed(
+        &self,
+        id: &str,
+        spec: &RefreshSpec,
+        actor: &Actor,
+        agreed: Option<&str>,
+    ) -> Result<SetRefreshOutcome, Refusal> {
+        let Looked { change, card, script, changed, settled } = self.look_at(id, spec, actor)?;
+        if let Some(outcome) = settled {
+            self.apply(change, actor)?;
+            return Ok(outcome);
+        }
+        if agreed != Some(script.hash.as_str()) {
+            return Err(Refusal::Refresh(CHANGED_SINCE.into()));
+        }
+        let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
+        let mut granted = Ok(());
+        // Before the scheduler sees the card, which would ask in the window.
+        self.apply_and(change, actor, || {
+            granted = self.consents.agree(card_question(&ctx, card, spec, script, changed));
+        })?;
+        granted.map_err(|e| Refusal::Refresh(format!("the consent could not be saved: {e}")))?;
+        Ok(SetRefreshOutcome::Allowed)
     }
 
     /// The user's answer to a question; see [`ConsentAsker::answer`].

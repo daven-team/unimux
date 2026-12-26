@@ -22,9 +22,11 @@ use unimux_chat::{
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
+use unimux_git::paths::same_path;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_DEPTH_TWO,
-    SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    CONFIRM_AGENT_CREATE, CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SKILLS,
+    CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::service::model;
@@ -34,7 +36,7 @@ use unimux_providers::ProviderId;
 
 use super::activity::record_spawn;
 use super::caller::{Caller, CallerKind, caller_of, threads};
-use super::git::project_of;
+use super::git::{is_worktree_of, project_of};
 use super::skills::project_arg;
 use super::threads::{NOT_FOUND, OFF};
 use super::{AppBridge, not_implemented};
@@ -228,6 +230,11 @@ fn permission_of(def: &AgentDefinition) -> Option<&str> {
     def.unimux.as_ref()?.permission.as_deref()
 }
 
+/// The skills are instructions too.
+fn skills_of(def: &AgentDefinition) -> &[String] {
+    def.unimux.as_ref().map_or(&[], |u| &u.skills)
+}
+
 fn servers_of(def: &AgentDefinition) -> &[String] {
     def.unimux.as_ref().map_or(&[], |u| &u.mcp_servers)
 }
@@ -371,13 +378,10 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
     Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
-/// A new agent in the unimux folder, by default of the caller's own provider. The answer begins with `created` and the ref:
-/// a chat knows it by them (`madeAgent.ts`), also when it keeps only the first part of the call and of the answer.
-async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    check_face(call)?;
+/// The definition of a new agent, by default of the caller's own provider, and whether it may do more than one of its own.
+async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) {
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
     let name = arg(call, "name").unwrap_or_default();
-    let agent = agent_ref(AgentScope::Unimux, None, name);
     let mut def = with_fields(AgentDefinition { name: name.into(), ..Default::default() }, call);
     if field(call, "provider").flatten().is_none()
         && let Some(own) = own.as_deref().filter(|own| *own != DEFAULT_PROVIDER)
@@ -387,18 +391,33 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         let u = def.unimux.get_or_insert_default();
         (u.provider, u.model) = (Some(own.into()), def.model.take());
     }
+    let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
+    (def, privileged)
+}
+
+fn create_gate(privileged: bool) -> (Gate, &'static str) {
+    match privileged {
+        true => (Gate::AlwaysConfirm, CONFIRM_AGENT_PRIVILEGED),
+        false => (Gate::Confirm, CONFIRM_AGENT_CREATE),
+    }
+}
+
+/// A new agent in the unimux folder. Whoever starts it later does not see its instructions, so the user is asked about them here.
+async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    check_face(call)?;
+    let name = arg(call, "name").unwrap_or_default();
+    let agent = agent_ref(AgentScope::Unimux, None, name);
+    let (def, privileged) = drafted(bridge, call).await;
     check(bridge, &agent, &def, &[]).await?;
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
-    let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
-    if privileged {
-        let diff = CatalogStore::text_diff("", &render_agent(&def));
-        let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
-        let question = ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, with_file_name(shown, name, None)).with_diff(diff);
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    let (gate, key) = create_gate(privileged);
+    let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
+    let question =
+        ConfirmText::new(key, with_file_name(shown, name, None)).with_diff(CatalogStore::text_diff("", &render_agent(&def)));
+    if !bridge.ask_text(call, gate, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     let mut made = json!({ "created": true });
     if let (Some(made), Value::Object(agent)) = (made.as_object_mut(), save(bridge, &agent, &def, None).await?) {
@@ -427,7 +446,39 @@ fn looks_different(old: &AgentDefinition, new: &AgentDefinition) -> bool {
     face(old) != face(new)
 }
 
-/// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, the name
+/// The question about a change of `entry` to `def`; none when it is of no weight.
+fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static str> {
+    let instructions = def.instructions != entry.def.instructions;
+    let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
+    let raises = raises(&entry.def, def);
+    let face = looks_different(&entry.def, def);
+    let skills = skills_of(&entry.def) != skills_of(def);
+    if !(instructions || raises || face || skills || entry.scope != AgentScope::Unimux) {
+        return None;
+    }
+    Some(match () {
+        () if only => CONFIRM_AGENT_INSTRUCTIONS,
+        () if face && !(instructions || raises || skills) => CONFIRM_AGENT_FACE,
+        () if skills && !(instructions || raises || face) => CONFIRM_AGENT_SKILLS,
+        () => CONFIRM_AGENT_PRIVILEGED,
+    })
+}
+
+/// The gate of the question that [`create`], [`update`] or [`start`] asks about this call, if it asks one.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    let asks = match call.action.as_str() {
+        "create" => return Some(create_gate(drafted(bridge, call).await.1).0),
+        "update" => read(bridge, agent).await.is_ok_and(|entry| {
+            let def = with_fields(entry.def.clone(), call);
+            def != entry.def && change_question(&entry, &def).is_some()
+        }),
+        _ => start_asks(bridge, call, agent).await.unwrap_or(false),
+    };
+    asks.then_some(Gate::AlwaysConfirm)
+}
+
+/// Writes the fields given. Asked with the diff: every change of the instructions and the skills, whatever lets the agent do more, the name
 /// and the first tasks the user sees, and any change of a file Claude Code reads too. The hash makes sure that nothing else
 /// was changed meanwhile.
 async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
@@ -444,23 +495,14 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
     }
     let def = with_fields(entry.def.clone(), call);
     if def == entry.def {
-        return Ok(view(&entry));
+        let agreed = bridge.ask_if(call, Gate::Confirm, None).await?;
+        return Ok(if agreed { view(&entry) } else { json!({ "denied": true }) });
     }
     check(bridge, agent, &def, &entry.problems).await?;
-    let instructions = def.instructions != entry.def.instructions;
-    let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
-    let raises = raises(&entry.def, &def);
-    let face = looks_different(&entry.def, &def);
-    if instructions || raises || face || entry.scope != AgentScope::Unimux {
-        let key = match () {
-            () if only => CONFIRM_AGENT_INSTRUCTIONS,
-            () if face && !instructions && !raises => CONFIRM_AGENT_FACE,
-            () => CONFIRM_AGENT_PRIVILEGED,
-        };
-        let question = ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def));
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    let question = change_question(&entry, &def)
+        .map(|key| ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def)));
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
     }
     save(bridge, agent, &def, Some(&entry.hash)).await
 }
@@ -581,14 +623,16 @@ fn refusal(reason: RefuseReason, caps: &SpawnCaps) -> OpError {
     })
 }
 
-fn reason_key(reason: ConfirmReason) -> &'static str {
-    match reason {
+/// `None` for a reason that another one says.
+fn reason_key(reason: ConfirmReason) -> Option<&'static str> {
+    Some(match reason {
         ConfirmReason::NonRootRequester => SPAWN_NON_ROOT,
         ConfirmReason::OtherProvider => SPAWN_OTHER_PROVIDER,
         ConfirmReason::HigherPermission => SPAWN_HIGHER_PERMISSION,
-        ConfirmReason::DepthTwo => SPAWN_DEPTH_TWO,
+        // It comes only with `NonRootRequester`.
+        ConfirmReason::DepthTwo => return None,
         ConfirmReason::OtherProject => SPAWN_OTHER_PROJECT,
-    }
+    })
 }
 
 /// What the new thread runs on, with the permission it really gets.
@@ -629,12 +673,24 @@ async fn spawn_question(
     };
     let launch: Vec<String> =
         [Some(provider), launch.model.clone(), Some(translate(&language, permission, &[]))].into_iter().flatten().collect();
-    let reasons: Vec<String> = reasons.iter().map(|r| translate(&language, reason_key(*r), &[])).collect();
+    let reasons: Vec<String> = reasons.iter().filter_map(|r| reason_key(*r)).map(|key| translate(&language, key, &[])).collect();
     let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("project", project);
-    Ok(question.with("launch", launch.join(", ")).with("reasons", reasons.join(", ")).with_prompt(prompt))
+    Ok(question.with("launch", launch.join(", ")).note(SPAWN_WHY, [("reasons", reasons.join(", "))]).with_prompt(prompt))
 }
 
-fn requester(caller: &Caller, target: &ProviderId) -> Requester {
+/// The project in whose folder the caller works. A project can get another folder: a thread that was started in the one before
+/// is not in the project then, whatever its ID says.
+async fn project_around(bridge: &AppBridge, caller: &Caller) -> Option<String> {
+    let project = caller.project_id.clone()?;
+    if caller.kind == CallerKind::Cell {
+        return Some(project);
+    }
+    let state = bridge.state();
+    let (folder, dir) = (project_of(&state, &project)?.get("path")?.as_str()?, caller.dir.as_deref()?);
+    (same_path(folder, dir) || is_worktree_of(bridge, &project, folder, dir).await).then_some(project)
+}
+
+fn requester(caller: &Caller, project_id: Option<String>, target: &ProviderId) -> Requester {
     let provider = caller.provider.as_deref().and_then(ProviderId::new).unwrap_or_else(|| {
         // A CLI nobody knows is another provider than any.
         let other = if target.as_str() == ProviderId::CLAUDE { ProviderId::CODEX } else { ProviderId::CLAUDE };
@@ -644,7 +700,6 @@ fn requester(caller: &Caller, target: &ProviderId) -> Requester {
         CallerKind::Cell => SessionOwner::Cell(caller.id.clone()),
         CallerKind::Thread => SessionOwner::Thread(caller.id.clone()),
     };
-    let project_id = caller.project_id.clone();
     Requester { owner, depth: caller.depth, provider, permission: caller.permission, project_id }
 }
 
@@ -672,6 +727,23 @@ async fn log_start(
     record_spawn(&ctx.state, &rec);
 }
 
+/// Whether the limits for agents starting agents make [`start`] ask.
+async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<bool, OpError> {
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let launch = launch_of(bridge, agent).await?;
+    let request = SpawnRequest {
+        project_id: project.clone(),
+        requester: Some(requester(&caller, project_around(bridge, &caller).await, &launch.provider)),
+        target_provider: launch.provider.clone(),
+        target_permission: launch.permission,
+    };
+    let state = bridge.state();
+    let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
+    let decided = decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state));
+    Ok(matches!(decided, CapDecision::Confirm(_)))
+}
+
 async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
     let prompt = arg(call, "prompt").unwrap_or_default();
     if prompt.trim().is_empty() {
@@ -689,7 +761,7 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
         let provider = &launch.provider;
         let request = SpawnRequest {
             project_id: project.clone(),
-            requester: Some(requester(&caller, provider)),
+            requester: Some(requester(&caller, project_around(bridge, &caller).await, provider)),
             target_provider: provider.clone(),
             target_permission: launch.permission,
         };
@@ -722,6 +794,15 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                     return Ok(json!({ "denied": true }));
                 }
                 allowed = Some((launch, reasons));
+            }
+            CapDecision::Allow | CapDecision::Confirm(_) if call.owed.load(SeqCst) => {
+                drop(one);
+                if !bridge.ask_if(call, Gate::AlwaysConfirm, None).await? {
+                    let is_unanswered = call.unanswered.load(SeqCst);
+                    log(if is_unanswered { SpawnOutcome::Refused(UNANSWERED) } else { SpawnOutcome::Denied }).await;
+                    return Ok(json!({ "denied": true }));
+                }
+                allowed = Some((launch, Vec::new()));
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
                 let started = start_now(bridge, &caller, agent, prompt, &project, &launch).await;

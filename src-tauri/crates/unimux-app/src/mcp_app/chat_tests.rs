@@ -9,7 +9,8 @@ use unimux_mcp::apptools::{NO_ANSWER, find};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
-use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+use crate::mcp_app::in_chat;
+use crate::mcp_app::tests::{Sent, bridge_over, last};
 
 const MINE: &str = "11111111-1111-4111-8111-111111111111";
 const ROUTINE: &str = "22222222-2222-4222-8222-222222222222";
@@ -120,13 +121,12 @@ impl Lab {
         self.sent.lock().clear();
         let (bridge, call) = (self.bridge.clone(), self.call(&actor(thread), json!({ "paths": paths })));
         let running = tokio::spawn(async move { bridge.run(call, find("chat", "show").unwrap()).await });
-        let question = sent_event(&self.sent, "mcp:confirm").await;
+        let card = in_chat::tests::card(&self.chat).await;
         meanwhile();
-        self.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+        in_chat::tests::answer(&self.chat, &card, allow, None).await;
         let result = running.await.unwrap();
-        let questions = self.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p["done"].is_null()).count();
-        assert_eq!(questions, 1);
-        (question, result)
+        assert!(self.chat.pending_all().is_empty() && !self.was_asked());
+        (in_chat::tests::asked_of(&card), result)
     }
 
     /// The names in every entry the user's thread shows, with its caption.
@@ -150,7 +150,7 @@ impl Lab {
     }
 
     fn was_asked(&self) -> bool {
-        last(&self.sent, "mcp:confirm").is_some()
+        last(&self.sent, "mcp:confirm").is_some() || !self.chat.pending_all().is_empty()
     }
 }
 
@@ -276,8 +276,8 @@ async fn a_question_nobody_answered_is_not_told_as_the_users_no() {
     let other = lab.write("other/notes.txt", "x");
     let (bridge, call) = (lab.bridge.clone(), lab.call(&actor(MINE), json!({ "paths": [other] })));
     let running = tokio::spawn(async move { bridge.run(call, find("chat", "show").unwrap()).await });
-    sent_event(&lab.sent, "mcp:confirm").await;
-    // Nothing else is left to do, so the clock goes on to the end of the dialog by itself.
+    in_chat::tests::card(&lab.chat).await;
+    // Nothing else is left to do, so the clock goes on to the end of the wait by itself.
     tokio::time::pause();
     let told = running.await.unwrap().unwrap();
     assert_eq!(told, json!({ "denied": true, "reason": NO_ANSWER, "note": SHOW_LATER }), "the words of every such question");
@@ -304,8 +304,8 @@ async fn files_show_through_the_tools_while_automation_is_paused() {
     assert!(!lab.was_asked());
     // One that needs the user asks as at any other time.
     let answer = async {
-        let question = sent_event(&lab.sent, "mcp:confirm").await;
-        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        let card = in_chat::tests::card(&lab.chat).await;
+        in_chat::tests::answer(&lab.chat, &card, true, None).await;
     };
     let (shown, ()) = tokio::join!(tools.call(&member, "chat", show(&other), &ctx), answer);
     assert_eq!(names(&shown.unwrap()), ["notes.txt"]);

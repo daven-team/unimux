@@ -201,6 +201,18 @@ impl ConsentAsker {
         Ok(true)
     }
 
+    /// The user allowed the script in a chat. A question about the subject that is open here is answered by it. Writes files, so
+    /// not on an async worker.
+    pub fn agree(&self, subject: ConsentSubject) -> io::Result<()> {
+        let record = subject.into_record();
+        let mut open = self.open.lock();
+        let before = self.consents.granted_at(&record.subject).unwrap_or(0);
+        let subject = record.subject.clone();
+        self.consents.grant(ConsentRecord { granted_at: now_ms().max(before + 1), ..record })?;
+        self.close(&mut open, &subject);
+        Ok(())
+    }
+
     /// Whether a question about the subject is open.
     pub fn asks(&self, subject: &str) -> bool {
         self.open.lock().iter().any(|question| question.record.subject == subject)

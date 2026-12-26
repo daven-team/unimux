@@ -45,6 +45,7 @@ fn state() -> Value {
             { "id": "q", "name": "Other", "path": "/q", "tabs": [] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "codex", "name": "Codex", "cli": "codex" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "snippets": [{ "id": "s1", "name": "Deploy", "text": "Deploy it.", "kind": "prompt" }],
         "settings": {} })
 }
 
@@ -143,6 +144,7 @@ fn lab_with(features: &str, threads: &[Value], logs: &[(&str, Vec<Value>)]) -> L
     builder.invoke("usage:get", |_| async { Ok(accounts()) });
     // The git and database engines are not here: a folder git knows nothing about, and a file that is always made.
     builder.invoke("git:status", |_| async { Ok(json!({ "ok": false, "code": "failed", "error": "" })) });
+    builder.invoke("github:status", |_| async { Ok(json!({ "signedIn": true })) });
     builder.invoke("db:sqlite:create", |call| {
         let path = call.arg(0).clone();
         async move { Ok(json!({ "ok": true, "path": path })) }
@@ -192,6 +194,9 @@ fn call_of(actor: &str, group: &str, args: Value) -> AppCall {
         progress: None,
         pinned: Value::Null,
         unanswered: Arc::default(),
+        refusal: Arc::default(),
+        gone: Default::default(),
+        owed: Default::default(),
     }
 }
 
@@ -505,15 +510,16 @@ async fn a_thread_is_named_in_dialogs_the_window_and_activity() {
     let me = actor(MINE);
     let asking = tokio::spawn({
         let (b, me) = (lab.bridge.clone(), me.clone());
-        async move { b.confirm(&me, unimux_mcp::ConfirmText::new("usunąć host SSH {target}", "web")).await }
+        async move { b.secret(&me, "web", json!({ "id": "q" })).await }
     });
-    let shown = sent_event(&lab.sent, "mcp:confirm").await;
+    // A password is never asked for in the chat.
+    let shown = sent_event(&lab.sent, "mcp:secret").await;
     assert_eq!(
         (shown["cell"].as_str(), shown["cellName"].as_str()),
         (Some(me.as_str()), Some(format!("Thread {MINE}").as_str()))
     );
-    lab.bridge.dialogs.answer_confirm(shown["id"].as_str().unwrap(), false);
-    assert_eq!(asking.await.unwrap(), unimux_mcp::apptools::Said::No);
+    lab.bridge.dialogs.answer_secret(shown["id"].as_str().unwrap(), None);
+    assert_eq!(asking.await.unwrap(), Ok(None));
     // Window actions get the thread's project as their default.
     lab.bridge.window_ready();
     let running = tokio::spawn({
@@ -562,9 +568,10 @@ async fn git_and_databases_use_the_threads_own_folder() {
     assert!(lab.bridge.describe(&call, find("git", "publish").unwrap(), text).await.is_err());
 }
 
-/// `library send` of a thread: to itself without a question, to another thread the user is asked by its title.
+/// `library send` of a thread never goes without the user, who is asked in the chat that nobody has open here: not to itself
+/// either, since somebody else may have written the item.
 #[tokio::test]
-async fn library_send_to_another_thread_asks_and_to_itself_does_not() {
+async fn library_send_of_a_thread_never_goes_without_the_user() {
     let lab = lab();
     lab.bridge.window_ready();
     let send = |target: Value| {
@@ -573,17 +580,11 @@ async fn library_send_to_another_thread_asks_and_to_itself_does_not() {
         let (b, call) = (lab.bridge.clone(), call_of(&actor(MINE), "library", args));
         tokio::spawn(async move { b.run(call, find("library", "send").unwrap()).await })
     };
-    let own = send(json!({ "threadId": MINE }));
-    let request = sent_event(&lab.sent, "mcp:app-action").await;
-    assert_eq!(request["args"]["threadId"], MINE);
-    lab.bridge.window.answer(&json!({ "id": request["id"], "ok": true, "result": {} }));
-    assert_eq!(own.await.unwrap(), Ok(json!({})));
-    assert!(lab.sent.lock().iter().all(|(e, _)| e != "mcp:confirm"));
-    let other = send(json!({ "threadId": SPAWNED }));
-    let question = sent_event(&lab.sent, "mcp:confirm").await;
-    assert_eq!(question["target"], format!("Thread {SPAWNED}"));
-    lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
-    assert_eq!(other.await.unwrap(), Ok(json!({ "denied": true })));
+    for thread in [MINE, SPAWNED] {
+        let sent = send(json!({ "threadId": thread })).await.unwrap();
+        assert_eq!(sent, Ok(json!({ "denied": true, "reason": unimux_mcp::apptools::NO_ANSWER })), "{thread}");
+    }
+    assert!(lab.sent.lock().is_empty());
 }
 
 #[tokio::test]

@@ -1,10 +1,11 @@
-// 1.2.8: the main window's dialog for the unimux tools for agents. A confirmation names the asking agent (its name and
+// 1.2.8: the main window's dialog for the unimux tools of a terminal cell's agent (a chat has a card for its questions,
+// agent/cards/AppQuestion.tsx) and for every password question. A confirmation names the asking agent (its name and
 // colour), the action and its target (and the diff of a file it changes, or the prompt an agent will get), with Zezwól /
 // Odmów (Escape and closing deny; after 2 minutes the core tells the agent that nobody answered).
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
 // types goes to the core as the prompt's reply and never to the agent. The question pops up on its own while the user may
 // be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
-import { lazy, Suspense, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import type { DbPrompt } from '../../../shared/db';
 import type { MessageKey } from '../../../shared/i18n';
@@ -45,24 +46,13 @@ function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
   </div>;
 }
 
-/** Characters of a prompt drawn before "Pokaż całe polecenie". */
-const PROMPT_SHOWN = 8000;
-
-/** What an agent will be told: all of it is what runs, so a part says that it is one. */
+/** What an agent will be told: all of it, as all of it is what runs. */
 function PromptText({ text }: { text: string }) {
-  const { tr, language } = useI18n();
-  const [all, setAll] = useState(false);
-  const chars = [...text];
-  const cut = !all && chars.length > PROMPT_SHOWN;
-  const count = (n: number): string => n.toLocaleString(language);
+  const { tr } = useI18n();
   return <section className="mcp-app-task" aria-label={tr('Polecenie dla agenta')} data-testid="mcp-app-prompt">
     <h3>{tr('Polecenie dla agenta')}</h3>
     {/* Focusable, so the keyboard can scroll it. */}
-    <pre tabIndex={0}>{visibleText(cut ? chars.slice(0, PROMPT_SHOWN).join('') : text)}</pre>
-    {cut && <div className="mcp-app-diff-note" data-testid="mcp-app-prompt-cut">
-      {tr('Widać {shown} z {total} znaków polecenia.', { shown: count(PROMPT_SHOWN), total: count(chars.length) })}{' '}
-      <Button variant="ghost" size="sm" icon="chevron-down" testId="mcp-app-prompt-all" onClick={() => setAll(true)}>{tr('Pokaż całe polecenie')}</Button>
-    </div>}
+    <pre tabIndex={0}>{visibleText(text)}</pre>
   </section>;
 }
 
@@ -85,11 +75,10 @@ export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'co
   return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
-    {typeof dialog.params?.note === 'string' && <p className="mcp-app-text" data-testid="mcp-app-note">{tr(dialog.params.note as MessageKey)}</p>}
+    {dialog.notes?.map((note, i) => <p key={i} className="mcp-app-text" data-testid="mcp-app-note">{visibleText(tr(note.key as MessageKey, note.params))}</p>)}
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} />}
     <CallInput dialog={dialog} />
-    <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.')}</p>
   </>;
 }
 

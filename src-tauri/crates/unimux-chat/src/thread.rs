@@ -169,7 +169,7 @@ pub struct MissedAsk {
 }
 
 /// A question of unimux itself, shown as a card in the chat: message keys and their values, never finished text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppAsk {
     pub title_key: String,
@@ -177,9 +177,24 @@ pub struct AppAsk {
     pub params: BTreeMap<String, String>,
     #[serde(default)]
     pub lines: Vec<AppAskLine>,
+    /// What the user has to know beside the questions, a sentence each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<AppAskLine>,
+    /// The files that would run, with what is in them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<AppAskFile>,
     /// The button that refuses has the focus.
     #[serde(default)]
     pub cancel_first: bool,
+    /// The change as a unified diff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
+    /// What another agent will be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// What the agent called the tool with: the card shows all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +203,21 @@ pub struct AppAskLine {
     pub key: String,
     #[serde(default)]
     pub params: BTreeMap<String, String>,
+}
+
+/// A file of a question of unimux.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAskFile {
+    pub path: String,
+    /// Its start when `truncated`, nothing when `binary`.
+    pub text: String,
+    /// The size of the whole file.
+    pub bytes: u64,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub binary: bool,
 }
 
 /// See [`ChatThread::standstill`].

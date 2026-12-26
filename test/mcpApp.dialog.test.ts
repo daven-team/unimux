@@ -88,7 +88,7 @@ describe('McpAppDialog', () => {
   it('tells of a long command that expired in a few lines', async () => {
     const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');
-    queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}', target: 'shop', params: { project: 'Shop', launch: 'x', reasons: command } });
+    queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'wykonać w bazie {target} zapytanie, które zmienia dane: {command}', target: 'shop', params: { command } });
     queue.receiveDialog('confirm', { id: 'q', done: true, expired: true });
     const [{ text }] = toasts.toastRows();
     expect(text).toContain('shop');
@@ -123,27 +123,32 @@ describe('McpAppDialog', () => {
     expect(focused(dbCard)).toBe(en('Anuluj'));
   });
 
-  it('shows the whole prompt of an agent that is started, and says when it is a part', () => {
+  it('asks without a word about its time', () => {
+    const body = html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć notatkę {target}', target: 'Plan' },
+    }));
+    expect(body).toContain('delete the note Plan');
+    expect(body).not.toMatch(/minut|mcp-app-hint/);
+  });
+
+  it('shows the whole prompt of an agent that is started', () => {
     const body = (prompt: string) => html(react.createElement(dialog.ConfirmBody, {
-      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}',
-        target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask', reasons: 'why' }, prompt },
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch})',
+        target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask' }, notes: [{ key: 'Unimux pyta, bo: {reasons}.', params: { reasons: 'why' } }], prompt },
     }));
     const short = body('Review <it>.\nThen push\u202E.');
-    expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask): why');
+    expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask)');
+    expect(short).toContain('Unimux asks because of this: why.');
     expect(short).toContain('Review &lt;it&gt;.\nThen push&lt;U+202E&gt;.');
-    expect(short).not.toContain('mcp-app-prompt-cut');
-    const long = body(`${'a'.repeat(8000)}THE END`);
-    expect(long).not.toContain('THE END');
-    expect(long).toContain('8,000 of 8,007 characters of the prompt are shown.');
-    expect(long).toContain('data-testid="mcp-app-prompt-all"');
+    expect(body(`${'a'.repeat(200000)}THE END`)).toContain('THE END');
   });
 
   it('says what allowing it brings besides the action', () => {
-    const body = (params: object) => html(react.createElement(dialog.ConfirmBody, {
-      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', params },
+    const body = (notes?: object[]) => html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', notes },
     }));
-    expect(body({ note: 'unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.' })).toContain('unimux will start the agent by itself while it is running. This uses your subscription.');
-    expect(body({})).not.toContain('mcp-app-note');
+    expect(body([{ key: 'unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.', params: {} }])).toContain('unimux will start the agent by itself while it is running. This uses your subscription.');
+    expect(body()).not.toContain('mcp-app-note');
   });
 
   it('lists the arguments of the call and shows hidden characters', () => {
@@ -153,6 +158,11 @@ describe('McpAppDialog', () => {
     }));
     expect(markup).toContain('Dev&lt;U+202E&gt;');
     expect(markup).toContain('li&lt;U+200B&gt;nt');
+    // The end of a long text may be the part that does harm.
+    const long = html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', input: { body: `${'a\n'.repeat(5000)}THE END` } },
+    }));
+    expect(long).toContain('THE END');
     expect([...markup.matchAll(/<dt>(.*?)<\/dt><dd><pre[^>]*>(.*?)<\/pre>/g)].map((m) => [m[1], m[2]])).toEqual([['skillRef', 'lint'], ['force', 'true'], ['note', '&quot;&quot;']]);
   });
 
@@ -168,8 +178,8 @@ describe('McpAppDialog', () => {
     const markup = body(diff);
     const rows = [...markup.matchAll(/data-testid="git-diff-line".*?<\/div>/g)].map((m) => `<${m[0]}`.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
     expect(rows.slice(1, 3)).toEqual(['1 - old line', '1 + new line']);
-    expect(rows).toHaveLength(400);
-    expect(markup).toContain('data-testid="mcp-app-diff-more"');
+    expect(rows).toHaveLength(453);
+    expect(rows.at(-1)).toContain('line 449');
     expect(body()).not.toContain('mcp-app-diff');
   });
 });

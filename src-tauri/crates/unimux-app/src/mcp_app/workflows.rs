@@ -32,7 +32,6 @@ const INPUTS_NEED_MANUAL: &str = "inputs are only for the trigger manual: nothin
 const PAUSE_END: &str = "The run waits until the user ends the pause of automation.";
 const LIMIT_RESET: &str = "The agent of this step waits for the reset of its usage limit.";
 const CHANGED: &str = "The workflow changed while the user was asked. Run it again.";
-const FOLLOWERS_CHANGED: &str = "What starts with this changed while the user was asked. Do it again.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -62,22 +61,24 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 blocking(move || agreed::of_workflow(&ctx, &workflow)).await
             };
             let agreed = full().await?;
+            let mut question = None;
             if !agreed.full_access.is_empty() {
                 if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
                     return Err(english(BUSY));
                 }
                 let values = vars.iter().flat_map(|(name, value)| value_lines(name, value.as_str().unwrap_or_default(), 0));
                 let values: String = values.map(|line| line + "\n").collect();
-                let mut question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, workflow.name.clone());
+                let mut text = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, workflow.name.clone());
                 if !values.is_empty() {
-                    question = question.with_diff(CatalogStore::text_diff("", &values));
+                    text = text.with_diff(CatalogStore::text_diff("", &values));
                 }
-                if !bridge.ask_text(&call, Gate::AlwaysConfirm, question).await? {
-                    return Ok(json!({ "denied": true }));
-                }
-                if existing(&service, &call, &project)? != workflow || full().await? != agreed {
-                    return Err(OpError::message(CHANGED));
-                }
+                question = Some(text);
+            }
+            if !bridge.ask_if(&call, Gate::AlwaysConfirm, question).await? {
+                return Ok(json!({ "denied": true }));
+            }
+            if !agreed.full_access.is_empty() && (existing(&service, &call, &project)? != workflow || full().await? != agreed) {
+                return Err(OpError::message(CHANGED));
             }
             let started = blocking(move || service.workflows.run_for_agent(&workflow.id, vars, vec![agreed])).await?;
             let run_id = started.map_err(|key| english(&key))?;
@@ -97,6 +98,14 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         }
         _ => Err(not_implemented()),
     }
+}
+
+/// Whether a `run` asks: an agent of the workflow has full access.
+pub(super) async fn run_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let project = own_project(bridge, call).await?;
+    let workflow = existing(&*service_of(bridge).await?, call, &project)?;
+    let ctx = bridge.ctx()?;
+    blocking(move || !agreed::of_workflow(&ctx, &workflow).full_access.is_empty()).await
 }
 
 /// The question shows the whole workflow. What cannot be saved is refused before the user is asked; the Activity entry of a run
@@ -136,32 +145,8 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<W
     found.ok_or_else(|| OpError::message(format!("Workflow not found: {id}. Workflow IDs come from workflows list.")))
 }
 
-/// An agent is about to set off `trigger` in `project`: the question of `run`, once for all the workflows that start with it and
-/// have an agent with full access. Answers what the user agreed to, which the start compares with what is there then; `None`
-/// when they refused.
-pub(super) async fn agreed_to_follow(
-    bridge: &AppBridge,
-    call: &AppCall,
-    service: &Arc<RoutineService>,
-    project: &str,
-    trigger: Trigger,
-) -> Result<Option<Vec<Agreed>>, OpError> {
-    let now = async || full_followers(bridge, service, project, &trigger).await;
-    let before = now().await?;
-    if before.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
-    let question = ConfirmText::new(CONFIRM_AUTOMATION_RUN_FULL, names_of(bridge, &before, project));
-    if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-        return Ok(None);
-    }
-    if now().await? != before {
-        return Err(OpError::message(FOLLOWERS_CHANGED));
-    }
-    Ok(Some(before.into_iter().map(|(agreed, _)| agreed).collect()))
-}
-
-/// The workflows that start with `trigger` in `project` and have an agent with full access.
+/// The workflows that start with `trigger` in `project` and have an agent with full access. An agent that sets it off needs the
+/// user for them, and the start compares what they agreed to with what is there then.
 pub(super) async fn full_followers(
     bridge: &AppBridge,
     service: &Arc<RoutineService>,

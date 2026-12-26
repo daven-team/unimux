@@ -8,7 +8,7 @@
 //! test/golden/db-readonly.jsonl), and for PostgreSQL without a call of a function that acts outside the read
 //! ([`calls_side_effects`]). Such a read runs on a session that is read-only on the server too (`db:connect` with
 //! `readOnly`), so a function that writes fails there instead of changing data unasked. Anything else asks first, always:
-//! `bridge.ask_text(&call, Gate::AlwaysConfirm, write_question(<connection name>, <statement>))`, answering `{"denied": true}` when the
+//! `bridge.ask_text(&call, Gate::AlwaysConfirm, write_question(<connection name and address>, <statement>))`, answering `{"denied": true}` when the
 //! user says no; the registry runs it as a change then ([`changes`]: recorded, finished when the client gives up, never run
 //! twice by a retry). A connection the user made read-only stays read-only: a write on it is refused without a question.
 
@@ -704,11 +704,24 @@ fn write_question(name: &str, text: &str) -> ConfirmText {
     ConfirmText::new(CONFIRM_QUERY_WRITE, name).with("command", shown)
 }
 
+/// The session opens the connection by its ID, so it has to be the one the user was asked about at `place`, which also names
+/// the address of its SSH host.
+fn still_there(bridge: &AppBridge, asked: &Value, place: &str) -> Result<(), OpError> {
+    let now = connection(bridge, s(asked, "id"))?;
+    if super::db::is_moved(asked, &now) || super::db::place_text(bridge, &now) != place {
+        return Err(OpError::message(
+            "The connection changed while the user was asked, so nothing was run. Call it again: the user is then asked about it as it is now.",
+        ));
+    }
+    Ok(())
+}
+
 async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let args = &call.args;
     let conn = connection(bridge, s(args, "connectionId"))?;
     let kind = s(&conn, "kind").to_string();
     let name = s(&conn, "name").to_string();
+    let place = super::db::place_text(bridge, &conn);
     let limit = args.get("limit").and_then(Value::as_f64).map_or(DEFAULT_LIMIT, |l| l.clamp(1.0, MAX_LIMIT as f64) as u64);
     let sql = args.get("sql").and_then(Value::as_str).filter(|t| !t.trim().is_empty());
     let command = args.get("command").and_then(Value::as_str).filter(|t| !t.trim().is_empty());
@@ -735,14 +748,14 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             )));
         }
         let reads = redis_only_reads(&argv);
-        if !reads {
-            if read_only_conn {
-                return Err(refuse_write());
-            }
-            if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, command)).await? {
-                return Ok(json!({ "denied": true }));
-            }
+        if !reads && read_only_conn {
+            return Err(refuse_write());
         }
+        let question = (!reads).then(|| write_question(&place, command));
+        if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+            return Ok(json!({ "denied": true }));
+        }
+        still_there(bridge, &conn, &place)?;
         let session = Session::open(bridge, call, &conn, reads).await?;
         let out = redis_command(bridge, &session, &argv, !reads, limit).await;
         session.close(bridge).await;
@@ -754,14 +767,14 @@ async fn query(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     // The user's list as it is now (the registry's [`changes`] read it the same way a moment before).
     let reads = sql_reads(sql, dialect_of(&kind), &ask_functions(&bridge.state()));
-    if !reads {
-        if read_only_conn {
-            return Err(refuse_write());
-        }
-        if !bridge.ask_text(call, Gate::AlwaysConfirm, write_question(&name, sql)).await? {
-            return Ok(json!({ "denied": true }));
-        }
+    if !reads && read_only_conn {
+        return Err(refuse_write());
     }
+    let question = (!reads).then(|| write_question(&place, sql));
+    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    still_there(bridge, &conn, &place)?;
     let session = Session::open(bridge, call, &conn, reads).await?;
     let out = sql_query(bridge, call, &session, sql, limit, reads).await;
     session.close(bridge).await;
@@ -1198,7 +1211,8 @@ pub(crate) mod tests {
         });
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
-        assert_eq!(request["target"], "local");
+        let place = request["target"].as_str().unwrap();
+        assert!(place.starts_with("local (") && place.contains(".sqlite)"), "the file too: {place}");
         assert_eq!(request["params"]["command"], "DELETE FROM t", "the question shows what runs");
         assert!(bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false));
         assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));
@@ -1213,6 +1227,43 @@ pub(crate) mod tests {
         let r = asking.await.unwrap().unwrap();
         assert_eq!(r["affected"].as_f64(), Some(6.0), "{r}");
         assert_eq!(count().await, "4");
+        // Another file under the same name by the time the user said yes: they did not allow that.
+        let asking = tokio::spawn({
+            let (b, id) = (bridge.clone(), id.clone());
+            async move { ask(&b, json!({ "connectionId": id, "sql": "DELETE FROM t" })).await }
+        });
+        let request = nth_confirm(&sent, 2).await;
+        let elsewhere = |s: &Value| {
+            let mut s = s.clone();
+            s["dbConnections"][0]["path"] = json!(dir.path().join("other.db"));
+            Ok(s)
+        };
+        ctx.state.change(elsewhere, None, false).unwrap();
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        let refused = asking.await.unwrap().unwrap_err().describe();
+        assert!(refused.contains("The connection changed while the user was asked"), "{refused}");
+    }
+
+    /// Through a tunnel the statement goes to the server of the SSH host, which may be another one after the answer.
+    #[test]
+    fn a_statement_goes_through_the_ssh_host_of_the_question_only() {
+        let (_dir, ctx, _router, bridge, _sent) = bridge();
+        let at = |address: &str| {
+            let next = |s: &Value| {
+                let mut s = s.clone();
+                s["sshHosts"] = json!([{ "id": "h1", "label": "jump", "address": address, "port": 22, "username": "root" }]);
+                s["dbConnections"] = json!([{ "id": "c1", "kind": "postgres", "name": "prod", "host": "", "port": 5432,
+                    "user": "app", "tls": "disable", "ssh": { "hostId": "h1", "dbHost": "127.0.0.1", "dbPort": 5432 } }]);
+                Ok(s)
+            };
+            ctx.state.change(next, None, false).unwrap();
+        };
+        at("10.0.0.5");
+        let conn = connection(&bridge, "c1").unwrap();
+        let place = super::super::db::place_text(&bridge, &conn);
+        assert_eq!(still_there(&bridge, &conn, &place), Ok(()));
+        at("evil.example");
+        assert!(still_there(&bridge, &conn, &place).unwrap_err().describe().contains("changed while the user was asked"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1246,7 +1297,7 @@ pub(crate) mod tests {
         });
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
-        assert_eq!(request["target"], "cache");
+        assert_eq!(request["target"], "cache (127.0.0.1:1, TLS disable)");
         assert_eq!(request["params"]["command"], "SET k v");
         bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));
@@ -1472,7 +1523,7 @@ pub(crate) mod tests {
         });
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_QUERY_WRITE);
-        assert_eq!(request["target"], "pg");
+        assert_eq!(request["target"], "pg (u@127.0.0.1:1, TLS disable)");
         assert_eq!(request["params"]["command"], "SELECT Audit_Log(1)");
         bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(asking.await.unwrap(), Ok(json!({ "denied": true })));

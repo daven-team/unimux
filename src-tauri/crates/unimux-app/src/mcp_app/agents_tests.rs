@@ -12,6 +12,7 @@ use unimux_mcp::apptools::{APP_ACTIONS, NO_ANSWER, find, schema};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::mcp_app::in_chat;
 use crate::mcp_app::tests::{Member, Sent, bridge_over, last, sent_event};
 
 /// Threads of the lab: the user's, one its agent started (depth 1), one that one started (depth 2).
@@ -28,8 +29,8 @@ struct Lab {
     factory: Arc<ScriptedFactory>,
 }
 
-fn thread(id: &str, title: &str, spawn: Value) -> Value {
-    let mut thread = json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": title,
+fn thread(id: &str, title: &str, cwd: &Path, spawn: Value) -> Value {
+    let mut thread = json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": cwd, "title": title,
         "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1,
         "updatedAt": 1, "archived": false, "unread": 0, "needsYou": false, "costUsd": 0.25 });
     if !spawn.is_null() {
@@ -76,9 +77,9 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     std::fs::create_dir_all(&root).unwrap();
     change(&ctx, |s| s["projects"][0]["path"] = json!(root));
     let threads = [
-        thread(MINE, "Main", Value::Null),
-        thread(CHILD, "Child", json!({ "byThreadId": MINE, "depth": 1, "at": 1 })),
-        thread(GRANDCHILD, "Grandchild", json!({ "byThreadId": CHILD, "depth": 2, "at": 1 })),
+        thread(MINE, "Main", &root, Value::Null),
+        thread(CHILD, "Child", &root, json!({ "byThreadId": MINE, "depth": 1, "at": 1 })),
+        thread(GRANDCHILD, "Grandchild", &root, json!({ "byThreadId": CHILD, "depth": 2, "at": 1 })),
     ];
     std::fs::create_dir_all(ctx.data_dir.join("chat/threads")).unwrap();
     std::fs::write(ctx.data_dir.join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
@@ -87,7 +88,8 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     let deps = deps.with_folder_trust(Arc::new(trust(&ctx.data_dir)));
     let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat).is_ok());
-    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register]);
+    let (bridge, sent) =
+        bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register, crate::commands::git::register]);
     let lab = Lab { ctx, bridge, sent, factory };
     write(&lab, "reviewer", REVIEWER);
     lab
@@ -129,11 +131,25 @@ async fn run(lab: &Lab, args: Value) -> Result<Value, OpError> {
     run_as(lab, "plain", args).await
 }
 
+/// Why unimux asks, as the note of a dialog or a card says it.
+fn reasons(question: &Value) -> Value {
+    assert_eq!(question["notes"][0]["key"], SPAWN_WHY);
+    question["notes"][0]["params"]["reasons"].clone()
+}
+
 /// Runs an action that asks: the question and the outcome after `allow`.
 async fn asked(lab: &Lab, actor: &str, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
     lab.sent.lock().clear();
     let (bridge, call) = (lab.bridge.clone(), call_of(actor, &args));
     let def = find("agents", &call.action).unwrap();
+    let chat = lab.ctx.chat.get().unwrap();
+    if let Some(thread) = actor.strip_prefix("thread:") {
+        in_chat::tests::works(chat, &lab.factory, thread).await;
+        let running = tokio::spawn(async move { bridge.run(call, def).await });
+        let card = in_chat::tests::card(chat).await;
+        in_chat::tests::answer(chat, &card, allow, None).await;
+        return (in_chat::tests::asked_of(&card), running.await.unwrap());
+    }
     let running = tokio::spawn(async move { bridge.run(call, def).await });
     let question = sent_event(&lab.sent, "mcp:confirm").await;
     lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
@@ -187,8 +203,19 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
         let error = error(run(&lab, create(more)).await);
         assert!(error.contains(words), "{error}");
     }
-    // Nothing the caller has not itself: no question.
-    run(&lab, create(json!({ "name": "plain-one", "model": "sonnet" }))).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    // Nothing the caller has not itself: asked all the same, as whoever starts it sees nothing of what it is told.
+    change(&lab.ctx, |s| s["settings"]["agentToolsConfirm"] = json!(true));
+    let plain = create(json!({ "name": "plain-one", "model": "sonnet" }));
+    let (question, answer) = asked(&lab, "plain", plain.clone(), false).await;
+    assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_CREATE), Some("plain-one")));
+    assert!(question["diff"].as_str().unwrap().contains("\n+Run them.\n"), "{question}");
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    assert!(!file(&lab, "plain-one").exists());
+    asked(&lab, "plain", plain, true).await.1.unwrap();
+    // Settings > Agents may turn that question off, not the one about more rights.
+    change(&lab.ctx, |s| s["settings"]["agentToolsConfirm"] = json!(false));
+    lab.sent.lock().clear();
     assert!(text(&lab, "plain-one").contains("\nmodel: sonnet\n"));
     // Without a provider the agent gets the caller's.
     run_as(&lab, "codex", create(json!({ "name": "coder", "model": "gpt-x" }))).await.unwrap();
@@ -206,6 +233,9 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
 #[tokio::test]
 async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
     let lab = lab();
+    let skill = lab.ctx.data_dir.join("home/.claude/skills/lint");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: lint\ndescription: Lints.\n---\nLint.\n").unwrap();
     let face = json!({ "displayName": " Code reviewer ", "title": "Finds real problems", "starters": ["Check my changes, please"],
         "icon": "eye", "color": "#a9c49a" });
     let with = |action: &str, more: &Value| {
@@ -255,6 +285,8 @@ async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
         (json!({ "starters": ["Deploy it"] }), CONFIRM_AGENT_FACE),
         (json!({ "displayName": "Tester", "permission": "auto" }), CONFIRM_AGENT_PRIVILEGED),
         (json!({ "instructions": "Be brief." }), CONFIRM_AGENT_INSTRUCTIONS),
+        (json!({ "skills": ["lint"] }), CONFIRM_AGENT_SKILLS),
+        (json!({ "skills": ["lint"], "displayName": "Tester" }), CONFIRM_AGENT_PRIVILEGED),
     ] {
         let (question, _) = asked(&lab, "plain", with("update", &more), false).await;
         assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(key), Some("Code reviewer (reviewer)")));
@@ -426,7 +458,7 @@ async fn start_from_a_depth_one_thread_asks() {
     let lab = lab();
     let (question, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
     assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_SPAWN), Some("reviewer")));
-    assert_eq!(question["params"]["reasons"], format!("{SPAWN_NON_ROOT}, {SPAWN_DEPTH_TWO}"));
+    assert_eq!(reasons(&question), SPAWN_NON_ROOT);
     assert_eq!((&question["params"]["project"], &question["params"]["launch"]), (&json!("Proj"), &json!("Claude Code, Pytaj")));
     assert_eq!(question["prompt"], "Review it.");
     assert_eq!(answer, Ok(json!({ "denied": true })));
@@ -469,7 +501,7 @@ async fn running_agent_cells_count_against_the_project_limit() {
 async fn other_provider_asks_and_paused_refuses() {
     let lab = lab();
     let (question, answer) = asked(&lab, "codex", start_args("unimux:reviewer"), false).await;
-    assert_eq!(question["params"]["reasons"], SPAWN_OTHER_PROVIDER);
+    assert_eq!(reasons(&question), SPAWN_OTHER_PROVIDER);
     assert_eq!(answer, Ok(json!({ "denied": true })));
     // The user's own full access is not an agent's to use, nor a provider that asks nobody.
     write(&lab, "root", &REVIEWER.replace("reviewer", "root").replace("ask", "full"));
@@ -492,7 +524,7 @@ async fn start_in_another_project_asks_and_shows_project_and_prompt() {
     let prompt = format!("Read it all.\n{}\nThen push.", "x".repeat(100_000));
     (args["projectId"], args["prompt"]) = (json!("q"), json!(prompt));
     let (question, answer) = asked(&lab, "plain", args.clone(), false).await;
-    assert_eq!((&question["params"]["reasons"], &question["params"]["project"]), (&json!(SPAWN_OTHER_PROJECT), &json!("Shop")));
+    assert_eq!((reasons(&question), &question["params"]["project"]), (json!(SPAWN_OTHER_PROJECT), &json!("Shop")));
     assert_eq!(question["prompt"], json!(prompt), "all of it");
     assert_eq!(answer, Ok(json!({ "denied": true })));
     // Its own project by its ID is no other one.
@@ -500,6 +532,46 @@ async fn start_in_another_project_asks_and_shows_project_and_prompt() {
     args["projectId"] = json!("p");
     run(&lab, args).await.unwrap();
     assert!(last(&lab.sent, "mcp:confirm").is_none());
+}
+
+/// The project of the caller got another folder: what it starts there would work where it does not work itself.
+#[tokio::test]
+async fn a_start_in_another_folder_than_the_callers_asks() {
+    let lab = lab();
+    let (question, _) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
+    assert_eq!(reasons(&question), SPAWN_NON_ROOT);
+    let (own, other) = (lab.ctx.data_dir.join("project"), lab.ctx.data_dir.join("other"));
+    std::fs::create_dir(&other).unwrap();
+    change(&lab.ctx, |s| s["projects"][0]["path"] = json!(other));
+    let (question, answer) = asked(&lab, &actor(MINE), start_args("unimux:reviewer"), false).await;
+    assert_eq!(reasons(&question), SPAWN_OTHER_PROJECT);
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+
+    // A worktree of the project is in it, one of the folder before is not.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&own).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "1",
+    ]);
+    let worktree = lab.ctx.data_dir.join("project-wt-x");
+    git(&["worktree", "add", "-q", &worktree.to_string_lossy()]);
+    let caller = Caller { dir: Some(worktree.to_string_lossy().into()), ..caller_of(&lab.bridge, &actor(MINE)).await.unwrap() };
+    assert_eq!(project_around(&lab.bridge, &caller).await, None);
+    change(&lab.ctx, |s| s["projects"][0]["path"] = json!(own));
+    assert_eq!(project_around(&lab.bridge, &caller).await.as_deref(), Some("p"));
 }
 
 /// The answer holds for the provider, model and permission of the question.
@@ -530,7 +602,7 @@ async fn a_cell_that_may_ask_does_not_start_a_freer_agent_unseen() {
     let lab = lab();
     write(&lab, "free", &REVIEWER.replace("reviewer", "free").replace("permission: ask", "permission: auto"));
     let (question, _) = asked(&lab, "plain", start_args("unimux:free"), false).await;
-    assert_eq!(question["params"]["reasons"], SPAWN_HIGHER_PERMISSION);
+    assert_eq!(reasons(&question), SPAWN_HIGHER_PERMISSION);
     change(&lab.ctx, |s| s["profiles"][0]["args"] = json!("--dangerously-skip-permissions"));
     lab.sent.lock().clear();
     run(&lab, start_args("unimux:reviewer")).await.unwrap();
@@ -666,8 +738,7 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
 
 #[test]
 fn the_reasons_are_translated() {
-    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_DEPTH_TWO, SPAWN_OTHER_PROJECT, SPAWN_TARGET]
-    {
+    for key in [SPAWN_NON_ROOT, SPAWN_OTHER_PROVIDER, SPAWN_HIGHER_PERMISSION, SPAWN_OTHER_PROJECT, SPAWN_TARGET, SPAWN_WHY] {
         assert_ne!(translate("en", key, &[]), key);
     }
 }

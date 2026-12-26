@@ -19,7 +19,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -128,13 +128,23 @@ pub struct AppCall {
     pub pinned: Value,
     /// A question of this call ran out of time: the app sets it, so that the agent does not hear that the user refused.
     pub unanswered: Arc<AtomicBool>,
+    /// What the user wrote with a no to a question of this call ([`Said::Refused`]): the app sets it, for the agent.
+    pub refusal: Arc<Mutex<Option<String>>>,
+    /// Fires when nobody waits for this call of an Agent mode thread any more: the question that is open then goes with it. Never
+    /// for a cell.
+    pub gone: CancellationToken,
+    /// The user has to be asked before anything happens, whatever the settings and the handler say by now
+    /// ([`AppActions::owes_question`]); false again once they were.
+    pub owed: Arc<AtomicBool>,
 }
 
 /// What became of a question to the user. Only [`Said::Yes`] lets the action run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Yes,
     No,
+    /// No, with what the agent is to hear about it: the user's own words, marked as theirs.
+    Refused(String),
     /// Nobody answered in time.
     Nothing,
 }
@@ -149,6 +159,7 @@ pub const UNANSWERED: &str = "no answer";
 pub fn denial(said: Said) -> Value {
     match said {
         Said::Nothing => json!({ "denied": true, "reason": NO_ANSWER }),
+        Said::Refused(reason) => json!({ "denied": true, "reason": reason }),
         Said::Yes | Said::No => json!({ "denied": true }),
     }
 }
@@ -174,6 +185,26 @@ pub struct ConfirmText {
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
+    /// The run asks this question itself, once it knows what to name in it, so it is not asked before the run.
+    pub asked_by_run: bool,
+    /// The argument with the ID of what the question is about: a card names it and leaves the ID out.
+    pub about: Option<&'static str>,
+    /// What the user has to know beside the question, one sentence each: a key with its parameters.
+    pub notes: Vec<(&'static str, Vec<(&'static str, String)>)>,
+    /// The files the change runs, with what is in them.
+    pub files: Vec<AskedFile>,
+}
+
+/// A file of a question ([`ConfirmText::files`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AskedFile {
+    pub path: String,
+    /// Its start when `truncated`, nothing when `binary`.
+    pub text: String,
+    /// The size of the whole file.
+    pub bytes: u64,
+    pub truncated: bool,
+    pub binary: bool,
 }
 
 impl ConfirmText {
@@ -186,6 +217,10 @@ impl ConfirmText {
             prompt: None,
             input: Value::Null,
             pinned: Value::Null,
+            asked_by_run: false,
+            about: None,
+            notes: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -213,6 +248,18 @@ impl ConfirmText {
         self
     }
 
+    /// The argument with the ID of what `def` is about ([`Self::about`]): the first one it cannot go without.
+    pub fn of(mut self, def: &ActionDef) -> Self {
+        self.about = def.fields.iter().find(|(_, kind, required)| *required && *kind == FieldKind::Id).map(|(name, _, _)| *name);
+        self
+    }
+
+    /// One more sentence beside the question ([`Self::notes`]).
+    pub fn note<const N: usize>(mut self, key: &'static str, params: [(&'static str, String); N]) -> Self {
+        self.notes.push((key, params.into()));
+        self
+    }
+
     /// What an agent will be told ([`Self::prompt`]).
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt = Some(prompt.into());
@@ -225,7 +272,8 @@ pub trait AppActions: Send + Sync + 'static {
     /// Runs a checked, allowed action and answers with its compact result (`{"denied": true}` when a question the handler
     /// asked itself was denied).
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>>;
-    /// Asks the user in the main window (2 minutes without an answer: [`Said::Nothing`]).
+    /// Asks the user: about a cell in a dialog of the main window, about an Agent mode thread in its chat. No answer in time is
+    /// [`Said::Nothing`].
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said>;
     /// One entry of the AI panel's Activity list: outcome `ok`, `denied`, [`UNANSWERED`] or the error text (clipped).
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
@@ -247,6 +295,23 @@ pub trait AppActions: Send + Sync + 'static {
     /// the pause is about (`chat show`).
     fn checks_pause(&self, _def: &'static ActionDef) -> bool {
         false
+    }
+    /// Whether the provider of an Agent mode thread left out its own question about this call because unimux would ask
+    /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call;
+    /// an error refuses a call that comes too long after.
+    fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
+        Ok(false)
+    }
+    /// The profile in the text of a question: by its name, and that its CLI asks nobody when it has full access.
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        let profiles = state.get("profiles").and_then(Value::as_array).into_iter().flatten();
+        let name = profiles.filter(|profile| profile["id"] == *profile_id).find_map(|profile| profile["name"].as_str());
+        name.unwrap_or(profile_id).to_string()
+    }
+    /// `question` about a text of the agent `from` that goes to the agent `to` (token keys): with what tells the receiver from
+    /// others of its name, and with why the user is asked whatever the settings say.
+    fn about_receiver(&self, _from: &str, _to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
+        Box::pin(async move { (Gate::Confirm, question) })
     }
     /// The project of an Agent mode thread (its token key); the state has only those of the cells.
     fn thread_project(&self, _actor: &str) -> Option<String> {
@@ -277,7 +342,7 @@ pub const RETRY_WAIT: Duration = Duration::from_secs(60);
 pub const STILL_RUNNING: &str = "Still running from your earlier call; it is not started again. Its outcome goes to your MCP \
 inbox (read_inbox) when you have one and to the AI panel's Activity. Retry later to get it.";
 
-/// Whether unimux asks before an agent removes, pushes or writes to servers ([`agent_tools_of`]).
+/// Whether unimux asks before an agent removes, pushes or writes to servers, by the rule of [`agent_tools_of`].
 pub fn confirm_on(state: &Value) -> bool {
     agent_tools_of(&state["settings"]).asks
 }
@@ -371,6 +436,12 @@ const ANY_TARGET: [&str; 19] = [
 /// by its ID.
 fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
     let id = args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty())?;
+    Some(name_of(state, key, id).unwrap_or_else(|| id.to_string()))
+}
+
+/// What the state calls the item with the ID `id` in the argument `key`; `None` for one it does not know or that has no name.
+pub fn name_of(state: &Value, key: &str, id: &str) -> Option<String> {
+    let key = if key == "sshHostId" { "hostId" } else { key };
     let named = match NAMED.iter().find(|(k, _, _)| *k == key) {
         Some((_, list, field)) => name_in(state, list, id, field),
         None if key == "gridId" => grid_name(state, id),
@@ -378,7 +449,7 @@ fn field_text(state: &Value, args: &Value, key: &str) -> Option<String> {
         None if key == "itemId" => name_in(state, "notes", id, "name").or_else(|| name_in(state, "snippets", id, "name")),
         None => None,
     };
-    Some(named.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| id.to_string()))
+    named.filter(|name| !name.trim().is_empty())
 }
 
 /// The caller's own folder (git's default): its worktree, else its start folder, else its project's.
@@ -431,7 +502,37 @@ struct Entry {
     running: bool,
     /// A caller gave up before the answer: the outcome goes to [`AppActions::late`].
     abandoned: bool,
+    /// The callers that wait for the answer now.
+    waiting: usize,
+    /// [`AppCall::gone`], for a thread.
+    gone: Option<CancellationToken>,
     answer: Answer,
+}
+
+/// A caller that waits for the answer of an entry. An identical call may wait with it: only without any of them is the work
+/// abandoned and the question taken back.
+struct Waiting(Arc<Mutex<Entry>>);
+
+impl Waiting {
+    fn new(entry: Arc<Mutex<Entry>>) -> Self {
+        entry.lock().waiting += 1;
+        Self(entry)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let gone = {
+            let mut entry = self.0.lock();
+            entry.waiting -= 1;
+            let is_left = entry.waiting == 0 && entry.running;
+            entry.abandoned |= is_left;
+            entry.gone.clone().filter(|_| is_left)
+        };
+        if let Some(gone) = gone {
+            gone.cancel();
+        }
+    }
 }
 
 /// Who may use the app tools at all: a cell with MCP, or an Agent mode thread (its token ends with the thread).
@@ -453,17 +554,20 @@ impl AppTools {
     }
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
-    /// `gate` (Settings > Advanced may turn [`Gate::Confirm`] off). A denial is recorded in Activity, and `Err` answers the call.
+    /// `gate` (Settings > Advanced may turn [`Gate::Confirm`] off, but not for a call that owes a question, [`Self::owes`]). A
+    /// denial is recorded in Activity, and `Err` answers the call.
+    #[allow(clippy::too_many_arguments)]
     pub async fn team_confirm(
         &self,
         state: &Value,
         cell: &str,
         gate: Gate,
+        owed: bool,
         group: &str,
         action: &str,
         text: ConfirmText,
     ) -> Result<(), Value> {
-        if !asks(gate, state) {
+        if !owed && !asks(gate, state) {
             return Ok(());
         }
         let target = text.target.clone();
@@ -474,6 +578,21 @@ impl AppTools {
         let denial = denial(said);
         self.app.record(cell, group, action, &target, denied_outcome(&denial));
         Err(denial)
+    }
+
+    /// Whether this call of a team tool owes the user a question ([`AppActions::owes_question`]).
+    pub fn owes(&self, cell: &str, tool: &str, args: &Value) -> Result<bool, OpError> {
+        self.app.owes_question(&call_of(cell, tool, "", args.clone()))
+    }
+
+    /// [`AppActions::profile_text`].
+    pub fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        self.app.profile_text(state, profile_id)
+    }
+
+    /// [`AppActions::about_receiver`].
+    pub async fn about_receiver(&self, from: &str, to: &str, question: ConfirmText) -> (Gate, ConfirmText) {
+        self.app.about_receiver(from, to, question).await
     }
 
     /// The Activity entry of a team tool's change: `ok` or the error text (clipped like the registry's).
@@ -506,6 +625,14 @@ impl AppTools {
         if admitted(a, cell) { schema::group_tools() } else { &[] }
     }
 
+    /// Forgets that the call of a group tool owes a question ([`AppActions::owes_question`]): it is refused before it gets there.
+    fn forget_question(&self, cell: &str, group: &str, args: &Value) {
+        let def = args["action"].as_str().and_then(|action| find(group, action));
+        if let Some(parsed) = def.and_then(|def| schema::action_schema(def).parse(args).ok()) {
+            let _ = self.owes(cell, group, &parsed);
+        }
+    }
+
     /// Runs a group tool for the cell of `ctx`.
     pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
         let state = a.state();
@@ -527,32 +654,32 @@ impl AppTools {
         // A read whose arguments change something (a query that writes) runs the way a change does.
         let changes = def.gate == Gate::Read && self.app.changes(def, &parsed);
         let gate = if changes { Gate::Write } else { def.gate };
+        let mut call = AppCall { progress: ctx.progress.clone(), ..call_of(&cell, def.group, def.action, parsed) };
+        // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
+        let owed = self.app.owes_question(&call)?;
         if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
             return fail(crate::service::PAUSED);
         }
-        if let Some(text) = refused(&*self.app, &state, &cell, def, &parsed) {
+        if let Some(text) = refused(&*self.app, &state, &cell, def, &call.args) {
             return fail(text);
         }
-        let target = target_of(&state, &cell, def, &parsed);
-        let mut call = AppCall {
-            cell: cell.clone(),
-            group: def.group.to_string(),
-            action: def.action.to_string(),
-            args: parsed,
-            cancel: CancellationToken::new(),
-            progress: ctx.progress.clone(),
-            pinned: Value::Null,
-            unanswered: Arc::default(),
-        };
+        let target = target_of(&state, &cell, def, &call.args);
+        call.owed.store(owed, Ordering::SeqCst);
+        let is_thread = cell.starts_with(THREAD_ACTOR_PREFIX);
         if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
+            if is_thread {
+                call.gone = ctx.cancel.clone();
+            }
             let run = self.app.run(call, def).shared();
-            return self.wait(run, None, ctx).await;
+            return self.wait(run, ctx).await;
         }
-        let ask = asks(gate, &state);
+        // The settings may have changed since the provider left the question to unimux.
+        let ask = asks(gate, &state) || owed && matches!(gate, Gate::Confirm | Gate::AlwaysConfirm);
         let key = (def.idempotent || changes)
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
-        let entry = self.entry(key, def, call, target, ask);
+        let waiting = self.entry(key, def, call, target, ask, is_thread);
+        let entry = waiting.0.clone();
         let (answer, retry) = {
             let mut e = entry.lock();
             // A retry of a change still running after its first client gave up takes the outcome over for a while (no inbox
@@ -562,15 +689,14 @@ impl AppTools {
             (e.answer.clone(), retry)
         };
         if !retry {
-            return self.wait(answer, Some(entry), ctx).await;
+            return self.wait(answer, ctx).await;
         }
-        if let Ok(r) = tokio::time::timeout(self.retry_wait, self.wait(answer, Some(entry.clone()), ctx)).await {
+        if let Ok(r) = tokio::time::timeout(self.retry_wait, self.wait(answer, ctx)).await {
             return r;
         }
         let answer = {
-            let mut e = entry.lock();
+            let e = entry.lock();
             if e.running {
-                e.abandoned = true;
                 return Ok(json!({ "running": true, "note": STILL_RUNNING }));
             }
             e.answer.clone()
@@ -581,7 +707,15 @@ impl AppTools {
     /// The running or remembered entry of an identical change, else a new one whose work runs as its own task. A finished
     /// change is remembered only when its client gave up before the answer, and only for the first retry: a call whose
     /// answer arrived is never replayed (a second push after a new commit pushes again).
-    fn entry(&self, key: Option<String>, def: &'static ActionDef, call: AppCall, target: String, ask: bool) -> Arc<Mutex<Entry>> {
+    fn entry(
+        &self,
+        key: Option<String>,
+        def: &'static ActionDef,
+        call: AppCall,
+        target: String,
+        ask: bool,
+        is_thread: bool,
+    ) -> Waiting {
         let now = Instant::now();
         let mut book = self.book.lock();
         book.retain(|_, e| {
@@ -594,14 +728,16 @@ impl AppTools {
             if !found.lock().running {
                 book.remove(k);
             }
-            return found;
+            return Waiting::new(found);
         }
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<Value, OpError>>();
         let answer: Answer =
             async move { rx.await.unwrap_or_else(|_| Err(OpError::message("The operation ended before it answered."))) }
                 .boxed()
                 .shared();
-        let entry = Arc::new(Mutex::new(Entry { at: now, running: true, abandoned: false, answer }));
+        let gone = is_thread.then(|| call.gone.clone());
+        let entry = Arc::new(Mutex::new(Entry { at: now, running: true, abandoned: false, waiting: 0, gone, answer }));
+        let waiting = Waiting::new(entry.clone());
         if let Some(k) = &key {
             book.insert(k.clone(), entry.clone());
         }
@@ -630,12 +766,12 @@ impl AppTools {
             }
             let _ = tx.send(result);
         });
-        entry
+        waiting
     }
 
     /// Waits for an answer: progress while the client asked for it, the client's cancellation ends the wait (a change keeps
     /// running, its outcome then goes to [`AppActions::late`]).
-    async fn wait(&self, answer: Answer, entry: Option<Arc<Mutex<Entry>>>, ctx: &CallCtx) -> Result<Value, OpError> {
+    async fn wait(&self, answer: Answer, ctx: &CallCtx) -> Result<Value, OpError> {
         let started = Instant::now();
         let every = ctx.progress_every.max(Duration::from_millis(1));
         let mut tick = tokio::time::interval_at(started + every, every);
@@ -643,22 +779,32 @@ impl AppTools {
         loop {
             tokio::select! {
                 r = &mut answer => return r,
-                _ = ctx.cancel.cancelled() => {
-                    if let Some(e) = &entry {
-                        let mut e = e.lock();
-                        if e.running {
-                            e.abandoned = true;
-                        }
-                    }
-                    return Err(OpError::Aborted);
-                }
+                _ = ctx.cancel.cancelled() => return Err(OpError::Aborted),
                 _ = tick.tick() => {
                     if let Some(progress) = &ctx.progress {
-                        progress(started.elapsed().as_secs() as f64, 600.0, "running".to_string());
+                        // The user may take longer than any total named before.
+                        let waited = started.elapsed();
+                        progress(waited.as_secs() as f64, (waited + every).as_secs_f64().ceil().max(600.0), "running".to_string());
                     }
                 }
             }
         }
+    }
+}
+
+fn call_of(cell: &str, group: &str, action: &str, args: Value) -> AppCall {
+    AppCall {
+        cell: cell.to_string(),
+        group: group.to_string(),
+        action: action.to_string(),
+        args,
+        cancel: CancellationToken::new(),
+        progress: None,
+        pinned: Value::Null,
+        unanswered: Arc::default(),
+        refusal: Arc::default(),
+        gone: CancellationToken::new(),
+        owed: Arc::default(),
     }
 }
 
@@ -687,13 +833,19 @@ async fn work(
     let target = text.target.clone();
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
-    if ask {
-        let said = app.confirm(&cell, text.with_input(call.args.clone())).await;
+    if ask && !text.asked_by_run {
+        let question = app.confirm(&cell, text.with_input(call.args.clone()).of(def));
+        let said = tokio::select! {
+            biased;
+            said = question => said,
+            () = call.gone.cancelled() => Said::Nothing,
+        };
         if said != Said::Yes {
             let denial = denial(said);
             app.record(&cell, &group, &action, &target, denied_outcome(&denial));
             return (target, Ok(denial));
         }
+        call.owed.store(false, Ordering::SeqCst);
     }
     let result = app.run(call, def).await;
     let outcome = match &result {
