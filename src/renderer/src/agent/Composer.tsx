@@ -39,6 +39,7 @@ import { QueuePanel } from './QueuePanel';
 import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
 import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
+import { shownTitle } from './machineLine';
 import { isStarting, useThread } from './threadIndex';
 import { heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
@@ -566,7 +567,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
     toast(say('Nie udało się zatrzymać agenta: {error}', { error: errorText(error) }), 'error');
   }
 
-  useLibraryTarget(threadId, thread?.title ?? '', field, (text, now) => {
+  useLibraryTarget(threadId, shownTitle(thread ?? ''), field, (text, now) => {
     const { starting, due } = contentOf(threadId);
     if (now && !starting && !due) void send({ text, attachments: [] });
     else insertText(threadId, field, text);

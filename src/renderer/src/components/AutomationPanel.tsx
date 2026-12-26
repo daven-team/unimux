@@ -726,7 +726,7 @@ function ActivityView({ ctx, projectId }: { ctx: Ctx; projectId: string }) {
   // An agent may have many threads: here each goes by its title.
   const who = (cellId?: string) => {
     const thread = ctx.threadOf.get(cellId ?? '');
-    return <><Mark agent={ctx.markOf(cellId)} /><Name>{thread ? shownTitle(thread.title) || tr('Nowy czat') : name(cellId)}</Name></>;
+    return <><Mark agent={ctx.markOf(cellId)} /><Name>{thread ? shownTitle(thread) || tr('Nowy czat') : name(cellId)}</Name></>;
   };
   if (!shown.length) return <PanelEmpty className="team-empty"><p>{tr('Brak aktywności')}</p></PanelEmpty>;
   return <div data-testid="team-box" className="team-scroll"><ol className="team-events">

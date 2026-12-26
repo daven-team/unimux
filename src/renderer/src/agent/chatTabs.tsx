@@ -38,7 +38,7 @@ function Face({ chatKey }: PartProps) {
 
 function Title({ chatKey }: PartProps) {
   const { thread, agent } = useChat(chatKey);
-  return shownTitle(thread?.title ?? '') || agent.name;
+  return shownTitle(thread ?? '') || agent.name;
 }
 
 function Mark({ chatKey }: PartProps) {
@@ -64,7 +64,7 @@ export function ChatTabs(): null {
   const threads = useThreads();
   const front = useAgentUi(frontOf);
   const { thread, agent } = useChat(front ?? DRAFT);
-  const frontName = front === null ? null : [shownTitle(thread?.title ?? ''), agent.name].filter(Boolean).join(', ');
+  const frontName = front === null ? null : [shownTitle(thread ?? ''), agent.name].filter(Boolean).join(', ');
 
   const chats = useMemo((): OpenChat[] => {
     const agentMode = agentModeSettingsOf(settings);

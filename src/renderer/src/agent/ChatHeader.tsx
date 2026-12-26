@@ -98,7 +98,7 @@ function ParentLink({ threadId }: { threadId: string }) {
   const { name } = useAgent(parent?.agentRef ?? '', parent?.provider);
   if (!parent) return null;
   return (
-    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={shownTitle(parent.title) || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
+    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={shownTitle(parent) || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
       {name}
     </Button>
   );
@@ -194,7 +194,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
   }, [thread.provider, isOwnModel, reported]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isRenaming, setRenaming] = useState(false);
   const { name } = useAgent(thread.agentRef, thread.provider);
-  const title = shownTitle(thread.title);
+  const title = shownTitle(thread);
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const items = (): MenuItem[] => [
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },

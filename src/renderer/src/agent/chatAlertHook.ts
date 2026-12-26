@@ -57,10 +57,10 @@ const readName = (agentRef: string): Promise<void> =>
   Promise.race([readAgentLooks([agentRef]), new Promise<void>((resolve) => { setTimeout(resolve, WORDS_WAIT_MS); })]).catch(() => undefined);
 
 function itemOf(thread: ChatThread, { event, errorCode, tookMs }: ChatAlert): AlertItem {
-  const { id, title, agentRef, projectId, asks, lastMessage } = thread;
+  const { id, agentRef, projectId, asks, lastMessage } = thread;
   const projectName = getS().projects.find((p) => p.id === projectId)?.name ?? '';
   return {
-    event, cellId: '', threadId: id, label: nameOfAgent(agentRef), title: shownTitle(title), projectId, projectName, tabId: '', tabName: '',
+    event, cellId: '', threadId: id, label: nameOfAgent(agentRef), title: shownTitle(thread), projectId, projectName, tabId: '', tabName: '',
     errorCode, took: tookMs, text: event === 'attention' ? asks?.text : lastMessage?.from === 'agent' ? lastMessage.text : undefined,
     asks: event === 'attention' ? asks?.kind : undefined,
   };

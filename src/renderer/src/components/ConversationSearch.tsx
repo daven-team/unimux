@@ -7,7 +7,7 @@ import { markText, normalizeFolder, parseTerms, type ConvHit, type ConvQuery, ty
 import { CLI_NAMES } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
 import { formatAgo } from '../../../shared/i18n';
-import { machineTextOf, machineTitle } from '../../../shared/machineText';
+import { isMachineText } from '../../../shared/machineText';
 import { modelText } from '../agent/chatText';
 import { machineLine, shownTitle } from '../agent/machineLine';
 import { copySessionId, focusedCellUse, openCellOf, resumeConversation, type FocusedUse } from '../conversationSearch';
@@ -37,12 +37,13 @@ function Marked({ text, marks }: { text: string; marks: Array<[number, number]> 
   return <>{out}</>;
 }
 
-/** What unimux wrote to the agent, by its first words: a part of a message may be cut anywhere behind them. */
-const isMachine = ({ role, text }: { role: 'user' | 'assistant'; text: string }): boolean => role === 'user' && (machineTextOf(text) ?? machineTitle(text)) !== null;
+interface Said { role: 'user' | 'assistant'; text: string; cut?: boolean }
 
-function Role({ role, text }: { role: 'user' | 'assistant'; text: string }) {
+const isMachine = ({ role, text, cut }: Said): boolean => role === 'user' && isMachineText(text, cut);
+
+function Role({ role, text, cut }: Said) {
   const { tr } = useI18n();
-  const isByUser = role === 'user' && !isMachine({ role, text });
+  const isByUser = role === 'user' && !isMachine({ role, text, cut });
   return <span className={`conv-role ${isByUser ? 'user' : 'assistant'}`}>{isByUser ? tr('Ty') : role === 'user' ? 'unimux' : tr('Agent')}</span>;
 }
 
@@ -249,7 +250,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 {h.snippets.map((sn) => (
                   <div key={sn.index} className="conv-snippet"
                     onMouseDown={(e) => { e.stopPropagation(); setSel(i); setFocusIndex(sn.index); }}>
-                    <Role role={sn.role} text={sn.text} />
+                    <Role role={sn.role} text={sn.text} cut={!sn.before && sn.after} />
                     <span className="conv-snippet-text">{sn.before ? '… ' : ''}<Marked text={sn.text} marks={sn.marks} />{sn.after ? ' …' : ''}</span>
                   </div>
                 ))}
@@ -289,7 +290,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 {transcript?.file === current.file && transcript.data.messages.map((m, i) => (
                   <div key={i} data-testid="conv-msg" data-state={i === target ? 'target' : undefined} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
                     <div className="conv-msg-head">
-                      <Role role={m.role} text={m.text} />
+                      <Role role={m.role} text={m.text} cut={m.cut} />
                       {m.ts > 0 && <span>{new Date(m.ts).toLocaleString(language)}</span>}
                     </div>
                     {isMachine(m)

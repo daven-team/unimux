@@ -92,7 +92,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
     const entry: PaletteEntry = {
       id: `thread:${thread.id}`,
       kind: tr(needsYou ? 'Czeka na Ciebie' : 'Czat'),
-      title: shownTitle(thread.title) || tr('Nowy czat'),
+      title: shownTitle(thread) || tr('Nowy czat'),
       icon: needsYou ? 'bell' : <AgentAvatar agent={shown} mood={moodOf([thread], shown)} size="xs" />,
       desc: `${name} · ${project.name}`,
       run: () => inChat((ui) => ui.openThread(thread.id)),

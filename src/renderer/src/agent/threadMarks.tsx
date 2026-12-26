@@ -60,5 +60,5 @@ export function UnreadBadge({ count }: { count: number }) {
 /** The title of a thread; a new one has none until its first turn. */
 export function useThreadTitle(): (thread: ChatThread) => string {
   const { tr } = useI18n();
-  return ({ title }) => shownTitle(title) || tr('Nowy czat');
+  return (thread) => shownTitle(thread) || tr('Nowy czat');
 }

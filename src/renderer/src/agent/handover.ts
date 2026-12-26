@@ -11,10 +11,11 @@ import { tr } from '../i18n';
 import { setAppMode } from '../shell/appModeActions';
 import { askChoice, getS, getUi, setUi, toast } from '../store';
 import { terminals } from '../terminals/TerminalManager';
-import { BUILTIN } from './agentDirectory';
+import { BUILTIN, nameOfAgent } from './agentDirectory';
 import { openThread } from './agentUi';
 import { chatFailure } from './chatCall';
 import { failureOf, failureText, type ChatFailure } from './chatErrors';
+import { shownTitle } from './machineLine';
 import { noteThread, whenThread } from './threadIndex';
 
 /** The service merges thread changes for 100 ms, so right after an answer the index may still show an older status. */
@@ -25,9 +26,9 @@ const BUSY: readonly ThreadStatus[] = ['starting', 'resuming', 'working', 'needs
 export const canHandOver = (provider: ProviderId): boolean => isCliId(provider);
 
 export function handoffSessionInfo(h: TerminalHandoff, thread: ChatThread): SessionInfo {
-  const { title, createdAt, updatedAt, worktree, agentRef } = thread;
+  const { createdAt, updatedAt, worktree, agentRef } = thread;
   return {
-    cli: h.provider, id: h.sessionId, cwd: h.cwd, title, startedAt: createdAt, updatedAt,
+    cli: h.provider, id: h.sessionId, cwd: h.cwd, title: shownTitle(thread), startedAt: createdAt, updatedAt,
     ...(worktree ? { worktree: { ...worktree, label: worktree.branch, exists: true } } : {}),
     // A built-in agent is the profile of the cell.
     ...(agentRef && !agentRef.startsWith(BUILTIN) ? { agentRef } : {}),
@@ -52,7 +53,7 @@ export async function openInTerminal(thread: ChatThread): Promise<void> {
       if (result.ok) return resumeInCell(result.handoff, thread);
       if (result.code !== 'busy') return complain(result);
       if (!waits) {
-        const choice = await askChoice(tr('Agent pracuje'), thread.title, [
+        const choice = await askChoice(tr('Agent pracuje'), shownTitle(thread) || nameOfAgent(thread.agentRef), [
           { label: tr('Poczekaj do końca tury'), value: 'wait', primary: true },
           { label: tr('Przerwij teraz'), value: 'interrupt', danger: true },
         ]);
