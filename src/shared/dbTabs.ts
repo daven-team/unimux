@@ -216,16 +216,15 @@ export function cellCommit(input: { touched: boolean; asNull: boolean; text: str
 }
 
 /**
- * The transaction toggle of a SQL tab follows the session's state only: on while a transaction is open (BEGIN from the
- * toolbar or typed in the script), off after COMMIT / ROLLBACK (typed too) and after a reconnect. What switching it does.
+ * What "save only after a commit" of a SQL tab has to do with the session when it is switched off: a transaction with changes
+ * asks for its end, a failed one can only go back.
  */
-export function txToggle(tx: DbTxStatus | undefined, wantOn: boolean): 'begin' | 'ask' | 'rollback' | null {
-  const state = tx ?? 'idle';
-  if (wantOn) return state === 'idle' ? 'begin' : null;
-  if (state === 'transaction') return 'ask';
-  if (state === 'failed') return 'rollback';
-  return null;
+export function txEnding(tx: DbTxStatus): 'ask' | 'rollback' | null {
+  return tx === 'transaction' ? 'ask' : tx === 'failed' ? 'rollback' : null;
 }
+
+/** Whether a script opens its transaction itself (after comments too): another one around it would end or refuse it. */
+export const beginsTransaction = (sql: string): boolean => /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:begin|start\s+transaction)\b/i.test(sql);
 
 /** "id = 5" or "a = 1, b = 'x'": names the row of a failed edit. */
 export function keyLabel(key: DbRowKey): string {
@@ -325,10 +324,11 @@ export function columnWindow(widths: readonly number[], scrollLeft: number, view
 }
 
 /** A first width for a column from its name and type (the user can drag it wider). */
-export function defaultColumnWidth(name: string, kind: string): number {
+/** `typeName`: it stands after the name in the head. */
+export function defaultColumnWidth(name: string, kind: string, typeName = ''): number {
   const base = kind === 'bool' ? 70 : kind === 'int' || kind === 'bigint' || kind === 'float' || kind === 'numeric' ? 100
     : kind === 'uuid' ? 290 : kind === 'timestamp' || kind === 'timestamptz' ? 200 : kind === 'json' ? 260 : 180;
-  return Math.max(base, Math.min(320, 24 + name.length * 8));
+  return Math.max(base, Math.min(320, 28 + name.length * 8 + typeName.length * 6));
 }
 
 export const COLUMN_MIN = 48;

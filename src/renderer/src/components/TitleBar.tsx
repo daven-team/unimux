@@ -519,9 +519,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)}
                   style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="db" aria-selected={activeKey === `file:${doc.id}`}
-                  className={cx('workspace-tab file-tab db-tab-strip', activeKey === `file:${doc.id}` && 'is-active')}
+                  className={cx('workspace-tab file-tab db-tab-strip', activeKey === `file:${doc.id}` && 'is-active', doc.preview && 'is-preview')}
                   title={doc.relativePath}
-                  onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
+                  onClick={() => activateFile(doc.id)} onDoubleClick={() => { if (firstClick.current === `file:${doc.id}`) keepFile(doc.id); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
                   {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}

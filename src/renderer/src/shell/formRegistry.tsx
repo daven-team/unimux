@@ -12,10 +12,12 @@ export const NewFormContext = createContext<NewForm | null>(null);
 export interface FormEntry {
   title: MessageKey;
   load?: () => Promise<{ default: ComponentType }>;
+  /** It has the whole of the work and its own column (DetailForm); its name stands on its tab only. */
+  isWhole?: true;
 }
 
 export const NEW_FORMS: Record<NewFormKind, FormEntry> = {
-  dbConnection: { title: 'Nowe połączenie' },
+  dbConnection: { title: 'Nowe połączenie', load: () => import('../components/db/NewDbConnection'), isWhole: true },
   sshHost: { title: 'Nowy host' },
   sshKey: { title: 'Nowy klucz' },
   sshIdentity: { title: 'Nowa tożsamość' },

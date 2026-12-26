@@ -10,13 +10,13 @@ import './ActionButton.css';
  * ellipsis; the label stays its name and becomes its tooltip there.
  */
 export function ActionButton({ action, variant, size, collapses = false, className }: { action: Action; variant?: ButtonVariant; size?: Size; collapses?: boolean; className?: string }) {
-  const { label, icon, title, loading, disabled, testId, onClick } = action;
+  const { id, label, icon, title, loading, disabled, testId, onClick } = action;
   const onPointerEnter = ({ currentTarget: el }: PointerEvent<HTMLButtonElement>) => {
     const words = el.querySelector<HTMLElement>('.ui-button__label');
     if (title === undefined && collapses && words) el.title = words.offsetWidth === 0 || isCut(words) ? label : '';
   };
   return (
-    <Button variant={variant} size={size} className={cx(collapses && icon && 'ui-action-collapses', className)} icon={icon} title={title} loading={loading} disabled={disabled} testId={testId} aria-label={icon ? label : undefined} onPointerEnter={onPointerEnter} onClick={onClick}>
+    <Button variant={variant} size={size} className={cx(collapses && icon && 'ui-action-collapses', className)} icon={icon} title={title} loading={loading} disabled={disabled} testId={testId} data-action={id} aria-label={icon ? label : undefined} onPointerEnter={onPointerEnter} onClick={onClick}>
       {label}
     </Button>
   );

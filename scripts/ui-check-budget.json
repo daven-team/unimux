@@ -695,19 +695,11 @@
       "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
     },
     {
-      "class": "db-connection",
+      "class": "db-group",
       "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
     },
     {
-      "class": "db-column",
-      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
-    },
-    {
-      "class": "db-constraint",
-      "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
-    },
-    {
-      "class": "db-index",
+      "class": "db-object",
       "reason": "the type of a row in the database tree (DbPanel.tsx: db-${row.type})"
     },
     {

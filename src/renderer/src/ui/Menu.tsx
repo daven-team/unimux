@@ -170,6 +170,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
         aria-expanded={hasSub ? open : undefined}
         tabIndex={-1}
         data-sub={hasSub ? index : undefined}
+        data-action={item.id}
         data-testid={contextTestIds ? item.testId ?? 'context-menu-item' : item.testId}
         className={cx('ui-menu__item', item.danger && 'ui-menu__item--danger', open && 'is-open', demo === 'hover' && 'is-hover', demo === 'focus' && 'is-focus')}
         onMouseEnter={(e) => {

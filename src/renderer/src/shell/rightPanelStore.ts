@@ -50,6 +50,8 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   slots: Readonly<Record<string, HTMLElement>>;
   /** Those of them that the panel has taken in: what they hold can take the focus. */
   placed: Readonly<Record<string, true>>;
+  /** The place in the head of the panel for what its content says there (RightHead). */
+  head: HTMLElement | null;
   /** Counts the openings by key, which take the focus into the panel. */
   focusSeq: number;
 }
@@ -57,7 +59,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();

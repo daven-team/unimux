@@ -34,7 +34,12 @@
 .ui-form-more__body { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
 
 /* In the work: a column in the middle, the buttons right under the last field. The scroll bar stays at the edge. */
-@container (min-width: 600px) {
+@container (min-width: 480px) {
   .ui-detail-form__body { flex: 0 1 auto; padding: var(--space-8) calc((100% - var(--form-w)) / 2) var(--space-5); }
   .ui-detail-form__foot { padding: var(--space-4) calc((100% - var(--form-w)) / 2) var(--space-8); border-top: 0; }
+  .ui-detail-form__buttons { justify-content: flex-end; }
+  .ui-detail-form__submit { margin-left: 0; }
+  /* A closed "Więcej" at the end stands in one row with the buttons. */
+  .ui-detail-form__body:has(> .ui-form-more:last-child > .ui-form-more__toggle:last-child) + .ui-detail-form__foot:not(:has(> .ui-detail-form__problem)) { margin-top: calc(-1 * (var(--control-h-lg) + var(--space-5) + var(--space-2))); pointer-events: none; }
+  .ui-detail-form__buttons > * { pointer-events: auto; }
 }

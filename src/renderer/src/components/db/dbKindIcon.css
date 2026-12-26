@@ -1,5 +1,5 @@
 /* The database logos (DbKindIcon, colours in theme/brandColors.ts): the panel rows and the database tabs of the strip. */
-.db-kind-icon { display: block; flex: none; width: var(--icon-lg); height: var(--icon-lg); }
+.db-kind-icon { display: block; flex: none; }
 /* In the tab strip the logo keeps its 16px drawing box (scaled to the strip's 14px it would blur) and its colours. */
 .workspace-tabs .tab-type-icon:has(> .db-kind-icon) { width: var(--icon-lg); height: var(--icon-lg); opacity: 1; }
 .workspace-tabs .tab-type-icon .db-kind-icon { width: var(--icon-lg); height: var(--icon-lg); }

@@ -33,7 +33,7 @@ export interface RightDetailEntry {
 
 export const RIGHT_DETAILS: Record<RightDetailKind, RightDetailEntry> = {
   dbValue: { load: () => import('../components/db/ValueDetail'), canGrow: true },
-  dbConnection: {},
+  dbConnection: { load: () => import('../components/db/DbConnectionDetail') },
   redisKey: { canGrow: true },
   sshHost: {},
   sshKey: {},

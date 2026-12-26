@@ -12,7 +12,6 @@ import { patchChanges } from '../../shared/renderEquality';
 import type { McpInfo } from '../../shared/automation';
 import type { LoginTarget } from '../../shared/accounts';
 import type { CliId, CliStatusMap } from '../../shared/cliStatus';
-import type { DbKind } from '../../shared/db';
 import type { ProviderId } from '../../shared/providers';
 import type { ConvExportSource } from '../../shared/convExport';
 import { toast as showToast } from './ui/Toast';
@@ -37,8 +36,7 @@ export type Modal =
   | { kind: 'providerSignIn'; provider: ProviderId; method?: number }
   | { kind: 'broadcast'; projectId: string; tabId: string }
   /** 1.1.1: one prompt to several agent cells; `tabId` = the grid whose agents are checked first. */
-  | { kind: 'agentPrompt'; tabId?: string }
-  | { kind: 'dbConnection'; connectionId?: string; dbKind?: DbKind };
+  | { kind: 'agentPrompt'; tabId?: string };
 
 /** One group of a dialog's list: a heading, the names it covers and what will happen to them ('kept': nothing is lost). */
 export interface DialogGroup { key: string; title: string; names: string[]; note: string; tone: 'wait' | 'kept' }

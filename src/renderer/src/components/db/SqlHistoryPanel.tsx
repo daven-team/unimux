@@ -1,15 +1,17 @@
-// The tab "Historia" of the right panel beside a SQL editor (1.0.6): the statements this connection ran (kept by main on this computer), newest
-// first, with search, favourites and clearing. A click puts a statement at the editor's cursor, a double click (or Shift+Enter)
-// puts it there and runs it. "Zapisuj historię" turns recording off for every connection.
+// The tab "Historia" of the right panel beside a SQL editor (1.0.6): the statements this connection ran (kept by main on this
+// computer), newest first, with search and favourites. A click puts a statement at the editor's cursor, a double click (or Shift+Enter)
+// puts it there and runs it. "Zapisuj historię" (in "...") turns recording off for every connection.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchHistory, type DbHistoryItem } from '../../../../shared/dbHistory';
 import { historyChanged, onHistoryChanged } from '../../db/tabs';
+import { countOf } from '../../../../shared/dbCounts';
 import { useI18n } from '../../i18n';
+import { RightHead } from '../../shell/RightHead';
 import { askChoice, toast } from '../../store';
-import { Button, Checkbox, SearchField } from '../../ui';
+import { IconButton, SearchField } from '../../ui';
+import { useCodeHighlight } from '../../useCodeHighlight';
 
-/** The favourite mark: filled in the warning yellow when on. */
-const Star = ({ on }: { on: boolean }) => <span className={`db-star ${on ? 'on' : ''}`} aria-hidden="true">{on ? '★' : '☆'}</span>;
+
 
 /** Entries the list shows at most (the search reaches every one). */
 const SHOWN = 300;
@@ -48,8 +50,19 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionI
   const visible = useMemo(() => (entries && held.size ? entries.filter((e) => !held.has(e.id)) : entries), [entries, held]);
   useEffect(() => { shownIds.current = visible ? new Set(visible.map((e) => e.id)) : null; }, [visible]);
   const found = useMemo(() => searchHistory(visible ?? [], query, { starred }), [visible, query, starred]);
-  const time = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'medium' }), [language]);
-  const nf = useMemo(() => new Intl.NumberFormat(language), [language]);
+  const highlight = useCodeHighlight()?.highlightHtml;
+  const time = useMemo(() => {
+    const at = new Intl.DateTimeFormat(language, { timeStyle: 'short' });
+    const on = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
+    const near = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+    const dayOf = (moment: number) => new Date(moment).setHours(0, 0, 0, 0);
+    return (moment: number): string => {
+      const now = Date.now();
+      if (now - moment < 60_000) return tr('przed chwilą');
+      const days = Math.round((dayOf(now) - dayOf(moment)) / 86_400_000);
+      return days <= 0 ? at.format(moment) : days === 1 ? near.format(-1, 'day') : on.format(moment);
+    };
+  }, [language, tr]);
 
   const star = async (e: DbHistoryItem) => {
     const r = await window.mc.db.history.star(connectionId, e.id, !e.star);
@@ -72,39 +85,35 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionI
   };
 
   return (
-    <div className="db-history" data-testid="db-field-history" data-field="history">
-      <div className="db-history-tools">
-        <SearchField data-testid="db-field-history-search" data-field="history-search" placeholder={tr('Szukaj w historii…')} aria-label={tr('Szukaj w historii…')} value={query} onChange={setQuery} />
-        <Button variant="ghost" aria-pressed={starred} title={tr('Tylko ulubione')} aria-label={tr('Tylko ulubione')} onClick={() => setStarred((v) => !v)}><Star on={starred} /></Button>
-      </div>
+    <div className="db-history" data-testid="db-field-history">
+      <RightHead more={[
+        { id: 'history-starred', label: tr('Tylko ulubione'), checked: starred, onSelect: () => setStarred((v) => !v) },
+        { id: 'history-enabled', label: tr('Zapisuj historię'), checked: enabled, onSelect: () => void toggleEnabled(!enabled) },
+        { id: 'history-clear', label: tr('Wyczyść'), disabled: !entries?.some((e) => !e.star), onSelect: () => void clear() },
+      ]} />
+      <SearchField className="db-history-search" data-testid="db-field-history-search" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={query} onChange={setQuery} />
       <div className="db-history-list" role="list" aria-label={tr('Historia zapytań')}
         onMouseEnter={() => { hovered.current = true; }} onMouseLeave={() => { hovered.current = false; setHeld((h) => (h.size ? new Set() : h)); }}>
-        {entries === null ? <div className="db-status">{tr('Wczytywanie…')}</div>
-          : !found.length ? <div className="db-status">{query || starred ? tr('Nic nie pasuje') : enabled ? tr('Historia zapytań jest pusta') : tr('Historia zapytań jest wyłączona')}</div>
-            : found.slice(0, SHOWN).map((e) => (
-              <div key={e.id} data-testid="db-history-item" data-state={e.ok ? undefined : 'error'} className={`db-history-item ${e.ok ? '' : 'error'}`} role="listitem" tabIndex={0} data-history-id={e.id}
-                title={`${e.sql}${e.error ? `\n\n${e.error}` : ''}\n\n${tr('Kliknij, aby wstawić; kliknij dwukrotnie, aby uruchomić')}`}
-                onClick={(ev) => { if (ev.detail <= 1) onInsert(e.sql); }} onDoubleClick={(ev) => { ev.preventDefault(); onRun(e.sql); }}
-                onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); if (ev.shiftKey) onRun(e.sql); else onInsert(e.sql); } }}>
-                <Button testId="db-history-star" className="db-history-star" variant="ghost" size="sm" aria-label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} aria-pressed={!!e.star}
-                  onClick={(ev) => { ev.stopPropagation(); void star(e); }} onDoubleClick={(ev) => ev.stopPropagation()}><Star on={!!e.star} /></Button>
-                <div className="db-history-body">
-                  <div data-testid="db-history-sql" className="db-history-sql">{e.sql.replace(/\s+/g, ' ').slice(0, 400)}</div>
-                  <div className="db-history-meta">
-                    <span>{time.format(e.at)}</span>
-                    <span>{e.timeMs} ms</span>
-                    {e.rows !== null && <span>{tr('wiersze: {count}', { count: nf.format(e.rows) })}</span>}
-                    {!e.ok && <span className="db-history-error">{e.error ?? tr('błąd')}</span>}
-                  </div>
-                </div>
+        {entries !== null && !found.length && <p className="db-status">{query || starred ? tr('Nic nie pasuje') : enabled ? tr('Historia zapytań jest pusta') : tr('Historia zapytań jest wyłączona')}</p>}
+        {found.slice(0, SHOWN).map((e) => {
+          const sql = e.sql.replace(/\s+/g, ' ').slice(0, 400);
+          return (
+            <div key={e.id} data-testid="db-history-item" data-state={e.ok ? undefined : 'error'} className="db-history-item" role="listitem" tabIndex={0} data-history-id={e.id}
+              title={`${e.sql}${e.error ? `\n\n${e.error}` : ''}`}
+              onClick={(ev) => { if (ev.detail <= 1) onInsert(e.sql); }} onDoubleClick={(ev) => { ev.preventDefault(); onRun(e.sql); }}
+              onKeyDown={(ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) { ev.preventDefault(); if (ev.shiftKey) onRun(e.sql); else onInsert(e.sql); } }}>
+              {highlight
+                ? <div data-testid="db-history-sql" className="db-history-sql code-hl" dangerouslySetInnerHTML={{ __html: highlight(sql, 'sql') }} />
+                : <div data-testid="db-history-sql" className="db-history-sql">{sql}</div>}
+              <div className={`db-history-meta ${e.ok ? '' : 'is-error'}`}>
+                {[time(e.at), e.ok ? e.rows !== null && countOf({ tr, language }, 'rows', e.rows) : e.error ?? tr('błąd'), `${e.timeMs} ms`].filter(Boolean).join(' · ')}
               </div>
-            ))}
-        {found.length > SHOWN && <div className="db-status">{tr('…i jeszcze {count}', { count: found.length - SHOWN })}</div>}
-      </div>
-      <div className="db-history-foot">
-        <Checkbox testId="db-field-history-enabled" data-field="history-enabled" checked={enabled} onChange={(on) => void toggleEnabled(on)} title={tr('Historia zostaje na tym komputerze i nie zawiera haseł z zapytań.')} label={tr('Zapisuj historię zapytań')} />
-        <span className="db-space" />
-        <Button variant="ghost" size="sm" data-action="history-clear" disabled={!entries?.some((e) => !e.star)} onClick={() => void clear()}>{tr('Wyczyść')}</Button>
+              <IconButton testId="db-history-star" className={`db-history-star ${e.star ? 'is-on' : ''}`} icon="star" size="sm" label={e.star ? tr('Usuń z ulubionych') : tr('Dodaj do ulubionych')} pressed={!!e.star}
+                onClick={(ev) => { ev.stopPropagation(); void star(e); }} onDoubleClick={(ev) => ev.stopPropagation()} />
+            </div>
+          );
+        })}
+        {found.length > SHOWN && <p className="db-status">{tr('…i jeszcze {count}', { count: found.length - SHOWN })}</p>}
       </div>
     </div>
   );

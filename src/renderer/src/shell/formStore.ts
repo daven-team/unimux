@@ -28,13 +28,18 @@ export function setFormDirty(kind: NewFormKind, isDirty: boolean): void {
 export function openNewForm(kind: NewFormKind, initial?: unknown): void {
   setUi({ settingsActive: false });
   leaveMainViews();
-  useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? open : [...open, { kind, initial }], front: kind }));
+  useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? (initial === undefined ? open : open.map((f) => (f.kind === kind ? { kind, initial } : f))) : [...open, { kind, initial }], front: kind }));
 }
 
 /** Closes the form without a question: it was saved, or the user let go of it. */
 export function dropForm(kind: NewFormKind): void {
   setFormDirty(kind, false);
   useForms.setState(({ open, front }) => ({ open: open.filter((f) => f.kind !== kind), front: front === kind ? null : front }));
+}
+
+/** Closes the form unless something is typed in it: it came by itself and what brought it is gone. */
+export function dropUntouchedForm(kind: NewFormKind): void {
+  if (!dirty.has(kind)) dropForm(kind);
 }
 
 /** Closes the tab of a form; asks first when something typed would be lost. */

@@ -10,6 +10,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
 }));
 vi.mock('../src/renderer/src/components/GridView', () => ({ GridView: () => null }));
 vi.mock('../src/renderer/src/components/FileEditor', () => ({ FileEditor: () => null }));
+vi.mock('../src/renderer/src/components/db/SqlEditor', () => ({ SqlEditor: () => null }));
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
@@ -34,6 +35,7 @@ beforeAll(async () => {
     // The window never boots on its own here: the store gets its state below.
     loadSnapshot: () => new Promise(() => undefined), cliStatus: async () => ({}),
     applyStateEdit: async (edit: { id: string }) => ({ revision: 1, editId: edit.id }),
+    db: new Proxy({ history: { list: async () => ({ enabled: true, entries: [{ id: 'h', sql: 'select 7', at: 1, ok: true, timeMs: 3, rows: 1 }] }) } }, { get: (t, key) => (key in t ? t[key as 'history'] : async () => ({ sessions: [], prompts: [] })) }),
     detach: { attach: mc.attach, stay: () => undefined, work: () => undefined, take: async () => [], dismiss: async () => undefined },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
@@ -102,6 +104,26 @@ describe('the detached window', () => {
     markUnsaved('value:file:f', false);
     expect(windowWork()?.typed).toBeUndefined();
   });
+
+  it('has the history of a SQL tab and the value of a cell in its own right panel', async () => {
+    await open({ ...FILE, projectId: '', name: 'SQL 1', reopen: { kind: 'sql', connectionId: 'c', database: 'd', text: '' } });
+    const tabs = await load('db/tabs');
+    const right = await load('shell/rightPanelStore');
+    const ref = { kind: 'sql', connectionId: 'c', database: 'd', uid: 'u' };
+    const result = { index: 0, start: 0, end: 8, columns: [{ name: 'body', typeName: 'text', kind: 'text' }], rows: [['whole text']], command: 'SELECT', rowCount: 1, hasMore: false, closed: false, timeMs: 1, error: null };
+    await act(async () => {
+      store.useStore.setState((st: any) => ({ s: { ...st.s, dbConnections: [{ id: 'c', name: 'atlas', kind: 'postgres', host: 'h', port: 5432, user: 'u', database: 'd', ssh: null }] } }));
+      tabs.useDbTabs.setState({ f: { ...tabs.tabState('f', 'sql'), queryId: 'q', results: [result] } });
+      right.useRightPanel.setState({ available: 1400 });
+      files.useFileStore.setState({ documents: [{ ...doc, projectId: '', name: 'SQL 1', db: ref }], activeFileId: 'f' });
+    });
+    await vi.waitFor(() => expect(tid('db-gcell')?.textContent).toBe('whole text'), { timeout: 8000 });
+    await click(tid('db-more'));
+    await click(document.querySelector('[data-action="history"]'));
+    await vi.waitFor(() => expect(tid('db-history-item')?.textContent).toContain('select 7'), { timeout: 8000 });
+    await act(async () => { tid('db-gcell')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    await vi.waitFor(() => expect(document.querySelector<HTMLTextAreaElement>('.db-value textarea')?.value).toBe('whole text'), { timeout: 8000 });
+  }, 30000);
 
   it('says that its tab went back, under a title bar the window can be moved by', async () => {
     await open(null);

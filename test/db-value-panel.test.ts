@@ -14,7 +14,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
 const cellValue = vi.fn();
 const copied = vi.fn();
-let h: any; let store: any; let files: any; let right: any; let tabs: any; let sessions: any; let staging: any; let View: any; let RightPanel: any;
+let h: any; let store: any; let files: any; let right: any; let tabs: any; let sessions: any; let staging: any; let View: any; let RightPanel: any; let MenuHost: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -33,12 +33,18 @@ beforeAll(async () => {
   staging = await import('../src/shared/dbTabs');
   View = (await load('components/db/DbTabView')).DbTabView;
   ({ RightPanel } = await load('shell/RightPanel'));
+  MenuHost = (await load('ui/ContextMenu')).ContextMenuHost;
 }, 120000);
 
 const run = (change: () => unknown) => act(async () => { await change(); });
 const session = (id: string) => sessions.useDbStore.setState({ sessions: { [id]: { id, connectionId: 'c', state: 'connected' } }, shared: Object.fromEntries(Object.keys(sessions.useDbStore.getState().shared).map((key) => [key, id])) });
 const text = () => document.querySelector<HTMLTextAreaElement>('.db-value textarea');
 const button = (action: string) => document.querySelector<HTMLElement>(`[data-action="${action}"]`)!;
+/** An item of "..." in the head of the panel. */
+const choose = async (action: string) => {
+  await run(() => document.querySelector<HTMLElement>('[data-testid="right-panel-more"]')!.click());
+  await run(() => button(action).click());
+};
 const panel = () => document.querySelector('[data-testid="db-value"]')?.textContent ?? null;
 const detail = () => right.frameNow().view.detail?.title ?? null;
 const staged = () => tabs.stagedOf('t');
@@ -51,7 +57,7 @@ async function openTab(db: object, state: object): Promise<void> {
   tabs.useDbTabs.setState({ t: state }, true);
   sessions.useDbStore.setState({ shared: { 'c\nd': 's1' } });
   right.useRightPanel.setState({ tab: null, details: {}, hidden: null, available: 1400, last: 'right' });
-  mounted = await mount(h('div', null, h(View), h(RightPanel)));
+  mounted = await mount(h('div', null, h(View), h(RightPanel), h(MenuHost)));
 }
 afterEach(async () => {
   await run(() => files.useFileStore.setState({ documents: [], activeFileId: null }));
@@ -81,7 +87,7 @@ describe('a value of a table', () => {
     await run(() => button('viewer-apply').click());
     expect([detail(), text()!.value]).toEqual(['body', 'typed after']);
     expect(panel()).toContain('This row is no longer among the changes');
-    await run(() => [...document.querySelectorAll<HTMLElement>('.db-value-foot button')].find((el) => el.textContent === 'Copy')!.click());
+    await choose('viewer-copy');
     expect(copied).toHaveBeenCalledWith('typed after');
   });
 

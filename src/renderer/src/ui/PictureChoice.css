@@ -1,0 +1,26 @@
+/* PictureChoice: pictures with their name under them. In a form four share the row and the chosen one has a ring; as cards of
+   128 px they stand alone, two in a row where there is no room for four. The .is-hover and .is-focus twins are the gallery's. */
+.ui-picture-choice { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.ui-picture-choice__option {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-width: 0; margin: 0; padding: var(--space-5) 0 var(--space-4);
+  border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.4; cursor: pointer;
+}
+.ui-picture-choice__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice__option.is-hover { background: var(--surface-hover); color: var(--text-primary); }
+.ui-picture-choice__option.is-chosen, .ui-picture-choice__option.is-chosen:hover:not(:disabled) { outline: var(--spinner-stroke) solid var(--accent); background: var(--accent-soft); color: var(--text-primary); }
+.ui-picture-choice__option:focus-visible, .ui-picture-choice__option.is-focus { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.ui-picture-choice__option:disabled { opacity: .45; cursor: default; }
+
+.ui-picture-choice--cards { grid-template-columns: repeat(4, 128px); justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
+.ui-picture-choice--cards > .ui-picture-choice__option { gap: var(--space-6); padding: var(--space-8) 0 var(--space-6); background: var(--surface-card); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-medium); }
+.ui-picture-choice--cards > .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice--cards > .ui-picture-choice__option.is-hover { background: var(--surface-field); }
+@container (max-width: 547px) {
+  .ui-picture-choice--cards { grid-template-columns: repeat(2, 128px); gap: var(--space-4); }
+}
+
+/* A low window: smaller pictures leave the room to the fields. */
+@media (max-height: 560px) {
+  .ui-picture-choice:not(.ui-picture-choice--cards) > .ui-picture-choice__option { gap: var(--space-2); padding: var(--space-4) 0 var(--space-3); }
+  .ui-picture-choice:not(.ui-picture-choice--cards) svg { width: 24px; height: 24px; }
+  .ui-picture-choice--cards > .ui-picture-choice__option { gap: var(--space-4); padding: var(--space-6) 0 var(--space-5); }
+}

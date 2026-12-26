@@ -1,58 +1,68 @@
-// The "Bazy danych" rail panel (1.0.0): saved connections by group with their colour, type and state, and under a connected
-// Postgres connection its databases, schemas, objects and, for tables and views, columns, keys and indexes (a MySQL / MariaDB
-// connection: its databases, each holding its objects directly; a SQLite file: its objects right under it). Lists load lazily
-// (dbTree says what an expanded node waits for) and the rows are windowed, so schemas with thousands of tables stay light.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+// The "Bazy danych" rail panel (1.0.0): saved connections by group and under a connected one what is in it: its tables at once
+// (1.3.0), views and the rest in folders, and under a table its columns, keys and indexes. A click shows a table in the preview
+// tab, a double click keeps its tab. Lists load lazily (dbTree says what an expanded node waits for) and the rows are windowed,
+// so schemas with thousands of tables stay light.
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { focusRedisKey, openRedisTab, viewLabel } from '../../redis/redisClient';
-import { dbDefaultDatabase, dbEndpoint, dbKindLabel, isSqlKind, setDbGroupColor, type DbConnection, type DbKind } from '../../../../shared/db';
+import { dbDefaultDatabase, dbEndpoint, dbKindLabel, isSqlKind, setDbGroupColor, type DbConnection, type DbSessionState } from '../../../../shared/db';
 import { redisDataDisplay } from '../../../../shared/dbRedis';
 import { PROJECT_COLORS } from '../../../../shared/state';
 import { buildDbTree, nodeKey, toggleNode, type DbFolder, type DbPart, type DbTreeRow } from '../../../../shared/dbTree';
-import { hasRows } from '../../../../shared/dbTabs';
+import { hasRows, type DbTabRef } from '../../../../shared/dbTabs';
 import { quoteIdent } from '../../../../shared/dbSql';
-import { rowWindow } from '../../../../shared/virtualRows';
+import { variableRowWindow } from '../../../../shared/virtualRows';
 import type { MessageKey } from '../../../../shared/i18n';
-import { connectionState, ensureShared, initDb, isLive, loadMoreRedisKeys, refreshLoads, runLoad, sharedKey, useDbStore } from '../../db/dbClient';
-import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab, openTransactions, stagedTabsOf } from '../../db/tabs';
+import type { OpenMode } from '../../../../shared/previewTabs';
+import { editConnection, isNewFormShown, openNewConnection, useConnectionForms } from '../../db/connections';
+import { connectionState, ensureShared, initDb, loadMoreRedisKeys, refreshLoads, runLoad, useDbStore } from '../../db/dbClient';
+import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab } from '../../db/tabs';
+import { useFileStore } from '../../files';
+import { useFrame } from '../../shell/rightPanelStore';
 import { useI18n } from '../../i18n';
-import { askChoice, setUi, toast, update, useStore } from '../../store';
-import { openMenu, openMenuAt } from '../../ui/ContextMenu';
+import { dropUntouchedForm } from '../../shell/formStore';
+import { askChoice, getS, update, useStore } from '../../store';
+import { ROW_H as ROW } from '../../theme/tokens';
+import { openMenu } from '../../ui/ContextMenu';
 import type { MenuItem } from '../../ui/types';
-import { Badge, Button, Callout, Icon, IconButton, SearchField, type IconName } from '../../ui';
-import { EmptyLink, fillTokens, PanelEmpty } from '../PanelEmpty';
+import { Icon, IconButton, SearchField, Spinner, type IconName } from '../../ui';
+import { TreeRow } from '../../ui/TreeRow';
 import { DbKindIcon } from './DbKindIcon';
 import { DbLogin } from './DbLogin';
+import { deleteConnection } from './deleteConnection';
 import './db.css';
 
-const ROW = 24;
-const FOLDER_LABEL: Record<DbFolder, MessageKey> = { tables: 'Tabele', views: 'Widoki', matviews: 'Widoki zmaterializowane', sequences: 'Sekwencje', functions: 'Funkcje', indexes: 'Indeksy', triggers: 'Wyzwalacze', events: 'Zdarzenia' };
-/** A trigger: a lightning bolt, drawn like the other tree icons. */
-const TriggerIcon = () => <svg className="db-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true"><path d="M9 1.5 3.5 9h4L6.5 14.5 12.5 7h-4z" /></svg>;
-const OBJECT_ICON: Record<string, IconName> = { view: 'eye', matview: 'eye', sequence: 'sequence', function: 'function', procedure: 'function', event: 'clock' };
+/** The space over a group. */
+const GROUP_GAP = 8;
+const FOLDERS: Record<DbFolder, { label: MessageKey; icon: IconName }> = {
+  views: { label: 'Widoki', icon: 'eye' }, matviews: { label: 'Widoki zmaterializowane', icon: 'eye' }, sequences: { label: 'Sekwencje', icon: 'sequence' }, functions: { label: 'Funkcje', icon: 'function' },
+  indexes: { label: 'Indeksy', icon: 'key' }, triggers: { label: 'Wyzwalacze', icon: 'bolt' }, events: { label: 'Zdarzenia', icon: 'clock' },
+};
+const OBJECT_ICON: Record<string, IconName> = { view: 'eye', matview: 'eye', sequence: 'sequence', function: 'function', procedure: 'function', event: 'clock', trigger: 'bolt', index: 'key' };
 const PART_LABEL: Record<DbPart, MessageKey> = { columns: 'Kolumny', keys: 'Klucze', indexes: 'Indeksy' };
-const formatCount = (n: number | null | undefined): string => (n === null || n === undefined || n < 0 ? '' : n >= 10000 ? `~${Math.round(n / 1000)}k` : `~${n}`);
+/** Rows whose click folds or opens them. */
+const isFoldable = (row: DbTreeRow): boolean => 'expanded' in row && (row.type !== 'object' || row.expandable);
 
-export const openNewConnection = (kind: DbKind = 'postgres') => setUi({ modal: { kind: 'dbConnection', dbKind: kind } });
-export const editConnection = (id: string) => setUi({ modal: { kind: 'dbConnection', connectionId: id } });
-
-export async function deleteConnection(c: DbConnection, tr: (k: MessageKey, p?: Record<string, string | number>) => string): Promise<void> {
-  const tx = openTransactions(c.id);
-  const staged = stagedTabsOf(c.id);
-  const body = [tr('Zapisane hasło też zostanie usunięte. Otwarte karty tego połączenia przestaną działać.'),
-    ...(tx ? [tr('Otwarte transakcje: {count}. Zostaną wycofane (ROLLBACK).', { count: tx })] : []),
-    ...(staged ? [tr('Tabele z niezapisanymi zmianami: {count}. Zmian nie będzie można zapisać.', { count: staged })] : [])].join('\n');
-  const choice = await askChoice(tr('Usunąć połączenie {name}?', { name: c.name }), body, [
-    { label: tr('Usuń połączenie'), value: 'delete', danger: true },
-  ]);
-  if (choice !== 'delete') return;
-  const r = await window.mc.db.deleteConnection(c.id);
-  if (!r.ok) toast(tr('Nie udało się zapisać zmian'), 'error');
+/** The key of the object that a tab shows. */
+function shownObjectOf(ref: DbTabRef | undefined): string | null {
+  if (ref?.kind === 'table') return nodeKey.object(ref.connectionId, ref.database, ref.schema, ref.table);
+  return ref?.kind === 'ddl' ? nodeKey.object(ref.connectionId, ref.database, ref.schema, ref.name, ref.args) : null;
 }
+
+const toggled = (open: ReadonlySet<string>, key: string): Set<string> => { const next = new Set(open); if (!next.delete(key)) next.add(key); return next; };
 
 export const DbPanel = memo(function DbPanel() {
   const { tr } = useI18n();
   useEffect(() => { initDb(); initDbTabs(); }, []);
-  const connections = useStore((st) => st.s.dbConnections);
+  const all = useStore((st) => st.s.dbConnections);
+  const trying = useConnectionForms((st) => st.trying);
+  const connections = useMemo(() => (trying ? all.filter((c) => c.id !== trying) : all), [all, trying]);
+  // Nothing to show yet: the work asks for the first connection, for as long as this panel is the chosen one.
+  const isEmpty = !connections.length;
+  useEffect(() => {
+    if (!isEmpty) return;
+    openNewConnection();
+    return () => { if (!getS().dbConnections.some((c) => c.id !== useConnectionForms.getState().trying) && useStore.getState().ui.sidebarView !== 'db') dropUntouchedForm('dbConnection'); };
+  }, [isEmpty]);
   const groupColors = useStore((st) => st.s.dbGroupColors);
   const sshHosts = useStore((st) => st.s.sshHosts);
   const sessions = useDbStore((st) => st.sessions);
@@ -62,11 +72,21 @@ export const DbPanel = memo(function DbPanel() {
   const loads = useDbStore((st) => st.loads);
   const openList = useDbStore((st) => st.open);
   const filter = useDbStore((st) => st.filter);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState<string | null>(null);
+  const isFormShown = useFrame(isNewFormShown);
+  const isWorkShown = useFrame(({ surface }) => surface === 'file' || surface === 'split');
+  const front = useFileStore((st) => st.documents.find((d) => d.id === st.activeFileId));
+  const shownObject = shownObjectOf(front?.db);
+  /** Why a connection could not be opened; `of`: the values it was tried with (their `updatedAt`). */
+  const [errors, setErrors] = useState<Record<string, { text: string; of: number }>>({});
+  /** The row the keys act on; drawn only while the tree is used with them. */
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [isByKey, setByKey] = useState(false);
   const open = useMemo(() => new Set(openList), [openList]);
-  const live = (connectionId: string) => connectionState({ sessions }, connectionId) !== 'closed';
-  const { rows, needed } = useMemo(() => buildDbTree({ connections, open, loads, filter, live }), [connections, open, loads, filter, sessions, shared]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = (connectionId: string) => connectionState({ sessions }, connectionId) === 'connected';
+  // Once it is open, from here or from a tab, its failure is a thing of the past.
+  useEffect(() => { setErrors((now) => { const left = Object.entries(now).filter(([id]) => !live(id)); return left.length === Object.keys(now).length ? now : Object.fromEntries(left); }); }, [sessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const failed = useMemo(() => Object.fromEntries(connections.flatMap((c) => (errors[c.id]?.of === c.updatedAt ? [[c.id, errors[c.id].text]] : []))), [connections, errors]);
+  const { rows, needed } = useMemo(() => buildDbTree({ connections, open, loads, filter, live, failed }), [connections, open, loads, filter, sessions, shared, failed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { for (const req of needed) void runLoad(req); }, [needed]);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -79,8 +99,11 @@ export const DbPanel = memo(function DbPanel() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  const win = rowWindow(view.top, view.height, ROW, rows.length, 12);
+  }, [isEmpty]);
+  const heightOf = (row: DbTreeRow, i: number): number => (row.type === 'group' && i > 0 ? ROW + GROUP_GAP : ROW);
+  const win = variableRowWindow(view.top, view.height, rows.map(heightOf), 12);
+  // The connections of a group stand at the edge like the others: its name over them says enough.
+  const firstGroup = rows.findIndex((row) => row.type === 'group');
 
   const setOpen = (next: Set<string>) => useDbStore.setState({ open: [...next] });
   const connect = async (c: DbConnection) => {
@@ -88,21 +111,12 @@ export const DbPanel = memo(function DbPanel() {
     const key = nodeKey.connection(c.id);
     if (!open.has(key)) setOpen(new Set([...open, key]));
     const r = await ensureShared(c.id);
-    if (!r.ok) setErrors((e) => ({ ...e, [c.id]: r.error }));
+    if (!r.ok) setErrors((e) => ({ ...e, [c.id]: { text: r.error, of: c.updatedAt } }));
   };
   const toggle = (row: DbTreeRow) => {
-    if (row.type === 'connection') {
-      if (!live(row.connection.id)) { void connect(row.connection); return; }
-      setOpen(toggleNode(open, row));
-      return;
-    }
-    if (row.type === 'database' && !row.current && !row.expanded && !sharedSessionLive(row.connectionId, row.database)) {
-      // Another database of the server: its own session (prompts may appear above).
-      void ensureShared(row.connectionId, row.database).then((r) => { if (!r.ok) setErrors((e) => ({ ...e, [row.connectionId]: r.error })); });
-    }
-    setOpen(toggleNode(open, row));
+    if (row.type === 'connection' && !live(row.connection.id)) void connect(row.connection);
+    else setOpen(toggleNode(open, row));
   };
-  const sharedSessionLive = (connectionId: string, database: string) => isLive(sessions[shared[sharedKey(connectionId, database)]]);
 
   const connectionMenu = (c: DbConnection, x: number, y: number) => {
     const isOn = live(c.id);
@@ -121,21 +135,36 @@ export const DbPanel = memo(function DbPanel() {
         ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ id: `redis-${view}`, label: view === 'keys' ? tr('Otwórz przeglądarkę kluczy') : viewLabel(view), onSelect: () => { openRedisTab(c.id, view); } })),
         { separator: true } as MenuItem,
       ] : []),
-      { id: 'edit', label: tr('Edytuj…'), onSelect: () => editConnection(c.id) },
+      ...(isOn && isSqlKind(c.kind) && c.kind !== 'sqlite'
+        ? [{ id: 'system', label: tr('Pokaż schematy systemowe'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
+      { id: 'edit', label: tr('Edytuj…'), onSelect: () => void editConnection(c.id) },
       { id: 'duplicate', label: tr('Duplikuj'), onSelect: () => void window.mc.db.duplicateConnection(c.id) },
       { id: 'copy-address', label: tr('Kopiuj adres'), onSelect: () => window.mc.clipboardWrite(dbEndpoint(c)) },
       { separator: true },
-      { id: 'remove', label: tr('Usuń połączenie'), danger: true, onSelect: () => void deleteConnection(c, tr) },
+      { id: 'remove', label: tr('Usuń połączenie'), danger: true, onSelect: () => void deleteConnection(c) },
     ]);
   };
+  /** What stands in a row that tells of a failure, in full; the reason is said where a pointer is not needed too. */
+  const failureOf = (row: Extract<DbTreeRow, { type: 'status' }>): { what: string; why: string } => {
+    const connection = connections.find((c) => nodeKey.connection(c.id) === row.retry);
+    return { what: connection ? tr('Nie udało się połączyć z {name}', { name: connection.name }) : tr('Nie udało się wczytać'), why: row.message ?? '' };
+  };
+  const showFailure = async (row: Extract<DbTreeRow, { type: 'status' }>) => {
+    const { what, why } = failureOf(row);
+    if (await askChoice(what, why, [{ label: tr('Spróbuj ponownie'), value: 'retry', primary: true }], { cancelLabel: tr('Zamknij') }) === 'retry') activate(row, 'preview');
+  };
   const rowMenu = (row: DbTreeRow, x: number, y: number) => {
+    if (row.type === 'status') {
+      if (row.status === 'error') openMenu(x, y, [{ id: 'retry', label: tr('Spróbuj ponownie'), onSelect: () => activate(row, 'preview') }, { id: 'details', label: tr('Szczegóły'), onSelect: () => void showFailure(row) }]);
+      return;
+    }
     if (row.type === 'connection') { connectionMenu(row.connection, x, y); return; }
     if (row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisKey') {
       const { connectionId, db } = row;
       openMenu(x, y, [
         { header: row.type === 'redisDb' ? `db${db}` : row.type === 'redisKey' ? redisDataDisplay(row.info.key) : row.path },
         ...(row.type === 'redisKey' ? [
-          { id: 'open', label: tr('Otwórz'), onSelect: () => activate(row) },
+          { id: 'open', label: tr('Otwórz'), onSelect: () => activate(row, 'keep') },
           { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(row.info.key)) },
         ] : [{ id: 'open-keys', label: tr('Otwórz przeglądarkę kluczy'), onSelect: () => { openRedisTab(connectionId, 'keys', db); } }]),
         { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[0] === 'redisKeys' && k[1] === connectionId && k[2] === String(db)) },
@@ -187,41 +216,41 @@ export const DbPanel = memo(function DbPanel() {
     openMenu(x, y, items);
   };
   /** Keyboard of the tree (like the Files tree): arrows move and fold, Enter opens, the menu key or Shift+F10 opens the menu. */
-  const onTreeKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!rows.length) return;
-    const at = Math.max(0, rows.findIndex((r) => r.key === selected));
+  const onTreeKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!rows.length || e.target !== e.currentTarget) return;
+    const found = rows.findIndex((r) => r.key === cursor);
+    const at = Math.max(0, found < 0 ? rows.findIndex((r) => r.key === shownObject) : found);
     const row = rows[at];
     const go = (i: number) => {
       const index = Math.max(0, Math.min(rows.length - 1, i));
-      setSelected(rows[index].key);
+      setCursor(rows[index].key);
       const el = scroller.current;
-      if (el) {
-        const top = index * ROW;
-        if (top < el.scrollTop) el.scrollTop = top;
-        else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
-      }
+      if (!el) return;
+      const top = rows.slice(0, index).reduce((sum, r, n) => sum + heightOf(r, n), 0);
+      const bottom = top + heightOf(rows[index], index);
+      if (top < el.scrollTop) el.scrollTop = top;
+      else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
     };
-    const expandable = 'expanded' in row && (row.type !== 'object' || row.expandable);
+    const isOpenRow = 'expanded' in row && row.expanded;
+    const expandable = isFoldable(row);
     switch (e.key) {
-      case 'ArrowDown': go(selected ? at + 1 : 0); break;
+      case 'ArrowDown': go(cursor ? at + 1 : at); break;
       case 'ArrowUp': go(at - 1); break;
       case 'Home': go(0); break;
       case 'End': go(rows.length - 1); break;
       case 'PageDown': go(at + Math.max(1, Math.floor(view.height / ROW) - 1)); break;
       case 'PageUp': go(at - Math.max(1, Math.floor(view.height / ROW) - 1)); break;
       case 'ArrowRight':
-        if (expandable && !row.expanded) toggle(row);
+        if (expandable && !isOpenRow) toggle(row);
         else if (expandable) go(at + 1);
         break;
       case 'ArrowLeft': {
-        if (expandable && row.expanded) { toggle(row); break; }
+        if (isOpenRow) { toggle(row); break; }
         for (let i = at - 1; i >= 0; i--) if (rows[i].depth < row.depth) { go(i); break; }
         break;
       }
-      case 'Enter':
-        if (row.type === 'object' || row.type === 'redisKey' || row.type === 'redisMore') activate(row);
-        else if (expandable || (row.type === 'status' && row.retry)) activate(row);
-        break;
+      case 'Enter': activate(row, 'keep'); break;
+      case ' ': activate(row, 'preview'); break;
       case 'ContextMenu': case 'F10': {
         if (e.key === 'F10' && !e.shiftKey) return;
         const el = scroller.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"]`);
@@ -231,110 +260,117 @@ export const DbPanel = memo(function DbPanel() {
       }
       default: return;
     }
+    setByKey(true);
     e.preventDefault();
     e.stopPropagation();
   };
 
-  const activate = (row: DbTreeRow) => {
+  const activate = (row: DbTreeRow, mode: OpenMode) => {
     if (row.type === 'object') {
-      if (hasRows(row.object.kind)) openTableTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind);
-      else openDdlTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind, row.object.args);
+      if (hasRows(row.object.kind)) openTableTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind, mode);
+      else openDdlTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind, row.object.args, mode);
     } else if (row.type === 'redisKey') {
       // The key opens in the key browser of its DB (a tab of the strip), with its value.
       const tabId = openRedisTab(row.connectionId, 'keys', row.db);
       if (tabId) focusRedisKey(tabId, row.info.key);
     } else if (row.type === 'redisMore') void loadMoreRedisKeys(row.connectionId, row.db);
-    else if (row.type === 'status' && row.retry) refreshLoads((k) => JSON.stringify(k) === row.retry);
+    else if (row.type === 'status') {
+      const failed = connections.find((c) => nodeKey.connection(c.id) === row.retry);
+      if (failed) void connect(failed);
+      else if (row.retry) refreshLoads((k) => JSON.stringify(k) === row.retry);
+    }
     else if ('expanded' in row) toggle(row);
   };
 
   const hostLabel = (id: string) => sshHosts.find((h) => h.id === id)?.label ?? '?';
   // Redis sessions of tabs show their own login; the panel's (the tree's DBs) ask here.
   const panelSessions = new Set(Object.values(shared));
-  // 1.0.8: only this window's sessions (a tab in its own window asks there).
+  // 1.0.8: only this window's sessions (a tab in its own window asks there), and not the ones the tab in front asks about.
   const ownSessions = new Set([...panelSessions, ...Object.values(tabSessions)]);
-  const promptSessions = Object.values(sessions).filter((s) => !s.test && (s.kind !== 'redis' ? ownSessions.has(s.id) : panelSessions.has(s.id)) && prompts[s.id]);
-  const connName = (id: string) => connections.find((c) => c.id === id)?.name ?? '?';
+  const isAskedInFront = (s: DbSessionState): boolean => isWorkShown && (front?.db?.kind === 'table' ? s.connectionId === front.db.connectionId : front?.db?.kind === 'sql' && tabSessions[front.id] === s.id);
+  const promptSessions = Object.values(sessions).filter((s) => !s.test && (s.kind !== 'redis' ? ownSessions.has(s.id) : panelSessions.has(s.id)) && prompts[s.id] && !(isFormShown && s.connectionId === trying) && !isAskedInFront(s));
+  const connName = (id: string) => all.find((c) => c.id === id)?.name ?? '?';
 
-  const renderRow = (row: DbTreeRow, index: number) => {
-    const style = { top: index * ROW, paddingLeft: 6 + row.depth * 14 } as CSSProperties;
-    const expandable = 'expanded' in row && (row.type !== 'object' || row.expandable);
-    const chevron = <span className={`db-chev ${expandable ? '' : 'none'} ${'expanded' in row && row.expanded ? 'open' : ''}`} aria-hidden="true">{expandable && <Icon name="chevron-down" size={12} />}</span>;
-    let body: React.ReactNode = null;
-    let title: string | undefined;
+  const parts = (row: DbTreeRow): { name: ReactNode; icon?: ReactNode; remark?: ReactNode; state?: ReactNode; actions?: ReactNode; title?: string; isSoft?: boolean; isDim?: boolean } => {
     switch (row.type) {
-      case 'group': body = <><span className="db-group-icon" data-user-color={groupColors[row.name] ? '' : undefined} style={groupColors[row.name] ? { color: groupColors[row.name] } : undefined}><Icon name="folder" size={14} /></span><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'group': return { name: row.name, icon: groupColors[row.name] && <i className="db-group-color" data-user-color="" style={{ background: groupColors[row.name] }} /> };
       case 'connection': {
         const c = row.connection;
         const state = connectionState({ sessions }, c.id);
-        title = `${c.name} (${dbKindLabel(c)})\n${c.user && c.kind !== 'sqlite' ? `${c.user}@` : ''}${dbEndpoint(c)}${c.ssh ? `\n${tr('przez SSH: {host}', { host: hostLabel(c.ssh.hostId) })}` : ''}${c.readOnly ? `\n${tr('Tylko do odczytu')}` : ''}`;
-        body = <>
-          <span title={dbKindLabel(c)}><DbKindIcon kind={c.kind} flavor={c.flavor} /></span>
-          <span data-testid="db-name" className="db-name">{c.name}</span>
-          {c.readOnly && <Badge tone="warning" title={tr('Tylko do odczytu')}>RO</Badge>}
-          {c.ssh && <span className="db-meta">SSH</span>}
-          <span className={`db-state ${state}`} aria-label={state === 'connected' ? tr('połączono') : state === 'connecting' ? tr('łączenie…') : tr('rozłączono')} />
-        </>;
-        break;
+        return {
+          name: c.name, icon: <DbKindIcon kind={c.kind} flavor={c.flavor} />,
+          title: [`${c.name} (${dbKindLabel(c)})`, `${c.user && c.kind !== 'sqlite' ? `${c.user}@` : ''}${dbEndpoint(c)}`, c.ssh && tr('przez SSH: {host}', { host: hostLabel(c.ssh.hostId) })].filter(Boolean).join('\n'),
+          state: <>
+            {c.readOnly && <Icon name="lock" size={14} title={tr('Tylko do odczytu')} />}
+            {state === 'connecting' ? <Spinner size={12} label={tr('łączenie…')} /> : state === 'connected' && <span className="db-live" role="img" aria-label={tr('połączono')} />}
+          </>,
+          actions: <IconButton icon="edit" size="sm" label={`${tr('Edytuj')}: ${c.name}`} testId={`db-edit-${c.id}`} tabIndex={-1} onClick={() => void editConnection(c.id)} />,
+        };
       }
-      case 'database': body = <><Icon name="database" size={14} /><span data-testid="db-name" data-state={row.info.system ? 'dim' : undefined} className={`db-name ${row.info.system ? 'dim' : ''}`}>{row.database}</span>{row.current && <span className="db-meta">{tr('domyślna')}</span>}</>; break;
-      case 'schema': body = <><Icon name="folder" size={14} /><span data-testid="db-name" data-state={row.schema.system ? 'dim' : undefined} className={`db-name ${row.schema.system ? 'dim' : ''}`}>{row.schema.name}</span></>; break;
-      case 'folder': body = <><span className="db-folder-name">{tr(FOLDER_LABEL[row.folder])}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'database': return { name: row.database, icon: <Icon name="database" size={14} />, isDim: row.info.system };
+      case 'schema': return { name: row.schema.name, icon: <Icon name="folder" size={14} />, isDim: row.schema.system };
+      case 'folder': return { name: tr(FOLDERS[row.folder].label), icon: <Icon name={FOLDERS[row.folder].icon} size={14} />, state: row.count, isSoft: true };
       case 'object': {
         const o = row.object;
-        const icon = o.kind === 'trigger' ? <TriggerIcon /> : o.kind === 'index' ? <span className="db-idx">ix</span> : <Icon name={OBJECT_ICON[o.kind] ?? 'table'} size={14} />;
-        title = `${o.schema}.${o.name}${o.args !== undefined ? `(${o.args})` : ''}${o.returns ? ` → ${o.returns}` : ''}${o.detail ? `\n${o.detail}` : ''}${o.comment ? `\n${o.comment}` : ''}`;
-        body = <>{icon}<span data-testid="db-name" className="db-name">{o.name}{o.args !== undefined ? <span className="db-args">({o.args})</span> : null}</span>{o.detail ? <span className="db-detail">{o.detail}</span> : <span className="db-meta">{formatCount(o.rowEstimate)}</span>}</>;
-        break;
+        return {
+          name: o.args === undefined ? o.name : `${o.name}(${o.args})`, icon: <Icon name={OBJECT_ICON[o.kind] ?? 'table'} size={14} />, remark: o.detail || undefined,
+          title: `${o.schema}.${o.name}${o.args !== undefined ? `(${o.args})` : ''}${o.returns ? ` → ${o.returns}` : ''}${o.detail ? `\n${o.detail}` : ''}${o.comment ? `\n${o.comment}` : ''}`,
+        };
       }
-      case 'part': body = <><span className="db-folder-name">{tr(PART_LABEL[row.part])}</span><span className="db-meta">{row.count}</span></>; break;
+      case 'part': return { name: tr(PART_LABEL[row.part]), state: row.count, isSoft: true };
       case 'column': {
         const c = row.column;
-        title = `${c.name} ${c.typeName}${c.nullable ? '' : ' NOT NULL'}${c.default !== null ? ` DEFAULT ${c.default}` : ''}${c.comment ? `\n${c.comment}` : ''}`;
-        body = <>{row.primary ? <span data-testid="db-pk" className="db-pk"><Icon name="key" size={14} /></span> : <Icon name="column" size={14} />}<span data-testid="db-name" className="db-name">{c.name}</span><span data-testid="db-type" className="db-type">{c.typeName}{c.nullable ? '' : '!'}</span></>;
-        break;
+        return {
+          name: c.name, icon: row.primary && <span data-testid="db-pk"><Icon name="key" size={14} title={tr('Klucz główny')} /></span>, remark: <span data-testid="db-type">{c.typeName}</span>,
+          title: `${c.name} ${c.typeName}${c.nullable ? '' : ' NOT NULL'}${c.default !== null ? ` DEFAULT ${c.default}` : ''}${c.comment ? `\n${c.comment}` : ''}`,
+        };
       }
-      case 'constraint': title = row.constraint.definition; body = <><Icon name="key" size={14} /><span data-testid="db-name" className="db-name">{row.constraint.name}</span><span data-testid="db-type" className="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span></>; break;
-      case 'index': title = row.index.definition; body = <><span className="db-idx">ix</span><span data-testid="db-name" className="db-name">{row.index.name}</span><span data-testid="db-type" className="db-type">{row.index.unique ? 'UNIQUE' : ''}</span></>; break;
-      case 'redisDb': body = <><Icon name="database" size={14} /><span data-testid="db-name" data-state={row.keys ? undefined : 'dim'} className={`db-name ${row.keys ? '' : 'dim'}`}>{`db${row.db}`}</span>{row.keys > 0 && <span className="db-meta">{formatCount(row.keys)}</span>}</>; break;
-      case 'redisFolder': body = <><Icon name="folder" size={14} /><span data-testid="db-name" className="db-name">{row.name}</span><span className="db-meta">{row.count}</span></>; break;
-      case 'redisKey': title = redisDataDisplay(row.info.key); body = <><Icon name="key" size={14} /><span data-testid="db-name" className="db-name">{row.name}</span></>; break;
-      case 'redisMore': body = <span className="db-status db-more">{tr('Wczytaj więcej')}</span>; break;
-      case 'status':
-        body = row.status === 'loading' ? <span className="db-status">{tr('Wczytywanie…')}</span>
-          : row.status === 'empty' ? <span className="db-status">{tr(row.keys ? 'Brak kluczy' : 'Brak obiektów')}</span>
-            : <span className="db-status error" title={row.message}>{row.message} · {tr('Ponów')}</span>;
-        break;
+      case 'constraint': return { name: row.constraint.name, title: row.constraint.definition, remark: <span data-testid="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span> };
+      case 'index': return { name: row.index.name, title: row.index.definition, remark: row.index.unique ? <span data-testid="db-type">UNIQUE</span> : undefined };
+      case 'redisDb': return { name: `db${row.db}`, icon: <Icon name="database" size={14} />, state: row.keys || undefined, isDim: !row.keys };
+      case 'redisFolder': return { name: row.name, icon: <Icon name="folder" size={14} />, state: row.count };
+      case 'redisKey': return { name: row.name, icon: <Icon name="key" size={14} />, title: redisDataDisplay(row.info.key) };
+      case 'redisMore': return { name: tr('Wczytaj więcej'), isSoft: true };
+      case 'status': return {
+        name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.unmatched ? 'Nic nie pasuje' : row.keys ? 'Brak kluczy' : 'Brak obiektów')
+          : <>{tr(rows.some((r) => r.type === 'connection' && r.key === row.retry) ? 'Nie udało się połączyć' : 'Nie udało się wczytać')} · <span className="db-retry">{tr('Ponów')}</span></>,
+        title: row.message, isSoft: true,
+      };
     }
+  };
+
+  const renderRow = (row: DbTreeRow, index: number) => {
+    const { title, isSoft, isDim, name, ...look } = parts(row);
+    const opens = row.type === 'object' || row.type === 'redisKey';
+    const failure = row.type === 'status' && row.status === 'error' ? failureOf(row) : null;
     return (
-      <div key={row.key} data-testid={row.type === 'connection' ? `db-connection-${row.connection.id}` : row.type === 'folder' ? `db-folder-${row.connectionId}.${row.database}.${row.schema}.${row.folder}` : `db-node-${row.type}`}
-        className={`db-row db-${row.type} ${selected === row.key ? 'sel' : ''}`} style={style} title={title} data-key={row.key}
-        role="treeitem" id={`db-tree-row-${index}`} aria-selected={selected === row.key} aria-expanded={'expanded' in row ? row.expanded : undefined} aria-level={row.depth + 1}
-        onClick={() => { setSelected(row.key); if (row.type === 'connection' || row.type === 'group' || row.type === 'database' || row.type === 'schema' || row.type === 'folder' || row.type === 'part' || row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisMore' || (row.type === 'status' && row.retry)) activate(row); }}
-        onDoubleClick={() => { if (row.type === 'object' || row.type === 'redisKey') activate(row); }}
-        onContextMenu={(e) => { e.preventDefault(); setSelected(row.key); rowMenu(row, e.clientX, e.clientY); }}>
-        {row.type === 'object' && row.expandable
-          ? <span data-testid="db-chev-hit" className="db-chev-hit" onClick={(e) => { e.stopPropagation(); toggle(row); }}>{chevron}</span>
-          : chevron}
-        {body}
-      </div>
+      <TreeRow
+        key={row.key} id={`db-tree-row-${index}`} data-key={row.key}
+        testId={row.type === 'connection' ? `db-connection-${row.connection.id}` : row.type === 'folder' ? `db-folder-${row.connectionId}.${row.database}.${row.schema}.${row.folder}` : `db-node-${row.type}`}
+        className={`db-${row.type} ${isSoft ? 'is-soft' : ''}`}
+        {...look}
+        name={<span data-testid="db-name" data-state={row.type === 'status' ? row.status : isDim ? 'dim' : undefined} title={title}>{name}</span>}
+        depth={firstGroup >= 0 && index > firstGroup ? row.depth - 1 : row.depth} aria-level={row.depth + 1}
+        aria-label={failure ? `${failure.what}. ${failure.why}. ${tr('Ponów')}` : undefined}
+        open={isFoldable(row) ? 'expanded' in row && row.expanded : undefined}
+        onToggle={opens ? () => toggle(row) : undefined} toggleTestId="db-chev-hit"
+        selected={row.key === shownObject} focused={isByKey && row.key === cursor} dimmed={isDim}
+        onClick={(e) => { setCursor(row.key); if (opens || e.detail < 2) activate(row, 'preview'); }}
+        onDoubleClick={() => { if (opens) activate(row, 'keep'); }}
+        onContextMenu={(e) => { e.preventDefault(); setCursor(row.key); rowMenu(row, e.clientX, e.clientY); }}
+      />
     );
   };
 
+  const cursorAt = rows.findIndex((r) => r.key === cursor);
+  // Read out once, when it comes: the row itself is only read when the keys reach it.
+  const news = useMemo(() => rows.flatMap((r) => { if (r.type !== 'status' || r.status !== 'error') return []; const { what, why } = failureOf(r); return [`${what}. ${why}`]; }), [rows, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div data-testid="db-panel" className="sidebar-content db-panel">
-      {/* An empty panel has no head: its text starts under the title and offers both kinds itself. */}
-      {connections.length > 0 && (
-        <div className="db-panel-head">
-          <SearchField data-testid="db-filter" placeholder={tr('Filtruj obiekty…')} aria-label={tr('Filtruj obiekty…')} value={filter} onChange={(v) => useDbStore.setState({ filter: v })} />
-          <IconButton icon="plus" label={tr('Nowe połączenie')} testId="db-new-connection" data-action="new-connection"
-            onClick={(e) => openMenuAt(e.currentTarget, [
-              { header: tr('Nowe połączenie') },
-              { id: 'postgres', label: 'PostgreSQL', onSelect: () => openNewConnection('postgres') },
-              { id: 'mysql', label: 'MySQL / MariaDB', onSelect: () => openNewConnection('mysql') },
-              { id: 'redis', label: 'Redis', onSelect: () => openNewConnection('redis') },
-              { id: 'sqlite', label: 'SQLite', onSelect: () => openNewConnection('sqlite') },
-            ])} />
+      <div className="sr-only" role="status" data-testid="db-tree-news">{news.map((text) => <p key={text}>{text}</p>)}</div>
+      {!isEmpty && (
+        <div className="db-panel-search">
+          <SearchField data-testid="db-filter" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={filter} onChange={(v) => useDbStore.setState({ filter: v })} />
         </div>
       )}
       {promptSessions.map((s) => (
@@ -343,27 +379,13 @@ export const DbPanel = memo(function DbPanel() {
           <DbLogin sessionId={s.id} />
         </div>
       ))}
-      {Object.entries(errors).filter(([id]) => connections.some((c) => c.id === id)).map(([id, message]) => (
-        <Callout key={id} testId="db-panel-error" tone="danger" className="db-panel-error" onDismiss={() => setErrors((e) => { const n = { ...e }; delete n[id]; return n; })}>
-          <strong>{connName(id)}</strong>: {message}
-        </Callout>
-      ))}
-      {!connections.length ? (
-        <PanelEmpty data-testid="db-empty" className="db-empty">
-          <p>{fillTokens(tr('Dodaj połączenie z bazą {postgres}, {mysql}, {redis} lub otwórz plik {sqlite}.'), {
-            postgres: <EmptyLink label={`${tr('Nowe połączenie')}: PostgreSQL`} onClick={() => openNewConnection('postgres')}>PostgreSQL</EmptyLink>,
-            mysql: <EmptyLink label={`${tr('Nowe połączenie')}: MySQL / MariaDB`} onClick={() => openNewConnection('mysql')}>MySQL / MariaDB</EmptyLink>,
-            redis: <EmptyLink label={`${tr('Nowe połączenie')}: Redis`} onClick={() => openNewConnection('redis')}>Redis</EmptyLink>,
-            sqlite: <EmptyLink label={`${tr('Nowe połączenie')}: SQLite`} onClick={() => openNewConnection('sqlite')}>SQLite</EmptyLink>,
-          })}</p>
-          <Button testId="db-empty-new" className="db-empty-new" variant="primary" onClick={() => openNewConnection('postgres')}>{tr('Nowe połączenie')}</Button>
-          <p>{tr('Bazy dostępne tylko na serwerze otworzysz przez tunel SSH.')}</p>
-        </PanelEmpty>
-      ) : (
+      {!isEmpty && (
         <div data-testid="db-tree" className="db-tree" ref={scroller} role="tree" tabIndex={0} aria-label={tr('Bazy danych')} onKeyDown={onTreeKey}
-          aria-activedescendant={selected && rows.some((r) => r.key === selected) ? `db-tree-row-${rows.findIndex((r) => r.key === selected)}` : undefined}
-          onMouseDown={(e) => { if ((e.target as HTMLElement).closest('.db-row')) scroller.current?.focus(); }} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
-          <div style={{ height: rows.length * ROW, position: 'relative' }}>
+          aria-activedescendant={cursorAt >= 0 ? `db-tree-row-${cursorAt}` : undefined}
+          onFocus={(e) => { if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) { setByKey(true); setCursor((now) => now ?? shownObject ?? rows[0]?.key ?? null); } }}
+          onMouseDown={() => setByKey(false)} onBlur={() => setByKey(false)}
+          onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
+          <div style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
             {rows.slice(win.start, win.end).map((row, i) => renderRow(row, win.start + i))}
           </div>
         </div>

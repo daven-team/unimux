@@ -39,6 +39,7 @@ describe('Redis in the database tree', () => {
       [loadKey.redisKeys(ID, 0)]: { status: 'ready', value: { keys: [key('user:1'), key('cfg')], cursor: '0' } },
     };
     expect(tree([], loads, 'user').rows.filter((r) => r.type === 'redisKey').map((r) => r.type === 'redisKey' && r.name)).toEqual(['user:1']);
+    expect(tree([], loads, 'nothing').rows.map((r) => r.type === 'status' && r.unmatched)).toEqual([true]);
     const empty = tree([], { ...loads, [loadKey.redisKeys(ID, 0)]: { status: 'ready', value: { keys: [], cursor: '0' } } }).rows;
     expect(empty.some((r) => r.type === 'status' && r.status === 'empty' && r.keys)).toBe(true);
   });

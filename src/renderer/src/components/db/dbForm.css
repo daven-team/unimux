@@ -1,0 +1,28 @@
+/* The form of a database connection, in the work and in the right panel, and its first screen with the four kinds. */
+.db-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.db-form.is-new > .ui-detail-form { flex: 1 1 auto; justify-content: safe center; }
+.db-form.is-new .ui-detail-form__body { gap: var(--space-6); }
+.db-form.is-new .ui-picture-choice { margin-bottom: var(--space-4); }
+.db-form > .ui-detail-form.is-waiting { display: none; }
+.db-form-login { box-sizing: border-box; width: 100%; max-width: calc(var(--form-w) + 2 * var(--space-6)); margin: 0 auto; padding: var(--space-6); }
+.db-form.is-new > .db-form-login { margin: auto; }
+
+.db-form .db-form-address { grid-template-columns: minmax(0, 1fr) 96px; }
+.db-form .db-form-file { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.db-form-file > .ui-field { flex: 1 1 200px; }
+/* An error under the field pushes nothing: the buttons stay beside the field. */
+.db-form-file:has(.ui-field__error) { align-items: flex-start; }
+.db-form-file:has(.ui-field__error) > .ui-button { margin-top: 23px; }
+.db-form-switch { display: flex; align-items: center; justify-content: space-between; min-height: var(--row-h); }
+.db-test-ok { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.db-test-ok > .ui-icon { flex: none; color: var(--status-ok); }
+
+.db-start { container-type: inline-size; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--space-8); padding: var(--space-6) var(--space-7) 6vh; text-align: center; }
+.db-start__title { margin: 0; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
+
+/* A low window: the whole form fits without a scroll bar. */
+@media (max-height: 560px) {
+  .db-form.is-new .ui-detail-form__body { gap: var(--space-4); padding-top: var(--space-4); }
+  .db-form.is-new .ui-picture-choice { margin-bottom: 0; }
+  .db-form.is-new .ui-detail-form__foot { padding-bottom: var(--space-4); }
+}

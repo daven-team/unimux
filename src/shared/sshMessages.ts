@@ -93,7 +93,6 @@ export const sshMessages = {
   ],
   'Łącz ponownie po uruchomieniu aplikacji': ['Reconnect when the app starts', 'Beim App-Start erneut verbinden', 'Volver a conectar al iniciar la aplicación', 'Se reconnecter au démarrage de l’application', 'Voltar a ligar quando a aplicação inicia'],
   'Zapisz i połącz': ['Save and connect', 'Speichern und verbinden', 'Guardar y conectar', 'Enregistrer et se connecter', 'Guardar e ligar'],
-  'Usuń hasło': ['Remove password', 'Passwort entfernen', 'Quitar contraseña', 'Supprimer le mot de passe', 'Remover palavra-passe'],
   'Hasło zapisane': ['Password saved', 'Passwort gespeichert', 'Contraseña guardada', 'Mot de passe enregistré', 'Palavra-passe guardada'],
   'Usuń host': ['Delete host', 'Host löschen', 'Eliminar host', 'Supprimer l’hôte', 'Eliminar anfitrião'],
   'Usunąć host {name}?': ['Delete host {name}?', 'Host {name} löschen?', '¿Eliminar el host {name}?', 'Supprimer l’hôte {name} ?', 'Eliminar o anfitrião {name}?'],

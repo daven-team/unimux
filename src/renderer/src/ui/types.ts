@@ -16,6 +16,8 @@ export type CommonProps = { testId?: string; className?: string };
 
 /** A button given as data: the main action of a head, a page or a failure (drawn by ActionButton). */
 export type Action = {
+  /** What it does, for scripts and tests (`data-action`). */
+  id?: string;
   label: string;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   icon?: IconName;
