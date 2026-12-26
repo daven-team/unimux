@@ -1,12 +1,12 @@
 // SSH actions of the renderer: connect, reconnect and disconnect cells, open hosts in cells and tabs, follow session events.
 // Imports actions.ts for cell helpers, and actions.ts imports this module: a static cycle, safe because neither module uses
 // the other at load time (only inside functions).
-import { layoutForCount as layoutFor } from '../../shared/layout';
-import type { AppState } from '../../shared/types';
+import { layoutForCount as layoutFor, MAX_CELLS } from '../../shared/layout';
+import type { AppState, Project } from '../../shared/types';
 import { activeProject, activeTab, addCell, ensureShellProfile, findCell, removeSshHost } from '../../shared/state';
 import { hostEndpoint, promptNeedsToast, reconnectAllTargets, reconnectAtStartCells, restoredPromptToasts, restoresAtStart, sshCellStart, sshCellVisible, sshStartEffects, type SshStartDecision, sshGridName, sshSessionEnded, type SshPrompt, type SshSessionState } from '../../shared/ssh';
 import { MENU_HOSTS, menuHosts, type SshSection } from '../../shared/sshView';
-import { createProject, ensureTerminal, focusCell, openTab } from './actions';
+import { addProjectFolder, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
 import { openNewForm, useForms } from './shell/formStore';
@@ -198,19 +198,34 @@ export function disconnectCell(cellId: string): void {
   window.mc.killCell(cellId);
 }
 
-/** Opens one host in the active grid (a new cell) or in a new tab. No project yet: the usual "create project" flow (D4). */
-export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Promise<void> {
+/** The project the grids stand in; without one its folder is asked for first (D4), and null when none is picked. */
+async function projectForGrid(): Promise<Project | null> {
+  if (activeProject(getS()) === null && detachedId === null) {
+    const path = await window.mc.pickFolder();
+    if (path) addProjectFolder(path);
+  }
+  return activeProject(getS());
+}
+
+/**
+ * Opens one host in the active grid (a new cell) or in a new tab, also when the grid is full; a window of its own has no other
+ * grid to take. Whether a cell came up.
+ */
+export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Promise<boolean> {
   const host = getS().sshHosts.find((h) => h.id === hostId);
-  const project = activeProject(getS());
-  if (!host) return;
-  if (!project) return createProject();
+  const project = host ? await projectForGrid() : null;
+  if (!host || !project) return false;
   const tab = activeTab(project);
-  if (target === 'tab' || !tab) return openSshTab(project.id, [hostId], host.label);
-  if (tab.cells.length >= 20) return void toast(tr('Siatka ma już maksymalnie 20 komórek'), 'error');
+  const isFull = !!tab && tab.cells.length >= MAX_CELLS;
+  if (isFull && target === 'cell' && detachedId !== null) { toast(tr('Siatka ma już maksymalnie 20 komórek'), 'error'); return false; }
+  if (target === 'tab' || !tab || isFull) return openSshTab(project.id, [hostId], host.label);
   update((s) => { const r = ensureShellProfile(s); return addCell(r.s, project.id, tab.id, r.profileId, { ssh: { hostId } }); });
   const cell = activeTab(activeProject(getS()))?.cells.at(-1);
   // The cell view mounts in a later effect, so marking it here is in time.
-  if (cell?.ssh) { connectOnMount.add(cell.id); focusCell(cell.id); }
+  if (!cell?.ssh) return false;
+  connectOnMount.add(cell.id);
+  focusCell(cell.id);
+  return true;
 }
 
 /** Menu rows that add an SSH cell to the active grid, like choosing a profile (R14): at most 12 hosts, then "Wszystkie hosty…". */
@@ -229,18 +244,18 @@ export function sshHostMenuItems(header: MessageKey): MenuItem[] {
   ];
 }
 
-/** A new tab with one SSH cell per host; openTab marks the cells for connectOnMount before they render. */
-export async function openSshTab(projectId: string, hostIds: string[], name?: string): Promise<void> {
+/** A new tab with one SSH cell per host; openTab marks the cells for connectOnMount before they render. Whether they came up. */
+export async function openSshTab(projectId: string, hostIds: string[], name?: string): Promise<boolean> {
   let profileId = '';
   update((s) => { const r = ensureShellProfile(s); profileId = r.profileId; return r.s; });
-  await openTab(projectId, layoutFor(hostIds.length), hostIds.map((sshHostId) => ({ profileId, worktree: false, sshHostId })), name);
+  return (await openTab(projectId, layoutFor(hostIds.length), hostIds.map((sshHostId) => ({ profileId, worktree: false, sshHostId })), name)).length > 0;
 }
 
 /** A new tab with one connecting cell per host (at most 20), named after the shared group or by count. */
 export async function openHostsAsGrid(hostIds: string[]): Promise<void> {
-  const project = activeProject(getS());
-  if (!project) return createProject();
-  const hosts = hostIds.map((id) => getS().sshHosts.find((h) => h.id === id)).filter((h): h is NonNullable<typeof h> => !!h).slice(0, 20);
+  const project = await projectForGrid();
+  if (!project) return;
+  const hosts = hostIds.map((id) => getS().sshHosts.find((h) => h.id === id)).filter((h): h is NonNullable<typeof h> => !!h).slice(0, MAX_CELLS);
   if (!hosts.length) return;
   const name = sshGridName(hosts);
   await openSshTab(project.id, hosts.map((h) => h.id), 'group' in name ? name.group : tr('SSH ({count})', { count: name.count }));
