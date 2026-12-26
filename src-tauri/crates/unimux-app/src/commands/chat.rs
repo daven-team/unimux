@@ -277,6 +277,12 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
         }
     }));
     let weak = Arc::downgrade(ctx);
+    chat.on_models(Arc::new(move |provider| {
+        if let Some(ctx) = weak.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "chat:models", vec![json!({ "provider": provider })]);
+        }
+    }));
+    let weak = Arc::downgrade(ctx);
     chat.media().on_removed(Arc::new(move |thread| {
         if let Some(ctx) = weak.upgrade() {
             ctx.events.emit(Scope::Broadcast, "chat:mediaRemoved", vec![json!(thread)]);
@@ -657,6 +663,14 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(sent.map(empty))
         }
     });
+    action(r, ctx, "chat:resumeAtReset", |chat, call| async move {
+        let thread = call.arg_as(0)?;
+        Ok(chat.resume_at_reset(&thread).await.map(empty))
+    });
+    action(r, ctx, "chat:cancelResume", |chat, call| async move {
+        let thread = call.arg_as(0)?;
+        Ok(chat.cancel_resume(&thread).map(empty))
+    });
     action(r, ctx, "chat:queue:hold", |chat, call| async move {
         let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.hold_queued(&thread, message).await.map(empty))
@@ -669,6 +683,13 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, item, answers) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
         Ok(chat.answer_question(&thread, item, answers).await.map(empty))
     });
+}
+
+/// `refresh`: the user opened a picker, so a program may start to tell its models.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ModelOptions {
+    refresh: bool,
 }
 
 /// What the UI reads, and the thread a window shows.
@@ -694,8 +715,9 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:trust:check", |chat, call| async move { Ok(chat.folder_to_trust(call.arg_as(0)?).await) });
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
+        let options: Option<ModelOptions> = call.arg_as(1)?;
         Ok(match ProviderId::new(&provider) {
-            Some(provider) => chat.models(&provider).await,
+            Some(provider) => chat.models(&provider, options.unwrap_or_default().refresh).await,
             None => ModelList::default(),
         })
     });

@@ -12,6 +12,7 @@ use unimux_accounts::auto_switch::{AutoSwitchSettings, auto_switch_on, main_card
 use unimux_accounts::results::{SwapError, SwapResult};
 use unimux_accounts::usage::UsageState;
 use unimux_accounts::usage::types::{Provider, ProviderUsage, Status};
+use unimux_chat::{AccountWindows, LimitWindow};
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_dashboard::model::RefreshFailKind;
@@ -71,6 +72,25 @@ fn card_of<'a>(state: &'a UsageState, provider: &str) -> Option<&'a ProviderUsag
     // A provider with one login and no saved accounts has no card that is marked as the active one.
     let only = || state.providers.iter().find(|card| card.account_id == format!("{provider}:main"));
     Provider::parse(provider).and_then(|provider| main_card(&state.providers, provider)).or_else(only)
+}
+
+/// The limit windows of the provider's main account, as `windowsNow` of the windows has them.
+pub fn windows_of(state: &UsageState, provider: &str) -> Option<AccountWindows> {
+    // Numbers from before a sign-in that ended pass for nobody's.
+    let is_gone =
+        |status| matches!(status, Status::SignedOut | Status::ApiKey | Status::Expired | Status::Lapsed | Status::Forbidden);
+    let card = card_of(state, provider).filter(|card| !is_gone(card.status))?;
+    let main = card.windows.iter().map(|w| (w.id.as_str(), w.used_percent, w.resets_at));
+    let more = card.extra_windows.iter().map(|w| (w.kind.as_str(), w.used_percent, w.resets_at));
+    let window = |(kind, used_percent, resets_at): (&str, f64, f64)| LimitWindow {
+        kind: kind.to_string(),
+        used_percent,
+        resets_at: resets_at as i64,
+        label: None,
+    };
+    let windows: Vec<LimitWindow> = main.chain(more).map(window).collect();
+    let read_at = (card.status == Status::Ok).then_some(card.fetched_at as i64);
+    (!windows.is_empty()).then_some(AccountWindows { windows, read_at })
 }
 
 /// The limit of the provider's main account: the latest reset of the windows that are used up.
@@ -367,7 +387,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
-    use unimux_accounts::usage::types::{Source, UsageWindow, WindowId};
+    use unimux_accounts::usage::types::{ExtraWindow, Source, UsageWindow, WindowId, WindowKind};
 
     fn card(provider: &str, active: bool, windows: &[(f64, f64)]) -> ProviderUsage {
         let mut card = ProviderUsage::new("a", Provider::parse(provider).unwrap(), Status::Ok, 0.0, Source::Live);
@@ -388,6 +408,24 @@ mod tests {
         assert_eq!(limit_from_usage(&state, "codex", 1_700_000_000_000), AccountLimit::Unknown);
         let later = limit_from_usage(&state, "claude", 1_850_000_000_000);
         assert_eq!(later, AccountLimit::Room, "a reset in the past holds nobody back");
+    }
+
+    #[test]
+    fn a_chat_that_waits_knows_every_window_of_the_active_account() {
+        let mut main = card("claude", true, &[(40.0, 1_800_000_000.0)]);
+        main.extra_windows =
+            vec![ExtraWindow { kind: WindowKind::SevenDayOpus, used_percent: 100.0, resets_at: 1_800_500_000.0 }];
+        main.fetched_at = 7.0;
+        let of = |card: ProviderUsage| windows_of(&UsageState { providers: vec![card], ..UsageState::default() }, "claude");
+        let told = of(main.clone()).unwrap();
+        let kinds: Vec<_> = told.windows.iter().map(|w| (w.kind.as_str(), w.used_percent, w.resets_at)).collect();
+        assert_eq!(kinds, [("5h", 40.0, 1_800_000_000), ("7d-opus", 100.0, 1_800_500_000)]);
+        assert_eq!(told.read_at, Some(7));
+        main.status = Status::Error;
+        assert_eq!(of(main.clone()).unwrap().read_at, None, "old numbers");
+        main.status = Status::Expired;
+        assert_eq!(of(main), None, "the sign-in ended");
+        assert_eq!(of(card("claude", true, &[])), None);
     }
 
     /// The usual case of Codex: `codex_refs` marks no card as the active one.

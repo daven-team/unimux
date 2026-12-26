@@ -266,6 +266,7 @@ pub(crate) mod test_support {
             provider: ProviderId::new("claude").unwrap(),
             model: None,
             effort: None,
+            effort_due: false,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::Idle,

@@ -15,6 +15,7 @@ use unimux_providers::ProviderId;
 use crate::content::Found;
 use crate::event::{Answer, ApprovedBy, ChatMedia, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
+use crate::thread::{ModelChoice, ModelInfo};
 use crate::trust::UntrustedFolder;
 
 /// What an adapter can do. `Default` is all false.
@@ -126,6 +127,10 @@ pub struct SessionSpec {
     /// The `SKILL.md` files the instructions name: the agent may read them and what is next to them, but not write there.
     pub skill_files: Vec<PathBuf>,
     pub model: Option<String>,
+    /// Of the model; `None`: its own default. Already checked with `is_effort`.
+    pub effort: Option<String>,
+    /// The session to resume still has an effort the user has taken back: it gets the one its model has by itself.
+    pub effort_due: bool,
     pub permission: PermissionLevel,
     /// The provider session id to resume.
     pub resume: Option<String>,
@@ -154,6 +159,7 @@ impl fmt::Debug for SessionSpec {
             .field("extra_roots", &self.extra_roots)
             .field("skill_files", &self.skill_files)
             .field("model", &self.model)
+            .field("effort", &self.effort)
             .field("permission", &self.permission)
             .field("resume", &self.resume)
             .field("fork", &self.fork)
@@ -251,8 +257,14 @@ pub trait ProviderAdapter: Send {
     /// commands until then.
     fn interrupt(&mut self) -> BoxFuture<'static, Result<(), ChatError>>;
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>>;
-    /// `Ok(false)`: the model is applied by a restart with resume.
-    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>>;
+    /// The model of the next turn and its effort. `Ok(false)`: a restart with resume applies them. An effort the agent does not
+    /// take leaves the model as chosen.
+    fn set_model(&mut self, choice: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>>;
+    /// The models the agent told since the last call, all of them; empty when it told nothing new. The actor asks after the
+    /// start, a change of the model and every turn.
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        Vec::new()
+    }
     /// `Ok(false)`: the level is applied by a restart with resume.
     fn set_permission(&mut self, _level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(std::future::ready(Ok(false)))
@@ -393,6 +405,8 @@ mod tests {
             extra_roots: vec![],
             skill_files: Vec::new(),
             model: None,
+            effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: None,
             fork: false,

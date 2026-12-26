@@ -14,6 +14,7 @@ const PROBLEMS: Record<ProblemCode, MessageKey> = {
   unknownMcpServer: 'Nie znaleziono serwera MCP: {detail}',
   unknownSubagent: 'Nie znaleziono subagenta: {detail}',
   badPermission: 'Nieznany poziom uprawnień: {detail}. Agent pyta o zgodę.',
+  badEffort: 'Nieznany poziom wysiłku: {detail}. Agent użyje domyślnego.',
   fullIgnoredInProject: 'Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.',
   notReadByProvider: 'Ten dostawca tego nie czyta: {detail}',
   tooLarge: 'Plik jest za duży ({detail} B)',

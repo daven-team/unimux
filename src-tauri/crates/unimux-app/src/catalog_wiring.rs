@@ -278,6 +278,7 @@ pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str, project_id: Option
         agent_ref: parts.agent_ref,
         provider,
         model: parts.model,
+        effort: parts.effort,
         permission: match parts.permission.as_str() {
             "full" => PermissionLevel::Full,
             "auto" => PermissionLevel::Auto,
@@ -306,9 +307,15 @@ fn launch_defaults(state: &Value) -> LaunchDefaults {
         PermissionLevel::Auto => "auto",
         PermissionLevel::Full => "full",
     };
-    let providers = setting(state, "providers").and_then(Value::as_object).into_iter().flatten();
-    let models = providers.filter_map(|(id, prefs)| Some((id.clone(), prefs.get("defaultModel")?.as_str()?.to_string())));
-    LaunchDefaults { default_permission: permission.into(), provider_models: models.collect() }
+    let of_providers = |key: &str| {
+        let providers = setting(state, "providers").and_then(Value::as_object).into_iter().flatten();
+        providers.filter_map(|(id, prefs)| Some((id.clone(), prefs.get(key)?.as_str()?.to_string()))).collect()
+    };
+    LaunchDefaults {
+        default_permission: permission.into(),
+        provider_models: of_providers("defaultModel"),
+        provider_efforts: of_providers("defaultEffort"),
+    }
 }
 
 #[cfg(test)]

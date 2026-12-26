@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use support::{Harness, session_files};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
-    AdapterContext, AdapterFactory, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, PermissionLevel, SendMode,
-    SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
+    AdapterContext, AdapterFactory, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, ModelChoice, ModelSource,
+    PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
 };
 use unimux_providers::AgentTransport;
 
@@ -204,6 +204,8 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         extra_roots: Vec::new(),
         skill_files: Vec::new(),
         model: None,
+        effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: Some(old.clone()),
         fork: true,
@@ -320,4 +322,64 @@ async fn a_message_claude_had_not_read_as_its_process_died_is_in_the_queue_and_o
         h.until(&t, |e| matches!(e, ThreadEvent::Notice { key, .. } if key == notices::CRASHED)).await;
         assert_eq!(h.svc.has_queued(&t).await, waits, "{end}");
     }
+}
+
+fn choice(model: &str, effort: Option<&str>) -> ModelChoice {
+    ModelChoice { model: Some(model.into()), effort: effort.map(str::to_string) }
+}
+
+#[tokio::test]
+async fn an_effort_goes_to_the_command_line_and_a_choice_restarts_the_session_once() {
+    let h = Harness::claude("stream-text").await;
+    let t = h.thread().await;
+    h.svc.set_model(&t, choice("opus[1m]", Some("high"))).await.unwrap();
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let argv = h.argv(0);
+    assert_eq!((value(&argv, "--model"), value(&argv, "--effort")), (Some("opus[1m]"), Some("high")));
+
+    h.svc.set_model(&t, choice("opus[1m]", Some("low"))).await.unwrap();
+    for text in ["two", "three"] {
+        h.say(&t, text).await;
+        h.until_turn_end(&t).await;
+    }
+    let processes = || h.fake_log().iter().filter(|l| l.get("argv").is_some()).count();
+    assert_eq!(processes(), 2);
+    let argv = h.argv(1);
+    assert!(value(&argv, "--resume").is_some());
+    assert_eq!((value(&argv, "--effort"), value(&argv, "--permission-mode")), (Some("low"), Some("default")));
+
+    h.svc.set_model(&t, choice("haiku", None)).await.unwrap();
+    h.say(&t, "four").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((processes(), value(&h.argv(2), "--effort")), (3, None));
+}
+
+#[tokio::test]
+async fn the_models_of_claude_are_four_names_until_a_session_tells_more_and_never_start_a_process() {
+    let h = Harness::claude("stream-text").await;
+    let claude = pid("claude");
+    let told = Arc::new(Mutex::new(0));
+    let count = told.clone();
+    h.svc.on_models(Arc::new(move |_| *count.lock().unwrap() += 1));
+    let known = h.svc.models(&claude, true).await;
+    assert_eq!((known.source, known.models.len()), (ModelSource::Known, 5));
+    assert!(h.fake_log().is_empty());
+
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    let events = h.until_turn_end(&t).await;
+    assert!(matches!(events.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
+    let list = h.svc.models(&claude, true).await;
+    let models: Vec<_> = list.models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.default, m.efforts.len())).collect();
+    assert_eq!(
+        (list.source, models),
+        (
+            ModelSource::Live,
+            vec![("default", "Default", true, 4), ("opus[1m]", "Opus 5.6 (1M context)", false, 4), ("haiku", "Haiku", false, 0)]
+        )
+    );
+    h.say(&t, "y").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(*told.lock().unwrap(), 1, "the same list is no news");
 }

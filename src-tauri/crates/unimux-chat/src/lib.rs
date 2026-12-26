@@ -23,11 +23,13 @@ pub mod jsonrpc;
 mod made_agent_tests;
 pub mod mcp_inject;
 pub mod media;
+mod models;
 pub mod notices;
 pub mod orchestration;
 pub mod pi;
 pub mod policy;
 pub mod redact;
+mod resume;
 mod said;
 pub mod service;
 pub mod settings;
@@ -50,7 +52,9 @@ pub use event::*;
 pub use factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 pub use hosts::{HostKey, HostPool, HostPools};
 pub use ids::*;
+pub use models::{ModelsListener, ModelsOf, SavedModels};
 pub use orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
+pub use resume::AccountWindows;
 pub use service::{
     ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
     WorktreeChosen, WorktreeRemoval,

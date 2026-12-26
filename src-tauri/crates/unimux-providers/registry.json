@@ -194,7 +194,13 @@
         "appendPromptFlag": null,
         "idleMs": 2500
       },
-      "agent": { "transport": "acp", "argv": ["acp"], "flavor": "opencode", "minVersion": null },
+      "agent": {
+        "transport": "acp",
+        "argv": ["acp"],
+        "flavor": "opencode",
+        "minVersion": null,
+        "freeModels": ["opencode/*-free", "opencode/big-pickle"]
+      },
       "signIn": [{ "kind": "terminal", "argv": ["opencode", "auth", "login"], "hint": "" }],
       "signOut": null,
       "statusProbe": null,

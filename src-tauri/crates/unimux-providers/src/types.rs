@@ -105,6 +105,18 @@ pub struct AgentSpec {
     pub argv: Vec<String>,
     pub flavor: String,
     pub min_version: Option<String>,
+    /// The models that cost nothing; `*` stands for any text. Only what is certain: a price of 0 may be one nobody knows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub free_models: Vec<String>,
+}
+
+impl AgentSpec {
+    pub fn is_free_model(&self, id: &str) -> bool {
+        self.free_models.iter().any(|known| match known.split_once('*') {
+            Some((start, end)) => id.len() > start.len() + end.len() && id.starts_with(start) && id.ends_with(end),
+            None => id == known,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -270,6 +282,18 @@ pub enum HookKind {
     CodexNotify,
     #[serde(rename = "none")]
     Unsupported,
+}
+
+/// Whether a text can be the model of a chat (TS `isChatModel`): a name of letters, digits and `._:/-`, also with the size of its
+/// context in brackets (`opus[1m]`), at most 128 characters.
+pub fn is_chat_model(s: &str) -> bool {
+    let name = match s.strip_suffix(']').and_then(|rest| rest.split_once('[')) {
+        Some((name, size)) if !size.is_empty() && size.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) => name,
+        Some(_) => return false,
+        None => s,
+    };
+    let is_part = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'/' | b'-');
+    s.len() <= 128 && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.bytes().all(is_part)
 }
 
 /// Whether a text can be the effort of a model: it reaches a command line and may come from the file of a project.

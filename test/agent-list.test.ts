@@ -255,7 +255,8 @@ describe('the rows', () => {
 
   it('says the day of a limit that ends on another one', async () => {
     const at = new Date(Date.now() + 3 * 24 * 60 * MIN);
-    await have(chat('t', { ...said('Raz', 1), standstill: 'limit', resumeAt: at.getTime() }));
+    // It goes on a minute after the limit has ended.
+    await have(chat('t', { ...said('Raz', 1), standstill: 'limit', resumeAt: at.getTime() + 60_000 }));
     await show();
     expect(line('agent-item-unimux-tester')).toBe(`Limit do ${at.toLocaleDateString('pl', { day: 'numeric', month: 'long' })}, ${at.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}`);
   });

@@ -209,7 +209,7 @@ async fn a_pause_of_automation_holds_a_run_until_it_ends() {
 /// A turn that stops at a usage limit whose reset (s) the provider tells.
 fn limited(resets_at: i64) -> Vec<ScriptStep> {
     let windows = vec![LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None }];
-    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false };
     vec![
         ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new("claude").unwrap(), windows }),
         ScriptStep::EndTurn(status),
@@ -297,7 +297,7 @@ async fn a_turn_that_stops_at_the_limit_of_the_old_account_does_not_wait_for_its
     let run = start(&lab, &workflow);
     wait_for("the report", || lab.chat.limits().get("claude").map(drop)).await;
     main("b@x.test");
-    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
     let at = || match run_of(&lab, &run).waits_for {
         Some(WaitsFor::LimitReset { at }) => Some(at),
         _ => None,
@@ -586,6 +586,7 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
         agent_ref: agent_ref.to_string(),
         provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
         model: None,
+        effort: None,
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),
@@ -600,6 +601,32 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
     let deps = refs.iter().map(spec).fold(deps, FakeDeps::with_agent);
     let factory = ScriptedFactory::new(AdapterCaps::all());
     (lab_over(ctx, deps, factory.clone()), factory)
+}
+
+/// The file of an agent names its model and its effort: both count for the threads nobody is there to start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_and_a_step_start_an_agent_with_the_effort_of_its_file() {
+    let (lab, factory) = lab_knowing(context("agentMode=on"), &["unimux:worker"]);
+    let agents = lab.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let text = "---\nname: worker\ndescription: Works.\nmodel: opus\nunimux:\n  effort: high\n---\nWork.\n";
+    std::fs::write(agents.join("worker.md"), text).unwrap();
+    let begins_with = |thread: String| {
+        let thread = lab.chat.thread(&ThreadId(thread)).unwrap();
+        (thread.model, thread.effort)
+    };
+    let of_the_file = (Some("opus".to_string()), Some("high".to_string()));
+
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let routine = saved(&lab.service, json!({ "kind": "agent", "agentRef": "unimux:worker", "projectId": "p" }));
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    lab.status(&routine, RunStatus::Completed).await;
+    assert_eq!(begins_with(lab.run(&routine).thread_id.unwrap()), of_the_file);
+
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = start(&lab, &save(&lab, json!([prompt("a", "unimux:worker", "")])));
+    let run = ended(&lab, &run).await;
+    assert_eq!(begins_with(run.thread_ids["unimux:worker"].clone()), of_the_file);
 }
 
 /// A run may wait for days before a step: what counts is who starts then.

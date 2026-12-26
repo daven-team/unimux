@@ -31,7 +31,6 @@ use crate::approvals::{AppAnswer, ApprovalBroker, ApprovalNews, OpenApproval};
 use crate::attention::is_for_the_user;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
-use crate::codex::session as codex;
 use crate::event::{
     Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, FailKind, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
     ThreadEvent, TitleSource, TurnOrigin,
@@ -40,13 +39,15 @@ use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
     AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
 };
-use crate::hosts::{HostPools, env_hash};
+use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
+use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels};
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::{mask, redact};
+use crate::resume::AccountWindows;
 use crate::said;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
@@ -165,6 +166,21 @@ pub trait ChatDeps: Send + Sync {
     fn estimate_cost(&self, _o: &UsageObservation) -> Option<f64> {
         None
     }
+    /// Who is signed in to `provider`, as text that tells one account from the next.
+    fn account_id(&self, _provider: &ProviderId) -> Option<String> {
+        None
+    }
+    /// The models `provider` told last with this [`ModelsOf::account`].
+    fn saved_models(&self, _provider: &ProviderId, _account: &str) -> Option<SavedModels> {
+        None
+    }
+    fn save_models(&self, _provider: &ProviderId, _of: &ModelsOf, _models: &[ModelInfo]) {}
+    /// The list of `provider` is read again before it is believed: another account may be signed in.
+    fn forget_models(&self, _provider: &ProviderId) {}
+    /// The limit windows of the main account of `provider`; `None` when the app does not read them.
+    fn account_windows(&self, _provider: &ProviderId) -> Option<AccountWindows> {
+        None
+    }
     fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     fn settings(&self) -> AgentModeSettings;
     fn now_ms(&self) -> i64;
@@ -264,6 +280,8 @@ pub(crate) struct Shared {
     /// archived by itself before.
     drafts: Mutex<HashMap<String, HashSet<ThreadId>>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
+    /// When (ms) the sessions of a provider told [`Shared::limits`] last.
+    limits_at: Mutex<HashMap<String, i64>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
     interceptor: Mutex<Option<Arc<dyn SendInterceptor>>>,
     observers: Mutex<Vec<Arc<dyn ThreadObserver>>>,
@@ -277,18 +295,9 @@ pub(crate) struct Shared {
     diag: Mutex<HashMap<ThreadId, DiagState>>,
     /// `shutdown` began: no session starts any more.
     pub shutting_down: AtomicBool,
-    codex_models: Mutex<ModelLists>,
-    /// Held while a process starts only to list its models.
-    listing: tokio::sync::Mutex<()>,
-}
-
-/// The model lists as last read, by provider.
-#[derive(Default)]
-struct ModelLists {
-    /// With the hash of the env they were read with: another gateway or key has its own.
-    lists: HashMap<String, (u64, Vec<ModelInfo>)>,
-    /// Counts the account changes: a list asked for before one is not kept after it.
-    account: u64,
+    pub models: ModelBook,
+    /// Whether somebody looks at the clock for [`ChatThread::resume_at`].
+    pub watches_resumes: Mutex<bool>,
 }
 
 /// A thread that `start` is making, or an archived one that gets a new worktree.
@@ -357,6 +366,26 @@ impl StartPlace<'_> {
             _ => Ok(()),
         }
     }
+}
+
+/// What a new thread runs: the choice of the request, else that of the agent when its file is for `provider`, else the user's
+/// default for the provider. An effort belongs to the model it was chosen with, so a named model brings its own or none.
+fn chosen_model(
+    deps: &dyn ChatDeps,
+    req: &StartThreadRequest,
+    spec: Option<&AgentLaunchSpec>,
+    provider: &ProviderId,
+) -> ModelChoice {
+    let effort = req.effort.clone().filter(|e| is_effort(e));
+    if req.model.is_some() {
+        return ModelChoice { model: req.model.clone(), effort };
+    }
+    let own = |spec: &AgentLaunchSpec| ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
+    let choice = match spec.filter(|spec| spec.provider == *provider) {
+        Some(spec) => own(spec),
+        None => deps.agent_spec(&format!("builtin:{}", provider.as_str()), &req.project_id).map(|s| own(&s)).unwrap_or_default(),
+    };
+    ModelChoice { effort: effort.or(choice.effort), ..choice }
 }
 
 /// Gives `thread` the worktree Git made for it.
@@ -767,43 +796,6 @@ impl Shared {
         self.deps.folder_trust().missing(cwd, root.as_deref(), transport == Some(AgentTransport::Acp))
     }
 
-    /// The models Codex offers: from a live process, else as last read, else from a process started for the list.
-    async fn codex_models(&self, provider: &ProviderId) -> Vec<ModelInfo> {
-        let id = provider.as_str();
-        let account = self.codex_models.lock().account;
-        let descriptor = self.deps.descriptor(provider);
-        let env = self.provider_env(self.deps.spawn_env(provider), provider, descriptor.as_ref());
-        let hash = env_hash(&env);
-        let keep = |list: Vec<ModelInfo>| {
-            let mut known = self.codex_models.lock();
-            if !list.is_empty() && known.account == account {
-                known.lists.insert(id.to_string(), (hash, list.clone()));
-            }
-            list
-        };
-        let (live, same_env) = codex::models(&self.pools, id, hash).await;
-        if !live.is_empty() {
-            return if same_env { keep(live) } else { live };
-        }
-        let _one = self.listing.lock().await;
-        if let Some((of, list)) = self.codex_models.lock().lists.get(id)
-            && *of == hash
-        {
-            return list.clone();
-        }
-        let base_env = self.deps.program_vars(provider).await;
-        let (Some(descriptor), Some(binary)) = (descriptor, self.deps.provider_binary(provider)) else {
-            return Vec::new();
-        };
-        let version = self.deps.provider_version(provider);
-        let allowed = policy::version_gate(Some(&descriptor), version.as_deref(), &self.deps.blocklist()).is_ok();
-        if !allowed || self.shutting_down.load(Ordering::SeqCst) {
-            return Vec::new();
-        }
-        let args = self.deps.extra_args(provider);
-        keep(codex::models_of_new(&descriptor, provider, binary, base_env, env, &args, &self.data_dir).await)
-    }
-
     /// What the rules know about `threads`. A session that still winds down writes to its thread, so it is busy.
     fn facts_of<'a>(&self, threads: &'a [ChatThread]) -> Vec<ThreadFacts<'a>> {
         let live = self.live.lock();
@@ -1141,7 +1133,14 @@ impl Shared {
 
     pub fn set_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
         self.limits.lock().insert(provider.as_str().to_string(), windows.to_vec());
+        self.limits_at.lock().insert(provider.as_str().to_string(), self.deps.now_ms());
         self.tell_limits(provider, windows);
+    }
+
+    /// What the sessions of `provider` told about its limits, and when (ms).
+    pub fn limits_heard(&self, provider: &ProviderId) -> (Vec<LimitWindow>, i64) {
+        let windows = self.limits.lock().get(provider.as_str()).cloned().unwrap_or_default();
+        (windows, self.limits_at.lock().get(provider.as_str()).copied().unwrap_or(0))
     }
 
     fn tell_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
@@ -1337,6 +1336,15 @@ pub struct ChatService {
 }
 
 impl ChatService {
+    /// The same service once more, for what it does by itself.
+    pub(crate) fn over(shared: Arc<Shared>) -> ChatService {
+        ChatService { shared }
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
+    }
+
     /// The service with the adapters of this build.
     pub fn new(deps: Arc<dyn ChatDeps>, data_dir: PathBuf) -> Arc<ChatService> {
         ChatService::with_factory(deps, data_dir, Arc::new(DefaultAdapters))
@@ -1378,6 +1386,7 @@ impl ChatService {
                 watch_listeners: Mutex::default(),
                 drafts: Mutex::default(),
                 limits: Mutex::new(BTreeMap::new()),
+                limits_at: Mutex::default(),
                 limit_listeners: Mutex::new(Vec::new()),
                 interceptor: Mutex::new(None),
                 observers: Mutex::new(Vec::new()),
@@ -1386,8 +1395,8 @@ impl ChatService {
                 policy: Mutex::new(PolicyState::default()),
                 diag: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
-                codex_models: Mutex::default(),
-                listing: tokio::sync::Mutex::default(),
+                models: ModelBook::default(),
+                watches_resumes: Mutex::default(),
             }
         });
         Arc::new(ChatService { shared })
@@ -1407,6 +1416,7 @@ impl ChatService {
             let waiting = index.all().into_iter().filter(|t| t.archived && t.worktree_waits);
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
+        self.shared.take_up_resumes();
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
         tokio::spawn(note_old_messages(Arc::downgrade(&self.shared)));
         tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
@@ -1470,7 +1480,7 @@ impl ChatService {
             return Err(refused("the file of a project cannot give full access").with_key(notices::PROJECT_AGENT_ASKS_NOBODY));
         }
         let permission = policy::permission_for(transport, permission);
-        let model = req.model.clone().or_else(|| spec.as_ref().and_then(|s| s.model.clone()));
+        let ModelChoice { model, effort } = chosen_model(deps.as_ref(), &req, spec.as_ref(), &provider);
         let root = req
             .cwd
             .as_ref()
@@ -1531,7 +1541,8 @@ impl ChatService {
             title_source,
             provider,
             model,
-            effort: req.effort.clone().filter(|e| is_effort(e)),
+            effort,
+            effort_due: false,
             provider_session_id: None,
             permission,
             status: ThreadStatus::Idle,
@@ -1696,6 +1707,7 @@ impl ChatService {
             archived: false,
             parent_thread_id: Some(parent.id.0),
             branch_from_item_id: Some(item.0),
+            effort_due: false,
             worktree_due: None,
             worktree_waits: false,
             channel_id: None,
@@ -1773,8 +1785,9 @@ impl ChatService {
         let title = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         let thread = ChatThread {
             id: id.clone(),
+            effort: spec.as_ref().and_then(|s| s.effort.clone()),
+            effort_due: false,
             model: spec.and_then(|s| s.model),
-            effort: None,
             agent_ref,
             project_id: req.project_id,
             cwd: req.cwd.to_string_lossy().into_owned(),
@@ -2047,15 +2060,15 @@ impl ChatService {
         self.ask(thread, |reply| Cmd::Close { for_good: false, reply }).await
     }
 
-    /// The model of the next turn (a session that cannot switch restarts with resume), and its effort: the thread keeps that,
-    /// no session is told it yet. What cannot be an effort counts as none.
+    /// The model of the next turn and its effort (a session that cannot switch restarts with resume). What cannot be an effort
+    /// counts as none: the model's own.
     pub async fn set_model(&self, thread: &ThreadId, choice: ModelChoice) -> Result<(), ChatError> {
-        let ModelChoice { model, effort } = choice;
+        let choice = ModelChoice { effort: choice.effort.filter(|e| is_effort(e)), ..choice };
         self.update_index(thread, |t| {
-            t.model = model.clone();
-            t.effort = effort.filter(|e| is_effort(e));
+            t.effort_due = choice.effort.is_none() && (t.effort_due || t.effort.is_some());
+            (t.model, t.effort) = (choice.model.clone(), choice.effort.clone());
         })?;
-        self.ask(thread, |reply| Cmd::SetModel { model, reply }).await?
+        self.ask(thread, |reply| Cmd::SetModel { choice, reply }).await?
     }
 
     /// The permission level of the next turn (a live session that cannot switch restarts with resume). A provider that asks
@@ -2366,17 +2379,15 @@ impl ChatService {
         checked.err()?.folder
     }
 
-    /// The models a thread of `provider` can pick: the list of a live process (Pi, and ACP with its adapter), for Codex also
-    /// the last known one or that of a process started for it, and for Claude the aliases its CLI takes.
-    pub async fn models(&self, provider: &ProviderId) -> ModelList {
-        match self.transport(provider) {
-            Some(AgentTransport::ClaudeStreamJson) => ModelList::known(policy::claude_models()),
-            Some(AgentTransport::CodexAppServer) => ModelList::live(self.shared.codex_models(provider).await),
-            Some(AgentTransport::PiRpc) => {
-                ModelList::live(crate::pi::session::models(&self.shared.pools, provider.as_str()).await)
-            }
-            _ => ModelList::default(),
-        }
+    /// The models a thread of `provider` can pick: what its program told last, for Claude the names its CLI takes until a session
+    /// told more. `may_start`: the user opened the picker, so without a list of today a program starts to tell it.
+    pub async fn models(&self, provider: &ProviderId, may_start: bool) -> ModelList {
+        self.shared.list_models(provider, may_start).await
+    }
+
+    /// Listens to the lists of models that change.
+    pub fn on_models(&self, f: ModelsListener) {
+        self.shared.models.listeners.lock().push(f);
     }
 
     /// Live sessions of `project_id` and its agent spawns in the last minute and since local midnight (`caps::decide`).
@@ -2403,10 +2414,9 @@ impl ChatService {
         if self.shared.limits.lock().remove(provider.as_str()).is_some() {
             self.shared.tell_limits(provider, &[]);
         }
-        {
-            let mut models = self.shared.codex_models.lock();
-            models.account += 1;
-            models.lists.remove(provider.as_str());
+        // Another version tells its own list, and the old one stands until then.
+        if why != RestartWhy::Program {
+            self.shared.forget_models(provider);
         }
         let threads = self.shared.live.lock().of_provider(provider);
         let stopped = threads.into_iter().filter_map(|thread| {
@@ -2454,6 +2464,7 @@ impl ChatService {
     /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived), and the ones that
     /// are only being started: those do not start. The count.
     pub async fn stop_agent_started(&self) -> usize {
+        self.shared.forget_resumes_of_agents();
         let starting = self.agent_starting().len();
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
@@ -2578,7 +2589,7 @@ impl ChatService {
 
 #[cfg(test)]
 #[path = "service_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "service_question_tests.rs"]

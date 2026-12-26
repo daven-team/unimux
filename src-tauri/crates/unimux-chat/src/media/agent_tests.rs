@@ -135,6 +135,7 @@ async fn trying_again_keeps_the_picture_and_waits_once_when_the_agent_cannot_see
         h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Failed {
             kind: crate::event::FailKind::Provider,
             message: "overloaded".into(),
+            model_refused: false,
         })]);
         let t = h.started_thread().await.id;
         h.svc.send(&t, input("hello"), SendMode::Queue).await.unwrap();

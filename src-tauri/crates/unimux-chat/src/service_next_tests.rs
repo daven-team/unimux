@@ -43,7 +43,7 @@ async fn at_work(h: &Harness) -> ThreadId {
 }
 
 fn failed() -> ScriptStep {
-    ScriptStep::EndTurn(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into() })
+    ScriptStep::EndTurn(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into(), model_refused: false })
 }
 
 /// A thread whose first turn, `one`, failed.
@@ -232,7 +232,7 @@ async fn a_message_after_a_stop_of_the_session_is_not_lost_while_the_turn_still_
 #[tokio::test(start_paused = true)]
 async fn the_index_says_why_the_status_is_an_error() {
     let h = harness(AdapterCaps::all());
-    let auth = TurnStatus::Failed { kind: FailKind::Auth, message: "401".into() };
+    let auth = TurnStatus::Failed { kind: FailKind::Auth, message: "401".into(), model_refused: false };
     h.factory.push_turn(vec![ScriptStep::EndTurn(auth)]);
     let t = h.started_thread().await.id;
     // The user sees it fail.
@@ -305,7 +305,11 @@ async fn going_on_leaves_an_open_question_open() {
         h.svc.ask_later(&t, ask()).await.unwrap();
         // One that unimux cut off, or one that failed.
         let h = if live {
-            h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into() });
+            h.factory.release_hold(TurnStatus::Failed {
+                kind: FailKind::Provider,
+                message: "overloaded".into(),
+                model_refused: false,
+            });
             h.settle().await;
             h
         } else {
@@ -420,7 +424,11 @@ async fn going_on_after_an_error_is_one_turn_before_the_queue() {
         say(&h, &t, "one").await;
         say(&h, &t, "later").await;
         h.settle().await;
-        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into() });
+        h.factory.release_hold(TurnStatus::Failed {
+            kind: FailKind::Provider,
+            message: "overloaded".into(),
+            model_refused: false,
+        });
         h.settle().await;
         assert_eq!(sent(&h), ["one"]);
         if !live {
@@ -475,7 +483,7 @@ async fn a_message_that_waits_already_goes_out_itself_when_the_user_goes_on() {
 async fn going_on_again_after_a_stopped_start_leaves_the_queue_to_the_user() {
     let h = harness(AdapterCaps::all());
     let t = at_work(&h).await;
-    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into() });
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Provider, message: "overloaded".into(), model_refused: false });
     h.settle().await;
     end_session(&h).await;
     let turn = TurnId::of(&t, 1);
@@ -542,7 +550,7 @@ async fn a_quit_at_rest_cuts_nothing_off() {
 /// The board and the count on its tile have it from the index, also of a thread whose messages no window reads.
 #[tokio::test(start_paused = true)]
 async fn the_index_says_that_the_queue_stands_still_until_the_user_lets_it_go() {
-    let failed = |kind| TurnStatus::Failed { kind, message: "x".into() };
+    let failed = |kind| TurnStatus::Failed { kind, message: "x".into(), model_refused: false };
     let ends = [
         (Some(TurnStatus::Completed), None),
         (Some(failed(FailKind::Provider)), Some(Standstill::Queue)),

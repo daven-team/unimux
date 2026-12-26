@@ -236,6 +236,8 @@ function edgeStates() {
   // 1.3.0: the default effort of a provider, the key that sends, and the last choice per agent (the newest 100).
   const efforts = ['high', 'x-high_2', 'High', '1st', '-o', 'a b', '', 'e'.repeat(32), 'e'.repeat(33), 7, null];
   out.push({ ...base(), settings: { providers: Object.fromEntries(efforts.map((defaultEffort, i) => [`p${i}`, { defaultModel: 'm', defaultEffort, hiddenModels: ['x'] }])) } });
+  // A chat takes the long window of a Claude model, a cell never does.
+  out.push({ ...base(), settings: { defaultModel: 'opus[1m]', providers: Object.fromEntries(['opus[1m]', 'opus[2m]', 'opus[1m]x', '[1m]'].map((defaultModel, i) => [`p${i}`, { defaultModel, hiddenModels: ['opus[1m]', 'm'] }])) } });
   for (const sendKey of ['modEnter', 'enter', true, null]) out.push({ ...base(), settings: { agentMode: { sendKey, turnSteps: 'open', caps: { perDay: 9 } } } });
   out.push({ ...base(), settings: { agentMode: { lastChoice: {
     'builtin:claude': { provider: 'claude', model: 'opus[1m]', effort: 'high', at: 1770000000000.5, extra: 1 },

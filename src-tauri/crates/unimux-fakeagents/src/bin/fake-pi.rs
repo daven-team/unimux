@@ -10,6 +10,9 @@
 //! - `{"lateSteer":true}` ends the turn after the client has steered it and before Pi has read that message,
 //! - `{"end":{"usage"?,"error"?}}` ends the turn, with the usage of the last message or the error of its request.
 //!
+//! The first model thinks, with the levels of Pi up to `high`. The second one takes no level; an answer to its choice is an
+//! error, which the real one may not give.
+//!
 //! A prompt `/handled` is one an extension takes: it starts no run.
 
 use std::collections::VecDeque;
@@ -26,6 +29,7 @@ const BINARY: &str = "fake-pi";
 /// The provider of every model of the fake, and the ids of its models: one with a slash, as several providers have them.
 const PROVIDER: &str = "fake";
 const MODELS: [(&str, &str); 2] = [("pi-large", "Pi Large"), ("org/pi-mini", "Pi Mini")];
+const LEVELS: [&str; 5] = ["off", "minimal", "low", "medium", "high"];
 
 fn main() {
     let code = match FakeLog::from_env().and_then(Pi::start).and_then(Pi::serve) {
@@ -73,6 +77,7 @@ struct Pi {
     file: Option<PathBuf>,
     messages: usize,
     model: String,
+    level: String,
     turn: Turn,
     running: bool,
 }
@@ -108,6 +113,7 @@ impl Pi {
             session,
             file,
             model: model.strip_prefix("fake/").unwrap_or(&model).to_string(),
+            level: "medium".into(),
             turn: Turn::default(),
             running: false,
             argv,
@@ -174,6 +180,7 @@ impl Pi {
             "abort" => Ok(Value::Null),
             "get_state" => Ok(json!({
                 "model": self.model_info(&self.model),
+                "thinkingLevel": self.level,
                 "isStreaming": self.running,
                 "sessionId": self.session,
                 "messageCount": self.messages,
@@ -186,6 +193,15 @@ impl Pi {
                     Ok(self.model_info(id))
                 } else {
                     Err(format!("Model not found: {}/{id}", command["provider"].as_str().unwrap_or("")))
+                }
+            }
+            "set_thinking_level" => {
+                let level = command["level"].as_str().unwrap_or("");
+                if self.model == MODELS[0].0 && LEVELS.contains(&level) {
+                    self.level = level.to_string();
+                    Ok(Value::Null)
+                } else {
+                    Err(format!("Thinking level not supported: {level}"))
                 }
             }
             "extension_ui_response" => return,
@@ -203,7 +219,7 @@ impl Pi {
             return json!({ "id": "unknown", "name": "unknown", "provider": "unknown" });
         }
         let name = MODELS.iter().find(|(known, _)| *known == id).map_or(id, |(_, name)| name);
-        json!({ "id": id, "name": name, "provider": PROVIDER })
+        json!({ "id": id, "name": name, "provider": PROVIDER, "reasoning": id == MODELS[0].0 })
     }
 
     /// Runs the turn of a prompt; returns the exit code when the script ends the process.

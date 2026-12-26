@@ -423,13 +423,35 @@ pub enum TurnOrigin {
 }
 
 /// How a turn ended: `{ "status": "completed" }`, `{ "status": "interrupted" }` or
-/// `{ "status": "failed", "kind": FailKind, "message": string }`.
+/// `{ "status": "failed", "kind": FailKind, "message": string, "modelRefused"?: true }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TurnStatus {
     Completed,
     Interrupted,
-    Failed { kind: FailKind, message: String },
+    Failed {
+        kind: FailKind,
+        message: String,
+        /// The account or the program does not have the model of the thread: another one may work.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        model_refused: bool,
+    },
+}
+
+/// Whether an error of a provider says that the model cannot be used; `message` is its words, never those of the agent.
+pub(crate) fn refuses_model(message: &str) -> bool {
+    let text = message.to_lowercase();
+    let says = |any: &[&str]| any.iter().any(|part| text.contains(part));
+    says(&[
+        "issue with the selected model",
+        "model not found",
+        "model_not_found",
+        "unknown model",
+        "invalid model",
+        "no such model",
+        "not_found_error\",\"message\":\"model:",
+    ]) || (text.contains("model")
+        && says(&["model is not supported", "does not exist or you do not have access", "do not have access to the model"]))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -717,6 +739,19 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds.len(), 10);
+    }
+
+    /// The logs of earlier builds do not have it, and an earlier build reads the new ones.
+    #[test]
+    fn a_refused_model_is_told_only_when_it_is_one() {
+        let of = |more: serde_json::Value| {
+            let mut status = serde_json::json!({ "status": "failed", "kind": "provider", "message": "m" });
+            status.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let read: TurnStatus = serde_json::from_value(status.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&read).unwrap(), status);
+            matches!(read, TurnStatus::Failed { model_refused: true, .. })
+        };
+        assert!(!of(serde_json::json!({})) && of(serde_json::json!({ "modelRefused": true })));
     }
 
     #[test]

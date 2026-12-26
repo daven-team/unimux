@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
-use unimux_providers::ProviderId;
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
+use unimux_providers::{AgentSpec, ProviderDescriptor, ProviderId, is_effort};
 
 use super::RpcError;
 use super::bridge::{mcp_servers_for, write_bridge_file};
@@ -29,19 +29,21 @@ use super::flavor::{AcpFlavor, UsageSource, credits_window, flavor_for, mode_for
 use super::fs::FsGate;
 use super::map::{AcpMapper, permission_request};
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, PermissionLevel,
+    AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel,
     ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput, piped_start,
 };
-use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus, refuses_model};
 use crate::factory::AdapterContext;
 use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::media::{NO_PICTURES, read_picture};
+use crate::models::{Unheard, own_effort, split_house, with_groups};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::ChatDeps;
 use crate::store::{ChatDirs, only_commands};
+use crate::thread::{ModelChoice, ModelInfo};
 use crate::thread_rules::is_command;
 
 /// A cold start through npm takes seconds; an agent that says nothing for this long is not one.
@@ -52,6 +54,8 @@ const SESSION_TIMEOUT: Duration = Duration::from_secs(120);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long an agent that ended at its start gets to say why.
 const LAST_WORDS: Duration = Duration::from_millis(500);
+/// An agent whose models are read has to end anyway.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a cancelled prompt may take to end before the session is stopped instead.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 /// Where an agent says whether it takes pictures.
@@ -152,6 +156,8 @@ struct Route {
     /// See [`Shared::long_lines`].
     long_lines: Arc<AtomicU64>,
     state: Mutex<RouteState>,
+    /// The options of the session as the agent told them last by itself.
+    options: Mutex<Option<Value>>,
     /// A prompt runs.
     prompting: watch::Sender<bool>,
 }
@@ -315,6 +321,7 @@ impl Route {
                 pending: HashMap::new(),
                 next_request: 0,
             }),
+            options: Mutex::default(),
             prompting: watch::channel(false).0,
         })
     }
@@ -344,6 +351,9 @@ impl Route {
 
     fn on_notification(&self, method: &str, params: &Value) {
         let mut state = self.state.lock();
+        if params["update"]["sessionUpdate"] == "config_option_update" && params["update"]["configOptions"].is_array() {
+            *self.options.lock() = Some(params["update"]["configOptions"].clone());
+        }
         if state.replaying {
             state.mapper.on_replayed(params);
         } else if state.live {
@@ -441,7 +451,9 @@ impl Route {
                     QUOTA_EXCEEDED => FailKind::Limit,
                     _ => FailKind::Provider,
                 };
-                TurnStatus::Failed { kind, message: describe(e) }
+                let message = describe(e);
+                let model_refused = kind == FailKind::Provider && refuses_model(&message);
+                TurnStatus::Failed { kind, message, model_refused }
             }
         };
         let mut state = self.state.lock();
@@ -731,11 +743,17 @@ impl AcpHost {
     }
 
     /// Opens the session of `spec`, following the agent's rules: a forgotten session is replaced by a new one, and a missing
-    /// sign-in is asked about again where it may only mean that the agent is offline.
-    async fn open_for(&self, spec: &SessionSpec, sink: &Arc<dyn EventSink>, mcp: &[Value]) -> Result<Opened, ChatError> {
+    /// sign-in is asked about again after each of `rechecks` ([`AcpFlavor::auth_recheck`]).
+    async fn open_for(
+        &self,
+        spec: &SessionSpec,
+        sink: &Arc<dyn EventSink>,
+        mcp: &[Value],
+        rechecks: &[Duration],
+    ) -> Result<Opened, ChatError> {
         let flavor = flavor_for(spec.provider.as_str());
         let mut resume = spec.resume.as_deref().filter(|_| self.capability("/loadSession"));
-        let mut waits = flavor.auth_recheck.iter();
+        let mut waits = rechecks.iter();
         loop {
             let route = Route::new(spec, sink.clone(), self.shared.long_lines.clone(), resume.is_some());
             let e = match self.open(&route, resume, &spec.cwd, mcp).await {
@@ -805,7 +823,8 @@ struct Choice {
     key: &'static str,
 }
 
-/// The session's modes (`what` = "mode") or models ("model"): its config option of that category, else the older lists.
+/// The session's modes (`what` = "mode"), models ("model") or efforts ("thought_level"): its config option of that category,
+/// else the older lists, which have no efforts.
 fn choice(state: &Value, what: &str) -> Option<Choice> {
     let texts = |list: Vec<&Value>, key: &str| -> Vec<String> {
         list.into_iter().filter_map(|o| o[key].as_str().map(str::to_string)).collect()
@@ -825,7 +844,8 @@ fn choice(state: &Value, what: &str) -> Option<Choice> {
     }
     let (group, list, id, current, method, key) = match what {
         "mode" => ("modes", "availableModes", "id", "currentModeId", "session/set_mode", "modeId"),
-        _ => ("models", "availableModels", "modelId", "currentModelId", "session/set_model", "modelId"),
+        "model" => ("models", "availableModels", "modelId", "currentModelId", "session/set_model", "modelId"),
+        _ => return None,
     };
     let offered = state[group][list].as_array()?;
     Some(Choice {
@@ -837,26 +857,217 @@ fn choice(state: &Value, what: &str) -> Option<Choice> {
     })
 }
 
+/// The models a session offers with the names, the houses and the efforts the agent gives them. It tells the efforts of the model
+/// in use only.
+fn offered_models(state: &Value, agent: Option<&AgentSpec>, own: Option<&str>) -> Vec<ModelInfo> {
+    let Some(offered) = choice(state, "model") else { return Vec::new() };
+    let options = state["configOptions"].as_array().into_iter().flatten();
+    let option = options.into_iter().find(|o| o["category"] == "model" || o["id"] == "model");
+    let entries: Vec<(&Value, &str, Option<&str>)> = match option {
+        Some(option) => {
+            let values = option["options"].as_array().into_iter().flatten();
+            let named = values.flat_map(|v| match v["options"].as_array() {
+                Some(group) => group.iter().map(|entry| (entry, "value", v["name"].as_str())).collect(),
+                None => vec![(v, "value", None)],
+            });
+            named.collect()
+        }
+        None => state["models"]["availableModels"].as_array().into_iter().flatten().map(|v| (v, "modelId", None)).collect(),
+    };
+    let efforts = choice(state, "thought_level");
+    let models = entries.into_iter().filter_map(|(entry, key, group)| {
+        let id = entry[key].as_str()?;
+        let (mut label, house) = split_house(id, entry["name"].as_str().unwrap_or(id));
+        let free = agent.is_some_and(|agent| agent.is_free_model(id));
+        if let Some(name) = label.strip_suffix(" Free").filter(|name| free && !name.is_empty()) {
+            label = name.trim_end().to_string();
+        }
+        let of_current = efforts.as_ref().filter(|_| offered.current.as_deref() == Some(id));
+        Some(ModelInfo {
+            id: id.to_string(),
+            label,
+            default: own == Some(id),
+            hidden: false,
+            group: group.map(str::to_string).or(house),
+            free,
+            efforts: of_current.map(|e| e.ids.iter().filter(|e| is_effort(e)).cloned().collect()).unwrap_or_default(),
+            default_effort: None,
+        })
+    });
+    with_groups(models.collect())
+}
+
+/// The models of an agent started only to tell them; `None`: it lets nobody choose. It opens a session in `cwd`, for its list
+/// comes with one; the agent and its children end with the answer, or when nobody waits for it any more.
+pub(crate) async fn models_of_new(
+    deps: &dyn ChatDeps,
+    descriptor: &ProviderDescriptor,
+    provider: &ProviderId,
+    binary: PathBuf,
+    base_env: Vec<(String, String)>,
+    env: Vec<(String, String)>,
+    cwd: &Path,
+) -> Result<Option<Vec<ModelInfo>>, ChatError> {
+    let spec = SessionSpec {
+        thread: ThreadId::new(),
+        provider: provider.clone(),
+        binary,
+        cwd: cwd.to_path_buf(),
+        project_root: cwd.to_path_buf(),
+        extra_roots: Vec::new(),
+        skill_files: Vec::new(),
+        model: None,
+        effort: None,
+        effort_due: false,
+        permission: PermissionLevel::Ask,
+        resume: None,
+        fork: false,
+        instructions: None,
+        mcp: McpGrant::default(),
+        base_env,
+        env,
+        agents_json: None,
+        strict_mcp: false,
+    };
+    let home = deps.account_home(provider);
+    let start =
+        AgentStart { provider, binary: &spec.binary, root: cwd, base_env: &spec.base_env, env: &spec.env, home: home.as_deref() };
+    let host = AcpHost::spawn(start, deps).await?;
+    let sink: Arc<dyn EventSink> = Arc::new(Unheard);
+    // Somebody looks at the picker: a missing sign-in is told at once.
+    let Opened { route, id, state, .. } = host.open_for(&spec, &sink, &[], &[]).await?;
+    let state = with_options(state, &route);
+    let models = choice(&state, "model").map(|Choice { current: own, .. }| {
+        let mut models = offered_models(&state, descriptor.agent.as_ref(), own.as_deref());
+        note_own_efforts(&mut models, &effort_in(&state).into_iter().collect());
+        models
+    });
+    if host.initialize["agentCapabilities"]["sessionCapabilities"]["close"].is_object() {
+        let _ = host.call("session/close", json!({ "sessionId": id }), CLOSE_TIMEOUT).await;
+    }
+    host.leave(&route, &id);
+    Ok(models)
+}
+
+/// The model in use and the effort it has now.
+fn effort_in(state: &Value) -> Option<(String, String)> {
+    let model = choice(state, "model")?.current?;
+    Some((model, choice(state, "thought_level")?.current.filter(|effort| is_effort(effort))?))
+}
+
+/// `own`: the efforts that models have by themselves.
+fn note_own_efforts(models: &mut [ModelInfo], own: &HashMap<String, String>) {
+    for model in models {
+        model.default_effort = own.get(&model.id).cloned();
+    }
+}
+
+/// `state` with the options the agent told by itself since.
+fn with_options(mut state: Value, route: &Route) -> Value {
+    if let Some(options) = route.options.lock().take() {
+        state["configOptions"] = options;
+    }
+    state
+}
+
 struct Session {
     host: Arc<AcpHost>,
     route: Arc<Route>,
     id: String,
     cwd: PathBuf,
-    /// The answer that opened the session.
+    /// What the session offers: the answer that opened it, with what the agent told since.
     state: Value,
+    /// The model the agent took by itself.
+    own_model: Option<String>,
+    /// The effort of the model in use is its own.
+    has_own_effort: bool,
+    /// The efforts that models have by themselves, by model.
+    own_efforts: HashMap<String, String>,
+    /// Why the agent did not take the last effort.
+    refused_effort: Option<String>,
+    /// The actor has not seen the models as they are now.
+    has_news: bool,
     /// The instructions, sent with the first message that is no command ([`is_command`]): ACP has no field for them.
     preface: Option<String>,
 }
 
 impl Session {
-    async fn pick(&self, choice: Choice, id: &str) -> Result<(), ChatError> {
+    /// What the session offers now for `what`.
+    fn choice(&mut self, what: &str) -> Option<Choice> {
+        self.refresh();
+        choice(&self.state, what)
+    }
+
+    fn refresh(&mut self) {
+        if let Some(options) = self.route.options.lock().take() {
+            self.state["configOptions"] = options;
+            self.has_news = true;
+        }
+    }
+
+    /// Picks `id` of `choice`; the agent answers with its options after the change: another model has other efforts.
+    async fn pick(&mut self, choice: Choice, id: &str) -> Result<(), ChatError> {
         if choice.current.as_deref() == Some(id) {
             return Ok(());
         }
         let mut params = choice.params;
+        let is_option = !params["configId"].is_null();
         params["sessionId"] = json!(self.id);
         params[choice.key] = json!(id);
-        self.host.control(choice.method, params).await.map(|_| ())
+        let mut answer = self.host.control(choice.method, params).await?;
+        self.refresh();
+        if answer["configOptions"].is_array() {
+            self.state["configOptions"] = answer["configOptions"].take();
+        } else if !is_option {
+            let (group, current) = if choice.key == "modeId" { ("modes", "currentModeId") } else { ("models", "currentModelId") };
+            self.state[group][current] = json!(id);
+        }
+        self.has_news = true;
+        Ok(())
+    }
+
+    /// Keeps the effort the model in use has now, unless somebody chose it.
+    fn learn_own_effort(&mut self) {
+        self.refresh();
+        if self.has_own_effort {
+            self.own_efforts.extend(effort_in(&self.state));
+        }
+    }
+
+    /// Takes `effort` for the model in use, without one the effort that model has by itself; `saved` knows it from the list of the
+    /// provider. A refused one leaves the model as chosen.
+    async fn think(&mut self, effort: Option<String>, saved: impl FnOnce(&str) -> Option<String>) {
+        self.refused_effort = None;
+        self.learn_own_effort();
+        // The one chosen before may still be there.
+        let was_own = self.has_own_effort;
+        self.has_own_effort &= effort.is_none();
+        let effort = match effort {
+            Some(effort) => effort,
+            None if was_own => return,
+            None => {
+                let Some(model) = self.choice("model").and_then(|c| c.current) else { return };
+                let Some(own) = self.own_efforts.get(&model).cloned().or_else(|| saved(&model)) else { return };
+                own
+            }
+        };
+        let effort = effort.as_str();
+        let refused = match self.choice("thought_level") {
+            Some(choice) if choice.ids.iter().any(|id| id == effort) => self.pick(choice, effort).await.err().map(|e| e.message),
+            _ => Some("the model does not take it".into()),
+        };
+        self.refused_effort = refused.map(|why| format!("{effort}: {why}"));
+    }
+
+    /// The models as they are now; empty when nothing changed since the last call.
+    fn take_models(&mut self, agent: Option<&AgentSpec>) -> Vec<ModelInfo> {
+        self.learn_own_effort();
+        if !std::mem::take(&mut self.has_news) {
+            return Vec::new();
+        }
+        let mut models = offered_models(&self.state, agent, self.own_model.as_deref());
+        note_own_efforts(&mut models, &self.own_efforts);
+        models
     }
 
     /// Cancels the running prompt; false when none runs. Checked under the lock [`Route::prompt_ended`] takes: a cancel
@@ -892,6 +1103,10 @@ impl AcpAdapter {
         self.session.as_ref().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no agent session"))
     }
 
+    fn session_mut(&mut self) -> Result<&mut Session, ChatError> {
+        self.session.as_mut().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no agent session"))
+    }
+
     async fn open(&mut self, spec: SessionSpec, sink: Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
         let home = self.ctx.deps.account_home(&spec.provider);
         let key = HostKey {
@@ -914,7 +1129,8 @@ impl AcpAdapter {
         let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
         let (mcp, left_out) = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
             .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
-        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        let rechecks = flavor_for(spec.provider.as_str()).auth_recheck;
+        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp, rechecks).await?;
         if !left_out.is_empty() {
             let provider = self.ctx.deps.descriptor(&spec.provider).map(|d| d.display_name);
             let provider = provider.unwrap_or_else(|| spec.provider.as_str().into());
@@ -935,18 +1151,37 @@ impl AcpAdapter {
         }
         // A session that got only commands does not have them yet.
         let preface = spec.instructions.filter(|_| !resumed || only_commands(&dirs, &spec.thread));
-        let session = self.session.insert(Session { host, route, id, cwd: spec.cwd, state, preface });
+        let session = self.session.insert(Session {
+            host,
+            route,
+            id,
+            cwd: spec.cwd,
+            state,
+            own_model: None,
+            has_own_effort: !resumed,
+            own_efforts: HashMap::new(),
+            refused_effort: None,
+            has_news: true,
+            preface,
+        });
 
-        if let Some(choice) = choice(&session.state, "mode")
+        if let Some(choice) = session.choice("mode")
             && let Some(mode) = mode_for(spec.permission, &choice.ids).map(str::to_string)
         {
             session.pick(choice, &mode).await?;
         }
-        let models = choice(&session.state, "model");
+        let models = session.choice("model");
         let mut model = models.as_ref().and_then(|c| c.current.clone());
+        if !resumed {
+            session.own_model.clone_from(&model);
+        }
         if let (Some(choice), Some(wanted)) = (models, spec.model) {
             session.pick(choice, &wanted).await?;
             model = Some(wanted);
+        }
+        if spec.effort.is_some() || spec.effort_due {
+            let deps = self.ctx.deps.clone();
+            session.think(spec.effort, |model| own_effort(&*deps, &spec.provider, model)).await;
         }
         session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
         let provider_session_id = session.id.clone();
@@ -1066,15 +1301,18 @@ impl ProviderAdapter for AcpAdapter {
     }
 
     /// In place when the agent offers `model`; else a restart, which reports an unknown one.
-    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+    fn set_model(&mut self, wanted: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(async move {
-            let session = self.session()?;
-            let (Some(choice), Some(model)) = (choice(&session.state, "model"), model) else { return Ok(false) };
+            let deps = self.ctx.deps.clone();
+            let session = self.session_mut()?;
+            let (Some(choice), Some(model)) = (session.choice("model"), wanted.model) else { return Ok(false) };
             if !choice.ids.contains(&model) {
                 return Ok(false);
             }
-            // The opening state is stale after a change, so the call is always made.
+            // Not every agent tells of a change it made by itself, so the call is always made.
             session.pick(Choice { current: None, ..choice }, &model).await?;
+            let provider = session.route.provider.clone();
+            session.think(wanted.effort, |model| own_effort(&*deps, &provider, model)).await;
             session.route.state.lock().mapper.set_model(&model);
             Ok(true)
         })
@@ -1083,13 +1321,19 @@ impl ProviderAdapter for AcpAdapter {
     /// In place when the agent has a mode for `level`; else a restart, which opens the session in the agent's own mode.
     fn set_permission(&mut self, level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(async move {
-            let session = self.session()?;
-            let Some(choice) = choice(&session.state, "mode") else { return Ok(false) };
+            let session = self.session_mut()?;
+            let Some(choice) = session.choice("mode") else { return Ok(false) };
             let Some(mode) = mode_for(level, &choice.ids).map(str::to_string) else { return Ok(false) };
             // As in `set_model`: always called.
             session.pick(Choice { current: None, ..choice }, &mode).await?;
             Ok(true)
         })
+    }
+
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        let Some(session) = self.session.as_mut() else { return Vec::new() };
+        let descriptor = self.ctx.deps.descriptor(&session.route.provider);
+        session.take_models(descriptor.as_ref().and_then(|d| d.agent.as_ref()))
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
@@ -1106,6 +1350,9 @@ impl ProviderAdapter for AcpAdapter {
             lines.push(format!("pid: {}", child.handle.pid()));
         }
         lines.push(format!("agent: {}", session.host.initialize["agentInfo"]));
+        if let Some(refused) = &session.refused_effort {
+            lines.push(format!("refused effort: {refused}"));
+        }
         lines.push(format!("sessions in this process: {}", shared.routes.lock().len()));
         let (long, other) = (shared.long_lines.load(Ordering::Relaxed), shared.other_lines.load(Ordering::Relaxed));
         lines.push(format!("lines skipped: {long} too long, {other} not JSON"));
@@ -1202,6 +1449,8 @@ mod tests {
             extra_roots: Vec::new(),
             skill_files: Vec::new(),
             model: None,
+            effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: Some("s".into()),
             fork: false,
@@ -1273,6 +1522,7 @@ mod tests {
                 pending: HashMap::new(),
                 next_request: 0,
             }),
+            options: Mutex::default(),
             prompting: watch::channel(false).0,
         });
         host.shared.routes.lock().insert("s".into(), route.clone());
@@ -1282,6 +1532,11 @@ mod tests {
             id: "s".into(),
             cwd: dir.path().to_path_buf(),
             state: Value::Null,
+            own_model: None,
+            has_own_effort: true,
+            own_efforts: HashMap::new(),
+            refused_effort: None,
+            has_news: false,
             preface: None,
         };
         let cx = &session.host.cx;

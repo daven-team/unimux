@@ -112,6 +112,8 @@ describe('what the user can do after a turn', () => {
     expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, kolejka czeka na Ciebie');
     expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Kolejka czeka na Ciebie');
     expect(queueWait(model())).toBe('Kolejka czeka na Ciebie');
+    // It goes on by itself after the limit, and takes along what is not parked.
+    expect([queued(), queued(true)].map((items) => queueWait(model(begin(1), end(1, failed('limit')), items), true))).toEqual([null, 'Kolejka czeka na Ciebie']);
   });
 
   it('tells when the limit is over: once every full window starts anew', () => {
@@ -150,7 +152,7 @@ describe('what the user can do after a turn', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ChatRowView: any; let store: any; let threadIndex: any; let limits: any; let contents: any; let ready: any; let failure: any; let dialogs: any; let menus: any;
+let React: any; let ChatRowView: any; let store: any; let threadIndex: any; let limits: any; let contents: any; let ready: any; let failure: any; let dialogs: any; let menus: any; let queue: any;
 let mounted: Mounted | null = null;
 let t = '';
 let count = 0;
@@ -188,6 +190,7 @@ beforeAll(async () => {
   failure = await load('agent/ChatFailureNote');
   dialogs = await load('providers/SignInDialog');
   menus = await load('ui/ContextMenu');
+  queue = await load('agent/QueuePanel');
   await (await load('features')).loadFeatures();
   await threadIndex.initThreadIndex();
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' } }));
@@ -412,12 +415,16 @@ describe('a limit', () => {
   const hour = 3600;
   const windows = (secs: number) => [{ kind: '5h', usedPercent: 100, resetsAt: Math.round(Date.now() / 1000) + secs }];
   const thread = (change: object) => act(async () => listeners['chat:threads']({ upserts: [{ ...threadIndex.getThread(t), ...change }], removed: [] }));
+  /** The second click of a double click is over. */
+  const settle = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 520); }));
   const next = () => q(`chat-next-${t}:1`);
   const row = () => sentence(`chat-error-${t}:1`);
   afterEach(async () => { await act(async () => limits.setProviderLimits('claude', [])); usage = { providers: [] }; });
 
   it('says when it is over, and goes on then only when the user says so', async () => {
-    await act(async () => limits.setProviderLimits('claude', windows(hour)));
+    const all = windows(hour);
+    const windowsAt = all[0].resetsAt;
+    await act(async () => limits.setProviderLimits('claude', all));
     await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
     expect(row()).toMatch(/^Claude Code limit until .*\d.*\.$/);
     expect(alerts()).toEqual([row()]);
@@ -427,25 +434,96 @@ describe('a limit', () => {
     expect([resumeAtReset, goOn].map((call) => call.mock.calls.length)).toEqual([0, 0]);
     await click(q('chat-limit-resume'));
     expect(resumeAtReset.mock.calls).toEqual([[t]]);
-    await thread({ resumeAt: Date.now() + hour * 1000 });
-    expect(row()).toMatch(/^Resumes by itself at .*\d.*\.$/);
+    const asked = q('chat-limit-resume').textContent!.replace('Resume at ', '');
+    await thread({ resumeAt: windowsAt * 1000 + 60_000 });
+    // The time the user clicked, not the reserve behind it.
+    expect(row()).toBe(`Resumes by itself at ${asked}.`);
     expect([...q(`chat-error-${t}:1`).querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Cancel', 'Details']);
+    await settle();
     await click(q('chat-limit-cancel'));
     expect(cancelResume.mock.calls).toEqual([[t]]);
     await thread({ resumeAt: undefined });
     expect(q('chat-limit-resume')).not.toBeNull();
   });
 
-  it('stays quiet when the backend has no timer yet, and shows a refusal', async () => {
+  it('takes a double click for one click, both ways', async () => {
     await act(async () => limits.setProviderLimits('claude', windows(hour)));
     await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
-    resumeAtReset.mockRejectedValueOnce(Object.assign(new Error('not yet'), { code: 'MC_NOT_YET' }));
     await click(q('chat-limit-resume'));
-    expect(contents.contentOf(t).failure).toBeUndefined();
-    expect((q('chat-limit-resume') as HTMLButtonElement).disabled).toBe(false);
+    await thread({ resumeAt: Date.now() + hour * 1000 });
+    await click(q('chat-limit-cancel'));
+    expect([resumeAtReset, cancelResume].map((call) => call.mock.calls.length)).toEqual([1, 0]);
+    await settle();
+    await click(q('chat-limit-cancel'));
+    // What takes the place of "Cancel" once the limit is over sends the message.
+    await act(async () => limits.setProviderLimits('claude', []));
+    await thread({ resumeAt: undefined });
+    await click(next());
+    expect([resumeAtReset, cancelResume, goOn].map((call) => call.mock.calls.length)).toEqual([1, 1, 0]);
+  });
+
+  it('keeps the focus on the button that was pressed', async () => {
+    const room = { accountId: 'codex:b', provider: 'codex' as const, status: 'ok' as const, source: 'live' as const, managed: true, email: 'b@x', fetchedAt: Date.now(), windows: [{ id: '5h' as const, usedPercent: 5, resetsAt: Date.now() / 1000 + hour }] };
+    usage = { providers: [{ ...room, accountId: 'codex:a', active: true, email: 'a@x', windows: [{ ...room.windows[0], usedPercent: 100 }] }, room] };
+    await act(async () => heardUsage(usage));
+    await show('codex', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    await vi.waitFor(() => expect(q('chat-limit-switch')).not.toBeNull());
+    const button = q('chat-limit-resume') as HTMLButtonElement;
+    button.focus();
+    let answer = (_: object) => {};
+    resumeAtReset.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await click(button);
+    expect([button.disabled, button.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+    await act(async () => answer({ ok: true }));
+    await thread({ resumeAt: Date.now() + hour * 1000 });
+    expect([q('chat-limit-cancel'), q('chat-limit-switch')]).toEqual([button, null]);
+    expect(document.activeElement).toBe(button);
+    await thread({ resumeAt: undefined });
+    expect(q('chat-limit-resume')).toBe(button);
+    expect(document.activeElement).toBe(button);
+    await act(async () => heardUsage({ providers: [] }));
+  });
+
+  it('offers the next try beside the timer once another account or model has room', async () => {
+    await act(async () => limits.setProviderLimits('claude', [{ ...windows(3 * 24 * hour)[0], kind: '7d-opus' }]));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
+    await thread({ resumeAt: Date.now() + 3 * 24 * hour * 1000, model: 'opus' });
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Cancel', 'Details']);
+    await thread({ model: 'sonnet' });
+    expect(row()).toMatch(/^Resumes by itself on/);
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Cancel', 'Try again', 'Details']);
+    expect(goOn).not.toHaveBeenCalled();
+    await settle();
+    await click(next());
+    expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
+    // Nobody knows the windows: nothing says that there is room.
+    await act(async () => limits.setProviderLimits('claude', []));
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Cancel', 'Details']);
+  });
+
+  it('is one word about the queue while the timer runs', async () => {
+    const items = (parked?: boolean) => [1, 2].map((n) => ({ id: `q${n}`, text: 'later', attachments: [], createdAt: n, parked }));
+    await act(async () => limits.setProviderLimits('claude', windows(hour)));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit')), { type: 'queueChanged', items: items() }]);
+    await thread({ resumeAt: Date.now() + hour * 1000 });
+    const panel = await mount(React.createElement(queue.QueuePanel, { threadId: t }));
+    await settle();
+    expect(panel.container.querySelector('.chat-queue__head')!.textContent).toBe('Will be sent when the agent resumes (2)Edit');
+    expect(q('chat-queue-resume')).toBeNull();
+    // One that waits for the user does so with a timer too.
+    await push({ type: 'queueChanged', items: items(true) });
+    await settle();
+    expect(q('chat-queue-wait').textContent).toBe('The queue waits for you');
+    await panel.unmount();
+  });
+
+  it('shows a refusal, and can be asked again', async () => {
+    await act(async () => limits.setProviderLimits('claude', windows(hour)));
+    await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
     resumeAtReset.mockResolvedValueOnce({ ok: false, code: 'busy' });
     await click(q('chat-limit-resume'));
     expect(contents.contentOf(t).failure).toMatchObject({ code: 'busy' });
+    expect((q('chat-limit-resume') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('is known after a restart too, when no chat has reported it yet', async () => {
@@ -468,7 +546,7 @@ describe('a limit', () => {
     const day = at.toLocaleDateString('en', { month: 'long', day: 'numeric' });
     expect(row()).toMatch(new RegExp(`^Claude Code limit until ${day}, .*\\d.*\\.$`));
     expect(q('chat-limit-resume').textContent).toMatch(new RegExp(`^Resume on ${day} at .*\\d`));
-    await thread({ resumeAt: at.getTime() });
+    await thread({ resumeAt: at.getTime() + 60_000 });
     expect(row()).toMatch(new RegExp(`^Resumes by itself on ${day} at .*\\d.*\\.$`));
   });
 
@@ -487,7 +565,8 @@ describe('a limit', () => {
       await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
       await act(async () => { vi.advanceTimersByTime(60_000); });
       expect([q('chat-limit-resume') !== null, next()]).toEqual([true, null]);
-      await act(async () => { vi.advanceTimersByTime(60_000); });
+      // At that moment, not with the next look at the clock.
+      await act(async () => { vi.advanceTimersByTime(31_000); });
       expect(q('chat-limit-resume')).toBeNull();
       expect(row()).toBe('Usage limit reached');
       await click(next());

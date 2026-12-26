@@ -291,7 +291,7 @@ fn usage_carries_the_tokens_and_the_cost_of_each_message() {
 fn a_run_ends_with_the_status_of_its_last_message() {
     let settled = || json!({ "type": "agent_settled", "aborted": false });
     let kind = |message: &str| match status_after(json!({ "stopReason": "error", "errorMessage": message }), settled()) {
-        TurnStatus::Failed { kind, message: shown } => {
+        TurnStatus::Failed { kind, message: shown, .. } => {
             assert_eq!(shown, message);
             kind
         }
@@ -307,6 +307,8 @@ fn a_run_ends_with_the_status_of_its_last_message() {
     assert_eq!(kind("OpenAI API error (429): 429 Rate limit reached"), FailKind::Limit);
     assert_eq!(kind("You have hit your usage limit."), FailKind::Limit);
     assert_eq!(kind("503: overloaded"), FailKind::Provider);
+    assert!(matches!(failure("Model not found: local/nothing"), TurnStatus::Failed { model_refused: true, .. }));
+    assert!(matches!(failure("503: overloaded"), TurnStatus::Failed { model_refused: false, .. }));
     // A number inside the text is no status.
     assert_eq!(kind("the file has 401 lines"), FailKind::Provider);
     assert_eq!(kind("OpenAI API error (500): upstream error (401): no"), FailKind::Provider);

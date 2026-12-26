@@ -30,6 +30,7 @@ serde_json.workspace = true
 [dev-dependencies]
 unimux-agents.workspace = true
 unimux-chat = { workspace = true, features = ["testing"] }
+unimux-exec.workspace = true
 unimux-mcp.workspace = true
 unimux-providers.workspace = true
 tempfile.workspace = true

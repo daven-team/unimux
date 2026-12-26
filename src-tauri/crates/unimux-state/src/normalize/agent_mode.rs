@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::js;
-use super::providers::{is_chat_model, is_provider_key};
+use super::providers::is_provider_key;
 use serde_json::{Map, Value};
-use unimux_providers::is_effort;
+use unimux_providers::{is_chat_model, is_effort};
 
 /// At most this many open threads are remembered.
 const MAX_OPEN_THREADS: usize = 20;

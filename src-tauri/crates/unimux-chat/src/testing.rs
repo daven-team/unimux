@@ -1,7 +1,7 @@
 //! Test doubles for the chat service: `FakeDeps` (settable binary, version, blocklist, settings, project roots, spawn env,
 //! clock and in-memory session claims) and `ScriptedFactory` / `ScriptedAdapter`, which play turn scripts and keep a
 //! shared call log (`start`, `start:resume=<id>`, `start:fork=<id>`, `send:<mode>:<text>`, `interrupt`, `respond:<option>`,
-//! `set_model:<m>`, `stop`). Built for this crate's tests and, with the `testing` feature, for dependent crates.
+//! `set_model:<model>[/<effort>]`, `stop`). Built for this crate's tests and, with the `testing` feature, for dependent crates.
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,10 +30,11 @@ use crate::event::{
 };
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::models::{ModelsOf, SavedModels};
 use crate::orchestration::AutomationOrigin;
 use crate::service::{ChatDeps, SessionClaims, WorktreeChosen, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
-use crate::thread::{AgentLaunchSpec, ChatThread, WorktreeRef};
+use crate::thread::{AgentLaunchSpec, ChatThread, ModelChoice, ModelInfo, WorktreeRef};
 use crate::trust::FolderTrust;
 
 /// Session claims in memory.
@@ -101,6 +102,10 @@ pub struct FakeDeps {
     /// The variables of `env` the user keeps as secrets.
     secret_env: Mutex<Vec<String>>,
     homes: Mutex<HashMap<String, PathBuf>>,
+    /// Who is signed in.
+    account: Mutex<Option<String>>,
+    /// The lists of models by provider, each with the account it is of.
+    models: Mutex<HashMap<String, (String, SavedModels)>>,
     auto_continue: AtomicBool,
     base_ms: i64,
     offset_ms: AtomicI64,
@@ -152,6 +157,8 @@ impl Default for FakeDeps {
             session_envs: AtomicUsize::new(0),
             secret_env: Mutex::default(),
             homes: Mutex::new(HashMap::new()),
+            account: Mutex::default(),
+            models: Mutex::default(),
             auto_continue: AtomicBool::new(true),
             base_ms: 1_700_000_000_000,
             offset_ms: AtomicI64::new(0),
@@ -193,6 +200,20 @@ impl FakeDeps {
     pub fn with_alias(self) -> Self {
         self.only_in_a_cell.store(true, Ordering::Relaxed);
         self.without_binary()
+    }
+
+    /// Another account is signed in, with nobody told.
+    pub fn set_account(&self, account: &str) {
+        *self.account.lock() = Some(account.into());
+    }
+
+    /// The app starts again: what it kept of the models was told in an earlier run.
+    pub fn restart_models(&self) {
+        self.models.lock().values_mut().for_each(|(_, saved)| saved.is_of_this_run = false);
+    }
+
+    pub fn set_version(&self, version: &str) {
+        *self.version.lock() = Some(version.into());
     }
 
     pub fn set_version_late(&self, late: bool) {
@@ -440,6 +461,7 @@ impl ChatDeps for FakeDeps {
             agent_ref: agent_ref.to_string(),
             provider,
             model: None,
+            effort: None,
             permission: self.settings.lock().default_permission,
             instructions: String::new(),
             skills: Vec::new(),
@@ -458,6 +480,24 @@ impl ChatDeps for FakeDeps {
 
     fn estimate_cost(&self, _o: &UsageObservation) -> Option<f64> {
         *self.estimate.lock()
+    }
+
+    fn account_id(&self, _provider: &ProviderId) -> Option<String> {
+        self.account.lock().clone()
+    }
+
+    fn saved_models(&self, provider: &ProviderId, account: &str) -> Option<SavedModels> {
+        let models = self.models.lock();
+        models.get(provider.as_str()).filter(|(of, _)| of == account).map(|(_, saved)| saved.clone())
+    }
+
+    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, models: &[ModelInfo]) {
+        let saved = SavedModels { version: of.version.clone(), at: self.now_ms(), is_of_this_run: true, models: models.to_vec() };
+        self.models.lock().insert(provider.as_str().into(), (of.account.clone(), saved));
+    }
+
+    fn forget_models(&self, provider: &ProviderId) {
+        self.models.lock().remove(provider.as_str());
     }
 
     fn session_ownership(&self) -> Arc<dyn SessionClaims> {
@@ -567,6 +607,8 @@ struct ScriptShared {
     hold_tx: mpsc::UnboundedSender<TurnStatus>,
     hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
     set_model_result: AtomicBool,
+    /// What the next adapter that is asked says its program lists.
+    models: Mutex<Vec<ModelInfo>>,
     forks_fail: AtomicBool,
     /// The process dies while it takes the next steered message.
     steer_kills: AtomicBool,
@@ -603,6 +645,7 @@ impl ScriptedFactory {
                 hold_tx,
                 hold_rx: tokio::sync::Mutex::new(hold_rx),
                 set_model_result: AtomicBool::new(true),
+                models: Mutex::default(),
                 forks_fail: AtomicBool::new(false),
                 steer_kills: AtomicBool::new(false),
                 steer_defers: AtomicBool::new(false),
@@ -636,6 +679,11 @@ impl ScriptedFactory {
     /// What `set_model` answers (`false`: the model needs a restart with resume).
     pub fn set_model_result(&self, ok: bool) {
         self.shared.set_model_result.store(ok, Ordering::Relaxed);
+    }
+
+    /// The program tells these models once.
+    pub fn tell_models(&self, models: Vec<ModelInfo>) {
+        *self.shared.models.lock() = models;
     }
 
     /// Every start that forks a session fails.
@@ -878,11 +926,17 @@ impl ProviderAdapter for ScriptedAdapter {
         })
     }
 
-    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+    fn set_model(&mut self, choice: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(async move {
-            self.shared.log(format!("set_model:{}", model.as_deref().unwrap_or("default")));
+            let model = choice.model.as_deref().unwrap_or("default");
+            let effort = choice.effort.map(|e| format!("/{e}")).unwrap_or_default();
+            self.shared.log(format!("set_model:{model}{effort}"));
             Ok(self.shared.set_model_result.load(Ordering::Relaxed))
         })
+    }
+
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        std::mem::take(&mut self.shared.models.lock())
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {

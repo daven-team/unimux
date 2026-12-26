@@ -29,7 +29,7 @@ use crate::ids::{RequestId, ThreadId};
 use crate::jsonrpc::RpcError;
 use crate::mcp_inject;
 use crate::notices;
-use crate::thread::ModelInfo;
+use crate::thread::{ModelChoice, ModelInfo};
 
 /// How long one tool call of the unimux MCP server may take at least.
 const MCP_TOOL_TIMEOUT_SEC: u64 = 600;
@@ -63,7 +63,7 @@ pub(crate) async fn models_of_new(
     env: Vec<(String, String)>,
     args: &[String],
     cwd: &Path,
-) -> Vec<ModelInfo> {
+) -> Result<Vec<ModelInfo>, ChatError> {
     let spec = SessionSpec {
         thread: ThreadId::new(),
         provider: provider.clone(),
@@ -73,6 +73,8 @@ pub(crate) async fn models_of_new(
         extra_roots: Vec::new(),
         skill_files: Vec::new(),
         model: None,
+        effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: None,
         fork: false,
@@ -83,10 +85,11 @@ pub(crate) async fn models_of_new(
         agents_json: None,
         strict_mcp: false,
     };
-    match CodexHost::spawn(descriptor, &spec, args, cwd) {
-        Ok(host) => host.models().await,
-        Err(_) => Vec::new(),
+    let host = CodexHost::spawn(descriptor, &spec, args, cwd)?;
+    if let Err(e) = host.ready().await {
+        return Err(host.error(e, &spec).await);
     }
+    Ok(host.models().await)
 }
 
 /// A request of the server that waits for the user.
@@ -223,11 +226,14 @@ impl Live {
         Ok(Live { host: host.clone(), id: id.to_string(), session: session.clone() })
     }
 
-    async fn start_turn(&self, input: &Value, model: Option<&str>) -> Result<(), RpcError> {
+    async fn start_turn(&self, input: &Value, choice: Option<&ModelChoice>) -> Result<(), RpcError> {
         self.session.state.lock().busy = true;
         let mut params = json!({ "threadId": self.id, "input": input });
-        if let Some(model) = model {
-            params["model"] = model.into();
+        let model = choice.and_then(|choice| choice.model.as_deref());
+        for (key, value) in [("model", model), ("effort", choice.and_then(|choice| choice.effort.as_deref()))] {
+            if let Some(value) = value {
+                params[key] = value.into();
+            }
         }
         let answer = self.host.call("turn/start", params).await;
         let mut state = self.session.state.lock();
@@ -263,17 +269,19 @@ impl Drop for Live {
 pub struct CodexAdapter {
     ctx: AdapterContext,
     live: Option<Live>,
-    /// The model the next turn switches to.
-    next_model: Option<String>,
-    /// Reads the limits of the account.
+    /// The model and the effort the next turn switches to.
+    next: Option<ModelChoice>,
+    /// Reads the limits and the models of the account.
     limits: Option<JoinHandle<()>>,
+    /// The models the server listed, until the actor takes them.
+    told: Arc<Mutex<Vec<ModelInfo>>>,
     /// The diagnostics of the session that ended.
     last: String,
 }
 
 impl CodexAdapter {
     pub fn new(ctx: &AdapterContext) -> CodexAdapter {
-        CodexAdapter { ctx: ctx.clone(), live: None, next_model: None, limits: None, last: String::new() }
+        CodexAdapter { ctx: ctx.clone(), live: None, next: None, limits: None, told: Arc::default(), last: String::new() }
     }
 
     fn live(&self) -> Result<&Live, ChatError> {
@@ -311,11 +319,13 @@ impl CodexAdapter {
         }
     }
 
-    /// The limits of the account, before the server reports them on its own.
-    fn read_limits(&mut self) {
+    /// The models of the account, and its limits before the server reports them on its own.
+    fn read_account(&mut self) {
         let Some(live) = &self.live else { return };
         let (peer, session) = (live.host.peer().clone(), live.session.clone());
+        let (models, told) = (live.host.models(), self.told.clone());
         self.limits = Some(tokio::spawn(async move {
+            *told.lock() = models.await;
             // Refused without a sign-in to ChatGPT.
             if let Ok(answer) = peer.call("account/rateLimits/read", Value::Null, Some(Duration::from_secs(30))).await {
                 session.notification("account/rateLimits/updated", &json!({ "rateLimits": answer["rateLimits"] }));
@@ -345,8 +355,8 @@ impl CodexAdapter {
                 Err(_) => {}
             }
         }
-        live.start_turn(&input, self.next_model.as_deref()).await.map_err(chat_error)?;
-        self.next_model = None;
+        live.start_turn(&input, self.next.as_ref()).await.map_err(chat_error)?;
+        self.next = None;
         Ok(())
     }
 
@@ -452,6 +462,13 @@ async fn open_thread(
             return fork(params).await;
         }
     }
+    if let Some(model) = spec.model.as_deref().filter(|_| spec.effort.is_none())
+        && (spec.effort_due || saved_thread(host, known).await["model"].as_str().is_some_and(|saved| saved != model))
+        && let Some(effort) = own_effort(host, model).await
+    {
+        // The user took the level of the thread back, or it was meant for another model.
+        params["config"]["model_reasoning_effort"] = effort.into();
+    }
     let resumed = params.clone();
     let session = session(CodexMapper::resumed());
     // Before the call: the server may repeat the usage of the thread right after its answer.
@@ -506,9 +523,14 @@ fn keep_model(saved: &Value, params: &mut Value) {
 }
 
 fn keep_effort(saved: &Value, params: &mut Value) {
-    if saved["reasoningEffort"].is_string() {
+    if saved["reasoningEffort"].is_string() && params["config"].get("model_reasoning_effort").is_none() {
         params["config"]["model_reasoning_effort"] = saved["reasoningEffort"].clone();
     }
+}
+
+/// The effort `model` has by itself.
+async fn own_effort(host: &CodexHost, model: &str) -> Option<String> {
+    host.models().await.into_iter().find(|known| known.id == model)?.default_effort
 }
 
 /// A thread whose id came with the answer to the call that opened it.
@@ -558,6 +580,9 @@ fn open_params(spec: &SessionSpec, tool_timeout_sec: u64) -> Value {
 fn thread_config(spec: &SessionSpec, tool_timeout_sec: u64) -> Map<String, Value> {
     let mut config = Map::new();
     config.insert("projects".into(), json!({ spec.cwd.to_string_lossy(): { "trust_level": "trusted" } }));
+    if let Some(effort) = &spec.effort {
+        config.insert("model_reasoning_effort".into(), effort.as_str().into());
+    }
     if !spec.mcp.url.is_empty() {
         let bearer = format!("Bearer {}", spec.mcp.token);
         config.insert("mcp_servers.unimux.url".into(), spec.mcp.url.as_str().into());
@@ -580,7 +605,7 @@ impl ProviderAdapter for CodexAdapter {
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {
         Box::pin(async move {
             let started = self.open(&spec, &events).await?;
-            self.read_limits();
+            self.read_account();
             Ok(started)
         })
     }
@@ -614,10 +639,24 @@ impl ProviderAdapter for CodexAdapter {
         })
     }
 
-    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
-        // The server takes no "default" for a turn.
-        self.next_model = model;
-        Box::pin(std::future::ready(Ok(self.next_model.is_some())))
+    fn set_model(&mut self, mut choice: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move {
+            // The server takes no "default" for a turn.
+            if choice.model.is_none() && choice.effort.is_none() {
+                self.next = None;
+                return Ok(false);
+            }
+            // The server keeps the level of the model before it when the turn names none.
+            if let (Some(model), None, Some(live)) = (&choice.model, &choice.effort, &self.live) {
+                choice.effort = own_effort(&live.host, model).await;
+            }
+            self.next = Some(choice);
+            Ok(true)
+        })
+    }
+
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        std::mem::take(&mut *self.told.lock())
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
@@ -649,6 +688,8 @@ mod tests {
             extra_roots: Vec::new(),
             skill_files: Vec::new(),
             model: None,
+            effort: None,
+            effort_due: false,
             permission: PermissionLevel::Auto,
             resume: None,
             fork: false,

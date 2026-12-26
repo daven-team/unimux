@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
     Attachment, AttachmentKind, CapDecision, ChatDeps, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    LiveCounts, ModelChoice, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps, SpawnRequest,
-    StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink, notices, policy,
+    LiveCounts, ModelChoice, ModelList, ModelSource, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps,
+    SpawnRequest, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink,
+    notices, policy,
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -54,7 +55,7 @@ impl Harness {
 
     fn with(change: impl FnOnce(FakeDeps, &std::path::Path) -> FakeDeps) -> Harness {
         let dir = tempfile::tempdir().unwrap();
-        for folder in ["project", "pi-home"] {
+        for folder in ["project", "pi-home", "data"] {
             std::fs::create_dir(dir.path().join(folder)).unwrap();
         }
         let deps = FakeDeps::default()
@@ -150,8 +151,10 @@ impl Harness {
         self.fake_log().iter_mut().filter_map(|l| l.get_mut("in").map(Value::take)).collect()
     }
 
+    /// Without the question for the models: a session asks it at the side, whenever it has the time.
     fn sent_types(&self) -> Vec<String> {
-        self.sent().iter().map(|m| m["type"].as_str().unwrap().to_string()).collect()
+        let types = self.sent().into_iter().map(|m| m["type"].as_str().unwrap().to_string());
+        types.filter(|name| name != "get_available_models").collect()
     }
 
     fn session(&self, t: &ThreadId) -> String {
@@ -252,8 +255,8 @@ async fn a_message_steered_too_late_starts_a_turn() {
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
     assert_eq!(h.sent_types(), ["get_state", "prompt", "steer", "clear_queue", "prompt"]);
-    let sent = h.sent();
-    assert_eq!(sent[4]["message"], sent[2]["message"]);
+    let messages: Vec<Value> = h.sent().into_iter().map(|mut m| m["message"].take()).filter(|m| !m.is_null()).collect();
+    assert_eq!((messages.len(), &messages[2]), (3, &messages[1]));
     assert!(!h.svc.has_queued(&t).await, "the message is not there twice");
 }
 
@@ -301,7 +304,7 @@ async fn a_failed_request_and_a_crash_fail_the_turn() {
     h.say(&t, "x").await;
     let failed = h.until_turn_end(&t).await;
     assert!(
-        matches!(status(&failed), TurnStatus::Failed { kind: FailKind::Provider, message } if message.contains("Overloaded"))
+        matches!(status(&failed), TurnStatus::Failed { kind: FailKind::Provider, message, .. } if message.contains("Overloaded"))
     );
     h.say(&t, "/scenario crash-mid-turn\nx").await;
     let crashed = h.until_turn_end(&t).await;
@@ -365,12 +368,11 @@ async fn a_dialog_of_an_extension_is_cancelled() {
 async fn models_are_listed_and_switched_without_a_restart() {
     let h = Harness::pi("stream-text");
     let t = h.thread().await;
-    assert!(h.svc.models(&pid("pi")).await.models.is_empty(), "no process runs yet");
     h.say(&t, "x").await;
     h.until_turn_end(&t).await;
-    let models = h.svc.models(&pid("pi")).await.models;
+    let models = h.svc.models(&pid("pi"), true).await.models;
     let models: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.default)).collect();
-    assert_eq!(models, [("fake/pi-large", "Pi Large (fake)", true), ("fake/org/pi-mini", "Pi Mini (fake)", false)]);
+    assert_eq!(models, [("fake/pi-large", "Pi Large", true), ("fake/org/pi-mini", "Pi Mini", false)]);
 
     let used = |events: &[ThreadEvent]| {
         let model = events.iter().find_map(|e| match e {
@@ -431,4 +433,71 @@ async fn usage_and_images_use_the_shapes_of_pi() {
     assert_eq!(prompt["message"], "look @src/a.rs");
     assert_eq!(prompt["images"], json!([{ "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" }]));
     assert_eq!(h.argvs()[0][3..], ["--model", "fake/pi-large", "--approve"]);
+}
+
+#[tokio::test]
+async fn a_thinking_level_follows_the_model_and_a_refused_one_keeps_it() {
+    let h = Harness::pi("stream-text");
+    let t = h.thread().await;
+    let choice =
+        |model: &str, effort: Option<&str>| ModelChoice { model: Some(model.into()), effort: effort.map(str::to_string) };
+    let levels = || {
+        let sent = h.sent().into_iter().filter(|m| m["type"] == "set_model" || m["type"] == "set_thinking_level");
+        sent.map(|m| m["modelId"].as_str().or(m["level"].as_str()).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    h.svc.set_model(&t, choice("fake/pi-large", Some("low"))).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(levels(), ["low"]);
+    h.svc.set_model(&t, choice("fake/pi-large", Some("high"))).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(levels(), ["low", "pi-large", "high"]);
+    h.svc.set_model(&t, choice("fake/org/pi-mini", Some("high"))).await.unwrap();
+    h.say(&t, "x").await;
+    let events = h.until_turn_end(&t).await;
+    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Usage { model, .. } if model == "fake/org/pi-mini")));
+    assert!(!events.iter().any(|e| matches!(e, ThreadEvent::Notice { .. })), "{events:#?}");
+    assert!(h.svc.diagnostics(&t).unwrap().contains("refused level: high"));
+    assert_eq!(h.argvs().len(), 1);
+}
+
+/// No level means the one Pi has by itself, also in a session that began with another model or level, and in one it opens again.
+#[tokio::test]
+async fn a_thinking_level_that_is_taken_back_is_gone_from_the_session_too() {
+    let h = Harness::pi("stream-text");
+    let choice = |effort: Option<&str>| ModelChoice { model: Some("fake/pi-large".into()), effort: effort.map(str::to_string) };
+    let levels = || {
+        let sent = h.sent().into_iter().filter(|m| m["type"] == "set_thinking_level");
+        sent.map(|m| m["level"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let t = h.thread_with(Some("fake/pi-large")).await;
+    let say = async |effort: Option<&str>| {
+        h.svc.set_model(&t, choice(effort)).await.unwrap();
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+    };
+    say(Some("high")).await;
+    say(None).await;
+    assert_eq!(levels(), ["high", "medium"]);
+    say(Some("high")).await;
+    // The list knows the own level for the process that opens the session again.
+    h.svc.close(&t).await.unwrap();
+    say(None).await;
+    assert_eq!((levels(), h.argvs().len()), (["high", "medium", "high", "medium"].map(String::from).to_vec(), 2));
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((levels().len(), h.argvs().len()), (4, 3), "Pi keeps it itself from now on");
+}
+
+#[tokio::test]
+async fn pi_tells_its_models_without_a_session() {
+    let h = Harness::pi("stream-text");
+    assert_eq!(h.svc.models(&pid("pi"), false).await, ModelList::default());
+    let list = h.svc.models(&pid("pi"), true).await;
+    let models: Vec<_> = list.models.iter().map(|m| (m.id.as_str(), m.efforts.len(), m.default_effort.as_deref())).collect();
+    assert_eq!(models, [("fake/pi-large", 5, Some("medium")), ("fake/org/pi-mini", 0, None)]);
+    assert!(!h.sent_types().contains(&"prompt".to_string()));
+    assert_eq!((list.source, h.argvs().len()), (ModelSource::Live, 1));
 }

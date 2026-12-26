@@ -15,6 +15,7 @@ use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER
 use super::patch;
 use crate::adapter::{AttachmentKind, ChatError, PermissionLevel, UserInput};
 use crate::content::{self, Finds, Found, NewPicture, Note, PictureSource};
+use crate::event::refuses_model;
 use crate::event::{
     Activity, ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
     SubagentStatus, ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
@@ -757,7 +758,10 @@ fn update_agent(row: &mut ChatItem, new_name: Option<&str>, new_status: Subagent
 
 fn failure(error: &Value) -> TurnStatus {
     let message = error["message"].as_str().unwrap_or("The turn failed.").to_string();
-    TurnStatus::Failed { kind: fail_kind(&error["codexErrorInfo"], &message), message }
+    let info = &error["codexErrorInfo"];
+    let kind = fail_kind(info, &message);
+    let model_refused = kind == FailKind::Provider && (info == "modelNotFound" || refuses_model(&message));
+    TurnStatus::Failed { kind, message, model_refused }
 }
 
 /// `info` is a name, or an object with one name and its details (`{"httpConnectionFailed":{"httpStatusCode":401}}`).

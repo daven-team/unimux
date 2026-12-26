@@ -9,7 +9,8 @@ use unimux_chat::acp::signin;
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
-    McpGrant, ModelChoice, PermissionLevel, RequestId, SendMode, StartThreadRequest, ThreadEvent, ThreadId, TurnStatus, WireSink,
+    McpGrant, ModelChoice, ModelList, ModelProblem, ModelSource, PermissionLevel, RequestId, SendMode, StartThreadRequest,
+    ThreadEvent, ThreadId, TurnStatus, WireSink,
 };
 use unimux_mcp::server::{Config, Connection, McpServer};
 use unimux_mcp::tools::NoTools;
@@ -46,7 +47,9 @@ impl Harness {
 
     fn with(provider: &'static str, scenario: &str, change: impl FnOnce(FakeDeps, &Path) -> FakeDeps) -> Harness {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("project")).unwrap();
+        for folder in ["project", "data"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
         let deps = FakeDeps::default()
             .with_binary(env!("CARGO_BIN_EXE_fake-acp"))
             .with_project_root("p1", dir.path().join("project"))
@@ -373,7 +376,7 @@ async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
     let t = h.thread().await;
     h.say(&t, "x").await;
     let ev = h.until_turn_end(&t).await;
-    let TurnStatus::Failed { kind: FailKind::Provider, message } = status(&ev) else { panic!("{ev:?}") };
+    let TurnStatus::Failed { kind: FailKind::Provider, message, .. } = status(&ev) else { panic!("{ev:?}") };
     assert_eq!(message, "Internal error: model backend unavailable");
     assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text, .. } if text == "I will start with")));
 }
@@ -661,4 +664,139 @@ async fn an_agent_signs_in_without_a_thread() {
     assert!(waiting);
     let refused = signin::authenticate(&out, &cline, dir.path(), "nope", || ()).await.unwrap_err();
     assert_eq!(refused.code, ChatErrorCode::Failed);
+}
+
+fn choice(model: &str, effort: Option<&str>) -> ModelChoice {
+    ModelChoice { model: Some(model.into()), effort: effort.map(str::to_string) }
+}
+
+fn with_efforts(deps: FakeDeps) -> FakeDeps {
+    deps.with_env(unimux_fakeagents::acp::EFFORTS_ENV, "1")
+}
+
+#[tokio::test]
+async fn an_effort_is_picked_after_the_model_from_the_options_that_one_has() {
+    let h = Harness::with("kimi", "stream-text", |deps, _| with_efforts(deps));
+    let picked = || {
+        let calls = h.sent("session/set_config_option").into_iter();
+        calls.map(|m| m["params"]["value"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let t = h.thread().await;
+    h.svc.set_model(&t, choice("fake-model", Some("high"))).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(picked(), ["high"], "it runs the model already");
+
+    // This one takes no effort: it is the model of the thread all the same, and the chat says nothing.
+    h.svc.set_model(&t, choice("fake-model-mini", Some("high"))).await.unwrap();
+    h.say(&t, "x").await;
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(picked(), ["high", "fake-model-mini"]);
+    assert!(!events.iter().any(|e| matches!(e, ThreadEvent::Notice { .. })), "{events:#?}");
+    assert!(h.svc.diagnostics(&t).unwrap().contains("refused effort: high"));
+
+    // Its efforts are known only from the answer to the change of the model.
+    h.svc.set_model(&t, choice("fake-model", Some("low"))).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(picked(), ["high", "fake-model-mini", "fake-model", "low"]);
+    assert_eq!((h.processes(), h.sent("session/load").len()), (1, 0));
+
+    let list = h.svc.models(&pid("kimi"), false).await;
+    let models: Vec<_> = list.models.iter().map(|m| (m.label.as_str(), m.group.as_deref(), m.efforts.len())).collect();
+    assert_eq!(models, [("Fake Model", Some("Fast House"), 3), ("Fake Model Mini", Some("Slow House"), 0)]);
+}
+
+/// No effort means the one the model has by itself, not the one that was chosen before.
+#[tokio::test]
+async fn an_effort_that_is_taken_back_is_gone_from_the_session_too() {
+    let h = Harness::with("kimi", "stream-text", |deps, _| deps.with_env(unimux_fakeagents::acp::EFFORTS_ENV, "kept"));
+    let picked = || {
+        let calls = h.sent("session/set_config_option").into_iter().filter(|m| m["params"]["configId"] == "reasoning");
+        calls.map(|m| m["params"]["value"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let say = async |t: &ThreadId, effort: Option<&str>| {
+        h.svc.set_model(t, choice("fake-model", effort)).await.unwrap();
+        h.say(t, "x").await;
+        h.until_turn_end(t).await;
+    };
+    // The session knows what the model had, also when the thread began with another effort.
+    let t = h.thread().await;
+    say(&t, Some("high")).await;
+    say(&t, None).await;
+    assert_eq!(picked(), ["high", "medium"]);
+    // Nobody chose anything: the agent keeps what it has.
+    say(&t, None).await;
+    assert_eq!(picked(), ["high", "medium"]);
+
+    // Another process loads the session with the old effort; the list of the provider knows the own one.
+    let list = h.svc.models(&pid("kimi"), false).await;
+    assert_eq!((h.processes(), list.models[0].default_effort.as_deref()), (1, Some("medium")));
+    say(&t, Some("high")).await;
+    h.svc.close(&t).await.unwrap();
+    say(&t, None).await;
+    assert_eq!((picked(), h.sent("session/load").len()), (["high", "medium", "high", "medium"].map(String::from).to_vec(), 1));
+    assert!(!h.svc.thread(&t).unwrap().effort_due);
+    // It is done: the next start leaves it to the agent.
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((picked().len(), h.sent("session/load").len()), (4, 2));
+}
+
+/// Nobody has to try again: there is nothing to choose, today and tomorrow.
+#[tokio::test]
+async fn an_agent_without_a_choice_of_models_is_asked_once() {
+    let h = Harness::with("kimi", "stream-text", |deps, _| deps.with_env(unimux_fakeagents::acp::MODELS_ENV, "0"));
+    for _ in 0..3 {
+        assert_eq!(h.svc.models(&pid("kimi"), true).await, ModelList::default());
+        assert_eq!((h.processes(), h.sent("session/new").len()), (1, 1));
+    }
+}
+
+/// An agent that is asked again before a chat starts is not asked again for a list: somebody looks at the picker.
+#[tokio::test]
+async fn a_picker_hears_at_once_that_nobody_is_signed_in() {
+    for provider in ["kimi", "gemini", "antigravity"] {
+        let h = Harness::acp(provider, "auth-required").await;
+        let started = Instant::now();
+        let list = h.svc.models(&pid(provider), true).await;
+        assert_eq!((list.source, list.problem), (ModelSource::None, Some(ModelProblem::SignedOut)), "{provider}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{provider}: {:?}", started.elapsed());
+    }
+}
+
+#[tokio::test]
+async fn an_agent_tells_its_models_to_a_picker_in_the_data_folder() {
+    let h = Harness::with("opencode", "stream-text", |deps, _| deps);
+    let opencode = pid("opencode");
+    assert_eq!(h.svc.models(&opencode, false).await, ModelList::default());
+    assert_eq!(h.processes(), 0);
+    // Two pickers at once: one process.
+    let (list, other) = tokio::join!(h.svc.models(&opencode, true), h.svc.models(&opencode, true));
+    assert_eq!((list.source, h.processes()), (ModelSource::Live, 1));
+    assert_eq!(list, other);
+    let names: Vec<_> = list.models.iter().take(2).map(|m| (m.label.as_str(), m.free, m.default)).collect();
+    assert_eq!(names, [("Big Pickle", true, true), ("DeepSeek V4.1 Flash 1214", true, false)]);
+    assert!(list.models.iter().all(|m| m.group.is_none()), "one house needs no heading");
+    let cwd = PathBuf::from(h.sent("session/new")[0]["params"]["cwd"].as_str().unwrap());
+    assert_eq!(cwd, h.dir.path().join("data"));
+}
+
+#[tokio::test]
+async fn a_program_that_does_not_tell_its_models_ends_with_its_children() {
+    let h = Harness::with("kimi", "stream-text", |deps, dir| {
+        let file = dir.join("slow.jsonl");
+        std::fs::write(&file, r#"{"phase":"init","steps":[{"sleepMs":60000}]}"#).unwrap();
+        deps.with_env("UNIMUX_FAKE_SCENARIO_FILE", file.to_str().unwrap())
+    });
+    let started = Instant::now();
+    let list = h.svc.models(&pid("kimi"), true).await;
+    assert_eq!((list.source, list.problem), (ModelSource::None, Some(ModelProblem::Failed)));
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let pid = h.fake_log()[0]["pid"].as_u64().unwrap() as u32;
+    while unimux_exec::process_alive(pid) {
+        assert!(started.elapsed() < PATIENCE, "it still runs");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

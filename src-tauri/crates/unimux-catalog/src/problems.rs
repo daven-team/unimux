@@ -14,6 +14,7 @@ pub enum ProblemCode {
     UnknownMcpServer,
     UnknownSubagent,
     BadPermission,
+    BadEffort,
     FullIgnoredInProject,
     NotReadByProvider,
     TooLarge,

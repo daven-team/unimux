@@ -6311,6 +6311,7 @@ dependencies = [
  "tokio",
  "unimux-agents",
  "unimux-chat",
+ "unimux-exec",
  "unimux-mcp",
  "unimux-providers",
 ]

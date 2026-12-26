@@ -13,6 +13,9 @@ export function windowsNow({ providers }: UsageState, provider: string, reported
   return account?.status === 'ok' && windows.length > 0 && account.fetchedAt > heardAt ? windows : [...reported, ...windows];
 }
 
+/** How long after the reset a chat goes on by itself (`AFTER_RESET_MS` in `resume.rs`). The user is told the time of the reset. */
+export const RESUME_RESERVE_MS = 60_000;
+
 /** The windows that count one model only. */
 const WINDOW_MODEL: Partial<Record<LimitWindow['kind'], string>> = { '7d-opus': 'opus', '7d-sonnet': 'sonnet' };
 

@@ -142,6 +142,7 @@ async fn an_adopted_session_keeps_the_agent_of_its_cell() {
         agent_ref: format!("unimux:on-{provider}"),
         provider: pid(provider),
         model: Some("sonnet".into()),
+        effort: None,
         permission: PermissionLevel::Ask,
         instructions: "You review.".into(),
         skills: Vec::new(),

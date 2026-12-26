@@ -48,7 +48,7 @@ export interface AgentDefinition {
 
 export type ProblemCode =
   | 'invalidFrontmatter' | 'nameMismatch' | 'nameFormat' | 'descriptionLength' | 'unknownProvider' | 'unknownSkill' | 'unknownMcpServer'
-  | 'unknownSubagent' | 'badPermission' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName' | 'leadsOutside';
+  | 'unknownSubagent' | 'badPermission' | 'badEffort' | 'fullIgnoredInProject' | 'notReadByProvider' | 'tooLarge' | 'duplicateName' | 'leadsOutside';
 
 export interface CatalogProblem {
   code: ProblemCode;
@@ -79,6 +79,8 @@ export interface AgentLaunchSpec {
   provider: ProviderId;
   /** `null`: the CLI's own default. */
   model: string | null;
+  /** The effort of `model`, else of the provider's default model. */
+  effort?: string;
   permission: PermissionLevel;
   instructions: string;
   skills: string[];

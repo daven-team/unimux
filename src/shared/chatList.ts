@@ -4,6 +4,7 @@
  * Who needs the user is decided by one rule in two languages: `unimux_chat::attention` is the other one, and both pass
  * `test/golden/attention.jsonl`.
  */
+import { RESUME_RESERVE_MS } from './limitReset';
 import type { ChatThread } from './chat';
 import type { FailKind } from './chatEvents';
 import { agentName, type ConductorChannel } from './conductor';
@@ -466,7 +467,7 @@ export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineCon
   if (isWorking(t)) return helpers > 0 ? helpersLine(helpers) : word('working');
   if (t.missed) return { tone: 'attention', ...word('missed', { what: t.missed.text || undefined }) };
   if (t.unseenFailure && hasFailed(t)) return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
-  if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt) });
+  if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt - RESUME_RESERVE_MS) });
   if (t.standstill === 'cut-off') return { tone: 'attention', ...word('cutOff') };
   if (t.standstill === 'queue') return { state: 'cutOff', tone: 'attention', key: 'Kolejka czeka na Ciebie' };
   if (helpers > 0) return helpersLine(helpers);

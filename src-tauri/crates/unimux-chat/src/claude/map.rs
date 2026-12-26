@@ -15,7 +15,7 @@ use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent
 use crate::adapter::{AdapterCaps, Attachment, AttachmentKind, ChatError, UserInput};
 use crate::content::{DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff;
-use crate::event::*;
+use crate::event::{refuses_model, *};
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 use crate::media::read_picture;
@@ -801,7 +801,10 @@ fn classify(turn: &shapes::TurnResult, api_error: Option<&str>) -> TurnStatus {
         FailKind::Provider
     };
     let message = [turn.text.as_str(), turn.reason.unwrap_or_default(), turn.subtype].into_iter().find(|s| !s.is_empty());
-    TurnStatus::Failed { kind, message: message.unwrap_or_default().to_string() }
+    let message = message.unwrap_or_default().to_string();
+    // Its other kinds stand for every bad request.
+    let model_refused = kind == FailKind::Provider && (api_error == Some("model_not_found") || refuses_model(&message));
+    TurnStatus::Failed { kind, message, model_refused }
 }
 
 /// Lowercase. The last three are from the CLI's own texts for a limit that was reached.

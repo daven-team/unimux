@@ -20,6 +20,13 @@ pub const HTTP_ENV: &str = "UNIMUX_FAKE_ACP_HTTP";
 /// The text of an error that answers every `session/new`, for agents that refuse the folder.
 pub const REFUSE_ENV: &str = "UNIMUX_FAKE_ACP_REFUSE";
 
+/// `1`: the generic agent has its models as an option, the first of them with one for its efforts.
+/// `kept`: the same, and a session that is loaded has the effort `high` from before.
+pub const EFFORTS_ENV: &str = "UNIMUX_FAKE_ACP_EFFORTS";
+
+/// `0`: the agent offers no choice of a model.
+pub const MODELS_ENV: &str = "UNIMUX_FAKE_ACP_MODELS";
+
 /// The unimux binary to start instead of the `command` of an MCP server: a service in a test names the test's own binary.
 pub const APP_ENV: &str = "MC_APP_BINARY";
 
@@ -137,6 +144,22 @@ fn generic() -> Profile {
         refusal: None,
         billing: None,
     }
+}
+
+/// The options of the agent of [`EFFORTS_ENV`] while it runs `model`. DOCUMENTED: the categories. ASSUMED: that an agent leaves the
+/// efforts out for a model without them.
+pub fn options_with_efforts(model: &str, effort: &str) -> Value {
+    let option = |id: &str, category: &str, current: &str, options: Value| json!({ "id": id, "name": id, "category": category, "type": "select", "currentValue": current, "options": options });
+    let models = json!([
+        { "group": "fast", "name": "Fast House", "options": [{ "value": "fake-model", "name": "Fake Model" }] },
+        { "group": "slow", "name": "Slow House", "options": [{ "value": "fake-model-mini", "name": "Fake Model Mini" }] },
+    ]);
+    let mut options = vec![option("model", "model", model, models)];
+    if model == "fake-model" {
+        let efforts = ["low", "medium", "high"].map(|effort| json!({ "value": effort, "name": effort }));
+        options.push(option("reasoning", "thought_level", effort, json!(efforts)));
+    }
+    options.into()
 }
 
 /// DOCUMENTED: the error of a call for a session this process does not know.

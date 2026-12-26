@@ -118,6 +118,7 @@ pub fn descriptor_for_custom(custom: &Value) -> Option<ProviderDescriptor> {
             argv: args.clone(),
             flavor: "custom".to_string(),
             min_version: None,
+            free_models: Vec::new(),
         }),
         sign_in: vec![sign_in],
         sign_out: None,

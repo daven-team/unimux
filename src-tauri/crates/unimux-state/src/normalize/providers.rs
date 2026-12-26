@@ -7,7 +7,7 @@
 
 use super::js;
 use serde_json::{Map, Value};
-use unimux_providers::is_effort;
+use unimux_providers::{is_chat_model, is_effort};
 
 /// Env names a provider's env list never sets (`RESERVED_ENV_NAMES`): unimux owns them.
 pub const RESERVED_ENV: [&str; 4] = ["PATH", "HOME", "USERPROFILE", "NODE_OPTIONS"];
@@ -35,26 +35,9 @@ pub(super) fn is_provider_key(key: &str) -> bool {
         && b[1..].iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-/// `/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/`
-fn is_model_name(v: &Value) -> bool {
-    v.as_str().is_some_and(is_model_str)
-}
-
+/// `/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/`: [`is_chat_model`] without the size in brackets, which 1.2.8 refuses for cells.
 fn is_model_str(s: &str) -> bool {
-    let b = s.as_bytes();
-    (1..=128).contains(&b.len())
-        && b[0].is_ascii_alphanumeric()
-        && b[1..].iter().all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'/' | b'-'))
-}
-
-/// A model of a chat (TS `isChatModel`): also with `[a-z0-9]+` in brackets at the end, at most 128 characters.
-pub(super) fn is_chat_model(s: &str) -> bool {
-    let name = match s.strip_suffix(']').and_then(|rest| rest.split_once('[')) {
-        Some((name, size)) if !size.is_empty() && size.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) => name,
-        Some(_) => return false,
-        None => s,
-    };
-    s.len() <= 128 && is_model_str(name)
+    !s.contains('[') && is_chat_model(s)
 }
 
 /// `/^[A-Za-z_][A-Za-z0-9_]{0,127}$/`
@@ -77,15 +60,15 @@ fn normalize_prefs(id: &str, raw: &Map<String, Value>) -> Value {
     if let Some(u) = raw.get("updatesBy").and_then(Value::as_str).filter(|u| matches!(*u, "cli" | "unimux")) {
         out.insert("updatesBy".into(), Value::from(u));
     }
-    if let Some(m) = raw.get("defaultModel").filter(|m| is_model_name(m)) {
-        out.insert("defaultModel".into(), m.clone());
+    if let Some(m) = raw.get("defaultModel").and_then(Value::as_str).filter(|m| is_chat_model(m)) {
+        out.insert("defaultModel".into(), Value::from(m));
     }
     if let Some(e) = raw.get("defaultEffort").and_then(Value::as_str).filter(|e| is_effort(e)) {
         out.insert("defaultEffort".into(), Value::from(e));
     }
     if let Some(list) = raw.get("hiddenModels").and_then(Value::as_array) {
         let mut hidden: Vec<Value> = Vec::new();
-        for m in list.iter().filter(|m| is_model_name(m)) {
+        for m in list.iter().filter(|m| m.as_str().is_some_and(is_chat_model)) {
             if !hidden.contains(m) {
                 hidden.push(m.clone());
             }
@@ -352,6 +335,18 @@ mod tests {
         assert_eq!(normalize_default_model(Some(&json!(" gpt-5 "))), Some(json!("gpt-5")));
         assert_eq!(normalize_default_model(Some(&json!("bad model"))), None);
     }
+    /// A chat takes the long window of a Claude model, a cell never does.
+    #[test]
+    fn a_provider_keeps_and_hides_a_model_with_a_long_window() {
+        let of = |model: &str| {
+            normalize_providers(Some(&json!({ "p1": { "defaultModel": model, "hiddenModels": ["opus[1m]", "m", "x["] } })), None)
+        };
+        assert_eq!(of("opus[1m]"), Some(json!({ "p1": { "defaultModel": "opus[1m]", "hiddenModels": ["opus[1m]", "m"] } })));
+        for bad in ["opus[1m]x", "[1m]", "opus[1 m]", "-c"] {
+            assert_eq!(of(bad), Some(json!({ "p1": { "hiddenModels": ["opus[1m]", "m"] } })), "{bad}");
+        }
+    }
+
     #[test]
     fn normalize_providers_matches_the_ts_rules() {
         let v = json!({

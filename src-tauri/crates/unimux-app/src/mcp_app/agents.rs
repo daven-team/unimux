@@ -184,6 +184,7 @@ fn problem(bridge: &AppBridge, problem: &CatalogProblem) -> String {
             format!("Unknown skill: {detail}. Agents outside a project know the user's skills only (skills list).")
         }
         ProblemCode::UnknownMcpServer => format!("Unknown MCP server: {detail}. Names come from mcpServers list."),
+        ProblemCode::BadEffort => format!("{detail} is no effort level: use one word of letters, digits, - and _."),
         _ => BROKEN.into(),
     }
 }
@@ -351,9 +352,9 @@ async fn check(bridge: &AppBridge, agent: &str, def: &AgentDefinition, before: &
     let problems =
         tokio::task::spawn_blocking(move || crate::catalog_wiring::ensure_catalog(&ctx).check_agent(&name, &def)).await;
     let problems = problems.map_err(|_| OpError::message("The agent could not be checked."))?;
-    use ProblemCode::{BadPermission, UnknownMcpServer, UnknownProvider, UnknownSkill, UnknownSubagent};
+    use ProblemCode::{BadEffort, BadPermission, UnknownMcpServer, UnknownProvider, UnknownSkill, UnknownSubagent};
     let name = |p: &CatalogProblem| {
-        matches!(p.code, UnknownProvider | UnknownSkill | UnknownMcpServer | UnknownSubagent | BadPermission)
+        matches!(p.code, UnknownProvider | UnknownSkill | UnknownMcpServer | UnknownSubagent | BadPermission | BadEffort)
     };
     problems.iter().find(|p| !(name(p) && before.contains(p))).map_or(Ok(()), |p| Err(OpError::message(problem(bridge, p))))
 }
@@ -588,6 +589,7 @@ fn reason_key(reason: ConfirmReason) -> &'static str {
 pub(super) struct Launch {
     pub provider: ProviderId,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub permission: PermissionLevel,
 }
 
@@ -595,7 +597,8 @@ pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<Launch,
     let mut answer = checked(bridge, bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
     let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
     let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);
-    Ok(Launch { permission: permission_for(transport, spec.permission), provider: spec.provider, model: spec.model })
+    let permission = permission_for(transport, spec.permission);
+    Ok(Launch { provider: spec.provider, model: spec.model, effort: spec.effort, permission })
 }
 
 /// The question about a start: which agent, in which project, what it runs on, why the user is asked and the whole prompt.
@@ -746,6 +749,7 @@ async fn start_now(
         agent_ref: Some(agent.to_string()),
         provider: Some(launch.provider.clone()),
         model: launch.model.clone(),
+        effort: launch.effort.clone(),
         permission: Some(launch.permission),
         project_id: project.to_string(),
         parent_thread_id: by_thread_id.clone(),

@@ -16,6 +16,7 @@ use crate::adapter::{Attachment, AttachmentKind, ChatError, UserInput};
 use crate::codex::patch;
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
+use crate::event::refuses_model;
 use crate::event::{
     Activity, ChatItem, FailKind, FileChangeEntry, FileChangeKind, FileStats, ItemBody, MediaOrigin, ThreadEvent, TurnOrigin,
     TurnStatus, UsageEventSource,
@@ -58,6 +59,7 @@ pub enum PiCommand {
     GetState,
     /// `<provider>/<model id>`, as [`model_name`] writes it.
     SetModel(String),
+    SetThinkingLevel(String),
     GetModels,
 }
 
@@ -77,8 +79,24 @@ pub(super) fn command_value(cmd: PiCommand) -> Value {
             let (provider, id) = model.split_once('/').unwrap_or(("", &model));
             json!({ "type": "set_model", "provider": provider, "modelId": id })
         }
+        PiCommand::SetThinkingLevel(level) => json!({ "type": "set_thinking_level", "level": level }),
         PiCommand::GetModels => json!({ "type": "get_available_models" }),
     }
+}
+
+/// The thinking levels a model takes, the lowest first. The highest are only for those that name them.
+pub(super) fn thinking_levels(model: &Value) -> Vec<String> {
+    if model["reasoning"] != true {
+        return Vec::new();
+    }
+    let names = &model["thinkingLevelMap"];
+    let takes = |(level, by_itself): &(&str, bool)| match names.get(level) {
+        Some(name) => !name.is_null(),
+        None => *by_itself,
+    };
+    let levels =
+        [("off", true), ("minimal", true), ("low", true), ("medium", true), ("high", true), ("xhigh", false), ("max", false)];
+    levels.into_iter().filter(takes).map(|(level, _)| level.to_string()).collect()
 }
 
 /// `<provider>/<id>` of a model object; `None` without a model (Pi names that one `unknown`).
@@ -641,7 +659,9 @@ fn usage(message: &Value) -> Option<ThreadEvent> {
 
 /// The end of a turn that failed with `message`: the text of a refused prompt or of a failed request to the model.
 pub(super) fn failure(message: &str) -> TurnStatus {
-    TurnStatus::Failed { kind: fail_kind(message), message: message.to_string() }
+    let kind = fail_kind(message);
+    let model_refused = kind == FailKind::Provider && refuses_model(message);
+    TurnStatus::Failed { kind, message: message.to_string(), model_refused }
 }
 
 fn fail_kind(message: &str) -> FailKind {

@@ -44,6 +44,7 @@ fn spec(name: &str) -> AgentLaunchSpec {
         agent_ref: format!("unimux:{name}"),
         provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
         model: None,
+        effort: None,
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),
@@ -386,6 +387,15 @@ async fn start_from_a_user_cell_runs_without_a_question() {
     assert_eq!(lab.bridge.spawns.counts("p", now_ms()), (1, 1));
     assert!(last(&lab.sent, "mcp:confirm").is_none());
     assert!(error(run(&lab, start_args("unimux:gone")).await).starts_with("Agent not found"));
+}
+
+#[tokio::test]
+async fn a_started_agent_has_the_effort_of_its_file() {
+    let lab = lab();
+    write(&lab, "reader", "---\nname: reader\ndescription: Reads.\nmodel: opus\nunimux:\n  effort: high\n---\nRead.\n");
+    let answer = run(&lab, start_args("unimux:reader")).await.unwrap();
+    let thread = started(&lab, &answer["threadId"]).await;
+    assert_eq!((thread.model.as_deref(), thread.effort.as_deref()), (Some("opus"), Some("high")));
 }
 
 /// Two agents that write in one folder would undo each other's work.

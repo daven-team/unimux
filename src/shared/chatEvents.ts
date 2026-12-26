@@ -36,7 +36,7 @@ export interface AdapterCaps {
 
 export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor' | 'wait';
 export type FailKind = 'process-exited' | 'limit' | 'auth' | 'version' | 'protocol' | 'provider';
-export type TurnStatus = { status: 'completed' } | { status: 'interrupted' } | { status: 'failed'; kind: FailKind; message: string };
+export type TurnStatus = { status: 'completed' } | { status: 'interrupted' } | { status: 'failed'; kind: FailKind; message: string; modelRefused?: true };
 export type UsageEventSource = 'provider-event' | 'result' | 'estimate';
 /** Who priced a turn: the provider, or unimux from its price table. */
 export type CostSource = 'reported' | 'estimate';

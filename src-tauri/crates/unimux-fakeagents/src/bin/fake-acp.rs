@@ -57,6 +57,8 @@ struct Server {
     script: Script,
     init: Init,
     profile: Profile,
+    /// [`acp::EFFORTS_ENV`].
+    efforts: Option<String>,
     sessions: HashMap<String, Arc<Mutex<Session>>>,
 }
 
@@ -72,9 +74,16 @@ fn serve(log: FakeLog) -> Result<(), String> {
     let mut profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
     // ASSUMED: the code; no agent's refusal was recorded.
     profile.refusal = std::env::var(acp::REFUSE_ENV).ok().map(|text| RpcError::new(INVALID_REQUEST, &text));
+    let efforts = std::env::var(acp::EFFORTS_ENV).ok();
+    if efforts.is_some() {
+        profile.session["configOptions"] = acp::options_with_efforts("fake-model", "medium");
+    }
+    if std::env::var(acp::MODELS_ENV).is_ok_and(|on| on == "0") {
+        profile.session = json!({});
+    }
     let script = Script::from_env(BINARY)?;
     let init = rpc::run_init(&script, &argv)?;
-    let mut server = Server { argv, wire: Wire::new(true), script, init, profile, sessions: HashMap::new() };
+    let mut server = Server { argv, wire: Wire::new(true), script, init, profile, efforts, sessions: HashMap::new() };
     for message in stdin_messages(log) {
         match Incoming::parse(message) {
             Incoming::Request { id, method, params } => {
@@ -104,9 +113,9 @@ fn text_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
     params[key].as_str().ok_or_else(|| invalid(format!("missing field `{key}`")))
 }
 
-/// Whether one of `list` has `id` under `key`.
+/// Whether one of `list`, or of a group in it, has `id` under `key`.
 fn has(list: &Value, key: &str, id: &str) -> bool {
-    list.as_array().is_some_and(|l| l.iter().any(|entry| entry[key] == id))
+    list.as_array().is_some_and(|l| l.iter().any(|entry| entry[key] == id || has(&entry["options"], key, id)))
 }
 
 fn send_update(wire: &Wire, session: &str, update: &Value) {
@@ -141,7 +150,10 @@ impl Server {
                 result
             }
             "session/load" => {
-                let session = self.open_session(params, "session/load", text_param(params, "sessionId")?.to_string())?;
+                let mut session = self.open_session(params, "session/load", text_param(params, "sessionId")?.to_string())?;
+                if self.efforts.as_deref() == Some("kept") {
+                    session.state["configOptions"] = acp::options_with_efforts("fake-model", "high");
+                }
                 if let Some(lost) = &self.profile.lost_session {
                     return Err(lost.clone());
                 }
@@ -176,7 +188,11 @@ impl Server {
                 known.ok_or_else(|| invalid(format!("no option {option} with the value {value}")))?["currentValue"] =
                     json!(value);
                 if option == "model" {
+                    let is_new = session.model != value;
                     session.model = value.to_string();
+                    if is_new && self.efforts.is_some() {
+                        session.state["configOptions"] = acp::options_with_efforts(value, "medium");
+                    }
                 }
                 json!({ "configOptions": session.state["configOptions"] })
             }

@@ -47,6 +47,7 @@ use crate::content::{Found, Keeper, Note};
 use crate::event::{
     Activity, ApprovalOutcome, ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody,
     MediaOrigin, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    refuses_model,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -54,6 +55,7 @@ use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, without_pictures};
+use crate::models::ModelsOf;
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
@@ -64,7 +66,7 @@ use crate::service::{
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
-use crate::thread::{AppAsk, ChatThread, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
+use crate::thread::{AppAsk, ChatThread, ModelChoice, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
@@ -178,7 +180,7 @@ pub(crate) enum Cmd {
     /// [`EDIT_WITHIN`] is over for an edit.
     EditOver,
     SetModel {
-        model: Option<String>,
+        choice: ModelChoice,
         reply: Reply<Result<(), ChatError>>,
     },
     SetPermission {
@@ -233,6 +235,10 @@ pub(crate) enum Cmd {
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
         reply: Reply<TailSnapshot>,
+    },
+    /// The time of [`ChatThread::resume_at`] came, and `error` kept the thread from going on.
+    NotResumed {
+        error: ChatError,
     },
     /// The service has something to say in the thread.
     Notice {
@@ -576,7 +582,10 @@ enum Phase {
 
 struct Session {
     provider_session_id: String,
-    model: Option<String>,
+    /// The model and the effort it was told to take.
+    asked: ModelChoice,
+    /// What the models its agent tells belong to.
+    models_of: ModelsOf,
     caps: AdapterCaps,
     permission: PermissionLevel,
 }
@@ -741,7 +750,7 @@ struct Actor {
     allowed_tools: SessionAllowList,
     /// Commands that arrived while a session was starting and need the adapter, or while a message waited for its pictures.
     deferred: VecDeque<Cmd>,
-    pending_model: Option<Option<String>>,
+    pending_model: Option<ModelChoice>,
     pending_permission: Option<PermissionLevel>,
     /// What the last session said about pictures: a message that waits for an agent that sees them starts no other one.
     images: Option<bool>,
@@ -1076,9 +1085,9 @@ impl Actor {
                     let _ = reply.send(Ok(()));
                 }
             }
-            Cmd::SetModel { model, reply } => {
-                let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.model != model);
-                self.pending_model = changes.then_some(model);
+            Cmd::SetModel { choice, reply } => {
+                let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.asked != choice);
+                self.pending_model = changes.then_some(choice);
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetPermission { level, reply } => {
@@ -1144,6 +1153,7 @@ impl Actor {
                 let _ = reply.send(self.footprint());
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
+            Cmd::NotResumed { error } => self.not_resumed(&error),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             Cmd::Decided { generation, adapter_id, decision } => {
@@ -1328,6 +1338,8 @@ impl Actor {
                 let _ = reply.send(self.footprint());
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
+            // It goes on.
+            Cmd::NotResumed { .. } => {}
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             other => self.deferred.push_back(other),
@@ -1440,6 +1452,7 @@ impl Actor {
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
             self.shared.forget_missed(&self.thread);
+            self.shared.forget_resume(&self.thread);
             self.forgive_crashes();
         }
         if self.adapter.is_some() {
@@ -1634,6 +1647,7 @@ impl Actor {
     /// The queued message `id` may go out: with `goes_on` alone, as a new message would, else with the queue behind it.
     fn let_go(&mut self, id: &str, goes_on: bool) {
         self.shared.forget_missed(&self.thread);
+        self.shared.forget_resume(&self.thread);
         if goes_on {
             self.parked.remove(id);
             self.release_queue(TurnOrigin::User);
@@ -1882,14 +1896,16 @@ impl Actor {
         if !self.may_begin(&input, origin) {
             return;
         }
-        if let Some(model) = self.pending_model.take()
+        if let Some(choice) = self.pending_model.take()
             && let Some(adapter) = self.adapter.as_mut()
         {
-            match adapter.set_model(model.clone()).await {
+            match adapter.set_model(choice.clone()).await {
                 Ok(true) => {
+                    self.effort_is_set(&choice);
                     if let Some(session) = self.session.as_mut() {
-                        session.model = model;
+                        session.asked = choice;
                     }
+                    self.note_models();
                 }
                 _ => self.stop_session().await,
             }
@@ -2252,6 +2268,8 @@ impl Actor {
             extra_roots: Vec::new(),
             skill_files,
             model: thread.model.clone(),
+            effort: thread.effort.clone(),
+            effort_due: thread.effort_due,
             permission: thread.permission,
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
@@ -2319,6 +2337,8 @@ impl Actor {
         self.refresh_status();
         let cwd = spec.cwd.to_string_lossy().into_owned();
         let (model, permission) = (spec.model.clone(), spec.permission);
+        let asked = ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
+        let models_of = self.shared.models_of(&spec.provider);
         let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
         let result = self.wait_in_start(adapter.start(spec, sink)).await.flatten();
         let result = match result {
@@ -2354,11 +2374,13 @@ impl Actor {
             }
         }
         let model = started.model.clone().or(model);
+        self.effort_is_set(&asked);
         self.adapter = Some(adapter);
         self.images = started.caps.images;
         self.session = Some(Session {
             provider_session_id: started.provider_session_id.clone(),
-            model: model.clone(),
+            asked,
+            models_of,
             caps: started.caps,
             permission,
         });
@@ -2382,7 +2404,26 @@ impl Actor {
         }
         self.refresh_status();
         self.snapshot_diagnostics();
+        self.note_models();
         Ok(())
+    }
+
+    /// The session runs with `asked` now.
+    fn effort_is_set(&self, asked: &ModelChoice) {
+        if asked.effort.is_none() && self.shared.index.get(&self.thread).is_some_and(|t| t.effort_due) {
+            self.mark_thread(|t| t.effort_due = false);
+        }
+    }
+
+    /// Keeps the models the agent told, for the pickers of all chats.
+    fn note_models(&mut self) {
+        let (Some(adapter), Some(session)) = (self.adapter.as_mut(), &self.session) else { return };
+        let models = adapter.take_models();
+        if !models.is_empty()
+            && let Some(thread) = self.shared.index.get(&self.thread)
+        {
+            self.shared.learn_models(&thread.provider, &session.models_of, models);
+        }
     }
 
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
@@ -2429,6 +2470,18 @@ impl Actor {
             }
         }
         self.refresh_status();
+    }
+
+    /// `e` kept the thread from going on at the time the user was promised, and nobody was asked about it: the thread says why,
+    /// and the lists show that it did not work.
+    fn not_resumed(&mut self, e: &ChatError) {
+        if self.turn.is_some() || self.adapter.is_some() || self.shared.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
+        self.start_failed(e);
+        let unseen = (!self.shared.is_watched(&self.thread)).then_some(fail_kind(e.code));
+        // The limit is over.
+        self.update_thread(|t| (t.unseen_failure, t.standstill) = (unseen, None));
     }
 
     /// The notice `key` about the provider, which also says why the queue waits.
@@ -2514,6 +2567,7 @@ impl Actor {
                 kind: FailKind::ProcessExited,
                 // `PROCESS_GONE` in `threadModel.ts`.
                 message: "the provider process ended during the turn".into(),
+                model_refused: false,
             });
         }
         self.emit(ThreadEvent::SessionEnded { reason });
@@ -2657,6 +2711,9 @@ impl Actor {
 
     /// `replies`: see [`Actor::wait_in_stop`].
     async fn on_interrupt(&mut self, by_user: bool, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
+        if by_user {
+            self.shared.forget_resume(&self.thread);
+        }
         let Some(turn) = self.turn.as_mut() else {
             // The start that this ended left its messages in the queue.
             if by_user {
@@ -2691,6 +2748,7 @@ impl Actor {
 
     async fn on_close(&mut self, reason: &str) {
         self.shared.broker.deny_all(&self.thread, reason);
+        self.shared.forget_resume(&self.thread);
         self.deferred.clear();
         let had_session = self.adapter.is_some();
         self.stop_session().await;
@@ -2732,6 +2790,7 @@ impl Actor {
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there.
         self.close_questions();
+        self.shared.forget_resume(&self.thread);
         self.refresh_status();
         self.flush();
         Ok(TerminalHandoff { cell_command: HandoffCommand::Resume, provider: thread.provider, session_id, cwd: thread.cwd })
@@ -2819,7 +2878,9 @@ impl Actor {
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
             let died = e.code == ChatErrorCode::ProcessExited;
-            self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: self.told(&e) });
+            let (kind, message) = (fail_kind(e.code), self.told(&e));
+            let model_refused = kind == FailKind::Provider && refuses_model(&message);
+            self.end_turn(TurnStatus::Failed { kind, message, model_refused });
             if died {
                 // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
                 self.pump = false;
@@ -2948,6 +3009,7 @@ impl Actor {
         self.count_answer(&turn);
         self.refresh_status();
         self.snapshot_diagnostics();
+        self.note_models();
         self.just_ended = Some(status.clone());
         if let Some(thread) = self.shared.index.get(&self.thread) {
             let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
@@ -3503,7 +3565,6 @@ impl Actor {
                         let _ = self.claims.claim(&provider_session_id, self.owner.clone());
                         session.provider_session_id = provider_session_id.clone();
                     }
-                    session.model = model.clone();
                     session.caps = capabilities;
                     self.images = capabilities.images;
                     self.show_unseen();
@@ -3853,6 +3914,12 @@ impl Actor {
                     turn.shown.files.extend(media.source_path.clone());
                 }
             }
+        }
+        // The thread goes on, or the user went on without the turn that met the limit.
+        if matches!(event, ThreadEvent::TurnStarted { .. })
+            || self.turn.is_none() && matches!(event, ThreadEvent::UserMessage { .. })
+        {
+            self.shared.forget_resume(&self.thread);
         }
         match &event {
             ThreadEvent::ItemCompleted { item } => self.note_agent_message(&item.body, now),
