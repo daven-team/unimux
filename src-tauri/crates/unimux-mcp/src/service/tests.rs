@@ -685,6 +685,32 @@ async fn orphans_are_cancelled_the_waiting_coordinator_hears_it_and_can_reassign
 }
 
 #[tokio::test]
+async fn a_task_the_app_cancels_during_the_look_of_a_waiter_is_no_exit() {
+    let f = fixture();
+    let task = f.ok("create_task", json!({ "cellId": WORKER, "title": "Open", "prompt": "p" }), Some(COORDINATOR)).await;
+    f.state
+        .change(
+            |s| {
+                let mut s = s.clone();
+                s["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap().retain(|c| c["id"] != WORKER);
+                s["projects"][0]["tabs"][0]["layout"] = model::layout_for_count(1);
+                Ok(s)
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    // The waiter read the state before the app cancelled the task of the closed agent.
+    let before = f.get();
+    assert_eq!(f.service.cancel_orphans(), 1);
+    let ids = [str_of(&task["id"])];
+    let look = |state: &Value| f.service.check(state, COORDINATOR, Some(&ids), false, &HashSet::new(), &mut None).unwrap();
+    assert_eq!(look(&before), None, "the change wakes the waiter again");
+    let result = look(&f.get()).unwrap();
+    assert_eq!((result["event"].clone(), result["tasks"][0]["reason"].clone()), (json!("tasks"), json!("agent closed")));
+}
+
+#[tokio::test]
 async fn orphans_of_an_older_state_are_cancelled_at_start() {
     let mut s = initial();
     let task = |id: &str, cell: &str, status: &str| {

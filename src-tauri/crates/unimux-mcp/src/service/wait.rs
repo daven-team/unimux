@@ -129,7 +129,6 @@ impl AutomationService {
         if cancel.is_cancelled() {
             return Ok(json!({ "event": "cancelled" }));
         }
-        let own_project = id(&own.project).to_string();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout);
         let mut state_rx = self.state.watch();
         let mut status_rx = self.statuses.subscribe();
@@ -138,7 +137,7 @@ impl AutomationService {
             status_rx.borrow_and_update();
             let mut next_check: Option<i64> = None;
             if let Some(result) =
-                self.check(actor, &own_project, ids.as_deref(), a["all"] == json!(true), &closed_at_start, &mut next_check)?
+                self.check(&self.state.get(), actor, ids.as_deref(), a["all"] == json!(true), &closed_at_start, &mut next_check)?
             {
                 return Ok(result);
             }
@@ -156,23 +155,24 @@ impl AutomationService {
         }
     }
 
+    /// What ends the wait in `snapshot`, the state as it was when the look began.
     pub(super) fn check(
         self: &Arc<Self>,
+        snapshot: &Value,
         actor: &str,
-        own_project: &str,
         ids: Option<&[String]>,
         all: bool,
         closed_at_start: &HashSet<String>,
         next_check: &mut Option<i64>,
     ) -> Result<Option<Value>, OpError> {
-        let snapshot = self.state.get();
-        actor_in(&snapshot, self.members(), actor)?;
-        let tasks = model::tasks(&snapshot);
+        let own = actor_in(snapshot, self.members(), actor)?;
+        let own_project = id(&own.project);
+        let tasks = model::tasks(snapshot);
         let Some(ids) = ids else {
             let index = TaskIndex::new(tasks);
             let mut book = self.book.lock();
             let seen = book.seen.entry(actor.to_string()).or_default();
-            let unread: Vec<String> = model::messages(&snapshot)
+            let unread: Vec<String> = model::messages(snapshot)
                 .iter()
                 .filter(|m| {
                     text(m, "projectId") == Some(own_project)
@@ -216,10 +216,17 @@ impl AutomationService {
                 open_cells.push(cell);
             }
         }
-        let gone = |agent: &String| !self.members().has(&snapshot, agent);
+        let gone = |agent: &String| !self.members().has(snapshot, agent);
         // An agent that left the grids has its tasks cancelled ("agent closed"): that change ends the wait with "tasks".
-        if open_cells.iter().any(gone) && self.cancel_orphans() > 0 {
-            return Ok(None);
+        if open_cells.iter().any(gone) {
+            // The app cancels them too, maybe right after `snapshot`: then the change is there and none is left to cancel.
+            let is_over = |t: &&Value| {
+                let now = self.state.get();
+                model::tasks(&now).iter().any(|other| id(other) == id(t) && !open(other))
+            };
+            if self.cancel_orphans() > 0 || listed.iter().filter(|t| open(t)).any(is_over) {
+                return Ok(None);
+            }
         }
         let now = self.now();
         let noticed = self.book.lock().exit_noticed.get(actor).cloned().unwrap_or_default();
