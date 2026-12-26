@@ -95,6 +95,6 @@ describe('the language of states', () => {
     const asks = (thread: object) => renderToStaticMarkup(createElement(ThreadMark, { status: 'needsYou', threads: [thread] }));
     expect(asks({ status: 'idle', openQuestions: 1 })).toContain('aria-label="Has a question"');
     // It does not say yet what the request of its running session is.
-    expect(asks({ status: 'needsYou', openQuestions: 1 })).toContain('aria-label="Needs you"');
+    expect(asks({ status: 'needsYou', openQuestions: 1 })).toContain('aria-label="Waiting for you"');
   });
 });
