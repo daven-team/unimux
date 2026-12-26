@@ -1,22 +1,12 @@
-/* The agent list and the marks of a thread. */
-.agent-list__tools { padding-top: var(--space-1); }
-.agent-list__tools > .agent-list__project { flex: 1 1 100%; min-width: 0; }
+/* The list of agents (AgentList.tsx) and the marks of a thread. The list scrolls as a whole, so that the rows have the height. */
+.agent-list__scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
 .agent-list__tools > .agent-list__search { flex: 1 1 0; min-width: 0; }
-.agent-list__first { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-4) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
-/* In a narrow list the link takes a second line. */
-.agent-list__first > .ui-button { max-width: 100%; text-align: left; white-space: normal; }
-.agent-list__mark { max-width: 112px; }
+.agent-list__tabs { flex: none; padding: 0 var(--space-4) var(--space-3); }
+.agent-list__problem { flex: none; margin: 0 var(--space-4) var(--space-3); }
+.ui-panel-list.agent-list__rows { flex: none; overflow: visible; }
 .agent-list .agent-list__rename { width: 100%; }
-.agent-list__none { flex: 1; min-height: 0; }
-.agent-list__chevron { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--space-7); margin-left: calc(-1 * var(--space-3)); }
-/* Threads start under the name of their agent. */
-.agent-list .agent-list__level-2 { padding-left: calc(var(--space-8) + var(--space-7)); }
-.agent-list .agent-list__level-3 { padding-left: calc(var(--space-8) * 2 + var(--space-3)); }
-.agent-list .agent-list__archive .ui-item-title { color: var(--text-secondary); }
-/* The badge of a namesake stands under the name, before the job: the name has the row. */
-.agent-list__about { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.agent-list__job { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-list__foot { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); }
+.agent-list__reading { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-3) var(--space-5); }
+.list-row.is-quiet .ui-item-title { color: var(--text-secondary); font-weight: var(--weight-regular); }
 
 .agent-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon-sm); height: var(--icon-sm); }
 .agent-mark::before { content: ''; box-sizing: border-box; width: var(--space-4); height: var(--space-4); border: 1.5px solid currentColor; border-radius: 50%; background: transparent; }

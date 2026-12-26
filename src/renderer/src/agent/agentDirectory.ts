@@ -4,7 +4,6 @@ import { builtInFace, type FaceId, type FaceMood } from '../../../shared/agentFa
 import { parseAgentRef } from '../../../shared/catalog';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
-import { foldText } from '../../../shared/noteTools';
 import { providerDisplayName, type ProviderId, type ProviderNameSource, type ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { FACE_COLORS } from '../theme/tokens';
@@ -69,12 +68,11 @@ interface Directory {
   all: AgentSummary[];
   /** What the files read so far say, by reference; also of agents of other projects and of those that are gone. */
   looks: Readonly<Record<string, AgentLook>>;
-  newAgent: (() => void) | null;
 }
 
 type AgentLook = Pick<AgentSummary, 'name' | 'face' | 'color'>;
 
-export const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], looks: {}, newAgent: null }));
+export const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], looks: {} }));
 
 function change(part: Partial<Pick<Directory, 'builtin' | 'catalog' | 'isCatalogRead'>>): void {
   useDirectory.setState((d) => {
@@ -100,21 +98,20 @@ export function rememberLooks(agents: readonly AgentSummary[]): void {
   useDirectory.setState(({ looks }) => ({ looks: { ...looks, ...Object.fromEntries(agents.map(({ agentRef, name, face, color }) => [agentRef, { name, face, color }])) } }));
 }
 
-/** What "+ Nowy agent" does; without it the list has no such button. */
-export const setNewAgentHandler = (fn: (() => void) | null): void => useDirectory.setState({ newAgent: fn });
-
 export const useAgentDirectory = (): AgentSummary[] => useDirectory((d) => d.all);
 export const findAgent = (agentRef: string): AgentSummary | undefined => useDirectory.getState().all.find((a) => a.agentRef === agentRef);
 /** The name of an agent, also of one that is gone and in CLI mode, which does not read the list. */
 export const nameOfAgent = (agentRef: string): string =>
-  findAgent(agentRef)?.name ?? PROVIDER_REGISTRY.find((p) => BUILTIN + p.id === agentRef)?.displayName ?? agentName(agentRef);
+  findAgent(agentRef)?.name ?? PROVIDER_REGISTRY.find((p) => BUILTIN + p.id === agentRef)?.displayName ?? useDirectory.getState().looks[agentRef]?.name ?? agentName(agentRef);
+/** False while only the file of the agent, which nobody read yet, has its name. */
+export const isNameKnown = (agentRef: string): boolean =>
+  agentRef.startsWith(BUILTIN) || findAgent(agentRef) !== undefined || useDirectory.getState().looks[agentRef] !== undefined;
 /** Every agent and whether the providers were read, outside React. */
 export const listAgents = (): readonly AgentSummary[] => useDirectory.getState().all;
 export const isDirectoryRead = (): boolean => useDirectory.getState().builtin !== null;
 export const useIsDirectoryRead = (): boolean => useDirectory((d) => d.builtin !== null);
 /** Whether an agent that is not in the list is gone, not only on its way. */
 export const useIsListComplete = (): boolean => useDirectory((d) => d.builtin !== null && d.isCatalogRead);
-export const useNewAgentHandler = (): (() => void) | null => useDirectory((d) => d.newAgent);
 
 /** What is known of an agent that is in no list, by its reference and the provider of its thread. */
 export function goneAgent(agentRef: string, provider: ProviderId | undefined, settings: ProviderNameSource): AgentSummary {
@@ -173,40 +170,6 @@ export function moodOf(
   if (gone || broken || (!ready && !unknown)) return 'asleep';
   if (status !== 'idle') return MOODS[status];
   return threads.some((t) => t.unread > 0) ? 'done' : 'idle';
-}
-
-export interface ThreadGroups {
-  /** The oldest thread the agent did not open from another one. */
-  main: ChatThread | null;
-  /** The newest first. */
-  side: ChatThread[];
-  archived: ChatThread[];
-}
-
-export function threadGroups(threads: readonly ChatThread[], agentRef: string, projectId: string): ThreadGroups {
-  const own = threads.filter((t) => t.agentRef === agentRef && t.projectId === projectId).sort((a, b) => b.createdAt - a.createdAt);
-  const open = own.filter((t) => !t.archived);
-  const main = open.filter((t) => !t.parentThreadId).at(-1) ?? null;
-  return { main, side: open.filter((t) => t !== main), archived: own.filter((t) => t.archived) };
-}
-
-export interface AgentThreads extends ThreadGroups {
-  agent: AgentSummary;
-}
-
-/** The agents whose name, file name or job holds `query`, with all their threads, and those with such thread titles, with only these threads. */
-export function searchAgents(rows: readonly AgentThreads[], query: string): readonly AgentThreads[] {
-  const wanted = foldText(query.trim());
-  if (!wanted) return rows;
-  const matches = (text: string) => foldText(text).includes(wanted);
-  return rows.flatMap((row) => {
-    const { name, job = '', agentRef } = row.agent;
-    if ([name, job, agentName(agentRef)].some(matches)) return [row];
-    const main = row.main && matches(row.main.title) ? row.main : null;
-    const side = row.side.filter((t) => matches(t.title));
-    const archived = row.archived.filter((t) => matches(t.title));
-    return main || side.length > 0 || archived.length > 0 ? [{ ...row, main, side, archived }] : [];
-  });
 }
 
 const MAX_TABS = 20;

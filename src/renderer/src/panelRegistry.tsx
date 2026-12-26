@@ -15,12 +15,12 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { gitPanelReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
+import { AgentListActions, AgentListTitle } from './agent/AgentListHead';
+import { NeedsBadge } from './agent/NeedsBadge';
 import { FilesPanel } from './components/FilesPanel';
-import { WaitingBadge, WaitingPanel } from './components/WaitingPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
-import { BoardBadge } from './agent/BoardBadge';
 import { DbPanelActions } from './components/db/DbPanelActions';
 import { ApprovalsBadge } from './routines/ApprovalsBadge';
 import { openSshView } from './ssh';
@@ -42,9 +42,6 @@ function MonitorPanelLazy() { return <LazyScreen load={loadMonitorPanel} panel /
 // 1.3.0: the home panel of Agent mode. Agent mode code is reached only through import(), so CLI-only users never load it.
 const loadAgentList = () => import('./agent/AgentList').then((m) => ({ default: m.AgentList }));
 function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
-// The threads board: chat threads and CLI cells by what they need from the user, a view in both modes.
-const loadThreadsBoard = () => import('./agent/ThreadsBoard').then((m) => ({ default: m.ThreadsBoard }));
-function ThreadsBoardLazy() { return <LazyScreen load={loadThreadsBoard} />; }
 // 1.3.0 (behind the `usageLedger` switch): the Usage page, a view in the main area (spec 5.6.5).
 const loadUsagePage = () => import('./usage/UsagePage');
 function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
@@ -71,7 +68,6 @@ const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TSkills = () => <Icon name="skills" size={20} />;
 const TGallery = () => <Icon name="layout" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
-const TThreads = () => <Icon name="threads" size={20} />;
 const TMcpServers = () => <Icon name="server" size={20} />;
 const TSchedule = () => <Icon name="schedule" size={20} />;
 const TWorkflows = () => <Icon name="workflows" size={20} />;
@@ -90,6 +86,8 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   badge?: ComponentType;
   /** 1.2.5: icon buttons at the right of the panel title (shown while the pointer is over the panel, like Cursor's Explorer). */
   actions?: ComponentType;
+  /** 1.3.0: what stands in the head of the panel in the place of its label (the project of the list of agents). */
+  title?: ComponentType;
 }
 
 const TProjects = () => <Icon name="projects" size={20} />;
@@ -98,24 +96,19 @@ const TGit = () => <Icon name="branch" size={20} />;
 const TDatabase = () => <Icon name="database" size={20} />;
 const TTerminal = () => <Icon name="terminal" size={20} />;
 const TMonitor = () => <Icon name="monitor" size={20} />;
-const TWaiting = () => <Icon name="bell" size={20} />;
 
 export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
-  { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions },
-  { id: 'files', label: 'Pliki', icon: TFiles, component: FilesPanel, unavailableReason: (ctx) => (ctx.hasProject ? null : 'Najpierw dodaj projekt') },
+  { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions, badge: NeedsBadge },
+  { id: 'files', label: 'Pliki', icon: TFiles, component: FilesPanel, unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
   // Git needs a project that is a repository (the tile is disabled, with the reason as its tooltip, otherwise). SSH: opens the SSH view in the main area (W3).
   { id: 'git', label: 'Git', icon: TGit, component: GitPanelLazy, unavailableReason: gitPanelReason },
   { id: 'db', label: 'Bazy danych', icon: TDatabase, component: DbPanelLazy, actions: DbPanelActions },
   { id: 'ssh', label: 'SSH', icon: TTerminal, opensView: true, onActivate: () => openSshView() },
   // What loads the computer: samples only while it is open (1.0.6).
   { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy },
-  // Monitor and "Czeka na Ciebie" are unpinned by default (1.0.9); the "..." menu or Settings > Ogólne pins them.
-  // 1.0.9: every cell that needs you (a question, a permission, an error, a turn you have not seen), across grids and windows.
-  { id: 'waiting', label: 'Czeka na Ciebie', icon: TWaiting, component: WaitingPanel, badge: WaitingBadge },
-  { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy },
+  { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy, title: AgentListTitle, actions: AgentListActions, badge: NeedsBadge },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
-  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsBoardLazy, badge: BoardBadge, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'gallery', label: 'Galeria', icon: TGallery, view: GalleryLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },

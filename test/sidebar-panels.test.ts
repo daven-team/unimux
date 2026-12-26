@@ -12,7 +12,7 @@ const withProject: PanelContext = { hasProject: true, platform: 'win32' };
 const noProject: PanelContext = { hasProject: false, platform: 'win32' };
 const defs: PanelDef[] = [
   { id: 'projects' },
-  { id: 'files', unavailableReason: (ctx) => (ctx.hasProject ? null : 'Najpierw dodaj projekt') },
+  { id: 'files', unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
   { id: 'git', available: () => false },
   { id: 'ssh', available: (ctx) => ctx.platform !== 'darwin' },
 ];
@@ -82,7 +82,7 @@ describe('git and terminal tiles', () => {
     expect(gitPanelReason({ ...base, git: null })).toBeNull();
     expect(gitPanelReason({ ...base, git: 'no-repo' })).toBeNull();
     expect(gitPanelReason({ ...base, git: 'no-git' })).toBeNull();
-    expect(gitPanelReason({ hasProject: false, platform: 'win32', git: 'repo' })).toBe('Najpierw dodaj projekt');
+    expect(gitPanelReason({ hasProject: false, platform: 'win32', git: 'repo' })).toBe('Wybierz folder, w którym mają pracować agenci');
   });
 
   it('keeps the Git tile openable without a repository, and disabled only without a project', () => {
@@ -95,10 +95,10 @@ describe('git and terminal tiles', () => {
     expect(resolvePanelId([git], 'git', none)).toBe(DEFAULT_PANEL);
   });
 
-  it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Czeka na Ciebie (1.0.9), Agenci, Użycie, Pulpit, Wątki, Umiejętności and Serwery MCP (1.3.0), without the Library, and the SSH tile always available', () => {
+  it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Agenci, Użycie, Pulpit, Umiejętności and Serwery MCP (1.3.0), without the Library, and the SSH tile always available', () => {
     const source = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
     const entries = source.split(/\r?\n/).filter((line) => /^\s*\{ id: '/.test(line));
-    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting', 'agents', 'usage', 'dashboard', 'threads', 'skills', 'gallery', 'mcpServers', 'schedule', 'workflows']);
+    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'agents', 'usage', 'dashboard', 'skills', 'gallery', 'mcpServers', 'schedule', 'workflows']);
     const ssh = entries.find((line) => line.includes("id: 'ssh'"))!;
     expect(ssh).toContain("label: 'SSH'");
     expect(ssh).not.toContain('unavailableReason');
@@ -240,7 +240,7 @@ describe('one rule for the rail: tools beside the work, pages on the whole width
     for (const collapsed of [true, false]) {
       const state = { collapsed, view: 'files', settingsActive: false };
       expect(railTileAction({ ...state, activeView: 'usage' }, page)).toEqual({ collapsed, view: 'files', openView: false, leaveView: false, closePage: true });
-      expect(railTileAction({ ...state, activeView: 'threads' }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
+      expect(railTileAction({ ...state, activeView: 'dashboard' }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
       // Behind Settings the page is not on screen: the tile brings it back.
       expect(railTileAction({ ...state, activeView: 'usage', settingsActive: true }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
     }
@@ -249,7 +249,7 @@ describe('one rule for the rail: tools beside the work, pages on the whole width
   it('folds to the rail on a page, unless the panel was called back beside that very page', () => {
     const table: Array<[boolean, string | null, string | null, boolean]> = [
       [false, null, null, false], [true, null, null, true], [false, 'usage', null, true], [true, 'usage', null, true],
-      [false, 'usage', 'usage', false], [true, 'usage', 'usage', false], [false, 'usage', 'threads', true], [true, null, 'usage', true],
+      [false, 'usage', 'usage', false], [true, 'usage', 'usage', false], [false, 'usage', 'dashboard', true], [true, null, 'usage', true],
     ];
     for (const [collapsed, front, pagePanel, folded] of table) expect(sidePanelFolded({ collapsed, page: front, pagePanel }), String([collapsed, front, pagePanel])).toBe(folded);
   });

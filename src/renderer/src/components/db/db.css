@@ -96,7 +96,7 @@
 
 /* Reading: the rows stay, and after a moment a light runs along the line under the names. The first time there are grey bars
    where the rows will be. Nothing shows for a read that is quicker than that. */
-.db-reading { position: absolute; top: 26px; left: 0; z-index: var(--z-sticky); width: 28%; height: 2px; border-radius: var(--radius-xs); background: var(--accent); opacity: 0; animation: db-reading var(--dur-shimmer) .3s ease-in-out infinite; }
+.db-reading { position: absolute; top: 26px; left: 0; z-index: var(--z-sticky); width: 28%; height: 2px; border-radius: var(--radius-xs); background: var(--accent); opacity: 0; animation: db-reading var(--dur-shimmer) .3s steps(96) infinite; }
 .db-bars { position: absolute; inset: 32px var(--space-4) 0 32px; overflow: hidden; opacity: 0; animation: db-bars var(--dur-base) .3s forwards; }
 .db-bars-row { display: flex; align-items: center; height: var(--row-h); }
 .db-bars-row > span { flex: none; box-sizing: border-box; padding: 0 10px; }

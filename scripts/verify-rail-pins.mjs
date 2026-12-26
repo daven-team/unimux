@@ -2,13 +2,13 @@
 // switched on (MC_FEATURES, dev-overrides builds only), a scratch data dir and home, and a 1.2.8-style state with
 // `settings.sidePanels = { monitor: true }` and no `settings.railPins`. It checks that:
 //   - the Monitor tile is there after the first start (the 1.2.8 switch migrates to a pin);
-//   - Waiting is pinned through the "..." menu (its row's pin button) and gets a tile;
+//   - Usage is pinned through the "..." menu (its row's pin button) and gets a tile;
 //   - Files is unpinned through its tile's context menu and its tile goes away;
 //   - the "..." menu still opens the Files panel, and the "..." tile is then marked aria-current="page";
 //   - Agent mode shows its own rail: the Agents home first and no Monitor tile;
 //   - a page takes the whole width, the side panel button shows the panel beside it, and its own tile closes it;
 //   - a short window (320 px) keeps the home tile and the "..." tile on screen with fewer pinned tiles, nothing overlapping;
-//   - the pins survive a restart on the same data dir, and the saved `settings.sidePanels` is { monitor: true, waiting: true }
+//   - the pins survive a restart on the same data dir, and the saved `settings.sidePanels` is { monitor: true }
 //     (1.2.8 keeps reading it).
 // Each check prints `OK <name>`; the last line is `verify-rail-pins: all checks passed`.
 //
@@ -100,14 +100,14 @@ try {
   // 1.2.8's Monitor switch is a pin now.
   await waitFor(page, has('rail-tile-monitor'), 10000, 'the Monitor tile');
   ok('the Monitor tile is there after the first start (sidePanels migrated)');
-  assert(!(await page.evaluate(has('rail-tile-waiting'))), 'no Waiting tile before it is pinned');
+  assert(!(await page.evaluate(has('rail-tile-usage'))), 'no Usage tile before it is pinned');
 
-  // Pin Waiting from the "..." menu.
+  // Pin Usage from the "..." menu.
   await openMore();
-  assert(await page.evaluate(`document.querySelector(${js(tid('rail-more-waiting-pin'))})?.getAttribute('aria-pressed') === 'false'`), 'Waiting is listed unpinned in the "..." menu');
-  await click('rail-more-waiting-pin');
-  await waitFor(page, has('rail-tile-waiting'), 5000, 'the Waiting tile');
-  ok('pinning Waiting in the "..." menu adds its tile');
+  assert(await page.evaluate(`document.querySelector(${js(tid('rail-more-usage-pin'))})?.getAttribute('aria-pressed') === 'false'`), 'Usage is listed unpinned in the "..." menu');
+  await click('rail-more-usage-pin');
+  await waitFor(page, has('rail-tile-usage'), 5000, 'the Usage tile');
+  ok('pinning Usage in the "..." menu adds its tile');
   await closeMore();
 
   // Unpin Files through its tile's menu.
@@ -139,24 +139,24 @@ try {
   // One rule: a tool opens beside the work, a page (under the line) takes the whole width, and the panel is back with the work.
   const line = await box('rail-divider');
   const files = await box('rail-tile-files');
-  const threads = await box('rail-tile-threads');
-  assert(!!line && files.bottom <= line.top && line.bottom <= threads.top, 'a line stands between the tools and the pages');
+  const dashboard = await box('rail-tile-dashboard');
+  assert(!!line && files.bottom <= line.top && line.bottom <= dashboard.top, 'a line stands between the tools and the pages');
   await waitFor(page, has('side-panel-agents'), 15000, 'the Agents panel');
   const sidebar = `document.querySelector(${js(tid('sidebar'))}).getBoundingClientRect().width`;
   const brand = `document.querySelector(${js(tid('titlebar-sidebar'))}).getAttribute('aria-pressed')`;
   const seen = `getComputedStyle(document.querySelector(${js(tid('side-panel-agents'))})).visibility`;
   const wide = await page.evaluate(sidebar);
   const inside = await page.evaluate(`document.querySelector(${js(tid('side-panel-agents'))}).getBoundingClientRect().width`);
-  await click('rail-tile-threads');
-  await waitFor(page, `${has('threads-board')} && ${sidebar} === 48 && ${seen} === 'hidden' && ${brand} === 'false'`, 15000, 'the Threads page on the whole width');
+  await click('rail-tile-dashboard');
+  await waitFor(page, `${has('dashboard-view')} && ${sidebar} === 48 && ${seen} === 'hidden' && ${brand} === 'false'`, 15000, 'the Dashboard on the whole width');
   assert(await page.evaluate(`document.querySelector(${js(tid('side-panel-agents'))}).getBoundingClientRect().width === ${inside}`), 'the panel that stepped aside keeps its width');
   await click('titlebar-sidebar');
   await waitFor(page, `${sidebar} === ${wide} && ${seen} === 'visible' && ${brand} === 'true'`, 5000, 'the panel beside the page');
   await click('titlebar-sidebar');
   await waitFor(page, `${sidebar} === 48`, 5000, 'the page alone again');
   assert(await page.evaluate('window.__mc.useStore.getState().s.sidebarCollapsed === false'), 'the stored fold stays as it was');
-  await click('rail-tile-threads');
-  await waitFor(page, `!${has('threads-board')} && ${sidebar} === ${wide} && ${seen} === 'visible'`, 5000, 'the panel back with the work');
+  await click('rail-tile-dashboard');
+  await waitFor(page, `!${has('dashboard-view')} && ${sidebar} === ${wide} && ${seen} === 'visible'`, 5000, 'the panel back with the work');
   ok('a page takes the whole width and its own tile closes it');
   await page.evaluate(`document.querySelector(${js(tid('mode-switch-cli'))}).click()`);
   await waitFor(page, `${modeIs('cli')} && ${has('rail-tile-projects')}`, 15000, 'the CLI rail back');
@@ -198,7 +198,7 @@ try {
   const after = await tileIds();
   assert(js(after) === js(pinsBefore), `the same pins after a restart (${after.join(', ')})`);
   const saved = await page.evaluate('window.mc.loadState().then((s) => s.settings)');
-  assert(js(sorted(saved.sidePanels)) === js({ monitor: true, waiting: true }), `settings.sidePanels is ${js(saved.sidePanels)}`);
+  assert(js(sorted(saved.sidePanels)) === js({ monitor: true }), `settings.sidePanels is ${js(saved.sidePanels)}`);
   console.log('verify-rail-pins: all checks passed');
 } catch (error) {
   failed = true;

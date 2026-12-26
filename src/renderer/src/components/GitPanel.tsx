@@ -30,7 +30,7 @@ export function GitPanel() {
   const { tr } = useI18n();
   const project = useStore((st) => activeProject(st.s));
   const probe = useGitProbe(project?.id);
-  if (!project) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Najpierw dodaj projekt')}</p></div>;
+  if (!project) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wybierz folder, w którym mają pracować agenci')}</p></div>;
   if (probe === 'no-repo' || probe === 'no-git') return <GitSetup key={`${project.id}:${probe}`} projectId={project.id} projectName={project.name} kind={probe} />;
   return <RepoView key={`${project.id}:${project.path}`} projectId={project.id} projectPath={project.path} />;
 }

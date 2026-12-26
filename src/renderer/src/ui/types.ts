@@ -1,5 +1,5 @@
 // Shared types of the design system primitives (contract 9.3).
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { ProviderId } from '../../../shared/providers';
 import type { IconName } from './icons/registry';
 
@@ -35,6 +35,8 @@ export type MenuItem =
       /** A line under the label that says what the choice means. */
       description?: string;
       icon?: IconName;
+      /** A picture in the place of the icon (the face of an agent). */
+      media?: ReactNode;
       shortcut?: string;
       checked?: boolean;
       disabled?: boolean;

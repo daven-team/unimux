@@ -127,7 +127,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
     }
   };
 
-  const lead = items.some((item) => 'id' in item && (item.icon !== undefined || item.checked !== undefined));
+  const lead = items.some((item) => 'id' in item && (item.icon !== undefined || item.media !== undefined || item.checked !== undefined));
   const openItem = sub ? items[sub.index] : null;
   const subItems = openItem && 'id' in openItem && openItem.submenu?.length ? openItem.submenu : null;
 
@@ -187,7 +187,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
       >
         {lead ? (
           <span className="ui-menu__lead" aria-hidden="true">
-            {checkbox ? (item.checked ? <Icon name="check" size={14} /> : null) : item.icon ? <Icon name={item.icon} size={14} /> : null}
+            {checkbox ? (item.checked ? <Icon name="check" size={14} /> : null) : item.media ?? (item.icon ? <Icon name={item.icon} size={14} /> : null)}
           </span>
         ) : null}
         <span className="ui-menu__label">
@@ -209,7 +209,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
         aria-label={ariaLabel}
         aria-orientation="vertical"
         tabIndex={-1}
-        className={cx('ui-menu', lead && 'ui-menu--lead', floating && 'is-floating', floating && !position && 'is-measuring', inline && 'is-inline', className)}
+        className={cx('ui-menu', lead && 'ui-menu--lead', items.some((item) => 'id' in item && item.media !== undefined) && 'ui-menu--media', floating && 'is-floating', floating && !position && 'is-measuring', inline && 'is-inline', className)}
         style={floating && position ? { left: position.x, top: position.y } : undefined}
         data-testid={testId}
         onKeyDown={onKeyDown}

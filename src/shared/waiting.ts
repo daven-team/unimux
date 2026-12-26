@@ -40,7 +40,12 @@ export const LIMIT_CODES: ReadonlySet<string> = new Set(['usage-limit', 'rate_li
 export interface WaitState { kind: WaitKind; tool?: string; error?: string; code?: number }
 
 /** One cell's wait: what for, since when (ms since the epoch) and when the user looked at it (absent: not yet). */
-export interface WaitMark extends WaitState { since: number; seenAt?: number }
+export interface WaitMark extends WaitState {
+  since: number;
+  seenAt?: number;
+  /** A window of its own has the cell in front of the user now; the main window hears so. */
+  inFront?: true;
+}
 
 /**
  * What a cell waits for, or null when it does not need the user. `failure` is the code of a turn that ended with an error
@@ -64,7 +69,7 @@ export function waitKindOf(status: CellStatus, detail: StatusDetail | undefined,
 const sameState = (a: WaitState, b: WaitState): boolean => a.kind === b.kind && a.tool === b.tool && a.error === b.error && a.code === b.code;
 
 export function sameMark(a: WaitMark | undefined, b: WaitMark | undefined): boolean {
-  return a === b || (!!a && !!b && sameState(a, b) && a.since === b.since && a.seenAt === b.seenAt);
+  return a === b || (!!a && !!b && sameState(a, b) && a.since === b.since && a.seenAt === b.seenAt && a.inFront === b.inFront);
 }
 
 /**
@@ -113,6 +118,7 @@ export function normalizeWaitMark(raw: unknown): WaitMark | null {
   if (typeof raw.error === 'string' && SAFE_TEXT.test(raw.error)) mark.error = raw.error;
   if (typeof raw.code === 'number' && Number.isSafeInteger(raw.code)) mark.code = raw.code;
   if (typeof raw.seenAt === 'number' && Number.isFinite(raw.seenAt)) mark.seenAt = raw.seenAt;
+  if (raw.inFront === true) mark.inFront = true;
   return mark;
 }
 
@@ -126,50 +132,23 @@ export interface WaitingEntry extends WaitMark {
   cellId: string;
   projectId: string;
   tabId: string;
-  /** The cell's alerts are muted: listed (marked) unless the list hides muted cells, never counted in the badge. */
+  /** The cell's alerts are muted. */
   muted: boolean;
 }
 
 /**
  * Every cell that needs the user, longest waiting first; cells that started waiting at the same moment keep the order of the
- * projects, grids and cells. `hideMuted` leaves out the cells whose alerts are muted.
+ * projects, grids and cells.
  */
-export function waitingEntries(
-  projects: ReadonlyArray<ProjectLike>, marks: Readonly<Record<string, WaitMark>>, opts: { hideMuted?: boolean } = {},
-): WaitingEntry[] {
+export function waitingEntries(projects: ReadonlyArray<ProjectLike>, marks: Readonly<Record<string, WaitMark>>): WaitingEntry[] {
   const out: WaitingEntry[] = [];
   for (const p of projects) for (const t of p.tabs) for (const c of t.cells) {
     const mark = marks[c.id];
-    if (!needsYou(mark) || (opts.hideMuted && c.muted)) continue;
+    if (!needsYou(mark)) continue;
     out.push({ ...mark!, cellId: c.id, projectId: p.id, tabId: t.id, muted: !!c.muted });
   }
   // Array.prototype.sort is stable: equal times keep the order above.
   return out.sort((a, b) => a.since - b.since);
-}
-
-/** The cells the badge counts: the ones that need the user and are not muted. */
-export const waitingCount = (entries: ReadonlyArray<Pick<WaitingEntry, 'muted'>>): number => entries.reduce((n, e) => n + (e.muted ? 0 : 1), 0);
-
-/** A comparable key of the list: equal keys mean the same rows in the same order (the "x min" text comes from `since`). */
-export function waitingKey(entries: ReadonlyArray<WaitingEntry>): string {
-  return JSON.stringify(entries.map((e) => [e.cellId, e.projectId, e.tabId, e.kind, e.since, e.tool ?? '', e.error ?? '', e.code ?? '', e.muted ? 1 : 0, e.seenAt ?? 0]));
-}
-
-/** The list back from its key (the renderer selects the key, so the list re-renders only when a row changes). */
-export function entriesFromKey(key: string): WaitingEntry[] {
-  try {
-    const rows = JSON.parse(key) as unknown[];
-    return rows.flatMap((row) => {
-      if (!Array.isArray(row) || row.length < 10) return [];
-      const [cellId, projectId, tabId, kind, since, tool, error, code, muted, seenAt] = row as [string, string, string, WaitKind, number, string, string, number | '', number, number];
-      const entry: WaitingEntry = { cellId, projectId, tabId, kind, since, muted: muted === 1 };
-      if (tool) entry.tool = tool;
-      if (error) entry.error = error;
-      if (code !== '') entry.code = code;
-      if (seenAt) entry.seenAt = seenAt;
-      return [entry];
-    });
-  } catch { return []; }
 }
 
 /**
@@ -206,12 +185,12 @@ export function stepWaiting(
 
 export interface WaitText { key: MessageKey; params?: MessageParams }
 
-/** What the cell waits for, as the lists show it: the word of its state, and for a failure the sentence of it. */
+/** What the cell waits for, in the one language of states: the words of a chat in the same state. An error says which. */
 export function waitText(mark: WaitState): WaitText {
   switch (mark.kind) {
-    case 'error': return { key: errorPhrase(mark.error) };
+    case 'error': return { key: mark.error === 'authentication_failed' ? 'Wymagane logowanie u dostawcy' : errorPhrase(mark.error) };
     case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : wordOf('failed')!;
-    // At rest in its own cell; a list that has it still says why it is there.
+    // Outside this list who interrupted it knows.
     case 'interrupted': return wordOf('cutOff')!;
     default: return wordOf(waitState(mark.kind), { what: mark.tool })!;
   }
@@ -234,10 +213,3 @@ const WAIT_STATES: Readonly<Record<WaitKind, AppState>> = {
 export const waitState = (kind: WaitKind): AppState => WAIT_STATES[kind];
 /** The state a cell shows outside its own card: what the user has read is at rest. */
 export const stateOfWait = (mark: WaitMark | undefined): AppState => (mark && needsYou(mark) ? waitState(mark.kind) : 'rest');
-
-/** The tone of a row: a question (needs an answer), a failure, a limit (passes by itself, so it is neither), or a plain finished turn. */
-export function waitTone(kind: WaitKind): 'attention' | 'error' | 'limit' | 'done' {
-  if (ATTENTION_KINDS.has(kind)) return 'attention';
-  const state = waitState(kind);
-  return state === 'failed' ? 'error' : state === 'limit' ? 'limit' : 'done';
-}

@@ -17,8 +17,6 @@ export const agentModeHintMessages = {
   '{provider} pracuje bez pytania, także poza projektem, jeśli ma taki tryb. Jeśli nie, dalej pyta.': ['{provider} works without asking, also outside the project, if it has such a mode. If not, it still asks.', '{provider} arbeitet ohne Rückfrage, auch außerhalb des Projekts, wenn es so einen Modus hat. Wenn nicht, fragt es weiter.', '{provider} trabaja sin preguntar, también fuera del proyecto, si tiene ese modo. Si no, sigue preguntando.', '{provider} travaille sans demander, aussi en dehors du projet, s’il a un tel mode. Sinon, il demande toujours.', '{provider} trabalha sem perguntar, também fora do projeto, se tiver esse modo. Se não, continua a perguntar.'],
   // The row of a finished turn: steps the user did not allow.
   // The list of agents: the thread that stands first.
-  'główny': ['main', 'Hauptthread', 'principal', 'principal', 'principal'],
-  'Wątek główny: otwiera go kliknięcie agenta.': ['Main thread: a click on the agent opens it.', 'Hauptthread: Ein Klick auf den Agenten öffnet ihn.', 'Hilo principal: se abre al hacer clic en el agente.', 'Fil principal : un clic sur l’agent l’ouvre.', 'Tópico principal: abre-se ao clicar no agente.'],
   // The gallery.
   'Po angielsku, bo czyta to agent. Tobie odpowiada w Twoim języku.': ['This is for the agent to read. It answers you in your language.', 'Auf Englisch, weil der Agent das liest. Dir antwortet er in deiner Sprache.', 'En inglés, porque lo lee el agente. A ti te responde en tu idioma.', 'En anglais, car c’est l’agent qui le lit. Il vous répond dans votre langue.', 'Em inglês, porque é o agente que o lê. A si responde na sua língua.'],
   // The form of an MCP server.

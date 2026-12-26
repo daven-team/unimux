@@ -1,4 +1,4 @@
-/** The conductor channels: their list under the agents, and the head of the lead's chat with the members, who works on what and their answers. */
+/** The head of the lead's chat with the members, who works on what and their answers. */
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import type { AgentTask } from '../../../shared/automation';
 import { agentRefSlug } from '../../../shared/catalog';
@@ -7,88 +7,17 @@ import { taskReason, type ConductorChannel, type ConductorRequestView } from '..
 import type { MessageKey } from '../../../shared/i18n';
 import { openPrerequisites, TASK_LABELS, TASK_TONES } from '../../../shared/teamPanel';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import { agentStatus, moodOf, nameOfAgent, useAgentDirectory, useIsListComplete } from '../agent/agentDirectory';
-import { openThread, useAgentUi } from '../agent/agentUi';
+import { agentStatus, moodOf } from '../agent/agentDirectory';
+import { openThread } from '../agent/agentUi';
 import { ownWords } from '../agent/quotes';
 import { StatusMark, statusWord } from '../agent/threadMarks';
 import { useI18n } from '../i18n';
-import { toast, useStore } from '../store';
-import { Badge, Button, Card, Checkbox, IconButton, Input, Item, openMenu, PanelHeader, PanelList, Popover, useConfirm, type Tone } from '../ui';
-import { ChannelDialog } from './ChannelDialog';
+import { useStore } from '../store';
+import { Badge, Button, Card, Checkbox, IconButton, Input, Popover, type Tone } from '../ui';
 import {
-  openChannel, removeChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannels, useChannelThreads, useMemberAgent, useMemberName, useRequests,
+  openChannel, replyToMember, requestMembers, reroute, routingLine, stopTask, useChannel, useChannelThreads, useMemberAgent, useMemberName, useRequests,
 } from './conductorStore';
 import './routines.css';
-
-// ---- the list ----
-
-function ChannelRow({ channel, onEdit }: { channel: ConductorChannel; onEdit: () => void }) {
-  const { tr } = useI18n();
-  const confirm = useConfirm();
-  const threads = useChannelThreads(channel);
-  const isShown = useAgentUi((ui) => threads.some((t) => t.id === ui.visibleThreadId));
-  const agents = useAgentDirectory();
-  const isComplete = useIsListComplete();
-  const { leadAgentRef } = channel;
-  const lost = isComplete ? [...new Set([leadAgentRef, ...channel.memberAgentRefs])].filter((ref) => !agents.some((a) => a.agentRef === ref && !a.broken)) : [];
-  const lostNames = lost.length > 0 ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : undefined;
-
-  function open(): void {
-    // Nobody can start its chat: the user picks another lead.
-    if (lost.includes(leadAgentRef) && !threads.some((t) => t.agentRef === leadAgentRef)) {
-      toast(tr('Prowadzący tego kanału jest niedostępny. Wybierz innego.'));
-      onEdit();
-    } else void openChannel(channel);
-  }
-
-  async function remove(): Promise<void> {
-    const isSure = await confirm({
-      title: tr('Usuń kanał'),
-      message: tr('Wątki kanału „{name}” trafią do archiwum.', { name: channel.name }),
-      confirmLabel: tr('Usuń'),
-      tone: 'danger',
-    });
-    if (isSure) await removeChannel(channel);
-  }
-
-  return (
-    <Item
-      testId={`channel-item-${channel.id}`}
-      title={<span title={channel.name}>{channel.name}</span>}
-      description={lostNames && <span title={lostNames}>{lostNames}</span>}
-      meta={<StatusMark status={agentStatus(threads)} threads={threads} />}
-      selected={isShown}
-      onClick={open}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openMenu(e.clientX, e.clientY, [
-          { id: 'edit', label: tr('Edytuj kanał'), icon: 'edit', testId: 'channel-menu-edit', onSelect: onEdit },
-          { id: 'remove', label: tr('Usuń kanał'), icon: 'trash', danger: true, testId: 'channel-menu-remove', onSelect: () => void remove() },
-        ]);
-      }}
-    />
-  );
-}
-
-export function ConductorChannelsSection({ projectId }: { projectId: string }): JSX.Element {
-  const { tr } = useI18n();
-  const channels = useChannels(projectId);
-  const [dialog, setDialog] = useState<{ channel?: ConductorChannel } | null>(null);
-  return (
-    <section className="conductor-channels" data-testid="conductor-channels">
-      <PanelHeader
-        title={tr('Dyrygent')}
-        actions={<Button variant="ghost" size="sm" testId="conductor-new" onClick={() => setDialog({})}>{tr('+ Nowy kanał')}</Button>}
-      />
-      {channels.length > 0 && (
-        <PanelList ariaLabel={tr('Dyrygent')} className="conductor-channels__list">
-          {channels.map((channel) => <ChannelRow key={channel.id} channel={channel} onEdit={() => setDialog({ channel })} />)}
-        </PanelList>
-      )}
-      {dialog && <ChannelDialog projectId={projectId} channel={dialog.channel} onClose={() => setDialog(null)} />}
-    </section>
-  );
-}
 
 // ---- the head of the chat ----
 

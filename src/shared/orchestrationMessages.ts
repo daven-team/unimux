@@ -312,15 +312,9 @@ export const orchestrationMessages = {
   '{name} nie może być prowadzącym: nie potrafi rozdzielać zadań': ['{name} cannot be the lead: it cannot hand out tasks', '{name} kann nicht die Leitung sein: Der Agent kann keine Aufgaben verteilen', '{name} no puede ser el agente principal: no puede repartir tareas', '{name} ne peut pas être le responsable : il ne peut pas répartir les tâches', '{name} não pode ser o líder: não consegue distribuir tarefas'],
   'lista kanałów jest tylko do odczytu: plik jest nieczytelny albo zapisała go nowsza wersja unimux': ['the list of channels is read-only: its file cannot be read or a newer unimux version wrote it', 'die Liste der Kanäle ist schreibgeschützt: Ihre Datei ist nicht lesbar oder wurde von einer neueren unimux-Version gespeichert', 'la lista de canales es de solo lectura: su archivo no se puede leer o lo guardó una versión más nueva de unimux', 'la liste des canaux est en lecture seule : son fichier est illisible ou a été enregistré par une version plus récente d’unimux', 'a lista de canais é somente leitura: o arquivo não pode ser lido ou foi salvo por uma versão mais nova do unimux'],
   // The conductor view: the channels, the dialog of one and the head of its chat.
-  'Dyrygent': ['Conductor', 'Dirigent', 'Director', 'Chef d’orchestre', 'Maestro'],
   'Zatrzymaj: {name}': ['Stop: {name}', 'Stoppen: {name}', 'Detener: {name}', 'Arrêter : {name}', 'Parar: {name}'],
-  '+ Nowy kanał': ['+ New channel', '+ Neuer Kanal', '+ Nuevo canal', '+ Nouveau canal', '+ Novo canal'],
-  'Nowy kanał': ['New channel', 'Neuer Kanal', 'Nuevo canal', 'Nouveau canal', 'Novo canal'],
-  'Edytuj kanał': ['Edit channel', 'Kanal bearbeiten', 'Editar canal', 'Modifier le canal', 'Editar canal'],
-  'Usuń kanał': ['Remove channel', 'Kanal entfernen', 'Eliminar canal', 'Supprimer le canal', 'Remover canal'],
-  'Wątki kanału „{name}” trafią do archiwum.': ['The threads of the channel “{name}” go to the archive.', 'Die Threads des Kanals „{name}“ kommen ins Archiv.', 'Los hilos del canal «{name}» pasarán al archivo.', 'Les fils du canal « {name} » seront archivés.', 'Os tópicos do canal “{name}” vão para o arquivo.'],
-  'Nie udało się zapisać kanału: {error}': ['The channel was not saved: {error}', 'Der Kanal wurde nicht gespeichert: {error}', 'No se guardó el canal: {error}', 'Le canal n’a pas été enregistré : {error}', 'O canal não foi salvo: {error}'],
-  'Nie udało się usunąć kanału: {error}': ['The channel was not removed: {error}', 'Der Kanal wurde nicht entfernt: {error}', 'No se eliminó el canal: {error}', 'Le canal n’a pas été supprimé : {error}', 'O canal não foi removido: {error}'],
+  'Nie udało się zapisać grupy: {error}': ['The group was not saved: {error}', 'Die Gruppe wurde nicht gespeichert: {error}', 'No se guardó el grupo: {error}', 'Le groupe n’a pas été enregistré : {error}', 'O grupo não foi guardado: {error}'],
+  'Nie udało się usunąć grupy: {error}': ['The group was not removed: {error}', 'Die Gruppe wurde nicht entfernt: {error}', 'No se eliminó el grupo: {error}', 'Le groupe n’a pas été supprimé : {error}', 'O grupo não foi removido: {error}'],
   'Piszesz do prowadzącego. Wiadomość zaczętą od @nazwa dostaje ten członek, od @wszyscy każdy, a resztę rozdziela prowadzący.': [
     'You write to the lead. A message that starts with @name goes to that member, with @all to everyone, and the lead hands out the rest.',
     'Du schreibst an die Leitung. Eine Nachricht, die mit @Name beginnt, geht an dieses Mitglied, mit @all an alle, und den Rest verteilt die Leitung.',
@@ -380,14 +374,6 @@ export const orchestrationMessages = {
   'Odmowa uruchomienia agenta': ['Agent start refused', 'Agentenstart verweigert', 'Inicio de agente rechazado', 'Lancement d’agent refusé', 'Início de agente recusado'],
   'Uruchomienie agenta odrzucone': ['Agent start denied by the user', 'Agentenstart vom Benutzer abgelehnt', 'Inicio de agente denegado por el usuario', 'Lancement d’agent rejeté par l’utilisateur', 'Início de agente negado pelo usuário'],
   // Stopping them all.
-  'Zatrzymaj wszystkich agentów': ['Stop all agents', 'Alle Agenten stoppen', 'Detener todos los agentes', 'Arrêter tous les agents', 'Parar todos os agentes'],
-  'Zatrzymuje agentów uruchomionych przez innych agentów: wątki i komórki. Twoje wątki i komórki działają dalej.': [
-    'Stops the agents started by other agents: threads and cells. Your own threads and cells keep running.',
-    'Stoppt die von anderen Agenten gestarteten Agenten: Threads und Zellen. Deine eigenen Threads und Zellen laufen weiter.',
-    'Detiene los agentes iniciados por otros agentes: hilos y celdas. Tus propios hilos y celdas siguen en marcha.',
-    'Arrête les agents lancés par d’autres agents : fils et cellules. Vos propres fils et cellules continuent.',
-    'Para os agentes iniciados por outros agentes: tópicos e células. Seus próprios tópicos e células continuam em execução.',
-  ],
   'Zatrzymano: {count}': ['Stopped: {count}', 'Gestoppt: {count}', 'Detenidos: {count}', 'Arrêtés : {count}', 'Parados: {count}'],
   'Nie udało się zatrzymać agentów: {error}': ['The agents could not be stopped: {error}', 'Die Agenten konnten nicht gestoppt werden: {error}', 'No se pudieron detener los agentes: {error}', 'Impossible d’arrêter les agents : {error}', 'Não foi possível parar os agentes: {error}'],
   'Zatrzymano agentów': ['Agents stopped', 'Agenten gestoppt', 'Agentes detenidos', 'Agents arrêtés', 'Agentes parados'],

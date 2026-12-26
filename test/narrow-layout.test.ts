@@ -80,10 +80,6 @@ it('the toasts stand above the composer of a chat, and where there is no room th
   expect(css).toContain('.ui-toast-host > * { flex: none; }');
 });
 
-it('the finished entries of the board fit a section that is narrower than their column', () => {
-  expect(sheet('agent/threadsBoard.css')).toContain('minmax(min(260px, 100%), 1fr)');
-});
-
 it('the button and the search field above the providers go to two lines before one of them is cut', () => {
   const css = sheet('providers/providers.css');
   expect(rule(css, '.providers-actions.providers-tools')).not.toContain('nowrap');

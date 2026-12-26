@@ -72,7 +72,7 @@ describe('PanelEmpty', () => {
 
   it('is what the side panels show when they are empty (no centred block with a big icon left)', () => {
     const read = (file: string) => readFileSync(`src/renderer/src/components/${file}`, 'utf8');
-    for (const file of ['ProjectsPanel.tsx', 'LazyScreen.tsx']) {
+    for (const file of ['LazyScreen.tsx']) {
       const source = read(file);
       expect(source, file).toMatch(/<PanelEmpty[ >]/);
       expect(source, file).not.toMatch(/empty-state|es-icon/);

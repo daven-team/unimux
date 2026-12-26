@@ -15,6 +15,7 @@
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .ui-segmented--sm .ui-segmented__option { padding: 0 var(--space-4); font-size: var(--text-sm); }
+.ui-segmented__dot { flex: none; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--status-waiting); }
 .ui-segmented__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* `wrap`: options that do not fit one line take another one, no label is cut. One line looks as without it. */

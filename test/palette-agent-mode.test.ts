@@ -122,7 +122,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Wątki', 'Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Galeria', 'Serwery MCP']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Galeria', 'Serwery MCP']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 
@@ -136,10 +136,10 @@ describe('the palette in 1.3.0', () => {
     const ui = await load('agent/agentUi');
     expect([ui.useAgentUi.getState().visibleThreadId, mode()]).toEqual(['login', 'agent']);
     await act(async () => { store.setUi({ palette: true }); });
-    await search('nowy wątek');
+    await search('nowy czat');
     // Codex is not ready and the file of the last one cannot be read.
-    expect(titles().filter((t) => t!.startsWith('Nowy wątek: '))).toEqual(['Nowy wątek: Claude', 'Nowy wątek: tester']);
-    await act(async () => { row('Nowy wątek: tester').querySelector<HTMLElement>('[role="option"]')!.click(); });
+    expect(titles().filter((t) => t!.startsWith('Nowy czat z: '))).toEqual(['Nowy czat z: Claude', 'Nowy czat z: tester']);
+    await act(async () => { row('Nowy czat z: tester').querySelector<HTMLElement>('[role="option"]')!.click(); });
     await settle();
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'unimux:tester', projectId: 'p' } });
   });
@@ -176,8 +176,8 @@ describe('the palette in 1.3.0', () => {
     expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-agent-icon')).toBe('hedgehog');
     // As in the list and on the board, which know more of it than that it is there.
     expect(row('Napraw logowanie').querySelector('.agent-avatar')!.getAttribute('data-mood')).toBe('worried');
-    await search('nowy wątek');
-    expect(titles().filter((t) => t!.startsWith('Nowy wątek: ')).sort()).toEqual(['Nowy wątek: Claude', 'Nowy wątek: Recenzent (rev-fast, Projekt)', 'Nowy wątek: Recenzent (tester, unimux)']);
+    await search('nowy czat');
+    expect(titles().filter((t) => t!.startsWith('Nowy czat z: ')).sort()).toEqual(['Nowy czat z: Claude', 'Nowy czat z: Recenzent (rev-fast, Projekt)', 'Nowy czat z: Recenzent (tester, unimux)']);
   });
 
   it('opens a row of Settings, and a section of it', async () => {
@@ -238,11 +238,11 @@ describe('the palette in 1.3.0', () => {
     const chosen = highlighted();
     const place = titles().indexOf(chosen);
     // The threads are there before the agents.
-    expect(titles()).toContain('Nowy wątek');
-    expect(titles()).not.toContain('Nowy wątek: Claude');
+    expect(titles()).toContain('Nowy czat');
+    expect(titles()).not.toContain('Nowy czat z: Claude');
     await agents();
     await settle();
-    expect(titles()).toContain('Nowy wątek: Claude');
+    expect(titles()).toContain('Nowy czat z: Claude');
     expect(titles().indexOf(chosen)).toBeGreaterThan(place);
     expect(highlighted()).toBe(chosen);
     // A resting pointer reports a move when the rows move under it.
@@ -293,7 +293,7 @@ describe('the palette in 1.3.0', () => {
     afterEach(() => chat.unmount());
 
     it.each([
-      ['a new thread', 'nowy wątek', 'Nowy wątek: tester'], ['another thread', 'porządki', 'Porządki 3'], ['the thread that is shown already', 'napraw', 'Napraw logowanie'],
+      ['a new thread', 'nowy czat', 'Nowy czat z: tester'], ['another thread', 'porządki', 'Porządki 3'], ['the thread that is shown already', 'napraw', 'Napraw logowanie'],
     ])('is in the composer: %s', async (_name, query, title) => {
       await search(query);
       await act(async () => { row(title).querySelector<HTMLElement>('[role="option"]')!.click(); });
@@ -326,9 +326,9 @@ describe('the palette in 1.3.0', () => {
     flags.on = {};
     const asked = [chatList, providers, catalog].map((f) => f.mock.calls.length);
     await open();
-    for (const query of ['harmonogram', 'pulpit', 'wątki', 'galeria', 'użycie', 'napraw', 'nowy wątek', 'umiejętności', 'tryb agent']) {
+    for (const query of ['harmonogram', 'pulpit', 'wątki', 'galeria', 'użycie', 'napraw', 'nowy czat', 'umiejętności', 'tryb agent']) {
       await search(query);
-      expect(titles().filter((t) => /^(Harmonogram|Pulpit|Wątki|Galeria|Użycie|Napraw|Nowy wątek|Umiejętności|Tryb Agent)/.test(t!)), query).toEqual([]);
+      expect(titles().filter((t) => /^(Harmonogram|Pulpit|Galeria|Użycie|Napraw|Nowy czat|Umiejętności|Tryb Agent)/.test(t!)), query).toEqual([]);
     }
     expect([chatList, providers, catalog].map((f) => f.mock.calls.length)).toEqual(asked);
     await search('serwery mcp');

@@ -5,7 +5,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-const TOOLS = ['projects', 'agents', 'files', 'git', 'db', 'monitor', 'waiting'];
+const TOOLS = ['projects', 'agents', 'files', 'git', 'db', 'monitor'];
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }), statusLog: { size: 0 },
 }));
@@ -196,7 +196,7 @@ describe('a page takes the whole width', () => {
 
 describe('a page without a tile', () => {
   beforeEach(() => run(() => {
-    store.update((st: any) => ({ ...st, sidebarCollapsed: true, settings: { ...st.settings, railPins: undefined } }));
+    store.update((st: any) => ({ ...st, sidebarCollapsed: true, settings: { ...st.settings, railPins: { agent: { schedule: false, workflows: false, skills: false } } } }));
   }));
 
   it.each(['cli', 'agent'])('is closed by its row under "...", which leaves a folded panel folded (%s)', async (mode) => {
@@ -501,8 +501,8 @@ describe('the two groups', () => {
   it('has the same groups with headings under "...", and one list for the arrows', async () => {
     await click('rail-more');
     const rows = (group: string) => [...$(`rail-more-group-${group}`)!.querySelectorAll<HTMLElement>('.ui-item-title')].map((el) => el.textContent);
-    expect(rows('tools')).toEqual(['Files', 'Git', 'Databases', 'SSH', 'Monitor', 'Waiting for you']);
-    expect(rows('pages')).toEqual(['Threads', 'Dashboard', 'Usage', 'Schedule', 'Workflows', 'MCP servers']);
+    expect(rows('tools')).toEqual(['Files', 'Git', 'Databases', 'SSH', 'Monitor']);
+    expect(rows('pages')).toEqual(['Dashboard', 'Usage', 'Schedule', 'Workflows', 'MCP servers']);
     expect(['tools', 'pages'].map((group) => $(`rail-more-group-${group}`)!.firstElementChild!.textContent)).toEqual(['Panels', 'Pages']);
     const all = [...document.querySelectorAll<HTMLElement>('.shell-rail-more [data-ui-item-focus]')];
     all[5].focus();
@@ -517,8 +517,8 @@ describe('the two groups', () => {
 
   it('puts the "..." tile in for a page without a tile, and takes the focus out of the panel that steps aside', async () => {
     $('field-files')!.focus();
-    await run(() => { pins.openRailPage('threads'); });
-    expect([page(), lit()]).toEqual(['threads', ['rail-more']]);
+    await run(() => { pins.openRailPage('dashboard'); });
+    expect([page(), lit()]).toEqual(['dashboard', ['rail-more']]);
     expect(document.activeElement).toBe($('rail-more'));
     await click('titlebar-sidebar');
     $('field-files')!.focus();

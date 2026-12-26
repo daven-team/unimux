@@ -12,7 +12,7 @@
 //   tabs      first visit of the other grids (once), grid tab to grid tab (16 -> 12 -> 4 cells), settings tab and back
 //   projects  project to project (sidebar)
 //   scroll    wheel over a terminal with 20k lines of scrollback, dragging its scrollbar, wheel while it prints
-//   panels    settings (open, every section), Git panel and a commit, AI team, waiting, monitor, palette, all-tabs menu,
+//   panels    settings (open, every section), Git panel and a commit, AI team, monitor, palette, all-tabs menu,
 //             conversation search, limits card
 //   resize    window, sidebar edge, grid divider
 //   window    detach a grid into its own window and back, maximize a cell and back
@@ -389,7 +389,7 @@ try {
       for (let i = 0; i < reps * 10; i++) { await mouse('mouseWheel', p.x, p.y, { button: 'none', deltaX: 0, deltaY: -200 }); await sleep(16); }
       await showPanel('projects'); await sleep(400);
     });
-    for (const id of ['files', 'waiting', 'monitor']) {
+    for (const id of ['files', 'monitor']) {
       await measure(`${id} panel`, async () => { for (let i = 0; i < reps; i++) { await showPanel(id); await sleep(700); await showPanel('projects'); await sleep(600); } });
     }
     await measure('ai team panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('team-toggle')); await sleep(700); await click(tid('team-toggle')); await sleep(600); } });

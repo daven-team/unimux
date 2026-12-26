@@ -8,5 +8,4 @@ export const nextStepMessages = {
   'Kolejka czeka na Ciebie': ['The queue waits for you', 'Die Warteschlange wartet auf dich', 'La cola te espera', 'La file vous attend', 'A fila espera por si'],
   'Kolejka czeka, aż skończysz edycję': ['The queue waits until you finish editing', 'Die Warteschlange wartet, bis du mit dem Bearbeiten fertig bist', 'La cola espera a que termines de editar', 'La file attend la fin de vos modifications', 'A fila espera que termine a edição'],
   'Wznów': ['Resume', 'Fortsetzen', 'Reanudar', 'Reprendre', 'Retomar'],
-  'Praca została przerwana, gdy unimux się zamknął': ['The work was cut off when unimux closed', 'Die Arbeit wurde unterbrochen, als unimux beendet wurde', 'El trabajo se interrumpió al cerrarse unimux', 'Le travail a été interrompu à la fermeture d\'unimux', 'O trabalho foi interrompido quando o unimux se fechou'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

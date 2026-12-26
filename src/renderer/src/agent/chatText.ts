@@ -1,5 +1,5 @@
 /** Texts of the chat rows that need no component: command output, durations, token counts, reasons of a failed turn. */
-import type { FailKind, TokenCounts } from '../../../shared/chatEvents';
+import type { TokenCounts } from '../../../shared/chatEvents';
 import { translate, type MessageKey } from '../../../shared/i18n';
 import type { Language } from '../../../shared/languages';
 
@@ -89,16 +89,5 @@ export function formatTokens(t: TokenCounts, language: Language = 'en'): string 
     .join(' · ');
 }
 
-const FAIL_TEXTS: Record<FailKind, MessageKey> = {
-  'process-exited': 'Proces dostawcy zakończył się w trakcie tury',
-  limit: 'Osiągnięto limit użycia',
-  auth: 'Wymagane logowanie u dostawcy',
-  version: 'Ta wersja dostawcy nie działa w trybie Agent',
-  protocol: 'Błąd protokołu dostawcy',
-  provider: 'Błąd dostawcy',
-};
-
-/** Why a turn failed; a kind of a newer version reads as a plain provider error. */
-export function failText(kind: FailKind): MessageKey {
-  return FAIL_TEXTS[kind] ?? FAIL_TEXTS.provider;
-}
+/** Why a turn failed. */
+export { failText } from '../../../shared/chatList';

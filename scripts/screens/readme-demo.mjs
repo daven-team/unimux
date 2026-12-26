@@ -266,8 +266,9 @@ export const README_SCREENS = {
     const at = Date.now();
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-frontend', { kind: 'question', since: at - 6 * MIN }], label: 'main' });
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-codex-review', { kind: 'limit', error: 'usage-limit', since: at - 25 * MIN }], label: 'main' });
-    await openPage(app, 'threads', tid('threads-board'));
-    await app.click(tid('board-done-toggle'));
+    // Who asks is on top of the list of agents.
+    await toAgent(app);
+    await app.until(`${has(tid('needs-group'))} && ${has(tid('need-cell-readme-claude-frontend'))}`, 'who needs you');
     await blur(app);
     await sleep(500);
   },

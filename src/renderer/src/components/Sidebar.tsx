@@ -14,8 +14,6 @@ import { useAppMode } from '../shell/appModeActions';
 import { homeOf, type HomeTool } from '../../../shared/rightPanel';
 import { isOnTheRight, toggleTool } from '../shell/homes';
 import { isTabShown, setWorkTab, useFrame } from '../shell/rightPanelStore';
-import { BoardBadge } from '../agent/BoardBadge';
-import { ApprovalsBadge } from '../routines/ApprovalsBadge';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
@@ -143,7 +141,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     if (page !== 'settings') setUi((ui) => (ui.pagePanel === 'settings' || ui.pageRight === 'settings' ? { pagePanel: null, pageRight: null, pagePanelKept: false } : {}));
   }, [page]);
 
-  const choose = (tile: RailTile) => {
+  const choose = (tile: RailTile, hasCount: boolean) => {
     const def = tileDef(tile);
     if (isOnTheRight(def.id)) { toggleTool(def.id); return; }
     const next = railTileAction({ collapsed, view, activeView, settingsActive }, def);
@@ -156,6 +154,8 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     }
     if (next.leaveView) leaveMainViews();
     if (!def.opensView) setUi({ sidebarView: next.view, settingsActive: false });
+    // Who waits is on top of the home panel. One that stepped aside for a page comes back as it was, also scrolled away from there.
+    if (def.id === home && hasCount && !next.collapsed) requestAnimationFrame(() => panelBox.current?.querySelector('[data-panel-scroll]')?.scrollTo({ top: 0 }));
   };
   /**
    * A right click (or the menu key) on a tile other than the home opens its menu at the pointer (or under the tile). It is
@@ -176,9 +176,6 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
   const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
-  // A run that waits for an approval shows nowhere else, so its count is on the "..." tile while no tile of its pages is there.
-  const hasApprovals = ({ badge }: SidebarPanel) => badge === ApprovalsBadge || badge === BoardBadge;
-  const countOnMore = registered.some(hasApprovals) && !tiles.some((t) => hasApprovals(t.entry));
   // A panel that gives way to a page (or to the page's own width again) takes no focus with it: the tile of the page has it
   // then. After the effects of a closing dialog, which hands the focus back to where it was, maybe in that panel.
   const panelBox = useRef<HTMLDivElement>(null);
@@ -222,7 +219,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         aria-describedby={Badge && `${panel.id}-count`}
         tabIndex={panel.id === tabStop ? 0 : -1}
         title={reason ? tr(reason) : again ? `${label} · ${again}` : label}
-        onClick={() => { if (panelOpenable(panel, ctx)) choose(tile); }}
+        onClick={(e) => { if (panelOpenable(panel, ctx)) choose(tile, e.currentTarget.querySelector('.rail-badge') !== null); }}
         onContextMenu={(e) => onTileMenu(e, panel.id)}
       ><TileIcon />{Badge && <span id={`${panel.id}-count`} className="rail-count"><Badge /></span>}</button>
     );
@@ -247,14 +244,13 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
             data-testid="rail-more"
             className={`rail-tile ${moreCurrent ? 'on' : ''}`}
             aria-label={tr('Więcej')}
-            aria-describedby={countOnMore ? 'rail-more-count' : undefined}
             title={tr('Więcej')}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
             aria-current={moreCurrent ? 'page' : undefined}
             tabIndex={tabStop === undefined ? 0 : -1}
             onClick={() => setMoreOpen((open) => !open)}
-          ><Icon name="more-horizontal" size={20} />{countOnMore && <span id="rail-more-count" className="rail-count"><ApprovalsBadge /></span>}</button>
+          ><Icon name="more-horizontal" size={20} /></button>
         </div>
         <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
         {usage}
@@ -274,7 +270,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
           aria-labelledby={hasTile(active.id) ? `${active.id}-view` : undefined}
           aria-label={hasTile(active.id) ? undefined : tr(active.label)}>
           <PanelResizeHandle {...resize} />
-          <PanelHeader title={tr(active.label)} actions={active.actions && <active.actions />} />
+          <PanelHeader title={active.title ? <active.title /> : tr(active.label)} actions={active.actions && <active.actions />} />
           {contentElement}
         </div>
       )}

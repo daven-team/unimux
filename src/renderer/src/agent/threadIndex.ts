@@ -5,6 +5,9 @@ import type { ChatThread, ThreadFilter } from '../../../shared/chat';
 let threads: ReadonlyMap<string, ChatThread> = new Map();
 const listeners = new Set<() => void>();
 let ready: Promise<void> | null = null;
+/** `null`: nobody asked for the index yet. */
+export type IndexState = null | 'reading' | 'read' | 'failed';
+let state: IndexState = null;
 let onRead: (() => void) | null = null;
 
 /** The lists handed out, per filter, so one that did not change stays the same array. */
@@ -25,11 +28,19 @@ export function whenIndexRead(then: () => void): void {
 
 /** Reads the index once and listens to its changes; a failed read is tried again by the next call. */
 export function initThreadIndex(): Promise<void> {
-  ready ??= load().catch((error: unknown) => {
+  if (ready) return ready;
+  setIndexState('reading');
+  ready = load().then(() => setIndexState('read'), (error: unknown) => {
     ready = null;
+    setIndexState('failed');
     throw error;
   });
   return ready;
+}
+
+function setIndexState(next: IndexState): void {
+  state = next;
+  for (const listener of [...listeners]) listener();
 }
 
 async function load(): Promise<void> {
@@ -85,19 +96,23 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Resolves once `done` holds for a thread (`undefined`: it is gone). */
-export function whenThread(threadId: string, done: (thread: ChatThread | undefined) => boolean): Promise<void> {
+/** Resolves once `done` holds, looked at with every change of the index, or after `within` ms. */
+export function whenIndex(done: () => boolean, within?: number): Promise<void> {
   return new Promise((resolve) => {
-    let off = () => {};
-    const check = (): boolean => {
-      if (!done(getThread(threadId))) return false;
+    if (done()) return resolve();
+    const stop = (): void => {
       off();
+      clearTimeout(timer);
       resolve();
-      return true;
     };
-    if (!check()) off = subscribe(check);
+    const off = subscribe(() => { if (done()) stop(); });
+    const timer = within === undefined ? undefined : setTimeout(stop, within);
   });
 }
+
+/** The same for one thread (`undefined`: it is gone). */
+export const whenThread = (threadId: string, done: (thread: ChatThread | undefined) => boolean, within?: number): Promise<void> =>
+  whenIndex(() => done(getThread(threadId)), within);
 
 /** `read` picks a plain value: only another one renders again. */
 export const useThreadsValue = <T extends string | number | boolean>(read: () => T): T => useSyncExternalStore(subscribe, read, read);
@@ -106,6 +121,19 @@ export function useThreads(filter?: ThreadFilter): readonly ChatThread[] {
   const get = () => listThreads(filter);
   return useSyncExternalStore(subscribe, get, get);
 }
+
+export const useIndexState = (): IndexState => useSyncExternalStore(subscribe, () => state, () => state);
+
+/** The thread whose messages this window shows now, told by the chat (`wire.ts`): the counts in the main bundle ask here. */
+let seenThreadId: string | null = null;
+
+export function noteSeenThread(threadId: string | null): void {
+  if (threadId === seenThreadId) return;
+  seenThreadId = threadId;
+  for (const listener of [...listeners]) listener();
+}
+
+export const useThreadOnScreen = (): string | null => useSyncExternalStore(subscribe, () => seenThreadId, () => seenThreadId);
 
 export function useThread(threadId: string | null): ChatThread | undefined {
   const get = () => (threadId === null ? undefined : getThread(threadId));

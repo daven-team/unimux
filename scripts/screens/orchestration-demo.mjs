@@ -175,9 +175,12 @@ export function orchestrationScreens({ screen, openPage, settingsSection, toAgen
       await sleep(500);
     }),
     screen('stop-all', async (app) => {
-      await openPage(app, 'threads', tid('threads-board'));
-      await app.until(has(tid('stop-all-agents')), 'the button to stop them');
-      await app.click(tid('stop-all-agents'));
+      await toAgent(app);
+      await app.evaluate('(window.__mc.useStore.getState().setUi({ palette: true }), true)');
+      await app.until(has(tid('palette-item')), 'the palette');
+      await app.insertText('zatrzymaj agentów');
+      await app.until(`${q(tid('palette-item'))}?.textContent.includes('Zatrzymaj agentów')`, 'the row that stops them');
+      await app.key('Enter');
       await app.until(has(tid('confirm-ok')), 'the question');
       await app.parkMouse();
       await sleep(400);

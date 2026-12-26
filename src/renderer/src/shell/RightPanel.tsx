@@ -119,7 +119,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
     if (detail) void closeDetail(); else closeRight();
   };
   return (
-    <div className={cx('right-panel-place', over && 'is-over', !isShown && 'is-aside')} style={isShown ? { width: right } : undefined} inert={!isShown}>
+    <div data-testid="right-panel-place" className={cx('right-panel-place', over && 'is-over', !isShown && 'is-aside')} style={isShown ? { width: right } : undefined} inert={!isShown}>
       {resize && !over && <PanelResizeHandle {...resize} />}
       <aside ref={panel} className="right-panel" data-testid={work.mode === 'agent' ? 'chat-right-panel' : 'right-panel'} aria-label={name}
         onKeyDown={(e) => { if (e.key === 'Escape') onEscape(e); }}>

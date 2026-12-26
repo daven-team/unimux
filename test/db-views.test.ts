@@ -163,13 +163,15 @@ describe('the tree', () => {
     await click(row('orders'));
     await click(row('customers'));
     expect(names()).toEqual(['customers']);
-    await until(() => expect(pg.tablePage).toHaveBeenCalledTimes(1));
+    // The first one may have been read as well before the second click came.
+    const read = () => pg.tablePage.mock.calls.map(([, r]) => r.table).filter((table) => table !== 'orders');
+    await until(() => expect(read()).toEqual(['customers']));
     await click(row('products'), 1);
     await click(row('products'), 2);
     await run(() => row('products')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
     await drawn();
     expect(names()).toEqual(['products']);
-    expect(pg.tablePage.mock.calls.map(([, r]) => r.table)).toEqual(['customers', 'products']);
+    expect(read()).toEqual(['customers', 'products']);
     // It stays now: the next look takes a place of its own.
     await click(row('orders'));
     expect(names()).toEqual(['products', 'orders']);

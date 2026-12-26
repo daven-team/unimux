@@ -1,321 +1,418 @@
-/** The home panel of Agent mode: the agents of the project with their threads. Reached only through `import()` (panelRegistry.tsx). */
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+/** The home panel of Agent mode: who needs the user, then the agents and the groups of the project with what they said last. Reached only through `import()` (panelRegistry.tsx). */
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { agentMark } from '../../../shared/agentNames';
-import type { ChatThread } from '../../../shared/chat';
+import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
+import { archivedChats, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type ListRow as Row, type SubChats } from '../../../shared/chatList';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
-import { createProject, switchProject } from '../actions';
-import { agentMenu, copyAgent, goneMenu, KEPT_IN } from '../catalog/agentActions';
+import { agentMenu, goneMenu, KEPT_IN } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { removeAgent, removeFromList } from '../catalog/agentRemoval';
 import { useI18n } from '../i18n';
-import { ConductorChannelsSection } from '../routines/ConductorView';
+import { ChannelDialog } from '../routines/ChannelDialog';
+import { openChannel, removeChannel, useChannels } from '../routines/conductorStore';
 import { openSettings } from '../settings/openSettings';
-import { openGallery } from '../starterGallery/openGallery';
-import { useStore } from '../store';
-import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
+import { chooseAppMode } from '../shell/appModeActions';
+import { getS, toast, useStore } from '../store';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenu } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
-import { Icon } from '../ui/Icon';
-import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { PanelList, PanelToolbar } from '../ui/Panel';
+import { Problem } from '../ui/Problem';
 import { SearchField } from '../ui/SearchField';
-import { Select } from '../ui/Select';
-import {
-  agentFileName, agentRefSlug, agentStatus, goneAgents, moodOf, searchAgents, threadGroups, useAgentDirectory, useIsDirectoryRead, useIsListComplete, useNewAgentHandler,
-  type AgentSummary, type AgentThreads,
-} from './agentDirectory';
-import { AgentAvatar, useAgentJob } from './AgentAvatar';
-import { openDraft, openThread, renameThread, useAgentUi } from './agentUi';
+import { Skeleton } from '../ui/Skeleton';
+import { Tabs } from '../ui/Tabs';
+import type { MenuItem } from '../ui/types';
+import { useWaitClock } from '../waiting';
+import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
+import { agentFileName, agentRefSlug, goneAgents, moodOf, nameOfAgent, useAgentDirectory, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
+import { closeGroup, editGroup, useAgentListUi } from './agentListUi';
+import { useAgent, useAgentUi } from './agentUi';
+import { ChatRow, faceMark, goToThread, SubChatRow, useSaid } from './ChatRows';
 import { useTodayCost } from './ledgerCosts';
-import { RenameField } from './RenameField';
-import { listThreads, useThreads } from './threadIndex';
-import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
-import { archiveItem } from './threadMenu';
+import { ListRow } from './ListRow';
+import { useNeeds } from './needsFeed';
+import { NeedsGroup } from './NeedsGroup';
+import { newChat } from './newChatMenu';
+import { listThreads, initThreadIndex, useIndexState } from './threadIndex';
+import { useStill } from './useStill';
 import './agentList.css';
+
+/** So many of those that need the user show; the others are one click away. */
+const NEEDS_SHOWN = 5;
 
 type Folds = Readonly<Record<string, boolean>>;
 
-/** `isMain`: a click on the agent opens it, so it stands before the newer ones. */
-function ThreadRow({ thread, level, isMain = false }: { thread: ChatThread; level: 2 | 3; isMain?: boolean }) {
-  const { tr } = useI18n();
-  const title = useThreadTitle()(thread);
-  const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
-  const row = useRef<HTMLDivElement>(null);
-  const [isRenaming, setRenaming] = useState(false);
+interface AgentRowsProps {
+  projectId: string;
+  row: Extract<Row<AgentSummary>, { kind: 'agent' }>;
+  /** Tells it from another agent of the list with the same name. */
+  mark: string | null;
+  threads: readonly ChatThread[];
+  now: number;
+  /** The chats of a search all show. */
+  isSearch: boolean;
+  /** The pointer or a key is in the list: the chats keep their places. */
+  isStill: boolean;
+  isOpen: boolean;
+  onFold: (open: boolean) => void;
+  /** It was opened: only its chats show now. */
+  onOpen: () => void;
+}
+
+function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
+  const { tr, language } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const confirm = useConfirm();
+  const job = useAgentJob(agent);
+  const said = useSaid();
+  const { agentRef, scope, builtin, ready, broken = false, gone = false, unknown = false } = agent;
+  const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
+  const visibleId = useAgentUi((ui) => ui.visibleThreadId);
+  const [isOlderOpen, setOlderOpen] = useState(false);
+  const [isArchiveOpen, setArchiveOpen] = useState(false);
+
+  /** The chats as they stood before the pointer came. */
+  const before = useRef<SubChats | null>(null);
+  const under = isSearch ? { shown: chats, older: [] } : chatsUnder(chats, visibleId, isStill ? before.current : null);
+  const { shown, older } = under;
+  useLayoutEffect(() => {
+    if (!isSearch) before.current = under;
+  });
+  const canFold = shown.length > 0 && !isSearch;
+  const isUnfolded = isSearch || isOpen;
+  const archived = canFold && isOpen ? archivedChats(projectId, agentRef, threads) : [];
+  const listed = isUnfolded ? [...shown, ...(isOlderOpen ? older : [])] : [];
+  const isVisibleHidden = chats.some((t) => t.id === visibleId) && !listed.some((t) => t.id === visibleId);
+
+  const open = chats.filter((t) => !t.archived);
+  const speaker = spokenFor(open);
+  const spoken = speaker && said(speaker, threads);
+  const state = broken ? 'Nie można użyć pliku agenta' : gone ? builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta' : null;
+  const line = spoken?.tone ? { text: spoken.words, tone: spoken.tone }
+    : state ? { text: tr(state), tone: broken ? 'danger' as const : undefined }
+      : spoken ? { text: spoken.words }
+        : isSearch ? { text: tr('Nowy czat') }
+          : !ready && !unknown ? { text: tr('Dostawca niegotowy') }
+            // Every built-in agent does anything: a line about it would tell none from another.
+            : !builtin && job ? { text: job } : null;
+  const file = agentFileName(agentRef);
+  const today = formatUsd(useTodayCost(agentRef), language);
+  const about = [
+    ...(builtin ? [] : [
+      agent.name, ...(file !== agent.name ? [file] : []), ...(job ? [job] : []),
+      ...(broken || gone ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]), ...(scope ? [tr(KEPT_IN[scope])] : []),
+    ]),
+    ...(today === null ? [] : [tr('Dzisiaj: {cost}', { cost: today })]),
+  ].join('\n') || undefined;
+
+  /** A second click on the agent whose chat is open changes nothing. */
+  function openAgent(): void {
+    onOpen();
+    if (isDraft || chats.some((t) => t.id === visibleId)) return chooseAppMode('agent');
+    const chat = chatToOpen(chats, shownThreadsOf(agentModeSettingsOf(getS().settings)));
+    if (chat) goToThread(chat.id);
+    else if (broken) openAgentEditor({ agentRef, projectId });
+    else if (!gone) newChat(agentRef, projectId);
+  }
+
+  /** With the Delete key or the menu, when there is something to remove. */
+  function remove(): void {
+    if (gone) void removeFromList(agent, confirm);
+    else if (!builtin && !broken) void removeAgent(agentRef, confirm);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Delete' && !e.repeat) {
+      e.preventDefault();
+      remove();
+    } else if (canFold && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      onFold(e.key === 'ArrowRight');
+    }
+  }
+
+  function menu(): MenuItem[] {
+    if (gone) {
+      return goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove });
+    }
+    return [
+      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'plus', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef, projectId) } satisfies MenuItem]),
+      ...agentMenu({ scope: scope ?? 'builtin', broken }, {
+        open: () => openAgentEditor({ agentRef, projectId }),
+        startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
+        duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
+        remove,
+      }),
+    ];
+  }
+
   return (
-    <Item
-      ref={row}
-      className={`agent-list__level-${level}`}
-      aria-level={level}
-      testId={`thread-item-${thread.id}`}
-      title={isRenaming
-        ? (
-          // A click into the field does not open the thread, and its menu is the one for text.
-          <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-            <RenameField
-              className="agent-list__rename"
-              title={title}
-              testId="thread-rename-field"
-              onDone={(next, isByKey) => {
-                setRenaming(false);
-                if (next !== null) void renameThread(thread.id, next);
-                if (isByKey) row.current?.focus();
-              }}
-            />
-          </span>
-        )
-        : <span title={title}>{title}</span>}
-      meta={<>{isMain && !isRenaming && <Badge title={tr('Wątek główny: otwiera go kliknięcie agenta.')}>{tr('główny')}</Badge>}<StatusMark status={agentStatus([thread])} threads={[thread]} /><UnreadBadge count={thread.unread} /></>}
-      selected={isSelected}
-      onClick={() => openThread(thread.id)}
+    <>
+      <ListRow
+        aria-level={1}
+        aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
+        testId={`agent-item-${agentRefSlug(agentRef)}`}
+        media={<AgentAvatar agent={agent} mood={moodOf(open, agent)} size="md" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
+        name={agent.name}
+        mark={mark}
+        about={about}
+        line={line}
+        at={speaker ? saidAt(speaker) : 0}
+        now={now}
+        asks={spoken?.tone === 'attention'}
+        unread={open.reduce((sum, t) => sum + t.unread, 0)}
+        isWorking={spoken?.state === 'working'}
+        selected={isDraft || isVisibleHidden}
+        onClick={openAgent}
+        onNewChat={broken || gone ? undefined : () => newChat(agentRef, projectId)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(e.clientX, e.clientY, menu());
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {isUnfolded && shown.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} />)}
+      {canFold && isOpen && older.length > 0 && (
+        <FoldRow testId="thread-older-toggle" label={tr('Starsze ({count})', { count: older.length })} isOpen={isOlderOpen} onClick={() => setOlderOpen(!isOlderOpen)} />
+      )}
+      {canFold && isOpen && isOlderOpen && older.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} />)}
+      {archived.length > 0 && (isOlderOpen || older.length === 0) && (
+        <FoldRow testId="thread-archived-toggle" label={tr('Archiwum ({count})', { count: archived.length })} isOpen={isArchiveOpen} onClick={() => setArchiveOpen(!isArchiveOpen)} />
+      )}
+      {(isOlderOpen || older.length === 0) && isArchiveOpen && archived.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} level={3} />)}
+    </>
+  );
+}
+
+function FoldRow({ testId, label, isOpen, onClick }: { testId: string; label: string; isOpen: boolean; onClick: () => void }) {
+  return <Item className="list-sub" aria-level={2} aria-expanded={isOpen} testId={testId} title={label} onClick={onClick} />;
+}
+
+function GroupRow({ row: { channel, chats }, threads, now }: { row: Extract<Row, { kind: 'group' }>; threads: readonly ChatThread[]; now: number }) {
+  const { tr } = useI18n();
+  const confirm = useConfirm();
+  const said = useSaid();
+  const agents = useAgentDirectory();
+  const isComplete = useIsListComplete();
+  const { leadAgentRef, projectId, name } = channel;
+  const others = channel.memberAgentRefs.filter((ref) => ref !== leadAgentRef);
+  const [lead, member] = [useAgent(leadAgentRef), useAgent(others[0] ?? leadAgentRef)];
+  const isShown = useAgentUi((ui) => chats.some((t) => t.id === ui.visibleThreadId));
+  const lost = isComplete ? [...new Set([leadAgentRef, ...others])].filter((ref) => !agents.some((a) => a.agentRef === ref && !a.broken)) : [];
+  const speaker = spokenFor(chats);
+  const spoken = speaker && said(speaker, threads);
+  const words = !spoken ? [leadAgentRef, ...others].map(nameOfAgent).join(', ')
+    : spoken.isMine || speaker.agentRef === leadAgentRef && 'key' in spoken ? spoken.words : `${nameOfAgent(speaker.agentRef)}: ${spoken.words}`;
+  const text = lost.length > 0 && !spoken?.tone ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : words;
+
+  function open(): void {
+    // Nobody can start its chat: the user picks another lead.
+    if (lost.includes(leadAgentRef) && !chats.some((t) => t.agentRef === leadAgentRef)) {
+      toast(tr('Prowadzący tej grupy jest niedostępny. Wybierz innego.'));
+      editGroup(projectId, channel);
+      return;
+    }
+    chooseAppMode('agent');
+    void openChannel(channel);
+  }
+
+  async function remove(): Promise<void> {
+    const isSure = await confirm({
+      title: tr('Usunąć grupę „{name}”?', { name }), message: tr('Jej czaty trafią do archiwum.'), confirmLabel: tr('Usuń'), tone: 'danger',
+    });
+    if (isSure) await removeChannel(channel);
+  }
+
+  return (
+    <ListRow
+      aria-level={1}
+      testId={`channel-item-${channel.id}`}
+      media={<AgentAvatarPair agents={[lead, member]} size="md" />}
+      name={name}
+      line={{ text, tone: spoken?.tone }}
+      at={speaker ? saidAt(speaker) : 0}
+      now={now}
+      asks={spoken?.tone === 'attention'}
+      unread={chats.find((t) => t.agentRef === leadAgentRef)?.unread}
+      isWorking={spoken?.state === 'working'}
+      selected={isShown}
+      onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [
-          { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'thread-menu-rename', onSelect: () => setRenaming(true) },
-          archiveItem(thread),
+          { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'channel-menu-edit', onSelect: () => editGroup(projectId, channel) },
+          { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'channel-menu-remove', onSelect: () => void remove() },
         ]);
       }}
     />
   );
 }
 
-/** Tells agents of the same name apart; an agent with a name of its own says where it is in its tooltip only. */
-function MarkBadge({ mark, agent: { agentRef, name, scope } }: { mark: string; agent: AgentSummary }) {
-  const { tr } = useI18n();
-  const file = agentFileName(agentRef);
-  const label = [...(file === name ? [] : [file]), ...(scope ? [tr(KEPT_IN[scope])] : [])].join(', ');
-  return <Badge className="agent-list__mark" role="img" aria-label={label} title={label}>{mark}</Badge>;
-}
-
-interface AgentRowsProps {
-  projectId: string;
-  /** Tells it from another agent of the list with the same name. */
-  mark: string | null;
-  /** The agent with all its threads: what its own row says and opens. */
-  row: AgentThreads;
-  /** The same agent with the threads to list; a search leaves some out. */
-  found: AgentThreads;
-  isSearch: boolean;
-  isOpen: boolean;
-  onFold: (open: boolean) => void;
-  isArchiveOpen: boolean;
-  onFoldArchive: (open: boolean) => void;
-}
-
-/** The row of the agent before `row`, else of the one after it. */
-function nextAgentRow(row: HTMLElement): HTMLElement | undefined {
-  const rows = [...row.parentElement?.querySelectorAll<HTMLElement>('[aria-level="1"]') ?? []];
-  const at = rows.indexOf(row);
-  return rows[at - 1] ?? rows[at + 1];
-}
-
-const openThreads = ({ main, side }: AgentThreads): ChatThread[] => (main ? [main, ...side] : side);
-
-function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isArchiveOpen, onFoldArchive }: AgentRowsProps) {
-  const { agent, main } = row;
-  const { archived } = found;
-  const { tr, language } = useI18n();
-  const settings = useStore((st) => st.s.settings);
-  const confirm = useConfirm();
-  const { agentRef, scope, broken = false, gone = false } = agent;
-  const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
-  const threads = openThreads(found);
-  const isVisibleHidden = useAgentUi((ui) => openThreads(row).some((t) => t.id === ui.visibleThreadId && !(isOpen && threads.includes(t))));
-  const hasThreads = threads.length > 0 || archived.length > 0;
-  // The results of a search stay open.
-  const canFold = hasThreads && !isSearch;
-  const status = agentStatus(openThreads(row));
-  const ownJob = useAgentJob(agent);
-  // Every built-in agent does anything: a line about it would tell none from another.
-  const job = gone ? tr(agent.builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta') : agent.builtin ? '' : ownJob;
-  const about = agent.builtin && !gone
-    ? tr('{name} (wbudowany)', { name: agent.name })
-    : [
-      agent.name,
-      ...(agentFileName(agentRef) !== agent.name ? [agentFileName(agentRef)] : []),
-      ...(job ? [job] : []),
-      ...(broken || gone ? [] : [tr('Własny agent, działa na: {provider}', { provider: providerDisplayName(agent.provider, settings) })]),
-      ...(scope === 'user' || scope === 'project' ? [tr(KEPT_IN[scope])] : []),
-    ].join('\n');
-  const today = formatUsd(useTodayCost(agentRef), language);
-  const item = useRef<HTMLDivElement>(null);
-  // The row of a removed agent would take the focus with it. A layout effect ends while the row is still in the page.
-  useLayoutEffect(() => {
-    const el = item.current;
-    return () => { if (el && el === document.activeElement) nextAgentRow(el)?.focus(); };
-  }, []);
-
-  /** With the Delete key or the menu, when there is something to remove. */
-  function remove(): void {
-    if (gone) void removeFromList(agent, confirm);
-    else if (!agent.builtin && !broken) void removeAgent(agentRef, confirm);
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
-    if (e.key === 'Delete' && e.target === e.currentTarget && !e.repeat) {
-      e.preventDefault();
-      remove();
-      return;
-    }
-    if (!canFold || e.target !== e.currentTarget || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
-    e.preventDefault();
-    onFold(e.key === 'ArrowRight');
-  }
-
-  function onContextMenu(e: MouseEvent): void {
-    e.preventDefault();
-    if (gone) {
-      return openMenu(e.clientX, e.clientY, goneMenu({ builtin: agent.builtin, hasChats: listThreads({ agentRef }).length > 0 }, {
-        openSettings: () => openSettings('providers', { provider: agent.provider }), remove,
-      }));
-    }
-    openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
-      open: () => openAgentEditor({ agentRef, projectId }),
-      startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
-      duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
-      copyTo: (to) => void copyAgent(agentRef, to, projectId, confirm),
-      remove,
-    }));
-  }
-
-  return (
-    <>
-      <Item
-        ref={item}
-        aria-level={1}
-        aria-expanded={hasThreads ? isOpen : undefined}
-        testId={`agent-item-${agentRefSlug(agentRef)}`}
-        media={(
-          <>
-            {/* The arrow keys fold the row too, and `aria-expanded` tells its state. */}
-            <span className="agent-list__chevron" aria-hidden="true" onClick={canFold ? (e) => { e.stopPropagation(); onFold(!isOpen); } : undefined}>
-              {canFold && <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
-            </span>
-            <AgentAvatar agent={agent} mood={moodOf(openThreads(row), agent)} />
-          </>
-        )}
-        title={today === null
-          ? <span title={about}>{agent.name}</span>
-          : <span title={`${about}\n${tr('Dzisiaj: {cost}', { cost: today })}`} data-testid={`agent-today-${agentRefSlug(agentRef)}`}>{agent.name}</span>}
-        description={mark === null
-          ? job || undefined
-          : <span className="agent-list__about"><MarkBadge mark={mark} agent={agent} />{job && <span className="agent-list__job">{job}</span>}</span>}
-        meta={<StatusMark status={status !== 'idle' ? status : broken ? 'broken' : agent.ready || gone || agent.unknown ? 'idle' : 'notReady'} threads={openThreads(row)} />}
-        selected={isDraft || isVisibleHidden}
-        onClick={() => {
-          onFold(true);
-          if (main) openThread(main.id);
-          else if (broken) openAgentEditor({ agentRef, projectId });
-          else if (!gone) openDraft(agentRef);
-        }}
-        onContextMenu={onContextMenu}
-        onKeyDown={onKeyDown}
-      />
-      {isOpen && threads.map((thread) => <ThreadRow key={thread.id} thread={thread} level={2} isMain={thread === main && row.side.length > 0} />)}
-      {isOpen && archived.length > 0 && (
-        <Item
-          className="agent-list__level-2 agent-list__archive"
-          aria-level={2}
-          aria-expanded={isArchiveOpen}
-          testId="thread-archived-toggle"
-          title={tr('Zarchiwizowane ({count})', { count: archived.length })}
-          meta={<Icon name={isArchiveOpen ? 'chevron-down' : 'chevron-right'} size={12} />}
-          onClick={() => onFoldArchive(!isArchiveOpen)}
-        />
-      )}
-      {isOpen && isArchiveOpen && archived.map((thread) => <ThreadRow key={thread.id} thread={thread} level={3} />)}
-    </>
-  );
+/** True once `isOn` holds for a while: a wait nobody notices shows nothing. */
+function useAfter(ms: number, isOn: boolean): boolean {
+  const [isLong, setLong] = useState(false);
+  useEffect(() => {
+    if (!isOn) return;
+    const timer = window.setTimeout(() => setLong(true), ms);
+    return () => {
+      window.clearTimeout(timer);
+      setLong(false);
+    };
+  }, [ms, isOn]);
+  return isLong;
 }
 
 function ProjectAgents({ projectId }: { projectId: string }) {
   const { tr } = useI18n();
-  const projects = useStore((st) => st.s.projects);
   const agents = useAgentDirectory();
-  const isRead = useIsDirectoryRead();
+  const isDirectoryRead = useIsDirectoryRead();
   const isComplete = useIsListComplete();
+  const indexState = useIndexState();
   const settings = useStore((st) => st.s.settings);
-  const newAgent = useNewAgentHandler();
-  const threads = useThreads({ projectId, includeArchived: true });
   const selected = useAgentUi((ui) => ui.selectedAgentRef);
+  const draftRef = useAgentUi((ui) => (ui.draft?.projectId === projectId ? ui.draft.agentRef : null));
   const leaving = useAgentUi((ui) => ui.leavingAgents);
+  const isSearchWanted = useAgentListUi((ui) => ui.isSearchWanted);
+  const now = useWaitClock(true);
+  const { isStill, stillProps } = useStill();
+  const needs = useNeeds(isStill);
+  const { threads } = needs;
+  const channels = useChannels(projectId);
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [open, setOpen] = useState<Folds>({});
-  const [openArchives, setOpenArchives] = useState<Folds>({});
+  const search = useRef<HTMLInputElement>(null);
+  /** The rows as they stood before the pointer came. */
+  const order = useRef<readonly string[]>([]);
+  /** The chats the tab of the unread showed since it was opened, in their order. */
+  const kept = useRef<ReadonlySet<string>>(new Set());
 
   const isSearch = query.trim() !== '';
+  const own = threads.filter((t) => t.projectId === projectId);
   // What the user archived of an agent that is gone is only searched for.
-  const kept = isSearch ? threads : threads.filter((t) => !t.archived);
-  const listed = isComplete ? [...agents, ...goneAgents(kept, agents, settings).filter((a) => !leaving.includes(a.agentRef))] : agents;
-  const rows = listed.map((agent) => ({ agent, ...threadGroups(threads, agent.agentRef, projectId) }));
-  const results = searchAgents(rows, query);
-  const target = agents.find((a) => a.agentRef === selected) ?? agents[0];
+  const gone = isComplete ? goneAgents(isSearch ? own : own.filter((t) => !t.archived), agents, settings).filter((a) => !leaving.includes(a.agentRef)) : [];
+  const listed = [...agents, ...gone];
+  const isAll = tab === 'all' && !isSearch;
+  const rows = isSearch ? searchRows({ projectId, agents: listed, threads, channels }, query)
+    : listRows({ projectId, agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null });
+  const unread = unreadChats(projectId, threads, channels);
+  const inTab = tab === 'unread' ? unreadChats(projectId, threads, channels, kept.current, isStill) : [];
+  useLayoutEffect(() => {
+    if (isAll && !isStill) order.current = rows.map((row) => row.id);
+    kept.current = new Set(inTab.map((t) => t.id));
+  });
+  useEffect(() => {
+    if (!isSearchWanted) return;
+    search.current?.focus();
+    useAgentListUi.setState({ isSearchWanted: false });
+  }, [isSearchWanted]);
+
+  const isReading = !isDirectoryRead || indexState === 'reading';
+  const isSlow = useAfter(200, isReading && own.length === 0);
+  const hasRows = rows.length > 0 || needs.rows.length > 0;
+  const hasTools = hasRows || isSearch || tab === 'unread';
+
+  const agentRows = rows.map((row) => (row.kind === 'group'
+    ? <GroupRow key={row.id} row={row} threads={threads} now={now} />
+    : (
+      <AgentRows
+        key={row.id}
+        projectId={projectId}
+        row={row}
+        mark={agentMark(row.agent, agents, tr)}
+        threads={threads}
+        now={now}
+        isSearch={isSearch}
+        isStill={isStill}
+        isOpen={open[row.id] ?? row.id === selected}
+        onFold={(next) => setOpen((all) => ({ ...all, [row.id]: next }))}
+        onOpen={() => setOpen({})}
+      />
+    )));
+  const isFirst = isAll && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
 
   return (
-    <>
-      <PanelToolbar className="agent-list__tools">
-        <Select className="agent-list__project" testId="agent-project" aria-label={tr('Projekt')} value={projectId} onChange={(e) => switchProject(e.target.value)}>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </Select>
-        <SearchField className="agent-list__search" testId="agent-search" value={query} onChange={setQuery} placeholder={tr('Szukaj agentów i wątków')} aria-label={tr('Szukaj agentów i wątków')} />
-        <IconButton icon="layout" size="sm" label={tr('Galeria')} testId="agent-gallery" onClick={() => openGallery('agents')} />
-      </PanelToolbar>
-      {results.length > 0 ? (
-        <PanelList role="tree" ariaLabel={tr('Agenci')}>
-          {results.map((found) => {
-            const { agentRef } = found.agent;
-            return (
-              <AgentRows
-                key={agentRef}
-                projectId={projectId}
-                mark={agentMark(found.agent, agents, tr)}
-                row={rows.find((row) => row.agent === found.agent) ?? found}
-                found={found}
-                isSearch={isSearch}
-                isOpen={isSearch || (open[agentRef] ?? agentRef === selected)}
-                onFold={(next) => setOpen((all) => ({ ...all, [agentRef]: next }))}
-                isArchiveOpen={openArchives[agentRef] ?? isSearch}
-                onFoldArchive={(next) => setOpenArchives((all) => ({ ...all, [agentRef]: next }))}
+    <div className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} {...stillProps}>
+      {hasTools && (
+        <>
+          <PanelToolbar className="agent-list__tools">
+            <SearchField ref={search} className="agent-list__search" testId="agent-search" value={query} onChange={setQuery} placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} />
+          </PanelToolbar>
+          {!isSearch && (
+            <div
+              className="agent-list__tabs"
+              onContextMenu={(e: MouseEvent) => {
+                e.preventDefault();
+                openMenu(e.clientX, e.clientY, [{
+                  id: 'read', label: tr('Oznacz wszystkie jako przeczytane'), disabled: unread.length === 0, testId: 'list-mark-read',
+                  onSelect: () => void window.mc.chat.markRead(unread.map((t) => t.id)).catch(() => toast(tr('Coś poszło nie tak'), 'error')),
+                }]);
+              }}
+            >
+              <Tabs
+                ariaLabel={tr('Czaty')}
+                value={tab}
+                onChange={(id) => {
+                  kept.current = new Set();
+                  setTab(id === 'unread' ? 'unread' : 'all');
+                }}
+                tabs={[
+                  { id: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
+                  { id: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
+                ]}
               />
-            );
-          })}
-        </PanelList>
-      ) : (
-        <div className="agent-list__none" aria-busy={!isRead}>
-          {agents.length > 0 && <EmptyState title={tr('Brak wyników')} />}
-          {agents.length === 0 && isRead && (
-            <EmptyState title={tr('Żaden dostawca nie jest włączony')} actions={<Button onClick={() => openSettings('providers')}>{tr('Ustawienia')}</Button>} />
+            </div>
           )}
-        </div>
+        </>
       )}
-      {isRead && !isSearch && agents.length > 0 && agents.every((agent) => agent.builtin) && (
-        <div className="agent-list__first" data-testid="agent-list-first">
-          <span>{tr('Nie masz jeszcze własnych agentów.')}</span>
-          <Button variant="link" size="sm" testId="agent-first-gallery" onClick={() => openGallery('agents')}>{tr('Wybierz gotowego z galerii')}</Button>
-        </div>
+      {indexState === 'failed' && (
+        <Problem className="agent-list__problem" testId="agent-list-failed" action={{ label: tr('Spróbuj ponownie'), onClick: () => void initThreadIndex().catch(() => undefined) }}>
+          {tr('Nie udało się wczytać czatów')}
+        </Problem>
       )}
-      <ConductorChannelsSection projectId={projectId} />
-      <div className="agent-list__foot">
-        <Button variant="ghost" size="sm" testId="thread-new" disabled={!target || target.broken} title={target?.name} onClick={() => openDraft(target.agentRef)}>{tr('+ Nowy wątek')}</Button>
-        {newAgent && <Button variant="ghost" size="sm" testId="agent-new" onClick={newAgent}>{tr('+ Nowy agent')}</Button>}
-      </div>
-    </>
+      {isAll && hasRows && (
+        <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">
+          <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
+          {agentRows}
+          {isFirst && (
+            <ListRow
+              aria-level={1}
+              className="is-quiet"
+              testId="list-first-agent"
+              media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: 'cat', color: 'var(--text-muted)' }} mood="asleep" size="md" />}
+              name={tr('Utwórz pierwszego agenta')}
+              now={now}
+              onClick={() => openAgentEditor({ projectId })}
+            />
+          )}
+        </PanelList>
+      )}
+      {isSearch && rows.length > 0 && <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">{agentRows}</PanelList>}
+      {!isSearch && inTab.length > 0 && (
+        <PanelList role="tree" ariaLabel={tr('Nieprzeczytane')} className="agent-list__rows">
+          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} now={now} />)}
+        </PanelList>
+      )}
+      {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
+      {!isSearch && tab === 'unread' && inTab.length === 0 && <EmptyState title={tr('Wszystko przeczytane')} />}
+      {isAll && isSlow && <div className="agent-list__reading"><Skeleton height={36} /><Skeleton height={36} /><Skeleton height={36} /></div>}
+    </div>
   );
 }
 
 export function AgentList() {
-  const { tr } = useI18n();
   const projectId = useStore((st) => st.s.activeProjectId);
+  const group = useAgentListUi((ui) => ui.group);
+  useEffect(() => closeGroup, []);
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
-      {projectId === null
-        ? <EmptyState title={tr('Najpierw dodaj projekt')} actions={<Button size="sm" icon="plus" testId="agent-list-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />
-        : <ProjectAgents projectId={projectId} />}
+      {/* Without a project the middle asks for a folder. */}
+      {projectId !== null && <ProjectAgents key={projectId} projectId={projectId} />}
+      {group && <ChannelDialog projectId={group.projectId} channel={group.channel} onClose={closeGroup} />}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { choiceFor, fileChoice, NO_CHOICE } from '../models/choice';
 import { getS, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, unlistedAgent, useAgentDirectory, useDirectory, type AgentSummary } from './agentDirectory';
+import { offerUndo } from './archiveUndo';
 import { chatFailure } from './chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from './chatErrors';
 import { changeContent, contentOf, draftKey, isEmptyContent, returnToContent, type DraftThread } from './composerContent';
@@ -234,8 +235,10 @@ async function setArchived(threadId: string, archived: boolean): Promise<ChatFai
 
 /** Puts a thread away with its tab, or brings it back to the list; an archived thread keeps its messages. */
 export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
+  const wasShown = useAgentUi.getState().visibleThreadId === threadId;
   const failure = await setArchived(threadId, archived);
   if (failure) toast(tr(failureText(failure)), 'error');
+  else if (archived) offerUndo(() => void archiveThread(threadId, false).then(() => { if (wasShown) openThread(threadId); }));
 }
 
 /** Puts several threads away; whether all of them went. The user hears once about those that stayed. */

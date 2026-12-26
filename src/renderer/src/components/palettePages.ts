@@ -10,7 +10,7 @@ import type { PaletteEntry } from './CommandPalette';
 
 /** The others have an action of their own in the palette ("Panel: Git", "SSH: hosty i klucze" and so on). */
 const ICONS: Readonly<Record<string, IconName>> = {
-  projects: 'projects', agents: 'agent', files: 'folder', monitor: 'monitor', threads: 'threads', dashboard: 'dashboard', usage: 'usage',
+  projects: 'projects', agents: 'agent', files: 'folder', monitor: 'monitor', dashboard: 'dashboard', usage: 'usage',
   schedule: 'schedule', workflows: 'workflows', skills: 'skills', gallery: 'layout', mcpServers: 'server',
 };
 

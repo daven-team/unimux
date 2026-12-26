@@ -171,7 +171,7 @@ function fileMenu(): MenuItem[] {
     { id: 'new-project', label: tr('Nowy projekt') + '…', onSelect: () => void createProject() },
     { id: 'new-folder', label: tr('Nowy folder projektów'), shortcut: hint('folder.new'), onSelect: () => runShortcut('folder.new') },
     { separator: true },
-    { id: 'stop-agents', label: tr('Zatrzymaj wszystkich agentów') + '…', onSelect: () => void stopAllAgents(requestConfirm) },
+    { id: 'stop-agents', label: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', onSelect: () => void stopAllAgents(requestConfirm) },
     { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
     // The main window's close: the same quit as its close button (the quit question when agents work).
     { id: 'quit', label: tr('Zakończ'), onSelect: () => window.mc.windowControls.close() },

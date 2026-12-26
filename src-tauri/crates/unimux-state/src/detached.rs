@@ -599,6 +599,9 @@ pub fn normalize_wait_mark(raw: Option<&Value>) -> Option<Value> {
     if let Some(seen) = o.get("seenAt").and_then(Value::as_f64).filter(|s| s.is_finite()) {
         mark["seenAt"] = js::num(seen);
     }
+    if o.get("inFront") == Some(&Value::Bool(true)) {
+        mark["inFront"] = json!(true);
+    }
     Some(mark)
 }
 
@@ -834,8 +837,14 @@ mod tests {
     #[test]
     fn wait_marks_are_checked_field_by_field() {
         assert_eq!(
-            normalize_wait_mark(Some(&json!({ "kind": "permission", "since": 5, "tool": "Bash", "seenAt": 7, "x": 1 }))),
-            Some(json!({ "kind": "permission", "since": 5, "tool": "Bash", "seenAt": 7 }))
+            normalize_wait_mark(Some(
+                &json!({ "kind": "permission", "since": 5, "tool": "Bash", "seenAt": 7, "inFront": true, "x": 1 })
+            )),
+            Some(json!({ "kind": "permission", "since": 5, "tool": "Bash", "seenAt": 7, "inFront": true }))
+        );
+        assert_eq!(
+            normalize_wait_mark(Some(&json!({ "kind": "question", "since": 5, "inFront": 1 }))),
+            Some(json!({ "kind": "question", "since": 5 }))
         );
         assert_eq!(normalize_wait_mark(Some(&json!({ "kind": "nope", "since": 5 }))), None);
         assert_eq!(normalize_wait_mark(Some(&json!({ "kind": "done", "since": 0 }))), None);

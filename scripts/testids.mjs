@@ -244,7 +244,7 @@ export function renderedTestIds(files) {
   const prefixes = new Set();
   for (const file of files) {
     const source = readFileSync(file, 'utf8');
-    for (const m of source.matchAll(/(?:\bdata-testid|\btestId)=(?:"([^"]*)"|\{\s*(['"`])((?:(?!\2)[^\\]|\\.)*)\2\s*\})/g)) {
+    for (const m of source.matchAll(/(?:\bdata-testid|\b\w*[tT]estId)=(?:"([^"]*)"|\{\s*(['"`])((?:(?!\2)[^\\]|\\.)*)\2\s*\})/g)) {
       const [text, cut] = cutAtTemplate(m[1] ?? m[3]);
       if (text) (cut ? prefixes : exact).add(text);
     }

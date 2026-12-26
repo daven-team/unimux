@@ -3,31 +3,18 @@
 // detached window's reports on to the main window; the main window therefore has the list of every window and decides "next /
 // previous waiting cell" (a detached window forwards the shortcut). Showing a cell goes through main, which brings up the
 // window that has it. A window that just took a grid (or reloaded) starts from the marks main kept, so the times stay.
-import { useEffect, useMemo, useState } from 'react';
-import { create } from 'zustand';
+import { useEffect, useState } from 'react';
 import { cellOwners, ownsCell } from '../../shared/detached';
-import { entriesFromKey, nextMark, normalizeWaitMark, saysLess, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
+import { activeProject, activeTab } from '../../shared/state';
+import type { AppState } from '../../shared/types';
+import { nextMark, normalizeWaitMark, sameMark, saysLess, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, setUi, toast, useStore } from './store';
 import { detachedId } from './windowRole';
 import { isWindowShown, onWindowShown } from './windowShown';
-// The card flash lives with the panel's styles; every window (a detached one too) needs it.
+// The card flash: every window (a detached one too) needs it.
 import './components/waitingPanel.css';
-
-const HIDE_MUTED_KEY = 'unimux.waiting.hideMuted';
-
-function storedHideMuted(): boolean {
-  try { return localStorage.getItem(HIDE_MUTED_KEY) === '1'; } catch { return false; }
-}
-
-/** The panel's own choice: cells with muted alerts are left out of the list (and of the next / previous step). */
-export const useWaitingPrefs = create<{ hideMuted: boolean }>(() => ({ hideMuted: storedHideMuted() }));
-
-export function setHideMuted(hideMuted: boolean): void {
-  useWaitingPrefs.setState({ hideMuted });
-  try { localStorage.setItem(HIDE_MUTED_KEY, hideMuted ? '1' : '0'); } catch { /* not stored */ }
-}
 
 // ── tracking ─────────────────────────────────────────────────────────────────
 
@@ -54,6 +41,13 @@ const kept = new Set<string>();
 /** The user is looking at this window: it has the keyboard focus and is not minimized. */
 const looking = (): boolean => document.hasFocus() && isWindowShown();
 
+/** The cells of the grid in front that this window shows, all or the maximized one. */
+export function cellsInFront(s: AppState, { maximizedCellId: max }: Pick<ReturnType<typeof getUi>, 'maximizedCellId'>): string[] {
+  const cells = activeTab(activeProject(s))?.cells.map((c) => c.id) ?? [];
+  const owners = cellOwners(s);
+  return cells.filter((id) => (!max || max === id || !cells.includes(max)) && ownsCell(owners, detachedId, id));
+}
+
 /** Recomputes the marks of this window's cells; called (batched) after every status, detail, focus or layout change. */
 function recompute(): void {
   queued = false;
@@ -61,6 +55,8 @@ function recompute(): void {
   const now = Date.now();
   const owners = cellOwners(s);
   const seenCell = looking() ? ui.focusedCellId : null;
+  // The main window sees its own grid; of the others it knows only what they say.
+  const front = new Set(detachedId !== null && looking() ? cellsInFront(s, ui) : []);
   const known = new Set<string>();
   let next: Record<string, WaitMark> | null = null;
   const put = (cellId: string, mark: WaitMark | undefined) => {
@@ -78,9 +74,13 @@ function recompute(): void {
     // What the status of a cell that was taken over cannot tell never replaces the mark that came with it.
     if (mark !== prev && !(kept.has(c.id) && saysLess(mark, prev, !ui.statusDetails[c.id] && ui.failures[c.id] === undefined))) kept.delete(c.id);
     else mark = prev;
+    if (mark?.inFront) {
+      const { inFront: _old, ...own } = mark;
+      mark = own;
+    }
     if (mark && seenCell === c.id) mark = seeMark(mark, now);
     if (mark !== prev) put(c.id, mark);
-    report(c.id, mark, statusKnown);
+    report(c.id, mark && front.has(c.id) ? { ...mark, inFront: true } : mark, statusKnown);
   }
   for (const id of Object.keys(ui.waits)) if (!known.has(id)) put(id, undefined);
   if (next) setUi({ waits: next });
@@ -92,7 +92,7 @@ const sent = new Map<string, WaitMark | null>();
 /** Reports a cell's mark to main when it changed; "nothing" is not reported for a cell this window knows nothing about yet. */
 function report(cellId: string, mark: WaitMark | undefined, known: boolean): void {
   const value = mark ?? null;
-  if (sent.has(cellId) ? sent.get(cellId) === value : !value && !known) return;
+  if (sent.has(cellId) ? sameMark(sent.get(cellId) ?? undefined, mark) : !value && !known) return;
   sent.set(cellId, value);
   window.mc.detach.wait(cellId, value);
 }
@@ -114,15 +114,17 @@ export function initWaitTracking(): void {
       if ((a.statuses[id] ?? 'waiting') !== 'waiting' || (b.statusDetails[id] && !a.statusDetails[id]) || (id in b.failures && !(id in a.failures))) kept.delete(id);
     }
     if (a.statuses !== b.statuses || a.statusDetails !== b.statusDetails || a.failures !== b.failures || a.focusedCellId !== b.focusedCellId
-      || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
+      || a.maximizedCellId !== b.maximizedCellId || st.s.projects !== prev.s.projects || st.s.detachedWindows !== prev.s.detachedWindows) schedule();
     // The user moved to another cell: "next" goes on from there.
     if (a.focusedCellId !== b.focusedCellId && a.focusedCellId && a.focusedCellId !== cursor) setCursor(a.focusedCellId, a.waits);
   });
-  // Coming back to the window: the focused cell has been seen.
+  // Coming back to the window: the focused cell has been seen. Leaving it: its cells are not in front of the user any more.
   window.addEventListener('focus', schedule);
+  window.addEventListener('blur', schedule);
   onWindowShown(schedule);
   const take = (cellId: string, raw: unknown) => {
     const mark = raw === null ? null : normalizeWaitMark(raw);
+    sent.set(cellId, mark);
     setUi((ui) => {
       if (!mark) {
         if (!(cellId in ui.waits)) return {};
@@ -154,24 +156,9 @@ export function initWaitTracking(): void {
 
 // ── the list ─────────────────────────────────────────────────────────────────
 
-/** The list as a key: re-renders only when a row changes (a status flip that leaves the list as it was changes nothing). */
-function useWaitingKey(): string {
-  const hideMuted = useWaitingPrefs((st) => st.hideMuted);
-  return useStore((st) => waitingKey(waitingEntries(st.s.projects, st.ui.waits, { hideMuted })));
-}
-
-export function useWaitingEntries(): WaitingEntry[] {
-  const key = useWaitingKey();
-  return useMemo(() => entriesFromKey(key), [key]);
-}
-
-/** The badge: cells that need the user, muted ones left out. */
-export function useWaitingCount(): number {
-  return useStore((st) => waitingCount(waitingEntries(st.s.projects, st.ui.waits)));
-}
-
+/** The cells that wait, the longest wait first. */
 export function currentWaiting(): WaitingEntry[] {
-  return waitingEntries(getS().projects, getUi().waits, { hideMuted: useWaitingPrefs.getState().hideMuted });
+  return waitingEntries(getS().projects, getUi().waits);
 }
 
 /** "Now" for the "3 min" texts: refreshed every 30 s while mounted and the window is shown, never otherwise. */
@@ -194,7 +181,6 @@ export function useWaitClock(active: boolean): number {
 }
 
 // ── navigation ───────────────────────────────────────────────────────────────
-
 
 /** Shows a cell of the list; "next / previous waiting cell" goes on from it. */
 export function revealWaiting(cellId: string): void {
@@ -234,7 +220,8 @@ function flashCard(cellId: string): void {
 /** "Next / previous waiting cell": in a detached window the main window (which has every window's list) decides. */
 export function stepToWaiting(dir: 1 | -1): void {
   if (detachedId !== null) { window.mc.detach.waitStep(dir); return; }
-  const list = currentWaiting();
+  // A muted cell counts nowhere, so it is no stop on the way either.
+  const list = currentWaiting().filter((entry) => !entry.muted);
   const target = cursor ? stepWaiting(list, cursor, dir, cursorSince, cursorOrder) : stepWaiting(list, getUi().focusedCellId, dir);
   if (!target) { toast(tr('Nic na Ciebie nie czeka.')); return; }
   revealWaiting(target);

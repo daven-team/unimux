@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  entriesFromKey, needsYou, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitAge, waitingCount, waitingEntries, waitingKey,
-  waitKindOf, waitText, waitTone, type WaitMark,
+  needsYou, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitAge, waitingEntries, waitKindOf, waitText, type WaitMark,
 } from '../src/shared/waiting';
 import { DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS } from '../src/shared/detached';
 import { resolveShortcuts, SHORTCUT_DEFS } from '../src/shared/shortcuts';
@@ -78,6 +77,8 @@ describe('since when it waits and whether it was seen', () => {
   });
 
   it('checks a mark reported by another window field by field', () => {
+    expect(normalizeWaitMark({ kind: 'question', since: 5, inFront: true })).toEqual({ kind: 'question', since: 5, inFront: true });
+    expect(normalizeWaitMark({ kind: 'question', since: 5, inFront: 1 })).toEqual({ kind: 'question', since: 5 });
     expect(normalizeWaitMark({ kind: 'permission', since: 5, tool: 'Bash', seenAt: 7 })).toEqual({ kind: 'permission', since: 5, tool: 'Bash', seenAt: 7 });
     expect(normalizeWaitMark({ kind: 'failed', since: 5, code: 3, extra: 'x' })).toEqual({ kind: 'failed', since: 5, code: 3 });
     expect(normalizeWaitMark({ kind: 'permission', since: 5, tool: '<script>' })).toEqual({ kind: 'permission', since: 5 });
@@ -109,21 +110,8 @@ describe('the list across grids', () => {
     expect(list[2]).toMatchObject({ projectId: 'p2', tabId: 't3', kind: 'limit' });
   });
 
-  it('hides muted cells on request and never counts them in the badge', () => {
-    expect(waitingEntries(projects, marks, { hideMuted: true }).map((e) => e.cellId)).toEqual(['c', 'e', 'a']);
-    expect(waitingCount(waitingEntries(projects, marks))).toBe(3);
-  });
-
   it('ignores marks of cells that are gone', () => {
     expect(waitingEntries([], marks)).toEqual([]);
-  });
-
-  it('round-trips through its key, which changes only with the rows', () => {
-    const list = waitingEntries(projects, marks);
-    expect(entriesFromKey(waitingKey(list))).toEqual(list);
-    expect(waitingKey(waitingEntries(projects, { ...marks }))).toBe(waitingKey(list));
-    expect(waitingKey(waitingEntries(projects, { ...marks, c: { kind: 'question', since: 201 } }))).not.toBe(waitingKey(list));
-    expect(entriesFromKey('not json')).toEqual([]);
   });
 
   it('steps to the next and previous waiting cell, wrapping around', () => {
@@ -159,7 +147,8 @@ describe('the list across grids', () => {
 describe('texts of the list', () => {
   it('says what the cell waits for', () => {
     expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: 'Bash' } });
-    expect(waitText({ kind: 'question' }).key).toBe('Ma pytanie');
+    // The words of a chat in the same state, whatever asks inside the cell.
+    for (const kind of ['question', 'elicitation', 'input'] as const) expect(waitText({ kind }).key, kind).toBe('Ma pytanie');
     // As a chat says it.
     expect(waitText({ kind: 'limit', error: 'usage-limit' }).key).toBe('Osiągnięto limit użycia');
     expect(waitText({ kind: 'limit' }).key).toBe('Osiągnięto limit użycia');
@@ -176,13 +165,6 @@ describe('texts of the list', () => {
     expect(translate('en', '{n} min', { n: 3 })).toBe('3 min');
   });
 
-  it('gives each kind a tone', () => {
-    expect(waitTone('permission')).toBe('attention');
-    expect(waitTone('error')).toBe('error');
-    expect(waitTone('failed')).toBe('error');
-    expect(waitTone('limit')).toBe('limit');
-    expect(waitTone('done')).toBe('done');
-  });
 });
 
 describe('shortcuts of the list', () => {

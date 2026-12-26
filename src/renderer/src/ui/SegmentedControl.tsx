@@ -5,7 +5,7 @@ import type { CommonProps } from './types';
 import { cx } from './cx';
 import './SegmentedControl.css';
 
-export type SegmentedOption<T extends string> = { value: T; label: string; icon?: IconName; testId?: string };
+export type SegmentedOption<T extends string> = { value: T; label: string; icon?: IconName; testId?: string; /** What a dot on the option says; without a text there is none. */ news?: string };
 
 export type SegmentedControlProps<T extends string> = CommonProps & {
   value: T;
@@ -67,6 +67,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
         >
           {option.icon ? <Icon name={option.icon} size={size === 'sm' ? 12 : 14} /> : null}
           <span className="ui-segmented__label">{option.label}</span>
+          {option.news ? <span className="ui-segmented__dot" role="img" aria-label={option.news} title={option.news} /> : null}
         </button>
       ))}
     </div>
