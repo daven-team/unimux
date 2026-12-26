@@ -38,7 +38,7 @@
 .grid-dialog-mark { position: absolute; top: var(--space-3); right: var(--space-3); }
 
 .grid-dialog-folds { display: flex; flex: none; flex-direction: column; gap: var(--space-2); }
-.grid-dialog-fold > .ui-button { margin-left: calc(-1 * var(--space-4)); }
+.grid-dialog-fold > .ui-button { margin-left: calc(-1 * var(--space-5)); }
 .grid-dialog-fold > div { padding: var(--space-4) 0; }
 
 /* One row per cell. */

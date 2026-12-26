@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOGIN_END_WARN_MS, cardState, orgTag, unpaidSubscription, loginEndNotice, makeMainOffered, removedCardKey, summaryAccounts, usageDiagnostics, withoutRemovedCards, type ProviderUsage } from '../src/shared/usage';
+import { LOGIN_END_WARN_MS, cardState, orgTag, planName, unpaidSubscription, loginEndNotice, makeMainOffered, removedCardKey, summaryAccounts, usageDiagnostics, withoutRemovedCards, type ProviderUsage } from '../src/shared/usage';
 import { usageMessages } from '../src/shared/usageMessages';
 import { translate } from '../src/shared/i18n';
 
@@ -99,5 +99,11 @@ describe('the organisation beside a shared e-mail (1.2.7)', () => {
     expect(orgTag(other, cards)).toBeUndefined();
     expect(orgTag({ ...team, org: undefined }, cards)).toBeUndefined();
     expect(orgTag(personal, [personal])).toBeUndefined();
+  });
+});
+
+describe('planName', () => {
+  it('writes the plans of every provider alike', () => {
+    expect(['plus', 'Max 5x', '', undefined].map(planName)).toEqual(['Plus', 'Max 5x', '', undefined]);
   });
 });

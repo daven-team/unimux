@@ -91,6 +91,9 @@ describe('UsagePageView', () => {
     const html = render(UsagePageView, { ...props, status: { ...status, historyFrom: null }, report: { ...report, historyFrom: null, totals: { ...report.totals, tokens: 0, apiUsd: null } }, filterOptions: { providers: [], projects: [], agents: [] } });
     expect(html).toContain('Tu zobaczysz, ile zużywają agenci');
     for (const id of ['usage-period', 'usage-more', 'usage-tables']) expect(html).not.toContain(`data-testid="${id}"`);
+    // One heading over the drawing, not a second "Zużycie" with nothing under it; the period has nothing to choose from.
+    expect([html.match(/<h2/g)?.length, html.includes('Zużycie'), html.includes('data-testid="usage-period"')]).toEqual([1, false, false]);
+    expect(render(UsagePageView, { ...props, onRetry() {}, status: { ...status, historyFrom: null }, report: { ...report, historyFrom: null, totals: { ...report.totals, tokens: 0, apiUsd: null } } })).toContain('Zużycie');
   });
   it('shows the empty state without data, but still says that the history is being read', () => {
     const html = render(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, tokens: 0, apiUsd: null } }, status: { ...status, backfill: { running: true, filesDone: 2, filesTotal: 9 } } });
