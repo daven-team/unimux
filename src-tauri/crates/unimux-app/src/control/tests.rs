@@ -16,7 +16,7 @@ use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::OpError;
 use unimux_mcp::apptools::AppTools;
 use unimux_mcp::host::plain_ctx;
-use unimux_mcp::tools::CallCtx;
+use unimux_mcp::tools::{CallCtx, ToolHost};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
@@ -320,6 +320,23 @@ async fn the_first_use_of_a_program_is_asked_about_whatever_the_settings_say() {
     // A no counts for the turn.
     assert!(lab.refused(lab.mine(json!({ "action": "look", "window": 2 }))).await.contains("Do not ask again"));
     lab.is_quiet(4);
+}
+
+/// Claude has a card of its own for every tool: not for these, as unimux itself asks about the program and each final step. That
+/// it lets the call through is no consent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claude_asks_no_second_question_about_a_click() {
+    let lab = Lab::working(json!({})).await;
+    let bridge = crate::chat_wiring::ChatApprovalBridge::new(&lab.ctx, &lab.bridge);
+    let host = unimux_mcp::approval::WithApproval::new(Arc::new(unimux_mcp::tools::NoTools), bridge);
+    let input = json!({ "action": "call", "name": "computer", "arguments": click(1) });
+    let args = json!({ "tool_name": "mcp__unimux__unimux_more", "input": input });
+    let answer = host.call("approval".into(), Some(args), plain_ctx(&thread_key(MINE), false)).await;
+    assert_eq!(answer, Ok(json!({ "behavior": "allow", "updatedInput": input })));
+    let mine = lab.mine(click(1));
+    lab.say(false).await;
+    lab.refused(mine).await;
+    lab.is_quiet(0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
