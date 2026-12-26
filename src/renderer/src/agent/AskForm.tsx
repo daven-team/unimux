@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
-import { ExampleList } from '../ui/ExampleRow';
+import { ExampleList, withStarter } from '../ui/ExampleRow';
 import { Textarea } from '../ui/Textarea';
 import type { PageRequests } from './pageRequests';
 import './pageRequests.css';
@@ -15,20 +15,29 @@ interface AskFormProps {
   label: MessageKey;
   placeholder?: MessageKey;
   examples: readonly MessageKey[];
-  testIds: { field: string; send: string; examples: string; example: (index: number) => string };
+  /** Of the field; the others are of its button, the list of examples and each of them. */
+  testId: string;
+  sendTestId: string;
+  examplesTestId: string;
+  exampleTestId: (index: number) => string;
   onSent?: () => void;
 }
 
-/** One field, its button and the examples. What is typed stays until it is sent, also when the field goes. */
-export function AskForm({ requests, projectId, label, placeholder = label, examples, testIds, onSent }: AskFormProps) {
+/** One field, its button and the examples. What is typed stays until it is sent, also when the field goes: then an example goes below it. */
+export function AskForm({ requests, projectId, label, placeholder = label, examples, testId, sendTestId, examplesTestId, exampleTestId, onSent }: AskFormProps) {
   const { tr } = useI18n();
   const text = requests.useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
-  const send = (words: string): void => {
-    if (!words.trim()) return;
+  const isEmpty = !text.trim();
+  const shown = examples.map((key) => tr(key));
+  const ask = (words: string): void => {
     void requests.ask(words.trim(), projectId);
-    requests.setDraft('');
     onSent?.();
+  };
+  const send = (): void => {
+    if (isEmpty) return;
+    ask(text);
+    requests.setDraft('');
   };
   return (
     <div className="ask-form">
@@ -41,24 +50,25 @@ export function AskForm({ requests, projectId, label, placeholder = label, examp
           maxRows={6}
           placeholder={tr(placeholder)}
           aria-label={tr(label)}
-          testId={testIds.field}
+          testId={testId}
           onChange={requests.setDraft}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            if (!e.repeat) send(text);
+            if (!e.repeat) send();
           }}
         />
-        <Button variant="primary" size="lg" icon="send" className="ask-form__send" disabled={!text.trim()} aria-label={tr('Poproś agenta')} title={tr('Poproś agenta')} testId={testIds.send} onClick={() => send(text)} />
+        <Button variant="primary" size="lg" icon="send" className="ask-form__send" disabled={isEmpty} aria-label={tr('Poproś agenta')} title={tr('Poproś agenta')} testId={sendTestId} onClick={send} />
       </div>
       <ExampleList
-        examples={examples.map((key) => tr(key))}
+        examples={shown}
         ariaLabel={tr('Przykłady')}
         hints={{ send: tr('Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.'), fill: tr('Wpisuje do wiadomości.') }}
-        testId={testIds.examples}
-        rowTestId={testIds.example}
-        onSend={send}
-        onFill={(words) => { requests.setDraft(words); field.current?.focus(); }}
+        testId={examplesTestId}
+        rowTestId={exampleTestId}
+        fillsOnly={!isEmpty}
+        onSend={ask}
+        onFill={(words) => { requests.setDraft(withStarter(text, words, shown)); field.current?.focus(); }}
       />
     </div>
   );

@@ -10,6 +10,8 @@ export interface PageRequest {
   threadId?: string;
   /** What its chat made, on a page that hears so from an event. */
   madeId?: string;
+  /** What it made was in view: the user may go to another tab or page while the agent still works. */
+  isSeen?: true;
   /** Nothing started. */
   failure?: ChatFailure;
 }

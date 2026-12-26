@@ -10,7 +10,7 @@ export const dashboardRequests = pageRequests((text) => `${text}\n\n${tr('Dodaj 
 export const CARDS_TAB = 'cards';
 
 /** What a chat has put on the Dashboard and the tab it is on, first what is on the tab `shown`. */
-export function madeBy({ cards, pages }: Dashboard, threadId: string, shown: string): { title: string; tab: string } | null {
+export function madeBy({ cards, pages }: Dashboard, threadId: string, shown: string): { id: string; title: string; tab: string } | null {
   const made = [...cards.map((card) => ({ ...card, tab: CARDS_TAB })), ...pages.map((page) => ({ ...page, tab: page.id }))]
     .filter(({ ownerKind, ownerId }) => ownerKind === 'thread' && ownerId === threadId);
   return made.find(({ tab }) => tab === shown) ?? made[0] ?? null;

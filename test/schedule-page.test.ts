@@ -184,6 +184,25 @@ describe('page of the automations', () => {
     expect(isOn()).toBe(false);
   });
 
+  it('takes the keyboard from the row of a request to its automation, and an example goes below what is typed', async () => {
+    startRequest.mockResolvedValue({ threadId: 't8' });
+    await show([], {});
+    await typeInto(field('automation-ask'), 'Sum up my day');
+    await click('automation-example-0');
+    expect(field('automation-ask').value).toBe('Sum up my day\n\nEvery morning, sum up yesterday’s changes');
+    expect(startRequest).not.toHaveBeenCalled();
+    const thread = { id: 't8', agentRef: 'builtin:claude', projectId: 'p', provider: 'claude', title: 't8', status: 'working', createdAt: 1, updatedAt: 1, unread: 0 };
+    threads = [thread];
+    await act(async () => { for (const cb of listeners.get('chat:threads') ?? []) cb({ upserts: [thread], removed: [] }); });
+    await click('automation-ask-send');
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector('.page-request'));
+    routines.list.mockResolvedValue([view('made')]);
+    await act(async () => { for (const cb of listeners.get('routines:changed') ?? []) cb({ id: 'made', threadId: 't8' }); });
+    await settle();
+    expect([document.querySelector('.page-request'), document.activeElement]).toEqual([null, $('routine-open-made')]);
+  });
+
   it('tells why no agent started, and tries again', async () => {
     startRequest.mockRejectedValueOnce(new Error('offline'));
     await show([], {});

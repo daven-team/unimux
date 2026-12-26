@@ -13,8 +13,6 @@ const EXAMPLES: readonly MessageKey[] = [
   'Zrób stronę z opisem, jak zbudowany jest ten projekt',
 ];
 
-const TEST_IDS = { field: 'dashboard-add-text', send: 'dashboard-add-send', examples: 'dashboard-examples', example: (i: number) => `dashboard-example-${i + 1}` };
-
 export function AddCard({ projectId, onSent }: { projectId: string; onSent?: () => void }) {
   return (
     <AskForm
@@ -23,7 +21,10 @@ export function AddCard({ projectId, onSent }: { projectId: string; onSent?: () 
       label="Co chcesz mieć na oku?"
       placeholder="np. liczba otwartych zgłoszeń, co godzinę"
       examples={EXAMPLES}
-      testIds={TEST_IDS}
+      testId="dashboard-add-text"
+      sendTestId="dashboard-add-send"
+      examplesTestId="dashboard-examples"
+      exampleTestId={(i) => `dashboard-example-${i + 1}`}
       onSent={onSent}
     />
   );

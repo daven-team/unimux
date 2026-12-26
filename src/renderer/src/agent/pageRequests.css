@@ -4,7 +4,7 @@
 .ask-form__field .ui-textarea { padding: var(--space-5) calc(var(--control-h-lg) + var(--space-6)) var(--space-5) var(--space-5); border-radius: var(--radius-lg); font-size: var(--text-lg); }
 .ask-form__send.ui-button { position: absolute; right: var(--space-4); bottom: var(--space-4); width: var(--control-h-lg); padding: 0; justify-content: center; }
 
-.page-requests { display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0; padding: 0; list-style: none; }
+.page-requests { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; list-style: none; }
 /* Everything asked for is in view already. */
 .page-requests:empty { display: none; }
 .page-request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); min-width: 0; padding: var(--space-3) var(--space-5); }
