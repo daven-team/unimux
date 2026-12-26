@@ -73,7 +73,7 @@ pub async fn run_more<A: Automation>(
     args: Value,
     ctx: &CallCtx,
 ) -> Result<Value, OpError> {
-    app.access(a, &ctx.cell, &a.state())?;
+    app.access(a, &ctx.cell)?;
     let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().trim();
     let name = text("name");
     let unknown = || fail(format!("Unknown tool {name}. Use unimux_more search."));

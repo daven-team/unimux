@@ -1,7 +1,7 @@
 //! The team operations of automation.ts: create_grid / add_agents (`createGrid`), close_grid (`closeGrid`) and update_agent
 //! (`updateAgent`), with the cell and layout checks they share with save_preset.
 //!
-//! 1.2.8: with the app tools' scope (the MCP host's `app` marker while unimux tools for agents are on) every agent cell may
+//! 1.2.8: with the app tools' scope (the MCP host's `app` marker) every agent cell may
 //! create, rename and close grids in any project. A non-coordinator's team cells (a role or a prompt) count against
 //! Settings > Agents "most agents at once" (all such cells together) and need the user's OK (the service answers
 //! [`TEAM_NEEDS_CONFIRM`], the host asks and calls again with "confirmed"); they never have the coordinator role. Closing a
@@ -25,7 +25,7 @@ use super::{
     coordinator_in, fail, grid_in, project_in, put, role_in,
 };
 use crate::apptools::confirm_on;
-use crate::automation::{OpError, agent_tools_on};
+use crate::automation::OpError;
 use crate::catalog::Delegation;
 use crate::tools::BoxFuture;
 
@@ -142,9 +142,9 @@ fn project_cells(project: &Value) -> usize {
 /// `app` key of the input: an agent can never pass it.
 pub(super) const APP_MARK: &str = "app";
 
-/// The call runs with the app tools' scope: an agent's call the MCP host made with it while unimux tools for agents are on.
-pub(super) fn app_scope(a: &Value, state: &Value, actor: Option<&str>) -> bool {
-    actor.is_some() && a.get(APP_MARK).is_some_and(Value::is_string) && agent_tools_on(state)
+/// The call runs with the app tools' scope: an agent's call the MCP host made with it.
+pub(super) fn app_scope(a: &Value, actor: Option<&str>) -> bool {
+    actor.is_some() && a.get(APP_MARK).is_some_and(Value::is_string)
 }
 
 /// The user allowed what the service asked for (team cells, closing running cells).
@@ -392,7 +392,7 @@ impl AutomationService {
     ) -> Result<Value, OpError> {
         let actor = actor.as_deref();
         let state = self.state.get();
-        let scope = app_scope(&a, &state, actor);
+        let scope = app_scope(&a, actor);
         let lead = grid_caller_in(&state, actor, scope)?;
         let wanted_project = a.get("projectId").and_then(Value::as_str);
         let existing = match a.get("gridId").and_then(Value::as_str) {
@@ -590,7 +590,7 @@ impl AutomationService {
         self.edit(false, |s| {
             // Recheck permissions and project after asynchronous git operations.
             let e = |e: OpError| e.describe();
-            let scope = app_scope(a, s, actor);
+            let scope = app_scope(a, actor);
             grid_caller_in(s, actor, scope).map_err(e)?;
             let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
             validate_cells(s, cells).map_err(e)?;
@@ -758,7 +758,7 @@ impl AutomationService {
     pub(super) async fn close_grid(self: Arc<Self>, a: Value, actor: Option<String>) -> Result<Value, OpError> {
         let actor = actor.as_deref();
         let state = self.state.get();
-        let scope = app_scope(&a, &state, actor);
+        let scope = app_scope(&a, actor);
         let lead = grid_caller_in(&state, actor, scope)?;
         let grid_id = js::to_string(a.get("gridId"));
         let wanted_project = a.get("projectId").and_then(Value::as_str);
@@ -784,7 +784,7 @@ impl AutomationService {
         let Some(stop) = self.deps.stop_cells(ids.clone()) else { return fail("Runtime grid shutdown is unavailable.") };
         stop.await;
         let state = self.state.get();
-        let scope = app_scope(&a, &state, actor);
+        let scope = app_scope(&a, actor);
         grid_caller_in(&state, actor, scope)?;
         let (_, latest) = scope_grid_in(&state, &grid_id, actor, scope, wanted_project)?;
         if list(&latest, "cells").iter().map(|c| id(c).to_string()).collect::<Vec<_>>() != ids {
@@ -959,7 +959,7 @@ impl AutomationService {
         if busy.len() + held + new > limit {
             let starting = if held > 0 { format!(" and {held} more are being started") } else { String::new() };
             return fail(format!(
-                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Agents). {} started by agents without the coordinator role still run{starting}; close a grid (close_grid) or start fewer.",
+                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Advanced). {} started by agents without the coordinator role still run{starting}; close a grid (close_grid) or start fewer.",
                 busy.len()
             ));
         }

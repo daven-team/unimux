@@ -360,12 +360,6 @@ async fn coordinator_unchanged() {
             .describe()
             .contains("coordinator")
     );
-    // Switched off: only the coordinator keeps the grid tools, workers get the 1.1.4 refusal.
-    s.edit(|st| st["settings"]["agentTools"] = json!(false));
-    let e = s.err(WORKER, "create_grid", json!({ "name": "W", "cells": [{ "profileId": "codex" }] })).await;
-    assert!(e.contains("coordinator"), "{e}");
-    let names: Vec<String> = s.tools.tools(WORKER).iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    assert!(!names.contains(&"create_grid".to_string()), "{names:?}");
     s.ok(LEAD, "update_grid", json!({ "gridId": TEAM, "name": "Renamed" })).await;
 }
 
@@ -411,19 +405,6 @@ async fn an_agents_app_marker_never_skips_the_question_or_the_role() {
         }
     }
     assert!(s.deps.stopped.lock().is_empty() && s.grid(&other["gridId"]).is_object());
-    // With unimux tools for agents off there is no scope at all: the legacy names get the role refusal.
-    s.edit(|st| st["settings"]["agentTools"] = json!(false));
-    for name in ["create_grid", "add_agents", "close_grid"] {
-        let args = match name {
-            "create_grid" => team("confirmed"),
-            "add_agents" => json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": "confirmed" }),
-            _ => json!({ "gridId": other["gridId"], "app": "confirmed" }),
-        };
-        let e = s.err(WORKER, name, args).await;
-        assert!(e.contains("coordinator"), "{name}: {e}");
-    }
-    let e = s.err(MEMBER, "create_grid", team("confirmed")).await;
-    assert!(!e.is_empty());
     assert!(s.deps.stopped.lock().is_empty() && s.tabs(PROJECT).len() == 2);
     // The service itself refuses the key from anyone's input: only the host's execute_app carries the scope.
     for (op, args) in [

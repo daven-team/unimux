@@ -476,7 +476,7 @@ export const SCREENS = [
       await app.evaluate(`window.__mc.actions.recheckCli('codex').then(() => true)`);
     },
   },
-  ...['general', 'appearance', 'terminal', 'alerts', 'providers', 'agents', 'shortcuts', 'ssh'].map((section) => ({
+  ...['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'terminal', 'advanced'].map((section) => ({
     name: `settings-${section}`, mode: 'cli',
     open: (app) => openSettings(app, section),
   })),

@@ -42,6 +42,7 @@ export function createMcApi(t: McTransport): McApi {
     loadState: () => t.invoke('state:load'),
     loadSnapshot: () => t.invoke('state:snapshot'),
     applyStateEdit: (edit) => t.invoke('state:edit', edit),
+    flushState: () => t.invoke('state:flush'),
     getMcpInfo: () => t.invoke('mcp:info'),
     retryMcp: () => t.invoke('mcp:retry'),
     automation: (operation, input) => t.invoke('automation:execute', operation, input),
@@ -457,6 +458,11 @@ export function createMcApi(t: McTransport): McApi {
     behaviour: {
       get: () => t.invoke('behaviour:get'),
       set: (patch) => t.invoke('behaviour:set', patch),
+    },
+    computer: {
+      get: () => t.invoke('computer:get'),
+      setStartWithSystem: (on) => t.invoke('computer:setStartWithSystem', on),
+      restart: () => t.invoke('computer:restart'),
     },
     windowControls: {
       minimize: () => t.send('window:minimize'),

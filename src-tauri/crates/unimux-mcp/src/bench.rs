@@ -25,9 +25,8 @@ pub const DIVISOR: f64 = 3.6;
 /// The actor whose list a role's row of the dump measures: the bench cell, a thread for `agentSession`.
 const BENCH_THREAD: &str = "thread:bench-thread";
 
-/// Project `Bench` with one grid of three Claude cells: `Lead` (coordinator), `Worker` (worker) and `Member` (no role);
-/// `settings.agentTools` is `app_tools`.
-pub fn bench_state(app_tools: bool) -> Value {
+/// Project `Bench` with one grid of three Claude cells: `Lead` (coordinator), `Worker` (worker) and `Member` (no role).
+pub fn bench_state() -> Value {
     let [(_, lead), (_, worker), (_, member)] = BENCH_CELLS;
     json!({ "version": 1,
         "projects": [{ "id": "bench", "name": "Bench", "path": "/bench", "tabs": [{ "id": "bench-grid", "name": "Team", "cells": [
@@ -35,13 +34,13 @@ pub fn bench_state(app_tools: bool) -> Value {
             { "id": worker, "name": "Worker", "profileId": "claude", "role": "worker" },
             { "id": member, "name": "Member", "profileId": "claude" }] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "shell", "name": "Terminal", "cli": "shell" }],
-        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
-        "settings": { "agentTools": app_tools } })
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] }, "settings": {} })
 }
 
-/// The tool host over the stand-in automation service and app on [`bench_state`].
+/// The tool host over the stand-in automation service and app on [`bench_state`], or without the app (the team tools alone).
 pub fn bench_host(app_tools: bool) -> Arc<McpTools<FakeAutomation>> {
-    McpTools::with_app(Arc::new(FakeAutomation::with_state(bench_state(app_tools))), Arc::new(FakeApp::new()))
+    let automation = Arc::new(FakeAutomation::with_state(bench_state()));
+    if app_tools { McpTools::with_app(automation, Arc::new(FakeApp::new())) } else { McpTools::new(automation) }
 }
 
 /// The size of one catalog variant.
@@ -91,7 +90,7 @@ pub fn catalog_dump() -> Value {
         .collect();
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     let variants: Map<String, Value> = rows.into_iter().collect();
-    // Without the app tools a cell without a role has no MCP at all.
+    // The sizes of the team tools alone.
     let off = bench_host(false);
     let mut app_tools_off = Map::new();
     for (role, cell) in BENCH_CELLS.iter().filter(|(role, _)| *role != "member") {

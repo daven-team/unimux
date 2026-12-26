@@ -521,7 +521,7 @@ async function openSftp(page, ctx) {
 }
 
 /** The Settings sections of the look check, in nav order: a surface `settings-<id>` each (settings/registry.ts). */
-const SETTINGS_SECTIONS = ['general', 'appearance', 'terminal', 'alerts', 'shortcuts', 'usage', 'providers', 'agents', 'ssh'];
+const SETTINGS_SECTIONS = ['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'terminal', 'advanced'];
 
 /** Opens the Settings page on `section` and waits for its rows. */
 async function openSettings(page, section) {
@@ -1566,7 +1566,7 @@ export const SURFACES = [
     id: `settings-${section}`,
     root: tid('settings-page'),
     // The previews of the terminal themes of SSH hosts show the colours of those themes.
-    ...(section === 'ssh' ? { allow: ['.ssh-theme-preview'] } : {}),
+    ...(section === 'terminal' ? { allow: ['.ssh-theme-preview'] } : {}),
     open: (page) => openSettings(page, section),
     check: (page) => checkSettings(page, section),
   })),

@@ -193,9 +193,11 @@ try {
 
   // 6. Settings.
   await click('titlebar-settings');
-  await click('settings-section-skills');
-  await until(isShown('settings-skill-user-lint'), 'the skills in Settings');
-  ok('Settings lists the skills');
+  await click('settings-section-advanced');
+  await until(`!!document.querySelector('[data-settings-row="advanced.skills"] button')`, 'the skills in Settings');
+  await page.evaluate(`(document.querySelector('[data-settings-row="advanced.skills"] button').click(), true)`);
+  await until(isShown('skills-page'), 'the page of the skills');
+  ok('Settings leads to the skills');
   await shot('skills-settings');
 
   await quitApp({ child, evaluate: page.evaluate });

@@ -22,7 +22,7 @@ const skill = (skillRef: string, o: Partial<SkillEntry> = {}): SkillEntry => {
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let React: any; let store: any; let parts: any[]; let Section: any; let SectionContext: any;
+let React: any; let store: any; let parts: any[];
 let mounted: Mounted;
 let skills: SkillEntry[] = [];
 const listeners: Array<() => void> = [];
@@ -58,8 +58,6 @@ beforeAll(async () => {
   React = await import('react');
   store = await load('store');
   parts = [(await load('catalog/SkillsPage')).SkillsPage, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost];
-  Section = (await load('settings/sections/SkillsSection')).SkillsSection;
-  SectionContext = (await load('components/SettingRow')).SettingsSectionContext;
 });
 
 beforeEach(async () => {
@@ -223,15 +221,5 @@ describe('the skills page', () => {
     api.remove.mockResolvedValue({ ok: true });
     await click('confirm-ok');
     expect(api.remove.mock.calls.slice(1)).toEqual([['user:lint', 'lint#1', true]]);
-  });
-
-  it('is short in Settings and opens the page', async () => {
-    await mounted.unmount();
-    mounted = await mount(React.createElement(SectionContext.Provider, { value: 'skills' }, React.createElement(Section)));
-    expect(q('settings-skill-user-lint').textContent).toContain('lint');
-    expect(q('settings-skills-changed').textContent).toBe('Changed locally: 1');
-    expect(await axeViolations(mounted.container)).toEqual([]);
-    await click('settings-skills-open');
-    expect(store.getUi().railView).toBe('skills');
   });
 });

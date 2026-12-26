@@ -29,7 +29,8 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::automation::{Automation, OpError, agent_tools_on, find_cell};
+use crate::agent_tools::agent_tools_of;
+use crate::automation::{Automation, OpError, find_cell};
 use crate::tools::{BoxFuture, CallCtx, Progress};
 pub use registry::{APP_ACTIONS, GROUPS};
 
@@ -49,7 +50,7 @@ pub enum Gate {
     Read,
     /// A change: blocked while paused, recorded in Activity.
     Write,
-    /// A change the user allows first, unless Settings > Agents turned the questions off (`agentToolsConfirm`).
+    /// A change the user allows first, unless Settings > Advanced turned the questions off (`agentToolsConfirm`).
     Confirm,
     /// A change the user always allows first (writes to a server, data-changing queries, schedules).
     AlwaysConfirm,
@@ -268,7 +269,6 @@ pub trait AppActions: Send + Sync + 'static {
 /// The token key of an Agent mode thread is this and the thread's ID; a terminal cell's is its bare ID.
 pub const THREAD_ACTOR_PREFIX: &str = "thread:";
 pub const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
-pub const TOOLS_OFF: &str = "unimux tools for agents are turned off in Settings > Agents.";
 pub const SECRETS: &str = "Secrets cannot be passed through MCP. unimux asks the user for them.";
 /// How long a finished change is remembered for a retry (the team tools' IDEMPOTENT_MS).
 pub const IDEMPOTENT: Duration = Duration::from_millis(crate::service::IDEMPOTENT_MS as u64);
@@ -277,9 +277,9 @@ pub const RETRY_WAIT: Duration = Duration::from_secs(60);
 pub const STILL_RUNNING: &str = "Still running from your earlier call; it is not started again. Its outcome goes to your MCP \
 inbox (read_inbox) when you have one and to the AI panel's Activity. Retry later to get it.";
 
-/// Settings > Agents "Ask before removing, pushing and writing to servers" (`settings.agentToolsConfirm`, default on).
+/// Whether unimux asks before an agent removes, pushes or writes to servers ([`agent_tools_of`]).
 pub fn confirm_on(state: &Value) -> bool {
-    state.pointer("/settings/agentToolsConfirm") != Some(&Value::Bool(false))
+    agent_tools_of(&state["settings"]).asks
 }
 
 /// Whether a gate asks the user with these settings.
@@ -453,7 +453,7 @@ impl AppTools {
     }
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
-    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off). A denial is recorded in Activity, and `Err` answers the call.
+    /// `gate` (Settings > Advanced may turn [`Gate::Confirm`] off). A denial is recorded in Activity, and `Err` answers the call.
     pub async fn team_confirm(
         &self,
         state: &Value,
@@ -491,15 +491,9 @@ impl AppTools {
         self
     }
 
-    /// Refuses a caller without MCP, and every caller while Settings > Agents turned unimux tools for agents off.
-    fn access<A: Automation>(&self, a: &A, actor: &str, state: &Value) -> Result<(), OpError> {
-        if !admitted(a, actor) {
-            return fail(DISABLED);
-        }
-        if !agent_tools_on(state) {
-            return fail(TOOLS_OFF);
-        }
-        Ok(())
+    /// Refuses a caller without MCP.
+    fn access<A: Automation>(&self, a: &A, actor: &str) -> Result<(), OpError> {
+        if admitted(a, actor) { Ok(()) } else { fail(DISABLED) }
     }
 
     /// Who an Agent mode thread is ([`AppActions::thread_info`]).
@@ -507,16 +501,16 @@ impl AppTools {
         self.app.thread_info(actor.strip_prefix(THREAD_ACTOR_PREFIX)?).await
     }
 
-    /// The group tools a cell or thread may see: every one with MCP while Settings > Agents allows unimux tools for agents.
+    /// The group tools a cell or thread may see: every one with MCP.
     pub fn listed<A: Automation>(&self, a: &A, cell: &str) -> &'static [Value] {
-        if admitted(a, cell) && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
+        if admitted(a, cell) { schema::group_tools() } else { &[] }
     }
 
     /// Runs a group tool for the cell of `ctx`.
     pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
         let state = a.state();
         let cell = ctx.cell.clone();
-        self.access(a, &cell, &state)?;
+        self.access(a, &cell)?;
         let names = schema::action_names(group).join(", ");
         let def = match args.get("action") {
             Some(Value::String(action)) => match find(group, action) {

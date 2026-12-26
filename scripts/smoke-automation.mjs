@@ -244,9 +244,9 @@ try {
   await evaluate(`document.querySelector(${js(tid('select-popup'))}).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   assert.equal(await evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), false);
   assert.equal(await evaluate('document.activeElement.id'), 'settings-language');
-  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('settings-nav')} button`)})).find(button => button.textContent === "Terminal").click()`);
+  await evaluate(`document.querySelector(${js(tid('settings-section-terminal'))}).click()`);
   await until(() => evaluate(`!!document.querySelector("#settings-shell")`), 'terminal settings');
-  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} [data-settings-row]`)})]; return rows.length === 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'one terminal setting per row');
+  assert.ok(await evaluate(`(() => { const rows = [...document.querySelectorAll(${js(`${tid('settings-card')} [data-settings-row]`)})]; return rows.length >= 3 && rows.every((row, index) => index === 0 || row.getBoundingClientRect().top >= rows[index - 1].getBoundingClientRect().bottom); })()`), 'one terminal setting per row');
   await evaluate(`document.querySelector("#settings-shell").click()`);
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'shell dropdown');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector("#settings-shell")).outlineStyle`), 'none');

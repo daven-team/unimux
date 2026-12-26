@@ -195,7 +195,7 @@ describe('key editors', () => {
     expect(draftErrorKey('cancelled')).toBeNull();
     // Any read-only vault (unreadable, damaged or newer): a generic text that points to Settings > SSH, never "newer version" alone.
     expect(draftErrorKey('readOnly')).toBe(READ_ONLY_VAULT_HINT);
-    expect(READ_ONLY_VAULT_HINT).toMatch(/tylko do odczytu.*Ustawienia > SSH/);
+    expect(READ_ONLY_VAULT_HINT).toMatch(/tylko do odczytu.*Ustawienia > Zaawansowane/);
     expect(READ_ONLY_VAULT_HINT).not.toMatch(/nowszej wersji/);
     expect(newKeyProblem({ label: '', passphrase: '', repeat: '' })).toBe('Podaj nazwę');
     expect(newKeyProblem({ label: 'k', passphrase: 'a', repeat: 'b' })).toBe('Hasła się różnią');

@@ -1,4 +1,4 @@
-// Settings > Agents "PostgreSQL functions that always ask" (1.2.8): the unimux MCP `query` of an agent asks the user first
+// Settings > Advanced "PostgreSQL functions that always ask" (1.2.8): the unimux MCP `query` of an agent asks the user first
 // when a PostgreSQL statement calls one of these, like a write. The built-in list is the Rust one (PG_SIDE_EFFECTS in
 // src-tauri/crates/unimux-app/src/mcp_app/db_query.rs, test/settings.test.ts keeps them equal); the user's entries
 // (`settings.agentSqlAskFunctions`) only add to it. The Rust port of the normalization is normalize_sql_ask_functions in
@@ -65,7 +65,18 @@ export function normalizeSqlAskFunctions(value: unknown): string[] {
   return out;
 }
 
-/** The text of the Settings field (one name per line, or separated by commas or spaces) as the setting. */
-export function parseSqlAskFunctions(text: string): string[] {
-  return normalizeSqlAskFunctions(text.split(/[\s,;]+/));
+/**
+ * The text of the Settings field: one name per line, or separated by commas or spaces. A name counts in every schema, so
+ * "net.http_get" and "wyplata(int)" are read as their function; `refused` is what is no name, as it was typed.
+ */
+export function readSqlAskFunctions(text: string): { names: string[]; refused: string[] } {
+  const names: string[] = [];
+  const refused: string[] = [];
+  for (const typed of text.replace(/\([^()]*\)/g, ' ').split(/[\s,;]+/).filter(Boolean)) {
+    const [name] = normalizeSqlAskFunctions([typed.slice(typed.lastIndexOf('.') + 1)]);
+    if (name !== undefined && names.includes(name)) continue;
+    if (name === undefined || names.length === SQL_ASK_FUNCTIONS_MAX) refused.push(typed);
+    else names.push(name);
+  }
+  return { names, refused };
 }

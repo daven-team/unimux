@@ -518,7 +518,7 @@ const PARTS = {
       } finally { await app.close(); }
     } finally { server.stop(); removeScratch(root); }
   },
-  /** Task 13: Settings > SSH shows the storage and the known host, and removes it. */
+  /** Task 13: Settings > Advanced shows the storage; the SSH page has the known host and removes it. */
   async settings() {
     const server = await startTestServer(['--no-auth']);
     const root = scratchRoot('ssh-settings');
@@ -529,19 +529,21 @@ const PARTS = {
       try {
         await app.click('button[aria-label="Ustawienia"]');
         await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page');
-        await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
-        await app.until(`!!document.querySelector('[data-testid="ssh-known"]')`, 'known hosts table');
-        const storage = await app.evaluate(`document.querySelector('[data-testid="settings-content"]').textContent`);
-        if (!/Szyfrowanie: (Windows \(DPAPI\)|pęk kluczy macOS)/.test(storage)) throw new Error('storage line missing');
-        if (storage.includes('tylko do odczytu:')) throw new Error('a healthy store is shown as read-only');
-        if (!storage.includes(join(root, 'data', 'ssh', 'known_hosts.json'))) throw new Error('known hosts file path missing');
+        await app.click('[data-testid="settings-section-advanced"]');
+        await app.until(`!!document.querySelector('[data-settings-row="advanced.ssh-vault"]')`, 'the row of the vault');
+        const storage = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
+        if (!/Windows \(DPAPI\)|pęk kluczy macOS/.test(storage)) throw new Error(`storage row: ${storage}`);
+        if (storage.includes('tylko do odczytu')) throw new Error('a healthy store is shown as read-only');
         await app.screenshot('ssh-settings.png');
-        await app.click('[data-testid="ssh-known"] button', 'Usuń');
-        await app.until(`document.querySelector('[data-testid="settings-content"]').textContent.includes('Brak znanych hostów')`, 'known host removed');
+        // The known hosts are on the SSH page.
+        await openSshList(app, 'knownHosts');
+        await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts list');
+        await app.click('[data-testid="ssh-known-row"] button', 'Usuń');
+        await app.until(`!document.querySelector('[data-testid="ssh-known-row"]')`, 'known host removed');
       } finally { await app.close(); }
     } finally { server.stop(); removeScratch(root); }
   },
-  /** Task 13 (a)-(c): a vault and a known hosts file of a newer format open read-only; Settings says so, shows both paths, and neither file is touched. */
+  /** Task 13 (a)-(c): a vault and a known hosts file of a newer format open read-only: Settings and the SSH page say so, and neither file is touched. */
   async settingsReadOnly() {
     const server = await startTestServer(['--no-auth']);
     const root = scratchRoot('ssh-settings-ro');
@@ -556,14 +558,14 @@ const PARTS = {
       try {
         await app.click('button[aria-label="Ustawienia"]');
         await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page');
-        await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
-        await app.until(`document.querySelectorAll('[data-testid="settings-content"] [data-testid="ssh-banner-warn"]').length === 2`, 'two read-only notes');
-        const text = await app.evaluate(`document.querySelector('[data-testid="settings-content"]').textContent`);
-        for (const needle of ['Sejf SSH jest tylko do odczytu', vaultFile, 'Lista znanych hostów jest tylko do odczytu', hostsFile, 'Zaufaj i zapisz', 'Zastąp zapisany klucz']) {
-          if (!text.includes(needle)) throw new Error(`Settings text misses: ${needle}`);
-        }
-        if (!(await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-known"] button')].every((b) => b.disabled)`))) throw new Error('remove buttons are enabled on a read-only store');
+        await app.click('[data-testid="settings-section-advanced"]');
+        await app.until(`!!document.querySelector('[data-settings-row="advanced.ssh-vault"] [data-testid="ssh-banner-warn"]')`, 'the read-only note of the vault');
+        const text = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
+        for (const needle of ['Sejf SSH jest tylko do odczytu', vaultFile]) if (!text.includes(needle)) throw new Error(`Settings text misses: ${needle}`);
         await app.screenshot('ssh-settings-readonly.png');
+        await openSshList(app, 'knownHosts');
+        await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts list');
+        if (!(await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-known-row"] button')].every((b) => b.disabled)`))) throw new Error('remove buttons are enabled on a read-only store');
       } finally { await app.close(); }
       if (readFileSync(vaultFile, 'utf8') !== '{"version":99,"keys":[],"passwords":[]}') throw new Error('the vault file was modified');
       if (readFileSync(hostsFile, 'utf8') !== damaged) throw new Error('the known hosts file was modified');

@@ -205,14 +205,12 @@ async fn keeps_roles_and_mcp_optional_and_revokes_access_when_disabled() {
     assert_eq!(grid["cells"][0]["startupPrompt"], "Just my original prompt");
     assert_eq!(model::tasks(&f.get()).len(), 0);
     let first = str_of(&created["cellIds"][0]);
-    // 1.2.8: without a role the cell is a member while unimux tools for agents are on, else MCP is off for it.
+    // 1.2.8: without a role the cell is a member.
     assert_eq!(f.ok("get_context", json!({}), Some(&first)).await["role"], "member");
-    edit_state(&f, |s| s["settings"]["agentTools"] = json!(false));
-    assert!(f.err("get_context", json!({}), Some(&first)).await.contains("disabled"));
     f.ok("set_role", json!({ "cellId": first, "role": "worker" }), None).await;
     assert_eq!(f.ok("get_context", json!({}), Some(&first)).await["role"], "worker");
     f.ok("set_role", json!({ "cellId": first, "role": null }), None).await;
-    assert!(f.err("get_context", json!({}), Some(&first)).await.contains("disabled"));
+    assert_eq!(f.ok("get_context", json!({}), Some(&first)).await["role"], "member");
     // The user's own grid keeps the user's selection: no colors are handed out by an agent here.
     assert_eq!(f.get()["projects"][0]["activeTabId"], TEAM);
 }
@@ -1506,7 +1504,7 @@ async fn a_finished_task_wins_over_an_exited_agent_and_all_true_waits_for_every_
     assert_eq!((r["tasks"][0]["status"].clone(), r["tasks"][1]["status"].clone()), (json!("completed"), json!("blocked")));
 }
 
-// ── 1.2.8: members (agent cells without a role while unimux tools for agents are on) ──
+// ── 1.2.8: members (agent cells without a role) ──
 
 const MEMBER: &str = "c-member";
 
@@ -1518,31 +1516,26 @@ fn with_member(state: &mut Value) {
 }
 
 #[test]
-fn member_for_role_less_agent_cell_when_switch_on() {
+fn member_for_role_less_agent_cell_also_where_the_tools_had_been_off() {
     let mut s = initial();
     with_member(&mut s);
     assert_eq!(crate::automation::role_in_state(&s, MEMBER), Some(Role::Member));
-    assert!(crate::automation::agent_tools_on(&s));
-    s["settings"]["agentTools"] = json!(true);
+    s["settings"]["agentTools"] = json!(false);
     assert_eq!(crate::automation::role_in_state(&s, MEMBER), Some(Role::Member));
 }
 
 #[test]
-fn none_for_shell_ssh_or_switch_off() {
+fn none_for_shell_or_ssh() {
     let mut s = initial();
     with_member(&mut s);
     assert_eq!(crate::automation::role_in_state(&s, "c-shell"), None);
     assert_eq!(crate::automation::role_in_state(&s, "c-ssh"), None);
-    s["settings"]["agentTools"] = json!(false);
-    assert!(!crate::automation::agent_tools_on(&s));
-    assert_eq!(crate::automation::role_in_state(&s, MEMBER), None);
-    // Role cells keep their team role with the switch off.
     assert_eq!(crate::automation::role_in_state(&s, WORKER), Some(Role::Worker));
     assert_eq!(crate::automation::role_in_state(&s, COORDINATOR), Some(Role::Coordinator));
 }
 
 #[tokio::test]
-async fn member_calls_fail_after_switch_off() {
+async fn member_calls_no_team_tools() {
     let mut s = initial();
     with_member(&mut s);
     let f = fixture_with(FakeDeps::new(), s);
@@ -1553,13 +1546,6 @@ async fn member_calls_fail_after_switch_off() {
     let text = f.err("send_message", json!({ "toCellId": WORKER, "text": "hi" }), Some(MEMBER)).await;
     assert!(text.contains("team role"), "{text}");
     assert!(f.err("read_inbox", json!({}), Some(MEMBER)).await.contains("team role"));
-    // A member started before the switch went off keeps its token: every call fails from then on.
-    edit_state(&f, |s| s["settings"]["agentTools"] = json!(false));
-    assert_eq!(
-        f.err("get_context", json!({}), Some(MEMBER)).await,
-        "Agent MCP integration is disabled or the cell is no longer available."
-    );
-    assert_eq!(f.service.role_of(MEMBER), None);
     assert_eq!(f.ok("get_context", json!({}), Some(WORKER)).await["role"], "worker");
 }
 

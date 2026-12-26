@@ -10,7 +10,7 @@ use super::fake::FakeApp;
 use super::registry::{
     APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys,
 };
-use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, schema};
+use super::{Gate, NO_ANSWER, SECRETS, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
@@ -139,8 +139,8 @@ fn every_confirm_key_has_a_translation() {
 }
 
 #[tokio::test]
-async fn lists_groups_for_member_and_roles_when_on() {
-    let (automation, _app, tools) = setup();
+async fn lists_groups_for_member_and_roles() {
+    let (_automation, _app, tools) = setup();
     for cell in ["lead", "dev", "plain"] {
         let listed = names(&tools.tools(cell));
         for g in GROUP_NAMES {
@@ -153,19 +153,31 @@ async fn lists_groups_for_member_and_roles_when_on() {
     let team = names(catalog::tools_for_role(Some(Role::Coordinator)));
     assert_eq!(names(&tools.tools("lead"))[..team.len()], team[..]);
     assert!(tools.tools("sh").is_empty());
-    automation.change(|s| s["settings"]["agentTools"] = json!(false));
-    for cell in ["lead", "dev", "plain"] {
-        let listed = names(&tools.tools(cell));
-        assert!(GROUP_NAMES.iter().all(|g| !listed.contains(&g.to_string())), "{cell}: {listed:?}");
-    }
-    assert_eq!(names(&tools.tools("lead")), team);
-    assert_eq!(call(&tools, "lead", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(TOOLS_OFF.into())));
 }
 
-/// 1.3.0: an Agent mode thread (`thread:<id>`, no cell of the state) gets the app tools while Settings > Agents allows them.
+/// A user of 1.2.8 who had turned the tools off gets them back with the questions on, also when those were off too.
 #[tokio::test]
-async fn thread_actor_is_admitted_while_agent_tools_are_on() {
+async fn a_user_who_had_turned_the_tools_off_has_them_and_is_asked() {
     let (automation, app, tools) = setup();
+    automation.change(|s| s["settings"] = json!({ "agentTools": false, "agentToolsConfirm": false }));
+    for actor in ["lead", "dev", "plain", "thread:t1"] {
+        let listed = names(&tools.tools(actor));
+        assert!(GROUP_NAMES.iter().all(|g| listed.contains(&g.to_string())), "{actor}: {listed:?}");
+        call(&tools, actor, "notes", json!({ "action": "list" })).await.unwrap();
+    }
+    let ran = app.runs().len();
+    app.allow(false);
+    for (n, actor) in ["lead", "dev", "plain", "thread:t1"].into_iter().enumerate() {
+        let r = call(&tools, actor, "ssh", json!({ "action": "removeHost", "hostId": "h1" })).await.unwrap();
+        assert_eq!((r, app.confirms().len()), (json!({ "denied": true }), n + 1), "{actor}");
+    }
+    assert_eq!(app.runs().len(), ran, "nothing was removed");
+}
+
+/// 1.3.0: an Agent mode thread (`thread:<id>`, no cell of the state) gets the app tools.
+#[tokio::test]
+async fn a_thread_gets_the_app_tools() {
+    let (_automation, app, tools) = setup();
     let limits = json!({ "action": "limits" });
     assert_eq!(call(&tools, "thread:t1", "usage", limits.clone()).await.unwrap(), json!({ "ran": "usage.limits" }));
     assert_eq!(app.runs().len(), 1);
@@ -177,10 +189,7 @@ async fn thread_actor_is_admitted_while_agent_tools_are_on() {
     assert_eq!(r, json!({ "denied": true }));
     assert_eq!(app.confirms()[0].0, "thread:t1");
     // A cell that is gone is no thread.
-    assert_eq!(call(&tools, "gone", "usage", limits.clone()).await, Err(CallError::Tool(super::DISABLED.into())));
-    automation.change(|s| s["settings"]["agentTools"] = json!(false));
-    assert_eq!(call(&tools, "thread:t1", "usage", limits).await, Err(CallError::Tool(TOOLS_OFF.into())));
-    assert!(names(&tools.tools("thread:t1")).is_empty());
+    assert_eq!(call(&tools, "gone", "usage", limits).await, Err(CallError::Tool(super::DISABLED.into())));
 }
 
 /// A call of an agent whose token was issued to `client`.
@@ -234,16 +243,12 @@ async fn more_call_keeps_gates() {
     assert_eq!(more("ssh", remove.clone()).await.unwrap(), json!({ "denied": true }));
     assert_eq!((app.confirms().len(), app.runs().len()), (1, 0));
     assert_eq!(app.records()[0].4, "denied");
-    // The secret fence, the pause and the switch of Settings > Agents hold too.
+    // The secret fence and the pause hold too.
     let secret = json!({ "action": "addHost", "label": "x", "address": "a", "password": "p" });
     assert_eq!(more("ssh", secret).await, Err(CallError::Tool(SECRETS.into())));
     automation.change(|s| s["automation"]["paused"] = json!(true));
-    assert_eq!(more("ssh", remove.clone()).await, Err(CallError::Tool("Automation is paused by the user.".into())));
-    automation.change(|s| s["settings"]["agentTools"] = json!(false));
-    assert_eq!(more("ssh", remove).await, Err(CallError::Tool(TOOLS_OFF.into())));
+    assert_eq!(more("ssh", remove).await, Err(CallError::Tool("Automation is paused by the user.".into())));
     let search = json!({ "action": "search" });
-    let r = call_from(McpClientKind::Codex, &tools, "dev", "unimux_more", search.clone()).await;
-    assert_eq!(r, Err(CallError::Tool(TOOLS_OFF.into())));
     let r = call_from(McpClientKind::Codex, &tools, "gone", "unimux_more", search).await;
     assert_eq!(r, Err(CallError::Tool(super::DISABLED.into())));
 }
@@ -309,7 +314,7 @@ async fn thread_actors_get_the_agent_session_variant() {
     let Err(CallError::Tool(text)) = call(&tools, "thread:t1", "create_grid", json!({ "name": "G" })).await else { panic!() };
     assert!(text.contains("agents start"), "{text}");
     // Without the app tools: the 1.2.8 lists, nothing for a thread.
-    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    let tools = McpTools::new(Arc::new(automation));
     for actor in ["thread:t1", "lead", "dev", "plain"] {
         assert_eq!(tools.tools_for(actor, McpClientKind::Codex), tools.tools(actor), "{actor}");
         assert_eq!(tools.instructions_for(actor, McpClientKind::Codex), tools.instructions(actor), "{actor}");
@@ -584,7 +589,7 @@ fn a_thread_reads_nothing_meant_for_cells() {
     let (automation, _app, tools) = setup();
     assert_eq!(tools.instructions("thread:t1"), catalog::AGENT_SESSION_NOTE);
     // Without app tools it has nothing to read about.
-    automation.change(|s| s["settings"]["agentTools"] = json!(false));
+    let tools = McpTools::new(Arc::new(automation));
     assert_eq!(tools.instructions("thread:t1"), "");
     assert_eq!(tools.instructions("gone"), "Unimux MCP is disabled for this cell.");
 }

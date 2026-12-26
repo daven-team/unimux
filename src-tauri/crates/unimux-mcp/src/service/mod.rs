@@ -261,12 +261,11 @@ fn thread_cell(info: &AgentThreadInfo) -> Value {
 
 // ── the checks, over one state ───────────────────────────────────────────────
 
-/// AutomationService.actor: an agent cell (no SSH cell, no shell profile) with a role, or 1.2.8 without one while
-/// Settings > Agents allows unimux tools for agents (a member). A member started before the switch went off keeps its
-/// token, so this is checked on every call.
+/// AutomationService.actor: an agent cell (no SSH cell, no shell profile), with a role or without one (a member). Checked on
+/// every call: the cell may be gone by now.
 pub(crate) fn actor_in(state: &Value, members: Members, actor: &str) -> Result<Found, OpError> {
     let Some(found) = members.find(state, actor) else { return fail(DISABLED) };
-    if !crate::automation::mcp_cell(state, &found.cell) || !found.is_agent(state) {
+    if !crate::automation::mcp_cell(&found.cell) || !found.is_agent(state) {
         return fail(DISABLED);
     }
     Ok(found)
@@ -790,7 +789,7 @@ impl AutomationService {
                 .await
             }
             "update_grid" => {
-                let scope = grid::app_scope(&a, &state, actor);
+                let scope = grid::app_scope(&a, actor);
                 grid::grid_caller_in(&state, actor, scope)?;
                 let grid_id = str_arg("gridId").unwrap_or_default();
                 let (project, tab) = grid::scope_grid_in(&state, &grid_id, actor, scope, str_arg("projectId").as_deref())?;

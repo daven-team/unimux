@@ -7,7 +7,7 @@ import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const trustFolder = vi.fn(); const trustedFolders = vi.fn(); const distrustFolder = vi.fn();
-let React: any; let host: any; let row: any; let toastRows: any;
+let React: any; let host: any; let row: any; let toastRows: any; let store: any;
 let withFolderTrust: <T>(call: () => Promise<ChatResult<T>>) => Promise<ChatResult<T>>;
 let mounted: Mounted;
 
@@ -17,9 +17,9 @@ beforeAll(async () => {
   React = await import('react');
   ({ ConfirmHost: host } = await load('ui/ConfirmDialog'));
   ({ withFolderTrust } = await load('agent/folderTrust'));
-  ({ TrustedFoldersRow: row } = await load('agent/TrustedFoldersRow'));
+  ({ TrustedFoldersPage: row } = await load('agent/TrustedFoldersPage'));
   ({ toastRows } = await load('ui/Toast'));
-  const store = await load('store');
+  store = await load('store');
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } }));
 });
 beforeEach(() => {
@@ -104,6 +104,7 @@ describe('trusted folders in the settings', () => {
     await click(remove());
     expect(rows()).toHaveLength(2);
     expect(toastRows().at(-1).text).toBe('Could not save the trusted folders: disk full');
+    trustedFolders.mockResolvedValue(['C:\\p\\two']);
     await click(remove());
     expect(distrustFolder).toHaveBeenLastCalledWith('C:\\p\\app');
     expect(rows()).toEqual(['C:\\p\\two']);
@@ -112,6 +113,25 @@ describe('trusted folders in the settings', () => {
   it('says when there are none', async () => {
     trustedFolders.mockResolvedValue([]);
     mounted = await mount(React.createElement(row));
-    expect(mounted.container.textContent).toContain('No folder has been trusted yet.');
+    expect(mounted.container.textContent).toContain('No trusted folders');
+  });
+
+  it('a list that cannot be read is no empty one, and is read once more', async () => {
+    trustedFolders.mockRejectedValueOnce(new Error('disk'));
+    mounted = await mount(React.createElement(row));
+    expect(mounted.container.textContent).toContain('This screen could not be loaded.');
+    expect(mounted.container.textContent).not.toContain('No trusted folders');
+    trustedFolders.mockResolvedValue(['C:\\p\\app']);
+    await click(mounted.container.querySelector('button')!);
+    expect(rows()).toEqual(['C:\\p\\app']);
+  });
+
+  it('is read again when Settings comes back to the front', async () => {
+    trustedFolders.mockResolvedValue([]);
+    mounted = await mount(React.createElement(row));
+    trustedFolders.mockResolvedValue(['C:\\p\\app']);
+    await act(async () => store.setUi({ settingsActive: true }));
+    expect(rows()).toEqual(['C:\\p\\app']);
+    await act(async () => store.setUi({ settingsActive: false }));
   });
 });

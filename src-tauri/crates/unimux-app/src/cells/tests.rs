@@ -69,7 +69,7 @@ fn a_team_cell_that_leaves_the_grids_loses_its_token_and_a_removed_cell_is_forgo
     assert_eq!(
         *log.lock(),
         vec!["revoke:lead", "revoke:dev", "revoke:plain", "forget:lead", "drop:lead", "forget:plain", "drop:plain", "changed"],
-        "archived cells keep their bookkeeping, every cell that left the grids for good is forgotten (1.2.8: a cell without          a role had MCP too while unimux tools for agents are on)"
+        "archived cells keep their bookkeeping, every cell that left the grids for good is forgotten (1.2.8: a cell without          a role had MCP too)"
     );
     // cancelOrphans runs after the change settled, once.
     assert_eq!(run_deferred(&queue), 1);
@@ -112,36 +112,15 @@ fn a_change_that_keeps_the_projects_only_reaches_the_state_hooks() {
 }
 
 #[test]
-fn a_role_taken_away_in_the_grid_revokes_the_token_too() {
+fn a_cell_keeps_its_token_when_the_role_goes_and_an_ssh_cell_has_none() {
     let (cells, _queue) = cells_with_queue();
     let log = record(&cells);
-    // Unimux tools for agents off: `!!cell.role`, an empty role is no role, so "b" never had a token to revoke.
-    let off = |mut s: Value| {
-        s["settings"]["agentTools"] = json!(false);
-        s
-    };
-    let before = off(state(vec![vec![cell("a", Some("dev")), cell("b", Some(""))]], vec![]));
-    let after = off(state(vec![vec![cell("a", None), cell("b", None)]], vec![]));
-    cells.state_changed(&before, &after);
-    assert_eq!(*log.lock(), vec!["revoke:a", "changed"]);
-}
-
-#[test]
-fn member_keeps_its_token_when_the_role_goes_and_when_the_switch_goes_off() {
-    let (cells, _queue) = cells_with_queue();
-    let log = record(&cells);
-    // 1.2.8: with unimux tools for agents on, a cell without a role keeps MCP (app tools only).
+    // 1.2.8: a cell without a role keeps MCP (app tools only).
     let before = state(vec![vec![cell("a", Some("dev")), cell("s", None)]], vec![]);
     let mut after = state(vec![vec![cell("a", None), cell("s", None)]], vec![]);
     after["projects"][0]["tabs"][0]["cells"][1]["ssh"] = json!({ "hostId": "h" });
     cells.state_changed(&before, &after);
     assert_eq!(*log.lock(), vec!["revoke:s", "changed"], "an SSH cell never has MCP");
-    // The switch alone changes no projects: the token stays and the service answers "disabled" on the next call.
-    log.lock().clear();
-    let mut off = after.clone();
-    off["settings"]["agentTools"] = json!(false);
-    cells.state_changed(&after, &off);
-    assert_eq!(*log.lock(), vec!["changed"]);
 }
 
 #[test]

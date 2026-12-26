@@ -12,12 +12,13 @@ import {
 import { kexText } from '../../../../shared/ssh';
 import { updateCell, updateSettings } from '../../../../shared/state';
 import { placeTooltip } from '../../../../shared/tooltipPosition';
-import type { Cell } from '../../../../shared/types';
+import type { AppState, Cell } from '../../../../shared/types';
 import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
 import { dropBar, setBarActive, useSshBarStore } from '../../sshBar';
 import { useSshStore } from '../../sshStore';
-import { toast, update, useStore } from '../../store';
+import { update, useStore } from '../../store';
+import { toast } from '../../ui/Toast';
 import { isWindowShown, onWindowShown } from '../../windowShown';
 import { openMenu } from '../../ui/ContextMenu';
 import type { MenuItem } from '../../ui/types';
@@ -150,12 +151,18 @@ function Bar({ cell }: { cell: Cell }) {
     run ? tr('Odczyt co {seconds} s: {ms} ms, {size}', { seconds: SSH_BAR_INTERVAL_MS / 1000, ms: run.ms, size: formatBytes(run.bytes, language) }) : null,
   ].filter(Boolean).join('\n');
 
+  /** The menu that hid the bar is gone with it. */
+  const sayHidden = (back: (st: AppState) => AppState) => toast({
+    tone: 'neutral', text: tr('Pasek ukryty. Przywrócisz go w Ustawienia > Zaawansowane > Inne zmienione ustawienia.'), durationMs: 8000,
+    action: { label: tr('Cofnij'), onClick: () => update(back) },
+  });
+
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const entries: MenuItem[] = [
-      { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
-      { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
+      { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); sayHidden((st) => updateCell(st, cell.id, { sshBarHidden: undefined })); } },
+      { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => { update((st) => updateSettings(st, { sshStatusBar: false })); sayHidden((st) => updateSettings(st, { sshStatusBar: undefined })); } },
       { separator: true },
       { header: tr('Elementy paska') },
       ...barBoxes(toggles).map((box) => ({

@@ -89,12 +89,8 @@ export async function previewVolume(volume: number): Promise<void> {
   }
 }
 
-/** The test button of the settings: plays exactly what would play, and sends a sample notification only when it is on. */
-export async function testAlert(event: AlertEventId): Promise<boolean> {
-  const s = getS();
-  const { alerts } = s.settings;
-  const config = alerts.events[event];
-  const agent = s.profiles.find((p) => p.cli === 'claude')?.name ?? 'Claude';
-  if (config.notify) window.mc.notify({ title: 'unimux', body: alertBody(event, agent, 'rate_limit'), cellId: '' });
-  return playAlertSound(event, config.sound, alerts.volume);
+/** Plays the sound just chosen for an event, exactly as it will play; false when something else had to stand in for it. */
+export function previewSound(event: AlertEventId): Promise<boolean> {
+  const { events, volume } = getS().settings.alerts;
+  return playAlertSound(event, events[event].sound, volume);
 }

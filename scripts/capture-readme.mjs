@@ -288,8 +288,8 @@ step('monitor', async () => {
 step('settings', async () => {
   await click(tid('titlebar-settings'));
   await until(`!!document.querySelector(${js(tidStart('settings-section-'))})`, 'settings page');
-  await click(tid('settings-section-ssh'));
-  await until('!!document.querySelector("#settings-ssh-bar")', 'SSH settings');
+  await click(tid('settings-section-terminal'));
+  await until('!!document.querySelector("#settings-shell")', 'terminal settings');
   await screenshot('settings');
 });
 

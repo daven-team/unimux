@@ -21,10 +21,10 @@ export async function check(page, phase) {
     return;
   }
   if (s.memberWorktrees !== false) throw new Error(`memberWorktrees ${JSON.stringify(s.memberWorktrees)} did not survive the restart`);
-  const checked = await switchChecked(page, 'agents.memberWorktrees');
+  const checked = await switchChecked(page, 'advanced.memberWorktrees');
   if (checked !== 'no-row' && checked !== 'false') throw new Error(`the Settings switch shows ${checked}`);
   if (s.routinesEnabled !== true) throw new Error(`routinesEnabled ${JSON.stringify(s.routinesEnabled)} did not survive the restart`);
-  const routines = await switchChecked(page, 'schedule.routinesEnabled');
+  const routines = await switchChecked(page, 'advanced.routinesEnabled');
   if (routines !== 'no-row' && routines !== 'true') throw new Error(`the Settings switch of the routines shows ${routines}`);
 }
 

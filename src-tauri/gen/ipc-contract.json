@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 380,
-  "invokeMethods": 329,
+  "methods": 384,
+  "invokeMethods": 333,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 346,
-  "invokeChannels": 299,
+  "channels": 350,
+  "invokeChannels": 303,
   "sendChannels": 47,
-  "events": 69
+  "events": 70
  },
  "ports": [
   "mc:pty-port",
@@ -728,6 +728,27 @@
    "domain": "agents",
    "methods": [
     "bindCodexSession"
+   ]
+  },
+  "computer:get": {
+   "kind": "invoke",
+   "domain": "app",
+   "methods": [
+    "computer.get"
+   ]
+  },
+  "computer:restart": {
+   "kind": "invoke",
+   "domain": "app",
+   "methods": [
+    "computer.restart"
+   ]
+  },
+  "computer:setStartWithSystem": {
+   "kind": "invoke",
+   "domain": "app",
+   "methods": [
+    "computer.setStartWithSystem"
    ]
   },
   "context:get": {
@@ -2293,6 +2314,13 @@
     "applyStateEdit"
    ]
   },
+  "state:flush": {
+   "kind": "invoke",
+   "domain": "state",
+   "methods": [
+    "flushState"
+   ]
+  },
   "state:load": {
    "kind": "invoke",
    "domain": "state",
@@ -2995,6 +3023,17 @@
    ]
   },
   {
+   "name": "state:unsaved",
+   "domain": "state",
+   "params": [
+    {
+     "name": "isUnsaved",
+     "type": "boolean",
+     "optional": false
+    }
+   ]
+  },
+  {
    "name": "fs:progress",
    "domain": "files",
    "params": [
@@ -3290,6 +3329,15 @@
    ],
    "returns": "Promise<StateAck>",
    "call": "t.invoke('state:edit', edit)"
+  },
+  {
+   "path": "flushState",
+   "kind": "invoke",
+   "channel": "state:flush",
+   "domain": "state",
+   "params": [],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('state:flush')"
   },
   {
    "path": "getMcpInfo",
@@ -9206,6 +9254,39 @@
    ],
    "returns": "Promise<Behaviour>",
    "call": "t.invoke('behaviour:set', patch)"
+  },
+  {
+   "path": "computer.get",
+   "kind": "invoke",
+   "channel": "computer:get",
+   "domain": "app",
+   "params": [],
+   "returns": "Promise<ComputerNow>",
+   "call": "t.invoke('computer:get')"
+  },
+  {
+   "path": "computer.setStartWithSystem",
+   "kind": "invoke",
+   "channel": "computer:setStartWithSystem",
+   "domain": "app",
+   "params": [
+    {
+     "name": "on",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ComputerNow>",
+   "call": "t.invoke('computer:setStartWithSystem', on)"
+  },
+  {
+   "path": "computer.restart",
+   "kind": "invoke",
+   "channel": "computer:restart",
+   "domain": "app",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('computer:restart')"
   },
   {
    "path": "windowControls.minimize",

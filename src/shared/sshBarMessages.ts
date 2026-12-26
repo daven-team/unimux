@@ -1,4 +1,4 @@
-// Texts of the SSH status bar (1.0.7: the bar, its hover cards and menu, Settings > SSH). Each row: English, German, Spanish,
+// Texts of the SSH status bar (1.0.7: the bar, its hover cards and menu, Settings > Advanced). Each row: English, German, Spanish,
 // French, Portuguese. Polish is the key.
 export const sshBarMessages = {
   'Pasek stanu serwera': ['Server status bar', 'Serverstatusleiste', 'Barra de estado del servidor', 'Barre d’état du serveur', 'Barra de estado do servidor'],
@@ -28,23 +28,9 @@ export const sshBarMessages = {
   'Ukryj pasek w tej komórce': ['Hide the bar in this cell', 'Leiste in dieser Zelle ausblenden', 'Ocultar la barra en esta celda', 'Masquer la barre dans cette cellule', 'Ocultar a barra nesta célula'],
   'Ukryj pasek we wszystkich komórkach SSH': ['Hide the bar in all SSH cells', 'Leiste in allen SSH-Zellen ausblenden', 'Ocultar la barra en todas las celdas SSH', 'Masquer la barre dans toutes les cellules SSH', 'Ocultar a barra em todas as células SSH'],
   'Elementy paska': ['Bar items', 'Elemente der Leiste', 'Elementos de la barra', 'Éléments de la barre', 'Elementos da barra'],
-  'Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.': [
-    'Bar hidden in this cell. Bring it back in Settings > SSH.',
-    'Leiste in dieser Zelle ausgeblendet. Unter Einstellungen > SSH holst du sie zurück.',
-    'Barra oculta en esta celda. Puedes recuperarla en Ajustes > SSH.',
-    'Barre masquée dans cette cellule. Réaffichez-la dans Paramètres > SSH.',
-    'Barra ocultada nesta célula. Pode repô-la em Definições > SSH.',
-  ],
+  'Pasek ukryty. Przywrócisz go w Ustawienia > Zaawansowane > Inne zmienione ustawienia.': ['Bar hidden. Bring it back in Settings > Advanced > Other changed settings.', 'Leiste ausgeblendet. Unter Einstellungen > Erweitert > Andere geänderte Einstellungen holst du sie zurück.', 'Barra oculta. Puedes recuperarla en Ajustes > Avanzado > Otros ajustes cambiados.', 'Barre masquée. Réaffichez-la dans Paramètres > Avancé > Autres paramètres modifiés.', 'Barra ocultada. Pode repô-la em Definições > Avançado > Outras definições alteradas.'],
   'Pasek stanu': ['Status bar', 'Statusleiste', 'Barra de estado', 'Barre d’état', 'Barra de estado'],
   'Pasek stanu pod terminalami SSH': ['Status bar under SSH terminals', 'Statusleiste unter SSH-Terminals', 'Barra de estado bajo los terminales SSH', 'Barre d’état sous les terminaux SSH', 'Barra de estado sob os terminais SSH'],
-  'Pod terminalem połączonej komórki SSH: host, procesor i pamięć, a dysk, gdy brakuje miejsca. Resztę wybierzesz niżej. Dane są odczytywane co 3 sekundy tym samym połączeniem i tylko, gdy widać komórkę.': [
-    'Under the terminal of a connected SSH cell: the host, CPU and memory, and the disk when space runs low. Choose the rest below. The data is read every 3 seconds over the same connection, only while the cell is visible.',
-    'Unter dem Terminal einer verbundenen SSH-Zelle: Host, CPU und Speicher, dazu der Datenträger, wenn der Platz knapp wird. Den Rest wählst du unten. Die Daten werden alle 3 Sekunden über dieselbe Verbindung gelesen, nur solange die Zelle sichtbar ist.',
-    'Bajo el terminal de una celda SSH conectada: el host, la CPU y la memoria, y el disco cuando queda poco espacio. El resto lo eliges abajo. Los datos se leen cada 3 segundos por la misma conexión, solo mientras la celda está visible.',
-    'Sous le terminal d’une cellule SSH connectée : l’hôte, le processeur et la mémoire, et le disque quand la place manque. Choisissez le reste plus bas. Les données sont lues toutes les 3 secondes par la même connexion, seulement quand la cellule est visible.',
-    'Sob o terminal de uma célula SSH ligada: o host, a CPU e a memória, e o disco quando o espaço acaba. O resto escolhe-se em baixo. Os dados são lidos a cada 3 segundos pela mesma ligação, apenas enquanto a célula está visível.',
-  ],
-  'Komórki z ukrytym paskiem: {count}': ['Cells with the bar hidden: {count}', 'Zellen mit ausgeblendeter Leiste: {count}', 'Celdas con la barra oculta: {count}', 'Cellules dont la barre est masquée : {count}', 'Células com a barra ocultada: {count}'],
   'Pokaż we wszystkich': ['Show in all', 'In allen anzeigen', 'Mostrar en todas', 'Afficher partout', 'Mostrar em todas'],
   'Czas działania serwera: {time}': ['Server uptime: {time}', 'Laufzeit des Servers: {time}', 'Tiempo activo del servidor: {time}', 'Temps de fonctionnement du serveur : {time}', 'Tempo ativo do servidor: {time}'],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -1,12 +1,11 @@
 /** Where the user writes to an agent: one field with its pictures, a plus for what else goes in and one button that sends or stops. */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { agentModeSettingsOf, type SendMode, type UserInput } from '../../../shared/chat';
+import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
 import { agentName } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { MAX_DROP_ITEMS } from '../../../shared/pathDrop';
-import { displayCombo, parseDefault } from '../../../shared/shortcuts';
 import { isFileDrag, readFileDrop, type FileDrop } from '../fileDrop';
 import { showTerminalTabs } from '../files';
 import { errorText, tr as say, useI18n } from '../i18n';
@@ -45,6 +44,7 @@ import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, t
 import { isStarting, useThread } from './threadIndex';
 import { heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
+import { modText, sendKeyText, useSendKey } from './sendKey';
 import { chatWire } from './wire';
 import './composer.css';
 
@@ -144,7 +144,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const choices = isSlash || isListed ? [...slashPrompts(place.projectId, query), ...slashSkills(skills ?? [], provider ?? '', query)] : [];
   const picked = enterChoice(choices, text.slice(1));
   const isLocked = starting || due;
-  const sendKey = useStore((st) => agentModeSettingsOf(st.s.settings).sendKey);
+  const sendKey = useSendKey();
 
   const fieldRef = useCallback((el: HTMLTextAreaElement | null) => {
     field.current = el;
@@ -169,7 +169,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   }, [id, seed, isLocked, later]);
 
   const isEmpty = unseen.length > 0 || !text.trim() && attachments.length === 0 && !waits;
-  const laterKey = displayCombo(parseDefault(sendKey === 'modEnter' ? 'Mod+Shift+Enter' : 'Mod+Enter', window.mc.platform)!, window.mc.platform);
+  const laterKey = modText(sendKey === 'modEnter' ? 'Mod+Shift+Enter' : 'Mod+Enter');
   /** Nothing that could be sent, so the one button stops the agent. */
   const isStopMain = stop !== undefined && !isLocked && !text.trim() && attachments.length === 0 && !waits;
 
@@ -420,7 +420,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
           />
         ) : (
           <Button
-            key="send" variant="primary" size="lg" icon="arrow-up" className="chat-composer__round" aria-label={sendName} title={sendName}
+            key="send" variant="primary" size="lg" icon="arrow-up" className="chat-composer__round" aria-label={sendName} title={`${sendName} (${sendKeyText(sendKey)})`}
             loading={isLocked} disabled={isEmpty} testId="chat-send" onClick={() => send()}
           />
         )}

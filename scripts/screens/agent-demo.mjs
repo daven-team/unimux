@@ -359,6 +359,15 @@ async function settingsSection(app, section) {
   await app.parkMouse();
 }
 
+/** A list of Settings > Zaawansowane, on the page of its row. */
+async function openSettingsPage(app, row) {
+  await settingsSection(app, 'advanced');
+  const button = `[data-settings-row="advanced.${row}"] button`;
+  await app.until(has(button), `the row ${row}`);
+  await app.click(button);
+  await app.parkMouse();
+}
+
 export async function openPage(app, id, ready) {
   await toAgent(app);
   const tile = tid(`rail-tile-${id}`);
@@ -508,8 +517,7 @@ export const AGENT_SCREENS = [
   }, async (app) => { if (await app.evaluate(has(tid('agent-editor-cancel')))) await app.click(tid('agent-editor-cancel')); }),
   screen('skills', (app) => openPage(app, 'skills', tid('skills-page'))),
   screen('mcp-servers', (app) => openPage(app, 'mcpServers', tid('mcp-servers-page'))),
-  screen('settings', async (app) => { await toAgent(app); await settingsSection(app, 'agentMode'); await sleep(500); }),
-  screen('settings-skills', async (app) => { await toAgent(app); await settingsSection(app, 'skills'); await sleep(500); }),
+  screen('settings', async (app) => { await toAgent(app); await settingsSection(app, 'chat'); await sleep(500); }),
   // The change an agent asks for, as the core sends it.
   screen('confirm-diff', async (app) => {
     await toAgent(app);
@@ -539,9 +547,8 @@ export const AGENT_SCREENS = [
   screen('settings-trusted', async (app) => {
     await fakeChat(app, 'trustedFolders', ['C:/Projekty/atlas', 'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/sklep-internetowy/aplikacje/panel-administracyjny', 'D:/Praca/raporty']);
     await toAgent(app);
-    await settingsSection(app, 'agents');
+    await openSettingsPage(app, 'trustedFolders');
     await app.until(has(tid('trusted-folder')), 'the trusted folders');
-    await app.evaluate(`(${q('[data-settings-row="agents.trustedFolders"]')}.scrollIntoView({ block: 'center' }), true)`);
     await sleep(500);
   }, restoreChat),
   consentScreen('consent-folder', { argv: ['node', 'scripts/returns.mjs', '--szablony', 'szablony/zwroty'], files: [scriptFile('scripts/returns.mjs', RETURNS_SCRIPT)], uncoveredFolders: ['szablony/zwroty'] }),
@@ -564,7 +571,7 @@ export const AGENT_SCREENS = [
     await app.parkMouse();
     await sleep(800);
   }),
-  ...orchestrationScreens({ screen, openPage, settingsSection, toAgent, sleep, q, has, tid, tidStart }),
+  ...orchestrationScreens({ screen, openPage, settingsSection, openSettingsPage, toAgent, sleep, q, has, tid, tidStart }),
 ];
 
 /** Agent mode in front again, nothing over it. */

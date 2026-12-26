@@ -32,6 +32,8 @@ import { useShortcuts } from './shortcuts';
 import { useAppliedAppearance } from './appearanceHooks';
 import { TabSwitcher } from './components/TabSwitcher';
 import { getS, getUi, setUi, toast, update, useStore } from './store';
+import { followUnsavedState } from './settings/notSaved';
+import { followFontSize } from './terminals/fontSize';
 import { terminals } from './terminals/TerminalManager';
 import { isPermissionAnswer } from '../../shared/permissionAction';
 import { adjacentGridCells } from '../../shared/webglPool';
@@ -118,11 +120,12 @@ async function bootSteps(): Promise<void> {
   window.mc.startupMark?.('renderer-boot');
 }
 
-/** Settings > Terminal > scrollback applies to every terminal, the open ones included. */
+/** The size of the scrollback applies to every terminal, the open ones included, and so does the size of the text. */
 function followScrollback(): void {
   terminals.setScrollback(getS().settings.scrollbackLines);
   if (scrollbackFollowed) return;
   scrollbackFollowed = true;
+  followFontSize();
   useStore.subscribe((st, prev) => {
     if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines);
   });
@@ -148,6 +151,7 @@ function listenEarly(): void {
   followDetachedStatuses();
   terminals.setWindowsBuild(window.mc.windowsBuild);
   window.mc.on('state:changed', (change) => useStore.getState().applyChange(change));
+  followUnsavedState(tr);
   // A cell that disappears from the state (closed by main, MCP, a resync) loses its terminal, whichever way the state arrived.
   useStore.subscribe((st, prev) => {
     if (st.s.projects === prev.s.projects) return;

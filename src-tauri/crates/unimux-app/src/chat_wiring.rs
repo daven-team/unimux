@@ -28,7 +28,6 @@ use unimux_core::i18n::translate;
 use unimux_core::usage::{UsageObservation, UsageSink};
 use unimux_git::Worktree;
 use unimux_mcp::approval::{ApprovalBridge, thread_key};
-use unimux_mcp::automation::agent_tools_on;
 use unimux_mcp::catalog::{McpClientKind, TokenPurpose};
 use unimux_mcp::unasked::OwnRead;
 use unimux_providers::blocklist::BlockEntry;
@@ -427,7 +426,7 @@ impl ChatDeps for AppChatDeps {
         let state = ctx.state.get();
         // Pi takes no MCP servers.
         let transport = self.descriptor(&thread.provider)?.agent?.transport;
-        let has_tools = transport != AgentTransport::PiRpc && !mcp.url.is_empty() && agent_tools_on(&state);
+        let has_tools = transport != AgentTransport::PiRpc && !mcp.url.is_empty();
         Some(app_layer::compose(&Facts {
             name: app_layer::name_of(thread),
             shown: crate::catalog_wiring::shown_name(&ctx, &thread.agent_ref),

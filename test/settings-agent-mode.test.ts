@@ -5,20 +5,16 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AGENT_MODE_DEFAULTS, type AgentModeSettings } from '../src/shared/chat';
 import { defaultState } from '../src/shared/state';
 import type { Settings } from '../src/shared/types';
-import { axeViolations, blur, mount, typeInto, type Mounted } from './helpers/dom';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files (the registry loads them).
 const src = '../src/renderer/src/';
-const { AGENT_MODE_ROWS, AGENT_MODE_RANGES, setAgentModeField } = (await import(/* @vite-ignore */ `${src}agent/agentModeSettings`)) as {
-  AGENT_MODE_ROWS: ReadonlyArray<{ id: string }>;
+const { AGENT_MODE_RANGES, setAgentModeField } = (await import(/* @vite-ignore */ `${src}agent/agentModeSettings`)) as {
   AGENT_MODE_RANGES: Record<'maxLiveSessions' | 'idleStopMinutes' | 'approvalTimeoutMinutes' | 'archiveAfterDays', { min: number; max: number }>;
   setAgentModeField: <K extends keyof AgentModeSettings>(settings: Settings, key: K, value: AgentModeSettings[K]) => Settings;
 };
 
-describe('Settings > Tryb Agent', () => {
-  it('declares its rows in order', () => {
-    expect(AGENT_MODE_ROWS.map((r) => r.id)).toEqual(['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay']);
-  });
+describe('the settings of the chats', () => {
   it('clamps through the agent mode normalizer and never stores full access as default', () => {
     const s = defaultState('win32').settings;
     expect(setAgentModeField(s, 'idleStopMinutes', 500).agentMode?.idleStopMinutes).toBe(120);
@@ -38,66 +34,61 @@ describe('Settings > Tryb Agent', () => {
   });
 });
 
-describe('the section', { timeout: 60_000 }, () => {
+describe('Settings > Czaty', { timeout: 60_000 }, () => {
   let React: any; let store: any; let Section: any; let SectionContext: any;
   let view: Mounted;
   const saved = (): Settings => store.getS().settings;
-  const row = (id: string) => view.container.querySelector(`[data-settings-row="agentMode.${id}"]`) as HTMLElement;
-  const numberOf = (id: string) => row(id).querySelector('input') as HTMLInputElement;
+  const radios = (id: string) => [...view.container.querySelectorAll<HTMLElement>(`[data-settings-row="chat.${id}"] [role=radio]`)];
+  const picked = (id: string) => radios(id).find((el) => el.getAttribute('aria-checked') === 'true')?.textContent;
   const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
   beforeAll(async () => {
     Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined) } });
     React = await import('react');
     store = await import(/* @vite-ignore */ `${src}store`);
-    ({ AgentModeSection: Section } = await import(/* @vite-ignore */ `${src}settings/sections/AgentModeSection`));
+    ({ ChatSection: Section } = await import(/* @vite-ignore */ `${src}settings/sections/ChatSection`));
     ({ SettingsSectionContext: SectionContext } = await import(/* @vite-ignore */ `${src}components/SettingRow`));
   }, 60_000);
   beforeEach(async () => {
     store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined } }));
-    view = await mount(React.createElement(SectionContext.Provider, { value: 'agentMode' }, React.createElement(Section)));
+    view = await mount(React.createElement(SectionContext.Provider, { value: 'chat' }, React.createElement(Section)));
   });
   afterEach(() => view.unmount());
 
-  it('shows every declared row in order with the defaults and no accessibility errors', async () => {
-    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row')))
-      .toEqual(AGENT_MODE_ROWS.map((r) => `agentMode.${r.id}`));
-    expect(row('defaultPermission').querySelector('[aria-checked="true"]')?.textContent).toBe('Ask');
-    expect(['maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays'].map((id) => numberOf(id).value)).toEqual(['6', '10', '30', '14']);
+  it('three choices with the defaults and no accessibility errors', async () => {
+    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'))).toEqual(['chat.send-key', 'chat.defaultPermission', 'chat.turnSteps']);
+    expect(['send-key', 'defaultPermission', 'turnSteps'].map(picked)).toEqual(['Enter', 'Ask', 'Folded']);
     expect(await axeViolations(view.container)).toEqual([]);
   });
-  it('saves the permission and the numbers, clamped', async () => {
-    expect([...row('defaultPermission').querySelectorAll('[role=radio]')].map((el) => el.textContent)).toEqual(['Ask', 'Auto in project']);
-    await click(row('defaultPermission').querySelectorAll('[role=radio]')[1]);
-    await typeInto(numberOf('maxLiveSessions'), '99');
-    await blur(numberOf('maxLiveSessions'));
-    await typeInto(numberOf('archiveAfterDays'), '0');
-    await blur(numberOf('archiveAfterDays'));
-    expect(saved().agentMode).toEqual({ ...AGENT_MODE_DEFAULTS, defaultPermission: 'auto', maxLiveSessions: 16, archiveAfterDays: 0 });
-  });
-  it('saves a limit of agents starting agents beside the other settings', async () => {
-    await typeInto(numberOf('capsPerMinute'), '3');
-    await blur(numberOf('capsPerMinute'));
-    expect(saved().agentMode).toEqual({ ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perMinute: 3 } });
+  it('saves each of them beside the others; the default key takes its value away again', async () => {
+    await click(radios('send-key')[1]);
+    expect(saved().agentMode?.sendKey).toBe('modEnter');
+    expect(picked('send-key')).toBe('Ctrl+Enter');
+    await click(radios('defaultPermission')[1]);
+    await click(radios('turnSteps')[1]);
+    expect(saved().agentMode).toMatchObject({ ...AGENT_MODE_DEFAULTS, sendKey: 'modEnter', defaultPermission: 'auto', turnSteps: 'open' });
+    await click(radios('send-key')[0]);
+    expect(saved().agentMode?.sendKey).toBeUndefined();
   });
   it('folds the steps of a finished turn until the user wants them open', async () => {
     const { turnStepsOf } = await import('../src/shared/chat');
-    const buttons = () => [...row('turnSteps').querySelectorAll('button')];
-    expect(turnStepsOf(saved())).toBe('folded');
-    expect(buttons().map((b) => b.textContent)).toEqual(['Folded', 'Open']);
-    await click(buttons()[1]);
-    expect(turnStepsOf(saved())).toBe('open');
     expect(turnStepsOf({ agentMode: { turnSteps: 'newer' } })).toBe('folded');
-    // Another field of the section leaves it alone.
+    // Another field leaves the choice alone.
+    await click(radios('turnSteps')[1]);
     expect(turnStepsOf(setAgentModeField(saved(), 'archiveAfterDays', 3))).toBe('open');
   });
 });
 
-describe('the registry entry', () => {
-  it('is in the agents group behind the agentMode feature', async () => {
-    const { SETTINGS_SECTIONS } = await import(/* @vite-ignore */ `${src}settings/registry`);
-    const section = SETTINGS_SECTIONS.find((s: { id: string }) => s.id === 'agentMode');
-    expect(section).toMatchObject({ titleKey: 'Tryb Agent', icon: 'chat', group: 'agents', feature: 'agentMode' });
-    expect(section.rows).toEqual(AGENT_MODE_ROWS);
+describe('the key that sends', () => {
+  it('is Enter without Shift, or the one with Ctrl, on a Mac with Cmd', async () => {
+    const { isSending, sendKeyText } = await import(/* @vite-ignore */ `${src}agent/sendKey`);
+    const key = (over: object = {}) => ({ ctrlKey: false, metaKey: false, shiftKey: false, ...over });
+    expect([isSending(key(), undefined), isSending(key({ shiftKey: true }), undefined)]).toEqual([true, false]);
+    expect([isSending(key(), 'modEnter'), isSending(key({ ctrlKey: true }), 'modEnter'), isSending(key({ metaKey: true }), 'modEnter')]).toEqual([false, true, false]);
+    expect([sendKeyText(undefined), sendKeyText('modEnter')]).toEqual(['Enter', 'Ctrl+Enter']);
+    const { mc } = window as any;
+    Object.assign(window, { mc: { ...mc, platform: 'darwin' } });
+    expect([isSending(key({ ctrlKey: true }), 'modEnter'), isSending(key({ metaKey: true }), 'modEnter')]).toEqual([false, true]);
+    Object.assign(window, { mc });
   });
 });

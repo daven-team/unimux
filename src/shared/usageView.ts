@@ -18,7 +18,7 @@ export type UsageFilters = { providers?: string[]; projectId?: string; agentRef?
 /** One figure of the hero; `value` is `null` when it is not known. */
 export type HeroFigure = { id: 'api' | 'tokens' | 'cache' | 'paid' | 'saved' | 'value'; label: MessageKey; value: string | null };
 
-export type UsageBanner = { tone: 'info' | 'warning'; key: MessageKey; params: Record<string, string> };
+export type UsageBanner = { tone: 'info' | 'warning'; key: MessageKey; params: Record<string, string>; canChoosePlan?: boolean };
 
 export type UsageFilterOption = { value: string; label: string };
 export type UsageFilterOptions = { providers: UsageFilterOption[]; projects: UsageFilterOption[]; agents: UsageFilterOption[] };
@@ -193,7 +193,8 @@ export function usageBanners(report: UsageReport, status: LedgerStatus, provider
   if (report.unknownPlans?.length) {
     out.push({
       tone: 'warning',
-      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują. Plan możesz wybrać w Ustawieniach, w sekcji Użycie.',
+      key: 'Nie wiadomo, ile kosztuje plan {providers}, więc „Faktycznie płacisz”, oszczędność i wartość za 1 $ go nie obejmują.',
+      canChoosePlan: true,
       params: { providers: unique(report.unknownPlans.map(providerName)) },
     });
   }

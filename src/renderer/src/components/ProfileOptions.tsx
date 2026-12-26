@@ -7,7 +7,7 @@ import './profileOptions.css';
 
 export function ProfileOptions({ profile, onChange }: { profile: Profile; onChange(args: string): void }) {
   const { tr } = useI18n();
-  if (profile.cli === 'shell') return <p className="settings-note">{tr('Profil powłoki uruchamia zwykły terminal, bez opcji agenta.')}</p>;
+  if (profile.cli === 'shell') return null;
   const presets = presetsFor(profile.cli);
   const command = commandPreview(profile.cli, profile.args);
   const argsId = `settings-profile-args-${profile.id}`;
@@ -27,10 +27,10 @@ export function ProfileOptions({ profile, onChange }: { profile: Profile; onChan
           </label>
         ))}
       </div>
-      <Field label={tr('Własne argumenty')} htmlFor={argsId} hint={tr('Dopisywane do polecenia przy każdym starcie komórki z tym profilem, np. --model opus.')}>
+      <Field label={tr('Własne argumenty')} htmlFor={argsId} hint={tr('Dopisywane do polecenia przy każdym starcie komórki, np. --model opus.')}>
         <Input id={argsId} className="profile-args" aria-label={tr('argumenty CLI')} placeholder={tr('argumenty CLI')} value={profile.args} onChange={onChange} />
       </Field>
-      <div className="profile-command" title={tr('Tym poleceniem startuje komórka z tym profilem')}><span>{tr('Polecenie')}</span><code>{command}</code></div>
+      <div className="profile-command" title={tr('Tym poleceniem startuje komórka')}><span>{tr('Polecenie')}</span><code>{command}</code></div>
     </div>
   );
 }

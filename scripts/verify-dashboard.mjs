@@ -6,7 +6,7 @@
 //   3. `setRefresh` shows the command, the program behind it and the script itself, and answers when the user allows them;
 //   4. the script then writes its value on the card;
 //   5. a changed script does not run: the card needs a new consent, the question says what changed, and Deny keeps the value;
-//   6. Settings > Pulpit lists the script, and its pause of every script stops an allowed one;
+//   6. Settings > Zaawansowane > Skrypty kart lists the script, and its pause of every script stops an allowed one;
 //   7. a card the user removes is gone for its agent too;
 //   8. a Markdown page an agent makes gets a tab: its chart is drawn, its remote picture is only named and its link asks first;
 //   9. nothing is new in the real profile.
@@ -36,7 +36,7 @@ const COUNT_3 = "console.log(JSON.stringify({value: 3, caption: 'files'}))";
 /** Prints another value and leaves a file, so a run is seen even when its result is not. */
 const COUNT_4 = "require('fs').writeFileSync('ran-4.txt', ''); console.log(JSON.stringify({value: 4, caption: 'files'}))";
 const NODE = join(dirname(process.execPath), win ? 'node.exe' : 'node');
-const PAUSE_ALL = '[data-settings-row="dashboard.scriptsPaused"] [role="switch"]';
+const PAUSE_ALL = '[data-settings-row="advanced.scriptsPaused"] [role="switch"]';
 
 requireBuild();
 
@@ -200,9 +200,11 @@ async function run() {
   assert.deepEqual(await second.answered, { ok: true, consent: 'allowed', firstRun: 'ok' });
   await until(shows(4), 'the value of the changed script', 10000);
   await press('titlebar-settings');
-  await press('settings-section-dashboard');
+  await press('settings-section-advanced');
+  await until(`!!document.querySelector('[data-settings-row="advanced.scripts"] button')`, 'the row of the scripts');
+  await ev(`(document.querySelector('[data-settings-row="advanced.scripts"] button').click(), true)`);
   const row = element(`dashboard-script-${cardId}`);
-  await until(`${row}?.textContent.includes(${js(`node ${SCRIPT}`)}) && ${row}.textContent.includes('Zgoda udzielona')`, 'the script in Settings > Pulpit');
+  await until(`${row}?.textContent.includes(${js(`node ${SCRIPT}`)}) && ${row}.textContent.includes('Zgoda udzielona')`, 'the script in Settings > Zaawansowane > Skrypty kart');
   // Allowed and not paused it starts, so the next answer comes from the pause.
   assert.deepEqual(await refreshNow(cardId), { ok: true });
   await until(`document.querySelector(${js(PAUSE_ALL)})?.getAttribute('aria-checked') === 'false'`, 'the pause of every script');
@@ -211,7 +213,7 @@ async function run() {
   assert.deepEqual(await refreshNow(cardId), { ok: false });
   await sleep(500);
   assert.equal(await present('consent-dialog'), false, 'a paused script asks');
-  ok('Settings > Pulpit lists the script, and the pause of every script stops it');
+  ok('Settings > Zaawansowane > Skrypty kart lists the script, and the pause of every script stops it');
 
   await openDashboard();
   await until(`!!${element(card)}?.querySelector('[aria-haspopup="menu"]')`, 'the menu button of the card');

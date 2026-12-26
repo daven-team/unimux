@@ -1,4 +1,4 @@
-// Settings, section "Użycie" (1.3.0, plan 07): what each account's plan costs a month (`settings.usagePlans`), where the
+// Settings, page "Historia użycia": what each account's plan costs a month (`settings.usagePlans`), where the
 // usage history starts and the reset of the usage log. The row ids are declared in settings/registry.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { ProviderIcon } from '../../components/ProviderIcons';
@@ -150,11 +150,11 @@ export function UsageSection() {
       </SettingsCard>
     </SettingsRowSection>
     <SettingsGroup>
-      <SettingRow rowId="history" title={tr('Historia użycia')} hint={status?.readOnly ? tr('Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.') : undefined}>
+      <SettingRow rowId="history" title={tr('Zapisana historia')} hint={status?.readOnly ? tr('Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.') : undefined}>
         <span className="usage-history-from">{history()}</span>
       </SettingRow>
-      <SettingRow rowId="reset" title={tr('Dziennik użycia zostanie wyczyszczony i wczytany ponownie z rozmów na dysku. Dane trybu Agent sprzed tej chwili znikną.')}>
-        <Button variant="danger" icon="refresh" loading={resetting} disabled={status?.readOnly} onClick={() => { void reset(); }}>{tr('Wyczyść dziennik i wczytaj od nowa')}</Button>
+      <SettingRow rowId="reset" title={tr('Wyczyść dziennik i wczytaj od nowa')}>
+        <Button aria-label={tr('Wyczyść dziennik i wczytaj od nowa')} loading={resetting} disabled={status?.readOnly} onClick={() => { void reset(); }}>{tr('Wyczyść')}</Button>
       </SettingRow>
     </SettingsGroup>
   </>;

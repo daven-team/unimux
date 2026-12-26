@@ -360,7 +360,7 @@ async fn initializes_with_a_role_aware_instruction_and_workers_see_none_of_the_c
     h.service.change(|s| s["settings"]["delegation"] = json!({ "mode": "ask", "maxAgents": 4 }));
     let init = h.post(&lead, support::init(json!({}))).await.json();
     assert!(init["result"]["instructions"].as_str().unwrap().contains("only when the user asked to delegate"));
-    // 1.2.8: a cell whose role is gone is a member (app tools, no team tools) while unimux tools for agents are on.
+    // 1.2.8: a cell whose role is gone is a member (app tools, no team tools).
     h.service.change(|s| s["projects"][0]["tabs"][0]["cells"][2]["role"] = Value::Null);
     let plain = h.server.issue_token(REVIEWER);
     let init = h.post(&plain, support::init(json!({}))).await.json();
@@ -369,8 +369,8 @@ async fn initializes_with_a_role_aware_instruction_and_workers_see_none_of_the_c
     let list = h.post(&plain, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.json();
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["get_context", "help"]);
-    // With the switch off it gets the disabled text and no tools.
-    h.service.change(|s| s["settings"]["agentTools"] = json!(false));
+    // A cell that became a shell gets the disabled text and no tools.
+    h.service.change(|s| s["projects"][0]["tabs"][0]["cells"][2]["profileId"] = json!("shell"));
     let init = h.post(&plain, support::init(json!({}))).await.json();
     assert_eq!(init["result"]["instructions"], "Unimux MCP is disabled for this cell.");
     let list = h.post(&plain, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.json();
@@ -543,7 +543,7 @@ async fn a_token_lists_the_catalog_variant_of_its_client() {
 async fn a_dashboard_page_of_the_largest_size_passes_the_server() {
     const PAGE_MAX: usize = 524_288;
     let app = FakeApp::new();
-    let service = FakeAutomation::with_state(unimux_mcp::bench::bench_state(true));
+    let service = FakeAutomation::with_state(unimux_mcp::bench::bench_state());
     let server = McpServer::new(McpTools::with_app(Arc::new(service), Arc::new(app.clone())), Config::default());
     server.start().await.unwrap();
     let addr = server.url().unwrap().trim_start_matches("http://").trim_end_matches("/mcp").to_string();

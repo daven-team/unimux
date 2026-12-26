@@ -14,8 +14,8 @@
 //!    `prompts/<cell>-<seq36>.txt`;
 //!    1.3.0: a resume takes the conversation for the cell (`AppContext::ownership`) and is refused while a chat thread holds
 //!    it;
-//! 5. Claude cells bypass the proxy for 127.0.0.1; role cells, and 1.2.8 cells without a role while Settings > Agents
-//!    allows unimux tools for agents, get their MCP access (a 0600 config file for Claude, the token variable for Codex;
+//! 5. Claude cells bypass the proxy for 127.0.0.1; cells with a role or without
+//!    one get their MCP access (a 0600 config file for Claude, the token variable for Codex;
 //!    otherwise the cell's MCP access ends), 1.3.0: Claude and Codex cells the user's own MCP servers with or without it
 //!    (their secrets as variables only), Codex its notify hook, a coordinator its delegation rules (unless the user's
 //!    Codex config sets its own developer_instructions), cells with unimux's MCP the exit URL of the reset tail;
@@ -676,11 +676,10 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         bypass_proxy_for_hooks(&mut env, PLATFORM);
     }
     // The token reaches Claude through its per-cell --mcp-config file only; Codex can only read it from a variable. 1.2.8:
-    // a cell without a role gets it too while Settings > Agents allows unimux tools for agents (app tools, no team tools).
+    // a cell without a role gets it too (app tools, no team tools).
     // Providers beyond Claude and Codex get MCP through Agent mode only.
-    let has_mcp = profile_cli != "shell"
-        && provider.is_none()
-        && find_cell(&state, cell).is_some_and(|c| unimux_mcp::automation::mcp_cell(&state, c));
+    let has_mcp =
+        profile_cli != "shell" && provider.is_none() && find_cell(&state, cell).is_some_and(unimux_mcp::automation::mcp_cell);
     let server = crate::commands::mcp::server();
     let unimux = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
         (true, Some((server, url))) => Some((url, server.issue_token_for(cell, mcp_client(&plan)))),

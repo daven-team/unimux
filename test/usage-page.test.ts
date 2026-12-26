@@ -206,6 +206,13 @@ describe('UsagePage', () => {
     expect(readReport).toHaveBeenCalledTimes(3);
     expect(readStatus).toHaveBeenCalledTimes(3);
   });
+  it('a plan nobody knows the price of is chosen from the note about it', async () => {
+    readReport.mockResolvedValue({ ...report, unknownPlans: ['codex'] });
+    mounted = await mount(h(UsagePage));
+    await click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Wybierz plan')!);
+    const { useStore } = await import(/* @vite-ignore */ `${base}store`);
+    expect(useStore.getState().ui.settingsSection).toMatchObject({ section: 'advanced', row: 'plans' });
+  });
   it('stops listening when it closes', async () => {
     mounted = await mount(h(UsagePage));
     expect(listeners.size).toBe(1);

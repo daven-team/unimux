@@ -727,7 +727,7 @@ export function replaceKeyErrorKey(error: ReplaceKeyError): MessageKey {
 }
 
 /** Short text for any read-only vault (unreadable, damaged or newer); Settings > SSH explains the cause with the file path. */
-export const READ_ONLY_VAULT_HINT: MessageKey = 'Sejf SSH jest tylko do odczytu - szczegóły w Ustawienia > SSH';
+export const READ_ONLY_VAULT_HINT: MessageKey = 'Sejf SSH jest tylko do odczytu - szczegóły w Ustawienia > Zaawansowane';
 
 export const storageLabel = (storage: SshVaultInfo['storage']): MessageKey =>
   storage === 'dpapi' ? 'Szyfrowanie: Windows (DPAPI)' : storage === 'keychain' ? 'Szyfrowanie: pęk kluczy macOS' : 'Szyfrowanie: niedostępne';

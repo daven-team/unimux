@@ -54,6 +54,12 @@ const LAYOUT = `(() => {
 })()`;
 
 /** A screenshot of the area around the bar (and an open card or menu). */
+/** Settings > Zaawansowane with the other changed settings open. */
+async function openLeftovers(app) {
+  await app.click('[data-testid="settings-section-advanced"]');
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the other changed settings');
+  if (await app.evaluate(`document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]').getAttribute('aria-expanded') === 'false'`)) await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
+}
 async function shotBar(app, name, extra = 0) {
   const r = await app.evaluate(`(() => { const b = document.querySelector('[data-testid="ssh-bar"]').closest('[data-testid^="cell-"][data-cell-id]').getBoundingClientRect(); return { x: b.left, y: b.bottom - ${180 + extra}, width: b.width, height: ${180 + extra} }; })()`);
   mkdirSync(SHOTS, { recursive: true });
@@ -171,18 +177,6 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await sleep(7000);
   const h1 = await app.evaluate(CALLS);
   check(h1 === h0, `no runs while the grid is hidden (${h1 - h0})`);
-  await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
-  await app.until(`!!document.querySelector('#settings-ssh-bar')`, 'bar setting');
-  check(await app.evaluate(`document.querySelector('#settings-ssh-bar').getAttribute('aria-checked') === 'true'`), 'bar on by default');
-  await app.evaluate(`document.querySelector('#settings-ssh-bar').scrollIntoView({ block: 'center' }), true`);
-  await app.screenshot('ssh-bar-settings.png');
-  // The uptime has its own switch among the items.
-  const UPTIME_BOX = `document.querySelector('[data-testid="ssh-bar-setting-items"] [role="checkbox"][data-item="uptime"]')`;
-  check(await app.evaluate(`${UPTIME_BOX}?.getAttribute('aria-checked') === 'true'`), 'uptime switch in Settings, on');
-  await app.evaluate(`${UPTIME_BOX}.click(), true`);
-  await app.until(`window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime === false`, 'uptime switched off');
-  await app.evaluate(`${UPTIME_BOX}.click(), true`);
-  await app.until(`window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime === true`, 'uptime switched on again');
   await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
   await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
   await app.until(`(${CALLS}) > ${h1}`, 'runs again once visible', 5000);
@@ -244,14 +238,15 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'context menu (hide)');
   await app.click('[data-testid="context-menu"] button', 'Ukryj pasek w tej komórce');
   await app.until(`!${BAR}`, 'bar hidden');
+  check(await app.evaluate(`document.body.textContent.includes('Pasek ukryty. Przywrócisz go w Ustawienia > Zaawansowane > Inne zmienione ustawienia.')`), 'the toast names the way back');
   const g0 = await app.evaluate(CALLS);
   await sleep(4000);
   check((await app.evaluate(CALLS)) === g0, 'no runs while the bar is hidden');
   await app.click('button[aria-label="Ustawienia"]');
   await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page 2');
-  await app.click('[data-testid="settings-nav"] [role=tab]', 'SSH');
-  await app.until(`[...document.querySelectorAll('[data-settings-row="ssh.cells-with-the-bar-hidden"] button')].some((b) => b.textContent === 'Pokaż we wszystkich')`, 'show again button');
-  await app.click('[data-settings-row="ssh.cells-with-the-bar-hidden"] button', 'Pokaż we wszystkich');
+  await openLeftovers(app);
+  await app.until(`[...document.querySelectorAll('[data-settings-row="advanced.cells-with-the-bar-hidden"] button')].some((b) => b.textContent === 'Pokaż we wszystkich')`, 'show again button');
+  await app.click('[data-settings-row="advanced.cells-with-the-bar-hidden"] button', 'Pokaż we wszystkich');
   await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
   await app.until(`!!${BAR} && ${TEXT('[data-testid="ssh-bar-mem"]')} !== null`, 'bar back', 10000);
 

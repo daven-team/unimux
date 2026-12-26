@@ -15,7 +15,8 @@ export interface SyncDeps {
   setTimer(fn: () => void, ms: number): unknown;
   /** The state to show changed. */
   onState(state: AppState): void;
-  onError?(error: unknown): void;
+  /** `edit`: the change that was refused; the state shown is without it again. */
+  onError?(error: unknown, edit?: StateEdit): void;
 }
 
 /** After an ack whose revision the patches have not reached yet, wait this long for the patch before asking for a snapshot. */
@@ -45,7 +46,7 @@ export class StateSync {
     this.optimistic.stage(edit);
     this.deps.transport.applyEdit(pruneEdit(edit)).then(
       (ack) => this.onAck(edit.id, ack),
-      (error) => { this.deps.onState(this.optimistic.reject(edit.id)); this.deps.onError?.(error); },
+      (error) => { this.deps.onState(this.optimistic.reject(edit.id)); this.deps.onError?.(error, edit); },
     );
   }
 

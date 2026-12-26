@@ -30,7 +30,8 @@ import { normalizePromptQueue } from './promptQueue';
 import { normalizeSqlAskFunctions } from './sqlAskFunctions';
 import { normalizeCustomProviders, normalizeDefaultModel, normalizeDefaultProvider, normalizeEndpoints, normalizeProviderPrefsMap, type CustomProvider, type EndpointProvider, type ProviderId, type ProviderPrefs } from './providers';
 import { DEFAULT_APP_MODE, normalizeAppMode } from './appMode';
-import { normalizeAgentModeSettings } from './chat';
+import { AGENT_MODE_DEFAULTS, normalizeAgentModeSettings } from './chat';
+import { mergeStateEdit } from './stateEdits';
 import { normalizeUsagePlans } from './usageLedger';
 import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
@@ -405,6 +406,19 @@ export function moveNote(s: AppState, id: string, targetId: string | null, edge:
 }
 export const removeNote = (s: AppState, id: string): AppState => ({ ...s, notes: s.notes.filter((x) => x.id !== id) });
 export const updateSettings = (s: AppState, patch: Partial<Settings>): AppState => ({ ...s, settings: { ...s.settings, ...patch } });
+
+/** Whether an edit is a change of the settings and of nothing else. */
+export const changesOnlySettings = ({ base, next }: { base: AppState; next: AppState }): boolean =>
+  base.settings !== next.settings && (Object.keys({ ...base, ...next }) as (keyof AppState)[]).every((key) => key === 'settings' || base[key] === next[key]);
+
+/** Makes a change of the settings once more, only in the fields it changed: what was set meanwhile stays, also in the same group. */
+export function repeatSettings(state: AppState, { base, next }: { base: AppState; next: AppState }): AppState {
+  const before: Record<string, unknown> = { ...base.settings };
+  const now: Record<string, unknown> = { ...state.settings };
+  // A group this change was the first to write stood for its defaults until then.
+  for (const [key, group] of Object.entries(next.settings)) if (before[key] === undefined && isRecord(group) && isRecord(now[key])) before[key] = key === 'agentMode' ? AGENT_MODE_DEFAULTS : {};
+  return mergeStateEdit(state, { base: { ...base, settings: before as unknown as Settings }, next });
+}
 
 /**
  * Turns a provider on or off (`settings.providers[id].enabled`). Turning it on also gives it a cell profile

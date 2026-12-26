@@ -5,24 +5,27 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined } }));
+const { setFontSize, previewSound } = vi.hoisted(() => ({ setFontSize: vi.fn(), previewSound: vi.fn(async () => true) }));
+vi.mock('../src/renderer/src/alerts', () => ({ previewSound, previewVolume: vi.fn(async () => undefined) }));
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { setFontSize, xterm: () => null, holdFits: () => () => undefined, focus: () => undefined } }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let react: any; let store: any; let row: any;
+let react: any; let store: any; let row: any; let toastRows: any; let clearToasts: any;
 let view: Mounted | null = null;
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
     platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}),
-    chat: { trustedFolders: async () => [] },
+    chat: { trustedFolders: async () => ['C:/a', 'C:/b'] }, ssh: { storageStatus: async () => ({ vaultFile: 'v', vaultReadOnly: false, knownHostsFile: 'k', knownHostsReadOnly: false }) }, dashboard: { scripts: async () => [] },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
   Element.prototype.scrollIntoView = () => {};
   react = await import('react');
   store = await load('store');
   row = await load('components/SettingRow');
+  ({ toastRows, clearToasts } = await load('ui/Toast'));
 }, 60_000);
 
 const settings = () => store.getS().settings;
@@ -36,57 +39,123 @@ async function show(path: string, name: string, section: string): Promise<HTMLEl
 }
 const old = (box: Element) => box.querySelectorAll('.btn, .setting-switch, .muted, .input, .select, input[type=checkbox], input[type=number]').length;
 
-beforeEach(() => set({}));
+beforeEach(() => { clearToasts(); return set({}); });
 afterEach(async () => { await view?.unmount(); view = null; });
 
-describe('Settings > Wygląd', () => {
-  it('saves the cell gap, the density and the font size and marks its rows', async () => {
-    await set({ appearance: undefined, fontSize: 13 });
+describe('Settings sections on the primitives', () => {
+  const rows = (box: HTMLElement) => [...box.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row')!.split('.')[1]);
+
+  it('Wygląd: the density and the size of the text', async () => {
+    await set({ appearance: { cellGap: 12 }, fontSize: 13 });
     const box = await show('settings/sections/AppearanceSection', 'default', 'appearance');
-    expect([...box.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row'))).toEqual(['appearance.cellGap', 'appearance.density', 'appearance.fontSize']);
-    const gap = el<HTMLInputElement>('#settings-cell-gap');
-    expect(gap.value).toBe('10');
-    await press(gap, 'ArrowUp');
-    expect(settings().appearance).toEqual({ cellGap: 12 });
-    await typeInto(gap, '40');
-    await blur(gap);
-    expect(settings().appearance).toEqual({ cellGap: 16 });
-    await press(gap, 'ArrowUp');
-    expect(settings().appearance).toEqual({ cellGap: 16 });
+    expect(rows(box)).toEqual(['density', 'fontSize']);
     await click([...box.querySelectorAll('[role=radio]')].find((r) => r.textContent === 'Zwarta')!);
-    expect(settings().appearance).toEqual({ cellGap: 16, density: 'compact' });
+    // The gap an earlier version had set stays.
+    expect(settings().appearance).toEqual({ cellGap: 12, density: 'compact' });
     await press(el('#settings-font-size'), 'ArrowDown');
     expect(settings().fontSize).toBe(12);
     expect(await axeViolations(box)).toEqual([]);
   });
-});
 
-describe('Settings sections on the primitives', () => {
-  it('Ogólne: the switch and its label toggle, a trusted host goes away by its own button', async () => {
-    await set({ confirmCloseWorking: true, trustedLinkHosts: ['a.example', 'b.example'] });
+  it('the open terminals follow the size of the text, but for those with a size of their own', async () => {
+    const { followFontSize } = await load('terminals/fontSize');
+    const cells = [{ id: 'a', profileId: 'claude', cwd: '' }, { id: 'b', profileId: 'claude', cwd: '', fontSize: 20 }];
+    await act(async () => store.update((s: any) => ({ ...s, projects: [{ id: 'p', name: 'P', path: '', color: '', activeTabId: 't', tabs: [{ id: 't', name: 'T', layout: '1x1', cells }] }] })));
+    followFontSize();
+    await set({ fontSize: 17 });
+    expect(setFontSize.mock.calls).toEqual([['a', 17]]);
+    await act(async () => store.update((s: any) => ({ ...s, projects: [] })));
+  });
+
+  it('a setting that could not be saved has its old value again and is offered once more', async () => {
+    await set({ fontSize: 14 });
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ fontSize: 18 }); } finally { mc.applyStateEdit = save; }
+    expect(settings().fontSize).toBe(14);
+    const { text, action } = toastRows().at(-1);
+    expect([text, action.label]).toEqual(['Nie udało się zapisać.', 'Ponów']);
+    // What was changed meanwhile stays.
+    await set({ scrollbackLines: 5000 });
+    await act(async () => action.onClick());
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
+  });
+
+  it('the retry of a refused change leaves the other fields of its group', async () => {
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ alerts: { ...settings().alerts, volume: 0.2 } }); } finally { mc.applyStateEdit = save; }
+    const enabled = !settings().alerts.enabled;
+    await set({ alerts: { ...settings().alerts, enabled } });
+    await act(async () => toastRows().at(-1).action.onClick());
+    expect(settings().alerts).toMatchObject({ volume: 0.2, enabled });
+  });
+
+  it('two refused changes share one button, which makes both', async () => {
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    await set({ fontSize: 14, scrollbackLines: 1000 });
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ fontSize: 18 }); await set({ scrollbackLines: 5000 }); } finally { mc.applyStateEdit = save; }
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([14, 1000]);
+    expect(toastRows()).toHaveLength(1);
+    await act(async () => toastRows()[0].action.onClick());
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
+    // A toast that is gone takes its changes with it.
+    clearToasts();
+    const { sayNotSaved } = await load('settings/notSaved');
+    const once = vi.fn();
+    sayNotSaved((key: string) => key, once);
+    await act(async () => toastRows()[0].action.onClick());
+    expect(once).toHaveBeenCalledOnce();
+    expect(settings().fontSize).toBe(18);
+  });
+
+  it('a state that is not on the disk is told once, tried again at once and told gone', async () => {
+    const { followUnsavedState } = await load('settings/notSaved');
+    const { mc } = window as any;
+    let tell!: (isUnsaved: boolean) => void;
+    const on = mc.on;
+    mc.on = (channel: string, cb: typeof tell) => { if (channel === 'state:unsaved') tell = cb; return () => undefined; };
+    followUnsavedState((key: string) => key);
+    mc.on = on;
+    mc.flushState = vi.fn(async () => false);
+    tell(false);
+    expect(toastRows()).toEqual([]);
+    tell(true); tell(true);
+    expect(toastRows()).toMatchObject([{ text: 'Nie udało się zapisać.', sticky: true, count: 1 }]);
+    await act(async () => toastRows()[0].action.onClick());
+    expect(mc.flushState).toHaveBeenCalledOnce();
+    expect(toastRows()).toHaveLength(1);
+    // Put away by the user, it stays away until the state was saved.
+    clearToasts();
+    tell(true);
+    expect(toastRows()).toEqual([]);
+    tell(false); tell(true);
+    expect(toastRows()).toHaveLength(1);
+    tell(false);
+    expect(toastRows()).toEqual([]);
+  });
+
+  it('Ogólne: the language and the version with its one button', async () => {
     const box = await show('settings/sections/GeneralSection', 'GeneralSection', 'general');
-    const control = el('#settings-confirm-close');
-    expect([control.getAttribute('role'), control.getAttribute('aria-checked')]).toEqual(['switch', 'true']);
-    await click(control);
-    expect(settings().confirmCloseWorking).toBe(false);
-    await click(box.querySelector('label[for="settings-confirm-close"]')!);
-    expect(settings().confirmCloseWorking).toBe(true);
-    await click(box.querySelector('[aria-label="Usuń a.example"]')!);
-    expect(settings().trustedLinkHosts).toEqual(['b.example']);
-    const openDataFolder = vi.fn();
-    (window as any).mc.openDataFolder = openDataFolder;
-    await click(el('[data-testid="settings-data-folder"]'));
-    expect(openDataFolder).toHaveBeenCalledOnce();
+    expect(rows(box)).toEqual(['language', 'version']);
+    expect(el('[data-testid="settings-update-check"]').textContent).toBe('Sprawdź aktualizacje');
     expect(old(box)).toBe(0);
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('Powiadomienia: the event rows, the master switch and the quiet hours', async () => {
+  it('Powiadomienia: a row per event, a chosen sound is heard, the master switch and the quiet hours', async () => {
     const alerts = settings().alerts;
     await set({ alerts: { ...alerts, enabled: true, quietHours: { ...alerts.quietHours, enabled: true, start: '22:00', end: '07:00' } } });
     const box = await show('components/AlertsSettings', 'AlertsSettings', 'alerts');
-    expect(box.querySelectorAll('[data-testid^="alert-event-row-"] [role=switch]')).toHaveLength(3);
-    expect(box.querySelectorAll('[data-testid="alert-test"].ui-button')).toHaveLength(3);
+    expect(rows(box)).toEqual(['alerts-enabled', 'alert-done', 'alert-attention', 'alert-error', 'alert-volume', 'quiet-enabled']);
+    await click(el('#settings-alert-sound-done'));
+    await click([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === 'Sygnał systemu')!);
+    expect(settings().alerts.events.done.sound).toEqual({ kind: 'system' });
+    expect(previewSound.mock.calls).toEqual([['done']]);
     await typeInto(el<HTMLInputElement>('#settings-quiet-start'), '21:30');
     expect(settings().alerts.quietHours.start).toBe('21:30');
     await click(el('#settings-alert-notify-done'));
@@ -98,10 +167,10 @@ describe('Settings sections on the primitives', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('Agenci: a profile keeps its name, start options and arguments; the coordinator limit is a clamped number', async () => {
+  it('Polecenia w komórkach: a command keeps its name, start options and arguments', async () => {
     await act(async () => store.update((s: any) => ({ ...s, profiles: [{ id: 'p', name: 'Mój', cli: 'claude', args: '', color: '#22c55e' }] })));
     const profile = () => store.getS().profiles[0];
-    const box = await show('settings/sections/AgentsSection', 'AgentsSection', 'agents');
+    const box = await show('settings/sections/ProfilesPage', 'ProfilesPage', 'advanced');
     await typeInto(el<HTMLInputElement>('#settings-profile-name-p'), 'Nowy');
     expect(profile().name).toBe('Nowy');
     const flag = box.querySelector('[role=switch][aria-label^="--"]')!;
@@ -111,14 +180,241 @@ describe('Settings sections on the primitives', () => {
     expect(profile().args).not.toContain(flag.getAttribute('aria-label'));
     await typeInto(el<HTMLInputElement>('#settings-profile-args-p'), '--model opus');
     expect(profile().args).toBe('--model opus');
-    const max = el<HTMLInputElement>('#settings-delegation-max');
-    await typeInto(max, '99');
-    await blur(max);
-    expect(settings().delegation.maxAgents).toBe(20);
     expect(old(box)).toBe(0);
     expect(await axeViolations(box)).toEqual([]);
   });
 
+  it('Zaufane strony: an address goes away by its own button', async () => {
+    await set({ trustedLinkHosts: ['a.example', 'b.example'] });
+    const box = await show('settings/sections/TrustedLinksPage', 'TrustedLinksPage', 'advanced');
+    await click(box.querySelector('[aria-label="Usuń a.example"]')!);
+    expect(settings().trustedLinkHosts).toEqual(['b.example']);
+    await click(box.querySelector('[aria-label="Usuń b.example"]')!);
+    expect(box.textContent).toBe('Brak zaufanych stron');
+  });
+
+  it('Zapytania SQL: what is no name of a function stays in the field and is named', async () => {
+    await set({ agentSqlAskFunctions: [] });
+    await show('settings/sections/SqlAskPage', 'SqlAskPage', 'advanced');
+    const field = el<HTMLTextAreaElement>('#settings-agent-sql-ask');
+    await typeInto(field, 'net.http_get\nnet.*');
+    await blur(field);
+    expect(settings().agentSqlAskFunctions).toEqual(['http_get']);
+    expect([field.value, field.getAttribute('aria-invalid')]).toEqual(['net.http_get\nnet.*', 'true']);
+    expect(document.body.textContent).toContain('To nie są nazwy funkcji: net.*');
+    await typeInto(field, 'http_get wypłata');
+    expect(field.getAttribute('aria-invalid')).not.toBe('true');
+    await view!.unmount();
+    view = null;
+    expect(toastRows().at(-1).text).toBe('To nie są nazwy funkcji: wypłata');
+  });
+
+  it('Zapytania SQL: what is typed is saved when the field is left, and when the page is', async () => {
+    await set({ agentSqlAskFunctions: ['audit_log'] });
+    await show('settings/sections/SqlAskPage', 'SqlAskPage', 'advanced');
+    const field = el<HTMLTextAreaElement>('#settings-agent-sql-ask');
+    await typeInto(field, 'audit_log\nhttp_get');
+    expect(settings().agentSqlAskFunctions).toEqual(['audit_log']);
+    await blur(field);
+    expect(settings().agentSqlAskFunctions).toEqual(['audit_log', 'http_get']);
+    await typeInto(field, 'http_get');
+    await view!.unmount();
+    view = null;
+    expect(settings().agentSqlAskFunctions).toEqual(['http_get']);
+  });
+});
+
+describe('Settings > Zaawansowane', () => {
+  const rowOf = (id: string) => el(`[data-settings-row="advanced.${id}"]`);
+  const clean = { appearance: undefined, agentTools: true, agentToolsConfirm: true, confirmCloseWorking: true, stripScope: 'all', sshStatusBar: undefined, sshAutocomplete: undefined, trustedLinkHosts: undefined };
+  const open = () => show('settings/sections/AdvancedSection', 'AdvancedSection', 'advanced');
+
+  it('one card for a user who had changed nothing; the most agents at once is a clamped number', async () => {
+    await set(clean);
+    const box = await open();
+    expect(box.querySelectorAll('[data-testid="settings-card"]')).toHaveLength(1);
+    expect(rowOf('links-opened-without-asking')).toBeNull();
+    expect(rowOf('trustedFolders').textContent).toBe('Zaufane foldery2');
+    const max = el<HTMLInputElement>('#settings-delegation-max');
+    await typeInto(max, '99');
+    await blur(max);
+    expect(settings().delegation.maxAgents).toBe(20);
+    const openDataFolder = vi.fn();
+    (window as any).mc.openDataFolder = openDataFolder;
+    await click(el('[data-testid="settings-data-folder"]'));
+    expect(openDataFolder).toHaveBeenCalledOnce();
+    expect(old(box)).toBe(0);
+    expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('the other changed settings: closed, open with their controls, back to the defaults and undone', async () => {
+    await set({ ...clean, appearance: { cellGap: 6 }, sshStatusBar: false });
+    const box = await open();
+    const title = () => rowOf('leftovers').querySelector<HTMLElement>('[aria-expanded]')!;
+    expect(title().textContent).toBe('Inne zmienione ustawienia (2)');
+    expect([title().getAttribute('aria-expanded'), rowOf('ssh-bar')]).toEqual(['false', null]);
+    await click(title());
+    expect(rowOf('cellGap')).not.toBeNull();
+    await click(el('#settings-ssh-bar'));
+    // Put back by hand: it is not counted any more, but it stays under the pointer until the list is closed.
+    expect(settings().sshStatusBar).toBe(true);
+    expect(title().textContent).toContain('(1)');
+    expect(rowOf('ssh-bar')).not.toBeNull();
+    expect(await axeViolations(box)).toEqual([]);
+    await click(el('[data-testid="settings-leftovers-reset"]'));
+    expect(settings().appearance.cellGap).toBe(10);
+    expect(rowOf('leftovers')).toBeNull();
+    await act(async () => toastRows().at(-1).action.onClick());
+    expect(settings().appearance.cellGap).toBe(6);
+    expect(rowOf('leftovers')).not.toBeNull();
+  });
+
+  it('a link to one of them opens the list', async () => {
+    await set({ ...clean, sshAutocomplete: false });
+    const Section = (await load('settings/sections/AdvancedSection')).AdvancedSection;
+    view = await mount(react.createElement(row.SettingsSectionContext.Provider, { value: 'advanced' },
+      react.createElement(row.SettingsTargetContext.Provider, { value: { row: 'ssh-autocomplete' } }, react.createElement(Section))));
+    expect(rowOf('ssh-autocomplete')).not.toBeNull();
+  });
+
+  it('what a row counts is counted again when it changes and when Settings comes back to the front', async () => {
+    await set(clean);
+    const { mc } = window as any;
+    const { on, chat, dashboard } = mc;
+    const listeners = new Set<() => void>();
+    let folders = ['C:/a']; let scripts = [{ cardId: 'a' }];
+    mc.on = (channel: string, cb: () => void) => { if (channel === 'dashboard:changed') listeners.add(cb); return () => { listeners.delete(cb); }; };
+    mc.chat = { trustedFolders: async () => folders };
+    mc.dashboard = { scripts: async () => scripts };
+    try {
+      await open();
+      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery1', 'Skrypty kart1']);
+      folders = ['C:/a', 'C:/b']; scripts = [];
+      await act(async () => { for (const cb of listeners) cb(); });
+      await act(async () => store.setUi({ settingsActive: true }));
+      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery2', 'Skrypty kartBrak']);
+      expect(rowOf('profiles').textContent).toBe('Polecenia w komórkach');
+      await view!.unmount();
+      view = null;
+      expect(listeners.size).toBe(0);
+    } finally {
+      Object.assign(mc, { on, chat, dashboard });
+      await act(async () => store.setUi({ settingsActive: false }));
+    }
+  });
+
+  it('a question that was turned off stands in the open and goes back on', async () => {
+    await set({ ...clean, agentToolsConfirm: false, confirmCloseWorking: false });
+    await open();
+    await click(el('#settings-confirm-close'));
+    await click(el('#settings-agent-tools-confirm'));
+    expect([settings().confirmCloseWorking, settings().agentToolsConfirm]).toEqual([true, true]);
+    expect(rowOf('confirm-close')).not.toBeNull();
+  });
+
+  it('a user who had the tools off reads that the questions are on, and has no switch for the tools', async () => {
+    await set({ ...clean, agentTools: false, agentToolsConfirm: false });
+    const box = await open();
+    expect(rowOf('agent-tools-confirm').textContent).toBe('Pytaj przed usuwaniem, pushem i zapisem na serwerachWłączone');
+    expect(rowOf('agent-tools-confirm').querySelector('[role=switch]')).toBeNull();
+    expect(box.querySelector('#settings-agent-tools')).toBeNull();
+  });
+});
+
+describe('Settings > Działanie aplikacji', () => {
+  let services: any;
+  const get = vi.fn(); const setNow = vi.fn();
+  const setStart = vi.fn();
+  const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false }) => {
+    get.mockResolvedValue(now);
+    (window as any).mc.behaviour = { get, set: setNow };
+    (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
+    const box = await show('settings/sections/BehaviourSection', 'BehaviourSection', 'behaviour');
+    await act(async () => {});
+    return box;
+  };
+  const text = (id: string) => el(`[data-settings-row="behaviour.${id}"]`)?.textContent;
+
+  beforeEach(async () => {
+    setNow.mockReset();
+    await set({});
+    services = (await load('settings/services')).SERVICES_READY;
+    Object.assign(services, { startWithSystem: true, background: true, keepAwake: true, graphics: true, island: true, dock: true });
+  });
+  afterEach(() => { Object.assign(services, { startWithSystem: false, background: false, keepAwake: false, graphics: false, island: false, dock: false }); });
+
+  it('shows what is saved and saves a default as nothing', async () => {
+    const box = await open({}, { startWithSystem: false, hasBattery: true });
+    expect(el('#settings-background').getAttribute('aria-checked')).toBe('false');
+    expect(text('keep-awake')).toContain('Tylko przy zasilaniu z sieci.');
+    setNow.mockResolvedValue({ background: true });
+    await click(el('#settings-background'));
+    expect(setNow.mock.calls).toEqual([[{ background: true }]]);
+    expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
+    setNow.mockResolvedValue({});
+    await click(el('#settings-background'));
+    expect(setNow.mock.lastCall).toEqual([{ background: null }]);
+    expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('the start with the system says why it does not follow the switch', async () => {
+    await open({}, { startWithSystem: true, startBlocked: 'taskManager', hasBattery: false });
+    expect(text('start-with-system')).toContain('Wyłączone w Menedżerze zadań. Włącz tutaj, aby przywrócić.');
+    expect(el('#settings-start-with-system').getAttribute('aria-checked')).toBe('false');
+    await view!.unmount();
+    await open({}, { startWithSystem: false, startBlocked: 'unavailable', hasBattery: false });
+    expect(text('start-with-system')).toContain('Ten komputer nie pozwala tego ustawić.');
+    expect(el<HTMLButtonElement>('#settings-start-with-system').disabled).toBe(true);
+  });
+
+  it('the start with the system goes to the system, never into the settings of the computer', async () => {
+    await open({});
+    setStart.mockResolvedValueOnce({ startWithSystem: true, hasBattery: false });
+    await click(el('#settings-start-with-system'));
+    expect(setStart.mock.calls).toEqual([[true]]);
+    expect(setNow).not.toHaveBeenCalled();
+    expect(el('#settings-start-with-system').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('two changes refused at once both go back, to what is saved', async () => {
+    await open({});
+    const no: Array<() => void> = [];
+    setNow.mockImplementation(() => new Promise((_, reject) => { no.push(() => reject(new Error('disk'))); }));
+    const checked = () => ['#settings-background', '#settings-keep-awake'].map((id) => el(id).getAttribute('aria-checked') ?? el(id).textContent);
+    const before = checked();
+    await click(el('#settings-background'));
+    const { setBehaviour } = await load('settings/behaviour');
+    await act(async () => { void setBehaviour({ keepAwake: 'always' }); });
+    expect(checked()).not.toEqual(before);
+    await act(async () => no[0]());
+    await act(async () => no[1]());
+    expect(checked()).toEqual(before);
+    setNow.mockReset().mockImplementation(async (patch: object) => patch);
+    expect(toastRows()).toHaveLength(1);
+  });
+
+  it('a change that cannot be saved puts the old value back and offers it once more', async () => {
+    await open({});
+    setNow.mockRejectedValueOnce(new Error('disk'));
+    await click(el('#settings-background'));
+    expect(el('#settings-background').getAttribute('aria-checked')).toBe('false');
+    const { text: said, action } = toastRows().at(-1);
+    expect([said, action.label]).toEqual(['Nie udało się zapisać.', 'Ponów']);
+    setNow.mockResolvedValue({ background: true });
+    await act(async () => action.onClick());
+    expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('nothing is there while the parts are not', async () => {
+    Object.assign(services, { startWithSystem: false, background: false, keepAwake: false, graphics: false, island: false, dock: false });
+    const box = await open({});
+    expect(rowsOf(box)).toBe(0);
+  });
+});
+
+const rowsOf = (box: HTMLElement) => box.querySelectorAll('[data-settings-row]').length;
+
+describe('Settings sections on the primitives, continued', () => {
   it('the colour picker opens on the colour in use, picks one and gives the keyboard back', async () => {
     const { ColorPicker } = await load('components/ColorPicker');
     const picked: string[] = [];

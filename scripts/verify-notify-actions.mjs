@@ -75,8 +75,10 @@ try {
   await sleep(2500); // the shells start
   // The profile becomes an agent profile (the running shells stay shells), then the grid is shown again (the cells re-read it).
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(tidStart('settings-section-'))})].some((t) => t.textContent === 'Agents')`, 'settings page');
-  await app.click(tidStart('settings-section-'), 'Agents');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
+  await app.click('[data-settings-row="advanced.profiles"] button');
   await app.until(`!!document.querySelector('#settings-profile-cli-fake')`, 'profile card');
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
@@ -160,12 +162,15 @@ try {
   ok('still no taskbar overlay after more waiting cells');
 
   // 8. The setting off: no buttons at all.
+  const alerts = `window.__mc.useStore.getState().s.settings.alerts`;
+  if (!(await app.evaluate(`${alerts}.notificationActions && ${alerts}.flashWindow`))) throw new Error('new switches not on by default');
+  await app.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, alerts: { ...st.settings.alerts, notificationActions: false } } })), true)`);
   await app.click(tid('titlebar-settings'));
-  await app.until(`[...document.querySelectorAll(${js(tidStart('settings-section-'))})].some((t) => t.textContent.includes('Notifications'))`, 'settings nav');
-  await app.click(tidStart('settings-section-'), 'Notifications');
-  await app.until(`!!document.querySelector('#settings-alert-actions')`, 'actions switch');
-  if (!(await app.evaluate(`document.querySelector('#settings-alert-actions').getAttribute('aria-checked') === 'true' && document.querySelector('#settings-alert-flash').getAttribute('aria-checked') === 'true'`))) throw new Error('new switches not on by default');
-  await app.click('#settings-alert-actions');
+  await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings nav');
+  await app.click(tid('settings-section-advanced'));
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the other changed settings');
+  await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
+  await app.until(`document.querySelector('#settings-alert-actions')?.getAttribute('aria-checked') === 'false'`, 'actions switch');
   await sleep(300);
   await selectTab('Main');
   await sleep(300);

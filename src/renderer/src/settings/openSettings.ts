@@ -1,17 +1,19 @@
-// Opens Settings at a section, by its registry id (deep links of the limits panel, the alerts section and other views).
+// Opens Settings at a section, by its registry id (deep links of the limits panel, the palette and other views).
 import type { ProviderId } from '../../../shared/providers';
+import { settingsPlace, type OldSettingsSectionId, type SettingsSectionId } from '../../../shared/settingsPlaces';
 import { setUi } from '../store';
-import type { SettingsSectionId } from './registry';
 
 /**
  * Brings Settings to the front with `section` open. `focus` is the DOM id of a control: it is scrolled into view and
  * focused; `row` is a row id of the section: that row is scrolled into view, marked for a moment and its control focused (with
  * `focus`, only scrolled to while that control is missing). `provider` opens the page of one provider in the `providers` section.
+ * A section or a row that has moved is found by its old id too.
  */
-export function openSettings(section: SettingsSectionId, opts?: { row?: string; focus?: string; provider?: ProviderId }): void {
+export function openSettings(section: SettingsSectionId | OldSettingsSectionId, opts?: { row?: string; focus?: string; provider?: ProviderId }): void {
+  const place = settingsPlace(section, opts?.row);
   setUi({
     settingsTabOpen: true,
     settingsActive: true,
-    settingsSection: { section, ...(opts?.row ? { row: opts.row } : {}), ...(opts?.focus ? { focus: opts.focus } : {}), ...(opts?.provider ? { provider: opts.provider } : {}), seq: Date.now() },
+    settingsSection: { ...place, ...(opts?.focus ? { focus: opts.focus } : {}), ...(opts?.provider ? { provider: opts.provider } : {}), seq: Date.now() },
   });
 }

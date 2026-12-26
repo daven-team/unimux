@@ -97,11 +97,4 @@ export const savedDataMessages = {
   // Settings > Ogólne.
   'Folder danych': ['Data folder', 'Datenordner', 'Carpeta de datos', 'Dossier de données', 'Pasta de dados'],
   'Otwórz folder danych': ['Open data folder', 'Datenordner öffnen', 'Abrir carpeta de datos', 'Ouvrir le dossier de données', 'Abrir pasta de dados'],
-  'Projekty, ustawienia i rozmowy trybu Agent są zapisane w tym folderze. Tu trafiają też kopie uszkodzonych plików.': [
-    'Your projects, settings and Agent mode conversations are saved in this folder. Copies of damaged files are kept here too.',
-    'In diesem Ordner sind deine Projekte, Einstellungen und Gespräche des Agentenmodus gespeichert. Auch Kopien beschädigter Dateien liegen hier.',
-    'En esta carpeta se guardan tus proyectos, ajustes y conversaciones del modo Agente. Aquí están también las copias de archivos dañados.',
-    'Vos projets, réglages et conversations du mode Agent sont enregistrés dans ce dossier. Les copies de fichiers endommagés s’y trouvent aussi.',
-    'Os seus projetos, definições e conversas do modo Agente são guardados nesta pasta. As cópias de ficheiros danificados também ficam aqui.',
-  ],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -2,7 +2,7 @@
 
 On macOS, replace **Ctrl** with **Cmd** and **Alt** with **Option**.
 
-These are the defaults. Every one of them can be changed, disabled or restored in **Settings → Keyboard shortcuts**: click **Change**, press the new combination, and the app warns when another action already uses it (you can swap them) or when the keys are reserved by the system or the terminal.
+These are the defaults. Every one of them can be changed, disabled or restored in **Settings > Shortcuts**: click **Change**, press the new combination, and the app warns when another action already uses it (you can swap them) or when the keys are reserved by the system or the terminal.
 
 | Shortcut | Action |
 |---|---|

@@ -1,4 +1,4 @@
-// 1.1.4: how a coordinator delegates (Settings > Agenci). "ask": only when the user asked for it (the behaviour up to 1.1.3).
+// 1.1.4: how a coordinator delegates (Settings > Zaawansowane). "ask": only when the user asked for it (the behaviour up to 1.1.3).
 // "auto" (the default): the coordinator itself starts a team when a task is large and splits into independent parts, with at
 // most `maxAgents` agents at once, and always tells the user what it delegated. The rules reach a coordinator through its
 // system instructions at launch (Claude --append-system-prompt, Codex developer_instructions) and the MCP server instructions;
@@ -34,7 +34,7 @@ export function normalizeDelegation(value: unknown): DelegationSettings {
 type WithSettings = { settings: { delegation?: Partial<DelegationSettings> } };
 export const delegationOf = (state: WithSettings): DelegationSettings => normalizeDelegation(state.settings.delegation);
 
-/** The most agents a coordinator may use at once (Settings > Agenci), for create_grid and create_task. */
+/** The most agents a coordinator may use at once (Settings > Zaawansowane), for create_grid and create_task. */
 export const teamLimit = (state: WithSettings): number => delegationOf(state).maxAgents;
 
 /** Cells (other than the coordinator) that hold an open task the coordinator gave them: the agents it uses right now. */
@@ -56,7 +56,7 @@ export function delegationRefusal(state: WithSettings & { automation: { tasks: r
   let total = busy.size + Math.max(0, add.newAgents ?? 0);
   if (add.taskCellId && add.taskCellId !== coordinatorId && !busy.has(add.taskCellId)) total++;
   if (total <= limit) return null;
-  return `Team limit: at most ${limit} agents at once (the user's setting in Settings > Agents). ${busy.size} already hold open tasks from you. `
+  return `Team limit: at most ${limit} agents at once (the user's setting in Settings > Advanced). ${busy.size} already hold open tasks from you. `
     + 'Wait for them (wait_for) or give the work to agents you already use, or do it yourself.';
 }
 

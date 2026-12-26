@@ -181,7 +181,6 @@ export function ShortcutsSettings() {
 
   return (
     <div className="shortcuts-settings">
-      <p className="settings-note">{tr('Kliknij „Zmień”, a potem naciśnij nową kombinację klawiszy. Dwie akcje nie mogą mieć tego samego skrótu, a klawisze zarezerwowane przez system i terminal są niedostępne.')}</p>
       <div className="shortcuts-toolbar">
         <SearchField aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={setQuery} testId="shortcuts-search" />
         <Button disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</Button>

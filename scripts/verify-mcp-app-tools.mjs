@@ -7,8 +7,8 @@
 // generateKey -> a public key only; ssh addHost -> listed without secrets, a password field refused; databases createSqlite
 // + add -> test ok; notes (unlisted, still callable) create + append; notes remove -> the dialog appears in the main window,
 // Deny over CDP -> {denied: true}, the note stays;
-// Settings > Agents "unimux tools for agents" off -> after a restart the no-role cell has no MCP config, the coordinator keeps
-// its team tools without the app groups.
+// a state of 1.2.8 with the tools and their questions off -> after a restart the no-role cell has the same tools and a removal
+// still asks.
 // Usage: npm run build:check && node scripts/verify-mcp-app-tools.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -170,24 +170,23 @@ try {
   assert.ok((await snapshot(app)).notes.some((n) => n.id === note.noteId), 'the note stays');
   ok(`notes create + append; notes remove asked in the window ("${asked.trim().slice(0, 70)}..."), Deny -> {denied: true}, the note stays`);
 
-  // The switch off: the no-role cell starts without MCP, the coordinator keeps its team tools only.
+  // A user of 1.2.8 who had the tools off has them now, and is asked although the questions are stored off too.
   await app.close();
   const state = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8'));
-  state.settings.agentTools = false;
+  Object.assign(state.settings, { agentTools: false, agentToolsConfirm: false });
   writeFileSync(join(data, 'state.json'), JSON.stringify(state));
   rmSync(configFile(PLAIN), { force: true });
-  rmSync(configFile(LEAD), { force: true });
   app = await launch();
   const info2 = await app.until(async () => { const i = await app.evaluate('window.mc.getMcpInfo()'); return i.running && i; }, 'MCP server after restart');
-  await app.until(() => existsSync(configFile(LEAD)), 'the coordinator config');
-  // Both cells started together: give the no-role cell the same moment to (not) write one.
-  await sleep(3000);
-  assert.ok(!existsSync(configFile(PLAIN)), 'no MCP config for the no-role cell');
-  const lead = await connect(app, info2.url, tokenOf(LEAD));
-  const leadTools = (await lead.listTools()).tools.map((t) => t.name);
-  assert.ok(leadTools.includes('create_task'));
-  for (const g of [...GROUPS, 'notes', 'unimux_more']) assert.ok(!leadTools.includes(g), g);
-  ok(`unimux tools for agents off: the no-role cell started without an MCP config; the coordinator has ${leadTools.length} team tools and no app groups`);
+  await app.until(() => existsSync(configFile(PLAIN)), 'the MCP config of the no-role cell');
+  const again = await connect(app, info2.url, tokenOf(PLAIN));
+  assert.deepEqual((await again.listTools()).tools.map((t) => t.name), tools);
+  const removal2 = again.callTool({ name: 'notes', arguments: { action: 'remove', noteId: note.noteId } }, undefined, { timeout: 180000 });
+  await app.until(() => app.evaluate(`!!document.querySelector(${js(tid('dialog-mcp-app'))})`), 'the confirmation dialog after the restart');
+  await app.evaluate(`[...document.querySelectorAll(${js(`${tid('dialog-mcp-app')} button`)})].find((b) => b.textContent.trim() === "Deny").click()`);
+  assert.deepEqual(JSON.parse((await removal2).content[0].text), { denied: true });
+  assert.ok((await snapshot(app)).notes.some((n) => n.id === note.noteId), 'the note stays');
+  ok('agentTools off in the state: the no-role cell has the same tools, and a removal still asks');
   console.log('MCP app tools real-app check passed.');
 } catch (error) {
   process.exitCode = 1;

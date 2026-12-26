@@ -367,6 +367,7 @@ describe('composer of a thread', () => {
     try {
       await work();
       await write('a');
+      expect(q('chat-send').title).toMatch(/ \(Ctrl\+Enter\)$/);
       expect((await plus()).at(-1)).toBe('Send when the agent is doneCtrl+Shift+Enter');
       const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
       await act(async () => { field().dispatchEvent(enter); });
@@ -374,6 +375,15 @@ describe('composer of a thread', () => {
       expect([enter.defaultPrevented, send.mock.calls.length]).toEqual([false, 0]);
       await press(field(), 'Enter', { ctrlKey: true });
       expect(send).toHaveBeenLastCalledWith(threadId, input('a'), 'steer');
+      // A waiting message that is being changed keeps to the same key.
+      await queued('b');
+      await click(q('chat-queue-edit-b'));
+      const edit = q('chat-queue-item-b').querySelector('textarea')!;
+      await typeInto(edit, 'c');
+      await press(edit, 'Enter');
+      expect(setQueue).not.toHaveBeenCalled();
+      await press(edit, 'Enter', { ctrlKey: true });
+      expect(setQueue.mock.calls[0][1][0].text).toBe('c');
     } finally {
       await set(undefined);
     }
@@ -553,7 +563,7 @@ describe('composer of a thread', () => {
       const title = () => q('chat-queue').getAttribute('aria-label');
       await work(false);
       await write('x');
-      expect([(await plus()).length, q('chat-send').title]).toEqual([2, 'Send message']);
+      expect([(await plus()).length, q('chat-send').title]).toEqual([2, 'Send message (Enter)']);
       await queued('a');
       expect([title(), q('chat-queue-send-a')]).toEqual(['Goes out when the agent is done', null]);
       await queued('a', 'b');

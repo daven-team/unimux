@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
 import { hasUsageFilter, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
+import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
@@ -125,6 +126,7 @@ export default function UsagePage() {
       query={query}
       metric={metric}
       onQuery={setQuery}
+      onChoosePlan={() => openSettings('usage', { row: 'plans' })}
       onMetric={setMetric}
       filterOptions={filterOptions}
       providerName={providerName}

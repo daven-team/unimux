@@ -76,6 +76,7 @@ export function domainOf(channel) {
     waits: 'routines',
     desk: 'desk',
     behaviour: 'desk',
+    computer: 'app',
   };
   const domain = table[prefix];
   if (!domain) throw new Error(`gen-ipc-contract: no domain for channel "${channel}" (add its prefix to domainOf)`);

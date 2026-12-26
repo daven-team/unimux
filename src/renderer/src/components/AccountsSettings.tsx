@@ -11,6 +11,7 @@ import { updateSettings } from '../../../shared/state';
 import { useUsage } from '../usage';
 import { providerSwitch, setProviderSwitch, switchAccounts } from './UsageAutoSwitch';
 import { useI18n } from '../i18n';
+import { openSettings } from '../settings/openSettings';
 import { setUi, update, useStore } from '../store';
 import { Badge, Button, Card, Field, Item, PanelList, Select, Switch } from '../ui';
 
@@ -119,10 +120,10 @@ function AllAccountsSettings() {
         <Switch id="settings-login-resume" label={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} checked={loginResumeOn(settings)} onChange={(resumeAfterLoginChange) => update((st) => updateSettings(st, { resumeAfterLoginChange }))} />
       </SettingRow>
     </SettingsGroup>
-    {/* The warnings are notifications: the alerts master switch and quiet hours (Powiadomienia i dźwięki) still silence them. */}
-    <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.')}>
+    {/* The warnings are notifications: the alerts master switch and quiet hours (Powiadomienia) still silence them. */}
+    <SettingsGroup title={tr('Ostrzeżenia o limitach')} description={tr('Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia”.')}>
       <SettingRow rowId="limits-enabled" title={tr('Ostrzeżenia o limitach')} htmlFor="settings-limits-enabled"
-        hint={!alertsOn ? tr('Powiadomienia są wyłączone w sekcji „Powiadomienia i dźwięki”, więc ostrzeżenia się nie pokażą.') : notAvailable}>
+        hint={!alertsOn ? <>{tr('Powiadomienia są wyłączone, więc ostrzeżenia się nie pokażą.')} <Button variant="link" size="sm" onClick={() => openSettings('alerts', { row: 'alerts-enabled' })}>{tr('Otwórz ustawienia powiadomień')}</Button></> : notAvailable}>
         <Button testId="alert-test" disabled={!limits.enabled || !alertsOn} aria-label={tr('Test: {event}', { event: tr('Ostrzeżenia o limitach') })} onClick={() => window.mc.testLimitAlert()}>{tr('Test')}</Button>
         <Switch id="settings-limits-enabled" label={tr('Ostrzeżenia o limitach')} checked={limits.enabled} onChange={(enabled) => setLimits(() => ({ enabled }))} />
       </SettingRow>

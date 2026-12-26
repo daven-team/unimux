@@ -15,7 +15,7 @@ const KEY_NAME_MAX: usize = unimux_ssh::ipc::schema::LABEL;
 const COMMENT_MAX: usize = 200;
 
 const KEY_NOT_FOUND: &str = "SSH key not found. List the keys with {\"action\":\"keys\"}.";
-const READ_ONLY: &str = "The SSH vault is read-only (it comes from a newer unimux version or could not be read): keys cannot be changed. Details in Settings > SSH.";
+const READ_ONLY: &str = "The SSH vault is read-only (it comes from a newer unimux version or could not be read): keys cannot be changed. Details in Settings > Advanced.";
 
 /// Runs one action of the group; `call.args` are already checked against the registry (unimux-mcp apptools/registry.rs).
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -187,7 +187,9 @@ async fn forget_known_host(bridge: &AppBridge, args: &Value) -> Result<Value, Op
     };
     let answer = bridge.core("ssh:knownHosts:remove", vec![json!({ "id": id })]).await?;
     if answer.get("ok") != Some(&Value::Bool(true)) {
-        return Err(OpError::message("unimux could not change the known hosts file (it may be read-only, see Settings > SSH)."));
+        return Err(OpError::message(
+            "unimux could not change the known hosts file (it may be read-only, see Known hosts on the SSH page).",
+        ));
     }
     Ok(json!({ "forgotten": true, "knownHostId": id, "host": entry.get("display") }))
 }

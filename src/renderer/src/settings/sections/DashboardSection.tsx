@@ -1,10 +1,11 @@
-// Settings, section "Pulpit" (1.3.0, plan 11): the pause of every refresh script and the scripts of the cards, with what the
+// Settings, page "Skrypty kart": the pause of every refresh script and the scripts of the cards, with what the
 // user allowed. Agents add the scripts; here the user can only pause, run and allow them.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { SettingRow, SettingsCard, SettingsGroup, settingsRowAttrs } from '../../components/SettingRow';
+import { SettingRow, SettingsGroup, SettingsRowSection, SettingsCard } from '../../components/SettingRow';
 import { refreshNow, useDashboard, userChange } from '../../dashboard/dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from '../../dashboard/owners';
 import { commandText, failReason } from '../../dashboard/scriptText';
+import { useScripts } from '../../dashboard/useScripts';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
 import { Badge, Button, EmptyState, IconButton, Item, PanelList, Skeleton, Switch, Tooltip, type Tone } from '../../ui';
@@ -23,17 +24,9 @@ const CONSENT: Readonly<Record<ScriptInfo['consent'], { label: MessageKey; tone:
   missing: { label: 'Wymaga zgody', tone: 'warning' },
 };
 
-const settingsRow = (id: string) => settingsRowAttrs('dashboard', id);
-
 /** The searchable row of the list, also while it is being read. */
 function ScriptsRow({ children }: { children: ReactNode }) {
-  const { tr } = useI18n();
-  return (
-    <section {...settingsRow('scripts')} className="settings-group">
-      <h3 className="settings-group-title">{tr('Skrypty odświeżania')}</h3>
-      <SettingsCard>{children}</SettingsCard>
-    </section>
-  );
+  return <SettingsRowSection rowId="scripts" className="settings-group"><SettingsCard>{children}</SettingsCard></SettingsRowSection>;
 }
 
 /** How the last run went; the badge says it when the script waits for the user. */
@@ -98,25 +91,6 @@ export function DashboardScriptsList({ scripts, allPaused = false, readOnly = fa
   );
 }
 
-/** The scripts, read again after every change of the dashboard and every question; null until the first answer. */
-function useScripts(): { scripts: readonly ScriptInfo[] | null; failed: boolean } {
-  const [state, setState] = useState<{ scripts: readonly ScriptInfo[] | null; failed: boolean }>({ scripts: null, failed: false });
-  useEffect(() => {
-    let newest = 0;
-    const read = () => {
-      const mine = ++newest;
-      window.mc.dashboard.scripts().then(
-        (scripts) => { if (mine === newest) setState({ scripts, failed: false }); },
-        () => { if (mine === newest) setState((st) => ({ ...st, failed: true })); },
-      );
-    };
-    const offs = [window.mc.on('dashboard:changed', read), window.mc.on('dashboard:consent', read)];
-    read();
-    return () => { newest = -1; for (const off of offs) off(); };
-  }, []);
-  return state;
-}
-
 const NONE: readonly ScriptInfo[] = [];
 
 export function DashboardSection() {
@@ -137,9 +111,9 @@ export function DashboardSection() {
 
   return <>
     <SettingsGroup>
-      <SettingRow rowId="scriptsPaused" title={tr('Wstrzymaj wszystkie skrypty odświeżania')} htmlFor="settings-dashboard-scriptsPaused"
-        hint={tr('Nie działa wtedy żaden skrypt pulpitu, harmonogramu ani przepływu pracy. Karty zachowują ostatnie wartości.')}>
-        <Switch id="settings-dashboard-scriptsPaused" label={tr('Wstrzymaj wszystkie skrypty odświeżania')} checked={allPaused}
+      <SettingRow rowId="scriptsPaused" title={tr('Wstrzymaj wszystkie skrypty')} htmlFor="settings-dashboard-scriptsPaused"
+        hint={tr('Także skrypty harmonogramu i przepływów pracy. Karty zachowują ostatnie wartości.')}>
+        <Switch id="settings-dashboard-scriptsPaused" label={tr('Wstrzymaj wszystkie skrypty')} checked={allPaused}
           onChange={(paused) => update((st) => updateSettings(st, { dashboardScriptsPaused: paused || undefined }))} />
       </SettingRow>
     </SettingsGroup>

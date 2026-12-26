@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { defaultState } from '../../shared/state';
+import { changesOnlySettings, defaultState, repeatSettings } from '../../shared/state';
 import type { AppMode } from '../../shared/appMode';
 import type { CellStatus, StatusDetail } from '../../shared/status';
 import type { AppState } from '../../shared/types';
@@ -15,7 +15,9 @@ import type { CliId, CliStatusMap } from '../../shared/cliStatus';
 import type { ProviderId } from '../../shared/providers';
 import type { ConvExportSource } from '../../shared/convExport';
 import { toast as showToast } from './ui/Toast';
-import type { SettingsSectionId } from './settings/registry';
+import { tr } from './i18n';
+import { sayNotSaved } from './settings/notSaved';
+import type { SettingsSectionId } from '../../shared/settingsPlaces';
 
 /** What the install window does once the CLI is installed: the login it was opened for starts by itself. */
 export interface InstallThen { provider: CliId; target: LoginTarget }
@@ -160,7 +162,10 @@ const sync = new StateSync({ state: defaultState(window.mc.platform), revision: 
     const next = shareStructure(shown, view(s));
     if (next !== shown) useStore.setState({ s: next });
   },
-  onError: (error) => toast(String(error), 'error'),
+  onError: (error, edit) => {
+    if (edit && changesOnlySettings(edit)) sayNotSaved(tr, () => update((s) => repeatSettings(s, edit)));
+    else toast(String(error), 'error');
+  },
 });
 
 export const useStore = create<Store>((set, get) => ({

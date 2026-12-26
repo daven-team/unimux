@@ -37,6 +37,7 @@ import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { Behaviour, BehaviourApi, DeskApi, DeskChatState } from '../../../shared/desk';
+import type { ComputerApi } from '../../../shared/computer';
 import type { ChatWork } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { NoticeTarget } from '../../../shared/noticeTarget';
@@ -89,6 +90,8 @@ export interface McApi {
   loadState(): Promise<AppState>;
   loadSnapshot(): Promise<StateSnapshot>;
   applyStateEdit(edit: StateEdit): Promise<StateAck>;
+  /** Writes the state to the disk now; false when it could not be written. */
+  flushState(): Promise<boolean>;
   getMcpInfo(): Promise<McpInfo>;
   /** Starts the MCP server again when it is not running (it failed to start); answers with the new info. */
   retryMcp(): Promise<McpInfo>;
@@ -391,6 +394,8 @@ export interface McApi {
   on(channel: 'usage:open', cb: (provider?: ProviderId) => void): () => void;
   on(channel: 'accounts:swapPending', cb: (pending: boolean) => void): () => void;
   on(channel: 'state:changed', cb: (change: StateChange) => void): () => void;
+  /** The state could not be written to the disk (after every try), or it is saved again. */
+  on(channel: 'state:unsaved', cb: (isUnsaved: boolean) => void): () => void;
   on(channel: 'fs:progress', cb: (progress: FileOpProgress) => void): () => void;
   on(channel: 'automation:start-cells', cb: (cellIds: string[]) => void): () => void;
   /** Pushed when the MCP server info changes (tokens issued or revoked, an agent connected, the server started). */
@@ -519,6 +524,8 @@ export interface McApi {
   behaviour: BehaviourApi;
   /** Something of it changed: everything as it is now. */
   on(channel: 'behaviour:changed', cb: (behaviour: Behaviour) => void): () => void;
+  /** What the system keeps: the start with the system, the battery, the restart. Answered with the part that brings them. */
+  computer: ComputerApi;
 }
 
 declare global {

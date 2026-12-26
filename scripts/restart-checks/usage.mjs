@@ -1,6 +1,6 @@
 // Restart check of the usage ledger (scripts/verify-restart-existing-data.mjs, plan 07 US-3.5): a 1.2.8 seed has no ledger, so
 // the first start reads the history of the scratch home (one Claude transcript, written by `prepare`) and the Usage page
-// opens with it. The edit gives the signed-in account an own monthly amount in Settings > Użycie; after a quit and a restart
+// opens with it. The edit gives the signed-in account an own monthly amount in Settings > Zaawansowane > Historia użycia; after a quit and a restart
 // `settings.usagePlans` still holds it and the Usage page counts it in "Faktycznie płacisz".
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,8 +11,8 @@ import { tid } from '../testids.mjs';
 const js = JSON.stringify;
 export const MONTHLY_USD = 123;
 const DAY_MS = 86_400_000;
-const PLANS = '[data-settings-row="usage.plans"]';
-const PLAN_ROW = '[data-settings-row^="usage.plan-"]';
+const PLANS = '[data-settings-row="advanced.plans"]';
+const PLAN_ROW = '[data-settings-row^="advanced.plan-"]';
 const AMOUNT = `${PLAN_ROW} input[role="spinbutton"]`;
 
 const fail = (message) => { throw new Error(message); };
@@ -93,8 +93,9 @@ export async function check(page, phase) {
 export async function edit(page) {
   await waitFor(page, 'window.mc.ledger.plans().then((all) => all.length > 0)', 30000, 'the plan of the signed-in account');
   await click(page, tid('titlebar-settings'));
-  await click(page, tid('settings-section-usage'));
-  await waitFor(page, present(PLANS), 15000, 'Settings > Użycie');
+  await click(page, tid('settings-section-advanced'));
+  await click(page, '[data-settings-row="advanced.usage"] button', 'the usage history');
+  await waitFor(page, present(PLANS), 15000, 'Settings > Zaawansowane > Historia użycia');
   await click(page, `${PLAN_ROW} ${tid('select-trigger')}`, 'the plan list of the first account');
   await click(page, tid('select-option-amount'), '"Własna kwota miesięcznie"');
   await waitFor(page, present(AMOUNT), 10000, 'the amount field');
