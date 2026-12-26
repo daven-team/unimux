@@ -1,4 +1,4 @@
-//! `routines`: the schedule of the caller's project, over the [`RoutineService`] of the Schedule page. The user agrees to
+//! `routines`: the schedule of the caller's project, over the [`RoutineService`] of the Automations page. The user agrees to
 //! every change with the change in front of them. A check script and full access are only the user's to give. Also the app's
 //! side of the tools that end a quiet run and answer a workflow step ([`AutomationTools`]).
 
@@ -17,7 +17,9 @@ use unimux_mcp::apptools::registry::{
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::{AppCall, ConfirmText, OpError};
-use unimux_routines::{Agreed, CellMode, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate};
+use unimux_routines::{
+    Agreed, CellMode, MissedPolicy, Routine, RoutineTarget, Schedule, Trigger, clock_text, next_due, time_at, validate,
+};
 
 use super::caller::caller_of;
 use super::workflows::{agreed_to_follow, full_followers, names_of};
@@ -26,7 +28,10 @@ use crate::context::AppContext;
 use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
 
 const NO_PROJECT: &str = "You have no project.";
-pub(super) const OFF: &str = "Routines are turned off: the user turns them on on the Schedule page of unimux.";
+pub(super) const OFF: &str = "Automations are paused: the user resumes them on the Automations page of unimux.";
+/// The key of what the question of the first automation says: allowing it lets all of them run (`WAKES` in
+/// `src/renderer/src/routines/automations.ts`).
+const WAKES: &str = "unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.";
 const NOTHING: &str = "Give at least one field to change.";
 const CHANGED: &str = "The routine changed meanwhile. List the routines again.";
 const NOT_REMOVED: &str = "The schedule could not be saved.";
@@ -71,8 +76,10 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 return Err(OpError::message(CHANGED));
             }
             let draft = drafted(&bridge, &service, &call, &project, before.as_ref()).await?;
+            let wakes = before.is_none() && draft.enabled && agreed_to_wake(&bridge, &call, &service);
             let s = service.clone();
             let saved = blocking(move || s.save(draft)).await?.map_err(|key| english(&key))?;
+            let on = on || wakes && wake(&bridge)?;
             let mut answer = json!({ "routineId": saved.id, "schedule": schedule_text(&saved) });
             if !on {
                 answer["note"] = json!(OFF);
@@ -135,6 +142,7 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         }
         _ => None,
     };
+    let wakes = before.is_none() && after.enabled && would_wake(&state, &service);
     let pinned = before.as_ref().map_or(Value::Null, |routine| json!(routine.updated_at));
     // A new routine has none yet.
     let followers = match &before {
@@ -155,7 +163,36 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     if !followers.is_empty() {
         question = question.with("workflows", names_of(bridge, &followers, &project));
     }
-    Ok(question)
+    Ok(if wakes { says_it_wakes(question) } else { question })
+}
+
+/// Whether saving an automation that starts by itself lets them all run: they are off and no other one would wake with it.
+/// The page has the same rule (`wakesWith` in `src/renderer/src/routines/automations.ts`).
+pub(super) fn would_wake(state: &Value, service: &RoutineService) -> bool {
+    !routines_on(state)
+        && !service.engine.list().iter().any(|routine| routine.enabled)
+        && service.workflows.store.list(None).iter().all(|workflow| workflow.trigger == Trigger::Manual)
+}
+
+/// The question of an automation that [`would_wake`] says so, and the run looks for that promise.
+pub(super) fn says_it_wakes(question: ConfirmText) -> ConfirmText {
+    question.with("note", WAKES).pin(json!(WAKES))
+}
+
+/// The user allowed a question that said it, and it still holds: an agent alone wakes nothing.
+pub(super) fn agreed_to_wake(bridge: &AppBridge, call: &AppCall, service: &RoutineService) -> bool {
+    call.pinned == json!(WAKES) && would_wake(&bridge.state(), service)
+}
+
+/// Turns the automations on; true when that is done.
+pub(super) fn wake(bridge: &AppBridge) -> Result<bool, OpError> {
+    let on = |state: &Value| {
+        let mut next = state.clone();
+        let settings = next.get_mut("settings").and_then(Value::as_object_mut).ok_or("unchanged")?;
+        settings.insert("routinesEnabled".into(), json!(true));
+        Ok(next)
+    };
+    Ok(bridge.ctx()?.state.change(on, None, false).is_ok())
 }
 
 /// What the user agreed to for a run that an agent starts: the routine when its agent has full access, and the workflows that
@@ -345,7 +382,12 @@ async fn drafted(
     }
     draft["target"] = json!(target);
     let timezone = draft["timezone"].as_str().unwrap_or(unimux_routines::model::LOCAL_ZONE);
-    draft["schedule"] = json!(schedule_for(call, before.map(|routine| &routine.schedule), timezone, now)?);
+    let schedule = schedule_for(call, before.map(|routine| &routine.schedule), timezone, now)?;
+    // As in the form of the page: what comes once a day or less often is not lost because the computer was off.
+    if before.is_none() && draft["missedPolicy"].is_null() && is_rare(&schedule) {
+        draft["missedPolicy"] = json!(MissedPolicy::RunOnce);
+    }
+    draft["schedule"] = json!(schedule);
     let draft = Routine::deserialize(draft).map_err(|e| OpError::message(format!("Invalid arguments - {e}")))?;
 
     validate(&draft).map_err(|key| english(&key))?;
@@ -361,6 +403,11 @@ async fn drafted(
         check_target(bridge, &draft.target).await?;
     }
     Ok(draft)
+}
+
+/// Once a day or less often.
+fn is_rare(schedule: &Schedule) -> bool {
+    matches!(schedule, Schedule::Daily { .. } | Schedule::Weekdays { .. } | Schedule::Weekly { .. } | Schedule::Monthly { .. })
 }
 
 fn target_for(call: &AppCall, project: &str, before: Option<&RoutineTarget>) -> Result<RoutineTarget, OpError> {

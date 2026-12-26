@@ -881,7 +881,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("routines", "at") => "YYYY-MM-DDTHH:MM in timezone",
         ("routines", "cron") => "minute hour day month weekday",
         ("routines", "timezone") => "IANA name or local (default)",
-        ("routines", "missedPolicy") => "a time that passed while unimux was closed (default skip)",
+        ("routines", "missedPolicy") => "a time that passed while unimux was closed (new daily to monthly: runOnce, else skip)",
         ("routines", "limitPolicy") => "at the usage limit (default waitForReset)",
         ("routines", "quiet") => "agentRef only: a run with no news posts nothing",
         ("routines", "maxRunsPerDay") => "1-96 (default 24)",

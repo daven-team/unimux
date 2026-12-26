@@ -130,7 +130,7 @@ async fn mcp_create_asks_and_validates() {
     assert_eq!((&made.unwrap()["workflowId"], &saved.inputs), (&json!(saved.id), &vec!["branch".to_string(), "tag".into()]));
     assert!(lab.workflows().store.remove(&saved.id));
 
-    // The steps may follow later, as on the Workflows page.
+    // The steps may follow later, as on the Automations page.
     let (question, made) = lab.asked(create("W", "manual", &json!([])), true).await;
     assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć przepływ pracy {target}"), &json!("W")));
     let empty = lab.workflows().store.list(None).remove(0);
@@ -150,10 +150,13 @@ async fn mcp_create_asks_and_validates() {
     assert!(!diff.contains("\n+- notify"), "{diff}");
     assert!(lab.workflows().store.list(None).is_empty());
 
+    // The first one that starts by itself lets them all run, and the question said so.
+    let on = || routines_on(&lab.ctx.state.get());
+    assert!(question["params"]["note"].is_string() && !on(), "{question}");
     let (_, made) = lab.asked(create("W", "wait:deploy", &steps), true).await;
     let made = made.unwrap();
     let saved = lab.workflows().store.list(None).remove(0);
-    assert_eq!((&made["workflowId"], &made["note"]), (&json!(saved.id), &json!(OFF)));
+    assert_eq!((&made["workflowId"], &made["note"], on()), (&json!(saved.id), &Value::Null, true));
     assert_eq!((saved.project_id.as_str(), &json!(saved.steps[0])["script"]["projectId"]), ("p", &json!("p")));
 }
 

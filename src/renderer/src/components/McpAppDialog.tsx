@@ -7,6 +7,7 @@
 import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import type { DbPrompt } from '../../../shared/db';
+import type { MessageKey } from '../../../shared/i18n';
 import { useAgentFileNames } from '../cellNames';
 import { actionText, answerConfirm, answerSecret, askerLabel, useMcpDialogs, type McpDialog } from '../mcpDialogs';
 import { useI18n } from '../i18n';
@@ -84,6 +85,7 @@ export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'co
   return <>
     <Asker dialog={dialog} name={name} />
     <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
+    {typeof dialog.params?.note === 'string' && <p className="mcp-app-text" data-testid="mcp-app-note">{tr(dialog.params.note as MessageKey)}</p>}
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} />}
     <CallInput dialog={dialog} />

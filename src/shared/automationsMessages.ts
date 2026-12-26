@@ -1,3 +1,47 @@
 // What runs by itself: schedules and flows.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const automationsMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const automationsMessages = {
+  'Automatyzacje': ['Automations', 'Automatisierungen', 'Automatizaciones', 'Automatisations', 'Automações'],
+  'Nowa automatyzacja': ['New automation', 'Neue Automatisierung', 'Nueva automatización', 'Nouvelle automatisation', 'Nova automação'],
+  'Niech robi się samo': ['Let it run by itself', 'Lass es von selbst laufen', 'Que se haga solo', 'Laissez faire tout seul', 'Deixe acontecer sozinho'],
+  'Napisz, co i kiedy': ['Say what and when', 'Schreib, was und wann', 'Escribe qué y cuándo', 'Dites quoi et quand', 'Escreva o quê e quando'],
+  'Poproś agenta': ['Ask an agent', 'Einen Agenten bitten', 'Pedir a un agente', 'Demander à un agent', 'Pedir a um agente'],
+  'Codziennie rano streść wczorajsze zmiany': ['Every morning, sum up yesterday’s changes', 'Fasse jeden Morgen die Änderungen von gestern zusammen', 'Cada mañana, resume los cambios de ayer', 'Chaque matin, résume les changements d’hier', 'Todas as manhãs, resume as alterações de ontem'],
+  'W piątek przygotuj podsumowanie tygodnia': ['On Friday, prepare a summary of the week', 'Bereite am Freitag eine Zusammenfassung der Woche vor', 'El viernes, prepara un resumen de la semana', 'Le vendredi, prépare un résumé de la semaine', 'Na sexta-feira, prepara um resumo da semana'],
+  'Przed commitem sprawdź moje zmiany i zapytaj, czy je poprawić': ['Before a commit, check my changes and ask whether to fix them', 'Prüfe vor einem Commit meine Änderungen und frage, ob du sie korrigieren sollst', 'Antes de un commit, revisa mis cambios y pregunta si debes corregirlos', 'Avant un commit, vérifie mes changements et demande s’il faut les corriger', 'Antes de um commit, verifica as minhas alterações e pergunta se deves corrigi-las'],
+  // What the agent reads before the words of the user.
+  'Zrób automatyzację w unimux: {text}': ['Make an automation in unimux: {text}', 'Erstelle eine Automatisierung in unimux: {text}', 'Crea una automatización en unimux: {text}', 'Crée une automatisation dans unimux : {text}', 'Cria uma automação no unimux: {text}'],
+  'Prośby do agenta': ['Requests to an agent', 'Bitten an einen Agenten', 'Peticiones a un agente', 'Demandes à un agent', 'Pedidos a um agente'],
+  '{name} układa automatyzację...': ['{name} is putting the automation together...', '{name} stellt die Automatisierung zusammen...', '{name} está preparando la automatización...', '{name} prépare l’automatisation...', '{name} está a preparar a automação...'],
+  'Automatyzacja nie powstała.': ['No automation was made.', 'Es ist keine Automatisierung entstanden.', 'No se creó ninguna automatización.', 'Aucune automatisation n’a été créée.', 'Nenhuma automação foi criada.'],
+  'Otwórz czat': ['Open the chat', 'Chat öffnen', 'Abrir el chat', 'Ouvrir le chat', 'Abrir o chat'],
+  'Zobacz odpowiedź': ['See the answer', 'Antwort ansehen', 'Ver la respuesta', 'Voir la réponse', 'Ver a resposta'],
+  'Ustaw porę samodzielnie': ['Set the time yourself', 'Zeit selbst festlegen', 'Fijar la hora tú mismo', 'Choisir l’heure soi-même', 'Definir a hora manualmente'],
+  'Ułóż kroki samodzielnie': ['Put the steps together yourself', 'Schritte selbst zusammenstellen', 'Ordenar los pasos tú mismo', 'Composer les étapes soi-même', 'Montar os passos manualmente'],
+  'Na początek': ['To start with', 'Für den Anfang', 'Para empezar', 'Pour commencer', 'Para começar'],
+  // Whether they may start.
+  'unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.': ['unimux will start the agent by itself while it is running. This uses your subscription.', 'unimux startet den Agenten von selbst, solange es läuft. Das verbraucht dein Abonnement.', 'unimux iniciará el agente por sí solo mientras esté abierto. Esto consume tu suscripción.', 'unimux lancera l’agent tout seul tant qu’il est ouvert. Cela consomme votre abonnement.', 'O unimux inicia o agente sozinho enquanto estiver aberto. Isto consome a sua subscrição.'],
+  'Automatyzacje są wstrzymane.': ['Automations are paused.', 'Automatisierungen sind angehalten.', 'Las automatizaciones están en pausa.', 'Les automatisations sont en pause.', 'As automações estão em pausa.'],
+  'Wstrzymaj wszystko': ['Pause all', 'Alle anhalten', 'Pausar todo', 'Tout mettre en pause', 'Pausar tudo'],
+  'Wznowić „{name}”?': ['Resume “{name}”?', '„{name}“ fortsetzen?', '¿Reanudar «{name}»?', 'Reprendre « {name} » ?', 'Retomar «{name}»?'],
+  // The rows.
+  'Kroki: {count}': ['Steps: {count}', 'Schritte: {count}', 'Pasos: {count}', 'Étapes : {count}', 'Passos: {count}'],
+  'Po zadaniu: {name}': ['After: {name}', 'Nach: {name}', 'Después de: {name}', 'Après : {name}', 'Depois de: {name}'],
+  'Po zdarzeniu: {name}': ['After the event: {name}', 'Nach dem Ereignis: {name}', 'Tras el evento: {name}', 'Après l’événement : {name}', 'Após o evento: {name}'],
+  'Starsze wersje': ['Older versions', 'Ältere Versionen', 'Versiones anteriores', 'Versions antérieures', 'Versões anteriores'],
+  'Czekają na zdarzenie': ['Waiting for an event', 'Warten auf ein Ereignis', 'Esperando un evento', 'En attente d’un événement', 'À espera de um evento'],
+  'Tej automatyzacji już nie ma.': ['This automation no longer exists.', 'Diese Automatisierung gibt es nicht mehr.', 'Esta automatización ya no existe.', 'Cette automatisation n’existe plus.', 'Esta automação já não existe.'],
+  // The forms.
+  'Co ma zrobić': ['What to do', 'Was zu tun ist', 'Qué debe hacer', 'Ce qu’il doit faire', 'O que deve fazer'],
+  'Kto': ['Who', 'Wer', 'Quién', 'Qui', 'Quem'],
+  'W terminalu': ['In a terminal', 'Im Terminal', 'En un terminal', 'Dans un terminal', 'Num terminal'],
+  'Komputer musi wtedy działać.': ['The computer must be on then.', 'Der Computer muss dann laufen.', 'El ordenador debe estar encendido entonces.', 'L’ordinateur doit alors être allumé.', 'O computador tem de estar ligado nessa altura.'],
+  'Nie usypiaj': ['Keep it awake', 'Wach halten', 'Mantenerlo activo', 'Le garder éveillé', 'Mantê-lo ativo'],
+  'Po innym zadaniu': ['After another task', 'Nach einer anderen Aufgabe', 'Después de otra tarea', 'Après une autre tâche', 'Depois de outra tarefa'],
+  'Po zdarzeniu': ['After an event', 'Nach einem Ereignis', 'Tras un evento', 'Après un événement', 'Após um evento'],
+  'Które zadanie': ['Which task', 'Welche Aufgabe', 'Qué tarea', 'Quelle tâche', 'Que tarefa'],
+  'Nazwa zdarzenia': ['Name of the event', 'Name des Ereignisses', 'Nombre del evento', 'Nom de l’événement', 'Nome do evento'],
+  'Z kroków: {names}': ['From the steps: {names}', 'Aus den Schritten: {names}', 'De los pasos: {names}', 'Des étapes : {names}', 'Dos passos: {names}'],
+  'Moja zgoda': ['My approval', 'Meine Zustimmung', 'Mi aprobación', 'Mon accord', 'A minha aprovação'],
+  'Usuń krok': ['Remove the step', 'Schritt entfernen', 'Quitar el paso', 'Retirer l’étape', 'Remover o passo'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

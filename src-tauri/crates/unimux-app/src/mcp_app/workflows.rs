@@ -1,4 +1,4 @@
-//! `workflows`: the workflows of the caller's project and their runs, over [`RoutineService`] like the Workflows page. The user
+//! `workflows`: the workflows of the caller's project and their runs, over [`RoutineService`] like the Automations page. The user
 //! agrees to a new workflow with every step of it in front of them. An approval is only the user's to answer, so nothing here
 //! does; the scripts of the steps ask the user themselves when they run. A run takes only the declared inputs, as data for the
 //! agents of the steps, and the user agrees to one that has an agent with full access.
@@ -19,7 +19,8 @@ use unimux_routines::{
 };
 
 use super::routines::{
-    OFF, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of, service_of,
+    OFF, agreed_to_wake, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of,
+    says_it_wakes, service_of, wake, would_wake,
 };
 use super::{AppBridge, not_implemented};
 use crate::routines::agreed::{self, targets};
@@ -84,7 +85,9 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         }
         "create" => {
             let draft = drafted(&bridge, &service, &call, &project).await?;
+            let wakes = draft.trigger != Trigger::Manual && agreed_to_wake(&bridge, &call, &service);
             let saved = blocking(move || service.workflows.save(draft)).await?.map_err(|key| english(&key))?;
+            let on = on || wakes && wake(&bridge)?;
             let mut answer = json!({ "workflowId": saved.id });
             if !on && saved.trigger != Trigger::Manual {
                 answer["note"] = json!(OFF);
@@ -116,12 +119,13 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
             profiles.push(name);
         }
     }
-    let mut question = ConfirmText { target: draft.name, ..text }.with_diff(diff);
+    let mut question = ConfirmText { target: draft.name.clone(), ..text }.with_diff(diff);
     if !profiles.is_empty() {
         question.action_key = CONFIRM_WORKFLOW_CREATE_FULL;
         question = question.with("profiles", profiles.join(", "));
     }
-    Ok(question)
+    let wakes = draft.trigger != Trigger::Manual && would_wake(&state, &service);
+    Ok(if wakes { says_it_wakes(question) } else { question })
 }
 
 /// A workflow of another project counts as not there.

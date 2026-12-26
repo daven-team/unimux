@@ -138,6 +138,14 @@ describe('McpAppDialog', () => {
     expect(long).toContain('data-testid="mcp-app-prompt-all"');
   });
 
+  it('says what allowing it brings besides the action', () => {
+    const body = (params: object) => html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', params },
+    }));
+    expect(body({ note: 'unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.' })).toContain('unimux will start the agent by itself while it is running. This uses your subscription.');
+    expect(body({})).not.toContain('mcp-app-note');
+  });
+
   it('lists the arguments of the call and shows hidden characters', () => {
     const markup = html(react.createElement(dialog.ConfirmBody, {
       dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev\u202E', actionKey: 'usunąć umiejętność {target}', target: 'li\u200Bnt', prompt: 'Do it',
