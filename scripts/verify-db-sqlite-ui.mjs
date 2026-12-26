@@ -207,7 +207,8 @@ try {
   const editorText = await textOf('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-sql-editor"] .cm-content');
   // Its first click put it there again over the selected copy (a selection is replaced): one copy, and it ran.
   check((editorText.match(/LIMIT 3/g) ?? []).length === 1, 'a double click runs the statement it put into the editor');
-  check(await ev(`!!document.querySelector('[data-testid="db-panel"]') && [...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === 'items_touch').querySelector('[data-testid="db-name"]').scrollWidth <= [...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === 'items_touch').querySelector('[data-testid="db-name"]').clientWidth`), 'a trigger name is not cut by its details');
+  // Measured as the browser cuts it: the width of an element without a box of its own says nothing.
+  check(await ev(`(() => { const name = ${rowByText('items_touch')}.querySelector('[data-testid="db-name"]'); const text = document.createRange(); text.selectNodeContents(name); const box = name.parentElement; return getComputedStyle(box).overflow === 'hidden' && text.getBoundingClientRect().width <= box.getBoundingClientRect().width + 1 / 64; })()`), 'a trigger name is not cut by its details');
   await app.screenshot('106-sqlite-history-run.png');
   // Main writes the history a moment after the last change.
   const shopId = (await readState(2)).dbConnections.find((c) => c.name === 'shop').id;

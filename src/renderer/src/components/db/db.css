@@ -11,6 +11,9 @@
 .db-panel { display: flex; flex-direction: column; min-height: 0; }
 .db-panel-search { flex: none; padding: 0 var(--space-4) var(--space-4); }
 .db-tree { flex: 1; min-height: 0; padding: 0 var(--space-4) var(--space-4); overflow: auto; outline: none; }
+/* What an index or a trigger belongs to is in the tooltip of its name too: here it makes room for the name altogether. */
+.db-tree .ui-tree-row__name { flex-shrink: 0; max-width: 100%; }
+.db-tree .ui-tree-row__remark { min-width: 0; }
 .db-tree .is-soft { color: var(--text-secondary); }
 /* A group is a small grey heading; its chevron shows under the pointer and while it is folded. */
 .db-tree .db-group { margin-left: var(--space-2); background: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
@@ -55,7 +58,8 @@
 /* ── grid: a stacking context of its own (what stays in place while it scrolls lies over the cells, the cell editor over both) ── */
 .db-grid-box { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .db-grid { position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: auto; outline: none; }
-.db-grid:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+/* Over the grid: what stays in place while it scrolls would cover the line. */
+.db-grid-box:has(> .db-grid:focus-visible)::after { content: ''; position: absolute; inset: 0; z-index: var(--z-sticky); outline: 1px solid var(--accent); outline-offset: -1px; pointer-events: none; }
 /* 28 px of names and one line; the rows start 4 px under it (HEAD in DbGrid.tsx). */
 .db-ghead { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; box-sizing: border-box; min-width: 100%; height: 28px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-page); color: var(--text-secondary); font-size: var(--text-sm); }
 .db-hcell { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; padding: 0 10px; overflow: hidden; background: var(--surface-page); cursor: pointer; white-space: nowrap; }

@@ -52,7 +52,7 @@ html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: 
 .ssh-connect-prompt { padding: var(--space-5); }
 /* The buttons of a login or host key question sit at the right end, like those of the footer bar below. */
 .ssh-connect-prompt .ssh-actions { justify-content: flex-end; }
-.ssh-connect.danger .ssh-connect-prompt { background: var(--status-danger-soft); }
+.ssh-connect.danger .ssh-connect-prompt { border-radius: var(--radius-lg); background: var(--status-danger-soft); }
 .ssh-connect-log { display: flex; flex-direction: column; gap: var(--space-1); max-height: 140px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; background: var(--surface-sidebar); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; list-style: none; user-select: text; }
 .ssh-connect-log li { display: flex; gap: var(--space-4); min-width: 0; color: var(--text-secondary); }
 .ssh-connect-log li span { min-width: 0; overflow-wrap: anywhere; }
