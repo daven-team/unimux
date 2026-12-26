@@ -76,5 +76,5 @@ export async function resumeConversation(hit: ConvHit, target: 'newCell' | 'cell
 
 export function copySessionId(hit: Pick<ConvHit, 'id'>): void {
   window.mc.clipboardWrite(hit.id);
-  toast(tr('Skopiowano identyfikator rozmowy {id}', { id: hit.id }));
+  toast(tr('Skopiowano'));
 }

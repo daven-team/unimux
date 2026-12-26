@@ -61,7 +61,7 @@ export interface SettingsSectionDef {
 
 export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: MessageKey; /** The row that opens it. */ row: string; component: LazyExoticComponent<ComponentType> }>> = {
   profiles: { row: 'profiles', titleKey: 'Polecenia w komórkach', component: lazy(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
-  mcpServers: { row: 'mcpServers', titleKey: 'Własne serwery MCP', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
+  mcpServers: { row: 'mcpServers', titleKey: 'Własne narzędzia', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
   trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazy(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
   trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
   sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazy(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
@@ -92,7 +92,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('./sections/ChatSection').then((m) => ({ default: m.ChatSection }))),
     rows: [
       { id: 'send-key', titleKey: 'Klawisz wysyłania', keywords: ['enter'] },
-      { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych wątków'] },
+      { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych czatów'] },
       { id: 'turnSteps', titleKey: 'Kroki agenta', keywords: ['Kroki zakończonej tury'] },
     ],
   },
@@ -101,8 +101,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('../components/AlertsSettings').then((m) => ({ default: m.AlertsSettings }))),
     rows: [
       { id: 'alerts-enabled', titleKey: 'Powiadomienia i dźwięki' },
-      { id: 'alert-done', titleKey: 'Gotowe', keywords: ['Dźwięk', 'Skończył pracę'] },
-      { id: 'alert-attention', titleKey: 'Potrzebują Cię', keywords: ['Dźwięk', 'Potrzebuje Ciebie'] },
+      { id: 'alert-done', titleKey: 'Gotowe', keywords: ['Dźwięk'] },
+      { id: 'alert-attention', titleKey: 'Potrzebują Cię', keywords: ['Dźwięk', 'Czeka na Ciebie'] },
       { id: 'alert-error', titleKey: 'Błąd', keywords: ['Dźwięk'] },
       { id: 'alert-volume', titleKey: 'Głośność', keywords: ['Dźwięk'] },
       { id: 'quiet-enabled', titleKey: 'Godziny ciszy' },
@@ -174,12 +174,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('./sections/AdvancedSection').then((m) => ({ default: m.AdvancedSection }))),
     rows: [
       { id: 'profiles', page: 'profiles', titleKey: 'Polecenia w komórkach', keywords: ['Profile agentów', 'Terminal'] },
-      { id: 'mcpServers', page: 'mcpServers', titleKey: 'Własne serwery MCP', keywords: ['Sekrety', 'Importuj serwery MCP', 'narzędzia'] },
+      { id: 'mcpServers', page: 'mcpServers', titleKey: 'Własne narzędzia', keywords: ['Serwery MCP', 'Sekrety', 'Importuj narzędzia'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz' },
       { id: 'trustedFolders', page: 'trustedFolders', titleKey: 'Zaufane foldery', feature: 'agentMode' },
       { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', keywords: ['Linki otwierane bez pytania'], isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
       { id: 'scripts', titleKey: 'Skrypty odświeżania', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard', open: () => void import('../shell/railView').then((m) => m.openRailView('dashboard')) },
-      { id: 'routinesEnabled', titleKey: 'Automatyzacje', keywords: ['Uruchamiaj zadania z harmonogramu', 'Harmonogram', 'Przepływy pracy'], feature: 'agentMode', open: () => void import('../shell/railView').then((m) => m.openRailView('workflows')) },
+      { id: 'routinesEnabled', titleKey: 'Automatyzacje', keywords: ['Uruchamiaj automatyzacje', 'Harmonogram', 'Przepływy pracy'], feature: 'agentMode', open: () => void import('../shell/railView').then((m) => m.openRailView('workflows')) },
       { id: 'skills', titleKey: 'Umiejętności', keywords: ['Kopie dla innych CLI'], feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
       { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają', keywords: ['Funkcje PostgreSQL, które zawsze pytają o zgodę', 'Baza danych', 'Bazy danych'] },
       { id: 'scrollback', titleKey: 'Historia terminala (wiersze)', keywords: ['Historia przewijania terminala', 'scrollback'] },

@@ -25,7 +25,7 @@ export function statusState(status: AgentStatus, threads: readonly ChatThread[])
 /** The word of a status; null when there is nothing to say. */
 export function statusWord(status: AgentStatus, threads: readonly ChatThread[]): MessageKey | null {
   const state = statusState(status, threads);
-  return state === null ? 'Potrzebuje Ciebie' : wordOf(state)?.key ?? null;
+  return state === null ? 'Czeka na Ciebie' : wordOf(state)?.key ?? null;
 }
 
 interface StatusMarkProps {

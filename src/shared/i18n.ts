@@ -2,7 +2,9 @@ import { messages } from './messages';
 import type { Language } from './languages';
 
 export type MessageKey = keyof typeof messages;
-export type MessageParams = Record<string, string | number>;
+/** A text of the app; as a parameter of another one it is put in the same language. */
+export interface AppText { key: MessageKey; params?: MessageParams }
+export type MessageParams = { [name: string]: string | number | AppText };
 /** Position of each language in a message row (Polish is the key itself). */
 export const MESSAGE_COLUMN = { en: 0, de: 1, es: 2, fr: 3, pt: 4 } as const;
 
@@ -10,7 +12,10 @@ export const MESSAGE_COLUMN = { en: 0, de: 1, es: 2, fr: 3, pt: 4 } as const;
 export function translate(language: Language, key: MessageKey, params: MessageParams = {}): string {
   // The renderer fills its tables per language (vite.messages.ts); a row it has not loaded yet shows the key, never throws.
   const message = language === 'pl' ? key : (messages[key] as readonly string[] | undefined)?.[MESSAGE_COLUMN[language]] ?? key;
-  return message.replace(/\{(\w+)\}/g, (token, name: string) => String(params[name] ?? token));
+  return message.replace(/\{(\w+)\}/g, (token, name: string) => {
+    const value = params[name] ?? token;
+    return typeof value === 'object' ? translate(language, value.key, value.params) : String(value);
+  });
 }
 
 /**

@@ -45,7 +45,7 @@ export const dataViewMessages = {
   'Zapisuj dopiero po zatwierdzeniu': ['Save only after a commit', 'Erst nach Bestätigung speichern', 'Guardar solo al confirmar', 'Enregistrer après validation seulement', 'Guardar só após confirmação'],
   'Transakcja otwarta': ['Transaction open', 'Transaktion offen', 'Transacción abierta', 'Transaction ouverte', 'Transação aberta'],
   'Transakcja przerwana': ['Transaction failed', 'Transaktion abgebrochen', 'Transacción interrumpida', 'Transaction interrompue', 'Transação interrompida'],
-  'Zatwierdź zmiany': ['Commit changes', 'Änderungen bestätigen', 'Confirmar cambios', 'Valider les modifications', 'Confirmar alterações'],
+  'Zatwierdź zmiany': ['Commit changes', 'Änderungen committen', 'Confirmar cambios', 'Valider les modifications', 'Confirmar alterações'],
   'Wycofaj': ['Roll back', 'Zurückrollen', 'Revertir', 'Annuler la transaction', 'Reverter'],
   'Wiersz {line}, znak {column}': ['Line {line}, character {column}', 'Zeile {line}, Zeichen {column}', 'Línea {line}, carácter {column}', 'Ligne {line}, caractère {column}', 'Linha {line}, carácter {column}'],
   'Więcej wierszy nie mieści się w tym widoku': ['This view cannot hold more rows', 'Diese Ansicht fasst nicht mehr Zeilen', 'En esta vista no caben más filas', 'Cette vue ne peut pas contenir plus de lignes', 'Não cabem mais linhas nesta vista'],

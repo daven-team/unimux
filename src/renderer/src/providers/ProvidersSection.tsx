@@ -96,7 +96,7 @@ function ProviderRow({ view, email, onOpen, onAct, onChecked, openRef }: { view:
     words = tr(STATUS_LABEL_KEYS[status]);
     if (methods.length || !isCustomOrEndpointKey(id)) action = <Button size="sm" aria-label={nameOf(tr('Zaloguj się'))} testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
   } else if (hasUpdate(view)) {
-    words = view.version && view.latest && view.newer ? tr('{from} do {to}', { from: view.version, to: view.latest }) : tr(STATUS_LABEL_KEYS[status]);
+    words = tr(STATUS_LABEL_KEYS[status]);
     if (view.updatable) action = <Button size="sm" aria-label={nameOf(tr('Zaktualizuj'))} loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Zaktualizuj')}</Button>;
   } else if (status === 'connecting') words = tr(STATUS_LABEL_KEYS[status]);
   else if (status === 'error') {

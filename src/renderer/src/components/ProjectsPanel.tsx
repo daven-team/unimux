@@ -227,7 +227,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
       { id: 'to-folder', label: tr("Przenieś do folderu"), submenu: toFolder },
       { colors: PROJECT_COLORS, onPick: (color) => update((st) => updateProject(st, p.id, { color })) },
       { separator: true },
-      { id: 'copy-path', label: tr("Kopiuj ścieżkę"), onSelect: () => { window.mc.clipboardWrite(p.path); toast(tr('Skopiowano ścieżkę.')); } },
+      { id: 'copy-path', label: tr("Kopiuj ścieżkę"), onSelect: () => { window.mc.clipboardWrite(p.path); toast(tr('Skopiowano')); } },
       { separator: true },
       // 1.0.7: no separate "Zmień nazwę" here: the project editor renames as well.
       { id: 'edit', label: tr("Edytuj nazwę i ikonę…"), onSelect: () => setUi({ modal: { kind: 'project', projectId: p.id } }) },

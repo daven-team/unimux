@@ -1,4 +1,4 @@
-import { chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
+import { adoptSystemLanguage, chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { normalizePanelWidth, RAIL_WIDTH, WORK_MIN, type Panel } from '../../shared/panels';
 import { activeProject, activeTab, findCell, getProfile, updateCell } from '../../shared/state';
@@ -113,6 +113,7 @@ async function bootSteps(): Promise<void> {
   setUi({ cliStatus, ...await knownStatuses(alive, (id) => ownsCell(owners, null, id)) });
   useStore.getState().init(snapshot);
   noteStart();
+  adoptSystemLanguage();
   // At once: agents may work already (a reload), and a quit asks only when the window said so.
   bootStep(initQuitGuard);
   followScrollback();

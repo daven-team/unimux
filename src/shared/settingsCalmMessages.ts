@@ -63,7 +63,7 @@ export const settingsCalmMessages = {
 
   // Zaawansowane and the lists that open from it.
   'Polecenia w komórkach': ['Commands in cells', 'Befehle in Zellen', 'Comandos en las celdas', 'Commandes dans les cellules', 'Comandos nas células'],
-  'Własne serwery MCP': ['Custom MCP servers', 'Eigene MCP-Server', 'Servidores MCP propios', 'Serveurs MCP personnalisés', 'Servidores MCP próprios'],
+  'Własne narzędzia': ['Custom tools', 'Eigene Werkzeuge', 'Herramientas propias', 'Outils personnalisés', 'Ferramentas próprias'],
   'Brak zaufanych folderów': ['No trusted folders', 'Keine vertrauenswürdigen Ordner', 'No hay carpetas de confianza', 'Aucun dossier approuvé', 'Sem pastas de confiança'],
   'Zaufane strony': ['Trusted sites', 'Vertrauenswürdige Seiten', 'Sitios de confianza', 'Sites approuvés', 'Sites de confiança'],
   'Brak zaufanych stron': ['No trusted sites', 'Keine vertrauenswürdigen Seiten', 'No hay sitios de confianza', 'Aucun site approuvé', 'Sem sites de confiança'],

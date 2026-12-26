@@ -1,6 +1,5 @@
 // Keep the automation panel localized alongside the rest of the application.
 export const automationMessages = {
-  'Bez roli': ['No role', 'Keine Rolle', 'Sin rol', 'Sans rôle', 'Sem papel'],
   // 1.2.8: Settings > Advanced, the unimux MCP app tools for agents.
   'Pytaj przed usuwaniem, pushem i zapisem na serwerach': ['Ask before removing, pushing and writing to servers', 'Vor dem Entfernen, Pushen und Schreiben auf Server fragen', 'Preguntar antes de eliminar, hacer push y escribir en servidores', 'Demander avant de supprimer, de pousser et d’écrire sur des serveurs', 'Perguntar antes de remover, fazer push e escrever em servidores'],
   // 1.2.8: Settings > Advanced, PostgreSQL functions whose call makes an agent's query ask (shared/sqlAskFunctions.ts).
@@ -21,7 +20,6 @@ export const automationMessages = {
   'Uruchamianie': ['Starting', 'Wird gestartet', 'Iniciando', 'Démarrage', 'A iniciar'],
   'Ty': ['You', 'Du', 'Tú', 'Vous', 'Tu'],
   'Agent niedostępny': ['Agent unavailable', 'Agent nicht verfügbar', 'Agente no disponible', 'Agent indisponible', 'Agente indisponível'],
-  'Skopiowano. Wklej do wybranego agenta.': ['Copied. Paste into the selected agent.', 'Kopiert. Beim ausgewählten Agenten einfügen.', 'Copiado. Pega en el agente seleccionado.', 'Copié. Collez dans l’agent choisi.', 'Copiado. Cola no agente selecionado.'],
   'Wynik zadania': ['Task result', 'Aufgabenergebnis', 'Resultado de la tarea', 'Résultat de la tâche', 'Resultado da tarefa'],
   'Testy': ['Tests', 'Tests', 'Pruebas', 'Tests', 'Testes'],
   'Anuluj zadanie': ['Cancel task', 'Aufgabe abbrechen', 'Cancelar tarea', 'Annuler la tâche', 'Cancelar tarefa'],

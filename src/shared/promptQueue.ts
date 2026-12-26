@@ -237,9 +237,9 @@ export const PAUSE_LABEL: Record<QueuePause, MessageKey> = {
   restart: 'wstrzymana po ponownym uruchomieniu',
   permission: 'wstrzymana: agent czeka na zgodę',
   question: 'wstrzymana: agent zadał pytanie',
-  error: 'wstrzymana: tura zakończyła się błędem',
+  error: 'wstrzymana: praca agenta zakończyła się błędem',
   limit: 'wstrzymana: osiągnięto limit',
-  interrupted: 'wstrzymana: tura przerwana',
+  interrupted: 'wstrzymana: praca agenta przerwana',
   exited: 'wstrzymana: agent zakończył działanie',
   typing: 'wstrzymana: wpisujesz coś w terminalu',
   noTurn: 'wstrzymana: agent nie podjął promptu',
@@ -248,11 +248,11 @@ export const PAUSE_LABEL: Record<QueuePause, MessageKey> = {
 
 /** The label of a wait (Polish key). */
 export const WAIT_LABEL: Record<QueueWait, MessageKey> = {
-  working: 'następny po zakończeniu tury',
+  working: 'następny, gdy agent skończy',
   start: 'czeka na start agenta',
-  first: 'czeka na koniec tury albo na „Wyślij teraz”',
-  sent: 'wysłano, czeka na start tury',
-  unsure: 'brak pewnego sygnału końca tury - wyślij ręcznie',
+  first: 'czeka, aż agent skończy, albo na „Wyślij teraz”',
+  sent: 'wysłano, agent zaraz zacznie',
+  unsure: 'nie widać, kiedy agent kończy - wyślij ręcznie',
 };
 
 /** The first line of a prompt, shortened for the footer. */

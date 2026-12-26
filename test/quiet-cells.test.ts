@@ -88,7 +88,7 @@ describe('the header of a cell', () => {
   it('keeps a question and a failure until something follows, also once read', async () => {
     await show(cellView(seed()));
     await status('waiting', { statusDetails: { cell: { kind: 'permission', tool: 'Bash' } }, waits: { cell: { kind: 'permission', since: 1, seenAt: 2 } } });
-    expect([says(), hasMark()]).toEqual([['Czeka na zgodę: Bash'], true]);
+    expect([says(), hasMark()]).toEqual([['Czeka na zgodę: polecenie'], true]);
     expect(tid('cell-head-cell')!.dataset.state).toBe('permission');
   });
 
@@ -126,7 +126,7 @@ describe('the header of a cell', () => {
   it('says what the lists say of a cell that was taken over', async () => {
     await show(cellView(seed()));
     await status('waiting', { statusDetails: { cell: { kind: 'input' } }, waits: { cell: { kind: 'permission', tool: 'Bash', since: 1 } } });
-    expect(says()).toEqual(['Czeka na zgodę: Bash']);
+    expect(says()).toEqual(['Czeka na zgodę: polecenie']);
     await status('waiting', { waits: { cell: { kind: 'interrupted', since: 1 } } });
     expect([says(), hasMark()]).toEqual([[], false]);
   });

@@ -300,7 +300,7 @@ describe('a task that does not move', () => {
         const question = store.getUi().dialog;
         if (status === 'ready') expect([question, restartAgentWithTasks.mock.calls.length]).toEqual([null, 1]);
         else {
-          expect([question.body, restartAgentWithTasks.mock.calls.length], status).toEqual(['Pracujący agenci (1): API. Ich bieżąca tura zostanie przerwana.', 0]);
+          expect([question.body, restartAgentWithTasks.mock.calls.length], status).toEqual(['Pracujący agenci (1): API. Ich praca zostanie przerwana.', 0]);
           await act(async () => { question.onChoose(null); });
           expect(restartAgentWithTasks, status).not.toHaveBeenCalled();
           await click(get('team-deaf-restart')!);
@@ -525,7 +525,7 @@ describe('the agents', () => {
       expect(await said({ kind: 'question' })).toEqual([['ask', 'Ma pytanie'], ['ask', 'Ma pytanie']]);
       expect(await said({ kind: 'done' })).toEqual([['done', 'Gotowe'], ['working', 'Pracuje']]);
       for (const kind of ['done', 'interrupted']) expect(await said({ kind, seenAt: 2 }), kind).toEqual([null, ['working', 'Pracuje']]);
-      expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na zgodę: Bash']]);
+      expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: polecenie'], ['ask', 'Czeka na zgodę: polecenie']]);
       for (const seenAt of [undefined, 2]) {
         expect(await said({ kind: 'limit', error: 'rate_limit', seenAt })).toEqual([['limit', 'Osiągnięto limit użycia'], ['limit', 'Osiągnięto limit użycia']]);
         expect(await said({ kind: 'error', error: 'server_error', seenAt })).toEqual([['error', 'Błąd'], ['error', 'Błąd']]);

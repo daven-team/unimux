@@ -255,9 +255,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   const switchBranch = async (branch: GitBranch) => {
     if (hasLocalChanges) { toast(tr('Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.'), 'error'); return; }
-    const body = [tr('Zmieni się zawartość plików w folderze projektu.'), ...(programsNote ? [programsNote] : [])].join('\n');
-    const choice = await askChoice(tr('Przełączyć na gałąź „{branch}”?', { branch: branch.name }), body, [{ label: tr('Przełącz'), value: 'go', primary: true }]);
-    if (choice !== 'go') return;
+    // The click was the answer, except where a switch runs programs of the repository.
+    if (programsNote && await askChoice(tr('Przełączyć na gałąź „{branch}”?', { branch: branch.name }), programsNote, [{ label: tr('Przełącz'), value: 'go', primary: true }]) !== 'go') return;
     void run(tr('Gałąź'), () => window.mc.git.checkout(projectId, { requestId: newRequestId(), branch: branch.name, ...(branch.remote ? { remote: true } : {}), ...opts }));
   };
 

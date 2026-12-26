@@ -110,7 +110,7 @@ describe('providers page', () => {
     expect(['claude', 'codex', 'opencode', 'kimi', 'grok'].map((id) => [row(container, id).textContent, buttons(container, id)])).toEqual([
       ['Claude Codemain@example.com', []],
       ['CodexNie zalogowanoZaloguj się', ['provider-signin-codex']],
-      ['OpenCode2.6.7 do 2.6.9Zaktualizuj', ['provider-update-opencode']],
+      ['OpenCodeDostępna aktualizacjaZaktualizuj', ['provider-update-opencode']],
       ['KimiNie zainstalowanoZainstaluj', ['provider-install-kimi']],
       ['Grok', []],
     ]);

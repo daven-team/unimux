@@ -3,7 +3,7 @@
 // transactions or a running account login are lost. Before an update starts from the app, the renderer of the main window
 // gathers what would be interrupted (its own cells and those of the detached windows, whose statuses and waits it mirrors, and
 // what the backend tells about the threads of Agent mode and the runs of workflows and routines) and,
-// when anything is in progress, asks: update when it is done, update now, or cancel.
+// when anything would be interrupted, asks: update when it is done, update now, or cancel.
 // Pure logic only:
 //   - collectUpdateWork: what is in progress, from the state and the renderer's runtime facts;
 //   - updateWorkGroups: the dialog's grouped list;
@@ -111,17 +111,11 @@ export function collectUpdateWork(f: WorkFacts): UpdateWork {
   };
 }
 
-/** Whether the update should ask first: something would be interrupted or lost, or the user should know it is kept. */
-export function hasUpdateWork(w: UpdateWork): boolean {
-  return w.working.length > 0 || w.asking.length > 0 || w.queued.some((q) => !q.paused) || w.unsaved.length > 0 || w.unsavedAway > 0
-    || w.saving > 0 || w.typed.length > 0 || w.transfers > 0 || w.tx > 0 || w.staged > 0 || w.redis > 0 || w.swap || w.login;
-}
-
 export type BlockerKind = 'working' | 'asking' | 'queued' | 'saving' | 'typed' | 'transfers' | 'tx' | 'redis' | 'swap' | 'login' | 'download';
 export interface Blocker { kind: BlockerKind; cellId?: string; label?: string; count?: number }
 
 /**
- * What a waiting update still waits for at `now` (it started at `startedAt`). Agents waiting for the user count only during
+ * What an update would interrupt, so what a waiting one still waits for at `now` (it started at `startedAt`). Agents waiting for the user count only during
  * their grace time; unsaved files, staged table edits and paused queues are kept over the restart and never hold it.
  */
 export function updateBlockers(w: UpdateWork, startedAt: number, now: number, downloading = false, graceMs = ASK_GRACE_MS): Blocker[] {
@@ -188,7 +182,7 @@ export function updateWorkGroups(w: UpdateWork, graceMs = ASK_GRACE_MS): UpdateW
   const add = (key: string, title: MessageKey, count: number, names: string[], note: MessageKey, tone: GroupTone, params: MessageParams = {}) => {
     out.push({ key, title: { key: title, params: { count } }, names, note: { key: note, params }, tone });
   };
-  if (w.working.length) add('working', 'Agenci w trakcie tury ({count})', w.working.length, w.working.map((a) => a.label), 'Poczekam, aż skończą. „Zaktualizuj teraz” przerwie ich bieżącą turę.', 'wait');
+  if (w.working.length) add('working', 'Pracujący agenci ({count})', w.working.length, w.working.map((a) => a.label), '„Zaktualizuj teraz” przerwie ich pracę.', 'wait');
   if (w.asking.length) {
     add('asking', 'Agenci czekający na Twoją odpowiedź ({count})', w.asking.length, w.asking.map((a) => a.label),
       'Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.', 'wait', { minutes: Math.max(1, Math.round(graceMs / 60_000)) });
@@ -214,6 +208,3 @@ export function updateWorkGroups(w: UpdateWork, graceMs = ASK_GRACE_MS): UpdateW
   if (w.login) add('login', 'Logowanie do konta w toku', 1, [], 'Poczekam, aż się zakończy lub je anulujesz.', 'wait');
   return out;
 }
-
-/** Whether anything would make "update when they finish" wait (else the dialog only informs and offers "Update"). */
-export const anythingToWaitFor = (w: UpdateWork, now = Date.now()): boolean => updateBlockers(w, now, now).length > 0;

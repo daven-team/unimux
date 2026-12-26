@@ -1,11 +1,7 @@
-/* The 1.3.0 shell: the Agent / CLI mode switch of the title bar and its intro card. Tokens only, no motion. */
+/* The 1.3.0 shell: the Agent / CLI mode switch of the title bar. Tokens only, no motion. */
 
 /* The switch sits right after the logo and the menu bar, centred in the title bar's height. */
 .shell-mode-switch { display: flex; flex: none; align-items: center; margin-left: var(--space-4); }
-
-/* The intro card: the Callout is the whole panel, so the popover adds no padding of its own. */
-.ui-popover.shell-mode-intro { width: 300px; padding: 0; }
-.shell-mode-intro .ui-callout { border-radius: var(--radius-lg); }
 
 /* SH-1.2: the Agent workspace and the rail views fill the main area like Settings and SFTP; App.tsx sets their
    display (flex while in front, none while hidden), so the Agent workspace keeps its state in the background. */

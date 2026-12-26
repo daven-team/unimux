@@ -136,7 +136,7 @@ describe('provider detail page', () => {
     expect(cliOpenDocs).toHaveBeenCalledWith('gemini');
     await pick('provider-diagnostics');
     expect(clipboardWrite).toHaveBeenCalledWith('unimux: 1.3.0');
-    expect(ui.toastRows().map((t: { text: string }) => t.text)).toEqual(['Nie udało się sprawdzić dostawcy.', 'Skopiowano diagnostykę']);
+    expect(ui.toastRows().map((t: { text: string }) => t.text)).toEqual(['Nie udało się sprawdzić dostawcy.', 'Skopiowano']);
     await click('provider-back');
     expect(all('provider-detail-gemini')).toEqual([]);
     expect(document.activeElement).toBe(find('provider-open-gemini'));

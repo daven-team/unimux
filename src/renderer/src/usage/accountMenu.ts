@@ -59,7 +59,7 @@ export function accountMenu(usage: ProviderUsage, actions: AccountActions, tr: T
   const copyDiagnostics = () => {
     const savedIndex = accounts.filter((u) => u.managed).indexOf(usage) + 1;
     window.mc.clipboardWrite(usageDiagnostics(usage, Date.now(), diagnosticLabel(usage, savedIndex), useStore.getState().s.settings.usageIntervalMinutes));
-    toast(tr('Skopiowano diagnostykę.'));
+    toast(tr('Skopiowano'));
   };
   return [
     ...(canSwitchBest ? [{ id: 'best', label: tr('Przełącz na konto, na którym zostało najwięcej'), testId: 'switcher-best', disabled: isBusy, onSelect: () => void actions.switchBest(provider) }] : []),

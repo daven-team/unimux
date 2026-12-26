@@ -4,7 +4,7 @@ export const sshPanelMessages = {
   // the panel and its forms
   'Otwórz siatkę': ['Open grid', 'Raster öffnen', 'Abrir cuadrícula', 'Ouvrir la grille', 'Abrir grelha'],
   'Otwórz grupę jako siatkę': ['Open a group as a grid', 'Gruppe als Raster öffnen', 'Abrir un grupo como cuadrícula', 'Ouvrir un groupe en grille', 'Abrir um grupo como grelha'],
-  'Tylko do zamknięcia aplikacji': ['Only until the app closes', 'Nur bis zum Beenden der App', 'Solo hasta cerrar la aplicación', 'Seulement jusqu’à la fermeture de l’application', 'Só até fechar a aplicação'],
+  'Tylko do zakończenia unimux': ['Only until unimux quits', 'Nur bis zum Beenden von unimux', 'Solo hasta salir de unimux', 'Seulement jusqu’à la fermeture complète de unimux', 'Só até sair do unimux'],
   'Niezapisane zmiany: {name}': ['Unsaved changes: {name}', 'Nicht gespeicherte Änderungen: {name}', 'Cambios sin guardar: {name}', 'Modifications non enregistrées : {name}', 'Alterações por guardar: {name}'],
   'Obecny klucz prywatny zostanie usunięty z sejfu. Nazwa i hosty, które go używają, zostają.': [
     'The current private key is removed from the vault. The name and the hosts that use it stay.',

@@ -283,7 +283,7 @@ export interface Settings {
   agentSqlAskFunctions: string[];
   /** 1.3.0: the workspace the main area shows, the CLI grid or the Agent chat (shared/appMode.ts); 'cli' while Agent mode is off. */
   appMode: AppMode;
-  /** 1.3.0: the Agent mode intro card was closed; written only when true (absent = false). */
+  /** 1.3.0: the choice of the first start was made, or the user went to Agent mode without it (shell/firstStart.ts); written only when true (absent = false). Earlier 1.3.0 builds had a card about Agent mode, hence the name. */
   agentModeIntroDismissed?: boolean;
   /** 1.3.0: the rail pages the user pinned or unpinned per mode (shared/sidebarPanels.ts normalizeRailPins); absent = the defaults. */
   railPins?: RailPins;

@@ -23,7 +23,6 @@ export const sftpViewMessages = {
   'Kliknij, aby wpisać ścieżkę ({key})': ['Click to type a path ({key})', 'Klicken, um einen Pfad einzugeben ({key})', 'Haz clic para escribir una ruta ({key})', 'Cliquez pour saisir un chemin ({key})', 'Clique para escrever um caminho ({key})'],
   'Wpisz ścieżkę': ['Type a path', 'Pfad eingeben', 'Escribe una ruta', 'Saisissez un chemin', 'Escreva um caminho'],
   'Edytuj ścieżkę': ['Edit path', 'Pfad bearbeiten', 'Editar ruta', 'Modifier le chemin', 'Editar caminho'],
-  'Skopiowano ścieżkę': ['Path copied', 'Pfad kopiert', 'Ruta copiada', 'Chemin copié', 'Caminho copiado'],
   'Pasujące foldery': ['Matching folders', 'Passende Ordner', 'Carpetas coincidentes', 'Dossiers correspondants', 'Pastas correspondentes'],
   'Filtruj': ['Filter', 'Filtern', 'Filtrar', 'Filtrer', 'Filtrar'],
   'Rodzaj': ['Kind', 'Art', 'Tipo', 'Type', 'Tipo'],

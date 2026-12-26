@@ -158,7 +158,7 @@ export const SshPanel = memo(function SshPanel() {
       openMenu(x, y, [
         { header: row.info.label },
         { id: 'edit', label: tr('Edytuj'), onSelect: () => run(row, true) },
-        { id: 'copy-public', label: tr('Kopiuj klucz publiczny'), onSelect: () => { window.mc.clipboardWrite(row.info.publicKey); toast(tr('Skopiowano klucz publiczny')); } },
+        { id: 'copy-public', label: tr('Kopiuj klucz publiczny'), onSelect: () => { window.mc.clipboardWrite(row.info.publicKey); toast(tr('Skopiowano')); } },
       ]);
     } else if (row.type === 'identity') openMenu(x, y, [{ header: row.identity.label }, { id: 'edit', label: tr('Edytuj'), onSelect: () => run(row, true) }]);
   };

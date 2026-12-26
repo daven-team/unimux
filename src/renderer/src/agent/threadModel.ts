@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/chatEvents';
 import { machineTextOf } from '../../../shared/machineText';
 import { madeAgentRef } from '../../../shared/madeAgent';
+import { noticeKey } from '../../../shared/oldNotices';
 import type { ChatFailure } from './chatErrors';
 import { partsOf } from './quotes';
 
@@ -569,7 +570,7 @@ class Draft {
 
   private addNotice(level: NoticeLevel, key: string, params: Record<string, string>, at: number): void {
     const id = `notice:${this.notices++}`;
-    this.put(id, { kind: 'notice', id, level, key, params, at });
+    this.put(id, { kind: 'notice', id, level, key: noticeKey(key), params, at });
   }
 
   /** Replaces an entry in place or adds it at the end; past a gap (`hasNewer`) only an unanswered approval is kept. */
@@ -1181,7 +1182,7 @@ function foldedSteps(m: ThreadModel, live: string | null = null): FoldedSteps {
   return { steps, lastSteps };
 }
 
-const KEPT_COPY_KEY = 'Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.';
+const KEPT_COPY_KEY = 'Kopia plików {path} ma niezapisane lub niescalone zmiany, więc zostaje.';
 
 /** The notices that say again what another row says: a sign-in after a turn that failed for want of it, and one that comes once more. */
 function repeatedNotices(m: ThreadModel): ReadonlySet<string> {

@@ -9,6 +9,7 @@ import { openSignInPage } from '../terminalLinks';
 import { getUi } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { Button, Callout, Field, Input } from '../ui';
+import { CopyButton } from './CopyButton';
 import { AskNote, ScreenHead, TerminalDetails, useAfter, useDetails, useScreen, WorkingBar } from './CommandScreen';
 
 /** Without a page, a code or a question for this long the user gets the terminal. */
@@ -92,13 +93,11 @@ export function SignInScreen({ provider, ptyId, command, isWaiting, browserOpene
 
 /** The code to type on the provider's page. */
 function DeviceCode({ code }: { code: string }) {
-  const { tr } = useI18n();
-  const [copied, setCopied] = useState(false);
   const id = useId();
   return (
     <div className="signin-code-row">
       <code id={id} className="signin-code" data-testid="signin-device-code">{code}</code>
-      <Button icon="copy" aria-describedby={id} testId="signin-copy-code" onClick={() => { window.mc.clipboardWrite(code); setCopied(true); }}>{copied ? tr('Skopiowano') : tr('Kopiuj')}</Button>
+      <CopyButton icon="copy" aria-describedby={id} testId="signin-copy-code" text={code} />
     </div>
   );
 }

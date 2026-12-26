@@ -226,7 +226,7 @@ describe('pending approval cards', () => {
     respond.mockResolvedValueOnce({ ok: false, code: 'unknownThread', message: 'gone' });
     await ask();
     await click(q('approval-option-once'));
-    expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The answer could not be sent to the agent: Thread not found' });
+    expect(toastRows().at(-1)).toMatchObject({ tone: 'danger', text: 'The answer could not be sent to the agent: Chat not found' });
     respond.mockRejectedValueOnce(new Error('broken'));
     await click(q('approval-option-once'));
     expect(toastRows().at(-1).text).toContain('broken');
@@ -444,7 +444,7 @@ describe('pending approval cards', () => {
     await press(card('r2'), '1');
     await wait(300);
     expect([respond.mock.calls.length, isChecked('question-choice-db-0')]).toEqual([1, true]);
-    expect(q('question-submit-r2').textContent).toBe('Answer');
+    expect(q('question-submit-r2').textContent).toBe('Reply');
     await press(card('r2'), 'Enter');
     expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'answer', answers: { db: 'sqlite' } });
   });

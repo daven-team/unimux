@@ -31,7 +31,7 @@ function useLines({ id, costUsd, costPartial, tokens }: ChatThread): Line[] {
     ...(cost && counted !== null ? [{ label: COST_SOURCES[cost.source].map((key) => tr(key)).join(' + '), value: counted }] : []),
     ...(tokens ? [{ label: formatTokens(tokens, language) }] : []),
     ...(rate !== null ? [{ label: tr('Trafienia w cache: {rate}', { rate }) }] : []),
-    ...(costPartial && typeof costUsd === 'number' ? [{ label: tr('Część tur bez ceny') }] : []),
+    ...(costPartial && typeof costUsd === 'number' ? [{ label: tr('Część odpowiedzi bez ceny') }] : []),
   ].filter(({ label }) => label !== '');
 }
 

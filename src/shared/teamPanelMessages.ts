@@ -6,7 +6,6 @@ export const teamPanelMessages = {
   'czeka na zadania: {n}': ['waits for tasks: {n}', 'wartet auf Aufgaben: {n}', 'espera tareas: {n}', 'attend des tâches : {n}', 'espera tarefas: {n}'],
   'Czeka na': ['Waits for', 'Wartet auf', 'Espera a', 'Attend', 'Espera por'],
   'Kopiuj wynik': ['Copy result', 'Ergebnis kopieren', 'Copiar resultado', 'Copier le résultat', 'Copiar resultado'],
-  'Skopiowano wynik.': ['Result copied.', 'Ergebnis kopiert.', 'Resultado copiado.', 'Résultat copié.', 'Resultado copiado.'],
   'Przydziel ponownie': ['Assign again', 'Erneut zuweisen', 'Asignar de nuevo', 'Attribuer à nouveau', 'Atribuir de novo'],
   'Otwarte zadania: {n}': ['Open tasks: {n}', 'Offene Aufgaben: {n}', 'Tareas abiertas: {n}', 'Tâches ouvertes : {n}', 'Tarefas abertas: {n}'],
   // Why a task is stuck (teamPanel.ts taskStuck) with the one-click fixes.

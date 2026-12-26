@@ -79,7 +79,7 @@ const OFF = [
   [['settings.resumeAfterLoginChange'], () => 'Wznawianie sesji po zmianie konta: wyłączone. Włączenie: Ustawienia > Dostawcy i konta > „Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code”.'],
   [['settings.dashboardScriptsPaused'], () => 'Odświeżanie kart i skrypty automatyzacji: wstrzymane. Włączenie: Pulpit > „Więcej” > „Wznów wszystkie skrypty”.'],
   [['settings.routinesEnabled'], () => 'Automatyzacje: jeszcze nie działają same. Włącza je zapisanie pierwszej z porą albo „Wznów” na ich stronie.'],
-  [['settings.mcpServers[].enabled'], (n) => `Twoje serwery MCP (${n}): wyłączone. Włączenie: Ustawienia > Zaawansowane > „Własne serwery MCP”.`],
+  [['settings.mcpServers[].enabled'], (n) => `Własne narzędzia (${n}): wyłączone. Włączenie: Ustawienia > Zaawansowane > „Własne narzędzia”.`],
   [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Zaawansowane > Inne zmienione ustawienia > „Wczytywanie sesji w tle po uruchomieniu”.'],
   [['settings.updateMode'], () => 'Pytanie o aktualizację przy starcie: wyłączone.'],
   [[cell('ssh.resume'), closedCell('ssh.resume'), closedCell('heldBack'), closedCell('promptQueue.paused')], null],

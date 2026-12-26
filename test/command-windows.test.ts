@@ -307,6 +307,17 @@ describe('the window of a Claude or Codex sign-in', () => {
     expect(calls.openExternal.mock.calls).toEqual([[other]]);
   });
 
+  it('asks about a page of this computer once, until its address is trusted', async () => {
+    const { confirmTerminalLink } = await import(/* @vite-ignore */ '../src/renderer/src/' + 'terminalLinks');
+    const local = 'http://localhost:9000/delete-all?confirm=1';
+    act(() => { confirmTerminalLink(local); });
+    expect([store.getUi().dialog !== null, calls.openExternal.mock.calls]).toEqual([true, []]);
+    await act(async () => { store.getUi().dialog.onChoose('open', true); });
+    expect([calls.openExternal.mock.calls, store.getS().settings.trustedLinkHosts]).toEqual([[[local]], expect.arrayContaining(['localhost:9000'])]);
+    await act(async () => { await confirmTerminalLink('http://localhost:9000/'); });
+    expect([store.getUi().dialog, calls.openExternal.mock.calls.length]).toEqual([null, 2]);
+  });
+
   it('opens the terminal when no page shows up, and tries again after a failure', async () => {
     await claude();
     await prints('auth:l', 'something new\n');

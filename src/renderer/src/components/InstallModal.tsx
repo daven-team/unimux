@@ -11,6 +11,7 @@ import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
 import { Badge, Button, Callout, Dialog, Spinner } from '../ui';
+import { CopyButton } from './CopyButton';
 import { AskNote, ScreenHead, TerminalDetails, useAfter, useDetails, useScreen, WorkingBar } from './CommandScreen';
 import './authDialog.css';
 
@@ -51,7 +52,6 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const [session, setSession] = useState<Session | null>(updating ?? null);
   const [state, setState] = useState<InstallState | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [isCommandShown, setCommandShown] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   /** This instance is on screen; a start that resolves after it was closed is cancelled instead of adopted. */
@@ -188,11 +188,6 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
     if (getUi().cliStatus[cli]?.state === 'found') { toast(tr('Wykryto: {name}', { name })); closeInstall(); }
     else toast(tr('Nadal nie znaleziono: {name}', { name }));
   };
-  const copyDir = (dir: string) => {
-    window.mc.clipboardWrite(dir);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
 
   const methodLabel = (m: InstallMethod) => {
     if (m === 'native' || m === 'script') return tr('Oficjalny instalator');
@@ -248,7 +243,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const pathNote = (dir: string, text: ReactNode) => (
     <div className="auth-row">
       {text}
-      <Button size="sm" onClick={() => copyDir(dir)}>{copied ? tr('Skopiowano') : tr('Kopiuj katalog')}</Button>
+      <CopyButton size="sm" text={dir}>{tr('Kopiuj katalog')}</CopyButton>
     </div>
   );
 
@@ -346,7 +341,6 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
           {running && !waits && seen?.step && <p className="command-small" data-testid="install-step" data-step={seen.step}>{tr(STEP_TEXTS[seen.step])}</p>}
           {ask && <AskNote ask={ask.kind} />}
           {running && !ask && takesLong && <p className="auth-note" data-testid="install-long">{tr('To nadal trwa. Duży program albo wolne łącze może potrzebować kilku minut.')}</p>}
-          {running && <p className="command-small">{tr(updating ? 'Zamknięcie okna przerwie aktualizację, ale najpierw pojawi się pytanie.' : 'Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.')}</p>}
           {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
           {live?.status === 'succeeded' && cli === 'claude' && method === 'native' && live.dir
             && pathNote(live.dir, <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>)}

@@ -182,7 +182,7 @@ export function ShortcutsSettings() {
   return (
     <div className="shortcuts-settings">
       <div className="shortcuts-toolbar">
-        <SearchField aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu…')} value={query} onChange={setQuery} testId="shortcuts-search" />
+        <SearchField aria-label={tr('Szukaj skrótu')} placeholder={tr('Szukaj skrótu')} value={query} onChange={setQuery} testId="shortcuts-search" />
         <Button disabled={!changed} onClick={() => void resetAll()}>{tr('Przywróć wszystkie domyślne')}</Button>
       </div>
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>

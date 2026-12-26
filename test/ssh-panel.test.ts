@@ -67,7 +67,7 @@ const choose = (text: string) => click([...document.querySelectorAll<HTMLElement
 describe('without the encryption of the system', () => {
   it('says in the open, in one sentence, why nothing is kept', async () => {
     await act(async () => ssh.setState({ vault: vault({ storage: 'unavailable' }) }));
-    expect($('ssh-banner-warn')!.textContent).toBe('Bez szyfrowania systemu unimux pamięta klucze i hasła tylko do zamknięcia.');
+    expect($('ssh-banner-warn')!.textContent).toBe('Bez szyfrowania systemu unimux pamięta klucze i hasła tylko do zakończenia.');
     expect($('ssh-banner-warn')!.closest('[title]')).toBeNull();
   });
 });

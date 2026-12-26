@@ -48,7 +48,7 @@ export function DbPasswordPrompt({ sessionId, prompt, respond, safeFocus = false
       {prompt.retry && <div className="db-field-error" role="alert">{tr('Nieprawidłowe hasło')}</div>}
       <Input type="password" autoComplete="off" aria-label={tr('Hasło')} autoFocus={!safeFocus} value={value} maxLength={4096} onChange={setValue} />
       {prompt.canSave && (
-        <Checkbox checked={remember} onChange={setRemember} label={<>{tr('Zapisz hasło')}{storage === 'unavailable' && <span className="db-dim"> ({tr('do zamknięcia aplikacji')})</span>}</>} />
+        <Checkbox checked={remember} onChange={setRemember} label={<>{tr('Zapisz hasło')}{storage === 'unavailable' && <span className="db-dim"> ({tr('do zakończenia unimux')})</span>}</>} />
       )}
       <div className="db-prompt-actions">
         <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>

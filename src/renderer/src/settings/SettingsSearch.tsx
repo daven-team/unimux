@@ -96,7 +96,7 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
 
   return <>
     <SearchField ref={input} testId="settings-search" className="settings-search" value={query} onChange={onQuery} onKeyDown={onFieldKey}
-      aria-label={tr('Szukaj w ustawieniach')} placeholder={tr('Szukaj…')}
+      aria-label={tr('Szukaj w ustawieniach')} placeholder={tr('Szukaj')}
       aria-controls={searching && shown.length ? `${id}-results` : undefined}
       aria-activedescendant={searching && shown.length ? optionId(selected) : undefined} />
     {searching && resultsIn ? createPortal(results, resultsIn) : null}

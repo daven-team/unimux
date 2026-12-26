@@ -168,7 +168,7 @@ async fn a_failed_turn_and_a_session_that_never_starts_fail_the_run() {
     let run = start(&lab, &workflow);
     at_step(&lab, &run, "a").await;
     factory.release_hold(TurnStatus::Interrupted);
-    assert_eq!(ended(&lab, &run).await.error.as_deref(), Some("Tura agenta nie powiodła się."));
+    assert_eq!(ended(&lab, &run).await.error.as_deref(), Some("Agent nie dokończył pracy."));
 
     let dead = lab_with("agentMode=on", Arc::new(NoSession));
     let workflow = save(&dead, json!([ask("a")]));

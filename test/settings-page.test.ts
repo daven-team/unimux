@@ -77,7 +77,7 @@ it('a long section name takes a second line and the hint of the search fits the 
   expect(label).not.toMatch(/nowrap|ellipsis/);
   const { LANGUAGES } = await import('../src/shared/languages');
   const { translate } = await import('../src/shared/i18n');
-  const hints = LANGUAGES.map(({ code }) => translate(code, 'Szukaj…'));
+  const hints = LANGUAGES.map(({ code }) => translate(code, 'Szukaj'));
   expect(hints.filter((hint) => hint.length > 12)).toEqual([]);
   const input = view.container.querySelector<HTMLInputElement>('[data-testid="settings-search"] input')!;
   expect(hints).toContain(input.placeholder);

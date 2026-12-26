@@ -1,21 +1,12 @@
 // The app shell of 1.3.0: the CLI / Agent mode switch, the rail pins and the shell chrome around both modes.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const shellMessages = {
-  // SH-1.1: the mode switch in the title bar, its shortcut, the palette entries and the intro card.
+  // SH-1.1: the mode switch in the title bar, its shortcut, the palette entries and what a first start asks.
   'Tryb pracy': ['Work mode', 'Arbeitsmodus', 'Modo de trabajo', 'Mode de travail', 'Modo de trabalho'],
   'CLI': ['CLI', 'CLI', 'CLI', 'CLI', 'CLI'],
   'Przełącz tryb Agent / CLI': ['Switch between Agent and CLI mode', 'Zwischen Agenten- und CLI-Modus wechseln', 'Cambiar entre el modo Agente y CLI', 'Basculer entre le mode Agent et CLI', 'Alternar entre o modo Agente e CLI'],
   'Przełącz na tryb Agent': ['Switch to Agent mode', 'Zum Agentenmodus wechseln', 'Cambiar al modo Agente', 'Passer en mode Agent', 'Mudar para o modo Agente'],
   'Przełącz na tryb CLI': ['Switch to CLI mode', 'Zum CLI-Modus wechseln', 'Cambiar al modo CLI', 'Passer en mode CLI', 'Mudar para o modo CLI'],
-  'Nowość: tryb Agent': ['New: Agent mode', 'Neu: Agentenmodus', 'Novedad: modo Agente', 'Nouveau : mode Agent', 'Novidade: modo Agente'],
-  'Rozmawiaj z agentami w czacie, bez terminala. Siatki działają dalej w trybie CLI.': [
-    'Talk to your agents in a chat, without a terminal. Your grids keep running in CLI mode.',
-    'Sprich mit deinen Agenten in einem Chat, ohne Terminal. Deine Raster laufen im CLI-Modus weiter.',
-    'Habla con tus agentes en un chat, sin terminal. Tus cuadrículas siguen funcionando en el modo CLI.',
-    'Discutez avec vos agents dans un chat, sans terminal. Vos grilles continuent de tourner en mode CLI.',
-    'Converse com seus agentes em um chat, sem terminal. Suas grelhas continuam rodando no modo CLI.',
-  ],
-  'Wypróbuj': ['Try it', 'Ausprobieren', 'Probar', 'Essayer', 'Experimentar'],
   'Nie teraz': ['Not now', 'Nicht jetzt', 'Ahora no', 'Pas maintenant', 'Agora não'],
   // SH-1.2: the Agent workspace placeholder (plan 06 replaces the content, the keys stay).
   'Tryb Agent': ['Agent mode', 'Agentenmodus', 'Modo Agente', 'Mode Agent', 'Modo Agente'],

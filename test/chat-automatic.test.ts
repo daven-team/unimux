@@ -122,7 +122,7 @@ describe('the notices of a group', () => {
   });
 
   it('do not repeat what the card of the copy of the files says', () => {
-    const kept: ThreadEvent = { type: 'notice', level: 'warning', key: 'Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.', params: { path: 'C:/x' } };
+    const kept: ThreadEvent = { type: 'notice', level: 'warning', key: 'Kopia plików {path} ma niezapisane lub niescalone zmiany, więc zostaje.', params: { path: 'C:/x' } };
     expect(rowsOf(model(said('u', 'go'), kept)).map((r) => r.kind)).toEqual(['user']);
   });
 });

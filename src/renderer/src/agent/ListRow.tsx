@@ -60,7 +60,7 @@ export function ListRow({ testId, media, name, mark, about, line, at = 0, now, a
   const row = useKeepFocus();
   const hasTime = at > 0;
   const label = [
-    asks ? tr('{name}, potrzebuje Ciebie', { name }) : name,
+    asks ? tr('{name} czeka na Ciebie', { name }) : name,
     ...(mark ? [mark] : []),
     ...(line ? [line.text] : []),
     ...(unread > 0 ? [tr('Nieprzeczytane: {count}', { count: unread })] : []),

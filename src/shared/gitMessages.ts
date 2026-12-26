@@ -18,7 +18,6 @@ export const gitMessages = {
   'Śledzi: {upstream}': ['Tracks: {upstream}', 'Verfolgt: {upstream}', 'Sigue: {upstream}', 'Suit : {upstream}', 'Acompanha: {upstream}'],
   'Konflikt scalania': ['Merge conflict', 'Merge-Konflikt', 'Conflicto de fusión', 'Conflit de fusion', 'Conflito de merge'],
   'Przełączyć na gałąź „{branch}”?': ['Switch to branch “{branch}”?', 'Zu Branch „{branch}“ wechseln?', '¿Cambiar a la rama «{branch}»?', 'Passer à la branche « {branch} » ?', 'Mudar para o ramo «{branch}»?'],
-  'Zmieni się zawartość plików w folderze projektu.': ['The files in the project folder will change.', 'Die Dateien im Projektordner ändern sich.', 'Cambiarán los archivos de la carpeta del proyecto.', 'Les fichiers du dossier du projet vont changer.', 'Os ficheiros na pasta do projeto vão mudar.'],
   'Przełącz': ['Switch', 'Wechseln', 'Cambiar', 'Changer', 'Mudar'],
   'Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.': [
     'You have uncommitted changes. Commit or stash them before switching branches.',
@@ -43,7 +42,6 @@ export const gitMessages = {
   'Dodaj wszystko do commita': ['Add everything to the commit', 'Alles zum Commit hinzufügen', 'Añadir todo al commit', 'Tout ajouter au commit', 'Adicionar tudo ao commit'],
   'Usuń wszystko z commita': ['Remove everything from the commit', 'Alles aus dem Commit entfernen', 'Quitar todo del commit', 'Tout retirer du commit', 'Remover tudo do commit'],
   'Opis commita': ['Commit message', 'Commit-Nachricht', 'Mensaje del commit', 'Message du commit', 'Mensagem do commit'],
-  'Commit': ['Commit', 'Commit', 'Commit', 'Commit', 'Commit'],
   'Więcej opcji commita': ['More commit options', 'Weitere Commit-Optionen', 'Más opciones de commit', 'Plus d’options de commit', 'Mais opções de commit'],
   'Pokaż zmiany': ['Show changes', 'Änderungen anzeigen', 'Mostrar cambios', 'Afficher les changements', 'Mostrar alterações'],
   'Zmodyfikowany': ['Modified', 'Geändert', 'Modificado', 'Modifié', 'Modificado'],

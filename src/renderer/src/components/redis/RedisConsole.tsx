@@ -9,6 +9,7 @@ import { parseRedisCommandLine, redisCommandName, redisDataDisplay, type RedisDa
 import { afterConsoleError, completeCommand, consoleRoute, historyLine, isMapReply, pushHistory, replyText } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
+import { CopyButton } from '../CopyButton';
 import { connectionOf, onCarryTab, onForgetTab, openRedisTab, resultText, whereText, withTab } from '../../redis/redisClient';
 import { Button } from '../../ui';
 import { RedisHead } from './RedisHead';
@@ -165,7 +166,6 @@ export default function RedisConsole({ tabId, ref }: RedisViewProps) {
 
 /** One entry of the output; memoized, so a new entry renders only itself. */
 const EntryView = memo(function EntryView({ entry: e }: { entry: Entry }) {
-  const { tr } = useI18n();
   if (e.kind === 'command') return <div data-testid="redis-console-cmd" className="redis-console-cmd"><span className="redis-prompt" data-user-color="">db{e.db}&gt;</span> {e.line}</div>;
   if (e.kind === 'note') return <div data-testid="redis-console-note" data-tone={e.tone} className={`redis-console-note ${e.tone}`}>{e.text}{e.action && <Button size="sm" onClick={e.action.run}>{e.action.label}</Button>}</div>;
   return (
@@ -173,7 +173,7 @@ const EntryView = memo(function EntryView({ entry: e }: { entry: Entry }) {
       <Reply reply={e.reply} command={e.command} depth={0} />
       <span className="redis-console-meta">
         <span className="redis-dim">{e.timeMs < 1 ? '<1 ms' : `${Math.round(e.timeMs)} ms`}</span>
-        <Button variant="ghost" size="sm" onClick={() => { window.mc.clipboardWrite(replyText(e.reply)); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</Button>
+        <CopyButton variant="ghost" size="sm" text={() => { window.mc.clipboardWrite(replyText(e.reply)); return Promise.resolve(true); }} />
       </span>
     </div>
   );

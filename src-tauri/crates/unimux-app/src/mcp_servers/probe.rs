@@ -37,7 +37,7 @@ const NO_CONNECTION: &str = "Nie udało się połączyć z serwerem.";
 const CUT_OFF: &str = "Połączenie z serwerem zostało przerwane.";
 const BAD_ADDRESS: &str = "Adres lub nagłówki serwera są nieprawidłowe.";
 const REDIRECTED: &str = "Serwer przekierowuje na inny adres.";
-const NOT_MCP: &str = "Serwer odpowiedział, ale nie w protokole MCP.";
+const NOT_MCP: &str = "To nie jest serwer narzędzi: odpowiedział czymś innym.";
 /// The definition lacks what a test needs (a name, a command or an address).
 pub const INCOMPLETE: &str = "Ustawienia serwera są niepełne.";
 

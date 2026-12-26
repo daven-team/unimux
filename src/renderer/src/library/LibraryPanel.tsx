@@ -297,7 +297,6 @@ export function LibraryPanel() {
   } else if (!scoped.length) {
     body = (
       <EmptyState testId="library-empty" className="lib-empty" icon="library" title={tr('Miejsce na notatki i prompty')}
-        description={tr('Kliknij prompt, a trafi do rozmowy.')}
         actions={<>
           <Button testId="library-empty-note" variant="primary" onClick={() => createNote()}>{tr('Nowa notatka')}</Button>
           {hasGallery && <Button testId="library-empty-gallery" variant="link" onClick={() => openGallery('prompts')}>{tr('Gotowe prompty')}</Button>}

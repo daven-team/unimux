@@ -114,7 +114,7 @@ function ScopePicker({ scope, onChange }: { scope: McpServerForm['scope']; onCha
     <section className="catalog-mcp-part">
       <h3 className="catalog-mcp-label">{tr('Gdzie działa')}</h3>
       <p className="catalog-mcp-note">{tr('Bez zaznaczenia serwer działa wszędzie. Gdy zaznaczysz coś w kilku grupach, wszystkie muszą pasować.')}</p>
-      <p className="catalog-mcp-note">{tr('W komórkach terminala te serwery dostają tylko Claude Code i Codex. Zaznaczony profil ogranicza serwer do komórek terminala: wątki trybu Agent go nie dostaną.')}</p>
+      <p className="catalog-mcp-note">{tr('W komórkach terminala te serwery dostają tylko Claude Code i Codex. Zaznaczony profil ogranicza serwer do komórek terminala: czaty go nie dostaną.')}</p>
       <div className="catalog-mcp-scopes">
         {SCOPE_KEYS.map((key) => {
           const ids = [...new Set([...options[key], ...scope[key]])];
@@ -378,7 +378,7 @@ function ServerForm({ start, onClose }: { start: McpServerForm; onClose: () => v
       size="lg"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={tr(isNew ? 'Nowy serwer MCP' : 'Edytuj serwer MCP')}
+      title={tr(isNew ? 'Nowy serwer' : 'Edytuj serwer')}
       testId="dialog-mcp-server"
       footer={(
         <>
@@ -447,7 +447,7 @@ function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: (
     <Dialog
       open
       onClose={onClose}
-      title={tr('Importuj serwery MCP')}
+      title={tr('Importuj narzędzia')}
       testId="dialog-mcp-import"
       footer={found.length === 0 ? <Button onClick={onClose}>{tr('Zamknij')}</Button> : (
         <>
@@ -456,10 +456,10 @@ function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: (
         </>
       )}
     >
-      {found.length === 0 ? <EmptyState icon="server" title={tr('Nie znaleziono serwerów MCP')} /> : (
+      {found.length === 0 ? <EmptyState icon="server" title={tr('Nie znaleziono narzędzi')} /> : (
         <div className="catalog-mcp-form">
           <p className="catalog-mcp-note">{tr('Dodane serwery są wyłączone. Z wartości zmiennych i nagłówków kopiowane są tylko te, które odwołują się do innej zmiennej. Pozostałe oraz rozpoznane sekrety w argumentach i adresach wpiszesz w ustawieniach serwera.')}</p>
-          {isOver && <Callout tone="warning">{tr('Można mieć najwyżej {max} serwerów MCP', { max: MAX_SERVERS })}</Callout>}
+          {isOver && <Callout tone="warning">{tr('Można mieć najwyżej {max} serwerów', { max: MAX_SERVERS })}</Callout>}
           {found.map((def, at) => (
             <div key={def.id} className="catalog-mcp-found">
               <Checkbox
@@ -537,7 +537,7 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
     try {
       setFound(await window.mc.mcpServers.importPreview(source, projectId));
     } catch {
-      toast({ tone: 'danger', text: tr('Nie udało się odczytać serwerów MCP.') });
+      toast({ tone: 'danger', text: tr('Nie udało się odczytać narzędzi.') });
     } finally {
       setReading(false);
     }
@@ -561,19 +561,19 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
   return (
     <div className="catalog-mcp">
       <SettingsRowSection rowId="import" className="catalog-mcp-head">
-        <p className="catalog-mcp-note">{tr('Dodatkowe narzędzia dla agentów. Zmiany działają od następnego uruchomienia komórki albo wątku.')}</p>
+        <p className="catalog-mcp-note">{tr('Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.')}</p>
         <div className="catalog-mcp-actions">
           <Button icon="import" loading={isReading} aria-haspopup="menu" testId="mcp-server-import" onClick={(e) => openImport(e.currentTarget)}>{tr('Importuj')}</Button>
           <Button variant="primary" icon="plus" testId="mcp-server-add" onClick={() => setForm(formFromDef(null))}>{tr('Dodaj serwer')}</Button>
         </div>
       </SettingsRowSection>
-      <Callout tone="info">{tr('Agent może odczytać zmienne środowiskowe swojego procesu, także sekrety serwerów MCP.')}</Callout>
+      <Callout tone="info">{tr('Agent może odczytać zmienne środowiskowe swojego procesu, także sekrety tych serwerów.')}</Callout>
       <SettingsRowSection rowId="list">
         {servers.length === 0
-          ? <EmptyState icon="server" title={tr('Nie masz jeszcze serwerów MCP')} description={tr('Dodaj serwer albo zaimportuj go z Claude Code, z projektu lub z Codex.')} testId="mcp-servers-empty" />
+          ? <EmptyState icon="server" title={tr('Nie masz jeszcze własnych narzędzi')} testId="mcp-servers-empty" />
           : (
             <Card padding="none">
-              <PanelList ariaLabel={tr('Serwery MCP')}>
+              <PanelList ariaLabel={tr('Własne narzędzia')}>
                 {servers.map((def) => <ServerRow key={def.id} def={def} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
               </PanelList>
             </Card>
@@ -588,7 +588,7 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
 export default function McpServersPage() {
   const { tr } = useI18n();
   return (
-    <PageFrame title={tr('Serwery MCP')} width="list" testId="mcp-servers-page">
+    <PageFrame title={tr('Własne narzędzia')} width="list" testId="mcp-servers-page">
       <McpServers takesDrafts />
     </PageFrame>
   );

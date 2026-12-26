@@ -446,10 +446,10 @@ describe('a request in the conversation of the lead', () => {
     await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'queued' });
     await showRequests('r');
     const status = () => [q('conductor-task-unimux-reviewer').textContent, q('conductor-task-unimux-tester').textContent];
-    expect(status()).toEqual(['Potrzebuje Ciebie', 'W kolejce']);
+    expect(status()).toEqual(['Czeka na Ciebie', 'W kolejce']);
     await upsert(thread('test', 'unimux:tester', { status: 'working' }));
     await tasks({ id: 't1', status: 'in_progress' }, { id: 't2', status: 'in_progress' });
-    expect(status()).toEqual(['Potrzebuje Ciebie', 'Pracuje']);
+    expect(status()).toEqual(['Czeka na Ciebie', 'Pracuje']);
     const mark = (member: string) => q(`conductor-task-unimux-${member}`).querySelector('.smark')?.getAttribute('data-state');
     expect([mark('reviewer'), mark('tester')]).toEqual(['ask', 'working']);
     await upsert(thread('rev', 'unimux:reviewer', { status: 'idle', needsYou: true, openQuestions: 1 }));
@@ -466,7 +466,7 @@ describe('a request in the conversation of the lead', () => {
     const said = () => ['a', 'b'].map((id) => q(`conductor-request-${id}`).querySelector('[data-testid="conductor-task-unimux-reviewer"]')!.textContent);
     expect(said()).toEqual(['Pracuje', 'W kolejce']);
     await upsert(thread('rev', 'unimux:reviewer', { status: 'needsYou' }));
-    expect(said()).toEqual(['Potrzebuje Ciebie', 'W kolejce']);
+    expect(said()).toEqual(['Czeka na Ciebie', 'W kolejce']);
     // It works on something else, which the user wrote in its thread.
     await upsert(thread('rev', 'unimux:reviewer', { status: 'working' }));
     await tasks({ id: 't1', cellId, status: 'queued' }, { id: 't2', cellId, status: 'queued' });

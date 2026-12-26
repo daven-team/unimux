@@ -107,7 +107,7 @@ describe('a question of unimux in a chat', () => {
       return mounted!.container.querySelector('.chat-request')!.textContent!.split(value).length - 1;
     };
     const path = 'C:\\p-wt\\x';
-    expect(await seen(path, { titleKey: 'usunąć worktree {target}', params: { target: path }, input: { action: 'removeWorktree', worktreePath: path, deleteBranch: true } })).toBe(1);
+    expect(await seen(path, { titleKey: 'usunąć osobną kopię plików {target}', params: { target: path }, input: { action: 'removeWorktree', worktreePath: path, deleteBranch: true } })).toBe(1);
     expect(mounted!.container.querySelector('.chat-request__lines')!.textContent).toBe('deleteBranch: true');
     const show = { titleKey: 'pokazać w czacie coś spoza projektu: {target}', params: { target: 'D:\\a.png, D:\\b.png' } };
     expect(await seen('D:\\b.png', { ...show, input: { action: 'show', paths: ['D:\\a.png', 'D:\\b.png'] } })).toBe(1);
@@ -182,8 +182,8 @@ describe('a question of unimux in a chat', () => {
 
   it('puts a sentence too long for a title below another one, whole', async () => {
     const target = `C:\\${'deep\\'.repeat(60)}end`;
-    const ask = await draw({ titleKey: 'usunąć worktree {target}', params: { target }, input: { action: 'removeWorktree', worktreePath: target } });
-    expect([ask.title, ask.text('.chat-request__text')]).toEqual(['The agent asks for permission', [`Remove the worktree ${target}?`]]);
+    const ask = await draw({ titleKey: 'usunąć osobną kopię plików {target}', params: { target }, input: { action: 'removeWorktree', worktreePath: target } });
+    expect([ask.title, ask.text('.chat-request__text')]).toEqual(['The agent asks for permission', [`Delete the separate copy of the files ${target}?`]]);
   });
 
   it('is a question in every language, and only a command goes to the body', () => {

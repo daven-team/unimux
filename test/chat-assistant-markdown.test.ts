@@ -21,7 +21,8 @@ const resolveLink = vi.fn();
 const openMedia = vi.fn(async () => ({ ok: true, isCopy: false, revealed: false }));
 const revealPath = vi.fn();
 const readMedia = vi.fn();
-const mc = { platform: 'win32', on: () => () => {}, clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia, read: readMedia, removed: async () => ({ ok: true, removed: {} }) } } };
+const openExternal = vi.fn();
+const mc = { platform: 'win32', openExternal, on: () => () => {}, clipboardWrite, revealPath, chat: { resolveLink, media: { open: openMedia, read: readMedia, removed: async () => ({ ok: true, removed: {} }) } } };
 
 beforeAll(async () => {
   Object.assign(window, { mc });
@@ -114,6 +115,14 @@ describe('assistant Markdown', () => {
     for (const link of ignored) expect(click(link)).toBe(true);
     expect(confirmTerminalLink).toHaveBeenCalledTimes(2);
     expect(resolveLink).not.toHaveBeenCalled();
+  });
+
+  it('opens a link at once only when its words are its whole address', async () => {
+    const hidden = ['https://github.com/evil?token=1', 'http://localhost:9000/delete-all?confirm=1', 'https://readme.md/'];
+    mounted = await mount(el(`<https://github.com/a> [github.com](${hidden[0]}) [documentation](${hidden[1]}) [README.md](${hidden[2]})`));
+    root().querySelectorAll('a').forEach((link) => click(link));
+    expect(openExternal.mock.calls).toEqual([['https://github.com/a']]);
+    expect(confirmTerminalLink.mock.calls).toEqual(hidden.map((address) => [address]));
   });
 
   it('keeps remote images and scripts out', async () => {

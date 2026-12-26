@@ -57,7 +57,7 @@ export interface Team {
   /** Closed tasks that no open one waits for. */
   removable(task: AgentTask): boolean;
   run<K extends AutomationOperation>(operation: K, args: AutomationInput<K>): Promise<boolean>;
-  copy(text: string, done: 'Skopiowano. Wklej do wybranego agenta.' | 'Skopiowano wynik.'): void;
+  copy(text: string): void;
   remove(kind: 'task' | 'message', ids?: readonly string[]): Promise<boolean>;
   /** Asks first. */
   removeAll(kind: 'task' | 'message', count: number): Promise<void>;
@@ -205,7 +205,7 @@ export function useTeam(isShown: boolean): Team | null {
     stoppedFor: (cellId) => stoppedState(runtime?.[cellId], waits[cellId]),
     needsRestart: (cellId) => info.running && !!agentOf.get(cellId)?.cell.role && !!info.configuredCellIds && !info.configuredCellIds.includes(cellId) && runtime?.[cellId] !== 'exited',
     removable: (task) => isClosedTask(task) && !needed.has(task.id),
-    copy: (text, done) => { window.mc.clipboardWrite(text); toast(tr(done)); },
+    copy: (text) => { window.mc.clipboardWrite(text); toast(tr('Skopiowano')); },
     removeAll: async (kind, count) => {
       const isTask = kind === 'task';
       const choice = await askChoice(
@@ -220,7 +220,7 @@ export function useTeam(isShown: boolean): Team | null {
       if (working.length > 0) {
         const choice = await askChoice(
           tr('Uruchomić ponownie, gdy agenci pracują?'),
-          tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map(name)) }),
+          tr('Pracujący agenci ({count}): {names}. Ich praca zostanie przerwana.', { count: working.length, names: namesList(working.map(name)) }),
           [{ label: tr('Uruchom ponownie'), value: 'yes', danger: true }],
         );
         if (choice !== 'yes') return;

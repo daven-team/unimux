@@ -17,11 +17,12 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+1` ... `Ctrl+9` | Focus cell 1 to 9 of the current grid |
 | `Ctrl+Alt+Arrows` | Move between cells |
 | `Ctrl+Alt+Shift+Arrows` | Swap the focused cell with its neighbour (or drag a cell by its header onto another one) |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Recently used tab of the strip (grids of all projects, files): a tap toggles between the last two, holding `Ctrl` and pressing `Tab` again walks further with a switcher, releasing `Ctrl` switches (also `Ctrl` on macOS). "Next tab" / "Previous tab" in strip order have no key by default and can be bound in Settings |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Recently used tab of the strip (grids of all projects, files, the chat in Agent mode): a tap toggles between the last two, holding `Ctrl` and pressing `Tab` again walks further with a switcher, releasing `Ctrl` switches (also `Ctrl` on macOS). "Next tab" / "Previous tab" in strip order have no key by default and can be bound in Settings |
 | `Ctrl+Shift+B` | Show or hide the library, your notes and prompts (`Cmd+Shift+B` on macOS) |
 | `Ctrl+Shift+O` | Show or hide the notes of the library |
 | `Ctrl+Shift+L` | New note from the selected text (for example a terminal selection) |
-| `Ctrl+Shift+E` | Show or hide the side panel |
+| `Ctrl+Shift+E` | Show or hide the left panel |
+| `Ctrl+Alt+B` | Show or hide the right panel |
 | `Ctrl+Shift+K` | New project folder |
 | `Ctrl+Alt+F` | Search every Claude Code and Codex conversation of all projects |
 | `Ctrl+Shift+U` | Send one prompt to several agents (Claude and Codex cells of every grid and window) |

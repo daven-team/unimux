@@ -26,7 +26,7 @@ const TITLES = {
 export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind): Promise<boolean> {
   const working = workingCells(cellIds);
   if (!shouldConfirmClose(getS(), working)) return true;
-  const body = tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', {
+  const body = tr('Pracujący agenci ({count}): {names}. Ich praca zostanie przerwana.', {
     count: working.length, names: namesList(working.map((w) => w.label)),
   });
   const { value, checked } = await askChoiceChecked(tr(TITLES[kind]), body, [

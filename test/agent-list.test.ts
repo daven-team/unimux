@@ -138,7 +138,7 @@ describe('the rows', () => {
     await have(chat('m', { agentRef: 'unimux:recenzent', ...asks('usunąć stare migracje?') }), chat('t', said('42 testy zielone', 5)), chat('a', { agentRef: 'unimux:autor', ...said('Dodaj opis', 60, 'user') }));
     await show();
     expect(rows()).toEqual(['thread-item-m', 'agent-item-unimux-tester', 'agent-item-unimux-autor']);
-    expect(q('thread-item-m').getAttribute('aria-label')).toBe('recenzent, potrzebuje Ciebie, usunąć stare migracje?, 2 minuty temu');
+    expect(q('thread-item-m').getAttribute('aria-label')).toBe('recenzent czeka na Ciebie, usunąć stare migracje?, 2 minuty temu');
     expect(q('agent-item-unimux-tester').getAttribute('aria-label')).toBe('tester, 42 testy zielone, 5 minut temu');
     expect(line('agent-item-unimux-autor')).toBe('Ty: Dodaj opis');
     expect(q('needs-count').textContent).toBe('1');
@@ -309,7 +309,7 @@ describe('the group on top', () => {
     );
     expect(hidden()).toBe(5);
     expect(rows().slice(0, 5)).toEqual(['need-cell-x', 'thread-item-d', 'thread-item-c', 'thread-item-b', 'thread-item-a']);
-    expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: Bash');
+    expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: polecenie');
     expect(line('thread-item-d')).toBe('blog · Pytanie d');
     expect(line('thread-item-a')).toBe('Pytanie a');
     runs.mockResolvedValue([run]);

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterConsoleError, afterPatternCount, afterPatternDelete, appendMessages, capMessages, consoleRoute, editorText, folderPattern, globEscape,
-  historyLine, jsonSaveText, lineEndings, messageMatches, savedText, writeOutcome,
+  formatJson, historyLine, jsonSaveText, lineEndings, messageMatches, savedText, writeOutcome,
 } from '../src/shared/redisView';
 import { parseRedisCommandLine, type RedisData } from '../src/shared/dbRedis';
 
@@ -101,12 +101,21 @@ describe('outcomes', () => {
     expect(afterConsoleError('needsConfirm', argv('HGETALL big'), true)).toEqual({ kind: 'error' });
   });
 
-  it('keeps the stored JSON style or asks', () => {
-    expect(jsonSaveText('{"a":1}', '{\n  "a": 2\n}')).toEqual({ kind: 'save', text: '{"a":2}' });
-    expect(jsonSaveText('{\n  "a": 1\n}', '{"a":2}')).toEqual({ kind: 'save', text: '{\n  "a": 2\n}' });
-    expect(jsonSaveText('{"a": 1}', '{"a": 2}')).toEqual({ kind: 'ask', pretty: '{\n  "a": 2\n}', compact: '{"a":2}' });
-    expect(jsonSaveText('{\n    "a": 1\n}', '{"a":2}').kind).toBe('ask');
+  it('writes JSON back the way it was stored', () => {
+    // What the JSON view shows of any of them, with one value changed.
+    const edited = (stored: string) => formatJson(stored)!.replace('12345678901234567890', '12345678901234567891');
+    for (const stored of [
+      '{"a":12345678901234567890,"b":["x, y: z",{}]}', '{"a": 12345678901234567890, "b": ["x, y: z", {}]}', '[12345678901234567890, "a"]', '[12345678901234567890,"a, b"]', '["a, b","c",12345678901234567890]',
+      '{\n  "a": 12345678901234567890,\n  "b": [\n    1\n  ]\n}', '{\n    "a": 12345678901234567890\n}\n', '{\n\t"a": 12345678901234567890\n}', '{\r\n  "a": 12345678901234567890\r\n}\r\n',
+    ]) expect(jsonSaveText(stored, edited(stored)), stored).toEqual({ kind: 'save', text: stored.replace('12345678901234567890', '12345678901234567891') });
     expect(jsonSaveText('{"a":1}', '{bad')).toEqual({ kind: 'invalid' });
+  });
+
+  it('asks before it lays out JSON anew that is written in no form it can keep', () => {
+    for (const stored of [
+      '[\n{"a": 1},\n{"a": 2}\n]', '[\n  {"a": 1, "b": 2},\n  {"a": 2, "b": 3}\n]', '{\n"a": 1,\n"b": 2\n}', '{\n\n  "a": 1\n}', '[1,\n 2]', '{ "a": 1 }', '[{\n  "a": 1\n}, {\n  "a": 2\n}]',
+      '{\n  "tags": ["a", "b"],\n  "n": 1\n}', '{"a":1, "b":2}', `[${'1,'.repeat(12_000)}1, 2]`, ' {"a":1}',
+    ]) expect(jsonSaveText(stored, '{"a":3}'), stored.slice(0, 60)).toEqual({ kind: 'ask', pretty: '{\n  "a": 3\n}', compact: '{"a":3}' });
   });
 });
 

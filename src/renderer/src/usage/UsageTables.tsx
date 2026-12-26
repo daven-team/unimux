@@ -16,13 +16,12 @@ export interface UsageTablesProps {
   providerName: (id: string) => string;
   /** The name of a project, an agent or an account; `null` (or no function) shows its key. */
   rowLabel?: (dim: UsageDim, key: string) => string | null;
-  /** Also the provider, the account, the role and the day. */
+  /** Also the provider, the account and the day. */
   hasMore: boolean;
 }
 
-const DIM_LABELS: Record<UsageDim, MessageKey> = { model: 'Model', provider: 'Dostawca', project: 'Projekt', agent: 'Agent', account: 'Konto', role: 'Rola', day: 'Dzień' };
-const NONE_LABELS: Partial<Record<UsageDim, MessageKey>> = { project: 'Bez projektu', agent: 'Bez agenta', role: 'Bez roli' };
-const ROLE_LABELS: Readonly<Record<string, MessageKey>> = { coordinator: 'Prowadzi', worker: 'Wykonuje zadania' };
+const DIM_LABELS: Record<UsageDim, MessageKey> = { model: 'Model', provider: 'Dostawca', project: 'Projekt', agent: 'Agent', account: 'Konto', day: 'Dzień' };
+const NONE_LABELS: Partial<Record<UsageDim, MessageKey>> = { project: 'Bez projektu', agent: 'Bez agenta' };
 
 function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Omit<UsageTablesProps, 'hasMore'> & { dim: UsageDim; title: string }) {
   const tr = useUiText();
@@ -32,7 +31,6 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Omit
     if (none) return tr(none);
     if (d === 'day') return formatDay(key, lang, 'medium');
     if (d === 'provider') return providerName(key);
-    if (d === 'role' && ROLE_LABELS[key]) return tr(ROLE_LABELS[key]);
     return rowLabel?.(d, key) ?? (d === 'model' ? modelNameOf(key) : key);
   };
   const rows = tableRows(report, dim, metric, label, lang);

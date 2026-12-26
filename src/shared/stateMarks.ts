@@ -3,7 +3,7 @@
  * (`waitState` for cells, `statusState` for chats), takes the mark from `markOf` and the word from `wordOf`, and draws the mark
  * from `MARK_PARTS`. No React and no styles, so the pages on the desktop use the same outlines.
  */
-import type { MessageKey, MessageParams } from './i18n';
+import type { AppText, MessageKey } from './i18n';
 
 export const APP_STATES = ['working', 'question', 'permission', 'missed', 'done', 'failed', 'limit', 'cutOff', 'rest'] as const;
 /** `missed`: nobody answered in time. `done`: finished and not read. `cutOff`: it waits for "Kontynuuj". `rest`: read, nothing to say. */
@@ -27,8 +27,43 @@ export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | 
   return MARKS[state];
 }
 
-/** The word of a state; `what` is the request that waits, `time` when a limit ends. Null when there is nothing to say. */
-export function wordOf(state: AppState, { what, time }: { what?: string; time?: string } = {}): { key: MessageKey; params?: MessageParams } | null {
+export const TOOLS_BY_WORD: readonly (readonly [MessageKey, readonly string[]])[] = [
+  ['polecenie', ['Bash', 'PowerShell', 'shell', 'local_shell', 'exec_command']],
+  ['zmiana pliku', ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']],
+  ['odczyt pliku', ['Read', 'NotebookRead', 'Glob', 'Grep', 'LS']],
+  ['internet', ['WebFetch', 'WebSearch']],
+  ['plan działania', ['ExitPlanMode']],
+  ['umiejętność', ['Skill']],
+  ['inny agent', ['Task', 'Agent']],
+];
+const TOOL_WORDS = new Map(TOOLS_BY_WORD.flatMap(([key, tools]) => tools.map((tool) => [tool, key] as const)));
+
+const serverText = (server: string): AppText => (server === 'unimux' ? { key: 'działanie w unimux' } : { key: 'narzędzie {name}', params: { name: server } });
+
+/** The tool of a terminal agent in people's words, from its name as `shortToolName` gives it (`Bash`, `github/create_issue`); null for one without words. */
+export function toolText(tool: string): AppText | null {
+  const key = TOOL_WORDS.get(tool);
+  if (key) return { key };
+  const server = /^([^/]+)\/./.exec(tool)?.[1];
+  return server === undefined ? null : serverText(server);
+}
+
+/** What a chat asks for: its command, file or plan as it is, a tool alone (`WebFetch`, `github: create_issue`, see approval.rs) in people's words. */
+function requestText(what: string): string | AppText {
+  const key = TOOL_WORDS.get(what);
+  if (key) return { key };
+  const server = /^([\w.-]+): [\w.-]+$/.exec(what)?.[1];
+  return server === undefined ? what : serverText(server);
+}
+
+/** What an agent asks for: `tool` is all a terminal cell knows, `what` is the request of a chat. */
+export interface Asked { tool?: string; what?: string }
+
+const askedText = ({ tool, what }: Asked): string | AppText | null => (what ? requestText(what) : tool ? toolText(tool) : null);
+
+/** The word of a state, with the request that waits; `time`: when a limit ends. Null when there is nothing to say. */
+export function wordOf(state: AppState, { time, ...asked }: Asked & { time?: string } = {}): AppText | null {
+  const what = askedText(asked);
   switch (state) {
     case 'working': return { key: 'Pracuje' };
     case 'question': return { key: 'Ma pytanie' };

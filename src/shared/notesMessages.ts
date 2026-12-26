@@ -30,7 +30,6 @@ export const notesMessages = {
   'Zadania: {done} z {total}': ['Tasks: {done} of {total}', 'Aufgaben: {done} von {total}', 'Tareas: {done} de {total}', 'Tâches : {done} sur {total}', 'Tarefas: {done} de {total}'],
   'Upuść pliki .md lub .txt, aby dodać je jako notatki': ['Drop .md or .txt files to add them as notes', '.md- oder .txt-Dateien ablegen, um sie als Notizen hinzuzufügen', 'Suelta archivos .md o .txt para añadirlos como notas', 'Déposez des fichiers .md ou .txt pour les ajouter comme notes', 'Largue ficheiros .md ou .txt para os adicionar como notas'],
   'Pisz tutaj… Markdown, #tagi, - [ ] zadania': ['Write here… Markdown, #tags, - [ ] tasks', 'Hier schreiben… Markdown, #Tags, - [ ] Aufgaben', 'Escribe aquí… Markdown, #etiquetas, - [ ] tareas', 'Écrivez ici… Markdown, #étiquettes, - [ ] tâches', 'Escreva aqui… Markdown, #etiquetas, - [ ] tarefas'],
-  'Pusta notatka. Kliknij, aby pisać.': ['Empty note. Click to write.', 'Leere Notiz. Klicke, um zu schreiben.', 'Nota vacía. Haz clic para escribir.', 'Note vide. Cliquez pour écrire.', 'Nota vazia. Clique para escrever.'],
   'Otwórz w karcie': ['Open in a tab', 'In einem Tab öffnen', 'Abrir en una pestaña', 'Ouvrir dans un onglet', 'Abrir num separador'],
   'Widok notatki': ['Note view', 'Notizansicht', 'Vista de la nota', 'Vue de la note', 'Vista da nota'],
   'Obok': ['Side by side', 'Nebeneinander', 'Lado a lado', 'Côte à côte', 'Lado a lado'],

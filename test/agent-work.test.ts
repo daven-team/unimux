@@ -105,8 +105,14 @@ describe('agent notifications', () => {
   });
 
   it('names the agent and the project and tab, not a slot number', () => {
-    expect(alertNotice(en, [item('a', 'Reviewer')])).toEqual({ title: 'Project X · Main', body: 'Reviewer has finished', cellId: 'a', event: 'done', cells: ['a'], threads: [] });
-    expect(alertNotice(en, [item('a', 'Reviewer', { event: 'attention' })]).body).toBe('Reviewer needs you');
+    expect(alertNotice(en, [item('a', 'Reviewer')])).toEqual({ title: 'Project X · Main', body: 'Done: Reviewer', cellId: 'a', event: 'done', cells: ['a'], threads: [] });
+    const body = (extra: Partial<AlertItem>) => alertNotice(en, [item('a', 'Reviewer', extra)]).body;
+    expect(body({ took: 65_000 })).toBe('Done: Reviewer · Worked for 1 min');
+    // The words the cell itself has for that moment.
+    expect(body({ event: 'attention', asks: 'permission', tool: 'Bash' })).toBe('Reviewer: Needs approval: a command');
+    expect(body({ event: 'attention', asks: 'permission' })).toBe('Reviewer: Needs approval');
+    expect(body({ event: 'attention', asks: 'question' })).toBe('Reviewer: Has a question');
+    expect(body({ event: 'attention' })).toBe('Reviewer is waiting for you');
   });
 
   it('combines a burst into one notification that focuses the first cell', () => {

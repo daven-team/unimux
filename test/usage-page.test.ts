@@ -157,7 +157,7 @@ describe('UsagePageView', () => {
     const tabs = () => [...document.querySelectorAll('[data-testid^="usage-tab-"]')].map((el) => el.getAttribute('data-testid')!.slice('usage-tab-'.length));
     expect(tabs()).toEqual(['model', 'project', 'agent']);
     await choose('usage-more-tabs');
-    expect(tabs()).toEqual(['model', 'project', 'agent', 'provider', 'account', 'role', 'day']);
+    expect(tabs()).toEqual(['model', 'project', 'agent', 'provider', 'account', 'day']);
     await click(find('usage-tab-day'));
     await choose('usage-more-tabs');
     expect([tabs().length, find('usage-table-model')!.hidden]).toEqual([3, false]);
@@ -199,9 +199,7 @@ describe('UsagePageView', () => {
     await click(find('usage-tab-project'));
     expect(text('project')).toContain('Sklep');
     expect(text('project')).toContain('Bez projektu');
-    await click(find('usage-tab-role'));
-    expect(text('role')).toContain('Wykonuje zadania');
-    expect(text('role')).toContain('Bez roli');
+    expect(find('usage-tab-role')).toBeNull();
     await click(find('usage-tab-account'));
     expect(text('account')).toContain('Tylko dane na żywo');
     await click(find('usage-tab-agent'));
