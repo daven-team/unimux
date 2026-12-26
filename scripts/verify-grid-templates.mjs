@@ -118,7 +118,7 @@ try {
   await app.click(tid('new-menu-templates'));
   await app.until(`!!document.querySelector(${js(tid('context-menu-sub'))})`, 'the list of templates');
   await shot('04-add-menu.png');
-  await menuClick('Pełny stack');
+  await app.click(`${tid('context-menu-sub')} [role="menuitem"]`, 'Pełny stack');
   const opened = await waitState((s) => s.projects.find((p) => p.id === P.beta).tabs.length === 2, 'grid opened in beta');
   const grid = opened.projects.find((p) => p.id === P.beta).tabs[1];
   if (grid.name !== 'Pełny stack') fail(`grid name: ${grid.name}`);

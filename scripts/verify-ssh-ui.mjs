@@ -23,6 +23,14 @@ const TEXT = {
 if (!TEXT) throw new Error(`SSH_CHECK_LANGUAGE=${LANGUAGE} has no TEXT entry`);
 /** The pencil of a host opens it in the right panel. */
 const editHost = (app, name) => app.evaluate(`(() => { const row = [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})); row.querySelector('[data-testid="ssh-host-edit"]').click(); return true; })()`);
+/** The row of the vault, for a picture: it stands far down among the advanced settings. */
+const showVault = (app) => app.evaluate(`(document.querySelector('[data-settings-row="advanced.ssh-vault"]').scrollIntoView({ block: 'center' }), true)`);
+/** The known hosts, from the "..." of the SSH panel. */
+const openKnownHosts = async (app) => {
+  await openSshList(app);
+  await app.click('[data-testid="ssh-panel-more"]');
+  await app.click('[data-testid="context-menu"] [data-action="known-hosts"]');
+};
 /** Brings a grid to the front (grid tabs select on mousedown). */
 const showGrid = (app, name = '') => app.evaluate(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
 /** Runs the entry `title` of the palette. */
@@ -312,8 +320,7 @@ const PARTS = {
         await app.press('Escape');
         await app.until(`${noDetail} && ${noDialog}`, 'clean form closed by Esc without asking');
         // The known hosts come from the "..." of the panel.
-        await app.click('[data-testid="ssh-panel-more"]');
-        await app.click('[data-testid="context-menu"] [data-action="known-hosts"]');
+        await openKnownHosts(app);
         await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts');
         const row = await app.evaluate(`document.querySelector('[data-testid="ssh-known-row"]').textContent`);
         if (!row.includes(server.fingerprint) || !row.includes(String(server.port))) throw new Error(`known host row: ${row}`);
@@ -408,7 +415,9 @@ const PARTS = {
           await app.until(`${buffers}[${i}].split('\\n').some((l) => l.trim() === 'ok${i}')`, `cell ${i + 1} echoes its command`);
         }
         await app.screenshot('ssh-grid-preset-echo.png');
-        await app.click('button[title^="Nowa siatka"]');
+        await app.click(tid('workspace-tabs-add'));
+        await app.until(`!!document.querySelector('${tid('new-menu-grid')}')`, 'a new grid in the menu of the plus');
+        await app.click(tid('new-menu-grid'));
         await app.until(`!!document.querySelector('[data-testid="dialog-grid"]')`, 'grid dialog');
         await app.click('[data-testid="dialog-grid-cell-source"]');
         await app.screenshot('ssh-grid-dialog.png');
@@ -426,7 +435,7 @@ const PARTS = {
       } finally { await app.close(); }
     } finally { server.stop(); removeScratch(root); }
   },
-  /** W3: a normal grid adds SSH cells from "Dodaj" and from a cell's menu, like choosing a profile. */
+  /** W3: a normal grid adds SSH cells from the menu of the plus, like choosing a profile. */
   async gridAdd() {
     const server = await startTestServer();
     const root = scratchRoot('ssh-gridadd');
@@ -438,9 +447,10 @@ const PARTS = {
       state.projects[0].activeTabId = tab.id;
       writeState(root, state);
       const app = await launchApp(root);
-      const menuHas = (text) => `[...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-header"], [data-testid="context-menu"] [data-testid="context-menu-item"]')].some((e) => e.textContent.includes(${JSON.stringify(text)}))`;
-      /** Exact label match: the cell menu has many items and "pi" is a substring of some. */
-      const clickExact = (label) => app.evaluate(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => (e.firstChild?.textContent ?? e.textContent) === ${JSON.stringify(label)}); if (!el) throw new Error('menu item not found: ' + ${JSON.stringify(label)}); el.click(); return true; })()`);
+      // The servers are a menu inside the menu of the plus.
+      const menuHas = (text) => `[...document.querySelectorAll('[data-testid="context-menu-sub"] [data-testid="context-menu-header"], [data-testid="context-menu-sub"] [data-testid="context-menu-item"]')].some((e) => e.textContent.includes(${JSON.stringify(text)}))`;
+      /** Exact label match: "pi" is a substring of some. */
+      const clickExact = (label) => app.evaluate(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu-sub"] [data-testid="context-menu-item"]')].find((e) => (e.firstChild?.textContent ?? e.textContent) === ${JSON.stringify(label)}); if (!el) throw new Error('menu item not found: ' + ${JSON.stringify(label)}); el.click(); return true; })()`);
       try {
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 1`, 'one shell cell');
         const openServers = async () => {
@@ -518,7 +528,7 @@ const PARTS = {
       } finally { await app.close(); }
     } finally { server.stop(); removeScratch(root); }
   },
-  /** Task 13: Settings > Advanced shows the storage; the SSH page has the known host and removes it. */
+  /** Task 13: Settings > Advanced shows the storage; the SSH tool has the known host and removes it. */
   async settings() {
     const server = await startTestServer(['--no-auth']);
     const root = scratchRoot('ssh-settings');
@@ -534,16 +544,17 @@ const PARTS = {
         const storage = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
         if (!/Windows \(DPAPI\)|pęk kluczy macOS/.test(storage)) throw new Error(`storage row: ${storage}`);
         if (storage.includes('tylko do odczytu')) throw new Error('a healthy store is shown as read-only');
+        await showVault(app);
         await app.screenshot('ssh-settings.png');
-        // The known hosts are on the SSH page.
-        await openSshList(app, 'knownHosts');
+        // The known hosts are in the SSH tool.
+        await openKnownHosts(app);
         await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts list');
-        await app.click('[data-testid="ssh-known-row"] button', 'Usuń');
+        await app.click('[data-testid="ssh-known-row"] button[aria-label^="Usuń"]');
         await app.until(`!document.querySelector('[data-testid="ssh-known-row"]')`, 'known host removed');
       } finally { await app.close(); }
     } finally { server.stop(); removeScratch(root); }
   },
-  /** Task 13 (a)-(c): a vault and a known hosts file of a newer format open read-only: Settings and the SSH page say so, and neither file is touched. */
+  /** Task 13 (a)-(c): a vault and a known hosts file of a newer format open read-only: Settings and the SSH tool say so, and neither file is touched. */
   async settingsReadOnly() {
     const server = await startTestServer(['--no-auth']);
     const root = scratchRoot('ssh-settings-ro');
@@ -562,9 +573,12 @@ const PARTS = {
         await app.until(`!!document.querySelector('[data-settings-row="advanced.ssh-vault"] [data-testid="ssh-banner-warn"]')`, 'the read-only note of the vault');
         const text = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
         for (const needle of ['Sejf SSH jest tylko do odczytu', vaultFile]) if (!text.includes(needle)) throw new Error(`Settings text misses: ${needle}`);
+        await showVault(app);
         await app.screenshot('ssh-settings-readonly.png');
-        await openSshList(app, 'knownHosts');
+        await openKnownHosts(app);
         await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts list');
+        const note = await app.evaluate(`document.querySelector('[data-testid="ssh-known-hosts"] [data-testid="ssh-banner-warn"]')?.textContent ?? ''`);
+        if (!note.includes('tylko do odczytu') || !note.includes(hostsFile)) throw new Error(`the known hosts do not say that they are read-only: ${note}`);
         if (!(await app.evaluate(`[...document.querySelectorAll('[data-testid="ssh-known-row"] button')].every((b) => b.disabled)`))) throw new Error('remove buttons are enabled on a read-only store');
       } finally { await app.close(); }
       if (readFileSync(vaultFile, 'utf8') !== '{"version":99,"keys":[],"passwords":[]}') throw new Error('the vault file was modified');
@@ -621,7 +635,7 @@ const PARTS = {
   },
   /**
    * 0.9.6 F3: "Łącz ponownie po uruchomieniu aplikacji" set in the host form reconnects the host's cell when the app starts
-   * again (not after a reload); a host without it stays idle. "Połącz ponownie wszystkie SSH" (tab menu, palette) connects
+   * again (not after a reload); a host without it stays idle. "Połącz ponownie" in the menu of the tab and in the palette connects
    * only the idle, ended or failed SSH cells and is hidden while none is left.
    */
   async reconnectOnStart() {
@@ -651,12 +665,12 @@ const PARTS = {
       try {
         // Option off everywhere: D5, both cells wait for "Połącz".
         await app.until(`${cellIs(autoCell, 'card')} && ${cellIs(manualCell, 'card')}`, 'both cells idle at the first start');
-        // "Połącz ponownie wszystkie SSH" is offered (two idle cells) and connects both.
-        if (!(await tabMenu()).includes('Połącz ponownie wszystkie SSH')) throw new Error('tab menu lacks "Połącz ponownie wszystkie SSH" with idle cells');
+        // "Połącz ponownie" is offered (two idle cells) and connects both.
+        if (!(await tabMenu()).includes('Połącz ponownie')) throw new Error('tab menu lacks "Połącz ponownie" with idle cells');
         await app.screenshot('ssh-reconnect-all-menu.png');
-        await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Połącz ponownie wszystkie SSH');
+        await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Połącz ponownie');
         await app.until(`${cellIs(autoCell, 'connected')} && ${cellIs(manualCell, 'connected')}`, 'reconnect all connected both cells');
-        if ((await tabMenu()).includes('Połącz ponownie wszystkie SSH')) throw new Error('"Połącz ponownie wszystkie SSH" still offered with every cell connected');
+        if ((await tabMenu()).includes('Połącz ponownie')) throw new Error('"Połącz ponownie" still offered with every cell connected');
         await closeMenu();
         // One cell ends: the palette offers the action and it connects only that one. A marker in the connected cell shows it
         // is not touched (a new connect would start on a clean terminal, 1.0.5).

@@ -168,9 +168,9 @@ try {
   await app.screenshot('106-sqlite-error.png');
   await typeCm('WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 5000) SELECT n FROM s');
   await key('Enter', CTRL);
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000 wierszy')`, 'capped at 1000', 30000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000+ wierszy')`, 'capped at 1000', 30000);
   await app.click('[data-testid^="db-tab-"]:not([hidden]) [data-action=load-more]');
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000 wierszy')`, 'load more', 30000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000+ wierszy')`, 'load more', 30000);
   check(true, 'results stop at 1000 rows and load the next 1000');
   await typeCm('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 500000000) SELECT count(*) FROM c');
   await key('Enter', CTRL);
@@ -207,7 +207,8 @@ try {
   const editorText = await textOf('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-sql-editor"] .cm-content');
   // Its first click put it there again over the selected copy (a selection is replaced): one copy, and it ran.
   check((editorText.match(/LIMIT 3/g) ?? []).length === 1, 'a double click runs the statement it put into the editor');
-  check(await ev(`!!document.querySelector('[data-testid="db-panel"]') && [...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === 'items_touch').querySelector('[data-testid="db-name"]').scrollWidth <= [...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === 'items_touch').querySelector('[data-testid="db-name"]').clientWidth`), 'a trigger name is not cut by its details');
+  // Measured as the browser cuts it: the width of an element without a box of its own says nothing.
+  check(await ev(`(() => { const name = ${rowByText('items_touch')}.querySelector('[data-testid="db-name"]'); const text = document.createRange(); text.selectNodeContents(name); const box = name.parentElement; return getComputedStyle(box).overflow === 'hidden' && text.getBoundingClientRect().width <= box.getBoundingClientRect().width + 1 / 64; })()`), 'a trigger name is not cut by its details');
   await app.screenshot('106-sqlite-history-run.png');
   // Main writes the history a moment after the last change.
   const shopId = (await readState(2)).dbConnections.find((c) => c.name === 'shop').id;

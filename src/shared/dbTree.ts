@@ -19,6 +19,8 @@ export const loadKey = {
 /** DBs a Redis server shows when CONFIG GET databases is not allowed (the default of redis.conf), and at most. */
 export const REDIS_DEFAULT_DBS = 16;
 const REDIS_MAX_DBS = 256;
+/** A filter reads the folded schemas of a database for their names, one request each: with more of them only those read before. */
+export const SEARCHED_SCHEMAS = 50;
 export type DbLoadRequest =
   | { kind: 'databases'; key: string; connectionId: string }
   | { kind: 'schemas'; key: string; connectionId: string; database: string }
@@ -75,7 +77,10 @@ export interface DbTreeInput {
   connections: readonly DbConnection[];
   open: ReadonlySet<string>;
   loads: Readonly<Record<string, DbLoad>>;
-  /** Looks at every name of the tree: one that matches keeps what is in it, one without a match inside goes away. */
+  /**
+   * Looks at every name of the tree, also in what is folded: one that matches keeps what is in it, one without a match inside
+   * goes away. Only another database stays closed, reading it takes a connection of its own.
+   */
   filter: string;
   /** Whether a connection's tree may show children (it has a live session). */
   live: (connectionId: string) => boolean;
@@ -98,6 +103,8 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
   let filter = input.filter.trim().toLowerCase();
   const matches = (name: string) => !filter || name.toLowerCase().includes(filter);
   const opened = (key: string) => input.open.has(key);
+  /** The filter looks into what is folded too, unless its own name is the match. */
+  const isSearched = (name: string) => !!filter && !matches(name);
   /** A row with what is in it. While a filter is set it needs a match: in its own name, which keeps all of it, or inside. */
   const container = (name: string, row: DbTreeRow, inside: () => void) => {
     const at = rows.length;
@@ -180,8 +187,13 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
       const sk = nodeKey.schema(ctx.connectionId, ctx.database, s.name);
       // "public" (or the only user schema) starts open.
       const auto = !s.system && (s.name === 'public' || user.length === 1);
-      const expanded = auto ? !input.open.has(`${sk}!`) : opened(sk);
-      container(s.name, { key: sk, depth, auto, type: 'schema', ...ctx, schema: s, expanded }, () => { if (expanded) schemaRows(ctx, s.name, depth + 1); });
+      const isUnread = !s.system && !!filter && !matches(s.name) && !input.loads[loadKey.objects(ctx.connectionId, ctx.database, s.name)];
+      const isFolded = auto ? input.open.has(`${sk}!`) : !opened(sk);
+      const row: DbTreeRow = { key: sk, depth, auto, type: 'schema', ...ctx, schema: s, expanded: !isFolded };
+      // Too many to read them all: one nobody looked into stays, so the filter does not say that nothing is there.
+      if (isFolded && isUnread && user.length > SEARCHED_SCHEMAS) { rows.push(row); continue; }
+      const expanded = !isFolded || isSearched(s.name);
+      container(s.name, { ...row, expanded }, () => { if (expanded) schemaRows(ctx, s.name, depth + 1); });
     }
   };
 
@@ -204,7 +216,7 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
   };
 
   const connectionRows = (c: DbConnection, depth: number) => {
-    const expanded = opened(nodeKey.connection(c.id)) && input.live(c.id);
+    const expanded = input.live(c.id) && (opened(nodeKey.connection(c.id)) || isSearched(c.name));
     container(c.name, { key: nodeKey.connection(c.id), depth, type: 'connection', connection: c, expanded }, () => insideConnection(c, depth, expanded));
   };
   const insideConnection = (c: DbConnection, depth: number, expanded: boolean) => {
@@ -226,7 +238,7 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
     for (const d of dbs) {
       const dk = nodeKey.database(c.id, d.name);
       const isCurrent = d.name === current;
-      const dbExpanded = isCurrent ? !input.open.has(`${dk}!`) : opened(dk);
+      const dbExpanded = isCurrent ? !input.open.has(`${dk}!`) || isSearched(d.name) : opened(dk);
       const row: DbTreeRow = { key: dk, depth: depth + 1, auto: isCurrent, type: 'database', connectionId: c.id, database: d.name, info: d, current: isCurrent, expanded: dbExpanded };
       container(d.name, row, () => { if (dbExpanded) databaseRows({ connectionId: c.id, database: d.name }, depth + 2, c.kind === 'mysql'); });
     }
@@ -235,8 +247,7 @@ export function buildDbTree(input: DbTreeInput): { rows: DbTreeRow[]; needed: Db
   for (const g of sortedGroups(input.connections)) {
     if (g.group === null) { for (const c of g.items) connectionRows(c, 0); continue; }
     const gk = nodeKey.group(g.group);
-    // A filter looks into a folded group too.
-    const expanded = !input.open.has(`${gk}!`) || (!!filter && !matches(g.group));
+    const expanded = !input.open.has(`${gk}!`) || isSearched(g.group);
     container(g.group, { key: gk, depth: 0, auto: true, type: 'group', name: g.group, expanded, count: g.items.length }, () => { if (expanded) for (const c of g.items) connectionRows(c, 1); });
   }
   if (filter && !rows.length && input.connections.length) rows.push({ key: '#unmatched', depth: 0, type: 'status', status: 'empty', unmatched: true });

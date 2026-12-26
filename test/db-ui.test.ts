@@ -4,7 +4,7 @@ import {
   addInsert, columnWindow, dbTabId, editRowLabel, EMPTY_STAGED, isDeleted, keyLabel, moveCell, nextSqlName, parseHistory, parseStaged, pushHistory,
   rangeOf, removeInserts, rowKey, rowOriginal, serializeStaged, setInsertValue, sliceRange, stageCell, stagedCell, stagedCount, stagedEdits, toggleDeletes, validDbTabRef,
 } from '../src/shared/dbTabs';
-import { buildDbTree, loadKey, nodeKey, toggleNode, type DbLoad } from '../src/shared/dbTree';
+import { buildDbTree, loadKey, SEARCHED_SCHEMAS, nodeKey, toggleNode, type DbLoad } from '../src/shared/dbTree';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
@@ -187,7 +187,8 @@ describe('database tree', () => {
 
   it('looks at every name: a match keeps what is in it, the rest goes away', () => {
     const list = [conn(C1, { name: 'atlas (local)', group: 'Local' }), conn(C2, { name: 'atlas (production)', group: 'Production' })];
-    const names = (filter: string, open = [nodeKey.connection(C1)]) => buildDbTree({ connections: list, open: new Set(open), loads, filter, live: (id) => id === C1 }).rows
+    const read = { ...loads, [loadKey.objects(C1, 'app', 'shop')]: ready([obj('carts', 'table', 'shop')]) };
+    const names = (filter: string, open = [nodeKey.connection(C1)]) => buildDbTree({ connections: list, open: new Set(open), loads: read, filter, live: (id) => id === C1 }).rows
       .map((r) => (r.type === 'connection' ? r.connection.name : r.type === 'group' ? r.name : r.type === 'object' ? r.object.name : r.type === 'schema' ? r.schema.name : r.type === 'database' ? r.database : r.type === 'status' ? `${r.status}${r.unmatched ? ' of all' : ''}` : r.type));
     expect(names('production')).toEqual(['Production', 'atlas (production)']);
     expect(names('ord')).toEqual(['Local', 'atlas (local)', 'app', 'public', 'orders']);
@@ -195,6 +196,26 @@ describe('database tree', () => {
     // In a folded group too.
     expect(names('(prod', [`${nodeKey.group('Production')}!`])).toEqual(['Production', 'atlas (production)']);
     expect(names('nothing like it')).toEqual(['empty of all']);
+  });
+
+  it('looks into a folded schema, database and connection before it says that nothing is there', () => {
+    const labels = (o: string[], filter: string, l = loads) => {
+      const { rows, needed } = buildDbTree({ connections: [conn(C1)], open: new Set(o), loads: l, filter, live: () => true });
+      return { rows: rows.map((r) => ('object' in r ? r.object.name : r.type === 'schema' ? r.schema.name : r.type === 'status' ? r.status : r.type)), needed: needed.map((n) => n.key) };
+    };
+    const shop = { ...loads, [loadKey.objects(C1, 'app', 'shop')]: ready([obj('invoices', 'table', 'shop')]) };
+    // Not read yet: it is read now, and nothing says meanwhile that there is no such table.
+    expect(labels([nodeKey.connection(C1)], 'inv')).toEqual({ rows: ['connection', 'database', 'shop', 'loading'], needed: [loadKey.objects(C1, 'app', 'shop')] });
+    expect(labels([nodeKey.connection(C1)], 'inv', shop)).toEqual({ rows: ['connection', 'database', 'shop', 'invoices'], needed: [] });
+    expect(labels([`${nodeKey.database(C1, 'app')}!`], 'inv', shop).rows).toEqual(['connection', 'database', 'shop', 'invoices']);
+    // Its own name is the match: it stays as folded as it was.
+    expect(labels([nodeKey.connection(C1)], 'shop')).toEqual({ rows: ['connection', 'database', 'shop'], needed: [] });
+    // Hundreds of schemas are not read for a word: those nobody looked into stay in view.
+    const many = Array.from({ length: SEARCHED_SCHEMAS }, (_, i): DbSchemaInfo => ({ name: `s${i}`, owner: 'u', system: false }));
+    const big = labels([nodeKey.connection(C1)], 'inv', { ...shop, [loadKey.schemas(C1, 'app')]: ready([...schemas, ...many]) });
+    expect(big.needed).toEqual([]);
+    expect(big.rows).toHaveLength(3 + SEARCHED_SCHEMAS + 1);
+    expect(big.rows).toContain('invoices');
   });
 
   it('leaves out a level with one thing in it, and shows what belongs to the server only when asked', () => {
