@@ -165,7 +165,7 @@ try {
   const declined = await lead.client.callTool({ name: 'close_grid', arguments: { gridId: side.gridId } });
   assert.equal(declined.isError, true);
   assert.equal(asked.length, 1);
-  assert.match(asked[0], /Lead wants to close the grid "Side"/);
+  assert.match(asked[0], /Lead wants to close the grid “Side”/);
   assert.ok((await app.evaluate('window.mc.loadSnapshot()')).state.projects[0].tabs.some((t) => t.id === side.gridId));
   ok(`close_grid asked the user (in the app language): "${asked[0]}" - declined, nothing closed`);
 

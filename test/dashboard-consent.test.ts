@@ -70,7 +70,7 @@ describe('the consent dialog', () => {
     for (const part of ['C:\\Program Files\\nodejs\\node.exe', 'C:\\code\\shop', '.unimux/dashboard/prs.js', 'console.log(7)',
       en('Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.'), en('Odświeżanie nigdy nie wywołuje modelu.'),
       en('Zgoda dotyczy dokładnie tej treści. Każda zmiana zapyta ponownie.'),
-      'Builder wants to refresh the card "Open PRs" every 15 min']) expect(text()).toContain(part);
+      'Builder wants to refresh the card “Open PRs” every 15 min']) expect(text()).toContain(part);
     expect(text()).toContain(en('Zgoda na skrypt odświeżania'));
     expect(document.activeElement!.textContent).toBe(en('Odmów'));
     expect(await axeViolations(find('consent-dialog')!)).toEqual([]);
@@ -151,12 +151,12 @@ describe('the queue of questions', () => {
 
   it('queues requests and drops withdrawn ones', async () => {
     await open(question({ id: 'q1', cardTitle: 'One' }), question({ id: 'q2', cardTitle: 'Two' }));
-    expect(text()).toContain('"One"');
+    expect(text()).toContain('“One”');
     expect(text()).toContain(en('Jeszcze {count} w kolejce', { count: '1' }));
     // Sent again after a reload: not doubled.
     await act(async () => { emit(question({ id: 'q2', cardTitle: 'Two' })); });
     await act(async () => { emit({ id: 'q1', done: true }); });
-    expect(text()).toContain('"Two"');
+    expect(text()).toContain('“Two”');
     expect(text()).not.toContain('more waiting');
     await act(async () => { emit({ id: 'q2', done: true }); });
     expect(find('consent-dialog')).toBeNull();
