@@ -59,6 +59,8 @@ export type Dialog = { id: number } & (
       groups?: DialogGroup[];
       /** The label of the button that closes the dialog without a choice (default "Anuluj"); null: only its cross and Escape do. */
       cancelLabel?: string | null;
+      /** What the cross says it does (default "Zamknij"). */
+      closeLabel?: string;
       onChoose: (value: string | null, checked?: boolean) => void;
     }
   | {
@@ -266,7 +268,7 @@ export function askText(title: string, value = '', placeholder?: string): Promis
 export function askChoice(
   title: string, body: string,
   actions: Array<{ label: string; value: string; danger?: boolean; primary?: boolean; title?: string; testId?: string }>,
-  extra: { groups?: DialogGroup[]; cancelLabel?: string | null } = {},
+  extra: { groups?: DialogGroup[]; cancelLabel?: string | null; closeLabel?: string } = {},
 ): Promise<string | null> {
   const id = replaceOpenDialog();
   return new Promise((resolve) => {

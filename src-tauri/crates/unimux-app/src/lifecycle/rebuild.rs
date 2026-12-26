@@ -110,7 +110,7 @@ impl Rebuild {
 
     /// The browser ended at `now`.
     fn ended(&self, now: u64) -> Next {
-        if self.runs() || self.gave_up.load(Ordering::SeqCst) {
+        if self.runs() || self.gave_up() {
             Next::Nothing
         } else if self.limiter.lock().allow(now) {
             self.runs.store(true, Ordering::SeqCst);
@@ -124,6 +124,18 @@ impl Rebuild {
     /// The user opens a window that nothing would build again: whether it is tried once more.
     fn asked_for(&self) -> bool {
         self.gave_up.swap(false, Ordering::SeqCst) && !self.runs.swap(true, Ordering::SeqCst)
+    }
+
+    /// Nothing builds the windows again by itself: the user has to say so.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up.load(Ordering::SeqCst)
+    }
+
+    /// Somebody wants the window: it comes in front of the others, wherever the old one stood.
+    pub fn wanted(&self) {
+        if let Some(place) = self.place.lock().as_mut() {
+            place.stance = Stance::Front;
+        }
     }
 
     fn done(&self, is_built: bool) {
@@ -142,6 +154,8 @@ pub fn browser_ended(ctx: &Arc<AppContext>) {
         Next::GiveUp => say(ctx),
         Next::Nothing => {}
     }
+    // The icon stays as long as nothing else leads to a window.
+    ctx.background.changed();
 }
 
 /// The main window was opened.
@@ -157,6 +171,7 @@ fn build_later(ctx: &Arc<AppContext>) {
     std::thread::spawn(move || {
         let built = build(&ctx);
         ctx.lifecycle.rebuild.done(built.is_ok());
+        ctx.background.changed();
         match built {
             Ok(()) => ctx.crash.info("the windows are built again"),
             Err(e) if !ctx.lifecycle.is_quitting() => {
@@ -168,8 +183,9 @@ fn build_later(ctx: &Arc<AppContext>) {
     });
 }
 
+/// The agents work on, so the button tries once more and ends nothing.
 fn say(ctx: &Arc<AppContext>) {
-    crate::background::offer_restart(ctx, "Okno unimux przestało działać. Agenci pracują dalej.");
+    crate::background::offer_window(ctx, "Okno unimux przestało działać. Agenci pracują dalej.");
 }
 
 /// Runs `f` on the main thread and waits for it.
@@ -233,6 +249,10 @@ mod tests {
         assert!(!rebuild.runs());
         assert!(rebuild.asked_for() && rebuild.runs(), "the user opens the window");
         assert!(!rebuild.asked_for());
+        *rebuild.place.lock() = Some(Place { stance: Stance::Minimized, position: None, size: None, is_maximized: true });
+        rebuild.wanted();
+        let place = rebuild.take_place().unwrap();
+        assert!(place.stance == Stance::Front && place.is_maximized, "in front, and as large as it was");
         rebuild.done(true);
         assert!(!rebuild.asked_for(), "a window that works is left alone");
         assert_eq!(rebuild.ended(11 * 60_000), Next::Build);

@@ -51,10 +51,13 @@ pub struct ChatWork {
 }
 
 impl ChatWork {
-    /// Whether something works and does not only wait for the user. What a cell does for a run counts; the window knows better.
-    fn works(&self) -> bool {
+    /// Whether something works and does not only wait for the user. What a cell does for a run counts unless that cell
+    /// `is_asking`: `splitChatWork` of the window says the same, so a question always has somebody to name.
+    fn works(&self, is_asking: impl Fn(&str) -> bool) -> bool {
         let thread_of = |run: &BusyRun| self.threads.iter().any(|t| Some(&t.id) == run.worker.as_ref());
-        self.threads.iter().any(|t| t.asking_since.is_none()) || self.runs.iter().any(|run| !run.waits && !thread_of(run))
+        let asks = |run: &BusyRun| run.worker.as_deref().and_then(|w| w.strip_prefix("cell:")).is_some_and(&is_asking);
+        self.threads.iter().any(|t| t.asking_since.is_none())
+            || self.runs.iter().any(|run| !run.waits && !thread_of(run) && !asks(run))
     }
 
     /// The names of what ends with `project`, also of the runs that wait; a run whose thread is there goes by the thread.
@@ -79,16 +82,17 @@ fn run_of(automation: Option<AutomationOrigin>) -> Option<String> {
     }
 }
 
+/// What a chat is called, also one without a title yet.
+pub(crate) fn named(ctx: &AppContext, title: String) -> String {
+    if title.trim().is_empty() { translate(&crate::lifecycle::language(ctx), "Nowy wątek", &[]) } else { title }
+}
+
 /// What works now, and the runs that wait.
 pub fn collect(ctx: &AppContext) -> ChatWork {
     let mut work = ChatWork::default();
     // The busy thread that a run made: its id is noted in the run only once the turn was sent.
     let mut made_by: HashMap<String, String> = HashMap::new();
     if let Some(chat) = chat_if_running(ctx) {
-        let named = |title: String| match title.trim() {
-            "" => translate(&crate::lifecycle::language(ctx), "Nowy wątek", &[]),
-            _ => title,
-        };
         // Before the threads: one that gets there meanwhile is in both, not in none.
         let starting = chat.starting();
         let busy = |t: &ChatThread| {
@@ -100,7 +104,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
             work.threads.push(BusyThread {
                 id: t.id.0,
                 project_id: t.project_id,
-                label: named(t.title),
+                label: named(ctx, t.title),
                 asking_since: (t.status == ThreadStatus::NeedsYou).then_some(t.updated_at),
             });
         }
@@ -109,7 +113,12 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
                 continue;
             }
             made_by.extend(run_of(t.automation).map(|run| (run, t.id.0.clone())));
-            work.threads.push(BusyThread { id: t.id.0, project_id: t.project_id, label: named(t.title), asking_since: None });
+            work.threads.push(BusyThread {
+                id: t.id.0,
+                project_id: t.project_id,
+                label: named(ctx, t.title),
+                asking_since: None,
+            });
         }
     }
     let Some(service) = ctx.routines.get() else { return work };
@@ -136,7 +145,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
 
 /// Whether something works and does not only wait.
 pub fn works(ctx: &AppContext) -> bool {
-    collect(ctx).works()
+    collect(ctx).works(|cell| ctx.os.get().is_some_and(|os| os.taskbar.is_asking(cell)))
 }
 
 /// Whether the end of unimux asks about work that it cuts off, here and in the cells: a setting of the user.

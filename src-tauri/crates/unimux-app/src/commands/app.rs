@@ -244,13 +244,17 @@ mod tests {
             }
         };
         let system = ctx.background.recorder.clone().unwrap();
-        assert_eq!(ask("computer:get", vec![]).await, json!({ "startWithSystem": false, "hasBattery": false }));
+        assert_eq!(
+            ask("computer:get", vec![]).await,
+            json!({ "startWithSystem": false, "hasBattery": false, "graphicsAtStart": "on" })
+        );
         assert_eq!(ask("computer:setStartWithSystem", vec![json!(true)]).await["startWithSystem"], json!(true));
         system.change(|now| {
             now.start = Start::TurnedOff;
             now.power.has_battery = true;
         });
-        let turned_off = json!({ "startWithSystem": false, "hasBattery": true, "startBlocked": "taskManager" });
+        let turned_off =
+            json!({ "startWithSystem": false, "hasBattery": true, "startBlocked": "taskManager", "graphicsAtStart": "on" });
         assert_eq!(ask("computer:get", vec![]).await, turned_off);
         assert_eq!(ask("computer:setStartWithSystem", vec![json!(false)]).await["startBlocked"], json!(null));
         // A build that is not installed, or a policy: nothing is written.

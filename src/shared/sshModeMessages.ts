@@ -7,7 +7,7 @@ export const sshModeMessages = {
   'Nie masz jeszcze kluczy': ['No keys yet', 'Noch keine Schlüssel', 'Todavía no hay claves', 'Aucune clé pour l’instant', 'Ainda não há chaves'],
   'Usuń {host}': ['Remove {host}', '{host} entfernen', 'Eliminar {host}', 'Supprimer {host}', 'Remover {host}'],
   'Dodano {date}': ['Added {date}', 'Hinzugefügt am {date}', 'Añadido el {date}', 'Ajouté le {date}', 'Adicionado em {date}'],
-  'Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.': ['Quitting the app discards the changes in the open form.', 'Beim Beenden der App gehen die Änderungen im geöffneten Formular verloren.', 'Al salir de la aplicación se descartan los cambios del formulario abierto.', 'Quitter l’application abandonne les modifications du formulaire ouvert.', 'Sair da aplicação descarta as alterações do formulário aberto.'],
+  'Zakończenie unimux odrzuci zmiany w otwartym formularzu.': ['Quitting the app discards the changes in the open form.', 'Beim Beenden der App gehen die Änderungen im geöffneten Formular verloren.', 'Al salir de la aplicación se descartan los cambios del formulario abierto.', 'Quitter l’application abandonne les modifications du formulaire ouvert.', 'Sair da aplicação descarta as alterações do formulário aberto.'],
   'Odrzucić niezapisane zmiany?': ['Discard unsaved changes?', 'Nicht gespeicherte Änderungen verwerfen?', '¿Descartar los cambios sin guardar?', 'Abandonner les modifications non enregistrées ?', 'Descartar as alterações não guardadas?'],
   'Odrzuć zmiany': ['Discard changes', 'Änderungen verwerfen', 'Descartar cambios', 'Abandonner les modifications', 'Descartar alterações'],
   'Wysyłanie masowe': ['Bulk send', 'Massenversand', 'Envío masivo', 'Envoi groupé', 'Envio em massa'],

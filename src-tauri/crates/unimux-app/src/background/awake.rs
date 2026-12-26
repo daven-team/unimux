@@ -22,6 +22,11 @@ pub struct Need {
     pub on_mains: bool,
 }
 
+/// The first of `dues` that may still hold the computer.
+pub fn next(dues: impl Iterator<Item = i64>, now: i64) -> Option<i64> {
+    dues.filter(|due| now < due + LINGER).min()
+}
+
 #[derive(Debug, Default)]
 pub struct Awake {
     /// When something asked for it last.
@@ -108,6 +113,18 @@ mod tests {
         // A time that passed and started nothing.
         assert!(!at(&mut awake, 200.0, task));
         assert!(!at(&mut Awake::default(), 182.0, task));
+    }
+
+    /// A chat whose time passed keeps it until the chat goes on.
+    #[test]
+    fn a_time_that_passed_does_not_hide_the_next_task() {
+        let now = 100 * MINUTE;
+        let dues = [now - 10 * MINUTE, now + 20 * MINUTE, now + 90 * MINUTE];
+        let due = next(dues.into_iter(), now);
+        assert_eq!(due, Some(now + 20 * MINUTE));
+        assert!(Awake::default().step(now, &Need { due, ..REST }).holds);
+        assert_eq!(next([now - MINUTE, now + MINUTE].into_iter(), now), Some(now - MINUTE), "it may be starting just now");
+        assert_eq!(next([now - 3 * MINUTE].into_iter(), now), None);
     }
 
     #[test]

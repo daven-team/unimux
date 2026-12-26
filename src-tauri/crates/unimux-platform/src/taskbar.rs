@@ -10,6 +10,8 @@ use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 
+use unimux_core::time::now_ms;
+
 use crate::timers::{Scheduler, TimerId};
 
 /// Statuses flip in bursts (a turn end, a grid start): the badge follows them once per this window.
@@ -62,11 +64,15 @@ pub fn taskbar_counts(cells: &[TaskbarCell], runtime: &HashMap<String, CellRunti
         let Some(r) = runtime.get(&cell.id) else { continue };
         if r.status == "working" {
             counts.working += 1;
-        } else if r.status == "waiting" && r.reason.as_deref() == Some("attention") && !cell.muted {
+        } else if is_asking(Some(r)) && !cell.muted {
             counts.attention += 1;
         }
     }
     counts
+}
+
+fn is_asking(runtime: Option<&CellRuntime>) -> bool {
+    runtime.is_some_and(|r| r.status == "waiting" && r.reason.as_deref() == Some("attention"))
 }
 
 /// The agent cells that count as `attention`, in the order of the grids.
@@ -105,6 +111,8 @@ type SharedTitleSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 struct Inner {
     runtime: HashMap<String, CellRuntime>,
+    /// When each cell of `runtime` got its status, in epoch ms.
+    since: HashMap<String, i64>,
     reporter: HashMap<String, String>,
     /// Needs-you counts of other sources by name (`"chat"`: Agent mode's threads); a source at 0 is removed.
     extra: HashMap<String, u32>,
@@ -133,6 +141,7 @@ impl Taskbar {
             deps,
             inner: Mutex::new(Inner {
                 runtime: HashMap::new(),
+                since: HashMap::new(),
                 reporter: HashMap::new(),
                 extra: HashMap::new(),
                 title_sink: None,
@@ -229,6 +238,7 @@ impl Taskbar {
             return;
         }
         inner.runtime.insert(cell_id.to_string(), runtime);
+        inner.since.insert(cell_id.to_string(), now_ms());
         self.schedule(&mut inner);
     }
 
@@ -236,6 +246,7 @@ impl Taskbar {
     pub fn forget(&self, cell_id: &str) {
         let mut inner = self.inner.lock();
         inner.reporter.remove(cell_id);
+        inner.since.remove(cell_id);
         if inner.runtime.remove(cell_id).is_some() {
             self.schedule(&mut inner);
         }
@@ -248,6 +259,7 @@ impl Taskbar {
         let mut changed = false;
         for cell in cells {
             inner.reporter.remove(&cell);
+            inner.since.remove(&cell);
             changed = inner.runtime.remove(&cell).is_some() || changed;
         }
         if changed {
@@ -309,10 +321,22 @@ impl Taskbar {
         self.count(&runtime, extra)
     }
 
-    /// The cells among them that need the user.
-    pub fn waiting_cells(&self) -> Vec<String> {
-        let runtime = self.inner.lock().runtime.clone();
-        waiting_cells(&(self.deps.cells)(), &runtime, &(self.deps.alive)())
+    /// The cells among them that need the user, and since when (epoch ms).
+    pub fn waiting_cells(&self) -> Vec<(String, i64)> {
+        let (runtime, since) = {
+            let inner = self.inner.lock();
+            (inner.runtime.clone(), inner.since.clone())
+        };
+        let with_time = |cell: String| {
+            let at = since.get(&cell).copied().unwrap_or_default();
+            (cell, at)
+        };
+        waiting_cells(&(self.deps.cells)(), &runtime, &(self.deps.alive)()).into_iter().map(with_time).collect()
+    }
+
+    /// Whether the agent of a cell waits for an answer of the user, also in a muted cell.
+    pub fn is_asking(&self, cell_id: &str) -> bool {
+        is_asking(self.inner.lock().runtime.get(cell_id))
     }
 
     pub fn view(&self) -> String {
@@ -450,9 +474,11 @@ mod tests {
         tick(&h);
         assert_eq!(*h.calls.lock(), vec!["dock:2"]);
         h.calls.lock().clear();
-        assert_eq!(h.taskbar.waiting_cells(), ["a", "b"]);
+        let waiting = || h.taskbar.waiting_cells().into_iter().map(|(cell, _)| cell).collect::<Vec<_>>();
+        assert_eq!(waiting(), ["a", "b"]);
+        assert!(h.taskbar.waiting_cells().iter().all(|(_, since)| *since > 0));
         h.taskbar.forget_window("w1");
-        assert_eq!(h.taskbar.waiting_cells(), ["b"]);
+        assert_eq!(waiting(), ["b"]);
         tick(&h);
         assert_eq!(*h.calls.lock(), vec!["dock:1"]);
         h.calls.lock().clear();

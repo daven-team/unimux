@@ -68,6 +68,8 @@ pub enum QuitSource {
     Outside,
     /// `app.exit`, Cmd+Q, Dock Quit, the test bridge.
     Request,
+    /// [`restart`]: unimux comes back.
+    Restart,
     /// The quit question was answered "quit" or ran out.
     Confirmed,
     /// "Quit" in the renderer crash dialog.
@@ -79,7 +81,7 @@ impl QuitSource {
         match self {
             QuitSource::WindowClose => Source::Close,
             QuitSource::Outside => Source::Outside,
-            QuitSource::Request | QuitSource::Confirmed | QuitSource::Dialog => Source::Quit,
+            QuitSource::Request | QuitSource::Restart | QuitSource::Confirmed | QuitSource::Dialog => Source::Quit,
         }
     }
 }
@@ -139,7 +141,7 @@ pub struct Lifecycle {
     exit_allowed: AtomicBool,
     exiting: AtomicBool,
     relaunch_requested: AtomicBool,
-    /// The user asked for a restart; keeping unimux at its question takes that back.
+    /// The user asked for a restart; keeping unimux at its question takes that back, and so does an end asked for otherwise.
     restart_requested: AtomicBool,
     relaunched: AtomicBool,
     after_exit_done: AtomicBool,
@@ -231,6 +233,28 @@ impl Lifecycle {
     /// is built anew when it is asked for the next time.
     fn may_reload(&self, label: &str, now: u64) -> bool {
         label != DESK_CHAT || self.small_chat.lock().allow(now)
+    }
+
+    /// Who asks for the end says whether unimux comes back: only [`restart`] does, and the answer to its question, or a close
+    /// that leaves that question open, changes nothing.
+    fn heard(&self, source: QuitSource) {
+        match source {
+            QuitSource::Restart => self.restart_requested.store(true, Ordering::SeqCst),
+            QuitSource::Confirmed | QuitSource::WindowClose => {}
+            QuitSource::Outside | QuitSource::Request | QuitSource::Dialog => self.forget_restart(),
+        }
+    }
+
+    fn forget_restart(&self) {
+        self.restart_requested.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether another unimux starts once this one is gone.
+    fn comes_back(&self) -> bool {
+        should_relaunch_after_quit(
+            self.relaunch_requested.load(Ordering::SeqCst) || self.restart_requested.load(Ordering::SeqCst),
+            self.handoff_started.load(Ordering::SeqCst),
+        )
     }
 
     fn mono_ms(&self) -> u64 {
@@ -384,10 +408,16 @@ fn run_effects(ctx: &Arc<AppContext>, effects: Vec<Effect>) {
 fn ask_renderer(ctx: &Arc<AppContext>, question: Question) {
     crate::background::show(ctx);
     let work = serde_json::to_value(crate::agent_work::collect(ctx)).unwrap_or_default();
+    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![work, about(ctx, question)]);
+}
+
+/// Why it asks (`CloseQuestion` of src/shared/agentWork.ts).
+fn about(ctx: &AppContext, question: Question) -> Value {
     let alive = crate::background::alive(ctx);
     let kind = if question == Question::Quit { "quit" } else { "close" };
-    let about = json!({ "kind": kind, "dock": alive.dock, "schedule": alive.schedule });
-    ctx.events.emit(Scope::Main, "app:confirm-quit", vec![work, about]);
+    let restart = question == Question::Quit && ctx.lifecycle.restart_requested.load(Ordering::SeqCst);
+    let resume = crate::background::next_resume(ctx);
+    json!({ "kind": kind, "dock": alive.dock, "schedule": alive.schedule, "resume": resume, "restart": restart })
 }
 
 /// Decided without the page: it takes its question away.
@@ -409,7 +439,7 @@ pub fn quit_answer(ctx: &Arc<AppContext>, answer: QuitAnswer) {
         (was_pending && answer == QuitAnswer::Cancel, effects)
     };
     if kept {
-        ctx.lifecycle.restart_requested.store(false, Ordering::SeqCst);
+        ctx.lifecycle.forget_restart();
         // The user keeps the app: a Cmd+Q / Dock Quit that is still waiting for its answer is cancelled now.
         reply_terminate(ctx, false);
     }
@@ -447,8 +477,7 @@ pub fn quit_confirmed(ctx: &Arc<AppContext>) {
 
 /// The end and another start: for a setting that counts from the next one, and after trouble with the window.
 pub fn restart(ctx: &Arc<AppContext>) {
-    ctx.lifecycle.restart_requested.store(true, Ordering::SeqCst);
-    request_quit(ctx, QuitSource::Request);
+    request_quit(ctx, QuitSource::Restart);
 }
 
 /// The window opens: what waited for the user in the background goes on.
@@ -472,6 +501,7 @@ pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
     if lc.exit_allowed.load(Ordering::SeqCst) {
         return;
     }
+    lc.heard(source);
     let facts = facts(ctx, source);
     match closing::decide(&facts) {
         Verdict::Ask(question) => {
@@ -479,6 +509,7 @@ pub fn request_quit(ctx: &Arc<AppContext>, source: QuitSource) {
             return run_effects(ctx, effects);
         }
         Verdict::Hide => {
+            lc.forget_restart();
             lc.confirm.lock().drop_question();
             if facts.open.is_some() {
                 question_is_over(ctx);
@@ -575,13 +606,7 @@ pub fn after_exit(ctx: &Arc<AppContext>) {
 
 fn relaunch_if_requested(ctx: &AppContext) {
     let lc = &ctx.lifecycle;
-    if lc.exiting.load(Ordering::SeqCst)
-        && should_relaunch_after_quit(
-            lc.relaunch_requested.load(Ordering::SeqCst) || lc.restart_requested.load(Ordering::SeqCst),
-            lc.handoff_started.load(Ordering::SeqCst),
-        )
-        && !lc.relaunched.swap(true, Ordering::SeqCst)
-    {
+    if lc.exiting.load(Ordering::SeqCst) && lc.comes_back() && !lc.relaunched.swap(true, Ordering::SeqCst) {
         relaunch(ctx);
     }
 }
@@ -671,6 +696,8 @@ pub fn second_instance(ctx: &Arc<AppContext>, files: Vec<String>) {
 /// open question lets the quit go on, the renderers push their last edits and the save starts now.
 pub fn mark_session_ending(ctx: &Arc<AppContext>) {
     *ctx.lifecycle.session_ending_at.lock() = Some(wall_ms());
+    // Its end lets a question go on that a restart opened, and nothing starts in a session that ends.
+    ctx.lifecycle.forget_restart();
     start_session_flush(ctx);
     // Off the window procedure: the quit (window calls) and the emit must not run inside it.
     let c = ctx.clone();
@@ -854,7 +881,7 @@ fn page_gone(ctx: &Arc<AppContext>, label: &str) {
         };
         // The question is gone with the page: the app stays (1.1.4 dropped the held quit), so a waiting Cmd+Q is cancelled.
         if was_pending {
-            ctx.lifecycle.restart_requested.store(false, Ordering::SeqCst);
+            ctx.lifecycle.forget_restart();
             reply_terminate(ctx, false);
         }
         let mut st = ctx.lifecycle.renderer.lock();
@@ -954,8 +981,8 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
         kind: DialogKind::Error,
         title: "unimux".into(),
         message: tr(&language, "Okno aplikacji kilka razy przestało działać."),
-        detail: tr(&language, "Terminale działają dalej. Możesz wczytać okno ponownie albo zamknąć aplikację."),
-        buttons: vec![tr(&language, "Wczytaj ponownie"), tr(&language, "Zamknij aplikację")],
+        detail: tr(&language, "Terminale działają dalej. Możesz wczytać okno ponownie albo zakończyć unimux."),
+        buttons: vec![tr(&language, "Wczytaj ponownie"), tr(&language, "Zakończ unimux")],
         default_id: 0,
         cancel_id: 0,
     };
@@ -1199,7 +1226,7 @@ mod tests {
         let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
         assert_eq!(facts(&ctx, QuitSource::WindowClose).source, Source::Close);
         assert_eq!(facts(&ctx, QuitSource::Outside).source, Source::Outside);
-        for source in [QuitSource::Request, QuitSource::Confirmed, QuitSource::Dialog] {
+        for source in [QuitSource::Request, QuitSource::Restart, QuitSource::Confirmed, QuitSource::Dialog] {
             assert_eq!(facts(&ctx, source).source, Source::Quit);
         }
         ctx.desk.store.set(&json!({ "background": true })).unwrap();
@@ -1216,6 +1243,36 @@ mod tests {
         *ctx.lifecycle.session_ending_at.lock() = None;
         ctx.lifecycle.confirm.lock().confirm();
         assert_eq!(closing::decide(&facts(&ctx, QuitSource::WindowClose)), Verdict::End);
+        ctx.saver.stop();
+    }
+
+    /// A restart stands at its question; what ends unimux then is not the restart.
+    #[test]
+    fn only_a_restart_brings_unimux_back() {
+        let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
+        let lc = &ctx.lifecycle;
+        let comes_back_after = |sources: &[QuitSource]| {
+            lc.heard(QuitSource::Restart);
+            sources.iter().for_each(|source| lc.heard(*source));
+            lc.comes_back()
+        };
+        assert!(comes_back_after(&[]) && comes_back_after(&[QuitSource::Confirmed]));
+        assert!(comes_back_after(&[QuitSource::WindowClose, QuitSource::Confirmed]), "the close leaves the question open");
+        assert_eq!(about(&ctx, Question::Quit)["restart"], json!(true), "the page asks about a restart");
+        for source in [QuitSource::Request, QuitSource::Outside, QuitSource::Dialog] {
+            assert!(!comes_back_after(&[source, QuitSource::Confirmed]), "{source:?}");
+        }
+        assert_eq!(about(&ctx, Question::Quit)["restart"], json!(false));
+        // The end of the session releases the question.
+        lc.heard(QuitSource::Restart);
+        mark_session_ending(&ctx);
+        assert!(!lc.comes_back());
+        *lc.session_ending_at.lock() = None;
+        // The window goes to the background instead.
+        ctx.desk.store.set(&json!({ "background": true })).unwrap();
+        lc.heard(QuitSource::Restart);
+        request_quit(&ctx, QuitSource::WindowClose);
+        assert!(!lc.comes_back() && !lc.is_quitting());
         ctx.saver.stop();
     }
 
@@ -1262,9 +1319,9 @@ mod tests {
         for language in ["pl", "en", "de", "es", "fr", "pt"] {
             for key in [
                 "Okno aplikacji kilka razy przestało działać.",
-                "Terminale działają dalej. Możesz wczytać okno ponownie albo zamknąć aplikację.",
+                "Terminale działają dalej. Możesz wczytać okno ponownie albo zakończyć unimux.",
                 "Wczytaj ponownie",
-                "Zamknij aplikację",
+                "Zakończ unimux",
                 "Okno aplikacji nie odpowiada.",
                 "Terminale działają dalej. Możesz poczekać albo wczytać okno ponownie.",
                 "Czekaj",

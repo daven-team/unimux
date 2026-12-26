@@ -23,6 +23,8 @@ export type DialogProps = CommonProps & {
   dismissable?: boolean;
   /** What the close button does instead of `onClose` (a question first); with it the button stays when not `dismissable`. */
   onCloseButton?: () => void;
+  /** The name of the close button, when closing the dialog decides something (default "Zamknij"). */
+  closeLabel?: string;
   /**
    * Where focus goes on open; default the first focusable of the body. 'dialog': the dialog itself, so a key still held from
    * the control that opened it presses nothing.
@@ -42,7 +44,7 @@ export type DialogProps = CommonProps & {
  * top layer only. `role="dialog"`, `aria-modal="true"`, named by its title. With a `testId` its parts have ids too: `<testId>-title`,
  * `<testId>-close`, `<testId>-body` and `<testId>-foot`.
  */
-export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', footer, dismissable = true, onCloseButton, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
+export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', footer, dismissable = true, onCloseButton, closeLabel, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
   const tr = useUiText();
   const part = (name: 'title' | 'close' | 'body' | 'foot') => testId ? `${testId}-${name}` : undefined;
   const titleId = useId();
@@ -71,7 +73,7 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
       {hideTitle ? null : (
         <div className="ui-dialog__header">
           <h2 id={titleId} className="ui-dialog__title" data-testid={part('title')}>{title}</h2>
-          {dismissable || onCloseButton ? <IconButton icon="close" label={tr('Zamknij')} size="sm" testId={part('close')} className="ui-dialog__close" data-ui-focus-skip="" onClick={onCloseButton ?? onClose} /> : null}
+          {dismissable || onCloseButton ? <IconButton icon="close" label={closeLabel ?? tr('Zamknij')} size="sm" testId={part('close')} className="ui-dialog__close" data-ui-focus-skip="" onClick={onCloseButton ?? onClose} /> : null}
         </div>
       )}
       <div className="ui-dialog__body" data-testid={part('body')}>{children}</div>

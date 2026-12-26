@@ -37,8 +37,10 @@ pub struct Alive {
     pub works: bool,
     /// The dock is on the screen. The island alone does not count: it is there at rest too.
     pub dock: bool,
-    /// An automation is on, or a chat goes on by itself at a certain time.
+    /// An automation is on and has its next time.
     pub schedule: bool,
+    /// A chat goes on by itself at a certain time.
+    pub resumes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,13 +66,16 @@ pub fn decide(facts: &Facts) -> Verdict {
     if facts.is_ending {
         return Verdict::End;
     }
-    // An open question whether to end is not answered by closing the window.
-    if source == Source::Close && facts.open != Some(Question::Quit) {
+    // An open question whether to end is not answered by closing the window, also when nothing works any more.
+    if source == Source::Close && facts.open == Some(Question::Quit) && !facts.is_page_dead {
+        return Verdict::Ask(Question::Quit);
+    }
+    if source == Source::Close {
         if background == Some(true) {
             return Verdict::Hide;
         }
         let asks = match background {
-            None => alive.works || alive.dock || alive.schedule,
+            None => alive.works || alive.dock || alive.schedule || alive.resumes,
             _ => alive.works && asks_when_working,
         };
         if asks && !facts.is_page_dead {
@@ -85,10 +90,11 @@ pub fn decide(facts: &Facts) -> Verdict {
 mod tests {
     use super::*;
 
-    const REST: Alive = Alive { works: false, dock: false, schedule: false };
+    const REST: Alive = Alive { works: false, dock: false, schedule: false, resumes: false };
     const WORKS: Alive = Alive { works: true, ..REST };
     const DOCK: Alive = Alive { dock: true, ..REST };
     const SCHEDULE: Alive = Alive { schedule: true, ..REST };
+    const RESUMES: Alive = Alive { resumes: true, ..REST };
     const ASK: Verdict = Verdict::Ask(Question::Background { remember: true });
     const ASK_ONCE: Verdict = Verdict::Ask(Question::Background { remember: false });
     const ASK_QUIT: Verdict = Verdict::Ask(Question::Quit);
@@ -115,16 +121,19 @@ mod tests {
             (None, WORKS, ASK),
             (None, DOCK, ASK),
             (None, SCHEDULE, ASK),
+            (None, RESUMES, ASK),
             // On: it hides, always and without a question.
             (Some(true), REST, Hide),
             (Some(true), WORKS, Hide),
             (Some(true), DOCK, Hide),
             (Some(true), SCHEDULE, Hide),
+            (Some(true), RESUMES, Hide),
             // Off: only work that would be cut off asks, for this once.
             (Some(false), REST, End),
             (Some(false), WORKS, ASK_ONCE),
             (Some(false), DOCK, End),
             (Some(false), SCHEDULE, End),
+            (Some(false), RESUMES, End),
         ];
         for (background, alive, verdict) in table {
             assert_eq!(decide(&close(background, alive)), verdict, "{background:?} {alive:?}");
@@ -179,7 +188,15 @@ mod tests {
     #[test]
     fn an_open_question_whether_to_end_is_not_answered_by_a_close() {
         let open = |open, source| decide(&Facts { source, open, ..close(Some(true), WORKS) });
-        assert_eq!(open(Some(Question::Quit), Source::Close), ASK_QUIT);
+        // Neither when the agents finished meanwhile, nor when the user wants no question about them.
+        for background in [None, Some(true), Some(false)] {
+            for alive in [REST, WORKS, DOCK] {
+                for asks_when_working in [true, false] {
+                    let facts = Facts { open: Some(Question::Quit), asks_when_working, ..close(background, alive) };
+                    assert_eq!(decide(&facts), ASK_QUIT, "{background:?} {alive:?} {asks_when_working}");
+                }
+            }
+        }
         assert_eq!(open(Some(Question::Background { remember: true }), Source::Outside), ASK_QUIT);
         assert_eq!(open(Some(Question::Background { remember: true }), Source::Close), Verdict::Hide);
     }

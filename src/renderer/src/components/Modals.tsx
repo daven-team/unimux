@@ -136,6 +136,7 @@ function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
       open
       onClose={closeDialog}
       title={dialog.title}
+      closeLabel={dialog.closeLabel}
       testId="dialog-confirm"
       describedBy={dialog.body ? textId : undefined}
       initialFocus={cancel}

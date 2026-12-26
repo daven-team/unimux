@@ -386,8 +386,8 @@ fn ask_after_fatal(ctx: &Arc<AppContext>, resumes: bool) {
         kind: DialogKind::Error,
         title: "unimux".into(),
         message: tr("Proces terminali wielokrotnie się wysypał."),
-        detail: tr("Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zamknąć aplikację."),
-        buttons: vec![tr("Uruchom terminale ponownie"), tr("Zamknij aplikację")],
+        detail: tr("Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zakończyć unimux."),
+        buttons: vec![tr("Uruchom terminale ponownie"), tr("Zakończ unimux")],
         default_id: 0,
         cancel_id: 0,
     };

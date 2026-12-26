@@ -190,12 +190,11 @@ impl Background {
     }
 }
 
-/// Runs `f` on the main thread, at once when this is it.
+/// Runs `f` on the main thread, at once when this is it, or when there is no app yet and so no window.
 pub fn on_main(ctx: &Arc<AppContext>, f: impl FnOnce(&Arc<AppContext>) + Send + 'static) {
-    if let Some(app) = ctx.app() {
-        let ctx = ctx.clone();
-        let _ = app.run_on_main_thread(move || f(&ctx));
-    }
+    let Some(app) = ctx.app() else { return f(ctx) };
+    let ctx = ctx.clone();
+    let _ = app.run_on_main_thread(move || f(&ctx));
 }
 
 fn main_window(ctx: &AppContext) -> Option<WebviewWindow> {
@@ -239,13 +238,15 @@ pub fn bring_up(ctx: &Arc<AppContext>) {
 
 /// `is_asked`: somebody wants the window now. One that was built again by itself does not come in front of others.
 fn appear(ctx: &Arc<AppContext>, is_asked: bool) {
-    let Some(window) = main_window(ctx) else { return };
-    {
-        let mut presence = ctx.background.presence.lock();
-        presence.is_away = false;
-        presence.is_new = false;
-    }
+    ctx.background.presence.lock().is_away = false;
     crate::startup::set_away(false);
+    let Some(window) = main_window(ctx) else {
+        // It is being built again and comes up with its page, or it could not be built: then this is the next try.
+        ctx.lifecycle.rebuild.wanted();
+        crate::lifecycle::rebuild::opened(ctx);
+        return ctx.background.changed();
+    };
+    ctx.background.presence.lock().is_new = false;
     let place = ctx.lifecycle.rebuild.take_place();
     if let Some(place) = &place {
         place.put(&window);
@@ -266,13 +267,21 @@ fn appear(ctx: &Arc<AppContext>, is_asked: bool) {
             }
         }
     }
-    look(ctx, &window);
+    if !look(ctx, &window) {
+        came_up(ctx);
+    }
     reapply_taskbar(ctx);
+    ctx.background.changed();
+}
+
+/// The user has the window before them: what waited for it goes on.
+fn came_up(ctx: &Arc<AppContext>) {
     crate::lifecycle::opened(ctx);
-    for later in std::mem::take(&mut *ctx.background.later.lock()) {
+    // Not under the lock: what waited may look at the window too.
+    let waited = std::mem::take(&mut *ctx.background.later.lock());
+    for later in waited {
         later(ctx);
     }
-    ctx.background.changed();
 }
 
 fn stand_on_taskbar(window: &WebviewWindow) {
@@ -300,9 +309,13 @@ pub fn page_ready(ctx: &Arc<AppContext>) {
     });
 }
 
-/// Compares the main window with what was told about it, and tells what is new.
-pub fn look(ctx: &Arc<AppContext>, window: &WebviewWindow) {
-    let (is_visible, is_minimized) = (window.is_visible().unwrap_or(true), window.is_minimized().unwrap_or(false));
+/// Compares the main window with what was told about it, and tells what is new. True when it came up just now, also by a click
+/// on the taskbar, which passes nothing else here.
+pub fn look(ctx: &Arc<AppContext>, window: &WebviewWindow) -> bool {
+    looks(ctx, window.is_visible().unwrap_or(true), window.is_minimized().unwrap_or(false))
+}
+
+fn looks(ctx: &Arc<AppContext>, is_visible: bool, is_minimized: bool) -> bool {
     let (news, is_first) = {
         let mut presence = ctx.background.presence.lock();
         (presence.looked(is_visible, is_minimized), presence.seen())
@@ -318,6 +331,12 @@ pub fn look(ctx: &Arc<AppContext>, window: &WebviewWindow) {
             ctx.detached.start();
         }
     }
+    // Not away: a check run may show the window of a start without one for a moment.
+    let is_up = news == Some(true) && !ctx.background.is_away();
+    if is_up {
+        came_up(ctx);
+    }
+    is_up
 }
 
 /// Whether the main window is on the screen: to its page, to the terminals and to the limits. No limits are asked for while
@@ -342,7 +361,12 @@ fn reapply_taskbar(ctx: &AppContext) {
 
 /// What of unimux is alive when its window closes.
 pub fn alive(ctx: &AppContext) -> Alive {
-    Alive { works: works(ctx), dock: ctx.desk.is_dock_shown(), schedule: next_due(ctx).is_some() }
+    Alive {
+        works: works(ctx),
+        dock: ctx.desk.is_dock_shown(),
+        schedule: next_routine(ctx).is_some(),
+        resumes: !resumes(ctx).is_empty(),
+    }
 }
 
 /// A turn, a run or a cell works.
@@ -350,11 +374,30 @@ fn works(ctx: &AppContext) -> bool {
     ctx.os.get().is_some_and(|os| os.taskbar.counts().working > 0) || crate::agent_work::works(ctx)
 }
 
-/// When the next automation starts or the next chat goes on by itself, in epoch ms. Nothing is started to find out.
-fn next_due(ctx: &AppContext) -> Option<i64> {
-    let routine = ctx.routines.get().and_then(|routines| routines.engine.next_wake());
+/// When the next automation starts, in epoch ms. While the user has them paused none does: its time comes and is skipped.
+fn next_routine(ctx: &AppContext) -> Option<i64> {
+    let service = ctx.routines.get().filter(|_| !unimux_mcp::service::model::paused(&ctx.state.get()))?;
+    service.engine.next_wake()
+}
+
+/// The chats that go on by themselves, with their times and names, the next one first. The user set each timer in its chat, so
+/// the pause of the automations does not hold them. Nothing is started to find out.
+fn resumes(ctx: &AppContext) -> Vec<(i64, String)> {
     let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
-    threads.into_iter().filter_map(|thread| thread.resume_at).chain(routine).min()
+    let mut found: Vec<_> = threads.into_iter().filter_map(|thread| Some((thread.resume_at?, thread.title))).collect();
+    found.sort_by_key(|(at, _)| *at);
+    found
+}
+
+/// The next chat that goes on by itself, for the question of the close (`CloseQuestion` of src/shared/agentWork.ts).
+pub fn next_resume(ctx: &AppContext) -> Option<Value> {
+    let (at, name) = resumes(ctx).into_iter().next()?;
+    Some(json!({ "name": crate::agent_work::named(ctx, name), "at": at }))
+}
+
+/// The next time at which something starts by itself. One that has passed and started nothing hides no later one.
+fn next_due(ctx: &AppContext, now: i64) -> Option<i64> {
+    awake::next(resumes(ctx).into_iter().map(|(at, _)| at).chain(next_routine(ctx)), now)
 }
 
 fn language(ctx: &AppContext) -> String {
@@ -371,7 +414,7 @@ fn say_once(ctx: &Arc<AppContext>) {
     let body = if cfg!(target_os = "macos") {
         "Otworzysz go ikoną w Docku."
     } else {
-        "Otworzysz go ikoną przy zegarze. Tam też go zakończysz."
+        "Otworzysz go ikoną przy zegarze, czasem ukrytą pod strzałką. Tam też go zakończysz."
     };
     os.notice(&translate(&language, "unimux działa w tle", &[]), &translate(&language, body, &[]), Vec::new(), None, None);
     let ctx = ctx.clone();
@@ -384,16 +427,25 @@ fn say_once(ctx: &Arc<AppContext>) {
 
 /// One notification with a button that starts unimux anew. A click elsewhere on it opens the window.
 pub fn offer_restart(ctx: &Arc<AppContext>, text: &str) {
+    offer(ctx, text, "Uruchom ponownie", crate::lifecycle::restart);
+}
+
+/// One notification that leads to the window, wherever it is clicked.
+pub fn offer_window(ctx: &Arc<AppContext>, text: &str) {
+    offer(ctx, text, "Otwórz unimux", show);
+}
+
+fn offer(ctx: &Arc<AppContext>, text: &str, button: &str, act: fn(&Arc<AppContext>)) {
     let Some(os) = ctx.os.get() else { return };
     let language = language(ctx);
-    let again = ctx.clone();
+    let (on_click, on_button) = (ctx.clone(), ctx.clone());
     os.notice_with(
         "unimux",
         &translate(&language, text, &[]),
-        vec![translate(&language, "Uruchom ponownie", &[])],
+        vec![translate(&language, button, &[])],
         None,
-        None,
-        Some(Arc::new(move |_| crate::lifecycle::restart(&again))),
+        Some(Arc::new(move |_| show(&on_click))),
+        Some(Arc::new(move |_| act(&on_button))),
     );
 }
 
@@ -415,9 +467,11 @@ fn model(ctx: &AppContext) -> Model {
     }
 }
 
-/// Only while the window is in the background, or when the user wants unimux there. Windows only: elsewhere there is a Dock.
+/// Only while the window is in the background or could not be built again, or when the user wants unimux there. Windows only:
+/// elsewhere there is a Dock.
 fn wants_icon(ctx: &AppContext) -> bool {
-    cfg!(windows) && (ctx.background.is_away() || ctx.desk.store.behaviour().background == Some(true))
+    let is_without_window = ctx.background.is_away() || ctx.lifecycle.rebuild.gave_up();
+    cfg!(windows) && (is_without_window || ctx.desk.store.behaviour().background == Some(true))
 }
 
 /// Brings the icon up to date, on the main thread. False when it should be there and has no place.
@@ -465,17 +519,24 @@ pub fn chosen(ctx: &Arc<AppContext>, id: &str) {
     }
 }
 
-/// Who waits for the user longest: a chat, else a cell.
+/// Who waits for the user longest: a chat, a run at an approval or a cell. A question of the app's tools counts too and is none
+/// of them: it stands in the window already.
 #[cfg_attr(not(windows), allow(dead_code, reason = "the icon is Windows only"))]
 pub(crate) fn longest_waiting(ctx: &AppContext) -> Option<NoticeTarget> {
     use unimux_chat::attention::{Seen, ThreadState, of_thread};
     let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
     let waits = |thread: &unimux_chat::ChatThread| of_thread(&ThreadState::from(thread), Seen::default()).counts;
-    let first = threads.into_iter().filter(waits).min_by_key(|thread| thread.updated_at);
-    first.map(|thread| NoticeTarget::Thread { thread_id: thread.id.0 }).or_else(|| {
-        let cell_id = ctx.os.get()?.taskbar.waiting_cells().into_iter().next()?;
-        Some(NoticeTarget::Cell { cell_id })
-    })
+    let chats = threads.into_iter().filter(waits);
+    let chats = chats.map(|thread| (thread.updated_at, NoticeTarget::Thread { thread_id: thread.id.0 }));
+    let runs = ctx.routines.get().map(|service| service.workflows.waiting_approvals()).unwrap_or_default();
+    let runs = runs.into_iter().map(|run| {
+        let since = run.log.last().map_or(run.started_at, |step| step.started_at);
+        let (project_id, workflow_id) = (run.project_id, run.workflow_id);
+        (since, NoticeTarget::Workflow { project_id, workflow_id, run_id: Some(run.run_id) })
+    });
+    let cells = ctx.os.get().map(|os| os.taskbar.waiting_cells()).unwrap_or_default();
+    let cells = cells.into_iter().map(|(cell_id, since)| (since, NoticeTarget::Cell { cell_id }));
+    chats.chain(runs).chain(cells).min_by_key(|(since, _)| *since).map(|(_, target)| target)
 }
 
 /// What a check run reads.
@@ -496,7 +557,11 @@ pub fn report(ctx: &AppContext) -> Value {
 pub fn computer(ctx: &AppContext) -> Value {
     let system = &ctx.background.system;
     let start = if system.may_start() { Some(system.start()) } else { None };
-    let mut now = json!({ "startWithSystem": start == Some(Start::On), "hasBattery": system.power().has_battery });
+    let mut now = json!({
+        "startWithSystem": start == Some(Start::On),
+        "hasBattery": system.power().has_battery,
+        "graphicsAtStart": crate::windows::graphics_at_start(),
+    });
     if let Some(why) = match start {
         None => Some("unavailable"),
         Some(Start::TurnedOff) => Some("taskManager"),
@@ -584,19 +649,26 @@ fn round(ctx: &Arc<AppContext>, awake: &mut Awake) -> Option<Instant> {
             return;
         }
         let has_place = update_icon(ctx);
-        let is_lost = ctx.background.presence.lock().is_lost(has_place, Instant::now());
+        let (is_lost, is_waiting) = {
+            let mut presence = ctx.background.presence.lock();
+            let is_lost = presence.is_lost(has_place, Instant::now());
+            (is_lost, presence.lost_since.is_some() && !is_lost)
+        };
         if let Some(window) = main_window(ctx).filter(|_| is_lost) {
             ctx.background.presence.lock().is_away = false;
             crate::startup::set_away(false);
             stand_on_taskbar(&window);
             look(ctx, &window);
+        } else if is_waiting {
+            // No event tells that the taskbar is there, and only here it is known that the icon waits for it.
+            ctx.background.changed();
         }
     });
     let now = now_ms();
     let need = Need {
         mode: ctx.desk.store.behaviour().keep_awake,
         works: works(ctx),
-        due: next_due(ctx),
+        due: next_due(ctx, now),
         on_mains: ctx.background.system.power().on_mains,
     };
     let step = awake.step(now, &need);
@@ -604,10 +676,7 @@ fn round(ctx: &Arc<AppContext>, awake: &mut Awake) -> Option<Instant> {
     if let Err(e) = ctx.background.system.keep_awake(reason.as_deref()) {
         ctx.crash.warn(&format!("the computer is not kept awake: {e}"));
     }
-    let is_waiting = ctx.background.presence.lock().lost_since.is_some();
-    let taskbar = is_waiting.then(|| Instant::now() + Duration::from_secs(1));
-    let due = step.next.map(|at| Instant::now() + Duration::from_millis(at.saturating_sub(now).max(0) as u64));
-    due.into_iter().chain(taskbar).min()
+    step.next.map(|at| Instant::now() + Duration::from_millis(at.saturating_sub(now).max(0) as u64))
 }
 
 #[cfg(test)]
@@ -749,6 +818,69 @@ mod tests {
         ctx.saver.stop();
     }
 
+    /// The window stood minimized, as one does whose icon found no place, and a click on the taskbar passes no `show`.
+    #[test]
+    fn what_waits_for_the_window_runs_also_when_the_taskbar_brings_it_back() {
+        let (_dir, ctx) = plain();
+        let ran = Arc::new(Mutex::new(0));
+        let count = ran.clone();
+        ctx.background.presence.lock().is_away = true;
+        ctx.background.when_open(&ctx, move |_| *count.lock() += 1);
+        assert!(!looks(&ctx, false, false));
+        ctx.background.presence.lock().is_away = false;
+        assert!(!looks(&ctx, true, true));
+        assert_eq!(*ran.lock(), 0, "it is still minimized");
+        assert!(looks(&ctx, true, false));
+        assert_eq!(*ran.lock(), 1);
+        assert!(!looks(&ctx, true, false));
+        ctx.saver.stop();
+    }
+
+    /// Nothing tells that the taskbar came, so it looks again by itself until the icon has its place.
+    #[cfg(windows)]
+    #[test]
+    fn an_icon_without_a_place_is_tried_again() {
+        let (_dir, ctx) = plain();
+        let is_rung_after = |has_place: bool| {
+            ctx.background.recorder.as_ref().unwrap().change(|now| now.has_place = has_place);
+            *ctx.background.is_stale.lock() = false;
+            round(&ctx, &mut Awake::default());
+            *ctx.background.is_stale.lock()
+        };
+        ctx.background.presence.lock().is_away = true;
+        assert!(is_rung_after(false));
+        assert!(!is_rung_after(true));
+        ctx.saver.stop();
+    }
+
+    /// The notification ends no work: its button tries once more, and so does every other way to the window.
+    #[test]
+    fn a_window_that_could_not_be_built_again_is_tried_again_when_the_user_opens_it() {
+        let (_dir, ctx) = plain();
+        let os = ctx.os.get().unwrap().clone();
+        let recorder = os.recorder.clone().unwrap();
+        let wait_for_notice = |count: usize| {
+            while recorder.toasts().len() < count || ctx.lifecycle.rebuild.runs() {
+                std::thread::yield_now();
+            }
+            assert!(ctx.lifecycle.rebuild.gave_up());
+        };
+        ctx.background.presence.lock().is_away = true;
+        // There is no app here, so no window can be built.
+        crate::lifecycle::rebuild::browser_ended(&ctx);
+        wait_for_notice(1);
+        assert_eq!(recorder.toasts()[0]["actions"], json!(["Otwórz unimux"]));
+        assert!(ctx.background.is_away());
+        assert!(recorder.activate(0, unimux_platform::notify::ToastEvent::Button(0)));
+        wait_for_notice(2);
+        assert!(!ctx.background.is_away(), "the new window comes up");
+        assert_eq!(wants_icon(&ctx), cfg!(windows), "the icon stays the way back");
+        show(&ctx);
+        wait_for_notice(3);
+        assert!(!ctx.lifecycle.is_quitting());
+        ctx.saver.stop();
+    }
+
     #[test]
     fn the_thread_sleeps_until_something_changes_or_is_due() {
         let background = Background::new(true);
@@ -764,10 +896,11 @@ mod tests {
     fn the_words_of_the_background_exist_in_every_language() {
         for key in [
             "unimux działa w tle",
-            "Otworzysz go ikoną przy zegarze. Tam też go zakończysz.",
+            "Otworzysz go ikoną przy zegarze, czasem ukrytą pod strzałką. Tam też go zakończysz.",
             "Otworzysz go ikoną w Docku.",
             "Agenci pracują",
             "Uruchom ponownie",
+            "Otwórz unimux",
             "Okno unimux przestało działać. Agenci pracują dalej.",
             "Karta graficzna sprawia kłopoty. Po ponownym uruchomieniu unimux obejdzie się bez niej.",
         ] {

@@ -42,6 +42,11 @@ pub fn do_without_graphics() {
     WITHOUT_GRAPHICS.store(true, Ordering::SeqCst);
 }
 
+/// Whether this run draws with the graphics card: the setting counts from the next start.
+pub fn graphics_at_start() -> &'static str {
+    if WITHOUT_GRAPHICS.load(Ordering::SeqCst) { "off" } else { "on" }
+}
+
 fn args_of(without_graphics: bool, debug_port: Option<u16>) -> String {
     let mut args = String::from(
         "--max-active-webgl-contexts=96 --disable-background-timer-throttling --disable-renderer-backgrounding \

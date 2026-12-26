@@ -81,6 +81,16 @@ describe('the confirm', () => {
     expect(await answer).toBe('push');
   });
 
+  it('the cross says what it does when closing the question decides something', async () => {
+    await start();
+    const cross = () => tid('dialog-confirm-close')!.getAttribute('aria-label');
+    const actions = [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }];
+    await ask(() => store.askChoice('T', '', actions, { cancelLabel: null, closeLabel: 'Keep it' }));
+    expect(cross()).toBe('Keep it');
+    await ask(() => store.askChoice('T', '', actions, { cancelLabel: null }));
+    expect(cross()).toBe('Zamknij');
+  });
+
   it('a removal opens on Cancel and keeps its hooks', async () => {
     await start();
     const { answer } = await ask(() => store.askChoice('Remove?', 'All of it.', [{ label: 'Remove', value: 'yes', danger: true }]));
