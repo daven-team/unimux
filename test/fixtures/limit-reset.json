@@ -1,0 +1,22 @@
+{
+  "now": 1798286400000,
+  "resets": [
+    {"name":"a full window","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798299000}],"model":null,"at":1798299000000},
+    {"name":"nothing is used up","windows":[{"kind":"5h","usedPercent":99.9,"resetsAt":1798299000}],"model":null,"at":null},
+    {"name":"it is over already","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798282800}],"model":null,"at":null},
+    {"name":"the last of all that are full","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798299000},{"kind":"7d","usedPercent":100,"resetsAt":1798707600}],"model":null,"at":1798707600000},
+    {"name":"the week of one model says nothing about another one","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798299000},{"kind":"7d-opus","usedPercent":100,"resetsAt":1798621200}],"model":"claude-sonnet-5","at":1798299000000},
+    {"name":"nor about an unknown one","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798299000},{"kind":"7d-opus","usedPercent":100,"resetsAt":1798621200}],"model":null,"at":1798299000000},
+    {"name":"but about its own","windows":[{"kind":"5h","usedPercent":100,"resetsAt":1798299000},{"kind":"7d-opus","usedPercent":100,"resetsAt":1798621200}],"model":"claude-opus-5","at":1798621200000},
+    {"name":"of an unknown model it is a guess when nothing else is full","windows":[{"kind":"7d-opus","usedPercent":100,"resetsAt":1798621200}],"model":null,"at":1798621200000},
+    {"name":"and none for another model","windows":[{"kind":"7d-opus","usedPercent":100,"resetsAt":1798621200}],"model":"sonnet","at":null}
+  ],
+  "days": {
+    "pl": {"today":"13:00","later":"31 grudnia, 13:00"},
+    "en": {"today":"01:00 PM","later":"December 31, 01:00 PM"},
+    "de": {"today":"13:00","later":"31. Dezember, 13:00"},
+    "es": {"today":"13:00","later":"31 de diciembre, 13:00"},
+    "fr": {"today":"13:00","later":"31 décembre, 13:00"},
+    "pt": {"today":"13:00","later":"31 de dezembro, 13:00"}
+  }
+}

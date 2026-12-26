@@ -46,8 +46,13 @@ impl Test {
         }
         if told["top"] == true {
             sky.front = sky.windows.first().copied();
-            sky.away = false;
+            (sky.away, sky.locked) = (false, false);
         }
+    }
+
+    /// `idle`: for how many ms nobody typed or clicked.
+    pub fn since_input(&self) -> Option<i64> {
+        self.sky.lock()["idle"].as_i64()
     }
 
     pub fn heard(&self, label: &str, word: &str) {
@@ -71,7 +76,7 @@ impl Test {
     }
 }
 
-/// `{ hold: views }`, `{ sky: { scale?, top? } }` (counts at the next look), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
+/// `{ hold: views }`, `{ sky: { scale?, top?, idle? } }` (counts at the next look), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
 pub async fn bridge(
     app: &tauri::AppHandle,
     ctx: &std::sync::Arc<crate::context::AppContext>,

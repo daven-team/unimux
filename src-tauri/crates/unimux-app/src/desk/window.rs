@@ -81,8 +81,9 @@ struct Parts {
     /// The size and the scale the page has now.
     size: Cell<(i32, i32)>,
     scale: Cell<f64>,
-    /// What a screen reader finds.
+    /// What a screen reader finds, and in which language.
     said: RefCell<Vec<Part>>,
+    culture: Cell<i32>,
 }
 
 #[derive(Default)]
@@ -122,6 +123,11 @@ pub fn handle(kind: Kind) -> Option<HWND> {
 /// What the window says to a screen reader now.
 pub fn said(kind: Kind) -> Vec<Part> {
     parts(kind).map(|parts| parts.said.borrow().clone()).unwrap_or_default()
+}
+
+/// The language of that ([`reader::culture`]).
+pub fn culture(kind: Kind) -> i32 {
+    parts(kind).map_or(0, |parts| parts.culture.get())
 }
 
 /// A word as if the page had said it.
@@ -321,6 +327,7 @@ fn fill(
             size: Cell::new((place.width, place.height)),
             scale: Cell::new(place.scale),
             said: RefCell::default(),
+            culture: Cell::default(),
         };
         slot(kind, |slot| slot.parts = Some(Rc::new(own)));
         core.Navigate(&HSTRING::from(page(kind)))
@@ -435,10 +442,18 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
         // Tooltips of the page find their place by this.
         let _ = parts.controller.NotifyParentWindowPositionChanged();
         parts.said.replace(reader::parts(kind, &sight.post["view"]));
+        parts.culture.set(reader::culture(&sight.post["view"]));
         let _ = parts.core.PostWebMessageAsJson(&HSTRING::from(sight.post.to_string()));
         if !is_visible {
             let _ = ShowWindow(parts.window, SW_SHOWNOACTIVATE);
         }
+    }
+}
+
+/// The shape alone, once the page has drawn the way to it.
+pub fn cut(kind: Kind, region: &[[i32; 4]]) {
+    if let Some(parts) = parts(kind) {
+        native_win::cut(parts.window, region);
     }
 }
 

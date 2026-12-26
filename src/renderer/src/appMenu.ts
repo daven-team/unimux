@@ -12,6 +12,7 @@ import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
 import { stopAllAgents } from './routines/StopAllAgents';
+import { hasIsland, islandLabel, toggleIsland } from './shell/islandSwitch';
 import { requestConfirm } from './ui/ConfirmDialog';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 
@@ -209,6 +210,7 @@ function viewMenu(): MenuItem[] {
     { id: 'library', label: tr('Pokaż / ukryj bibliotekę'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
     { id: 'notes', label: tr('Pokaż / ukryj notatki'), shortcut: hint('notes.toggle'), onSelect: () => runShortcut('notes.toggle') },
     { id: 'team', label: tr('Pokaż / ukryj zespół AI'), onSelect: () => setUi((ui) => ({ automationOpen: !ui.automationOpen })) },
+    ...(hasIsland() ? [{ id: 'island', label: islandLabel(), onSelect: () => void toggleIsland() }] : []),
     { id: 'palette', label: tr('Paleta poleceń'), shortcut: hint('palette.open'), onSelect: () => setUi({ palette: true }) },
     { separator: true },
     { id: 'zoom-in', label: tr('Powiększ'), disabled: zoom >= 2, onSelect: () => stepUiZoom(1) },

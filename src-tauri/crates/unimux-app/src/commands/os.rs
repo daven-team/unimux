@@ -35,6 +35,8 @@ use unimux_platform::taskbar::{Taskbar, TaskbarCell, TaskbarDeps};
 use unimux_platform::timers::ThreadScheduler;
 
 use crate::context::AppContext;
+use crate::desk::island_model::{Class, Source};
+use crate::desk::popups::Offer;
 pub use desktop::{Desktop, PickRequest, RealDesktop, Recorder, SaveRequest};
 
 /// The editor lookup (`where cursor`, `where code`) is repeated at most every 5 minutes.
@@ -72,6 +74,8 @@ pub enum NoticeKind {
     NeedsYou,
     /// Something the user should know.
     News,
+    /// Something failed.
+    Failed,
 }
 
 /// What a click on a notification or on the desktop opens in the main window (`NoticeTarget` of src/shared/noticeTarget.ts,
@@ -191,19 +195,7 @@ impl OsService {
     /// Shows a notification. A click shows the main window (and `cell`); a button runs `on_button(index)` when given, else
     /// it acts like a click. Closed and failed ones are forgotten; a timed-out one stays (it is parked in the Action Center
     /// and still clickable); only the newest 50 keep their handlers.
-    pub fn notice(
-        self: &Arc<Self>,
-        title: &str,
-        body: &str,
-        buttons: Vec<String>,
-        cell: Option<String>,
-        on_button: Option<NoticeAction>,
-    ) {
-        self.notice_with(title, body, buttons, cell, None, on_button);
-    }
-
-    /// [`OsService::notice`] with its own click action (A5: a limit or switch notice opens the limits panel); `on_click`
-    /// replaces the default "show the window and the cell".
+    /// `on_click` replaces the default "show the window and the cell" (A5: a limit or switch notice opens the limits panel).
     pub fn notice_with(
         self: &Arc<Self>,
         title: &str,
@@ -213,10 +205,41 @@ impl OsService {
         on_click: Option<NoticeAction>,
         on_button: Option<NoticeAction>,
     ) {
+        self.pop(ToastSpec::new(title, body, buttons), cell, on_click, on_button);
+    }
+
+    /// 1.3.0: a notification about something the island on the desktop shows too: it is shown when the island cannot show it
+    /// or nobody looked ([`crate::desk::popups`]). With nothing it could be about it is shown at once.
+    fn notice_beside_island(
+        self: &Arc<Self>,
+        about: Option<(Class, Vec<Source>)>,
+        spec: ToastSpec,
+        cell: Option<String>,
+        on_click: Option<NoticeAction>,
+        on_button: Option<NoticeAction>,
+    ) {
+        let me = Arc::downgrade(self);
+        let show = move |quiet: bool| {
+            if let Some(me) = me.upgrade() {
+                me.pop(ToastSpec { quiet, ..spec }, cell, on_click, on_button);
+            }
+        };
+        let (Some((class, sources)), Some(ctx)) = (about, self.ctx()) else { return show(false) };
+        if let Err(offer) = ctx.desk.offer(Offer { class, sources, show: Box::new(show) }) {
+            (offer.show)(false);
+        }
+    }
+
+    fn pop(
+        self: &Arc<Self>,
+        spec: ToastSpec,
+        cell: Option<String>,
+        on_click: Option<NoticeAction>,
+        on_button: Option<NoticeAction>,
+    ) {
         if !self.desktop.notifications_supported() {
             return;
         }
-        let spec = ToastSpec::new(title, body, buttons);
         let id = self.notices.reserve();
         let me = Arc::downgrade(self);
         // 1.1.4 forgot a notification on its first click or button but kept its handlers: a later activation of the same
@@ -284,8 +307,10 @@ impl OsService {
                 return;
             }
         }
+        let about = about_target(kind, &target);
         let open = self.opens(target);
-        self.notice_with(title, body, Vec::new(), None, Some(open.clone()), Some(open));
+        let spec = ToastSpec::new(title, body, Vec::new());
+        self.notice_beside_island(about, spec, None, Some(open.clone()), Some(open));
     }
 
     /// The click action that shows `target`: a chat in the small one when it fits there, else the main window.
@@ -332,7 +357,8 @@ impl OsService {
         // A chat thread has no cell: a click opens the thread.
         if let Some(thread) = obj.get("threadId").and_then(Value::as_str).filter(|id| !id.is_empty()) {
             let open = self.opens(NoticeTarget::Thread { thread_id: thread.to_string() });
-            return self.notice_with(title, body, Vec::new(), None, Some(open.clone()), Some(open));
+            let spec = ToastSpec::new(title, body, Vec::new());
+            return self.notice_beside_island(about_of(obj), spec, None, Some(open.clone()), Some(open));
         }
         let token = obj.get("token").cloned().unwrap_or(Value::Null);
         let state = ctx.state.get();
@@ -362,7 +388,8 @@ impl OsService {
                 _ => me.show_cell(answer_cell.as_deref()),
             }
         });
-        self.notice(title, body, buttons.into_iter().map(|b| b.text).collect(), cell, Some(on_button));
+        let spec = ToastSpec::new(title, body, buttons.into_iter().map(|b| b.text).collect());
+        self.notice_beside_island(about_of(obj), spec, cell, None, Some(on_button));
     }
 
     /// Shows the main window and the cell (a notification click, "Pokaż", or an answer that came too late). An offscreen run
@@ -528,6 +555,33 @@ fn editor_command_line(editor: &str, path: &str) -> Option<(String, bool)> {
     Some((format!("/d /v:off /s /c \"{editor} \"{arg}\"\""), via_env))
 }
 
+/// What a notification of the app is about, for the island.
+fn about_target(kind: NoticeKind, target: &NoticeTarget) -> Option<(Class, Vec<Source>)> {
+    let class = if kind == NoticeKind::NeedsYou { Class::Asks } else { Class::Failed };
+    let source = match target {
+        // A step of a workflow that only says something is no news of the island.
+        NoticeTarget::Workflow { run_id: Some(run), .. } if kind != NoticeKind::News => Source::Run(run.clone()),
+        NoticeTarget::Thread { thread_id } => Source::Thread(thread_id.clone()),
+        NoticeTarget::Cell { cell_id } => Source::Cell(cell_id.clone()),
+        _ => return None,
+    };
+    Some((class, vec![source]))
+}
+
+/// What a `notify` of a window is about (`event`, `cells` and `threads` of `AlertNotice`); a test notification is about
+/// nothing.
+fn about_of(notice: &serde_json::Map<String, Value>) -> Option<(Class, Vec<Source>)> {
+    let class = match notice.get("event").and_then(Value::as_str)? {
+        "attention" => Class::Asks,
+        "error" => Class::Failed,
+        "done" => Class::Ready,
+        _ => return None,
+    };
+    let ids = |key: &str| list(notice.get(key)).iter().filter_map(Value::as_str).map(str::to_string);
+    let sources: Vec<Source> = ids("cells").map(Source::Cell).chain(ids("threads").map(Source::Thread)).collect();
+    (!sources.is_empty()).then_some((class, sources))
+}
+
 /// `state.settings.alerts` (normalized; Null when missing).
 fn alerts(state: &Value) -> &Value {
     state.get("settings").and_then(|s| s.get("alerts")).unwrap_or(&Value::Null)
@@ -537,6 +591,11 @@ fn alerts(state: &Value) -> &Value {
 fn is_loud(alerts: &Value, now_ms: i64) -> bool {
     let AlertSettings { enabled, quiet_hours, .. } = AlertSettings::from_value(Some(alerts));
     enabled && !quiet_hours.contains(now_ms as f64)
+}
+
+/// Whether nothing may call for the user now: the notifications are off, or it is a quiet hour.
+pub fn is_quiet(state: &Value, now_ms: i64) -> bool {
+    !is_loud(alerts(state), now_ms)
 }
 
 /// The language of main's texts: the saved one, else the OS language (`detectLanguage([app.getLocale()])`).
@@ -884,6 +943,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_notification_says_what_it_is_about_so_the_island_can_tell_it_instead() {
+        let about = |notice: Value| about_of(notice.as_object().unwrap());
+        let cells = json!({ "event": "attention", "cells": ["a", "b"], "threads": [] });
+        assert_eq!(about(cells), Some((Class::Asks, vec![Source::Cell("a".into()), Source::Cell("b".into())])));
+        let chat = json!({ "event": "done", "cells": [], "threads": ["t"] });
+        assert_eq!(about(chat), Some((Class::Ready, vec![Source::Thread("t".into())])));
+        assert_eq!(about(json!({ "event": "error", "cells": ["a"] })), Some((Class::Failed, vec![Source::Cell("a".into())])));
+        for test in [json!({}), json!({ "event": "done", "cells": [] }), json!({ "event": "other", "cells": ["a"] })] {
+            assert_eq!(about(test.clone()), None, "{test}");
+        }
+    }
+
+    #[test]
     fn a_notification_by_the_rules_is_shown_only_when_the_settings_allow_it() {
         let shown = |alerts: Value, kind: NoticeKind| {
             let (_dir, ctx, os) = offscreen(alerts);
@@ -896,6 +968,20 @@ pub(crate) mod tests {
         }
         let without = json!({ "events": { "attention": { "notify": false } } });
         assert_eq!((shown(without.clone(), NoticeKind::NeedsYou), shown(without, NoticeKind::News)), (0, 1));
+    }
+
+    #[test]
+    fn a_run_that_waits_or_failed_is_told_once_and_the_words_of_a_step_always() {
+        let run = |id: Option<&str>| NoticeTarget::Workflow {
+            project_id: "p".into(),
+            workflow_id: "w".into(),
+            run_id: id.map(str::to_string),
+        };
+        let source = vec![Source::Run("r".into())];
+        assert_eq!(about_target(NoticeKind::NeedsYou, &run(Some("r"))), Some((Class::Asks, source.clone())));
+        assert_eq!(about_target(NoticeKind::Failed, &run(Some("r"))), Some((Class::Failed, source)));
+        assert_eq!(about_target(NoticeKind::News, &run(Some("r"))), None);
+        assert_eq!(about_target(NoticeKind::Failed, &run(None)), None);
     }
 
     #[test]

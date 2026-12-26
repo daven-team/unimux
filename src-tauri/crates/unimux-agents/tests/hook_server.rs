@@ -173,6 +173,33 @@ async fn emits_stopbg_or_stop_and_rejects_oversized_and_wrong_token_requests() {
     assert_eq!(f.hooks(), vec!["c1:stopbg", "c1:stop", "c1:stop", "c1:stop"]);
 }
 
+/// The island on the desktop shows a request whole or not at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_permission_request_brings_the_input_of_its_tool_only_when_it_was_read_whole() {
+    let f = Fixture::new().await;
+    let url = f.server.url("c1", "permission");
+    let asked = |command: &str| {
+        json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": command }, "cwd": "C:/x" })
+            .to_string()
+    };
+    let asks = |seen: Vec<HookSignal>| -> Vec<HookSignal> {
+        assert!(seen.iter().any(|s| matches!(s, HookSignal::Hook { event, .. } if event == "notify")), "{seen:?}");
+        seen.into_iter().filter(|s| matches!(s, HookSignal::Ask { .. })).collect()
+    };
+    post(f.port, &url, &asked("npm test")).await;
+    let ask = HookSignal::Ask {
+        cell: "c1".into(),
+        tool: "Bash".into(),
+        input: json!({ "command": "npm test" }),
+        cwd: Some("C:/x".into()),
+    };
+    assert_eq!(asks(f.take()), vec![ask]);
+    post(f.port, &url, &asked(&"x".repeat(600_000))).await;
+    assert_eq!(asks(f.take()), vec![]);
+    post(f.port, &f.server.url("c1", "stop"), &asked("npm test")).await;
+    assert!(f.take().iter().all(|s| !matches!(s, HookSignal::Ask { .. })));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn emits_stopbg_for_a_workflow_and_stop_when_the_task_list_is_absent() {
     let f = Fixture::new().await;

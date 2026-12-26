@@ -246,7 +246,7 @@ fn poke_for(tracker: &Arc<ContextTracker>, ctx: &AppContext, signal: &HookSignal
                 tracker.poke(cell, true);
             }
         }
-        HookSignal::Session { .. } | HookSignal::CliExit { .. } | HookSignal::Notify { .. } => {}
+        HookSignal::Ask { .. } | HookSignal::Session { .. } | HookSignal::CliExit { .. } | HookSignal::Notify { .. } => {}
     }
 }
 

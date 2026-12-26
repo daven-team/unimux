@@ -1,5 +1,5 @@
 import type { HookEvent, HookInfo } from '../../../shared/status';
-import type { CellSignals, CellStatus, StatusReason } from '../../../shared/status';
+import type { CellAsk, CellSignals, CellStatus, StatusReason } from '../../../shared/status';
 import type { CliStatus, CliStatusMap, InstallMethod } from '../../../shared/cliStatus';
 import type { InstallOptions, InstallOptionsRefused, InstallRequest, InstallStartResult, InstallState } from '../../../shared/cliInstall';
 import type { AgentRuntimeStatus, AutomationInput, AutomationOperation, McpInfo } from '../../../shared/automation';
@@ -133,8 +133,8 @@ export interface McApi {
   takeOpenFiles(): Promise<string[]>;
   /** The oldest `max` notices of the app that no page has shown yet, already translated, each returned once: those about the cells of this window, and in the main window all others too. */
   takeNotices(max: number): Promise<AppNotice[]>;
-  /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). */
-  reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string): void;
+  /** `cliEnded`: the agent CLI ended and its shell is back at the prompt (the terminal process still runs). `ask`: for the island on the desktop. */
+  reportCellStatus(cellId: string, status: CellStatus, reason?: StatusReason, hooked?: boolean, cliEnded?: boolean, exitCode?: number, error?: string, ask?: CellAsk): void;
   /** 1.3.0: the queue typed this prompt into the cell; that it left the queue alone may also mean that the user removed it. */
   reportPromptSent(cellId: string, itemId: string): void;
   /** 1.3.0: whether the user typed something into the cell without pressing Enter (`CellSignals.draft`). */
@@ -218,9 +218,10 @@ export interface McApi {
   sshHistory: SshHistoryApi;
   /**
    * An OS notification; a click shows the window and `cellId`, or opens the chat thread `threadId`. 1.0.9: `actions` 'answer' (with the cell's permission `token`)
-   * offers Zezwól / Odrzuć / Pokaż, 'show' only Pokaż (when the setting is on).
+   * offers Zezwól / Odmów / Pokaż, 'show' only Pokaż (when the setting is on). 1.3.0: `event`, `cells` and `threads` say what it is about, for the island on
+   * the desktop, which may tell it instead.
    */
-  notify(n: { title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string }): void;
+  notify(n: { title: string; body: string; cellId: string; threadId?: string; actions?: 'answer' | 'show'; token?: string; event?: AlertEventId; cells?: string[]; threads?: string[] }): void;
   /** 1.0.9: an answer from a notification could not be typed (the cell changed): show the window and the cell instead. */
   showCell(cellId: string): void;
   /** 1.1.1: shows a sample limit warning (the "Test" button of the limit warnings). */
@@ -371,7 +372,7 @@ export interface McApi {
   on(channel: 'focus-cell', cb: (cellId: string) => void): () => void;
   /** 1.1.1: probe or send a prompt to cells this window holds; answer with agentPromptDone. */
   on(channel: 'agents:prompt:run', cb: (requestId: string, req: AgentPromptRequest) => void): () => void;
-  on(channel: 'notify:answer', cb: (cellId: string, token: string, answer: 'allow' | 'deny') => void): () => void;
+  on(channel: 'notify:answer', cb: (cellId: string, token: string, answer: 'allow' | 'deny', command?: string) => void): () => void;
   /** A notification about a thread, a routine or a workflow was clicked: open it. */
   on(channel: 'notify:open', cb: (target: NoticeTarget) => void): () => void;
   on(channel: 'ptyhost:crashed', cb: (resumesConversation: boolean) => void): () => void;

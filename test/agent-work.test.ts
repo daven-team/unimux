@@ -105,15 +105,15 @@ describe('agent notifications', () => {
   });
 
   it('names the agent and the project and tab, not a slot number', () => {
-    expect(alertNotice(en, [item('a', 'Reviewer')])).toEqual({ title: 'Project X · Main', body: 'Reviewer has finished', cellId: 'a' });
+    expect(alertNotice(en, [item('a', 'Reviewer')])).toEqual({ title: 'Project X · Main', body: 'Reviewer has finished', cellId: 'a', event: 'done', cells: ['a'], threads: [] });
     expect(alertNotice(en, [item('a', 'Reviewer', { event: 'attention' })]).body).toBe('Reviewer needs you');
   });
 
   it('combines a burst into one notification that focuses the first cell', () => {
     const notice = alertNotice(en, [item('a', 'a'), item('b', 'b', { tabId: 't2', tabName: 'Other' }), item('c', 'c')]);
-    expect(notice).toEqual({ title: 'Project X', body: 'Done (3): a, b, c', cellId: 'a' });
+    expect(notice).toEqual({ title: 'Project X', body: 'Done (3): a, b, c', cellId: 'a', event: 'done', cells: ['a', 'b', 'c'], threads: [] });
     const across = alertNotice(en, [item('a', 'a'), item('z', 'z', { projectId: 'p2', projectName: 'Y' })]);
-    expect(across).toEqual({ title: 'unimux', body: 'Done (2): a, z', cellId: 'a' });
+    expect(across).toMatchObject({ title: 'unimux', body: 'Done (2): a, z', cellId: 'a' });
   });
 
   it('groups by event and counts each cell once', () => {

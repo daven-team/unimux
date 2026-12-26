@@ -11,7 +11,7 @@ import type { BoundThread } from '../../../shared/codexHooks';
 import { screenWaitsForBackground } from '../../../shared/backgroundWait';
 import { AgentInference, keySequence, type InferredAgent, type ScreenLine, type ScreenState } from '../../../shared/agentInfer';
 import { FailureScanner } from '../../../shared/outputFailure';
-import { DEFAULT_QUIET_MS, GAP_MS, isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellSignals, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
+import { DEFAULT_QUIET_MS, GAP_MS, isFocusOrMouseReport, isUserInput, sameDetail, StatusTracker, type CellAsk, type CellSignals, type CellStatus, type HookEvent, type HookInfo, type StatusCause, type StatusDetail, type StatusReason } from '../../../shared/status';
 import { hookDetail, StatusLog, type StatusTrigger } from '../../../shared/statusLog';
 import { titleBusy, tuiActivity } from '../../../shared/tuiStatus';
 import { parseShellMark, type ShellMarkKind } from '../../../shared/shellIntegration';
@@ -22,7 +22,7 @@ import type { SshStatsRun } from '../../../shared/sshBar';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99, type CwdTrack } from '../../../shared/remoteCwd';
 import { inputModesOff, isMouseReport, MouseFloodGuard, terminalModeReset } from '../../../shared/termReset';
 import { encodeWin32Key } from '../../../shared/win32input';
-import { mayAnswer, permissionAsk, permissionKeys, type PermissionAnswer, type PermissionCellState } from '../../../shared/permissionAction';
+import { mayAnswer, permissionAsk, permissionKeys, showsCommand, type PermissionAnswer, type PermissionCellState } from '../../../shared/permissionAction';
 import { tr } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
 import { applyScrollback, DEFAULT_SCROLLBACK_LINES, maxWebglContexts, PENDING_OUTPUT_CHARS } from '../../../shared/terminalLimits';
@@ -1826,15 +1826,29 @@ class TerminalManager {
   }
 
   /**
+   * 1.3.0: what the cell waits for, for the island on the desktop. The dialog may not be drawn yet, so the token says only
+   * that it is a permission that may be answered: `answerPermission` looks at the screen.
+   */
+  askOf(cellId: string): Omit<CellAsk, 'name'> {
+    const e = this.entries.get(cellId);
+    if (!e || e.tracker.status !== 'waiting' || e.tracker.lastReason !== 'attention') return {};
+    const { kind, tool } = e.tracker.detail ?? {};
+    const mayAsk = e.replaying === 0 && permissionAsk(this.askState(e)) === 'claude';
+    return { need: kind, tool, ...(mayAsk ? { token: `${this.askNonce}.${e.askEpoch}` } : {}) };
+  }
+
+  /**
    * 1.0.9: Allow / Deny from a notification. Types Enter (the highlighted "Yes") or Esc into the cell only when nothing changed
    * since the notification (same token), the cell is still in that permission state and the dialog is on screen; false
    * otherwise (the caller then only shows the cell). Counts as the user's keystroke for the status, like the keyboard.
+   * `command`: what the island on the desktop showed; the dialog must be about the same.
    */
-  answerPermission(cellId: string, token: unknown, answer: PermissionAnswer): boolean {
+  answerPermission(cellId: string, token: unknown, answer: PermissionAnswer, command?: unknown): boolean {
     const e = this.entries.get(cellId);
     if (!e || e.replaying > 0) return false;
     const current = `${this.askNonce}.${e.askEpoch}`;
     if (!mayAnswer({ token, current, state: this.askState(e), screen: this.screenRows(e) })) return false;
+    if (command !== undefined && !(typeof command === 'string' && showsCommand(this.screenRows(e), command))) return false;
     this.userInput(e, answer === 'allow', answer === 'deny');
     this.post({ t: 'write', id: cellId, data: permissionKeys(answer, e.win32) });
     return true;

@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, ExtCreateRegion, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, RDH_RECTANGLES,
     RGNDATAHEADER, SetWindowRgn,
 };
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -22,10 +23,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows,
     EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, WINEVENT_OUTOFCONTEXT, WS_CAPTION,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SPI_GETSCREENREADER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, w};
 
 use super::life::Sky;
 use super::place::Seen;
@@ -122,8 +124,9 @@ pub fn sky() -> Sky {
         let _ = EnumWindows(Some(each), LPARAM(&raw mut windows as isize));
         (GetForegroundWindow(), SHQueryUserNotificationState())
     };
-    let away = state.is_ok_and(|s| s == QUNS_NOT_PRESENT || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
-    Sky { monitors: monitors(), windows, front: seen(front), away }
+    let locked = state.as_ref().is_ok_and(|s| *s == QUNS_NOT_PRESENT);
+    let away = locked || state.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
+    Sky { monitors: monitors(), windows, front: seen(front), away, locked }
 }
 
 /// Whether a window of this process has the keyboard.
@@ -142,6 +145,26 @@ pub fn since_input() -> i64 {
     // SAFETY: a struct of the right size.
     unsafe {
         if GetLastInputInfo(&mut info).as_bool() { i64::from(GetTickCount().wrapping_sub(info.dwTime)) } else { i64::MAX / 4 }
+    }
+}
+
+/// Whether a screen reader runs. Narrator does not set the flag of the system that the others set, but notes that it runs.
+pub fn has_reader() -> bool {
+    let (mut flag, mut narrator, mut size) = (BOOL::default(), 0u32, size_of::<u32>() as u32);
+    // SAFETY: plain queries into values of this function, each with its own size.
+    unsafe {
+        let asked =
+            SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&raw mut flag).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        let read = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Narrator\\NoRoam"),
+            w!("RunningState"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut narrator).cast()),
+            Some(&mut size),
+        );
+        (asked.is_ok() && flag.as_bool()) || (read.is_ok() && narrator != 0)
     }
 }
 

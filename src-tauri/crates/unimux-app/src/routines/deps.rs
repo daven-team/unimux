@@ -68,7 +68,7 @@ impl MainAccount {
     }
 }
 
-fn card_of<'a>(state: &'a UsageState, provider: &str) -> Option<&'a ProviderUsage> {
+pub(crate) fn card_of<'a>(state: &'a UsageState, provider: &str) -> Option<&'a ProviderUsage> {
     // A provider with one login and no saved accounts has no card that is marked as the active one.
     let only = || state.providers.iter().find(|card| card.account_id == format!("{provider}:main"));
     Provider::parse(provider).and_then(|provider| main_card(&state.providers, provider)).or_else(only)

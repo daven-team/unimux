@@ -1,7 +1,7 @@
 use serde_json::json;
 use unimux_platform::screen::{Monitor, Rect};
 
-use super::super::view::{Face, Mood};
+use super::super::view::{Face, IslandKind, Mood};
 use super::*;
 
 fn sky() -> Sky {
@@ -22,7 +22,7 @@ fn dock_view(more: u32) -> DockView {
 }
 fn pill(kind: IslandKind, title: &str) -> IslandView {
     let faces = vec![Face { face: "cat".into(), color: "#a9a4f0".into(), mood: Mood::Idle }];
-    IslandView { v: 0, kind, faces, more: 0, title: title.into(), place: None, count: None, card: None, rows: vec![] }
+    IslandView { kind, faces, title: title.into(), ..IslandView::default() }
 }
 
 /// A `Life` with a clock; nobody touches the computer.
@@ -230,10 +230,10 @@ fn a_film_hides_them_also_while_the_user_works_on_another_screen() {
     let area = Rect::new(1920.0, 0.0, 1920.0, 1080.0);
     let other = Monitor { name: "B".into(), bounds: area, work_area: area, scale: 1.0, primary: false };
     let monitors = vec![free.monitors[0].clone(), other];
-    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), away: false };
+    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), ..Sky::default() };
     assert_eq!(lab.say(), ["hide desk-island"], "and no dock is built");
     assert_eq!(lab.next, Some(lab.now + LOOK_MS));
-    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), away: false };
+    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), ..Sky::default() };
     assert_eq!(lab.say(), ["build desk-dock", "show desk-island"]);
 }
 
@@ -360,4 +360,13 @@ fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
         let window = f64::from(sight.place.height) / scale;
         assert!(y + tall <= window && sight.shape.outline.height <= window, "{height} at {scale}: {tall} in {window}");
     }
+}
+
+/// Whoever locks the computer is gone at once, not two minutes later.
+#[test]
+fn nobody_is_at_a_locked_computer() {
+    assert!(!sky().is_alone(0));
+    assert!(sky().is_alone(super::super::popups::IDLE_MS));
+    assert!(Sky { away: true, locked: true, ..sky() }.is_alone(0));
+    assert!(!Sky { away: true, ..sky() }.is_alone(0), "a film or a game");
 }

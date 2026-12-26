@@ -1,7 +1,7 @@
-/** The island: a small pill at rest, and one request in full when an agent asks. */
-import type { IslandCard, IslandView, IslandWord } from '../../../shared/desk';
+/** The island: a small pill at rest or with one line of news, and the card it opens to under the pointer. */
+import type { IslandButton, IslandCard, IslandView, IslandWord } from '../../../shared/desk';
 import logo from '../../../../resources/icon-64.png';
-import { button, el, face, listen, mark, say, watchPointer } from './surface';
+import { button, el, face, listen, mark, say } from './surface';
 import './island.css';
 
 const tell = (word: IslandWord): void => say(word);
@@ -13,44 +13,143 @@ const faces = (view: IslandView, size: number): HTMLElement => {
   return node;
 };
 
+const own = (): HTMLElement => {
+  const node = el('img', 'logo');
+  node.src = logo;
+  node.alt = '';
+  return node;
+};
+
+/** The parts of a view that are there. */
+const some = (...nodes: (Node | null | undefined | false | '')[]): Node[] => nodes.filter((node): node is Node => Boolean(node));
+
+const more = (label: string): HTMLElement => {
+  const node = button('more', label, () => tell({ what: 'menu' }), el('span', 'dots'));
+  node.setAttribute('data-testid', 'desk-more');
+  return node;
+};
+
 function pill(view: IslandView): HTMLElement {
-  const own = el('img', 'logo');
-  own.src = logo;
-  own.alt = '';
-  const middle = view.kind === 'working' ? mark('working') : null;
-  const node = button('pill', view.title, () => tell({ what: 'open' }), own, ...(middle ? [middle] : []), faces(view, 24));
-  if (view.title) node.title = view.title;
+  const { title, word, count, state, unread, kind, menu } = view;
+  // Without words it is ours: the mark of unimux says whose faces they are.
+  const parts = some(
+    (!title || kind === 'rest') && own(),
+    view.faces.length > 0 && faces(view, 24),
+    title && el('span', word ? 'title' : 'title is-whole', title),
+    word && el('span', 'word quiet', word),
+    count && el('span', 'of quiet', count),
+    state && mark(state, unread),
+  );
+  const label = view.label ?? [title, word, count].filter(Boolean).join(', ');
+  const node = button('pill', label, () => tell({ what: 'open' }), ...parts);
+  node.setAttribute('data-testid', 'desk-pill');
+  // A line of its own, of a switch: as wide as it needs.
+  node.classList.toggle('is-notice', kind === 'rest' && title !== '');
+  if (!menu) return node;
+  // At rest the button lies between the logo and the face, so nothing moves when it comes.
+  return el('div', kind === 'rest' ? 'with-more is-rest' : 'with-more', node, more(menu));
+}
+
+function answer(card: IslandCard, { n, label, hint, kind }: IslandButton): HTMLElement {
+  const children = kind === 'choice' ? some(el('span', 'label', label), hint && el('span', 'quiet', hint)) : [label];
+  const className = { allow: 'answer is-allow', deny: 'answer is-deny', show: 'answer', choice: 'choice' }[kind];
+  const node = button(className, hint ? `${label}: ${hint}` : label, () => tell({ what: 'click', ticket: card.ticket, n }), ...children);
+  const mayAnswer = kind === 'show' || card.state === 'open' || card.state === 'failed';
+  node.toggleAttribute('disabled', !mayAnswer);
+  node.setAttribute('data-testid', 'desk-answer');
+  node.dataset.kind = kind;
   return node;
 }
 
-function request(view: IslandView, card: IslandCard): Node[] {
-  const text = el('p', card.mono ? 'text is-code' : 'text', card.text);
-  const buttons = card.buttons.map(({ n, label, hint, kind }) => {
-    const node = button(kind === 'allow' ? 'answer is-allow' : 'answer', hint ? `${label} (${hint})` : label, () => tell({ what: 'click', ticket: card.ticket, n }), label);
-    node.toggleAttribute('disabled', card.state !== 'open');
-    node.setAttribute('data-testid', 'desk-answer');
+function request(card: IslandCard): Node[] {
+  const choices = card.buttons.filter(({ kind }) => kind === 'choice');
+  const rest = card.buttons.filter(({ kind }) => kind !== 'choice');
+  const text = card.text && el('p', card.mono ? 'text is-code' : 'text', card.text);
+  if (text) text.setAttribute('data-testid', 'desk-text');
+  const foot = some(card.says && el('span', 'says quiet', card.says), ...rest.map((one) => answer(card, one)));
+  return some(
+    card.lead && el('p', 'lead', card.lead),
+    text,
+    card.note && el('p', 'note quiet', card.note),
+    choices.length > 0 && el('div', 'choices', ...choices.map((one) => answer(card, one))),
+    foot.length > 0 && el('footer', 'answers', ...foot),
+  );
+}
+
+function open(view: IslandView): HTMLElement {
+  const { kind, title, place, count, card, rest, menu } = view;
+  const isMenu = kind === 'rest';
+  // The menu of a pill without a name is only its rows.
+  const isSmall = isMenu && !title;
+  const head = !isSmall && el('header', 'head', ...some(
+    kind !== 'working' && view.faces.length > 0 && faces(view, 28),
+    el('strong', 'title', title),
+    place && el('span', 'place quiet', place),
+    count && el('span', 'of quiet', count),
+    menu && more(menu),
+  ));
+  const rows = (view.rows ?? []).map(({ row, face: one, title: name, line }) => {
+    const parts = some(one && face(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line));
+    const node = button('row', line ? `${name}: ${line}` : name, () => tell({ what: 'open', row }), ...parts);
+    node.setAttribute('data-testid', 'desk-row');
     return node;
   });
-  const rows = (view.rows ?? []).map(({ row, title, line }) =>
-    button('row', line ? `${title}: ${line}` : title, () => tell({ what: 'open', row }), title, ...(line ? [el('span', 'quiet', line)] : [])));
-  return [text, el('div', 'answers', ...buttons), ...rows];
+  const list = rows.length > 0 && el('div', 'rows', ...rows);
+  const node = el('article', ['card', isMenu && 'is-menu', isSmall && 'is-small'].filter(Boolean).join(' '), ...some(head, ...(card ? request(card) : []), list, rest && el('p', 'rest quiet', rest)));
+  node.setAttribute('data-testid', 'desk-card');
+  if (kind === 'ready') {
+    // An answer opens wherever it is clicked, but not where a button does something else.
+    node.classList.add('is-link');
+    node.addEventListener('click', (event) => { if (!(event.target as Element).closest('button')) tell({ what: 'open' }); });
+  }
+  return node;
 }
 
-function news(view: IslandView): HTMLElement {
-  const head = el('header', 'head', faces(view, 24), el('strong', 'title', view.title));
-  if (view.place) head.append(el('span', 'quiet', view.place));
-  if (view.count) head.append(el('span', 'quiet of', String(view.count)));
-  return el('article', 'card', head, ...(view.card ? request(view, view.card) : []));
-}
+const page = document.documentElement;
+let drawn = -1;
+let node: HTMLElement | undefined;
+/** When the panel last changed, and where the pointer was last seen on it. */
+let changedAt = 0;
+let pointer = '';
+/** Rust knows that the pointer moved on this view. */
+let hasMoved = false;
+/** The system says that the pointer comes when the panel appears under it: that soon after a change nobody moved it. */
+const SETTLED_MS = 500;
 
 listen<IslandView>('desk:island', (view, { box }) => {
-  const isPill = view.kind === 'rest' || view.kind === 'working';
-  const node = isPill ? pill(view) : news(view);
-  root.replaceChildren(node);
-  const { offsetWidth: width, offsetHeight: height } = node;
-  if (width !== box.width || height !== box.height) tell({ what: 'size', v: view.v, width, height });
-  // Its buttons count from the moment the user can see them.
-  requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v: view.v })));
+  if (view.lang) page.lang = view.lang;
+  // The same view on another outline: what lies under the pointer stays what it is.
+  if (view.v !== drawn || !node) {
+    drawn = view.v;
+    hasMoved = false;
+    node = view.open ? open(view) : pill(view);
+    root.replaceChildren(node);
+  }
+  changedAt = performance.now();
+  const { width, height, x, y } = box;
+  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
+  const needs = node.getBoundingClientRect();
+  const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
+  if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
+  // Its buttons count from the moment the user can see all of it.
+  const { v } = view;
+  if (size.width <= width && size.height <= height) requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v })));
 });
 root.addEventListener('contextmenu', () => tell({ what: 'menu' }));
-watchPointer();
+
+const move = (): void => {
+  hasMoved = true;
+  tell({ what: 'hover', on: true, moved: true });
+};
+page.addEventListener('mouseenter', ({ screenX, screenY }) => {
+  pointer = `${screenX} ${screenY}`;
+  if (performance.now() - changedAt > SETTLED_MS) move();
+  else tell({ what: 'hover', on: true });
+});
+page.addEventListener('mousemove', ({ screenX, screenY }) => {
+  const at = `${screenX} ${screenY}`;
+  if (at === pointer) return;
+  pointer = at;
+  if (!hasMoved) move();
+});
+page.addEventListener('mouseleave', () => tell({ what: 'hover', on: false }));

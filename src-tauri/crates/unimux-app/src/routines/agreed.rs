@@ -69,7 +69,7 @@ pub(super) fn notify_not_started(ctx: &AppContext, workflow: &Workflow, run_id: 
             workflow_id: workflow.id.clone(),
             run_id: run_id.map(str::to_string),
         };
-        os.notice_by_rules(NoticeKind::News, target, &workflow.name, &translate(&language(&ctx.state.get()), NOT_AGREED, &[]));
+        os.notice_by_rules(NoticeKind::Failed, target, &workflow.name, &translate(&language(&ctx.state.get()), NOT_AGREED, &[]));
     }
 }
 

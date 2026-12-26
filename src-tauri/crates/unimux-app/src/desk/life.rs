@@ -11,7 +11,7 @@ use unimux_platform::screen::Monitor;
 use super::outline::{self, Outline};
 use super::place::{self, Place, Seen};
 use super::store::{Behaviour, Edge};
-use super::view::{DockView, IslandKind, IslandView};
+use super::view::{DockView, IslandView};
 use crate::lifecycle::renderer::ReloadLimiter;
 
 /// Out of sight this long, a window goes.
@@ -141,6 +141,15 @@ pub struct Sky {
     pub front: Option<Seen>,
     /// The system says that a game or a presentation has the screen, or that nobody is there.
     pub away: bool,
+    /// Of these, that nobody is there: the computer is locked, or shows its screen saver.
+    pub locked: bool,
+}
+
+impl Sky {
+    /// Nobody would see anything: whatever happens is for a notification.
+    pub fn is_alone(&self, since_input: i64) -> bool {
+        self.locked || since_input >= super::popups::IDLE_MS
+    }
 }
 
 /// What the windows should show.
@@ -302,13 +311,26 @@ impl Life {
     }
 
     /// The number of the island's view that was sent last.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the answers of the island"))]
     pub fn island_v(&self) -> u64 {
         self.v
     }
 
     pub fn is_shown(&self) -> bool {
         [&self.dock, &self.island].iter().any(|s| s.phase == Phase::Open { hidden_since: None })
+    }
+
+    pub fn is_island_shown(&self) -> bool {
+        self.island.phase == Phase::Open { hidden_since: None }
+    }
+
+    /// Whether news on the island would be seen now, with a moment for its window to come.
+    pub fn may_show_island(&self, behaviour: &Behaviour, sky: &Sky) -> bool {
+        let Some(place) = place::island(&sky.monitors, ISLAND) else { return false };
+        let spot = island_shape(PILL).spot;
+        behaviour.island.on
+            && !self.island.gave_up
+            && !sky.away
+            && !place::full_screen(&place, spot, sky.front.as_ref(), &sky.windows)
     }
 
     /// `Err`: when to ask again; `None` there: when something happens.
@@ -374,8 +396,7 @@ impl Life {
             Some(sight(Kind::Dock, place, shape, json!(view)))
         });
         let island = self.view.as_ref().filter(|_| behaviour.island.on).zip(island_place).map(|(view, place)| {
-            let small = matches!(view.kind, IslandKind::Rest | IslandKind::Working);
-            let shape = island_shape(self.size.unwrap_or(if small { PILL } else { CARD }));
+            let shape = island_shape(self.size.unwrap_or(if view.open { CARD } else { PILL }));
             sight(Kind::Island, place, shape, json!(view))
         });
         let wanted = dock.is_some() || island.is_some() || views.waits;
@@ -417,7 +438,7 @@ impl Life {
         if self.view.as_ref() == Some(&view) {
             return;
         }
-        if self.view.as_ref().is_none_or(|old| old.kind != view.kind) {
+        if self.view.as_ref().is_none_or(|old| (old.kind, old.open) != (view.kind, view.open)) {
             self.size = None;
         }
         self.v += 1;

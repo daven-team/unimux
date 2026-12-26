@@ -38,7 +38,6 @@ export const alertMessages = {
   'Alarm': ['Alert', 'Alarm', 'Alerta', 'Alerte', 'Alerta'],
   'Niski sygnał ostrzegawczy': ['Low warning', 'Tiefer Warnton', 'Aviso grave', 'Avertissement grave', 'Aviso grave'],
   // 1.0.9: buttons of a permission notification, the taskbar button and the Dock icon.
-  'Odrzuć': ['Deny', 'Ablehnen', 'Rechazar', 'Refuser', 'Recusar'],
   'Przyciski w powiadomieniach o zgodę': ['Buttons in permission notifications', 'Schaltflächen in Berechtigungsbenachrichtigungen', 'Botones en las notificaciones de permiso', 'Boutons dans les notifications d’autorisation', 'Botões nas notificações de permissão'],
   'Zwróć uwagę na okno, gdy agent potrzebuje Ciebie': ['Draw attention to the window when an agent needs you', 'Auf das Fenster aufmerksam machen, wenn ein Agent dich braucht', 'Llamar la atención sobre la ventana cuando un agente te necesita', 'Attirer l’attention sur la fenêtre quand un agent a besoin de vous', 'Chamar a atenção para a janela quando um agente precisa de si'],
   'Liczba agentów czekających na Ciebie': ['Number of agents waiting for you', 'Anzahl der Agenten, die auf dich warten', 'Número de agentes que te esperan', 'Nombre d’agents qui vous attendent', 'Número de agentes à sua espera'],
