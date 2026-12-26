@@ -208,6 +208,26 @@ describe('the pages of the dock and the island', () => {
     expect(said).toEqual([{ what: 'click', ticket: 't1', n: 2 }, { what: 'menu' }] satisfies IslandWord[]);
   });
 
+  it('says which agent uses which program, with a button and the key that stop it', async () => {
+    const page = await open('island');
+    post({ ...island(views.island.control), box: wide });
+    const [pill, stop] = [at('control-pill')!, at('control-stop')!];
+    expect([pill.textContent, stop.textContent]).toEqual(['Claude używa: Notatnik', 'ZatrzymajCtrl+Alt+Esc']);
+    expect(stop.getAttribute('aria-label')).toBe('Zatrzymaj (Ctrl+Alt+Esc)');
+    // One is not inside the other, and nothing here allows anything.
+    expect(pill.contains(stop)).toBe(false);
+    expect(answers(page, 'allow')).toEqual([]);
+    said = [];
+    click(stop);
+    expect(said).toEqual([{ what: 'stop' }] satisfies IslandWord[]);
+    // While it asks there is only the way to the question.
+    post({ ...island({ ...views.island.control, v: 9, title: 'Claude pyta o zgodę', stop: undefined }), box: wide });
+    expect([at('control-pill')!.textContent, at('control-stop')]).toEqual(['Claude pyta o zgodę', null]);
+    said = [];
+    click(at('control-pill'));
+    expect(said).toEqual([{ what: 'open' }] satisfies IslandWord[]);
+  });
+
   it('does not say that a card is on the screen while a part of it is cut off', async () => {
     await open('island');
     const size = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 260 } as DOMRect);

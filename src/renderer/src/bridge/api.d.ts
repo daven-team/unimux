@@ -36,6 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { ControlApi } from '../../../shared/control';
 import type { Behaviour, BehaviourApi, DeskApi, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
 import type { ChatWork, CloseQuestion } from '../../../shared/agentWork';
@@ -524,6 +525,9 @@ export interface McApi {
   /** The user's own MCP servers: test, import and secrets. */
   mcpServers: McpServersApi;
 
+  // ---- control of programs (1.3.0) ----
+  /** An agent uses a program of this computer (unimux-app src/control). */
+  control: ControlApi;
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */
   desk: DeskApi;

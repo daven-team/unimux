@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -109,6 +109,23 @@ impl ToolHost for NoTools {
     fn call(self: Arc<Self>, _name: String, _args: Option<Value>, _ctx: CallCtx) -> BoxFuture<'static, Result<Value, CallError>> {
         Box::pin(async { Err(CallError::Unknown) })
     }
+}
+
+/// The key under which a tool layer puts a picture beside its answer. It is another one in every run and never leaves the
+/// process, so a text that somebody else wrote cannot pass for a picture.
+static PICTURE: LazyLock<String> = LazyLock::new(|| format!("picture-{}", uuid::Uuid::new_v4()));
+
+/// `value` with a picture (Base64) for the model beside its text.
+pub fn with_picture(mut value: Value, data: String, mime_type: String) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert(PICTURE.clone(), json!({ "type": "image", "data": data, "mimeType": mime_type }));
+    }
+    value
+}
+
+/// The picture of an answer ([`with_picture`]), as a part of its content; it is gone from the value then.
+pub(crate) fn take_picture(value: &mut Value) -> Option<Value> {
+    value.as_object_mut()?.shift_remove(PICTURE.as_str())
 }
 
 /// Safety net for a single tool result (mcp.ts MAX_RESULT_CHARS).

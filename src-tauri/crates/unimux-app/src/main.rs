@@ -19,6 +19,7 @@ mod chat_usage;
 mod chat_wiring;
 mod commands;
 mod context;
+mod control;
 mod dashboard;
 mod desk;
 mod detached;
@@ -115,6 +116,10 @@ fn main() {
     let started = Instant::now();
     if let Some(code) = startup::legacy_entry() {
         std::process::exit(code);
+    }
+    // The helper that reads and uses the windows of other programs for an agent: it only answers the app that started it.
+    if unimux_control::helper_arg() {
+        std::process::exit(unimux_control::run_helper());
     }
     // The update window process (a copy of this exe in %LOCALAPPDATA%\unimux-updater) and its cleanup: before the data dir,
     // the instance lock and crash.log, none of which they touch.

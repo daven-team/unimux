@@ -14,6 +14,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 use unimux_catalog::{MAX_AGENT_FILE, frontmatter, parse_agent_ref, parse_skill_ref};
 use unimux_chat::ChatThread;
+use unimux_core::features::FeatureId;
 use unimux_mcp::agent_tools::agent_tools_of;
 use unimux_mcp::unasked::{OwnCall, Pass};
 
@@ -30,6 +31,10 @@ pub fn vouches(ctx: &Arc<AppContext>, thread: &ChatThread, call: &OwnCall) -> bo
     let state = ctx.state.get();
     // Of the changes that unimux asks about, the app looks whether it asks with these settings (`own_question`).
     if call.pass == Pass::Harmless && !agent_tools_of(&state["settings"]).asks {
+        return false;
+    }
+    // Without the control there is nothing that would ask.
+    if call.pass == Pass::Control && !ctx.features.on(FeatureId::ComputerControl) {
         return false;
     }
     if call.pass == Pass::OwnProject && !stays_in_project(&thread.project_id, call) {

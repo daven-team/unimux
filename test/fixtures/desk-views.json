@@ -202,6 +202,14 @@
       "word": "Gotowe",
       "state": "done",
       "unread": 1
+    },
+    "control": {
+      "v": 8,
+      "kind": "control",
+      "faces": [],
+      "more": 0,
+      "title": "Claude używa: Notatnik",
+      "stop": { "label": "Zatrzymaj", "key": "Ctrl+Alt+Esc" }
     }
   },
   "dockWords": [
@@ -225,6 +233,7 @@
     { "what": "open", "row": 0 },
     { "what": "size", "v": 3, "width": 400, "height": 172 },
     { "what": "menu" },
+    { "what": "stop" },
     { "what": "hover", "on": true, "moved": true },
     { "what": "hover", "on": false, "moved": false }
   ]

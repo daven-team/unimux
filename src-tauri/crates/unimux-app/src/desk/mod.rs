@@ -54,4 +54,5 @@ mod view;
 #[cfg(windows)]
 mod window;
 
+pub(crate) use service::shade_of;
 pub use service::{DeskService, open_attention};

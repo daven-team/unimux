@@ -66,6 +66,10 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
                     all.push(button(&title, json!({ "what": "open" })));
                 }
                 all.extend(view.menu.map(|menu| button(&menu, json!({ "what": "menu" }))));
+                all.extend(view.stop.map(|stop| {
+                    let label = stop.key.map_or(stop.label.clone(), |key| format!("{} ({key})", stop.label));
+                    button(&label, json!({ "what": "stop" }))
+                }));
                 return all;
             }
             // An answer opens unimux wherever it is clicked.
@@ -351,6 +355,8 @@ mod tests {
         let agents = ["Pracuje", "Claude Code: Eksport raportu", "Codex: Testy koszyka", "i jeszcze 3", "Więcej"];
         assert_eq!(names(&parts(Kind::Island, &views["agents"])), agents);
         assert!(parts(Kind::Island, &views["rest"]).is_empty());
+        let control = parts(Kind::Island, &views["control"]);
+        assert_eq!(names(&control), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
         let touched = parts(Kind::Island, &views["touched"]);
         assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
         assert_eq!(names(&parts(Kind::Island, &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);

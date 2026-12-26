@@ -190,6 +190,16 @@ Event routing is Rust: `emit_scoped` applies `routeMessage` (BROADCAST_CHANNELS 
 - The pages are built on their own (`vite.config.desk.ts` after the main build, into `out/tauri-renderer/desk`) and share no chunk with the main window. Each brings its own meta CSP; only the dev server takes it out of the small chat's page, which gets inline scripts there.
 - `MC_OFFSCREEN` opens none of them; with `MC_DESK=1` they are parked right of every screen. `scripts/verify-desk-base.mjs` checks the windows, `scripts/verify-desk.mjs` the dock with real chats, `scripts/verify-desk-island.mjs` the island with real chats and a cell and `scripts/verify-desk-chat.mjs` the small chat, on a Win32 desktop of its own.
 
+### An agent uses a program of this computer (1.3.0, Windows only)
+
+With the build switch `computerControl` (off): without it there is no tool, no channel answer, no setting and no window of it. `unimux-control` finds, asks, acts and stops, in a helper process of its own (`unimux --control-helper`); `unimux-app/src/control/` connects it.
+
+- **The tool** `computer` stands behind `unimux_more` and only in the layer `unimux-mcp/src/computer.rs`, so the catalogue and its budget are those without it. `Gate::Control` refuses it while the agents are paused and hears the cancel of the client. A picture goes beside the text of an answer (`tools::with_picture`), and no text can pass for one.
+- **The question** (`mcp_app/computer.rs`) comes per program and chat, and for every final step, whatever the level of the chat and `agentToolsConfirm` say: in the chat as a card, for a cell in the dialog of the main window. What another program calls itself stands in quotes that it cannot close; a question that would not be shown whole is not asked, and nothing happens. Consents are only in memory. Routines, workflows, a chat without a turn and a locked computer are refused.
+- **The stop**: one global key, held only while somebody uses a program (`control/keys.rs`: Ctrl+Alt+Esc, then Ctrl+Alt+Shift+Esc, then Ctrl+Alt+End), and the button of the pill. Without a free key the control does not start. A stop ends the helper, takes the consents and refuses every further use until the user writes again; the turn goes on.
+- **The pill** is a view of the island (`IslandKind::Control`), before everything else and also with the island or the whole module `desk` switched off, never over a full screen. It never gives a consent: while an agent asks, a click only shows the question.
+- **What was done**: a chat has it in its steps (`src/shared/control.ts` reads the step at the start of the answer). A cell has an entry `control` in the activity, with its steps in `<data>/control/<id>` for 7 days and 50 MB at the most.
+
 ## 6. Data dir and state.json compatibility
 
 - `main()` resolves DATA_DIR before `tauri::Builder`: `dirs::data_dir()/unimux` (Windows `%APPDATA%\unimux`, macOS `~/Library/Application Support/unimux`); `MC_DATA_DIR` only with `dev-overrides`. Tauri's `app_data_dir()` is never used.

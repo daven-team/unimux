@@ -17,8 +17,10 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use unimux_core::features::FeatureId;
 use unimux_ipc::{RouterBuilder, Scope};
 use unimux_mcp::approval::WithApproval;
+use unimux_mcp::computer::WithComputer;
 use unimux_mcp::host::Tr;
 use unimux_mcp::{AutomationService, Config, McpServer, McpTools, ToolHost};
 use unimux_state::StateController;
@@ -147,6 +149,11 @@ impl McpService {
         };
         #[cfg(not(feature = "test-bridge"))]
         let host: Arc<dyn ToolHost> = McpTools::with_tr_app(automation.clone(), tr, bridge.clone());
+        // Without the switch there is no such layer, so nobody reads of the control or can call it.
+        let host: Arc<dyn ToolHost> = match ctx.features.on(FeatureId::ComputerControl) {
+            true => WithComputer::new(host, automation.clone(), bridge.clone(), cfg!(windows)),
+            false => host,
+        };
         let host = WithApproval::new(host, crate::chat_wiring::ChatApprovalBridge::new(ctx, &bridge));
         let server = Arc::new(McpServer::new(host, cfg));
         server.set_automation_tools(crate::mcp_app::routines::AutomationTools::new(ctx));
@@ -258,6 +265,8 @@ pub fn stop() {
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    crate::control::start(ctx);
+    register_control(r, ctx);
     let s = service(ctx);
     // W7: a team cell that left the grids (closed or archived) loses its MCP token; waits and sessions of it end.
     let server = s.server.clone();
@@ -278,6 +287,28 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }
             Ok(s.info())
         }
+    });
+}
+
+/// 1.3.0: the control of programs: what Settings say about it, and the steps of an agent in a cell.
+fn register_control(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    fn channel<F>(r: &mut RouterBuilder, ctx: &Arc<AppContext>, name: &'static str, answer: F)
+    where
+        F: Fn(&AppContext, &str) -> Value + Copy + Send + Sync + 'static,
+    {
+        let weak = Arc::downgrade(ctx);
+        r.invoke(name, move |call| {
+            let ctx = weak.upgrade();
+            async move {
+                let run = call.arg(0).as_str().unwrap_or_default().to_string();
+                let answer = move || ctx.map_or(Value::Null, |ctx| answer(&ctx, &run));
+                tauri::async_runtime::spawn_blocking(answer).await.map_err(|e| call.fail(e.to_string()))
+            }
+        });
+    }
+    channel(r, ctx, "control:status", |ctx, _| crate::control::status(ctx));
+    channel(r, ctx, "control:steps", |ctx, run| {
+        json!(crate::control::of(ctx).map(|control| control.steps(run)).unwrap_or_default())
     });
 }
 

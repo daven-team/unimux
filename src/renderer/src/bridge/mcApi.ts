@@ -452,6 +452,11 @@ export function createMcApi(t: McTransport): McApi {
     dismissSwitchOffer: () => t.invoke('accounts:dismissSwitch'),
     makeMainCodexAccount: (id) => t.invoke('accounts:makeMainCodex', id),
     removeCodexAccount: (id) => t.invoke('accounts:removeCodex', id),
+    // ---- control of programs (1.3.0) ----
+    control: {
+      status: () => t.invoke('control:status'),
+      steps: (id) => t.invoke('control:steps', id),
+    },
     // ---- desk (1.3.0) ----
     desk: {
       chatState: () => t.invoke('desk:chatState'),

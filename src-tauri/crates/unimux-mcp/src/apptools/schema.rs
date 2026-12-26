@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::dashboard_help::CARDS_HELP;
-use super::registry::{APP_ACTIONS, CHAT_GROUP, GROUPS, GroupDef, field_doc};
+use super::registry::{APP_ACTIONS, CHAT_GROUP, COMPUTER, GROUPS, GroupDef, field_doc};
 use super::wait_help::WAITS_HELP;
 use super::workflow_help::STEPS_HELP;
 use super::{ActionDef, FieldKind};
@@ -148,10 +148,24 @@ pub fn group_tool(name: &str) -> Option<&'static Value> {
     group_tools().iter().find(|t| t["name"] == name)
 }
 
+/// The definition of the group that only the layer of the control has ([`crate::computer`]).
+pub fn computer_tool() -> Value {
+    tool_of(&COMPUTER)
+}
+
+/// Its `help` text.
+pub fn computer_help() -> String {
+    help_of(&COMPUTER)
+}
+
 /// The `help` text of a group: one line per action with its fields, the gates and one example (for `dashboard` the card
 /// bodies too).
 pub fn help(group: &str) -> Option<String> {
-    let g = GROUPS.iter().find(|g| g.name == group)?;
+    GROUPS.iter().find(|g| g.name == group).map(help_of)
+}
+
+fn help_of(g: &GroupDef) -> String {
+    let group = g.name;
     let mut lines = vec![g.intro.to_string()];
     for d in actions_of(group) {
         let note = match d.gate {
@@ -173,5 +187,5 @@ pub fn help(group: &str) -> Option<String> {
         lines.push(CHAT_HELP.to_string());
     }
     lines.push(format!("A denied confirmation returns {{\"denied\":true}}: tell the user, do not retry. Example: {}", g.example));
-    Some(lines.join("\n"))
+    lines.join("\n")
 }

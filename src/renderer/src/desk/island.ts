@@ -33,7 +33,7 @@ function pill(view: IslandView): HTMLElement {
   const { title, word, count, state, unread, kind, menu } = view;
   // Without words it is ours: the mark of unimux says whose faces they are.
   const parts = some(
-    (!title || kind === 'rest') && own(),
+    (!title || kind === 'rest' || kind === 'control') && own(),
     view.faces.length > 0 && faces(view, 24),
     title && el('span', word ? 'title' : 'title is-whole', title),
     word && el('span', 'word quiet', word),
@@ -44,7 +44,15 @@ function pill(view: IslandView): HTMLElement {
   const node = button('pill', label, () => tell({ what: 'open' }), ...parts);
   node.setAttribute('data-testid', 'desk-pill');
   // A line of its own, of a switch: as wide as it needs.
-  node.classList.toggle('is-notice', kind === 'rest' && title !== '');
+  node.classList.toggle('is-notice', kind === 'control' || kind === 'rest' && title !== '');
+  if (kind === 'control') {
+    node.setAttribute('data-testid', 'control-pill');
+    if (!view.stop) return node;
+    const { label: stop, key } = view.stop;
+    const end = button('stop', key ? `${stop} (${key})` : stop, () => tell({ what: 'stop' }), ...some(el('strong', '', stop), key && el('span', 'quiet', key)));
+    end.setAttribute('data-testid', 'control-stop');
+    return el('div', 'with-stop', node, end);
+  }
   if (!menu) return node;
   // At rest the button lies between the logo and the face, so nothing moves when it comes.
   return el('div', kind === 'rest' ? 'with-more is-rest' : 'with-more', node, more(menu));

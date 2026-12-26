@@ -106,6 +106,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "computer:restart": "invoke",
   "computer:setStartWithSystem": "invoke",
   "context:get": "invoke",
+  "control:status": "invoke",
+  "control:steps": "invoke",
   "conv:export": "invoke",
   "conv:search": "invoke",
   "conv:transcript": "invoke",

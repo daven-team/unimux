@@ -791,3 +791,82 @@ fn every_text_is_there_in_every_language() {
         assert!(!json!(lab.round(true)).to_string().contains("Ukryj"), "{language}");
     }
 }
+
+fn uses(program: &str) -> Pill {
+    Pill::Uses { actor: "thread:t".into(), name: "Claude".into(), program: program.into(), key: Some("Ctrl+Alt+Esc") }
+}
+
+/// Nothing else is as urgent, and no choice about the island hides it: not the island switched off, not "hide for an hour", not a
+/// user who has never worked with an agent.
+#[test]
+fn an_agent_in_a_program_is_before_everything_and_can_be_stopped() {
+    let mut lab = Lab::new();
+    lab.facts.behaviour.has_worked = false;
+    lab.facts.behaviour.island.on = false;
+    lab.facts.is_quiet = true;
+    lab.facts.is_in_front = true;
+    asking(&mut lab.facts, vec![ask("t", "a", "npm test")]);
+    lab.facts.control = Some(uses("Notatnik"));
+    lab.follow();
+    let view = lab.round(true).unwrap();
+    assert_eq!((view.kind, view.title.as_str(), view.open), (IslandKind::Control, "Claude używa: Notatnik", false));
+    assert_eq!(view.stop, Some(Stop { label: "Zatrzymaj".into(), key: Some("Ctrl+Alt+Esc".into()) }));
+    assert!(view.card.is_none(), "no request is answered beside it");
+    assert_eq!(lab.act(IslandWord::Stop), Some(Deed::StopControl));
+    // The pointer opens no card over it, and a click shows the chat.
+    lab.hover(true);
+    assert!(!lab.after(REST_MS * 2).unwrap().open);
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() })));
+}
+
+/// The desktop never gives a consent: there is no button for it, and whatever its page says only opens the question.
+#[test]
+fn a_consent_for_a_program_is_not_given_on_the_desktop() {
+    let mut lab = Lab::new();
+    for (actor, target) in [("thread:t", NoticeTarget::Thread { thread_id: "t".into() }), ("cell", NoticeTarget::Window)] {
+        lab.facts.control = Some(Pill::Asks { actor: actor.into(), name: "Claude".into() });
+        let view = lab.round(true).unwrap();
+        assert_eq!((view.kind, view.title.as_str()), (IslandKind::Control, "Claude pyta o zgodę"));
+        assert!(view.stop.is_none() && view.card.is_none() && view.rows.is_empty() && view.menu.is_none());
+        for word in [
+            IslandWord::Open { row: None },
+            IslandWord::Open { row: Some(0) },
+            IslandWord::Click { ticket: "t1".into(), n: 1 },
+            IslandWord::Menu,
+        ] {
+            assert_eq!(lab.act(word), Some(Deed::Open(target.clone())));
+        }
+    }
+}
+
+/// The question itself is a card in the chat: as one of the island it would have a yes.
+#[test]
+fn the_question_about_a_program_is_no_card_of_the_island() {
+    let mut lab = Lab::new();
+    let mut open = ask("t", "a", "x");
+    let app =
+        json!({ "titleKey": "{name} chce używać programu {program}", "params": { "name": "Claude", "program": "Notatnik" } });
+    let mut request = json!(open.request);
+    request["app"] = app;
+    open.request = serde_json::from_value(request).unwrap();
+    asking(&mut lab.facts, vec![open]);
+    lab.follow();
+    lab.round(true);
+    lab.hover(true);
+    let view = lab.after(REST_MS).unwrap();
+    let buttons = view.card.map(|card| card.buttons).unwrap_or_default();
+    assert!(buttons.iter().all(|button| button.kind == ButtonKind::Show), "{buttons:?}");
+}
+
+#[test]
+fn a_stopped_control_says_so_for_a_moment() {
+    let mut lab = Lab::new();
+    let until = NOON + 4_000;
+    lab.facts.control = Some(Pill::Stopped { until });
+    let view = lab.round(true).unwrap();
+    assert_eq!((view.title.as_str(), view.stop), ("Zatrzymano sterowanie komputerem.", None));
+    assert_eq!(lab.island.due(NOON), Some(until), "it looks again when that is over");
+    lab.facts.control = None;
+    lab.facts.now = until;
+    assert_ne!(lab.round(true).map(|view| view.kind), Some(IslandKind::Control));
+}

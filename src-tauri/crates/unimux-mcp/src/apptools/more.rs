@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::registry::{GROUPS, GroupDef};
+use super::registry::{COMPUTER, GROUPS, GroupDef};
 use super::{AppTools, clip, fail, is_group, schema};
 use crate::automation::{Automation, OpError};
 use crate::catalog::CatalogVariant;
@@ -49,8 +49,7 @@ fn hits(g: &GroupDef, words: &[String]) -> usize {
 /// The groups the variant does not list that match a word of `query`, those that match most words first; all of them
 /// without words.
 fn search(variant: CatalogVariant, query: &str) -> Value {
-    let words: Vec<String> =
-        query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let words = words_of(query);
     let hidden = variant.deferred().into_iter().filter_map(|name| GROUPS.iter().find(|g| g.name == name));
     let mut found: Vec<(usize, &GroupDef)> = hidden.map(|g| (hits(g, &words), g)).collect();
     if !words.is_empty() {
@@ -58,11 +57,21 @@ fn search(variant: CatalogVariant, query: &str) -> Value {
         found.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
         found.truncate(SEARCH_MAX);
     }
-    let rows: Vec<Value> = found
-        .into_iter()
-        .map(|(_, g)| json!({ "name": g.name, "actions": schema::action_names(g.name), "summary": clip(g.intro, SUMMARY_CHARS) }))
-        .collect();
-    json!({ "tools": rows })
+    json!({ "tools": found.into_iter().map(|(_, g)| found_row(g)).collect::<Vec<_>>() })
+}
+
+fn found_row(g: &GroupDef) -> Value {
+    json!({ "name": g.name, "actions": schema::action_names(g.name), "summary": clip(g.intro, SUMMARY_CHARS) })
+}
+
+fn words_of(query: &str) -> Vec<String> {
+    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// The row of the group that uses programs, when `query` finds it (`crate::computer`).
+pub(crate) fn computer_row(query: &str) -> Option<Value> {
+    let words = words_of(query);
+    (words.is_empty() || hits(&COMPUTER, &words) > 0).then(|| found_row(&COMPUTER))
 }
 
 /// Runs `unimux_more` for the caller of `ctx`, whose list is `variant`.

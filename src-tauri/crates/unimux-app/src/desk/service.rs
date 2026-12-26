@@ -25,6 +25,7 @@ use super::popups::Offer;
 use super::store::{Behaviour, DeskStore};
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
+use crate::control::Pill;
 
 /// Between two looks at the app.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -104,6 +105,8 @@ pub struct Facts {
     /// A window of unimux has the keyboard.
     pub is_in_front: bool,
     pub behaviour: Behaviour,
+    /// An agent uses a program of this computer, or asks to.
+    pub control: Option<Pill>,
 }
 
 /// What a click on the desktop leads to.
@@ -123,6 +126,8 @@ pub enum Deed {
     Menu(Vec<Option<String>>),
     /// The dock follows the pointer until its button is up.
     Drag,
+    /// Whoever uses a program of this computer stops.
+    StopControl,
 }
 
 /// Opens what waits: the one door of the dock, the island and the notifications ([`super::small_chat`]).
@@ -152,6 +157,8 @@ enum Note {
     Front,
     /// The user looks for the dock.
     AskDock,
+    /// The control of a program began, went on or ended.
+    Control,
     #[cfg(windows)]
     Told(super::life::Kind, super::window::Tale),
     #[cfg(all(windows, feature = "test-bridge"))]
@@ -171,6 +178,8 @@ pub struct DeskService {
     /// What the terminals say.
     cells: Cells,
     offers: Mutex<Vec<Offer>>,
+    /// The dock and the island are not there: the thread runs only for the pill of the control.
+    is_control_only: AtomicBool,
     /// Check build only: the views a script holds instead of the models, and the words its pages said.
     #[cfg(all(windows, feature = "test-bridge"))]
     pub test: super::test::Test,
@@ -188,6 +197,7 @@ impl DeskService {
             since: unimux_core::time::now_ms(),
             cells: Cells::default(),
             offers: Mutex::default(),
+            is_control_only: AtomicBool::new(false),
             #[cfg(all(windows, feature = "test-bridge"))]
             test: Default::default(),
         })
@@ -208,7 +218,7 @@ impl DeskService {
     /// A notification about something the island may show, which decides whether it pops up. Given back when there are no
     /// windows on the desktop.
     pub fn offer(&self, offer: Offer) -> Result<(), Offer> {
-        if !self.runs.load(Ordering::Acquire) {
+        if !self.runs.load(Ordering::Acquire) || self.is_control_only.load(Ordering::Acquire) {
             return Err(offer);
         }
         let show = offer.show;
@@ -217,6 +227,11 @@ impl DeskService {
         self.offers.lock().push(Offer { show: Box::new(later), ..offer });
         self.note(Note::Offered);
         Ok(())
+    }
+
+    /// Told at once, from any thread.
+    pub fn control_changed(&self) {
+        self.note(Note::Control);
     }
 
     /// The same about the agents.
@@ -310,6 +325,12 @@ pub(super) fn is_available(ctx: &AppContext) -> bool {
     cfg!(windows) && ctx.features.on(FeatureId::Desk) && (!ctx.overrides.offscreen || ctx.overrides.desk)
 }
 
+/// Whether the thread of the desktop runs: the pill of the control has to be there also without the dock and the island.
+fn may_run(ctx: &AppContext) -> bool {
+    let has_control = cfg!(windows) && ctx.features.on(FeatureId::ComputerControl);
+    is_available(ctx) || has_control && (!ctx.overrides.offscreen || ctx.overrides.desk)
+}
+
 /// Everything of [`Facts`] as it is now. Looks at nothing that is not there yet: no chat service, no list of agents is made
 /// for it. `agents`: as they were read before; `None` reads their files.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -350,7 +371,14 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
         is_in_front,
         behaviour,
         language,
+        control: None,
     }
+}
+
+/// The colour of an agent, `#rrggbb`; `None` while nobody has read the agents.
+pub(crate) fn shade_of(ctx: &AppContext, agent_ref: &str) -> Option<String> {
+    let entry = ctx.catalog.get()?.list_every_agent().into_iter().find(|entry| entry.agent_ref == agent_ref)?;
+    Some(agent_from(ctx, &ctx.state.get(), "en", entry).shade)
 }
 
 /// The runs of workflows that wait for the user, and those that failed since unimux started.
@@ -473,7 +501,11 @@ pub fn start(ctx: &Arc<AppContext>) {
             }
         }
     });
-    if !is_available(ctx) || desk.runs.swap(true, Ordering::AcqRel) {
+    if !may_run(ctx) {
+        return;
+    }
+    desk.is_control_only.store(!is_available(ctx), Ordering::Release);
+    if desk.runs.swap(true, Ordering::AcqRel) {
         return;
     }
     let noted = desk.clone();
@@ -759,6 +791,8 @@ mod run {
                 Note::Told(kind, tale) => self.told(ctx, kind, tale),
                 #[cfg(all(windows, feature = "test-bridge"))]
                 Note::Held => {}
+                // The round after it asks who uses what.
+                Note::Control => {}
                 Note::Changed | Note::Agents | Note::ChatState | Note::Stop => {}
             }
         }
@@ -874,6 +908,11 @@ mod run {
                     }
                     self.on_ui(move || window::open_menu(kind, rows));
                 }
+                Some(Deed::StopControl) => {
+                    if let Some(control) = crate::control::of(ctx) {
+                        control.stop();
+                    }
+                }
                 Some(Deed::Drag) => self.on_ui(move || window::drag(kind)),
                 None => {}
             }
@@ -911,6 +950,10 @@ mod run {
         /// `looks`: the app too, not only the desktop.
         fn round(&mut self, ctx: &Arc<AppContext>, looks: bool) -> Option<i64> {
             let mut behaviour = ctx.desk.store.behaviour();
+            let is_control_only = ctx.desk.is_control_only.load(Ordering::Acquire);
+            if is_control_only {
+                (behaviour.dock.on, behaviour.island.on) = (false, false);
+            }
             // Switched off a moment ago, it still says where to find it.
             behaviour.island.on |= self.island.says_goodbye(unimux_core::time::now_ms());
             if !self.hears_requests {
@@ -924,7 +967,7 @@ mod run {
                 send_chat_state(ctx, &mut self.chat_state);
             }
             let sky = self.sky(ctx);
-            let reads = match looks && std::mem::take(&mut self.is_stale) {
+            let reads = match looks && std::mem::take(&mut self.is_stale) && !is_control_only {
                 true if std::mem::take(&mut self.are_agents_stale) => Look::Everything,
                 true => Look::Chats,
                 false => Look::Nothing,
@@ -933,7 +976,11 @@ mod run {
             #[cfg(feature = "test-bridge")]
             let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
             let facts = refresh(&mut self.facts, ctx, reads, &behaviour, is_in_front);
-            if lacks_agents(ctx, facts) {
+            facts.control = crate::control::of(ctx).and_then(|control| control.pill(facts.now));
+            if facts.control.is_some() {
+                facts.language = crate::lifecycle::language(ctx);
+            }
+            if lacks_agents(ctx, facts) && !is_control_only {
                 crate::catalog_wiring::ensure_catalog(ctx);
             }
             if reads != Look::Nothing {
@@ -943,7 +990,11 @@ mod run {
                 }
             }
             // The dock says where it went a little longer than it is there.
-            behaviour.dock.on |= self.dock.says_goodbye(facts.now);
+            behaviour.dock.on |= self.dock.says_goodbye(facts.now) && !is_control_only;
+            let is_controlled = facts.control.is_some();
+            // Whoever uses the computer is seen, whether the user wants an island or not. The models know only the choice.
+            let may_show_news = self.life.may_show_island(&behaviour, &sky) && !is_controlled;
+            behaviour.island.on |= is_controlled;
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();
             #[cfg(all(windows, feature = "test-bridge"))]
@@ -964,7 +1015,7 @@ mod run {
                 self.island.left();
             }
             let scene = Scene {
-                may_show: Island::waits(facts) && !facts.is_quiet && self.life.may_show_island(&behaviour, &sky),
+                may_show: Island::waits(facts) && !facts.is_quiet && may_show_news,
                 is_shown,
                 is_alone: sky.is_alone(since_input),
                 has_reader: native_win::has_reader(),
@@ -1060,6 +1111,26 @@ mod tests {
         assert!(!run(true, false, "desk=on"));
         assert_eq!(run(true, true, "desk=on"), cfg!(windows));
         assert!(!run(false, false, "desk=off"));
+    }
+
+    /// The pill of the control is there without the dock and the island, and only with its switch.
+    #[test]
+    fn the_control_has_its_pill_without_the_module_of_the_desktop() {
+        let run = |offscreen, desk, features: &str| {
+            let overrides = DevOverrides { offscreen, desk, features: Some(features.into()), ..DevOverrides::default() };
+            may_run(&context(overrides).1)
+        };
+        assert_eq!(run(false, false, "desk=off,computerControl=on"), cfg!(windows));
+        assert_eq!(run(false, false, "desk=on,computerControl=off"), cfg!(windows));
+        assert!(!run(false, false, "desk=off,computerControl=off"));
+        assert!(!run(true, false, "desk=on,computerControl=on"));
+        // Notifications go their way as before: nobody shows them on the desktop.
+        let (_dir, ctx) = context(DevOverrides::default());
+        ctx.desk.runs.store(true, Ordering::Release);
+        ctx.desk.is_control_only.store(true, Ordering::Release);
+        let sources = vec![super::super::island_model::Source::Cell("c".into())];
+        let class = super::super::island_model::Class::Asks;
+        assert!(ctx.desk.offer(Offer { class, sources, show: Box::new(|_| ()) }).is_err());
     }
 
     /// The services of a run are made when somebody uses them, and a look from the desktop is no use.

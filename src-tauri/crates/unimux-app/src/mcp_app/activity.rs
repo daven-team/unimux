@@ -62,6 +62,31 @@ pub fn record(
     );
 }
 
+/// Adds the entry about a program that the agent of a cell used; its id finds the steps (`control::log`).
+pub fn record_control(state: &StateController, cell: &str, run: &str, program: &str, steps: u32) {
+    let _ = state.change(
+        |s| {
+            let Some((project, _, _)) = model::find(s, cell) else { return Err("cell not found".into()) };
+            let mut next = s.clone();
+            let detail = format!("{program} ({steps})");
+            model::log(
+                &mut next,
+                project["id"].as_str().unwrap_or_default(),
+                crate::control::ACTIVITY,
+                &detail,
+                Some(cell),
+                now(),
+            );
+            if let Some(event) = next["automation"]["events"].as_array_mut().and_then(|events| events.last_mut()) {
+                event["id"] = Value::from(run);
+            }
+            Ok(next)
+        },
+        None,
+        false,
+    );
+}
+
 /// Adds the entry of an agent that asked for agents: started, refused by a limit or denied by the user.
 pub fn record_spawn(state: &StateController, rec: &SpawnRecord) {
     let _ = state.change(

@@ -59,7 +59,7 @@ export interface DeskDock {
 
 // ---- the island ----
 
-export type IslandKind = 'ask' | 'failed' | 'limit' | 'ready' | 'working' | 'rest';
+export type IslandKind = 'ask' | 'failed' | 'limit' | 'ready' | 'working' | 'control' | 'rest';
 
 export interface IslandButton {
   /** What a click sends back beside the ticket. */
@@ -119,6 +119,8 @@ export interface IslandView {
   rest?: string;
   /** The label of the button for the menu: of a card, and of a pill under the pointer that has no card. */
   menu?: string;
+  /** The button that stops an agent in a program of this computer, and the key that does the same. */
+  stop?: { label: string; key?: string };
 }
 
 // ---- what the user chose for this computer ----
@@ -310,5 +312,7 @@ export type IslandWord =
   /** The size the content needs. */
   | { what: 'size'; v: number; width: number; height: number }
   | { what: 'menu' }
+  /** The control of a program ends. */
+  | { what: 'stop' }
   /** `moved`: since the last view came, so it does not only lie where the view appeared. */
   | { what: 'hover'; on: boolean; moved?: true };

@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 395,
-  "invokeMethods": 343,
+  "methods": 397,
+  "invokeMethods": 345,
   "sendMethods": 49,
   "syncMembers": 3,
-  "channels": 361,
-  "invokeChannels": 313,
+  "channels": 363,
+  "invokeChannels": 315,
   "sendChannels": 48,
   "events": 73
  },
@@ -763,6 +763,20 @@
    "domain": "agents",
    "methods": [
     "contextUsage"
+   ]
+  },
+  "control:status": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "control.status"
+   ]
+  },
+  "control:steps": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "control.steps"
    ]
   },
   "conv:export": {
@@ -9354,6 +9368,30 @@
    ],
    "returns": "Promise<{ ok: boolean; error?: 'busy' | 'readOnly' }>",
    "call": "t.invoke('accounts:removeCodex', id)"
+  },
+  {
+   "path": "control.status",
+   "kind": "invoke",
+   "channel": "control:status",
+   "domain": "mcp",
+   "params": [],
+   "returns": "Promise<ControlStatus | null>",
+   "call": "t.invoke('control:status')"
+  },
+  {
+   "path": "control.steps",
+   "kind": "invoke",
+   "channel": "control:steps",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<LoggedStep[]>",
+   "call": "t.invoke('control:steps', id)"
   },
   {
    "path": "desk.chatState",

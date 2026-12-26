@@ -12,6 +12,7 @@ use unimux_chat::attention::{self, Seen, ThreadState};
 use unimux_chat::redact::mask;
 use unimux_chat::{ApprovedBy, AskKind, ChatThread, FailKind, RequestId, Speaker, Standstill, ThreadStatus};
 use unimux_core::i18n::translate;
+use unimux_mcp::approval::thread_of;
 
 use super::cells::Cell;
 use super::island_card::{self, Drawn, Press, one_line};
@@ -21,8 +22,9 @@ use super::life::Spotted;
 use super::limits;
 use super::service::{Deed, Facts};
 use super::store::Behaviour;
-use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State};
+use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State, Stop};
 use crate::commands::os::NoticeTarget;
+use crate::control::Pill;
 
 /// The pointer rests so long before the card opens, and is away so long before it closes.
 const REST_MS: i64 = 300;
@@ -202,12 +204,42 @@ pub struct Island {
     is_done: bool,
     front_since: Option<i64>,
     goodbye: Option<i64>,
+    /// Until when it says that the control was stopped.
+    control_until: Option<i64>,
     /// What the view shows, for the notifications.
     says: Vec<(Source, Class)>,
 }
 
 /// The key of a request of a chat, before its id.
 const REQUEST: &str = "request:";
+
+/// The chat or the cell with the question. It is only shown: a consent is never given on the desktop.
+fn asked_at(pill: &Pill) -> Option<NoticeTarget> {
+    let actor = match pill {
+        Pill::Asks { actor, .. } | Pill::Uses { actor, .. } => actor,
+        Pill::Stopped { .. } => return None,
+    };
+    Some(match thread_of(actor) {
+        Some(thread) => NoticeTarget::Thread { thread_id: thread.to_string() },
+        // The question of a cell is a dialog of the main window.
+        None if matches!(pill, Pill::Asks { .. }) => NoticeTarget::Window,
+        None => NoticeTarget::Cell { cell_id: actor.clone() },
+    })
+}
+
+/// Who uses which program, and the way to stop it.
+fn control_view(facts: &Facts, pill: &Pill) -> IslandView {
+    let words = Words(&facts.language);
+    let (title, stop) = match pill {
+        Pill::Asks { name, .. } => (words.with("{name} pyta o zgodę", &[("name", name)]), None),
+        Pill::Uses { name, program, key, .. } => {
+            let stop = Stop { label: words.say("Zatrzymaj"), key: key.map(str::to_string) };
+            (words.with("{name} używa: {program}", &[("name", name), ("program", program)]), Some(stop))
+        }
+        Pill::Stopped { .. } => (words.say("Zatrzymano sterowanie komputerem."), None),
+    };
+    IslandView { kind: IslandKind::Control, title, stop, ..IslandView::default() }
+}
 
 /// Every text of a signal in one place.
 struct Words<'a>(&'a str);
@@ -646,6 +678,17 @@ impl Island {
 
     fn view_now(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
         let now = facts.now;
+        if let Some(pill) = &facts.control {
+            // The news wait, and no card stays open below it.
+            self.says.clear();
+            self.close();
+            self.control_until = match pill {
+                Pill::Stopped { until } => Some(*until),
+                _ => None,
+            };
+            return Some(control_view(facts, pill));
+        }
+        self.control_until = None;
         self.hidden_until = if facts.behaviour.island.on { facts.behaviour.island.hidden_until } else { 0 };
         self.says.clear();
         let words = Words(&facts.language);
@@ -996,6 +1039,14 @@ impl Island {
     pub fn act(&mut self, facts: &Facts, word: IslandWord) -> Option<Deed> {
         let now = facts.now;
         match word {
+            // A button that is a moment too old stops whoever is there now.
+            IslandWord::Stop => return Some(Deed::StopControl),
+            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if facts.control.is_some() => {
+                return facts.control.as_ref().and_then(asked_at).map(Deed::Open);
+            }
+            _ => {}
+        }
+        match word {
             IslandWord::Hover { on: true, moved } => {
                 self.pointer.get_or_insert(now);
                 self.left_at = None;
@@ -1162,6 +1213,7 @@ impl Island {
     /// When the view may be another one though nothing happens.
     pub fn due(&self, now: i64) -> Option<i64> {
         let mut at: Vec<i64> = Vec::new();
+        at.extend(self.control_until);
         at.extend(self.goodbye);
         at.push(self.hidden_until);
         at.extend(self.rests.map(|since| since + REST_MS));

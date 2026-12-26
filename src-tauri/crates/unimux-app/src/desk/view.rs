@@ -128,6 +128,8 @@ pub enum IslandKind {
     Limit,
     Ready,
     Working,
+    /// An agent uses a program of this computer: before everything else, and nobody hides it.
+    Control,
     #[default]
     Rest,
 }
@@ -190,6 +192,15 @@ pub struct Row {
     pub line: Option<String>,
 }
 
+/// The button that stops the control.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stop {
+    pub label: String,
+    /// The key that does the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct IslandView {
     /// Set by the service: it grows with every view.
@@ -232,6 +243,8 @@ pub struct IslandView {
     /// The label of the button for the menu: of a card, and of a pill under the pointer that has no card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Stop>,
 }
 
 /// The longest message of a page, in characters: a click has far less.
@@ -295,6 +308,8 @@ pub enum IslandWord {
         height: f64,
     },
     Menu,
+    /// The button that stops the control.
+    Stop,
     Hover {
         on: bool,
         /// It moved there since the last view came: only then the pill opens under it.
