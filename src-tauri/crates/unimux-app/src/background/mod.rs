@@ -860,7 +860,9 @@ mod tests {
         let os = ctx.os.get().unwrap().clone();
         let recorder = os.recorder.clone().unwrap();
         let wait_for_notice = |count: usize| {
+            let limit = Instant::now() + Duration::from_secs(30);
             while recorder.toasts().len() < count || ctx.lifecycle.rebuild.runs() {
+                assert!(Instant::now() < limit, "nothing tried to build the window ({count})");
                 std::thread::yield_now();
             }
             assert!(ctx.lifecycle.rebuild.gave_up());
