@@ -64,8 +64,9 @@
   background: var(--surface-card);
   container-type: inline-size;
 }
-/* A long name gives way before the two words of the switch. */
-.file-workspace-editor > .ui-work-head .ui-segmented { flex: none; }
+/* A long name gives way before the two words of the switch and before Save. */
+.file-workspace-editor > .ui-work-head .ui-segmented,
+.file-workspace-editor > .ui-work-head .ui-work-head__row > .ui-button { flex: none; }
 /* The preview dialog of a file: where it lies, and its wrap button. */
 .file-editor-toolbar {
   display: flex;

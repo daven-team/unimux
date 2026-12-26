@@ -17,6 +17,7 @@ import { useSftpStore } from '../sftpStore';
 import { downloadRemoteFile } from '../remoteOpen';
 import { RemoteLogin } from './RemoteLogin';
 import { Button, Callout, EmptyState, SegmentedControl, Spinner, type CalloutProps, type MenuItem } from '../ui';
+import { useIsNarrow } from '../ui/useIsNarrow';
 import { WorkHead } from '../ui/WorkHead';
 
 const GitDiffView = lazy(() => import('./GitDiffView'));
@@ -94,6 +95,7 @@ export function FileEditor() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [doc?.id]);
+  const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
   const delimited = !!doc && !doc.diff && isDelimitedPath(doc.relativePath) && (doc.status === 'ready' || doc.status === 'truncated');
   const table = useMemo(() => {
     if (!delimited || !doc) return null;
@@ -128,7 +130,16 @@ export function FileEditor() {
     : '';
   const local = doc.source?.kind === 'local';
   const canOpenExternally = !!project || local;
-  const steps = [...(remote ? [hostLabel] : project ? [project.name] : []), ...doc.relativePath.split(/[\\/]/).filter(Boolean)];
+  const parts = doc.relativePath.split(/[\\/]/).filter(Boolean);
+  const from = remote ? hostLabel : project?.name;
+  // A narrow head has room for the name and for Save: the way to the file is in the tooltip. Whose server it is always stays.
+  const steps = isNarrow && parts.length
+    ? [...(remote ? [hostLabel] : []), { label: parts[parts.length - 1], title: [from, ...parts].filter(Boolean).join(' / ') }]
+    : [...(from !== undefined ? [from] : []), ...parts];
+  /** Preview or source: a switch, or in a narrow head two items of the menu. */
+  const views = markdown || delimited ? [{ value: 'read' as const, label: markdown ? tr('Podgląd') : tr('Tabela') }, { value: 'source' as const, label: tr('Źródło') }] : [];
+  const view = preview || tableView ? 'read' as const : 'source' as const;
+  const showView = (next: 'read' | 'source') => { if (markdown) setFileMarkdownView(doc.id, next === 'read' ? 'preview' : 'source'); else setFileDataView(doc.id, next === 'read' ? 'table' : 'source'); };
   /** The button goes with the last change, so the keyboard goes back to the text. */
   const saveHere = async () => {
     await saveFile(doc.id);
@@ -149,18 +160,17 @@ export function FileEditor() {
   return (
     <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
       <WorkHead
-        testId="file-editor-toolbar" mark={<FileIcon name={doc.relativePath} />} path={steps} moreTestId="file-more"
+        ref={head} testId="file-editor-toolbar" mark={<FileIcon name={doc.relativePath} />} path={steps} moreTestId="file-more"
         action={(dirty || doc.saving) && doc.status === 'ready' ? { id: 'save', testId: 'file-save', label: tr('Zapisz'), primary: true, loading: doc.saving, onClick: () => void saveHere() } : undefined}
         more={[
+          ...(isNarrow && views.length ? [...views.map((v) => ({ id: `view-${v.value}`, label: v.label, checked: view === v.value, onSelect: () => showView(v.value) })), { separator: true } as const] : []),
           ...(!preview && !tableView && doc.status === 'ready' ? [{ id: 'wrap', label: tr('Zawijaj wiersze'), checked: doc.wrap, onSelect: () => toggleFileWrap(doc.id) }] : []),
           ...viewItems,
           ...(canOpenExternally ? [{ id: 'open-editor', label: tr('Otwórz w edytorze'), icon: 'external' as const, onSelect: () => window.mc.openInEditor(path) }] : []),
           ...(doc.untitled ? [] : [{ id: 'copy-path', label: tr('Kopiuj ścieżkę'), icon: 'copy' as const, onSelect: () => window.mc.clipboardWrite(remote ? doc.relativePath : path) }]),
         ]}
       >
-        {(markdown || delimited) && <SegmentedControl testId="markdown-view-toggle" size="sm" ariaLabel={tr('Widok')} value={preview || tableView ? 'read' : 'source'}
-          options={[{ value: 'read', label: markdown ? tr('Podgląd') : tr('Tabela') }, { value: 'source', label: tr('Źródło') }]}
-          onChange={(view) => { if (markdown) setFileMarkdownView(doc.id, view === 'read' ? 'preview' : 'source'); else setFileDataView(doc.id, view === 'read' ? 'table' : 'source'); }} />}
+        {views.length > 0 && !isNarrow && <SegmentedControl testId="markdown-view-toggle" size="sm" ariaLabel={tr('Widok')} value={view} options={views} onChange={showView} />}
       </WorkHead>
       <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className="editor-save-status">{doc.saving ? fileLabel('saving', language) : dirty ? fileLabel('dirty', language) : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}

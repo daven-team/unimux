@@ -133,6 +133,23 @@ describe('a file tab', () => {
     expect([tid('file-save'), tid('editor-save-status')!.dataset.state]).toEqual([null, undefined]);
   });
 
+  it('gives a narrow head to the name and to Save: the views go into the menu and the way into the tooltip', async () => {
+    const { ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(373);
+    try {
+      await act(async () => { files.useFileStore.setState({ documents: [{ id: 'd', projectId: 'p', relativePath: 'docs/a.md', name: 'a.md', text: '# Hey', savedText: '# Hi', diskText: '# Hi', status: 'ready', saving: false, error: null, wrap: false }], activeFileId: 'd' }); });
+      mounted = await mount(h('div', null, h(ContextMenuHost), h(FileEditor)));
+      const head = tid('file-editor-toolbar')!.querySelector('h2')!;
+      expect([head.textContent, head.querySelector('[title]')!.getAttribute('title')!.endsWith('docs / a.md')]).toEqual(['a.md', true]);
+      expect([tid('markdown-view-toggle'), !!tid('file-save')]).toEqual([null, true]);
+      await click(tid('file-more')!);
+      const views = () => [...document.querySelectorAll('[data-action^="view-"]')];
+      expect(views().map((el) => [el.textContent, el.getAttribute('aria-checked')])).toEqual([['Preview', 'true'], ['Source', 'false']]);
+      await click(views()[1]);
+      expect(tid('markdown-preview')).toBeNull();
+    } finally { width.mockRestore(); }
+  });
+
   it('keeps the rest in its menu', async () => {
     const { ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`);
     await act(async () => { files.useFileStore.setState({ documents: [{ id: 'd', projectId: 'p', relativePath: 'a.ts', name: 'a.ts', text: 'x', savedText: 'x', diskText: 'x', status: 'ready', saving: false, error: null, wrap: false }], activeFileId: 'd' }); });
