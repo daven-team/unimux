@@ -67,6 +67,7 @@ import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
+import { followIsland } from './shell/islandSwitch';
 import { showLimits } from './shell/usageActions';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import './shell/shell.css';
@@ -238,6 +239,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   window.mc.on('usage:open', showLimits);
   // 1.3.0: the limits that Agent-mode sessions report, for the rings of providers without accounts.
   bootStep(initProviderLimits);
+  bootStep(followIsland);
   // Once more: a notice that came while the listener of listenEarly was still being registered said nothing.
   bootStep(showNotices);
   window.mc.on('ptyhost:crashed', (resumes) => {
