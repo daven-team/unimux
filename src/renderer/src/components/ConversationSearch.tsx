@@ -108,7 +108,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   // The choices beside the words. Their query is no measure: the days of a period are counted from the time of each letter.
   const filters = JSON.stringify([cli, role, project, range, from, to]);
   const result = shown?.result ?? null;
-  // The count of other filters is no answer to these ones. While the words are being typed it stays, so nothing flickers.
+  // What other filters found is no answer to these ones: it is hidden and nothing acts on it. While the words are being typed
+  // it stays, so nothing flickers.
   const isWaiting = !!shown && shown.filters !== filters;
 
   useEffect(() => {
@@ -165,12 +166,13 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
 
   const focused = current ? focusedCellUse(s, { focusedCellId: focusedId, statuses }, current) : null;
   const openCell = current ? openCellOf(s, current) : null;
-  const resume = (hit: ConvHit | undefined, where: 'newCell' | 'cell') => { if (hit) void resumeConversation(hit, where); };
+  const resume = (hit: ConvHit | undefined, where: 'newCell' | 'cell') => { if (hit && !isWaiting) void resumeConversation(hit, where); };
 
   const onKey = (e: React.KeyboardEvent) => {
     // Keys in the filters (a list box, a date field) and on the buttons stay with them; the query box and the results drive the list.
     const el = e.target as HTMLElement;
     if (el.closest('button') || (el.closest('.conv-toolbar') && !el.classList.contains('conv-query'))) return;
+    if (isWaiting) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!hits.length) return;
@@ -206,8 +208,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
     <Dialog open onClose={closeModal} title={tr('Szukaj w rozmowach')} testId="dialog-conversation-search" className="conv-search" onKeyDown={onKey}>
       <div data-testid="conv-toolbar" className="conv-toolbar">
         <Input testId="conv-query" className="conv-query" autoFocus value={q} placeholder={tr('Szukaj słów lub "całej frazy"…')} onChange={setQ}
-          role="combobox" aria-label={tr('Szukaj w rozmowach')} aria-expanded={hits.length > 0} aria-controls={hits.length ? listId : undefined}
-          aria-activedescendant={current ? `${listId}-${hits.indexOf(current)}` : undefined} />
+          role="combobox" aria-label={tr('Szukaj w rozmowach')} aria-expanded={hits.length > 0 && !isWaiting} aria-controls={hits.length ? listId : undefined}
+          aria-activedescendant={current && !isWaiting ? `${listId}-${hits.indexOf(current)}` : undefined} />
         <Select className="conv-filter" value={cli} aria-label={tr('Agent')} onChange={(e) => setCli(e.target.value as typeof cli)}>
           <option value="all">{tr('Claude i Codex')}</option>
           <option value="claude">Claude Code</option>
@@ -242,7 +244,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
         <span data-testid="conv-status" role="status">{status}</span>
         <span>{tr('Wszystkie projekty, Claude Code i Codex')}</span>
       </div>
-      <div data-testid="conv-search" className="conv-body">
+      <div data-testid="conv-search" className="conv-body" inert={isWaiting} data-waiting={isWaiting ? '' : undefined}>
         <div className="conv-results">
           {result && !isWaiting && !hits.length && !result.indexing && !result.error && (
             <EmptyState icon="search" title={result.conversations ? tr('Żadna rozmowa nie pasuje do zapytania.') : tr('Nie znaleziono jeszcze żadnych rozmów Claude Code ani Codex.')} />
