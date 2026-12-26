@@ -21,17 +21,29 @@ function merged(layout: GridLayout, marked: ReadonlySet<number>): GridLayout {
 
 export interface GridOwnLayoutProps {
   layout: GridLayout;
-  marked: ReadonlySet<number>;
   onChange(layout: GridLayout): void;
 }
 
-export function GridOwnLayout({ layout, marked, onChange }: GridOwnLayoutProps) {
+/** Right under the preview, where the cells are marked: what can be done with them. `hintId`: of the sentence that says what the marks are for. */
+export function GridMergeBar({ layout, marked, hintId, onChange }: GridOwnLayoutProps & { marked: ReadonlySet<number>; hintId: string }) {
+  const { tr } = useI18n();
+  const split = unmergeAll(layout);
+  const canMerge = marked.size >= 2;
+  return (
+    <div className="grid-own-merge">
+      <Button size="sm" testId="dialog-grid-merge" disabled={!canMerge} onClick={() => onChange(merged(layout, marked))}>{tr('Scal')}</Button>
+      {split.areas.length > layout.areas.length && <Button size="sm" testId="dialog-grid-split" onClick={() => onChange(split)}>{tr('Rozdziel')}</Button>}
+      {!canMerge && <span id={hintId} className="grid-dialog-label">{tr('Zaznacz komórki, które mają być jedną')}</span>}
+    </div>
+  );
+}
+
+export function GridOwnLayout({ layout, onChange }: GridOwnLayoutProps) {
   const { tr } = useI18n();
   const [hover, setHover] = useState<{ cols: number; rows: number } | null>(null);
   const rows = rowCountsOf(layout);
   const even = layout.rowCounts ? { cols: 0, rows: 0 } : { cols: layout.cols, rows: layout.rows };
   const lit = hover ?? even;
-  const split = unmergeAll(layout);
   const setRow = (index: number, count: number) => onChange(layoutFromRows(rows.map((now, i) => (i === index ? count : now))));
   return (
     <div className="grid-own">
@@ -55,11 +67,7 @@ export function GridOwnLayout({ layout, marked, onChange }: GridOwnLayoutProps) 
             </div>
           );
         })}
-        <div className="grid-own-buttons">
-          {rows.length < MAX_ROWS && <Button size="sm" icon="plus" testId="dialog-grid-row-add" onClick={() => onChange(layoutFromRows([...rows, rows[rows.length - 1] ?? 1]))}>{tr('Dodaj rząd')}</Button>}
-          <Button size="sm" testId="dialog-grid-merge" disabled={marked.size < 2} title={marked.size < 2 ? tr('Zaznacz komórki w podglądzie') : undefined} onClick={() => onChange(merged(layout, marked))}>{tr('Scal')}</Button>
-          {split.areas.length > layout.areas.length && <Button size="sm" testId="dialog-grid-split" onClick={() => onChange(split)}>{tr('Rozdziel')}</Button>}
-        </div>
+        {rows.length < MAX_ROWS && <Button size="sm" icon="plus" testId="dialog-grid-row-add" onClick={() => onChange(layoutFromRows([...rows, rows[rows.length - 1] ?? 1]))}>{tr('Dodaj rząd')}</Button>}
       </div>
     </div>
   );

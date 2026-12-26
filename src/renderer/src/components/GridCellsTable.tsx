@@ -1,14 +1,11 @@
 /** The cells of a new grid one by one: who, its name and its first task; behind "Więcej" its folder and a copy of the files of its own. */
 import { useState, type KeyboardEvent } from 'react';
 import type { SshHost } from '../../../shared/ssh';
-import { getProfile } from '../../../shared/state';
 import { useI18n } from '../i18n';
-import { getS, useStore } from '../store';
+import { useStore } from '../store';
 import { Button, Checkbox, IconButton, Input, openMenuAt } from '../ui';
 import { cx } from '../ui/cx';
-import { WhoButton, type GridCell, type WhoChoice } from './GridWho';
-
-const isAgentCell = (cell: GridCell): boolean => !cell.sshHostId && getProfile(getS(), cell.profileId).cli !== 'shell';
+import { isAgentCell, WhoButton, type GridCell, type WhoChoice } from './GridWho';
 
 export interface GridCellsTableProps {
   cells: readonly GridCell[];
@@ -39,16 +36,17 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
   return (
     <div className="grid-cells">
       <div data-testid="dialog-grid-cells" className={cx('grid-cells-table', hasMore && (isRepo ? 'has-copy' : 'has-folder'))}>
-        <span className="grid-dialog-label">{tr('Agent')}</span>
+        <span />
+        <span className="grid-dialog-label">{tr('Kto')}</span>
         <span className="grid-dialog-label">{tr('Nazwa')}</span>
         <span className="grid-dialog-label grid-cells-task">
           <span>{tr('Zadanie')}</span>
           {snippets.length > 0 && cells.length > 1 && (
-            <IconButton size="sm" icon="snippet" testId="dialog-grid-prompt-all" label={tr('Prompt dla wszystkich')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
-              { header: tr('Prompt dla wszystkich') },
+            <IconButton size="sm" icon="snippet" testId="dialog-grid-prompt-all" label={tr('Zadanie dla wszystkich')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
+              { header: tr('Zadanie dla wszystkich') },
               ...snippets.map((snippet) => ({ id: snippet.id, label: snippet.name, onSelect: () => setTasks(snippet.text) })),
               { separator: true as const },
-              { id: 'clear', label: tr('Wyczyść prompty'), onSelect: () => setTasks(undefined) },
+              { id: 'clear', label: tr('Wyczyść zadania'), onSelect: () => setTasks(undefined) },
             ])} />
           )}
         </span>
@@ -62,14 +60,16 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
           const label = (column: string) => `${tr('Komórka {number}', { number: i + 1 })}: ${column}`;
           return (
             <div key={i} className="grid-cells-row">
-              <WhoButton cell={cell} projectId={projectId} hosts={hosts} label={label(tr('Agent'))} testId="dialog-grid-cell-source" onChoose={(choice) => onChoose(i, choice)} />
+              {/* The same number is on the cell in the preview. */}
+              <span className="grid-cells-number" aria-hidden="true">{i + 1}</span>
+              <WhoButton cell={cell} projectId={projectId} hosts={hosts} label={label(tr('Kto'))} testId="dialog-grid-cell-source" onChoose={(choice) => onChoose(i, choice)} />
               <Input testId="dialog-grid-cell-name" aria-label={label(tr('Nazwa'))} value={cell.name ?? ''} onChange={(name) => set(i, { name: name || undefined })} onKeyDown={onKeyDown} />
               {isAgentCell(cell) ? (
                 <span className="grid-cells-task">
                   <Input testId="dialog-grid-cell-prompt" aria-label={label(tr('Zadanie'))} value={cell.prompt ?? ''} title={cell.prompt} onChange={(prompt) => set(i, { prompt: prompt || undefined })} onKeyDown={onKeyDown} />
                   {snippets.length > 0 && (
-                    <IconButton icon="snippet" testId="dialog-grid-cell-snippet" label={label(tr('Wstaw prompt'))} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
-                      { header: tr('Wstaw prompt') },
+                    <IconButton icon="snippet" testId="dialog-grid-cell-snippet" label={label(tr('Wstaw z Biblioteki'))} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
+                      { header: tr('Wstaw z Biblioteki') },
                       ...snippets.map((snippet) => ({ id: snippet.id, label: snippet.name, onSelect: () => set(i, { prompt: snippet.text }) })),
                     ])} />
                   )}

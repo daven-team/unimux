@@ -4,7 +4,7 @@ import { profileAvailable } from '../../../shared/cliStatus';
 import type { SshHost } from '../../../shared/ssh';
 import { getProfile } from '../../../shared/state';
 import type { PresetCell, Profile } from '../../../shared/types';
-import { agentProfile, cellAgents, type CellAgent } from '../catalog/agentCells';
+import { cellAgents, type CellAgent } from '../catalog/agentCells';
 import { profileName } from '../cliUi';
 import { featureOn } from '../features';
 import { tr } from '../i18n';
@@ -19,8 +19,11 @@ const FACE_PX = 20;
 /** A cell of the new grid. An own agent is known by its reference; its provider is in `profileId` too. */
 export type GridCell = PresetCell & { agentRef?: string; agentName?: string };
 
-/** What a choice of who changes in a cell. */
-export type WhoChoice = { kind: 'profile'; profileId: string } | { kind: 'host'; hostId: string } | { kind: 'agent'; profileId: string; agentRef: string; name: string };
+/** Whether an agent works in the cell: a shell and a server take no task. */
+export const isAgentCell = (cell: GridCell): boolean => !cell.sshHostId && (!!cell.agentRef || getProfile(getS(), cell.profileId).cli !== 'shell');
+
+/** What a choice of who changes in a cell. The profile of an own agent is in its file, which is read then. */
+export type WhoChoice = { kind: 'profile'; profileId: string } | { kind: 'host'; hostId: string } | { kind: 'agent'; agentRef: string; name: string };
 
 const profileMark = (profile: Pick<Profile, 'cli'>): ReactNode =>
   (profile.cli === 'shell' ? <Icon name="terminal" size={14} /> : <ProviderIcon provider={profile.cli} size={16} />);
@@ -48,7 +51,7 @@ function whoItems(current: GridCell | null, projectId: string, agents: readonly 
   const own = agents.map(({ agentRef, name, place }): MenuItem => ({
     id: agentRef, label: name, shortcut: place, checked: current?.agentRef === agentRef || undefined, testId: 'grid-who-agent',
     media: <Suspense fallback={<Icon name="agent" size={14} />}><CellFace agentRef={agentRef} size={FACE_PX}><Icon name="agent" size={14} /></CellFace></Suspense>,
-    onSelect: () => void agentProfile(agentRef, projectId).then((profileId) => { if (profileId !== null) onChoose({ kind: 'agent', profileId, agentRef, name }); }),
+    onSelect: () => onChoose({ kind: 'agent', agentRef, name }),
   }));
   const rows = (isShell: boolean): MenuItem[] => profiles.filter((p) => (p.cli === 'shell') === isShell).map((p) => ({
     id: `profile-${p.id}`, label: profileName(p, tr), media: profileMark(p), testId: 'grid-who-profile',

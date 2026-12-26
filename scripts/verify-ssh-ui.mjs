@@ -419,7 +419,7 @@ const PARTS = {
         await app.until(`!!document.querySelector('${tid('new-menu-grid')}')`, 'a new grid in the menu of the plus');
         await app.click(tid('new-menu-grid'));
         await app.until(`!!document.querySelector('[data-testid="dialog-grid"]')`, 'grid dialog');
-        await app.click('[data-testid="dialog-grid-cell"] button');
+        await app.click('[data-testid="dialog-grid-cell"]');
         await app.until(`!!document.querySelector('[data-testid="grid-who-host"]')`, 'the hosts in the menu of a cell');
         await app.screenshot('ssh-grid-dialog.png');
         // M4: choosing a host keeps the cell name empty (the header shows the label once and follows renames).

@@ -2,7 +2,7 @@
 // The new grid dialog, the prompt to many agents, the conversation export and the find bar on the design system (1.3.0): their
 // hooks, keyboard, focus and layers.
 import { act } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -16,6 +16,11 @@ const exported = {
   items: [{ kind: 'user', text: 'Hello' }, { kind: 'tool', name: 'Bash', detail: 'npm test' }],
 };
 
+/** What an agent runs on, by its reference. */
+const specs: Record<string, unknown> = { 'unimux:rev': { ok: true, spec: { provider: 'codex' } } };
+let launchSpec = async (ref: string): Promise<unknown> => specs[ref] ?? { ok: false };
+const agent = (agentRef: string, name: string) => ({ agentRef, scope: 'unimux', editable: true, problems: [], def: { name, description: '', unimux: { provider: 'codex', displayName: name } } });
+
 /** The own agents of the user. */
 let own: unknown[] = [];
 
@@ -26,7 +31,7 @@ beforeAll(async () => {
     // The answered revision never moves on, so the store may ask for the full state: it never comes.
     loadSnapshot: () => new Promise(() => undefined),
     conversations: { exportData: async () => exported },
-    catalog: { list: async () => own, launchSpec: async (ref: string) => (ref === 'unimux:rev' ? { ok: true, spec: { provider: 'codex' } } : { ok: false }), onChanged: () => () => undefined },
+    catalog: { list: async () => own, launchSpec: (ref: string) => launchSpec(ref), onChanged: () => () => undefined },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
@@ -126,11 +131,10 @@ describe('the new grid dialog', () => {
   });
 
   it('an own agent brings the profile of its provider, and one that cannot start changes nothing', async () => {
-    const agent = (agentRef: string, name: string) => ({ agentRef, scope: 'unimux', editable: true, problems: [], def: { name, description: '', unimux: { provider: 'codex', displayName: name } } });
     own = [agent('unimux:rev', 'Reviewer'), agent('unimux:bad', 'Broken')];
     await open();
     await choose(cells()[0], 'Broken');
-    expect(who()[0]).toBe('Claude');
+    await act(async () => { await vi.waitFor(() => expect(who()[0]).toBe('Claude')); });
     await choose(cells()[0], 'Reviewer');
     await act(async () => { await vi.waitFor(() => expect(who()[0]).toBe('Reviewer')); });
     await click(tid('dialog-grid-create')!);
@@ -140,9 +144,92 @@ describe('the new grid dialog', () => {
     own = [];
   });
 
+  describe('an own agent whose file takes its time', () => {
+    let tell: (spec: unknown) => void = () => undefined;
+    const usual = launchSpec;
+    beforeEach(() => {
+      own = [agent('unimux:rev', 'Reviewer')];
+      launchSpec = () => new Promise((resolve) => { tell = resolve; });
+    });
+    afterEach(() => { launchSpec = usual; own = []; });
+    const answer = (spec: unknown) => act(async () => { tell(spec); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const opened = () => openTab.mock.calls[0]?.[2].map((c: any) => c.agentRef ?? c.profileId);
+
+    it('shows at once, and the grid opens with it and not with the one before', async () => {
+      await open();
+      await choose(cells()[0], 'Reviewer');
+      expect(who()[0]).toBe('Reviewer');
+      await click(tid('dialog-grid-create')!);
+      expect([openTab.mock.calls.length, !!tid('dialog-grid')]).toEqual([0, true]);
+      await answer({ ok: true, spec: { provider: 'codex' } });
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
+      expect(opened()).toEqual(['unimux:rev', 'claude', 'claude', 'claude']);
+    });
+
+    it('never takes the place of what was chosen later', async () => {
+      await open();
+      await choose(tid('dialog-grid-who')!, 'Reviewer');
+      await choose(cells()[1], 'PowerShell');
+      await answer({ ok: true, spec: { provider: 'codex' } });
+      expect(who()).toEqual(['Reviewer', 'PowerShell', 'Reviewer', 'Reviewer']);
+    });
+
+    it('leaves the one before, and the window open, when it cannot start', async () => {
+      await open();
+      await choose(cells()[0], 'Reviewer');
+      await click(tid('dialog-grid-create')!);
+      await answer({ ok: false });
+      expect([who()[0], openTab.mock.calls.length, !!tid('dialog-grid')]).toEqual(['Claude', 0, true]);
+    });
+  });
+
+  it('a count and another agent leave nothing of a template that no field shows', async () => {
+    const before = store.getS().presets;
+    const saved = { profileId: 'claude', worktree: false, role: 'coordinator', model: 'haiku', muted: true, color: '#ff0000', prompt: 'Lead it' };
+    act(() => store.useStore.setState((st: any) => ({ s: { ...st.s, presets: [{ ...before[0], cells: [saved, saved] }] } })));
+    try {
+      await open();
+      await click(tid('grid-template-chip')!);
+      await choose(cells()[1], 'PowerShell');
+      await click(tid('dialog-grid-create')!);
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
+      // The template is still the one that is chosen: its own cell keeps what it says, the other agent is a fresh one.
+      expect(openTab.mock.calls[0][2].map((c: any) => [c.role, c.model])).toEqual([['coordinator', 'haiku'], [undefined, undefined]]);
+      await open();
+      await click(tid('grid-template-chip')!);
+      await click(tid('dialog-grid-count-1')!);
+      await click(tid('dialog-grid-create')!);
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(JSON.stringify(openTab.mock.calls[1][2]))).toEqual([{ profileId: 'claude', worktree: false, prompt: 'Lead it' }]);
+    } finally { act(() => store.useStore.setState((st: any) => ({ s: { ...st.s, presets: before } }))); }
+  });
+
+  it('shows a task only on the cell of an agent, and has it again when an agent is chosen', async () => {
+    await open();
+    await click(tid('dialog-grid-names')!);
+    await typeInto(tid('dialog-grid-cell-prompt') as HTMLInputElement, 'Fix the tests');
+    const task = () => cells()[0].querySelector('.grid-dialog-cell-task')?.textContent ?? null;
+    expect(task()).toBe('Fix the tests');
+    await choose(cells()[0], 'PowerShell');
+    expect([task(), cells()[0].title]).toEqual([null, '']);
+    await choose(cells()[0], 'Claude');
+    expect(task()).toBe('Fix the tests');
+  });
+
+  it('numbers the rows of the table and the cells of the preview alike', async () => {
+    await open();
+    const numbers = (of: string) => all(of).map((el) => el.textContent);
+    expect(numbers('.grid-dialog-number')).toEqual([]);
+    await click(tid('dialog-grid-names')!);
+    expect([numbers('.grid-cells-number'), numbers('.grid-dialog-number')]).toEqual([['1', '2', '3', '4'], ['1', '2', '3', '4']]);
+  });
+
   it('the rows and the merge of an own layout change the grid', async () => {
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
     await open();
     await click(tid('dialog-grid-own')!);
+    expect(shown.mock.contexts.at(-1), 'what a press opens comes into view').toBe(tid('dialog-grid-own')!.parentElement);
+    shown.mockRestore();
     const rows = () => all('[data-testid="dialog-grid-row-count"] input') as HTMLInputElement[];
     await press(rows()[1], 'ArrowUp');
     expect([rows().map((r) => r.value), chosen(), cells().length]).toEqual([['2', '3'], [], 5]);
@@ -151,6 +238,8 @@ describe('the new grid dialog', () => {
     const merge = () => tid('dialog-grid-merge') as HTMLButtonElement;
     const marks = () => all('[data-testid="dialog-grid-mark"]');
     expect([merge().disabled, tid('dialog-grid-split')]).toEqual([true, null]);
+    // What the marks are for is said where they are, also to who cannot reach a button that is off.
+    expect(document.getElementById(marks()[0].getAttribute('aria-describedby')!)!.textContent).toBe('Select the cells that should become one');
     await click(marks()[0]);
     await click(marks()[1]);
     await click(merge());
