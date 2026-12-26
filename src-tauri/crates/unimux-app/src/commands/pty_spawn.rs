@@ -683,9 +683,13 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         profile_cli != "shell" && provider.is_none() && find_cell(&state, cell).is_some_and(unimux_mcp::automation::mcp_cell);
     let server = crate::commands::mcp::server();
     let unimux = match (has_mcp, server.as_ref().and_then(|s| s.url().map(|u| (s, u)))) {
-        (true, Some((server, url))) => Some((url, server.issue_token_for(cell, mcp_client(&plan)))),
+        (true, Some((server, url))) => {
+            crate::commands::mcp::note_tools(cell, false);
+            Some((url, server.issue_token_for(cell, mcp_client(&plan))))
+        }
         _ => {
             end_cell_mcp(ctx, cell);
+            crate::commands::mcp::note_tools(cell, has_mcp);
             None
         }
     };

@@ -11,6 +11,7 @@
 //! `MC_MCP_FAKE_AUTOMATION=1`: then they run over unimux-mcp's stand-in automation (`fake-automation`, test bridge
 //! `mcp-automation`), which scripts/verify-mcp-cli.mjs drives. Its `automation:execute` always reaches the real service.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -44,6 +45,11 @@ pub struct McpService {
     failed_for_good: AtomicBool,
     /// Counts the calls of [`Self::start`] and the stop: the retries of an earlier one end when it moved on.
     starts: AtomicU64,
+    /// The start whose retries run now; 0 for none.
+    repairing: AtomicU64,
+    /// The running agent cells that got no tools, because the server did not run when they started. They have none until they
+    /// start again (`McpInfo.startedWithoutTools`).
+    without_tools: Mutex<BTreeSet<String>>,
     /// An `mcp:info` push is scheduled (pushLater).
     push_pending: AtomicBool,
     /// The check build's stand-in automation (test bridge `mcp-automation`).
@@ -173,6 +179,8 @@ impl McpService {
             error: Mutex::new(None),
             failed_for_good: AtomicBool::new(false),
             starts: AtomicU64::new(0),
+            repairing: AtomicU64::new(0),
+            without_tools: Mutex::default(),
             push_pending: AtomicBool::new(false),
             #[cfg(feature = "test-bridge")]
             fake,
@@ -180,7 +188,7 @@ impl McpService {
     }
 
     /// index.ts mcpInfo: the server's info, then `error`, then `starting` while the first start has not ended, then
-    /// `failedForGood` once nothing tries any more.
+    /// `failedForGood` once nothing tries any more, or `startedWithoutTools` once a restart of these agents gives them the tools.
     pub fn info(&self) -> Value {
         let mut info = self.server.info();
         let running = info["running"] == json!(true);
@@ -194,8 +202,22 @@ impl McpService {
             if self.failed_for_good.load(Ordering::SeqCst) && !running {
                 map.insert("failedForGood".into(), json!(true));
             }
+            let without_tools = self.without_tools.lock();
+            if running && !without_tools.is_empty() {
+                map.insert("startedWithoutTools".into(), json!(*without_tools));
+            }
         }
         info
+    }
+
+    /// [`note_tools`].
+    fn note_tools(&self, cell: &str, are_missing: bool) {
+        let mut without_tools = self.without_tools.lock();
+        if are_missing {
+            without_tools.insert(cell.to_string());
+        } else {
+            without_tools.remove(cell);
+        }
     }
 
     fn push(ctx: &Arc<AppContext>, service: &Arc<Self>) {
@@ -225,15 +247,37 @@ impl McpService {
         }
     }
 
+    /// `mcp:retry`: one try now. The tries that go on in the background stay as they are, or a window that asks again and again
+    /// would hold them at their first pauses for ever; without them they begin anew.
+    async fn retry(ctx: Arc<AppContext>, service: Arc<Self>) {
+        if service.server.url().is_some() {
+            return;
+        }
+        let repairing = service.repairing.load(Ordering::SeqCst);
+        if repairing != 0 && repairing == service.starts.load(Ordering::SeqCst) {
+            Self::try_start(&ctx, &service).await;
+        } else {
+            Self::start(ctx, service).await;
+        }
+    }
+
     /// The tries after a failed one of the start `this`.
     async fn keep_trying(ctx: Arc<AppContext>, service: Arc<Self>, this: u64) {
         let moved_on = || service.starts.load(Ordering::SeqCst) != this;
+        if moved_on() {
+            return;
+        }
+        service.repairing.store(this, Ordering::SeqCst);
+        let end = || service.repairing.compare_exchange(this, 0, Ordering::SeqCst, Ordering::SeqCst);
         for pause in RETRY_PAUSES {
             tokio::time::sleep(Duration::from_secs(pause)).await;
-            if moved_on() || Self::try_start(&ctx, &service).await {
+            // A try of the user may have started it meanwhile.
+            if moved_on() || service.server.url().is_some() || Self::try_start(&ctx, &service).await {
+                let _ = end();
                 return;
             }
         }
+        let _ = end();
         if !moved_on() {
             service.failed_for_good.store(true, Ordering::SeqCst);
             Self::push(&ctx, &service);
@@ -252,6 +296,13 @@ impl McpService {
         service.starting.store(false, Ordering::SeqCst);
         Self::push(ctx, service);
         runs
+    }
+}
+
+/// An agent cell starts with the tools, or without them because the server does not run; its end takes it from the list.
+pub(crate) fn note_tools(cell: &str, are_missing: bool) {
+    if let Some(service) = SERVICE.get() {
+        service.note_tools(cell, are_missing);
     }
 }
 
@@ -304,9 +355,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("mcp:retry", move |_| {
         let (c, s) = (c.clone(), s.clone());
         async move {
-            if s.server.url().is_none() {
-                McpService::start(c, s.clone()).await;
-            }
+            McpService::retry(c, s.clone()).await;
             Ok(s.info())
         }
     });
@@ -434,6 +483,62 @@ mod tests {
         assert!(info["running"] == true && info.get("failedForGood").is_none() && info.get("error").is_none(), "{info}");
         // The tries that the start itself left in the background end.
         service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.stop();
+        ctx.saver.stop();
+    }
+
+    /// The windows ask for a new try every minute while the server is down.
+    #[tokio::test(start_paused = true)]
+    async fn a_window_that_keeps_asking_does_not_put_off_the_end_of_the_tries() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        service.starts.store(1, Ordering::SeqCst);
+        service.server.fail_next_listens("busy", 100);
+        let asking = async {
+            for _ in 0..2 {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                McpService::retry(ctx.clone(), service.clone()).await;
+            }
+        };
+        let (seconds, ()) = tokio::join!(repair(&ctx, &service), asking);
+        assert_eq!((seconds, &service.info()["failedForGood"]), (RETRY_PAUSES.iter().sum::<u64>(), &json!(true)));
+        // Given up, the next try of the user begins them anew.
+        McpService::retry(ctx.clone(), service.clone()).await;
+        assert!(service.info().get("failedForGood").is_none());
+        // A try that works ends those in the background.
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.fail_next_listens("busy", 100);
+        let asking = async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            service.server.fail_next_listens("busy", 0);
+            McpService::retry(ctx.clone(), service.clone()).await;
+        };
+        let (seconds, ()) = tokio::join!(repair(&ctx, &service), asking);
+        assert!(seconds <= 30 && service.info()["running"] == true, "{seconds}: {}", service.info());
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.stop();
+        ctx.saver.stop();
+    }
+
+    /// The server came back, but the agents that started without it do not know its tools.
+    #[tokio::test]
+    async fn the_agents_that_started_without_the_server_are_named_once_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        for cell in ["a", "b", "c"] {
+            service.note_tools(cell, true);
+        }
+        assert!(service.info().get("startedWithoutTools").is_none(), "a restart would not help yet");
+        assert!(McpService::try_start(&ctx, &service).await);
+        // One ended, or started again.
+        service.note_tools("b", false);
+        assert_eq!(service.info()["startedWithoutTools"], json!(["a", "c"]));
+        for cell in ["a", "c"] {
+            service.note_tools(cell, false);
+        }
+        assert!(service.info().get("startedWithoutTools").is_none());
         service.server.stop();
         ctx.saver.stop();
     }
