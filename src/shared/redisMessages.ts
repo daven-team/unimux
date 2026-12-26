@@ -113,7 +113,7 @@ export const redisMessages = {
   'Usuń wygaśnięcie': ['Remove expiry', 'Ablauf entfernen', 'Quitar caducidad', 'Supprimer l\'expiration', 'Remover expiração'],
   'Ustaw': ['Set', 'Festlegen', 'Establecer', 'Définir', 'Definir'],
   'Nowy czas (sekundy lub z jednostką)': ['New time (seconds or with a unit)', 'Neue Zeit (Sekunden oder mit Einheit)', 'Nuevo tiempo (segundos o con unidad)', 'Nouveau délai (secondes ou avec unité)', 'Novo tempo (segundos ou com unidade)'],
-  'Klucz „{name}” już istnieje': ['The key "{name}" already exists', 'Der Schlüssel „{name}“ existiert bereits', 'La clave «{name}» ya existe', 'La clé « {name} » existe déjà', 'A chave «{name}» já existe'],
+  'Klucz „{name}” już istnieje': ['The key “{name}” already exists', 'Der Schlüssel „{name}“ existiert bereits', 'La clave «{name}» ya existe', 'La clé « {name} » existe déjà', 'A chave «{name}» já existe'],
   'Nadpisanie usunie jego obecną wartość.': ['Overwriting deletes its current value.', 'Überschreiben löscht seinen aktuellen Wert.', 'Sobrescribir eliminará su valor actual.', 'L\'écraser supprime sa valeur actuelle.', 'Substituir elimina o seu valor atual.'],
   'Nadpisz': ['Overwrite', 'Überschreiben', 'Sobrescribir', 'Écraser', 'Substituir'],
   'Zmień nazwę klucza': ['Rename key', 'Schlüssel umbenennen', 'Renombrar clave', 'Renommer la clé', 'Mudar o nome da chave'],
