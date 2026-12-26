@@ -32,6 +32,7 @@ import {
 import { AgentAvatar, useAgentJob } from './AgentAvatar';
 import { openDraft, openThread, renameThread, useAgentUi } from './agentUi';
 import { useTodayCost } from './ledgerCosts';
+import { openAgentSettings } from './openAgentSettings';
 import { RenameField } from './RenameField';
 import { listThreads, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge, useThreadTitle } from './threadMarks';
@@ -175,7 +176,7 @@ function AgentRows({ projectId, mark, row, found, isSearch, isOpen, onFold, isAr
       }));
     }
     openMenu(e.clientX, e.clientY, agentMenu({ scope: scope ?? 'builtin', broken }, {
-      open: () => openAgentEditor({ agentRef, projectId }),
+      open: () => openAgentSettings(agentRef, projectId),
       startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
       duplicate: () => openAgentEditor({ duplicateOf: agentRef, projectId }),
       copyTo: (to) => void copyAgent(agentRef, to, projectId, confirm),

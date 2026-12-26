@@ -1,0 +1,483 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
+import type { SkillEntry } from '../src/shared/skills';
+import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+
+// CodeMirror needs a layout; a plain field stands in for it.
+vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
+  const { createElement } = await import('react');
+  return {
+    LazyTextCodeEditor: ({ value, onChange, ariaLabel }: { value: string; onChange: (text: string) => void; ariaLabel: string }) => createElement('textarea', {
+      'data-testid': 'instructions', value, 'aria-label': ariaLabel, onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+    }),
+  };
+});
+
+const OWN = 'unimux:helper';
+const PROJECT = 'project:p:helper';
+const fields = (o: Partial<UnimuxAgentFields> = {}): UnimuxAgentFields => ({
+  provider: 'claude', model: null, effort: null, permission: 'ask', skills: [], mcpServers: [], icon: null, color: null, displayName: null, title: null, starters: [], subagents: [], strictMcp: null, extra: { budget: 5 }, ...o,
+});
+function entry(agentRef: string, unimux: Partial<UnimuxAgentFields> = {}, def: Partial<AgentDefinition> = {}, o: Partial<AgentEntry> = {}): AgentEntry {
+  const [scope, ...rest] = agentRef.split(':');
+  const name = rest.at(-1)!;
+  return {
+    agentRef, scope: scope as AgentEntry['scope'], projectId: scope === 'project' ? rest[0] : null, path: scope === 'builtin' ? null : `C:\\${scope}\\${name}.md`, hash: 'h1',
+    def: { name, description: 'Reads diffs', tools: ['Read'], model: null, color: null, instructions: '# You read diffs.\nSlowly.', unimux: fields(unimux), extra: { maxTurns: 5 }, ...def },
+    readByClaude: scope === 'project', problems: [], editable: scope !== 'builtin', ...o,
+  };
+}
+const skill = (name: string, enabled = true): SkillEntry => ({
+  skillRef: `user:${name}`, scope: 'user', projectId: null, name, description: '', path: '', hash: 'h', enabled, readBy: ['claude'], mirrors: [], usedBy: [], problems: [],
+});
+const BUILTIN = [entry('builtin:claude'), entry('builtin:codex', { provider: 'codex' })];
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+const load = (path: string) => import(/* @vite-ignore */ src + path);
+let React: any; let store: any; let ui: any; let index: any; let panel: any; let unsaved: any; let openAgentSettings: any; let Header: any; let AgentTab: any; let feed: any; let hosts: any[];
+let mounted: Mounted;
+let files: AgentEntry[] = [];
+let count = 0;
+const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
+const save = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn();
+
+const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+const field = (testId: string) => q(testId) as HTMLInputElement;
+const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const pick = async (trigger: string, option: string) => { await click(q(trigger)); await click(q(option)); await settle(); };
+const changed = async () => { await act(async () => { for (const cb of listeners['catalog:changed'] ?? []) cb(); }); await settle(); };
+const VIEWS = [['claude', 'Claude'], ['codex', 'Codex'], ['pi', 'Pi']].map(([id, displayName]) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true }));
+/** The file as it is on the disk. */
+const disk = (agentRef = OWN) => files.find((f) => f.agentRef === agentRef)!;
+const write = (agentRef: string, def: Partial<AgentDefinition>, hash: string) => { files = files.map((f) => (f.agentRef === agentRef ? { ...f, hash, def: { ...f.def, ...def } } : f)); };
+/** Answers the question about what was typed. */
+const answerDrop = async (answer: string | null) => { await act(async () => store.getUi().dialog.onChoose(answer)); await settle(); };
+const lastChoice = () => store.getS().settings.agentMode?.lastChoice ?? {};
+const threadOf = (agentRef: string, o: object = {}) => ({
+  id: `s${++count}`, agentRef, projectId: 'p', cwd: 'C:/p', title: 'T', titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: count, updatedAt: count, archived: false, unread: 0, needsYou: false, ...o,
+});
+/** What the service says of a chat. */
+const tell = (thread: object) => act(async () => { for (const cb of listeners['chat:threads'] ?? []) cb({ upserts: [thread], removed: [] }); });
+/** Puts a chat in front, as a click on its row does. */
+async function chat(agentRef: string, o: object = {}): Promise<any> {
+  const thread = threadOf(agentRef, o);
+  await tell(thread);
+  await act(async () => ui.useAgentUi.setState({ visibleThreadId: thread.id, draft: null }));
+  await settle();
+  return thread;
+}
+async function draft(agentRef: string): Promise<void> {
+  await act(async () => ui.openDraft(agentRef, 'p'));
+  await settle();
+}
+const draftNow = () => ui.useAgentUi.getState().draft;
+
+function Front() {
+  feed(VIEWS);
+  const { visibleThreadId, draft: waiting } = ui.useAgentUi();
+  const thread = index.useThread(visibleThreadId) ?? null;
+  return React.createElement('div', null, (thread || waiting) && React.createElement(Header, { thread, draft: thread ? null : waiting }), React.createElement(AgentTab));
+}
+
+beforeAll(async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(window, {
+    mc: {
+      platform: 'win32',
+      features: async () => ({ agentMode: true }),
+      getUsage: async () => ({ providers: [] }),
+      on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
+      chat: {
+        visible: () => undefined, list: async () => [], setModel, setPermission,
+        read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }),
+        models: async (id: string) => ({ source: 'known', models: id === 'claude' ? [{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big', efforts: ['low', 'high'] }, { id: 'small', label: 'Small' }] : [{ id: 'gpt', label: 'GPT' }] }),
+      },
+      providers: { list: async () => VIEWS, secretNames: async () => [] },
+      catalog: {
+        list: async () => [...BUILTIN, ...files],
+        read: async (ref: string) => { const found = files.find((f) => f.agentRef === ref); return found ? { ok: true, entry: found } : { ok: false, code: 'notFound' }; },
+        save,
+      },
+      ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
+      skills: { list: async () => [skill('lint'), skill('git-review'), skill('off', false)] },
+      applyStateEdit: () => new Promise(() => undefined),
+    },
+  });
+  React = await import('react');
+  store = await load('store');
+  ui = await load('agent/agentUi');
+  index = await load('agent/threadIndex');
+  panel = await load('shell/rightPanelStore');
+  unsaved = await load('shell/unsavedEdits');
+  ({ openAgentSettings } = await load('agent/openAgentSettings'));
+  ({ ChatHeader: Header } = await load('agent/ChatHeader'));
+  AgentTab = (await load('agent/AgentTab')).default;
+  feed = (await load('catalog/agentFeed')).useCatalogFeed;
+  hosts = [
+    (await load('agent/AgentList')).AgentList, (await load('catalog/agentEditorHost')).AgentEditorHost,
+    (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost,
+  ];
+  await (await load('features')).loadFeatures();
+  (await load('agent/providerReady')).noteProviderViews(VIEWS);
+  await index.initThreadIndex();
+  panel.setChatOpen(true);
+  await load('catalog/AgentEditor');
+});
+
+let hash = 1;
+beforeEach(async () => {
+  for (const f of [setModel, setPermission]) f.mockReset().mockResolvedValue({ ok: true });
+  // Like the catalog: only the file that was read is written, and each write gives it another hash.
+  save.mockReset().mockImplementation(async (ref: string, def: AgentDefinition, expected: string | null) => {
+    if (disk(ref).hash !== expected) return { ok: false, code: 'conflict' };
+    write(ref, def, `h${++hash}`);
+    return { ok: true, entry: disk(ref) };
+  });
+  files = [entry(OWN), entry(PROJECT)];
+  ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
+  store.update((s: any) => ({
+    ...s,
+    settings: { ...s.settings, language: 'en', appMode: 'agent', agentMode: undefined, providers: undefined },
+    projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [], activeTabId: null, archive: [] }],
+    activeProjectId: 'p',
+  }));
+  mounted = await mount(React.createElement('div', null, ...[...hosts, Front].map((part, i) => React.createElement(part, { key: i }))));
+  await changed();
+});
+afterEach(async () => {
+  await act(async () => { for (const ref of [OWN, PROJECT]) await (await load('catalog/agentFile')).reloadAgentFile(ref); });
+  await mounted.unmount();
+  for (const cb of listeners['chat:threads'] ?? []) cb({ upserts: [], removed: Array.from({ length: count }, (_, i) => `s${i + 1}`) });
+});
+
+describe('the agent of the user', () => {
+  it('shows what it is, large and without words about it', async () => {
+    write(OWN, { unimux: fields({ skills: ['lint'], permission: 'auto', displayName: 'Ada' }) }, 'h0');
+    await chat(OWN);
+    expect([field('agent-panel-name').value, field('agent-panel-purpose').value]).toEqual(['Ada', 'Reads diffs']);
+    const rows = [...document.querySelectorAll('.agent-row')].map((el) => [...el.querySelectorAll('.agent-row__label, .agent-row__value')].map((part) => part.textContent));
+    // The permissions are those of the chat.
+    expect(rows).toEqual([['Permissions', 'Ask'], ['Skills', '1'], ['Instructions', 'You read diffs.']]);
+    expect(q('agent-panel').querySelector('.ui-button--primary')).toBeNull();
+    expect(await axeViolations(q('agent-panel'))).toEqual([]);
+  });
+
+  it('writes each row by itself when it is left, and nothing but its key', async () => {
+    await chat(OWN);
+    const before = disk().def;
+    const own = before.unimux!;
+    const step = async (part: Partial<UnimuxAgentFields>, def: Partial<AgentDefinition> = {}) => {
+      await settle();
+      expect(disk().def).toEqual({ ...before, ...def, unimux: { ...own, ...part } });
+    };
+    await typeInto(field('agent-panel-name'), 'Ada');
+    expect(save).not.toHaveBeenCalled();
+    await blur(q('agent-panel-name'));
+    await step({ displayName: 'Ada' });
+    await typeInto(field('agent-panel-purpose'), 'Reads\nall diffs');
+    await press(q('agent-panel-purpose'), 'Enter', { shiftKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    await press(q('agent-panel-purpose'), 'Enter');
+    const text = { description: 'Reads\nall diffs' };
+    await step({ displayName: 'Ada' }, text);
+    await click(q('agent-panel-face'));
+    await click(q('face-bear'));
+    await step({ displayName: 'Ada', icon: 'bear' }, text);
+    await click(q('agent-panel-skills'));
+    await settle();
+    await click(q('agent-panel-skill-add'));
+    expect(q('select-option-off')).toBeNull();
+    await click(q('select-option-lint'));
+    await step({ displayName: 'Ada', icon: 'bear', skills: ['lint'] }, text);
+    expect(await axeViolations(q('agent-panel'))).toEqual([]);
+    await click(q('agent-panel').querySelector('[aria-label="Remove: lint"]')!);
+    await step({ displayName: 'Ada', icon: 'bear' }, text);
+    // Leaving a row that was not changed writes nothing.
+    save.mockClear();
+    await blur(q('agent-panel-name'));
+    await blur(q('agent-panel-purpose'));
+    await settle();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('sends one request at a time, each with the hash the last one left', async () => {
+    await chat(OWN);
+    const waiting: Array<() => void> = [];
+    const answer = save.getMockImplementation()!;
+    save.mockImplementation(async (...args) => { await new Promise<void>((resolve) => waiting.push(resolve)); return answer(...args); });
+    await click(q('agent-panel-face'));
+    await click(q('face-bear'));
+    await click(q('face-owl'));
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => waiting.shift()!());
+    await settle();
+    expect(save.mock.calls.map((call) => call[2])).toEqual(['h1', disk().hash]);
+    await act(async () => waiting.shift()!());
+    await settle();
+    expect([disk().def.unimux!.icon, q('agent-panel-conflict')]).toEqual(['owl', null]);
+  });
+
+  it('puts an empty or a dropped text back', async () => {
+    await chat(OWN);
+    await typeInto(field('agent-panel-name'), ' ');
+    await blur(q('agent-panel-name'));
+    await settle();
+    await typeInto(field('agent-panel-purpose'), 'x');
+    await press(q('agent-panel-purpose'), 'Escape');
+    expect([field('agent-panel-name').value, field('agent-panel-purpose').value, save.mock.calls.length]).toEqual(['helper', 'Reads diffs', 0]);
+  });
+
+  it('saves what was typed when another chat comes in front', async () => {
+    await chat(OWN);
+    await typeInto(field('agent-panel-name'), 'Ada');
+    await chat('builtin:claude');
+    expect(disk().def.unimux!.displayName).toBe('Ada');
+  });
+
+  it('changes the sentence it shows, and instructions that said the same with it', async () => {
+    write(OWN, { instructions: 'Reads diffs', unimux: fields() }, 'h1');
+    await chat(OWN);
+    await typeInto(field('agent-panel-purpose'), 'Reads code');
+    await blur(q('agent-panel-purpose'));
+    await settle();
+    expect(disk().def).toMatchObject({ description: 'Reads code', instructions: 'Reads code', unimux: { title: null } });
+    write(OWN, { description: 'For other agents', unimux: fields({ title: 'Reviewer' }) }, 'theirs');
+    await changed();
+    expect([field('agent-panel-purpose').value, field('agent-panel-purpose').maxLength]).toEqual(['Reviewer', 80]);
+    await typeInto(field('agent-panel-purpose'), 'Tester');
+    await blur(q('agent-panel-purpose'));
+    await settle();
+    // Its own instructions stay.
+    expect(disk().def).toMatchObject({ description: 'For other agents', instructions: 'Reads code', unimux: { title: 'Tester' } });
+  });
+
+  it('opens the instructions over the whole panel and saves them with a button', async () => {
+    await chat(OWN);
+    await click(q('agent-panel-instructions'));
+    expect([q('agent-panel'), (q('agent-panel-save') as HTMLButtonElement).disabled]).toEqual([null, true]);
+    await typeInto(field('instructions'), 'Read them twice.');
+    expect(await axeViolations(q('agent-panel-writing'))).toEqual([]);
+    // Closing the window would lose it, so it asks.
+    expect(unsaved.unsavedTexts()).toEqual(['Unsaved settings of the agent: helper']);
+    await click(q('agent-panel-back'));
+    await answerDrop(null);
+    expect(field('instructions').value).toBe('Read them twice.');
+    await click(q('agent-panel-save'));
+    await settle();
+    expect([disk().def.instructions, q('agent-panel-writing'), document.activeElement]).toEqual(['Read them twice.', null, q('agent-panel-instructions')]);
+    await click(q('agent-panel-instructions'));
+    await typeInto(field('instructions'), 'x');
+    await press(q('instructions'), 'Escape');
+    await answerDrop('yes');
+    await settle();
+    expect([disk().def.instructions, q('agent-panel-writing')]).toEqual(['Read them twice.', null]);
+  });
+
+  it('keeps the typed text on a conflict until the file is read again', async () => {
+    await chat(OWN);
+    await typeInto(field('agent-panel-name'), 'Mine');
+    write(OWN, { unimux: fields({ displayName: 'Theirs' }) }, 'theirs');
+    await blur(q('agent-panel-name'));
+    await settle();
+    expect(q('agent-panel-conflict').textContent).toContain('The file changed outside unimux.');
+    expect([field('agent-panel-name').value, disk().def.unimux!.displayName]).toEqual(['Mine', 'Theirs']);
+    // Nothing goes over it before the user has seen it.
+    save.mockClear();
+    await click(q('agent-panel-face'));
+    await click(q('face-bear'));
+    await settle();
+    expect(save).not.toHaveBeenCalled();
+    await click(q('agent-panel-reload'));
+    await settle();
+    expect([field('agent-panel-name').value, q('agent-panel-conflict')]).toEqual(['Theirs', null]);
+  });
+
+  it('follows the file while a field is typed into, unless the same key changed', async () => {
+    await chat(OWN);
+    await typeInto(field('agent-panel-name'), 'Mine');
+    write(OWN, { description: 'Theirs' }, 'theirs');
+    await changed();
+    expect([field('agent-panel-name').value, field('agent-panel-purpose').value]).toEqual(['Mine', 'Theirs']);
+    await blur(q('agent-panel-name'));
+    await settle();
+    expect(disk().def).toMatchObject({ description: 'Theirs', unimux: { displayName: 'Mine' } });
+    await typeInto(field('agent-panel-name'), 'Mine again');
+    write(OWN, { unimux: fields({ displayName: 'Theirs' }) }, 'theirs 2');
+    await changed();
+    await blur(q('agent-panel-name'));
+    await settle();
+    expect([!!q('agent-panel-conflict'), field('agent-panel-name').value, disk().def.unimux!.displayName]).toEqual([true, 'Mine again', 'Theirs']);
+  });
+
+  it('has what else can be done with it in its menu and in its editor', async () => {
+    await chat(OWN);
+    await click(q('agent-panel-menu'));
+    expect([...document.querySelectorAll('[data-testid^="agent-menu-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['agent-menu-cell', 'agent-menu-duplicate', 'agent-menu-save-project', 'agent-menu-save-user', 'agent-menu-remove']);
+    await press(document.activeElement!, 'Escape');
+    expect(q('agent-panel-editor')).toBeNull();
+    await click(q('agent-panel-advanced'));
+    await click(q('agent-panel-editor'));
+    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+  });
+});
+
+describe('the model and the permissions', () => {
+  it('are the same here and in the head of the chat', async () => {
+    const thread = await chat(OWN);
+    await pick('chat-model', 'model-option-big');
+    expect(setModel).toHaveBeenLastCalledWith(thread.id, { model: 'big', effort: null });
+    expect(lastChoice()[OWN]).toMatchObject({ model: 'big' });
+    expect(save).not.toHaveBeenCalled();
+    await tell({ ...thread, model: 'big', permission: 'auto' });
+    expect([q('agent-panel-model').textContent, q('agent-panel-permission').textContent]).toEqual([expect.stringContaining('Big'), expect.stringContaining('Auto in project')]);
+    await draft(OWN);
+    expect(q('agent-panel-model').textContent).toContain('Big');
+  });
+
+  it('chosen here go into the file of an own agent and into the chat, and end what was chosen before', async () => {
+    const thread = await chat(OWN);
+    const before = disk().def;
+    await pick('chat-model', 'model-option-small');
+    await press(document.activeElement!, 'Escape');
+    expect(lastChoice()[OWN]).toBeDefined();
+    await pick('agent-panel-model', 'model-option-big');
+    expect(setModel).toHaveBeenLastCalledWith(thread.id, { model: 'big', effort: null });
+    // Claude Code reads the model of its agents there.
+    expect(disk().def).toEqual({ ...before, model: 'big' });
+    expect(lastChoice()[OWN]).toBeUndefined();
+    await press(document.activeElement!, 'Escape');
+    await pick('agent-panel-permission', 'chat-permission-auto');
+    expect(setPermission.mock.calls).toEqual([[thread.id, 'auto']]);
+    expect(disk().def).toEqual({ ...before, model: 'big', unimux: { ...before.unimux, permission: 'auto' } });
+  });
+
+  it('move the file to a provider that asks nobody only after a question', async () => {
+    write(OWN, { unimux: fields({ permission: 'auto' }) }, 'h1');
+    await changed();
+    await draft(OWN);
+    await click(q('agent-panel-model'));
+    await click(q('model-provider-pi'));
+    await settle();
+    await click(q('model-option-gpt'));
+    await click(q('confirm-cancel'));
+    await settle();
+    expect([disk().def.unimux!.provider, save.mock.calls.length]).toEqual(['claude', 0]);
+  });
+
+  it('that the chat refused do not go into the file', async () => {
+    await chat(OWN);
+    setModel.mockResolvedValue({ ok: false, code: 'busy' });
+    await pick('agent-panel-model', 'model-option-big');
+    expect([setModel.mock.calls.length, save.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it('move an own agent to another provider before its chat began', async () => {
+    await draft(OWN);
+    await click(q('agent-panel-model'));
+    await click(q('model-provider-codex'));
+    await settle();
+    await click(q('model-option-gpt'));
+    await settle();
+    expect(disk().def.unimux).toMatchObject({ provider: 'codex', model: 'gpt' });
+    expect(draftNow()).toMatchObject({ agentRef: OWN, model: 'gpt' });
+  });
+
+  it('ask before full access', async () => {
+    const thread = await chat(OWN);
+    await pick('agent-panel-permission', 'chat-permission-full');
+    await click(q('confirm-cancel'));
+    expect([setPermission.mock.calls.length, save.mock.calls.length]).toEqual([0, 0]);
+    await pick('agent-panel-permission', 'chat-permission-full');
+    await click(q('confirm-ok'));
+    await settle();
+    expect([setPermission.mock.calls, disk().def.unimux!.permission]).toEqual([[[thread.id, 'full']], 'full']);
+  });
+
+  it('of a built-in agent and of one from a project count for the chat and write no file', async () => {
+    for (const agentRef of ['builtin:claude', PROJECT]) {
+      const thread = await chat(agentRef);
+      await pick('agent-panel-model', 'model-option-big');
+      expect(setModel).toHaveBeenLastCalledWith(thread.id, { model: 'big', effort: null });
+      expect(lastChoice()[agentRef]).toMatchObject({ model: 'big' });
+      await press(document.activeElement!, 'Escape');
+      await pick('agent-panel-permission', 'chat-permission-ask');
+    }
+    expect(save).not.toHaveBeenCalled();
+    await draft('builtin:claude');
+    await pick('agent-panel-permission', 'chat-permission-auto');
+    expect([draftNow().permission, save.mock.calls.length]).toEqual(['auto', 0]);
+  });
+
+  it('of an agent from a project never offer more than the default', async () => {
+    await chat(PROJECT);
+    expect(q('agent-panel').textContent).toContain('From a project');
+    const offered = async () => {
+      await click(q('agent-panel-permission'));
+      const levels = ['ask', 'auto', 'full'].filter((level) => q(`chat-permission-${level}`));
+      await press(document.activeElement!, 'Escape');
+      return levels;
+    };
+    expect(await offered()).toEqual(['ask']);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'auto' } } })));
+    expect(await offered()).toEqual(['ask', 'auto']);
+  });
+});
+
+describe('an agent without a file to change', () => {
+  it('that is built in can be the start of an own one', async () => {
+    await chat('builtin:claude');
+    expect([q('agent-panel-name'), q('agent-panel-skills'), q('agent-panel-instructions'), q('agent-panel-face'), q('agent-panel-menu')]).toEqual([null, null, null, null, null]);
+    expect(q('agent-panel').querySelector('h3')!.textContent).toBe('Claude Code');
+    expect(await axeViolations(q('agent-panel'))).toEqual([]);
+    await click(q('agent-panel-own'));
+    await vi.waitFor(async () => { await settle(); expect(field('agent-editor-name')?.value).toBe('claude-2'); });
+  });
+
+  it('that is broken says what is wrong and shows no field', async () => {
+    files = [entry(OWN, {}, {}, { editable: false, problems: [{ code: 'invalidFrontmatter', field: null, detail: 'line 2' }] })];
+    await chat(OWN);
+    expect(q('agent-editor-broken').textContent).toContain('The file cannot be read: line 2');
+    expect([q('agent-panel-name'), q('agent-panel-skills'), q('agent-panel-menu')]).toEqual([null, null, null]);
+    expect(await axeViolations(q('agent-panel'))).toEqual([]);
+  });
+
+  it('that is gone says so', async () => {
+    await chat(OWN);
+    await typeInto(field('agent-panel-name'), 'Ada');
+    files = [];
+    await changed();
+    expect(q('agent-panel').textContent).toContain('This agent is gone');
+    // Nobody is asked about a name for it any more.
+    expect(unsaved.unsavedTexts()).toEqual([]);
+    expect(q('agent-panel-name')).toBeNull();
+  });
+});
+
+describe('the row of the list', () => {
+  const inFront = () => { const { visibleThreadId, draft: waiting } = ui.useAgentUi.getState(); return visibleThreadId ?? waiting?.agentRef; };
+  it('opens the settings beside the last chat with the agent', async () => {
+    const thread = await chat(OWN);
+    await chat('builtin:claude');
+    await act(async () => openAgentSettings(OWN, 'p'));
+    expect(inFront()).toBe(thread.id);
+    expect(panel.frameNow().view.tab).toBe('agent');
+    await settle();
+    expect(q('agent-panel-name')).not.toBeNull();
+    await act(async () => openAgentSettings(PROJECT, 'p'));
+    expect(inFront()).toBe(PROJECT);
+  });
+
+  it('opens a broken file in its window, as no chat starts from it', async () => {
+    files = [entry(OWN, {}, {}, { editable: false, problems: [{ code: 'invalidFrontmatter', field: null, detail: '' }] })];
+    await changed();
+    await act(async () => openAgentSettings(OWN, 'p'));
+    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+    expect(inFront()).toBeUndefined();
+  });
+});

@@ -21,14 +21,16 @@ export interface AgentAvatarProps {
   mood?: FaceMood;
   /** The mark of a state at the lower right, where no text beside it has one. */
   mark?: StatusKind;
+  /** It never moves: the face that may is another one on the screen. */
+  isStill?: boolean;
 }
 
 /** Decoration: the name of the agent always stands next to it. */
-export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 'sm', mood = 'idle', mark }: AgentAvatarProps) {
+export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 'sm', mood = 'idle', mark, isStill = false }: AgentAvatarProps) {
   const px = AVATAR_PX[size];
   return (
     <span className={cx('agent-avatar', `agent-avatar--${size}`)} data-agent-icon={face} data-mood={mood} data-user-color="" aria-hidden="true">
-      <AgentFace face={face} color={color} mood={mood} size={px} canMove={size === 'live' || px >= AVATAR_PX.lg} />
+      <AgentFace face={face} color={color} mood={mood} size={px} canMove={!isStill && (size === 'live' || px >= AVATAR_PX.lg)} />
       {builtin && px >= AVATAR_PX.md && <span className="agent-avatar__provider"><ProviderIcon provider={provider} size={size === 'xl' ? 20 : size === 'start' ? 16 : 12} /></span>}
       {mark && <StatusMark kind={mark} className="agent-avatar__mark" />}
     </span>

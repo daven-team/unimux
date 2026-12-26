@@ -140,7 +140,7 @@ it('names the branch and the folder of an agent that works in a worktree of its 
     id: 't', projectId: 'p', title: 'T', agentRef: 'builtin:claude', provider: 'claude', model: null, permission: 'ask', cwd: 'C:/p', status: 'idle',
     archived: false, createdAt: 1, updatedAt: 1, tokens: 0, unread: 0,
   };
-  const rows = () => [...document.querySelectorAll('.chat-details > div')].map((el) => el.textContent);
+  const rows = () => [...document.querySelectorAll('.agent-panel__chat dt')].map((el) => el.textContent! + el.nextElementSibling!.textContent);
   const show = async (id: string) => { await run(() => ui.useAgentUi.setState({ visibleThreadId: id, draft: null })); };
   noteThread({ ...thread, id: 'own', cwd: 'C:/p-wt-chat-1', worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } });
   noteThread(thread);

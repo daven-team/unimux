@@ -629,12 +629,11 @@ describe('chat view', () => {
     expect(head()[1]).toBe('true');
     const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
     await vi.waitFor(() => expect(terms()).not.toEqual([]));
-    expect(terms()).toEqual([
-      ['Model', 'Opus'], ['Permissions', 'Full access'], ['Tokens', '1.2k in · 340 out'], ['Cost', '$1.84'],
-    ]);
+    expect(terms()).toEqual([['Usage', '$1.84 · 1.5K tokens']]);
+    expect(['agent-panel-model', 'agent-panel-permission'].map((row) => q(row).textContent)).toEqual([expect.stringContaining('Opus'), 'PermissionsFull access']);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
-    expect(terms().map(([name]) => name)).toEqual(['Model', 'Permissions']);
+    expect([terms(), q('agent-panel-permission').textContent]).toEqual([[], 'PermissionsAsk']);
     // The same click closes it again, as with the tiles.
     await click(q('chat-agent'));
     expect(q('chat-right-panel')).toBeNull();

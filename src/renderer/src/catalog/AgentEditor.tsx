@@ -1,12 +1,12 @@
 /** The editor of an agent definition: a new agent, a copy, or a file as it is. Reached only through `import()` (agentEditorHost.ts). */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { parseAgentRef, type AgentEntry, type CatalogProblem, type CatalogResult } from '../../../shared/catalog';
+import { parseAgentRef, type AgentEntry, type CatalogResult } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
-import { parseSkillRef, type SkillEntry } from '../../../shared/skills';
+import type { SkillEntry } from '../../../shared/skills';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { faceColor, faceOf, jobOf, MAX_DISPLAY_NAME, MAX_TITLE } from '../agent/agentFace';
-import { confirmFullAccess } from '../agent/ChatHeader';
+import { confirmFullAccess } from '../agent/chatChoices';
 import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -18,7 +18,6 @@ import { matchesShortcut } from '../shortcuts';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
-import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import { Dialog } from '../ui/Dialog';
@@ -29,70 +28,22 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
 import { Switch } from '../ui/Switch';
 import { Textarea } from '../ui/Textarea';
-import { agentMenu, copyAgent, KEPT_IN, request } from './agentActions';
+import { agentMenu, copyAgent, request } from './agentActions';
+import { BrokenFile, FileLine, ProblemList } from './AgentFileProblem';
 import { openAgentEditor, type AgentEditorOptions } from './agentEditorHost';
 import { removeAgent } from './agentRemoval';
 import {
   agentModel, agentName, copyName, definitionFromForm, DESCRIPTION_PROBLEM, formFromEntry, formProblems, freeTitle, hexColor, isReadable, NAME_PROBLEM,
-  permissionOptions, refForForm, shownName, skillNotes, STARTERS_PROBLEM, TAKEN_PROBLEM, withModel, withProvider, type AgentDefaults, type AgentForm,
+  permissionOptions, refForForm, shownName, STARTERS_PROBLEM, TAKEN_PROBLEM, withModel, withProvider, type AgentDefaults, type AgentForm,
 } from './agentForm';
 import { FacePicker } from './FacePicker';
-import { ERRORS, problemText } from './problemText';
+import { NameList } from './NameList';
+import { ERRORS } from './problemText';
+import { skillChoice } from './skillChoice';
 import './AgentEditor.css';
 
 export interface AgentEditorProps extends AgentEditorOptions {
   onClose: () => void;
-}
-
-function ProblemList({ problems }: { problems: readonly CatalogProblem[] }) {
-  return <ul className="catalog-editor__problems">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul>;
-}
-
-interface NameListProps {
-  label: string;
-  hint?: string;
-  names: readonly string[];
-  /** What there is to choose from. */
-  options: readonly string[];
-  /** Said when there is nothing to choose from. */
-  none: string;
-  onChange: (names: string[]) => void;
-  testId: string;
-}
-
-/** Names as chips, with a list to add one from. */
-function NameList({ label, hint, names, options, none, onChange, testId }: NameListProps) {
-  const { tr } = useI18n();
-  const left = options.filter((name) => !names.includes(name));
-
-  return (
-    <Field label={label} hint={left.length === 0 && names.length === 0 ? none : hint} testId={testId}>
-      {names.length > 0 && (
-        <div className="catalog-editor__names">
-          {names.map((name) => {
-            const isKnown = options.includes(name);
-            return (
-              <Chip
-                key={name}
-                tone={isKnown ? 'neutral' : 'warning'}
-                title={isKnown ? undefined : tr('Nie znaleziono: {name}', { name })}
-                removeLabel={tr('Usuń: {name}', { name })}
-                onRemove={() => onChange(names.filter((n) => n !== name))}
-              >
-                {name}
-              </Chip>
-            );
-          })}
-        </div>
-      )}
-      {left.length > 0 && (
-        <Select value="" onChange={(e) => onChange([...names, e.target.value])} testId={`${testId}-add`}>
-          <option value="" disabled>{tr('Dodaj…')}</option>
-          {left.map((name) => <option key={name} value={name}>{name}</option>)}
-        </Select>
-      )}
-    </Field>
-  );
 }
 
 /** A list of the provider's models, or a field for one that lists none. */
@@ -115,28 +66,12 @@ function ModelField({ provider, model, onChange, testId }: { provider: ProviderI
 
 /** The face of the agent, as it will show; what is not chosen fits its name. */
 function FaceField({ form, claudeColor, onChange }: { form: AgentForm; claudeColor: string | null; onChange: (part: Partial<AgentForm>) => void }) {
-  const { tr } = useI18n();
   const face = faceOf(form.icon, form.name, form.description);
   const color = faceColor(hexColor(form.color), claudeColor, form.name);
   return (
     <div className="catalog-editor__face">
       <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="xl" />
-      <div className="catalog-editor__stack">
-        <FacePicker face={face} color={color} onFace={(icon) => onChange({ icon })} onColor={(own) => onChange({ color: own })} />
-        <Button variant="ghost" size="sm" disabled={!form.icon && !form.color} onClick={() => onChange({ icon: '', color: '' })} testId="agent-editor-face-auto">{tr('Dobierz automatycznie')}</Button>
-      </div>
-    </div>
-  );
-}
-
-/** Where the file is. */
-function FileLine({ entry }: { entry: AgentEntry }) {
-  const { tr } = useI18n();
-  if (entry.scope === 'builtin' || !entry.path) return null;
-  return (
-    <div className="catalog-editor__file">
-      <span>{tr(KEPT_IN[entry.scope])}</span>
-      <code title={entry.path}>{entry.path}</code>
+      <FacePicker face={face} color={color} onFace={(icon) => onChange({ icon })} onColor={(own) => onChange({ color: own })} />
     </div>
   );
 }
@@ -191,13 +126,7 @@ function AgentDetails({ entry, projectId, defaults, hold, onClose }: ViewProps) 
               <dd>{tr(PERMISSION_LABELS[defaults.permission])}</dd>
             </dl>
           </>
-        ) : (
-          <>
-            <Callout tone="danger" title={tr('Nie można użyć pliku agenta')} testId="agent-editor-broken"><ProblemList problems={entry.problems} /></Callout>
-            <p>{isReadable(entry) ? tr('Zmień nazwę pliku, aby używać tego agenta.') : tr('Popraw plik w edytorze tekstu. Dopóki nie da się go odczytać, unimux niczego w nim nie zmienia.')}</p>
-            <FileLine entry={entry} />
-          </>
-        )}
+        ) : <BrokenFile entry={entry} />}
       </div>
     </Dialog>
   );
@@ -248,20 +177,13 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const change = (part: Partial<AgentForm>) => setForm((now) => ({ ...now, ...part }));
 
   const providers = [...new Set([...entries.filter((e) => e.scope === 'builtin').map(agentName), form.provider])];
-  // A disabled skill is not offered, but one the agent already names is not missing.
-  const skillNames = new Set(skills.filter((s) => parseSkillRef(s.skillRef) && (s.enabled || form.skills.includes(s.name))).map((s) => s.name));
-  // An agent outside the projects may name a skill of any of them, and the list has only this project's: the catalog knows them all.
-  const unknownSkills = source?.problems.filter((p) => p.code === 'unknownSkill').map((p) => p.detail) ?? [];
-  for (const name of source?.def.unimux?.skills ?? []) if (!unknownSkills.includes(name)) skillNames.add(name);
-  const { off, elsewhere, onlyHere, outside } = skillNotes(form.skills.filter((name) => skillNames.has(name)), skills, form.scope === 'project');
-  const skillsHint = [
-    tr('Agent dostaje ich listę na początku nowej rozmowy i używa ich, gdy pasują do zadania. Może widzieć też inne umiejętności.'),
-    ...(off.length > 0 ? [tr('Wyłączone, więc agent ich nie dostaje: {names}.', { names: off.join(', ') })] : []),
-    ...(outside.length > 0 ? [tr('Link prowadzi poza projekt, więc agent ich nie dostaje: {names}.', { names: outside.join(', ') })] : []),
-    ...(onlyHere.length > 0 ? [tr('Z plików tego projektu: {names}. W innym projekcie agent dostaje umiejętność o tej samej nazwie, jeśli projekt ją ma.', { names: onlyHere.join(', ') })] : []),
-    ...(elsewhere.length > 0 ? [tr('Tu ich nie ma: {names}. Agent dostaje je w projektach, które mają umiejętności o tych nazwach.', { names: elsewhere.join(', ') })] : []),
-  ].join(' ');
+  const { options: skillNames, notes: skillsNotes } = skillChoice(form, source, skills);
+  const skillsHint = [tr('Agent dostaje ich listę na początku nowej rozmowy i używa ich, gdy pasują do zadania. Może widzieć też inne umiejętności.'), ...skillsNotes].join(' ');
   const servers = settings.mcpServers?.map((server) => server.name) ?? [];
+  const hasServers = servers.length > 0 || initial.mcpServers.length > 0;
+  // The tab `Agent` changes the rest of an agent that is there already. It never writes the model or the permissions into the
+  // file of a project: only this form does, with its button.
+  const isWhole = isNew || form.scope === 'project';
   const subagents = [...new Set(entries
     .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
     .map(agentName))];
@@ -377,7 +299,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               <Input ref={nameField} value={form.name} onChange={(name) => change({ name })} testId="agent-editor-name" />
             </Field>
           )}
-          <Field label={tr('Opis')} error={shown.includes(DESCRIPTION_PROBLEM) ? tr(DESCRIPTION_PROBLEM) : null}>
+          <Field label={isNew ? tr('Opis') : tr('Opis dla innych agentów')} error={shown.includes(DESCRIPTION_PROBLEM) ? tr(DESCRIPTION_PROBLEM) : null}>
             <Textarea
               ref={descriptionField}
               value={form.description}
@@ -402,44 +324,51 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           >
             <Textarea ref={startersField} value={form.starters} onChange={(starters) => change({ starters })} rows={3} autoGrow maxRows={6} testId="agent-editor-starters" />
           </Field>
-          <FaceField form={form} claudeColor={source?.def.color ?? null} onChange={change} />
-          <div className="catalog-editor__pair">
-            <Field label={tr('Dostawca')}>
-              <Select value={form.provider} onChange={(e) => setForm((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
-                {providers.map((id) => <option key={id} value={id}>{providerDisplayName(id, settings)}</option>)}
-              </Select>
-            </Field>
-            <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => setForm((now) => withModel(now, model))} testId="agent-editor-model" />
-          </div>
-          <div className="catalog-editor__stack">
-            <span className="ui-field__label">{tr('Uprawnienia')}</span>
-            <SegmentedControl
-              wrap
-              ariaLabel={tr('Uprawnienia')}
-              value={form.permission}
-              options={permissionOptions(form.scope, defaults.permission).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}
-              onChange={(level) => void choosePermission(level)}
+          {isNew && <FaceField form={form} claudeColor={source?.def.color ?? null} onChange={change} />}
+          {isWhole && (
+            <>
+              <div className="catalog-editor__pair">
+                <Field label={tr('Dostawca')}>
+                  <Select value={form.provider} onChange={(e) => setForm((now) => withProvider(now, e.target.value))} testId="agent-editor-provider">
+                    {providers.map((id) => <option key={id} value={id}>{providerDisplayName(id, settings)}</option>)}
+                  </Select>
+                </Field>
+                <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => setForm((now) => withModel(now, model))} testId="agent-editor-model" />
+              </div>
+              <div className="catalog-editor__stack">
+                <span className="ui-field__label">{tr('Uprawnienia')}</span>
+                <SegmentedControl
+                  wrap
+                  ariaLabel={tr('Uprawnienia')}
+                  value={form.permission}
+                  options={permissionOptions(form.scope, defaults.permission).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]), testId: `agent-editor-permission-${value}` }))}
+                  onChange={(level) => void choosePermission(level)}
+                />
+                {form.scope === 'project' && <span className="ui-field__hint">{tr('Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.')}</span>}
+              </div>
+            </>
+          )}
+          {isNew && (
+            <NameList
+              label={tr('Umiejętności')}
+              hint={skillsHint}
+              names={form.skills}
+              options={skillNames}
+              none={tr('Nie ma jeszcze umiejętności')}
+              onChange={(names) => change({ skills: names })}
+              testId="agent-editor-skills"
             />
-            {form.scope === 'project' && <span className="ui-field__hint">{tr('Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.')}</span>}
-          </div>
-          <NameList
-            label={tr('Umiejętności')}
-            hint={skillsHint}
-            names={form.skills}
-            options={[...skillNames]}
-            none={tr('Nie ma jeszcze umiejętności')}
-            onChange={(names) => change({ skills: names })}
-            testId="agent-editor-skills"
-          />
-          <NameList
-            label={tr('Serwery MCP')}
-            names={form.mcpServers}
-            options={servers}
-            none={tr('W ustawieniach nie ma jeszcze serwerów MCP.')}
-            onChange={(mcpServers) => change({ mcpServers })}
-            testId="agent-editor-mcp"
-          />
-          {isClaude && (
+          )}
+          {hasServers && (
+            <NameList
+              label={tr('Serwery MCP')}
+              names={form.mcpServers}
+              options={servers}
+              onChange={(mcpServers) => change({ mcpServers })}
+              testId="agent-editor-mcp"
+            />
+          )}
+          {isClaude && (hasServers || initial.strictMcp) && (
             <div className="catalog-editor__row">
               <span className="catalog-editor__switch-text">
                 <span>{tr('Tylko te serwery MCP')}</span>

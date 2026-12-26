@@ -1,0 +1,6 @@
+/* The file of an agent, in the editor and in the tab `Agent` (AgentFileProblem.tsx). */
+.agent-file__problems { margin: 0; padding-left: var(--space-6); }
+.agent-file__problems > li:only-child { margin-left: calc(-1 * var(--space-6)); list-style: none; }
+.agent-file__advice { margin: 0; font-size: var(--text-md); line-height: 1.45; }
+.agent-file__line { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
+.agent-file__line > code { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; user-select: text; }

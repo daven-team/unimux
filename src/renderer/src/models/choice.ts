@@ -39,6 +39,16 @@ export function rememberChoice(agentRef: string, provider: ProviderId, { model, 
   });
 }
 
+/** The file of the agent says it now: the choice made in a chat before counts no more. */
+export function forgetChoice(agentRef: string): void {
+  update((st) => {
+    const agentMode = agentModeSettingsOf(st.settings);
+    if (!agentMode.lastChoice || !Object.hasOwn(agentMode.lastChoice, agentRef)) return st;
+    const { [agentRef]: _gone, ...lastChoice } = agentMode.lastChoice;
+    return updateSettings(st, { agentMode: { ...agentMode, lastChoice } });
+  });
+}
+
 const OWN_DEFAULTS_KEY = 'unimux.ownModels';
 
 interface OwnDefault {

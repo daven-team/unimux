@@ -14,11 +14,3 @@
 .right-panel__content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .right-panel__content[hidden] { display: none; }
 .right-panel__body, .right-panel__slot { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-/* What is known about the chat. */
-.chat-details { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; font-size: var(--text-sm); }
-.chat-details dt { color: var(--text-secondary); }
-.chat-details dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
-.chat-details__cost { font-variant-numeric: tabular-nums; }
-.chat-details__cost > div { display: flex; justify-content: space-between; gap: var(--space-4); }
-.chat-details__cost > div > span + span { flex: none; }
-.chat-details__cost > div + div { color: var(--text-secondary); }

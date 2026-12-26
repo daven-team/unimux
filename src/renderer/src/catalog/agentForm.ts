@@ -18,6 +18,8 @@ export interface AgentForm {
   model: string;
   /** The file's own `model` key: Claude's, also when Claude Code runs the agent as a subagent. */
   claudeModel: string;
+  /** How much the model thinks; '' leaves it to the model. */
+  effort: string;
   /** Comma text; '' is every tool, `[]` none. */
   tools: string;
   permission: PermissionLevel;
@@ -93,7 +95,7 @@ export const hexColor = (color: string | null | undefined): string | null => (co
 export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults): AgentForm {
   if (!entry) {
     return {
-      name: '', description: '', provider: defaults.provider, model: '', claudeModel: '', tools: '', permission: defaults.permission, instructions: '',
+      name: '', description: '', provider: defaults.provider, model: '', claudeModel: '', effort: '', tools: '', permission: defaults.permission, instructions: '',
       skills: [], mcpServers: [], subagents: [], color: '', icon: '', displayName: '', title: '', starters: '', strictMcp: false, scope: 'unimux', extra: {},
     };
   }
@@ -106,6 +108,7 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
     provider: own?.provider || FILE_PROVIDER,
     model: own?.model ?? '',
     claudeModel: def.model ?? '',
+    effort: own?.effort ?? '',
     tools: toolsText(def.tools),
     permission: effectiveLevel(own?.permission, scope, defaults.permission),
     instructions: def.instructions,
@@ -136,7 +139,7 @@ export function definitionFromForm(form: AgentForm, base: AgentDefinition | null
   const unimux: UnimuxAgentFields = {
     provider: isProviderOpen ? null : form.provider,
     model: form.model || null,
-    effort: old?.effort ?? null,
+    effort: form.effort || null,
     permission: isLevelKept ? level : form.permission,
     skills: form.skills,
     mcpServers: form.mcpServers,
@@ -187,12 +190,28 @@ const named = (model: string): string => (model === 'inherit' ? '' : model);
 /** The model a session of the agent gets, '' for the default: Claude takes the file's own key first. */
 export const agentModel = (form: AgentForm): string => (form.provider === FILE_PROVIDER && named(form.claudeModel)) || named(form.model);
 
-export const withModel = (form: AgentForm, model: string): AgentForm => (
-  form.provider === FILE_PROVIDER ? { ...form, claudeModel: model, model: '' } : { ...form, model }
+/** Another model, with the effort chosen for it: that of the last one may be none of its levels. */
+export const withModel = (form: AgentForm, model: string, effort = ''): AgentForm => (
+  form.provider === FILE_PROVIDER ? { ...form, claudeModel: model, model: '', effort } : { ...form, model, effort }
 );
 
-/** A model of one provider means nothing to another. */
-export const withProvider = (form: AgentForm, provider: ProviderId): AgentForm => (provider === form.provider ? form : { ...form, provider, model: '' });
+/** A model of one provider and its effort mean nothing to another. */
+export const withProvider = (form: AgentForm, provider: ProviderId): AgentForm => (
+  provider === form.provider ? form : { ...form, provider, model: '', effort: '' }
+);
+
+/** What the user reads as the one sentence about an agent: its title when the file has one, else the description. */
+export const purposeOf = (form: AgentForm): string => (form.title.trim() ? form.title : form.description);
+
+/** Changes the sentence where it was read from. Instructions that say just the same follow it. */
+export function withPurpose(form: AgentForm, text: string): AgentForm {
+  const purpose = text.trim();
+  const instructions = form.instructions.trim() === purposeOf(form).trim() ? purpose : form.instructions;
+  return form.title.trim() ? { ...form, title: purpose.replace(/\s+/g, ' '), instructions } : { ...form, description: purpose, instructions };
+}
+
+/** The name the user reads in the form: the one to show, else that of the file. */
+export const nameOf = (form: AgentForm): string => form.displayName.trim() || form.name;
 
 /** A free name for a copy: `reviewer-2`. */
 export function copyName(name: string, takenNames: readonly string[]): string {

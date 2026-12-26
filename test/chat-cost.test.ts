@@ -142,14 +142,20 @@ describe('cost of a thread', () => {
     await tell({ costUsd: 1.84, costPartial: true });
     useAgentUi.setState({ visibleThreadId: 'main' });
     mounted = await mount(React.createElement(AgentTab));
-    const told = [...q('chat-details-cost').children].map((el) => [...el.children].map((c) => c.textContent).join(' ') || el.textContent);
-    expect(told).toEqual(['≥ $1.84', 'API price estimate $1.50', 'Cache hit rate: 89%', 'Some turns have no price']);
+    // One line until the user wants to know more.
+    expect(q('chat-details-cost').textContent).toBe('≥ $1.84');
+    await act(async () => q('chat-usage').click());
+    const told = () => [...document.querySelectorAll('.thread-cost__lines > div')].map((el) => [...el.children].map((c) => c.textContent).join(' '));
+    expect(told()).toEqual(['API price estimate $1.50', 'Cache hit rate: 89%', 'Some turns have no price']);
     expect(await axeViolations(document.body)).toEqual([]);
     // A price the ledger lacks says nothing about the total.
     costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null, source: 'mixed' }) });
     await tell({ costUsd: 1.84 });
     await ledgerChanged('main');
-    expect(q('chat-details-cost').textContent).toBe('$1.84');
+    expect([q('chat-details-cost').textContent, q('chat-usage')]).toEqual(['$1.84', null]);
+    await tell({ costUsd: 1.84, tokens });
+    expect(q('chat-usage').textContent).toMatch(/^\$1\.84 · \S+ tokens$/);
+    expect(told()).toHaveLength(1);
     await tell({ costUsd: null });
     expect(q('chat-details-cost')).toBeNull();
     await act(async () => useAgentUi.setState({ visibleThreadId: null }));

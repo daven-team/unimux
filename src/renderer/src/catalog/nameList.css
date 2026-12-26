@@ -1,0 +1,2 @@
+/* Chosen names over the list to add another one from (NameList.tsx). */
+.name-list__names { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }

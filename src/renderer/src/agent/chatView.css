@@ -33,6 +33,3 @@
 .no-agent__row + .no-agent__row { border-top: 1px solid var(--border-subtle); }
 .no-agent__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .no-agent__other { display: grid; width: 24px; place-items: center; color: var(--text-secondary); }
-
-/* What is seldom needed, under the details of a chat. */
-.chat-details__more { display: flex; flex: none; flex-direction: column; align-items: flex-start; padding: 0 var(--space-4) var(--space-5); }
