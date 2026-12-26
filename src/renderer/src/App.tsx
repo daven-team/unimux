@@ -64,6 +64,8 @@ import { RightPanel } from './shell/RightPanel';
 import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
+import { noteStart } from './shell/firstStart';
+import { useFolderDrop } from './shell/folderDrop';
 import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { showLimits } from './shell/usageActions';
@@ -106,6 +108,7 @@ async function bootSteps(): Promise<void> {
   const owners = cellOwners(snapshot.state);
   setUi({ cliStatus, ...await knownStatuses(alive, (id) => ownsCell(owners, null, id)) });
   useStore.getState().init(snapshot);
+  noteStart();
   // At once: agents may work already (a reload), and a quit asks only when the window said so.
   bootStep(initQuitGuard);
   followScrollback();
@@ -295,6 +298,7 @@ export function App() {
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
+  const folderDrop = useFolderDrop();
   const { surface, left, right, over } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
@@ -369,7 +373,7 @@ export function App() {
         </div>
         <div data-testid="app-main" className="main" inert={over} data-under-panel={over ? '' : undefined}>
           {workspaceTabs}
-          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
+          <div data-testid="workspace-content" {...folderDrop} className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
             <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - left - (over ? 0 : right)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>

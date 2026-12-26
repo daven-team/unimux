@@ -37,7 +37,7 @@ const osDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
  * 1.2.5: folders dropped from the system file manager become projects (into `folderId` when dropped on a folder); a
  * folder that already is a project is switched to (and moved there). Files are skipped with a note.
  */
-async function addDroppedFolders(files: File[], folderId: string | null, tr: ReturnType<typeof useI18n>['tr']): Promise<void> {
+export async function addDroppedFolders(files: File[], folderId: string | null, tr: ReturnType<typeof useI18n>['tr']): Promise<void> {
   const paths = (await window.mc.pathsForFiles(files).catch(() => [] as string[])).filter(Boolean);
   if (!paths.length) return void toast(tr('Nie udało się dodać projektu.'), 'error');
   const kinds = await window.mc.pathKinds(paths).catch(() => paths.map(() => null));
