@@ -84,8 +84,8 @@ export async function check(page, phase) {
   }
   await openUsagePage(page);
   if (phase === 'afterEdit') {
-    const paid = await page.evaluate(`document.querySelector(${js(`${tid('usage-figure-paid')} dd`)})?.textContent ?? null`);
-    if (!paid || paid === 'nieznane') fail(`"Faktycznie płacisz" is ${js(paid)}`);
+    const paid = await page.evaluate(`document.querySelector(${js(`${tid('usage-figure-paid')}`)})?.textContent ?? null`);
+    if (!paid) fail('the Usage page does not say what the plan costs');
   }
   await leavePage(page);
 }

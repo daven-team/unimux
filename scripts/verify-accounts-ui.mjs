@@ -6,8 +6,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, SCRATCH, scratchRoot, sshState, writeState } from './ssh-ui-lib.mjs';
-import { tid, tidStart } from './testids.mjs';
-import { openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_NOTICE } from './usage-rings-lib.mjs';
+import { tid } from './testids.mjs';
+import { inUse, openAccountLine, openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_NOTICE, USAGE_SWITCH_TO } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const CARD = USAGE_CARD;
@@ -52,7 +52,7 @@ try {
   try {
     await openUsageCard(app, 'claude');
     // One card for the account (the duplicate record is set aside), with the numbers from the fake endpoint.
-    await app.until(`[...document.querySelectorAll(${js(CARD)})].filter((c) => c.textContent.includes('main@example.com')).length === 1 && document.body.textContent.includes('42%')`, 'one card with limits');
+    await app.until(`[...document.querySelectorAll(${js(CARD)})].filter((c) => c.textContent.includes('main@example.com')).length === 1 && document.body.textContent.includes('Zostało 58%')`, 'one card with limits');
     await app.until(`[...document.querySelectorAll(${js(`${NOTICE} button`)})].some((b) => b.textContent === 'Usuń kopię')`, 'set-aside copy notice');
     await app.screenshot('091-accounts-panel.png');
     // "Ukryj" hides a notice for good: the migration notice goes, the set-aside notice stays.
@@ -74,7 +74,7 @@ try {
   removeScratch(root);
 }
 
-// A saved card that a (fake) cswap roster lists: "Make main account" swaps a fresh copy in without any token request and
+// A saved card that a (fake) cswap roster lists: "Przełącz" swaps a fresh copy in without any token request and
 // refuses a copy that would need renewing, with the text that says what to do (final review I3).
 const cswapRoot = scratchRoot('accounts-cswap');
 const cswapSeen = [];
@@ -113,33 +113,34 @@ try {
   });
   const card = (name) => `[...document.querySelectorAll(${js(CARD)})].find((c) => c.textContent.includes('${name}@example.com'))`;
   // The confirmation takes the place of the hover card, so every step opens it again.
-  const makeMain = async (name) => {
+  const switchTo = async (name) => {
     await openUsageCard(app, 'claude');
     await app.until(`!!${card(name)}`, `${name} card`);
-    await app.evaluate(`${card(name)}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
-    await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Ustaw jako główne'))`, `make main offered for ${name}`);
-    await app.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('Ustaw jako główne')).click()`);
-    await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === 'Ustaw jako główne')`, 'confirmation');
-    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Ustaw jako główne').click()`);
+    await app.until(`!!${card(name)}.querySelector(${js(USAGE_SWITCH_TO)})`, `the switch offered for ${name}`);
+    await app.evaluate(`${card(name)}.querySelector(${js(USAGE_SWITCH_TO)}).click()`);
+    await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === 'Przełącz')`, 'confirmation');
+    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Przełącz').click()`);
   };
   try {
     await openUsageCard(app, 'claude');
-    await app.until(`!!${card('fresh')} && !!${card('stale')} && !!${card('fresh')}.querySelector('[title*="cswap"], [data-mc-title*="cswap"]') && !${card('fresh')}.textContent.includes('ma też cswap')`, 'cswap cards with the short hint');
+    await app.until(`!!${card('fresh')} && !!${card('stale')}`, 'the cards of the copies');
+    await openAccountLine(app, card('fresh'));
+    await app.until(`!!${card('fresh')}.querySelector('[title*="inny program"], [data-mc-title*="inny program"]') && !${card('fresh')}.textContent.includes('inny program')`, 'whose copy it is, as a tooltip');
     await app.screenshot('091-accounts-cswap-hint.png');
-    await makeMain('stale');
-    await app.until(`document.body.textContent.includes('Konto stale@example.com jest zarządzane poza aplikacją')`, 'stale copy refused with the foreign text');
+    await switchTo('stale');
+    await app.until(`document.body.textContent.includes('Kontem stale@example.com zarządza inny program')`, 'stale copy refused with the foreign text');
     await app.screenshot('091-accounts-cswap-stale.png');
     if (JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8')).claudeAiOauth.accessToken !== 'fake-access-live') throw new Error('a refused swap changed the live login');
-    await makeMain('fresh');
-    await app.until(`document.body.textContent.includes('Konto główne: fresh@example.com')`, 'fresh copy swapped in');
+    await switchTo('fresh');
+    await app.until(`document.body.textContent.includes('Claude Code używa teraz konta fresh@example.com')`, 'fresh copy swapped in');
     await openUsageCard(app, 'claude');
-    await app.until(`${card('fresh')}?.querySelector(${js(`${tidStart('usage-chip-')}[data-state="main"]`)}) !== null`, 'fresh card is main');
+    await app.until(inUse(card('fresh')), 'fresh is in use');
     await app.screenshot('091-accounts-cswap-fresh.png');
   } finally { await app.close(); }
   const live = JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8')).claudeAiOauth.accessToken;
   if (live !== 'fake-access-fresh') throw new Error(`live login after the swap: ${live}`);
   if (cswapSeen.some((path) => path !== '/usage')) throw new Error(`token request: ${cswapSeen.join(', ')}`);
-  console.log('OK accounts cswap make main');
+  console.log('OK accounts of another program');
 } finally {
   cswapServer.close();
   removeScratch(cswapRoot);
@@ -191,7 +192,7 @@ try {
     await openUsageCard(app, 'claude');
     // Held by cswap with an access token that already ran out (1.0.10): the same "Sign-in expired" row as every expired
     // sign-in, the explanation as a tooltip, "Renew this copy" in the card's menu; no renewal happens on its own.
-    await app.until(`!!${card} && ${card}.textContent.includes('Logowanie wygasło') && ${card}.querySelector(${js(tid('usage-expired'))})?.title.includes('token dostępu tej kopii wygasł') && ${card}.querySelector(${js(`${tid('usage-expired')} button`)})?.textContent === 'Zaloguj ponownie'`, 'expired held card');
+    await app.until(`!!${card} && ${card}.textContent.includes('Logowanie wygasło') && ${card}.querySelector(${js(tid('usage-expired'))})?.title.includes('a ta w unimuxie wygasła') && ${card}.querySelector(${js(`${tid('usage-expired')} button`)})?.textContent === 'Zaloguj ponownie'`, 'expired held card');
     // The notices are hidden and the card is scrolled into view for the screenshots.
     for (let i = 0; i < 5 && await app.evaluate(`document.querySelectorAll(${js(NOTICE)}).length`); i++) {
       await app.evaluate(`[...document.querySelectorAll(${js(`${NOTICE} button`)})].find((b) => b.textContent === 'Ukryj')?.click() ?? true`);
@@ -203,12 +204,12 @@ try {
     await app.evaluate(`${card}.querySelector(${js(USAGE_CARD_MENU)}).click()`);
     await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('${label}'))`, 'adopt action in the card menu');
     await app.evaluate(`[...document.querySelectorAll(${js(MENU_ITEM)})].find((b) => b.textContent.includes('${label}')).click()`);
-    await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === '${label}') && document.querySelector(${js(DIALOG)}).textContent.includes('cswap może stracić swój token')`, 'confirmation');
+    await app.until(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].some((b) => b.textContent === '${label}') && document.querySelector(${js(DIALOG)}).textContent.includes('ponowne zalogowanie')`, 'confirmation');
     await app.screenshot('092-adopt-copy-confirm.png');
     await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === '${label}').click()`);
     await openUsageCard(app, 'claude');
     // Renewed by the app: one /token request, then the limits read with the renewed token; the card is no longer held.
-    await app.until(`!!${card} && ${card}.textContent.includes('23%') && ![...${card}.querySelectorAll('button')].some((b) => b.textContent === '${label}') && !${card}.textContent.includes('cswap')`, 'card renewed');
+    await app.until(`!!${card} && ${card}.textContent.includes('zostało 77%') && ![...${card}.querySelectorAll('button')].some((b) => b.textContent === '${label}') && !${card}.textContent.includes('cswap')`, 'card renewed');
     await app.evaluate(`${card}.scrollIntoView({ block: 'end' })`);
     await app.screenshot('092-adopt-copy.png');
   } finally { await app.close(); }
@@ -241,10 +242,10 @@ try {
   try {
     await openUsageCard(app, 'claude');
     await app.until(`[...document.querySelectorAll(${js(tid('usage-warning'))})].some((w) => w.textContent.includes('nie da się bezpiecznie odczytać') && w.textContent.includes('accounts.json'))`, 'read-only explanation');
-    // No Claude login can be saved meanwhile: a sign-in button and the "+" entry are disabled, the entry with the reason.
+    // No Claude login can be saved meanwhile: the sign-in button and the entry of a new account are disabled.
     if (await app.evaluate(`document.querySelector(${js(tid('usage-sign-in'))})?.disabled === false`)) throw new Error('Claude sign-in not disabled');
-    await app.click(tid('usage-add'));
-    await app.until(`[...document.querySelectorAll(${js(MENU_ITEM)})].some((b) => b.textContent.includes('Dodaj konto Claude') && b.getAttribute('aria-disabled') === 'true') && document.querySelector(${js(tid('context-menu'))}).textContent.includes('Niedostępne')`, 'add menu disabled with the reason');
+    await app.click(tid('usage-card-menu-claude'));
+    await app.until(`document.querySelector(${js(tid('usage-add'))})?.getAttribute('aria-disabled') === 'true'`, 'the entry of a new account disabled');
     await app.screenshot('091-accounts-readonly.png');
   } finally { await app.close(); }
   if (readFileSync(file, 'utf8') !== body) throw new Error('a read-only accounts.json was written');

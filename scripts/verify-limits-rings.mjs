@@ -96,8 +96,8 @@ try {
   assert(await page.evaluate(has(`${RING} [data-provider-icon="claude"]`)), 'the provider mark is inside the ring');
 
   await openUsageCard(page, 'claude');
-  await waitFor(page, `/Opus/.test(${cardText}) && /1,?200|1 200/.test(${cardText})`, 5000, 'the Opus week and the extra usage in the card');
-  ok('the hover card lists the Opus week and the extra usage');
+  await waitFor(page, `/Opus/.test(${cardText}) && /25% left/.test(${cardText}) && /3,?800 of 5,?000/.test(${cardText})`, 5000, 'the Opus week, what is left and the extra usage in the card');
+  ok('the hover card says what is left, also of the Opus week and the extra usage');
   const cardBox = await box(USAGE_HOVERCARD);
   const innerHeight = await page.evaluate('innerHeight');
   const ringBox = await box(RING);

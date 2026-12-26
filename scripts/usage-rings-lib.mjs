@@ -11,6 +11,12 @@ export const USAGE_HOVERCARD = tid('usage-hovercard');
 export const USAGE_CARD = `${tidStart('usage-card-')}:not(${tidStart('usage-card-menu-')})`;
 /** The menu button inside an account block. */
 export const USAGE_CARD_MENU = tidStart('usage-card-menu-');
+/** "Przełącz" of an account that is not in use. */
+export const USAGE_SWITCH_TO = tidStart('usage-switch-to-');
+/** Whether an account block (an expression of the page) is the account in use. */
+export const inUse = (card) => `${card}?.hasAttribute('data-in-use') === true`;
+/** Opens the one line of an account that is not in use (`card`: an expression of the page), so its limits and its menu show. */
+export const openAccountLine = (page, card) => page.evaluate(`(() => { const line = ${card}?.querySelector(${js(`${tidStart('usage-other-')}[aria-expanded="false"]`)}); line?.click(); return !!line; })()`);
 /** Every notice and warning of the accounts in the card. */
 export const USAGE_NOTICE = `:is(${tid('usage-notice')}, ${tid('usage-warning')})`;
 /** The refresh button while a read is running. */
