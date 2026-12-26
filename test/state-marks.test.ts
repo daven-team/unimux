@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { translate } from '../src/shared/i18n';
 import { messages } from '../src/shared/messages';
-import { APP_STATES, MARK_COLORS, MARK_PARTS, markOf, wordOf, type MarkKind } from '../src/shared/stateMarks';
+import { APP_STATES, MARK_COLORS, MARK_PARTS, TOOLS_BY_WORD, markOf, wordOf, type MarkKind } from '../src/shared/stateMarks';
 import { stateMessages } from '../src/shared/stateMessages';
 import { shortToolName } from '../src/shared/status';
 import { cellDetail, cellMark, cellSays, type StatusDetailKind } from '../src/shared/statusDetail';
@@ -79,6 +79,13 @@ describe('the language of states', () => {
   it('leaves no older words for them in any other table, the list and the notifications included', () => {
     const old = /potrzebuje (?:ciebie|cię)|skończył[ao]? pracę|(?:zgodę|zgody): (?:polecenie|\w*bash)/i;
     expect(Object.keys(messages).filter((key) => old.test(key))).toEqual([]);
+  });
+
+  it('has words for the same tools as the card of the island', () => {
+    const rust = readFileSync('src-tauri/crates/unimux-app/src/desk/island_card.rs', 'utf8');
+    const body = /pub fn tool_lead[\s\S]*?\n\}/.exec(rust)![0];
+    const groups = [...body.matchAll(/^ {8}("[^=]*") => "/gm)].map(([, names]) => [...names.matchAll(/"(\w+)"/g)].map(([, name]) => name).sort().join());
+    expect(groups.sort()).toEqual(TOOLS_BY_WORD.map(([, tools]) => [...tools].sort().join()).sort());
   });
 
   it('draws every mark in one piece of code, each in its own shape and with the colour of its token', () => {

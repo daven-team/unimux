@@ -27,8 +27,8 @@ export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | 
   return MARKS[state];
 }
 
-const TOOLS_BY_WORD: readonly (readonly [MessageKey, readonly string[]])[] = [
-  ['polecenie', ['Bash', 'BashOutput', 'KillShell', 'PowerShell', 'shell', 'local_shell', 'exec_command']],
+export const TOOLS_BY_WORD: readonly (readonly [MessageKey, readonly string[]])[] = [
+  ['polecenie', ['Bash', 'PowerShell', 'shell', 'local_shell', 'exec_command']],
   ['zmiana pliku', ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']],
   ['odczyt pliku', ['Read', 'NotebookRead', 'Glob', 'Grep', 'LS']],
   ['internet', ['WebFetch', 'WebSearch']],
