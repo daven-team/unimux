@@ -19,7 +19,7 @@ export type HeadStep = string | { label: string; onClick?: () => void; testId?: 
 
 export type WorkHeadProps = CommonProps & NativeDivProps & {
   mark?: HeadMark;
-  /** Where I am, the thing itself last. The parts before it give up their room first; in a narrow work a long path is "..." and the last. */
+  /** Where I am, the thing itself last. The parts before it give up their room first; in a narrow work a long path is the first, "..." and the last. */
   path: readonly HeadStep[];
   /** One state, if there is one ("Tylko odczyt"). */
   state?: ReactNode;
@@ -41,7 +41,7 @@ function Mark({ mark }: { mark: HeadMark }) {
   return <span className="ui-work-head__dot" data-user-color="" style={{ background: (mark as { dot: string }).dot }} />;
 }
 
-/** The parts before the last behind one "...", with the ways back in its menu. Drawn only where the CSS says there is no room. */
+/** Parts of the path behind one "...", with the ways back in its menu. Drawn only where the CSS says there is no room. */
 function FoldedSteps({ steps }: { steps: readonly HeadStep[] }) {
   const items = steps.map((step, i): MenuItem => {
     const { label, onClick } = typeof step === 'string' ? { label: step, onClick: undefined } : step;
@@ -52,8 +52,10 @@ function FoldedSteps({ steps }: { steps: readonly HeadStep[] }) {
 
 /** The first row of the work: what it is and where, one state, one action, and "..." for the rest. */
 export function WorkHead({ mark, path, state, children, filter, action, more, moreTestId, testId, className, ref, ...rest }: WorkHeadProps) {
-  // Beside a field even one part before the thing is too much for a narrow work.
-  const folds = path.length > 2 || (path.length > 1 && (filter !== undefined || (children != null && children !== false)));
+  // Whose the thing is always stays (production is never taken for the local one), so only what is between folds. Beside a field
+  // even one part is too much for a narrow work; a filter is no such field, there it is a button.
+  const between = path.length > 2 ? 1 : 0;
+  const folds = between > 0 || (path.length > 1 && children != null && children !== false);
   const [isOpen, setOpen] = useState(false);
   const field = useRef<HTMLSpanElement>(null);
   const shows = isOpen || filter?.isSet === true;
@@ -67,12 +69,12 @@ export function WorkHead({ mark, path, state, children, filter, action, more, mo
       <div className="ui-work-head__row">
         {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
         <h2 className="ui-work-head__path">
-          {folds ? <FoldedSteps steps={path.slice(0, -1)} /> : null}
           {path.map((step, i) => {
             const { label, onClick, testId: stepId } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined } : step;
             return (
               <Fragment key={i}>
                 {i > 0 ? <Icon name="chevron-right" size={12} className="ui-work-head__sep" /> : null}
+                {folds && i === between ? <FoldedSteps steps={path.slice(between, -1)} /> : null}
                 {onClick
                   ? <button type="button" className="ui-work-head__step is-link" data-testid={stepId} onClick={onClick}><Clip>{label}</Clip></button>
                   : <span className="ui-work-head__step" data-testid={stepId}><Clip>{label}</Clip></span>}

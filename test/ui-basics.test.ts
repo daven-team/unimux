@@ -148,13 +148,15 @@ describe('the rows around the work', () => {
     await enter(button);
     expect(button.title).toBe('Wiersz');
   });
-  it('a long path has its first parts in one "...", which leads back to each of them', async () => {
+  it('a long path keeps its first part and has those between in one "...", which leads back to each of them', async () => {
     const back = vi.fn();
     const field = h(ui.SearchField, { value: '', onChange: () => undefined, 'aria-label': 'Filtr' });
     const head = (path: unknown[], child?: unknown) => h('div', null, h(ui.WorkHead, { path }, child), h(ui.ContextMenuHost));
-    const { container, rerender, unmount } = await mount(head([{ label: 'atlas', onClick: back }, 'public', 'products']));
+    const { container, rerender, unmount } = await mount(head(['production', { label: 'atlas', onClick: back }, 'public', 'products']));
     const folded = container.querySelector<HTMLElement>('h2 button[aria-haspopup="menu"]')!;
     expect(folded.getAttribute('aria-label')).toBe('atlas / public');
+    // Whose it is stands before it, and is never folded.
+    expect(folded.compareDocumentPosition(container.querySelector('.ui-work-head__step')!)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
     await act(async () => { folded.click(); });
     const [atlas, schema] = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect([atlas.textContent, schema.textContent, schema.getAttribute('aria-disabled')]).toEqual(['atlas', 'public', 'true']);
@@ -163,6 +165,9 @@ describe('the rows around the work', () => {
     expect(await axeViolations(container)).toEqual([]);
     // Two parts have the room, but not beside a field.
     await rerender(head(['atlas', 'products']));
+    expect(container.querySelector('h2 button')).toBeNull();
+    // A filter is only a button in a narrow work.
+    await rerender(h(ui.WorkHead, { path: ['atlas', 'products'], filter: { label: 'Filtr', isSet: false, field } }));
     expect(container.querySelector('h2 button')).toBeNull();
     await rerender(head(['atlas', 'products'], field));
     expect(container.querySelector('h2 button')!.getAttribute('aria-label')).toBe('atlas');

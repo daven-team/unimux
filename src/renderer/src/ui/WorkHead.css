@@ -1,7 +1,7 @@
 /* WorkHead: the row over the work, --head-h with 6 px above and below and no line under it: one flex row with the path and the
    controls laid out in it. Room is given up in this order, each part down to its smallest width before the next one starts
    (hence the large steps between the shrink factors): the parts of the path before the last, the state and the controls, a text
-   button, the name of the thing. In a narrow work the action is its icon, a long path is "..." and the name, and a filter is a
+   button, the name of the thing. In a narrow work the action is its icon, a long path is whose it is, "..." and the name, and a filter is a
    button that opens it in a row under the head. The .is-hover and .is-focus twins are the gallery's. */
 .ui-work-head {
   container-type: inline-size; position: relative; flex: none; box-sizing: border-box; min-width: 0;
@@ -36,7 +36,7 @@
 .ui-work-head__row > .ui-action-collapses { flex: none; min-width: 0; }
 
 @container (max-width: 560px) {
-  .ui-work-head--folds .ui-work-head__step:not(:last-child), .ui-work-head--folds .ui-work-head__folded ~ .ui-work-head__sep:not(:nth-last-child(2)) { display: none; }
+  .ui-work-head__folded ~ .ui-work-head__step:not(:last-child), .ui-work-head__folded ~ .ui-work-head__sep:not(:nth-last-child(2)) { display: none; }
   .ui-work-head.ui-work-head--folds .ui-work-head__folded { display: inline-flex; }
 }
 @container (max-width: 559px) {
