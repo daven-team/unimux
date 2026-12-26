@@ -6,6 +6,7 @@ import type { MessageKey } from '../../../../shared/i18n';
 import { visibleText } from '../../dashboard/scriptText';
 import { errorText, tr as say, useI18n } from '../../i18n';
 import { toast } from '../../store';
+import { TWICE_MS } from '../../twice';
 import { Button } from '../../ui/Button';
 import { approvalKeyAction, defaultAllow, defaultDeny } from '../approvalKeys';
 import { chatFailure } from '../chatCall';
@@ -61,8 +62,7 @@ export function useRespond(requestId: string): { sending: boolean; respond: (dec
 const TEXT_INPUT = 'input:not([type="radio"], [type="checkbox"])';
 export const isTextField = (el: Element): boolean => el.matches(`textarea, ${TEXT_INPUT}`);
 
-/** Two clicks or two presses of a key within this time are one action: the second one is not about what came up between them. */
-export const TWICE_MS = 500;
+export { TWICE_MS };
 
 const cameUp = new WeakMap<Element, number>();
 

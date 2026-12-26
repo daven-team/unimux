@@ -34,6 +34,13 @@ describe('the steps in words', () => {
     expect(said(controlLabel({ kind: 'looked' }))).toBe('Użyto programu na tym komputerze');
   });
 
+  it('says of a step nobody heard about that it may have happened', () => {
+    const word = (step: ControlStep) => said(controlLabel(controlStepOf(call(answerOf({ program: 'Notatnik', ...step, isUnsure: true })))!));
+    expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Kliknięto w programie Notatnik, nie wiadomo, czy zadziałało');
+    expect(word({ kind: 'typed', text: 'x' })).toBe('Wysłano tekst do programu Notatnik, nie wiadomo, czy dotarł');
+    expect(word({ kind: 'opened' })).toBe('Użyto programu Notatnik, nie wiadomo, czy zadziałało');
+  });
+
   it('reads the step from the start of an answer that was cut', () => {
     const whole = answerOf({ kind: 'typed', program: 'Notatnik', text: 'a "b" {c} \\' }, 'line one\nline "two"');
     const item = call(whole);
@@ -133,6 +140,14 @@ describe('the steps in the chat', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
+  it('masks what looks like a key, also in what an older build kept', async () => {
+    const key = `sk-ant-api03-${'Zz9'.repeat(12)}`;
+    const box = await show(call(answerOf({ kind: 'typed', program: 'Notatnik', text: `key ${key}`, element: key }), { id: 'k' }));
+    await click(get('chat-step-toggle-k'));
+    expect(box.querySelector('.chat-step__input')!.textContent).toContain('key ');
+    expect(document.body.innerHTML).not.toContain('Zz9');
+  });
+
   it('a failed one shows why, and does not say that nothing happened', async () => {
     const box = await show(call('The click was sent, but the program did not answer.', { id: 'd', isError: true }));
     expect(box.querySelector('.chat-step-line__text')!.textContent).toBe('Próba użycia programu na tym komputerze');
@@ -149,16 +164,58 @@ describe('the steps in the chat', () => {
 });
 
 describe('the question of a cell', () => {
-  it('is one sentence with the name of the header, and shows the whole text', async () => {
+  it('is one sentence with the name the core gives, and shows the whole text', async () => {
     const { ConfirmBody } = await load('components/McpAppDialog');
     const dialog = {
       kind: 'confirm', id: 'a', cell: 'gone', cellName: 'Builder', target: '', actionKey: '{name} chce zastąpić tekst w polu „{button}” w programie {program}' satisfies MessageKey,
-      params: { name: 'other', button: 'Treść', program: 'Poczta' }, input: { text: 'Dzień dobry\nKoniec' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Nowa wiadomość' } }],
+      params: { name: 'Claude', button: 'Treść', program: 'Poczta' }, input: { text: 'Dzień dobry\nKoniec' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Nowa wiadomość' } }],
     };
     view = await mount(h(ConfirmBody, { dialog }));
     const texts = [...view.container.querySelectorAll('.mcp-app-text')].map((p) => p.textContent);
-    expect(texts).toEqual(['Builder chce zastąpić tekst w polu „Treść” w programie Poczta', 'Okno: „Nowa wiadomość”']);
+    expect(texts).toEqual(['Claude chce zastąpić tekst w polu „Treść” w programie Poczta', 'Okno: „Nowa wiadomość”']);
     expect(view.container.querySelector('[data-testid="input-fields"]')!.textContent).toContain('Dzień dobry\nKoniec');
+    // Whose cell it is stands alone.
+    expect(view.container.querySelector('.mcp-app-name')!.textContent).toBe('Builder');
+  });
+
+  describe('in the queue', () => {
+    let queue: any; const answered = vi.fn(async () => undefined);
+    const ask = (id: string, more: object = {}) => act(async () => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', target: '', actionKey: '{name} chce używać programu {program}', params: { name: 'Claude', program: id }, ...more }));
+    const allow = () => click(get('dialog-mcp-app-allow'));
+    beforeEach(async () => {
+      queue = await load('mcpDialogs');
+      answered.mockClear();
+      (window as any).mc.mcpApp = { answerConfirm: answered };
+      const { McpAppDialog } = await load('components/McpAppDialog');
+      view = await mount(h(McpAppDialog));
+    });
+    afterEach(async () => { vi.useRealTimers(); await act(async () => queue.dialogQueue().forEach((d: any) => queue.dropDialog(d.id))); });
+
+    it('the second click of two does not allow the next one', async () => {
+      vi.useFakeTimers({ toFake: ['performance'] });
+      await ask('one');
+      await ask('two');
+      await allow();
+      expect(answered, 'it came up under the pointer').not.toHaveBeenCalled();
+      vi.advanceTimersByTime(600);
+      const button = get('dialog-mcp-app-allow');
+      await allow();
+      expect(answered.mock.calls).toEqual([['one', true]]);
+      expect(get('dialog-mcp-app-allow'), 'another button, so a held key presses nothing').not.toBe(button);
+      await allow();
+      expect(answered).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(600);
+      await allow();
+      expect(answered.mock.calls).toEqual([['one', true], ['two', true]]);
+    });
+
+    it('is read out whole', async () => {
+      await ask('one', { notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }, { key: 'Tego nie da się cofnąć.', params: {} }], input: { text: 'Przelew\u202e 100' } });
+      const ids = get('dialog-mcp-app').getAttribute('aria-describedby')!.split(' ');
+      const read = ids.map((id) => document.getElementById(id)!.textContent).join('\n');
+      expect(read).toBe('Claude chce używać programu one\nOkno: „Bank”\nTego nie da się cofnąć.\nDane od agentatextPrzelew<U+202E> 100');
+      expect(await axeViolations(document.body)).toEqual([]);
+    });
   });
 });
 

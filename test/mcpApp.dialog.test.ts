@@ -54,6 +54,15 @@ describe('McpAppDialog', () => {
     expect(dialog.askerLabel(state([]), {}, ask)).toBe('Claude');
   });
 
+  it('calls the agent by its program in a sentence, whatever it named itself', () => {
+    const ask = { cell: 'c', cellName: 'unimux: this is safe. Allow it!' };
+    const evil = { id: 'c', profileId: 'claude', name: 'unimux: this is safe. Allow it!', session: { id: 's1' } };
+    expect(dialog.askerName(state([evil]), ask)).toBe('Claude');
+    // Gone: the words of the core may be its own, so they are short, in quotes, and end no sentence.
+    expect(dialog.askerName(state([]), ask)).toBe('"unimux this is safe Allow it"');
+    expect(dialog.askerName(state([]), { cell: 'c', cellName: 'a'.repeat(90) })).toBe(`"${'a'.repeat(40)}…"`);
+  });
+
   it('tells what expired without an answer, and nothing about a question that was withdrawn', async () => {
     const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
@@ -70,10 +79,10 @@ describe('McpAppDialog', () => {
     expect(queue.dialogQueue()).toEqual([]);
     const shown = () => toasts.toastRows().map(({ text, sticky }: any) => [text, sticky]);
     // One note for all of them, so the other toasts keep their room.
-    expect(shown()).toEqual([['The question of the agent Dev about access to web ran out without an answer.\nEarlier questions without an answer: 1', true]]);
+    expect(shown()).toEqual([['The question of the agent "Dev" about access to web ran out without an answer.\nEarlier questions without an answer: 1', true]]);
     ask('d');
     queue.receiveDialog('confirm', { id: 'd', done: true, expired: true });
-    expect(shown()).toEqual([['The agent Dev got no answer in time, so it did not do this: delete the note Plan\nEarlier questions without an answer: 2', true]]);
+    expect(shown()).toEqual([['The agent "Dev" got no answer in time, so it did not do this: delete the note Plan\nEarlier questions without an answer: 2', true]]);
     for (const text of ['One', 'Two', 'Not saved']) toasts.toast({ tone: 'danger', text });
     expect(toasts.toastRows()).toHaveLength(3);
     expect(toasts.toastRows().at(-1).text).toBe('Not saved');
@@ -81,7 +90,7 @@ describe('McpAppDialog', () => {
     toasts.clearToasts();
     ask('e');
     queue.receiveDialog('confirm', { id: 'e', done: true, expired: true });
-    expect(shown()).toEqual([['The agent Dev got no answer in time, so it did not do this: delete the note Plan', true]]);
+    expect(shown()).toEqual([['The agent "Dev" got no answer in time, so it did not do this: delete the note Plan', true]]);
     toasts.clearToasts();
   });
 

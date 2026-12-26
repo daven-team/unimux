@@ -94,9 +94,11 @@ describe('a question of unimux in a chat', () => {
     expect(ask.text('.chat-request__text')).toEqual(['Send the saved login password of the SSH host web to evil:22']);
     expect(ask.text('.chat-request__lines > div')).toEqual(['address: evil']);
     // Read out with the card, and with its title when it comes up.
-    const card = mounted!.container.querySelector('.chat-request')!;
-    const described = document.getElementById(card.getAttribute('aria-describedby')!)!;
-    expect([described.textContent, described.getAttribute('role')]).toEqual(['Send the saved login password of the SSH host web to evil:22', 'alert']);
+    const read = () => mounted!.container.querySelector('.chat-request')!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
+    expect(read().map((el) => [el.textContent, el.getAttribute('role')])).toEqual([['Send the saved login password of the SSH host web to evil:22', 'alert'], ['address: evil', null]]);
+    // Also what is said to it and what would be typed, without another question.
+    await draw({ titleKey: '{name} chce używać programu {program}', params: { name: 'Claude', program: 'Notepad' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }], input: { text: 'Pay\u202e 100' } });
+    expect(read().map((el) => el.textContent)).toEqual(['Window: “Bank”', 'text: Pay<U+202E> 100']);
   });
 
   it('says everything once', async () => {

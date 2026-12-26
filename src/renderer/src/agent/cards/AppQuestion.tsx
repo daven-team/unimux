@@ -98,7 +98,14 @@ function File({ file: { path, text, bytes, truncated, binary } }: { file: AppAsk
   );
 }
 
-/** `moreId`: the element with the other questions, which the card reads out with its title. */
+/** What the card reads out with its title: the rest of the question, what is said to it and what would be typed. */
+export function describedIds(app: AppAsk, moreId: string, tr: Tr): string | undefined {
+  const { lines, notes = [], input } = app;
+  const parts = [...(isLong(app, tr) ? [`${moreId}-question`] : []), ...(lines.length > 0 ? [moreId] : []), ...notes.map((_, i) => `${moreId}-note${i}`), ...(input ? [`${moreId}-input`] : [])];
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+/** `moreId`: the element with the other questions; the ids of the other parts begin with it ({@link describedIds}). */
 export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   const { tr } = useI18n();
   const { titleKey, params, lines, notes = [], files = [], diff, prompt } = app;
@@ -108,14 +115,14 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   const short = useMemo(() => (rest.length > 0 ? linesOf(Object.fromEntries(rest)) : null), [rest]);
   return (
     <>
-      {isLong(app, tr) && <div className="chat-request__text">{appQuestion(app, tr)}</div>}
+      {isLong(app, tr) && <div id={moreId && `${moreId}-question`} className="chat-request__text">{appQuestion(app, tr)}</div>}
       {command && <LongText className="chat-request__code" label={tr('Polecenie')} text={command} />}
       {lines.length > 0 && (
         <div id={moreId} role="alert">
           {lines.map((line, i) => <div key={i} className="chat-request__text">{visibleText(sentence(line, input, tr))}</div>)}
         </div>
       )}
-      {notes.map((note, i) => <div key={i} className="chat-request__text">{visibleText(tr(note.key as MessageKey, note.params))}</div>)}
+      {notes.map((note, i) => <div key={i} id={moreId && `${moreId}-note${i}`} className="chat-request__text">{visibleText(tr(note.key as MessageKey, note.params))}</div>)}
       {diff && <Diff text={diff} />}
       {prompt && (
         <div>
@@ -124,7 +131,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}
-      {short ? <InputLines lines={short} /> : <InputFields fields={rest} />}
+      {rest.length > 0 && <div id={moreId && `${moreId}-input`}>{short ? <InputLines lines={short} /> : <InputFields fields={rest} />}</div>}
     </>
   );
 }

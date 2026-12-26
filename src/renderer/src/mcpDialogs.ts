@@ -9,7 +9,7 @@ import type { AppState } from '../../shared/types';
 import { cellTitle } from './cellNames';
 import { visibleText } from './dashboard/scriptText';
 import { tr } from './i18n';
-import { getS, getUi } from './store';
+import { getS } from './store';
 import { dismissToast, toast, toastRows } from './ui/Toast';
 
 export type McpDialog =
@@ -34,6 +34,20 @@ export function askerLabel(s: AppState, sessionTitles: Readonly<Record<string, s
   return cellTitle(found.cell, s, sessionTitles, t);
 }
 
+/** Characters of the name of an agent in a sentence of unimux. */
+const NAME_CHARS = 40;
+
+/**
+ * How a sentence calls the asking agent: by its program, as the user named it (its profile). The name of a cell and the title of a
+ * conversation may be the words of an agent, so for a cell that is gone what the core sent stands in quotes, short and in one line.
+ */
+export function askerName(s: AppState, dialog: Pick<McpDialog, 'cell' | 'cellName'>): string {
+  const cell = findCell(s, dialog.cell)?.cell;
+  const program = cell && s.profiles.find((profile) => profile.id === cell.profileId)?.name.trim();
+  if (program) return brief(program, NAME_CHARS);
+  return `"${brief(dialog.cellName.replace(/["„”“»«.!?:;]/g, ''), NAME_CHARS)}"`;
+}
+
 /** What the agent of a confirmation wants to do. */
 export function actionText({ actionKey, params, target }: Extract<McpDialog, { kind: 'confirm' }>, t: typeof tr, shown: (value: string) => string = visibleText): string {
   return t(actionKey, Object.fromEntries(Object.entries({ ...params, target }).map(([key, value]) => [key, shown(value)])));
@@ -43,9 +57,9 @@ export function actionText({ actionKey, params, target }: Extract<McpDialog, { k
 const BRIEF_CHARS = 120;
 
 /** The start of a value in one line: a whole command would fill the window. */
-function brief(value: string): string {
+function brief(value: string, max = BRIEF_CHARS): string {
   const chars = [...visibleText(value).replace(/\s+/g, ' ').trim()];
-  return chars.length > BRIEF_CHARS ? `${chars.slice(0, BRIEF_CHARS).join('').trimEnd()}…` : chars.join('');
+  return chars.length > max ? `${chars.slice(0, max).join('').trimEnd()}…` : chars.join('');
 }
 
 /** The question in one line, for a list. */
@@ -60,7 +74,7 @@ let expiredNote: { id: number; count: number } | null = null;
  * stay would leave no room for the other toasts.
  */
 function tellExpired(dialog: McpDialog): void {
-  const name = brief(askerLabel(getS(), getUi().sessionTitles, dialog, tr));
+  const name = askerName(getS(), dialog);
   const last = dialog.kind === 'confirm'
     ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: questionText(dialog, tr) })
     : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: brief(dialog.target) });

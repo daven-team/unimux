@@ -1,10 +1,11 @@
 /**
  * An agent uses a program of this computer (unimux-app src/control): what Settings know of it, and its steps in the words of the
  * user. A step comes at the start of what the tool answered (mcp_app/computer.rs), so it is there also when the rest was cut.
+ * Agents of other makers name the calls in their own way, so their chats have no programs (unimux-mcp src/computer.rs).
  */
 import type { ChatItem } from './chatEvents';
 import { LABEL_CHARS, type StepLabel } from './labelTypes';
-import { shortText } from './secretMask';
+import { maskSecrets, shortText } from './secretMask';
 
 /** Whether an agent could begin now: `windows` this is another system, `paused` the user paused the agents, `keys` other programs hold every key that would stop it. */
 export type ControlStatus = 'ready' | 'windows' | 'paused' | 'keys';
@@ -14,8 +15,10 @@ export interface ControlStep {
   program?: string;
   /** The name of what was pressed or written in. */
   element?: string;
-  /** What was typed. */
+  /** What was typed, without what looks like a key. */
   text?: string;
+  /** It was sent, and nobody knows whether it happened. */
+  isUnsure?: boolean;
 }
 
 /** One of an agent in a cell, from the log of the control. */
@@ -44,6 +47,8 @@ export function isControl({ server, name, inputSummary }: ToolCall): boolean {
 }
 
 const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
+/** The answers of 1.3.0 test builds have it as it was typed. */
+const masked = (value: unknown): unknown => (typeof value === 'string' ? maskSecrets(value) : value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
 
 /** What a use of a program did; `null` while it runs and when nothing came back. */
@@ -51,7 +56,7 @@ export function controlStepOf(item: ToolCall): ControlStep | null {
   if (item.isError || !isControl(item)) return null;
   try {
     const step = JSON.parse(STEP.exec(item.resultSummary ?? '')?.[1] ?? 'null') as ControlStep | null;
-    return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(step.element), text: text(step.text) } : null;
+    return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(step.isUnsure === true && { isUnsure: true }) } : null;
   } catch {
     return null;
   }
@@ -61,6 +66,10 @@ type Words = (step: { program: string; element: string; text: string }) => StepL
 const NAMELESS: Partial<Record<ControlStep['kind'], Words>> = {
   pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}', params: { program } }),
   typed: ({ program }) => ({ key: 'Wpisano tekst w programie {program}', params: { program } }),
+};
+const UNSURE: Partial<Record<ControlStep['kind'], Words>> = {
+  pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}, nie wiadomo, czy zadziałało', params: { program } }),
+  typed: ({ program }) => ({ key: 'Wysłano tekst do programu {program}, nie wiadomo, czy dotarł', params: { program } }),
 };
 const WORDS: Record<ControlStep['kind'], Words> = {
   programs: () => ({ key: 'Sprawdzono otwarte programy' }),
@@ -78,6 +87,7 @@ const WORDS: Record<ControlStep['kind'], Words> = {
 export function controlLabel(step: ControlStep): StepLabel {
   const [program, element, text] = [step.program, step.element, step.text].map((value) => shortText(value ?? '', LABEL_CHARS));
   if (!program && step.kind !== 'programs' && step.kind !== 'done') return { key: 'Użyto programu na tym komputerze' };
+  if (step.isUnsure) return (UNSURE[step.kind] ?? (({ program: name }) => ({ key: 'Użyto programu {program}, nie wiadomo, czy zadziałało', params: { program: name } })))({ program, element, text });
   const isNameless = step.kind === 'typed' ? !text : !element;
   return ((isNameless && NAMELESS[step.kind]) || WORDS[step.kind])({ program, element, text });
 }
