@@ -592,6 +592,7 @@ impl AppWorkflowDeps {
             agent_ref: Some(agent_ref.into()),
             provider: Some(spec.provider),
             model: spec.model,
+            effort: spec.effort,
             permission: Some(spec.permission),
             project_id: run.project_id.clone(),
             title: Some(title_at(&self.name_of(&run.workflow_id), self.now_ms())),

@@ -603,6 +603,32 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
     (lab_over(ctx, deps, factory.clone()), factory)
 }
 
+/// The file of an agent names its model and its effort: both count for the threads nobody is there to start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_and_a_step_start_an_agent_with_the_effort_of_its_file() {
+    let (lab, factory) = lab_knowing(context("agentMode=on"), &["unimux:worker"]);
+    let agents = lab.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let text = "---\nname: worker\ndescription: Works.\nmodel: opus\nunimux:\n  effort: high\n---\nWork.\n";
+    std::fs::write(agents.join("worker.md"), text).unwrap();
+    let begins_with = |thread: String| {
+        let thread = lab.chat.thread(&ThreadId(thread)).unwrap();
+        (thread.model, thread.effort)
+    };
+    let of_the_file = (Some("opus".to_string()), Some("high".to_string()));
+
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let routine = saved(&lab.service, json!({ "kind": "agent", "agentRef": "unimux:worker", "projectId": "p" }));
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    lab.status(&routine, RunStatus::Completed).await;
+    assert_eq!(begins_with(lab.run(&routine).thread_id.unwrap()), of_the_file);
+
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = start(&lab, &save(&lab, json!([prompt("a", "unimux:worker", "")])));
+    let run = ended(&lab, &run).await;
+    assert_eq!(begins_with(run.thread_ids["unimux:worker"].clone()), of_the_file);
+}
+
 /// A run may wait for days before a step: what counts is who starts then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_does_not_start_an_agent_that_got_full_access_since_the_user_agreed() {

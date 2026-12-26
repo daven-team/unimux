@@ -4,16 +4,16 @@ use serde_json::json;
 use unimux_chat::notices::FOLDER_UNTRUSTED;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{
-    AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FolderTrust,
-    ProviderAdapter, QueuedMessage, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, TRUST_FILE,
-    ThreadFilter, ThreadId, TrustPlaces, UntrustedFolder, UserInput,
+    AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FailKind,
+    FolderTrust, LimitWindow, ProviderAdapter, QueuedMessage, RequestId, SendMode, SessionSpec, SessionStarted,
+    StartThreadRequest, TRUST_FILE, ThreadEvent, ThreadFilter, ThreadId, TrustPlaces, UntrustedFolder, UserInput,
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
 use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
-use unimux_providers::AgentTransport;
+use unimux_providers::{AgentTransport, ProviderId};
 use unimux_routines::WaitOwner;
 
 use super::starts::{CellPrompt, GRID_NAME, send_to_cell};
@@ -105,6 +105,16 @@ async fn a_thread_with_work_to_come_is_not_archived() {
         ThreadId(lab.run(&routine).thread_id.unwrap())
     };
     let (waiting, queued, plain) = (run().await, run().await, run().await);
+    // This one met a limit, and the user let it go on by itself.
+    let window = LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at: now_ms() / 1000 + 3600, label: None };
+    factory.push_turn(vec![
+        ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new(ProviderId::CLAUDE).unwrap(), windows: vec![window] }),
+        ScriptStep::EndTurn(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false }),
+    ]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    lab.status(&routine, RunStatus::Failed).await;
+    let limited = ThreadId(lab.run(&routine).thread_id.unwrap());
+    lab.chat.resume_at_reset(&limited).await.unwrap();
     let owner = WaitOwner::Thread { thread_id: waiting.0.clone() };
     let wait = lab.service.waits.create("ci", 5, owner, "p", vec![]).unwrap();
     // The process dies on the first message, and the second one waits for the user.
@@ -126,14 +136,17 @@ async fn a_thread_with_work_to_come_is_not_archived() {
     let archived = |id: &ThreadId| lab.chat.thread(id).unwrap().archived;
     wait_for("the plain thread to be archived", || archived(&plain).then_some(())).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!((archived(&waiting), archived(&queued)), (false, false));
+    assert_eq!((archived(&waiting), archived(&queued), archived(&limited)), (false, false, false));
+    assert!(lab.chat.thread(&limited).unwrap().resume_at.is_some());
     assert!(lab.chat.has_queued(&queued).await);
 
     // Nothing holds them any more.
     assert!(lab.service.waits.close(&wait.id));
     lab.chat.set_queue(&queued, Vec::new()).await.unwrap();
+    lab.chat.cancel_resume(&limited).unwrap();
     run().await;
-    wait_for("the others to be archived", || (archived(&waiting) && archived(&queued)).then_some(())).await;
+    let all = || [&waiting, &queued, &limited].into_iter().all(archived);
+    wait_for("the others to be archived", || all().then_some(())).await;
 }
 
 struct Open;
@@ -259,11 +272,11 @@ pub(super) fn lab_over(ctx: TestContext, deps: impl Into<Arc<FakeDeps>>, factory
 }
 
 impl Lab {
-    fn run(&self, routine: &Routine) -> RoutineRun {
+    pub(super) fn run(&self, routine: &Routine) -> RoutineRun {
         self.service.engine.history(&routine.id).pop().unwrap()
     }
 
-    async fn status(&self, routine: &Routine, wanted: RunStatus) {
+    pub(super) async fn status(&self, routine: &Routine, wanted: RunStatus) {
         wait_for("the end of the run", || (self.run(routine).status == wanted).then_some(())).await;
     }
 }
