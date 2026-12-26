@@ -127,6 +127,14 @@ impl DeskService {
         self.is_dock_shown.load(Ordering::Acquire)
     }
 
+    /// The windows of the dock came or went.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn dock_is(&self, is_shown: Option<bool>) {
+        if let Some(is_shown) = is_shown {
+            self.is_dock_shown.store(is_shown, Ordering::Release);
+        }
+    }
+
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
     pub fn main_shown(&self) {
         self.note(Note::MainShown);
@@ -314,6 +322,21 @@ mod run {
         }
     }
 
+    /// Whether the dock is on the screen after `order`, if that changes it.
+    fn dock_after(order: &Order) -> Option<bool> {
+        match order {
+            Order::Show(Kind::Dock, _) => Some(true),
+            Order::Hide(Kind::Dock) | Order::Destroy(Kind::Dock) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The same after what a window told: nobody orders its end then.
+    pub(super) fn dock_after_tale(kind: Kind, tale: &Tale) -> Option<bool> {
+        let is_gone = matches!(tale, Tale::BrowserGone) || kind == Kind::Dock && matches!(tale, Tale::Died(_));
+        is_gone.then_some(false)
+    }
+
     /// The shape of a window in pixels, kept while neither the shape nor the scale changes: it takes some milliseconds.
     type Region = (Shape, f64, Arc<Vec<[i32; 4]>>);
 
@@ -408,6 +431,7 @@ mod run {
         }
 
         fn told(&mut self, ctx: &Arc<AppContext>, kind: Kind, tale: Tale) {
+            ctx.desk.dock_is(dock_after_tale(kind, &tale));
             match tale {
                 Tale::Word(word) => {
                     #[cfg(all(windows, feature = "test-bridge"))]
@@ -527,11 +551,7 @@ mod run {
         fn order(&mut self, ctx: &Arc<AppContext>, order: Order) {
             #[cfg(all(windows, feature = "test-bridge"))]
             ctx.desk.test.ordered(&order);
-            match &order {
-                Order::Show(Kind::Dock, _) => ctx.desk.is_dock_shown.store(true, Ordering::Release),
-                Order::Hide(Kind::Dock) | Order::Destroy(Kind::Dock) => ctx.desk.is_dock_shown.store(false, Ordering::Release),
-                _ => {}
-            }
+            ctx.desk.dock_is(dock_after(&order));
             match order {
                 Order::Build(kind, place) => match self.app.get_webview_window(crate::windows::MAIN) {
                     Some(main) => {
@@ -643,6 +663,24 @@ mod tests {
         let known: Vec<&str> = facts.agents.iter().map(|agent| agent.agent_ref.as_str()).collect();
         assert!(known.contains(&"project:p1:bada") && known.contains(&"project:p2:bada"), "{known:?}");
         assert_eq!(known, small);
+    }
+
+    /// Closing the window asks because of the dock only while it is there: also one that died is not.
+    #[cfg(windows)]
+    #[test]
+    fn a_dock_that_died_is_not_on_the_screen() {
+        use super::super::life::Kind;
+        use super::super::window::Tale;
+        let (_dir, ctx) = context(DevOverrides::default());
+        let dock_after = |kind: Kind, tale: Tale| {
+            ctx.desk.dock_is(Some(true));
+            ctx.desk.dock_is(run::dock_after_tale(kind, &tale));
+            crate::background::alive(&ctx).dock
+        };
+        assert!(!dock_after(Kind::Dock, Tale::Died("crashed".into())));
+        assert!(!dock_after(Kind::Dock, Tale::BrowserGone));
+        assert!(dock_after(Kind::Island, Tale::Died("crashed".into())), "the island is another window");
+        assert!(dock_after(Kind::Dock, Tale::Screens));
     }
 
     #[test]
