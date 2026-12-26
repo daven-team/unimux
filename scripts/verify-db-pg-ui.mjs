@@ -110,9 +110,8 @@ try {
   await app.until(`!!${rowByText('price')}`, 'columns of items');
   check(await ev(`${rowByText('id')}?.querySelector('[data-testid="db-pk"]') !== null && ${rowByText('price')}.querySelector('[data-testid="db-type"]').textContent.startsWith('numeric')`), 'columns with types and the primary key mark');
   await ev(`(() => { const el = document.querySelector('[data-testid="db-filter"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'ord'); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await ev(`${rowByText('shop')}?.click()`);
   await app.until(`!!${rowByText('orders')} && !${rowByText('wide')}`, 'filter keeps only matching objects');
-  check(true, 'the tree filter shows matching objects');
+  check(true, 'the tree filter shows matching objects, also those of a folded schema');
   await app.setValue('[data-testid="db-filter"]', '');
   await app.until(`!!${rowByText('wide')}`, 'filter cleared');
   await app.screenshot('100-db-tree.png');
