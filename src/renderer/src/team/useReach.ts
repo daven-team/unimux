@@ -1,19 +1,14 @@
 /** Whether the agents reach unimux: without it they get no tasks and no messages. */
 import { useEffect, useState } from 'react';
 import { CUT_OFF_QUIET_MS } from '../../../shared/teamPanel';
-import { getUi, setUi, useStore } from '../store';
+import { reconnect } from '../mcpReach';
+import { getUi, useStore } from '../store';
 import { HEALTH_BASELINE } from '../teamHealth';
 
 /** `trying`: it is down and being started again. `failed`: only the user can start it. */
 export type Reach = 'ok' | 'trying' | 'failed';
 
 const RETRY_MS = 60_000;
-
-/** One try at a time. Whether it answered. */
-let trying: Promise<void> | null = null;
-export const reconnect = (): Promise<void> => (trying ??= window.mc.retryMcp()
-  .then((mcpInfo) => setUi({ mcpInfo }), () => undefined)
-  .finally(() => { trying = null; }));
 
 /** Says nothing for the first seconds of a failure. While it says that it tries again, it does. */
 export function useReach(isShown: boolean): Reach {

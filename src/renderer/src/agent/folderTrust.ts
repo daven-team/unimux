@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import type { ChatResult, UntrustedFolder } from '../../../shared/chat';
 import { tr } from '../i18n';
+import { isCutOff, reachFirst } from '../mcpReach';
 import { requestConfirm } from '../ui/ConfirmDialog';
 import { FolderTrustQuestion } from './FolderTrustQuestion';
 import { useTrustQuestion } from './trustQuestion';
@@ -17,6 +18,7 @@ const askFolderTrust = (folder: UntrustedFolder): Promise<boolean> => requestCon
 
 /** Runs a request of the user that may start an agent, again after each folder the user says yes to. */
 export async function withFolderTrust<T>(call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>> {
+  if (isCutOff()) await reachFirst();
   let asked: string | null = null;
   for (;;) {
     const result = await call();

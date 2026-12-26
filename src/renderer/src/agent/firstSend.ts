@@ -2,6 +2,7 @@
 import type { ChatResult, FolderPlace, UntrustedFolder } from '../../../shared/chat';
 import { providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
+import { isCutOff, reachFirst } from '../mcpReach';
 import { openProviderSignIn } from '../providers/signIn';
 import { getS, getUi, setUi, update, useStore } from '../store';
 import { changeContent } from './composerContent';
@@ -121,6 +122,7 @@ export async function withFirstSteps<T>({ key, provider, place }: FirstSend, cal
     useTrustQuestion.setState({ isOpen });
   };
   try {
+    if (isCutOff()) { hold(true); await reachFirst(); }
     const seemsSignedOut = providerView(provider)?.signedIn === false;
     hold(seemsSignedOut || isNoticeOpen(provider, false));
     if (seemsSignedOut && await isSignedOut(provider) && !await signInFirst(provider)) return NOT_NOW;
