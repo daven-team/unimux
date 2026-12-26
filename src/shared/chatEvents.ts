@@ -187,8 +187,9 @@ export type ThreadEvent =
   | { type: 'limits'; provider: ProviderId; windows: LimitWindow[] }
   | { type: 'turnEnded'; turnId: string; status: TurnStatus; durationMs: number }
   | { type: 'queueChanged'; items: QueuedMessage[] }
-  /** The message whose session starts first, which the queue does not have; `null` once it is somewhere else. Never in the log. */
-  | { type: 'starting'; message: QueuedMessage | null }
+  /** The message whose session starts first, which the queue does not have; `null` once it is somewhere else. Never in the log.
+   *  `origin`: who sent it, when it was not the user. */
+  | { type: 'starting'; message: QueuedMessage | null; origin?: TurnOrigin }
   /** What the provider does between its items. The next item and the end of the turn end it too. Never in the log. */
   | { type: 'activity'; activity: Activity }
   | { type: 'titleChanged'; title: string; source: TitleSource }

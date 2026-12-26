@@ -133,6 +133,6 @@ describe('what the question about the worktree of a cell says', () => {
     const closed = actions.removeCell('c1');
     (await asked()).onChoose('remove');
     await closed;
-    expect(lastToast()).toBe('Usunięto worktree, ale jego folder został na dysku: C:\\p-wt-grid-1');
+    expect(lastToast()).toBe('Usunięto worktree, ale jego folder został na dysku: p-wt-grid-1');
   });
 });

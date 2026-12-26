@@ -34,6 +34,8 @@
 .chat-queue__item.is-over { background: var(--accent-soft); }
 .chat-queue__row.ui-button { flex: 1; justify-content: flex-start; height: auto; min-height: 34px; padding: 0 var(--space-4); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; cursor: text; }
 .chat-queue__row.ui-button:hover:not(:disabled) { background: none; }
+/* Not a text to change: it opens a menu. */
+.chat-queue__row--machine.ui-button { cursor: default; }
 /* Inside the row: the list scrolls and would cut the ring. */
 .chat-queue__row.ui-button:focus-visible { outline-offset: -1px; box-shadow: none; }
 .chat-queue__row > .ui-button__label { flex: 1; }

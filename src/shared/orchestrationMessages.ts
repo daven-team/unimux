@@ -231,7 +231,7 @@ export const orchestrationMessages = {
   'Jeśli': ['If', 'Wenn', 'Si', 'Si', 'Se'],
   'W przeciwnym razie': ['Otherwise', 'Sonst', 'Si no', 'Sinon', 'Caso contrário'],
   'Agent robi swoje kroki jednego uruchomienia w tym samym wątku.': ['An agent does its steps of one run in the same thread.', 'Ein Agent erledigt seine Schritte einer Ausführung im selben Thread.', 'Un agente hace sus pasos de una ejecución en el mismo hilo.', 'Un agent effectue ses étapes d’une exécution dans le même fil.', 'Um agente faz os seus passos de uma execução no mesmo tópico.'],
-  'Krok dostaje nową komórkę w siatce „{name}”.': ['The step gets a new cell in the grid "{name}".', 'Der Schritt bekommt eine neue Zelle im Raster „{name}“.', 'El paso recibe una celda nueva en la cuadrícula «{name}».', 'L’étape reçoit une nouvelle cellule dans la grille « {name} ».', 'O passo recebe uma nova célula na grelha «{name}».'],
+  'Krok dostaje nową komórkę w siatce „{name}”.': ['The step gets a new cell in the grid “{name}”.', 'Der Schritt bekommt eine neue Zelle im Raster „{name}“.', 'El paso recibe una celda nueva en la cuadrícula «{name}».', 'L’étape reçoit une nouvelle cellule dans la grille « {name} ».', 'O passo recebe uma nova célula na grelha «{name}».'],
   'Zmienne wstawisz jako {example}.': ['Insert variables as {example}.', 'Variablen fügst du als {example} ein.', 'Inserta variables como {example}.', 'Insérez des variables sous la forme {example}.', 'Insira variáveis como {example}.'],
   // A name in {{...}}, so ASCII letters only.
   'zmienna': ['variable', 'variable', 'variable', 'variable', 'variavel'],
@@ -321,7 +321,6 @@ export const orchestrationMessages = {
   'Kto już zaczął, pracuje dalej.': ['Whoever has already begun works on.', 'Wer schon begonnen hat, arbeitet weiter.', 'Quien ya ha empezado sigue trabajando.', 'Ceux qui ont déjà commencé continuent.', 'Quem já começou continua a trabalhar.'],
   'Nie udało się zmienić przydziału: {error}': ['The assignment was not changed: {error}', 'Die Zuweisung wurde nicht geändert: {error}', 'No se cambió la asignación: {error}', 'L’attribution n’a pas été modifiée : {error}', 'A atribuição não foi alterada: {error}'],
   // The card of a worktree that stayed after its thread was archived.
-  'Usunąć worktree?': ['Remove the worktree?', 'Worktree entfernen?', '¿Eliminar el worktree?', 'Supprimer le worktree ?', 'Remover o worktree?'],
   'Worktree zostaje: pracuje w nim otwarty wątek.': ['The worktree stays: an open thread works in it.', 'Der Worktree bleibt: Ein offener Thread arbeitet darin.', 'El worktree se conserva: un hilo abierto trabaja en él.', 'Le worktree reste : un fil ouvert y travaille.', 'O worktree fica: um tópico aberto trabalha nele.'],
   'W tym worktree są inne. Najpierw usuń: {paths}': ['There are other worktrees in this one. Remove these first: {paths}', 'In diesem Worktree liegen andere. Entferne zuerst: {paths}', 'Hay otros worktrees dentro de este. Elimina primero: {paths}', 'Ce worktree en contient d’autres. Supprimez d’abord : {paths}', 'Há outros worktrees dentro deste. Remova primeiro: {paths}'],
   // A worktree of an archived thread, and the setting that gives helpers their own.

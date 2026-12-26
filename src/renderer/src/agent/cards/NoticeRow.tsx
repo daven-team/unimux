@@ -24,7 +24,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const isLast = useThreadValue(threadId, (m) => startNotice(m) === id);
   const isWaiting = useThreadValue(threadId, (m) => m.queue.length > 0);
   const requests = useThreadValue(threadId, (m) => routedHere(m, id));
-  const Routed = useContext(RoutedRequests);
+  const routed = useContext(RoutedRequests);
   const settings = useStore((st) => st.s.settings);
   const [isSending, setSending] = useState(false);
   const code = START_REFUSALS[key];
@@ -48,7 +48,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const text = tr(key as MessageKey, params);
   if (level === 'info') {
     const line = <div className="chat-notice-line">{text}</div>;
-    return Routed && requests ? <Routed ids={requests.split(',')}>{line}</Routed> : line;
+    return routed && requests ? <routed.Rows ids={requests.split(',')}>{line}</routed.Rows> : line;
   }
   const raw = code === 'versionBlocked' || code === 'versionTooOld' ? text : null;
   if (fix) return <Problem raw={raw} action={fix.action} second={fix.second} testId={`chat-notice-${id}`}>{fix.text}</Problem>;

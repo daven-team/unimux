@@ -1,12 +1,8 @@
-// Without the encryption of the system nothing secret is written to the disk: said once, with the reason in the tooltip.
+// Without the encryption of the system nothing secret is written to the disk: said once, in one sentence.
 import { useI18n } from '../../i18n';
 import { Callout } from '../../ui';
 
 export function NotKept() {
   const { tr } = useI18n();
-  return (
-    <div title={tr('Szyfrowanie systemowe jest niedostępne - klucze i hasła są trzymane tylko do zamknięcia aplikacji')}>
-      <Callout tone="warning" testId="ssh-banner-warn">{tr('Klucze i hasła znikną po zamknięciu aplikacji')}</Callout>
-    </div>
-  );
+  return <Callout tone="warning" testId="ssh-banner-warn">{tr('Bez szyfrowania systemu unimux pamięta klucze i hasła tylko do zamknięcia.')}</Callout>;
 }

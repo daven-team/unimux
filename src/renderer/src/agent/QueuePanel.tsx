@@ -1,5 +1,5 @@
 /** The messages the agent gets later, above the composer: until it is ready or done, or until the user sends them. The service owns the queue; this shows and edits it. */
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Attachment } from '../../../shared/chat';
 import type { QueuedMessage } from '../../../shared/chatEvents';
 import { machineTextOf } from '../../../shared/machineText';
@@ -238,7 +238,7 @@ function Queue({ threadId }: { threadId: string }) {
     move(id, e.key === 'ArrowUp' ? -1 : 1);
   }
 
-  function openRow(e: { clientX: number; clientY: number; currentTarget: HTMLElement; preventDefault: () => void }, item: QueuedMessage, isSendable: boolean): void {
+  function openRow(e: { clientX: number; clientY: number; currentTarget: HTMLElement; preventDefault: () => void }, item: QueuedMessage, isSendable: boolean, isMachine: boolean): void {
     e.preventDefault();
     const { id } = item;
     const at = items.indexOf(item);
@@ -247,7 +247,7 @@ function Queue({ threadId }: { threadId: string }) {
     const [x, y] = e.clientX === 0 && e.clientY === 0 ? [left, bottom] : [e.clientX, e.clientY];
     openMenu(x, y, [
       ...(isSendable ? [{ id: 'send', label: tr('Wyślij teraz'), onSelect: () => void sendNow(item) }] : []),
-      { id: 'edit', label: tr('Edytuj'), onSelect: () => setEditing(editOf(item)) },
+      ...(isMachine ? [] : [{ id: 'edit', label: tr('Edytuj'), onSelect: () => setEditing(editOf(item)) }]),
       { id: 'up', label: tr('Przesuń wyżej'), shortcut: modText('Alt+Up'), disabled: at === 0, testId: `chat-queue-up-${id}`, onSelect: () => move(id, -1) },
       { id: 'down', label: tr('Przesuń niżej'), shortcut: modText('Alt+Down'), disabled: at === items.length - 1, testId: `chat-queue-down-${id}`, onSelect: () => move(id, 1) },
       { separator: true },
@@ -341,7 +341,7 @@ function Queue({ threadId }: { threadId: string }) {
                 className={cx('chat-queue__item', drag?.id === id && 'is-dragged', drag !== null && drag.over === i && drag.id !== id && 'is-over')}
                 data-testid={`chat-queue-item-${id}`}
                 draggable
-                onContextMenu={isMachine ? undefined : (e) => openRow(e, item, isSendable)}
+                onContextMenu={(e) => openRow(e, item, isSendable, isMachine)}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', text);
@@ -361,12 +361,15 @@ function Queue({ threadId }: { threadId: string }) {
                   setDrag(null);
                 }}
               >
-                {isMachine ? <div className="chat-queue__row chat-queue__row--machine" data-row={id} tabIndex={-1}><div className="chat-queue__text">{lineOf(text)}</div></div> : <Button
-                  variant="ghost" className="chat-queue__row" data-row={id} aria-describedby={editHint} aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} testId={`chat-queue-edit-${id}`}
-                  onKeyDown={(e) => onRowKey(e, id)} onClick={() => setEditing(editOf(item))}
+                <Button
+                  variant="ghost" className={cx('chat-queue__row', isMachine && 'chat-queue__row--machine')} data-row={id}
+                  aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} onKeyDown={(e) => onRowKey(e, id)}
+                  {...(isMachine
+                    ? { 'aria-haspopup': 'menu' as const, testId: `chat-queue-row-${id}`, onClick: (e: MouseEvent<HTMLButtonElement>) => openRow(e, item, isSendable, isMachine) }
+                    : { 'aria-describedby': editHint, testId: `chat-queue-edit-${id}`, onClick: () => setEditing(editOf(item)) })}
                 >
-                  <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />
-                </Button>}
+                  {isMachine ? <div className="chat-queue__text">{lineOf(text)}</div> : <QueuedText text={text} files={attachments.map(({ path, media }) => media?.name ?? fileName(path))} />}
+                </Button>
                 <span className="chat-queue__actions">
                   {isSendable && <IconButton icon="arrow-up" size="sm" label={tr('Wyślij teraz')} testId={`chat-queue-send-${id}`} onClick={() => void sendNow(item)} />}
                   <IconButton icon="trash" size="sm" label={tr('Usuń')} testId={`chat-queue-remove-${id}`} onClick={() => remove(id)} />

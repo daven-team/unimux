@@ -37,7 +37,7 @@ export function WorktreeCard({ thread, projectPath }: { thread: ChatThread; proj
           },
         }}
       >
-        {tr('Zmiany tego agenta czekają w osobnej kopii plików, na gałęzi {branch}.', { branch: worktree.branch })}
+        {tr('Zmiany tego agenta czekają w osobnej kopii plików, na gałęzi {branch}. Zanim ją usuniesz, przenieś to, czego potrzebujesz.', { branch: worktree.branch })}
       </Problem>
     </div>
   );

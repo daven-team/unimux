@@ -1,16 +1,18 @@
 /** What unimux or another agent wrote to an agent, in one line for a person: in the conversation, in a title and in the queue. */
 import type { ChatThread } from '../../../shared/chat';
-import { FROM_LEAD, FROM_USER, machineTextOf, machineTitle, type MachineText } from '../../../shared/machineText';
+import { agentName } from '../../../shared/conductor';
+import { FROM_LEAD, FROM_USER, machineTextOf, machineTitle, type MachineText, type MemberAnswer } from '../../../shared/machineText';
 import { findCell } from '../../../shared/state';
-import { useAllChannels } from './channelIndex';
 import { nameOfAgent } from './agentDirectory';
 import { getThread } from './threadIndex';
 import { tr } from '../i18n';
+import { useChannel, useMemberName } from '../routines/memberNames';
 import { getS } from '../store';
 
-/** A title with the words of unimux as what it is about; a title somebody chose stays. Empty for an empty one. */
-export function shownTitle(title: string): string {
-  const told = machineTitle(title);
+/** A title with the words of unimux as what it is about; the one the user gave a chat stays. Empty for an empty one. */
+export function shownTitle(of: string | Pick<ChatThread, 'title' | 'titleSource'>): string {
+  const title = typeof of === 'string' ? of : of.title;
+  const told = typeof of !== 'string' && of.titleSource === 'user' ? null : machineTitle(title);
   if (!told) return title;
   const { tasks } = getS().automation;
   const task = told.id.length >= 8 ? tasks.find(({ id }) => id.startsWith(told.id)) : undefined;
@@ -38,27 +40,51 @@ function noticeLine({ items: [item, ...more] }: Extract<MachineText, { kind: 'in
   return name ? tr('Zadanie od {name}: {title}', { name, title }) : tr('Nowe zadanie: {title}', { title });
 }
 
+/** Who of a group answered, and who did not. */
+function answersLine(members: readonly MemberAnswer[], nameOf: NameOf): string {
+  const named = (isAnswer: boolean) => members.filter((m) => m.isAnswer === isAnswer).map(({ name }) => nameOf(name)).join(', ');
+  const [names, others] = [named(true), named(false)];
+  if (!others) return tr('Odpowiedzi: {names}', { names });
+  return names ? tr('Odpowiedzi: {names}. Bez odpowiedzi: {others}', { names, others }) : tr('Bez odpowiedzi: {names}', { names: others });
+}
+
 /** The first words of a text nobody typed here, with what sent it. */
 function automaticLine(text: string, thread: ChatThread | undefined): string {
   const words = text.trim().split('\n', 1)[0];
+  // Of a notice that was cut only this is left.
+  if (machineTitle(words)) return shownTitle(words);
   if (thread?.automation && thread.automation.kind !== 'conductor') return tr('Automatyzacja: {text}', { text: words });
   const by = thread?.spawn?.byThreadId === undefined ? undefined : getThread(thread.spawn.byThreadId);
   return by ? tr('Od {name}: {text}', { name: nameOfAgent(by.agentRef), text: words }) : tr('Od unimux: {text}', { text: words });
 }
 
-/** The line for `text`. `names`: what to call the members whose answers it brings. */
-export function machineLine(text: string, thread?: ChatThread, lead?: string, names: (name: string) => string = (name) => name): string {
+type NameOf = (name: string) => string;
+
+/** The line for `text`. `nameOf`: what to call the members whose answers it brings. */
+export function machineLine(text: string, thread?: ChatThread, lead?: string, nameOf: NameOf = (name) => name): string {
   const told = machineTextOf(text);
   switch (told?.kind) {
     case 'inbox': return noticeLine(told, lead);
     case 'wait': return told.isOver ? tr('Minął czas czekania: {name}', { name: told.name }) : tr('Koniec czekania: {name}', { name: told.name });
-    case 'answers': return tr('Odpowiedzi: {names}', { names: told.members.map(({ name }) => names(name)).join(', ') });
+    case 'restart': return tr('Agent uruchomiony ponownie wraca do swoich zadań');
+    case 'answers': return answersLine(told.members, nameOf);
     default: return automaticLine(text, thread);
   }
 }
 
+/** The answers name a member of the group as its file does; here it goes by the name the user knows. */
+export function useAnswerName(channelId: string | undefined): NameOf {
+  const members = useChannel(channelId)?.memberAgentRefs ?? [];
+  const nameOf = useMemberName();
+  return (name) => {
+    const ref = members.find((member) => agentName(member) === name);
+    return ref === undefined ? name : nameOf(ref);
+  };
+}
+
 /** The line, drawn again when a name or a group changes. */
-export function useMachineLine(thread: ChatThread | undefined): (text: string, names?: (name: string) => string) => string {
-  const lead = useAllChannels().find(({ id }) => id === thread?.channelId)?.leadAgentRef;
-  return (text, names) => machineLine(text, thread, lead, names);
+export function useMachineLine(thread: ChatThread | undefined): (text: string) => string {
+  const lead = useChannel(thread?.channelId)?.leadAgentRef;
+  const nameOf = useAnswerName(thread?.channelId);
+  return (text) => machineLine(text, thread, lead, nameOf);
 }

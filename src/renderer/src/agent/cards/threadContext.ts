@@ -17,6 +17,13 @@ export const CardPlace = createContext<Place | null>(null);
 /** The steps of a row the user did not allow or stopped: they end with an error, but nothing in them failed. */
 export const RefusedSteps = createContext<ReadonlySet<ChatItem>>(new Set());
 
-/** Draws who works on the requests `ids` in the place of the line that they were handed on (`routines/RequestRows.tsx`); only in the
- *  chat of the one who leads a group. */
-export const RoutedRequests = createContext<ComponentType<{ ids: readonly string[]; children: ReactNode }> | null>(null);
+export interface Routed {
+  /** Draws who works on the requests `ids` in the place of the line that they were handed on (`children`), or where no line of the
+   *  conversation tells of them (`isLoose`). */
+  Rows: ComponentType<{ ids: readonly string[]; isLoose?: boolean; children?: ReactNode }>;
+  /** The requests of the group that are not done. */
+  open: readonly string[];
+}
+
+/** Only in the chat of the one who leads a group (`routines/RequestRows.tsx`). */
+export const RoutedRequests = createContext<Routed | null>(null);

@@ -2,6 +2,7 @@
 import { useCallback, type ReactNode } from 'react';
 import type { ChatThread, UserInput } from '../../../shared/chat';
 import { ChatRowView } from './cards/ChatRowView';
+import { useLooseRequests } from './cards/LooseRequests';
 import { CompactChat } from './cards/threadContext';
 import { ChatStart, FirstSendRequest } from './ChatWelcome';
 import { Composer } from './Composer';
@@ -17,7 +18,9 @@ function ThreadMessages({ thread }: { thread: ChatThread }) {
   const threadId = thread.id;
   const renderRow = useCallback((row: ChatRow) => <ChatRowView threadId={threadId} row={row} />, [threadId]);
   const isEmpty = useThreadValue(threadId, isBlank);
-  if (isEmpty && !thread.archived && !isStarting(thread)) {
+  // The group works on something that was asked in another chat.
+  const hasRequests = useLooseRequests(threadId) !== '';
+  if (isEmpty && !hasRequests && !thread.archived && !isStarting(thread)) {
     return (
       <>
         <ReadFailureNote threadId={threadId} />

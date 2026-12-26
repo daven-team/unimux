@@ -5,7 +5,7 @@
 import type { Attachment, PersistedEvent, ThreadPage } from '../../../shared/chat';
 import type { ChatMedia } from '../../../shared/chatMedia';
 import type {
-  Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
+  Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnOrigin, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
 import { machineTextOf } from '../../../shared/machineText';
@@ -48,6 +48,9 @@ export type Entry =
   | { kind: 'turnEnd'; turnId: string; status: TurnStatus; durationMs: number; usage: UsageInfo | null; /** When it ended. */ at?: number; /** The end of unimux stopped it, not the user. */ isCutOff?: true }
   | { kind: 'notice'; id: string; level: NoticeLevel; key: string; params: Record<string, string>; at?: number };
 
+/** The message whose session starts; `isAutomatic` as in an entry of the user. */
+export type StartingMessage = QueuedMessage & { isAutomatic?: true };
+
 /** What the provider does between its items, since `at`. */
 export type LiveActivity = Exclude<Activity, { kind: 'none' }> & { at: number };
 
@@ -61,7 +64,7 @@ export interface ThreadModel {
   entries: ReadonlyMap<string, Entry>;
   queue: readonly QueuedMessage[];
   /** The message whose session starts first: in no queue, and no entry before its turn begins. */
-  starting: QueuedMessage | null;
+  starting: StartingMessage | null;
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
@@ -165,6 +168,8 @@ interface Memory {
   nextKey: string | null;
 }
 
+const isByProgram = (origin: TurnOrigin): boolean => origin !== 'user' && origin !== 'queue';
+
 type Model = ThreadModel & { readonly memory: Memory };
 
 /** The turn that runs, as far as the thread is known here. */
@@ -193,6 +198,9 @@ const isOpenQuestion = (e: Entry | undefined): boolean => e?.kind === 'item' && 
 /** Nobody answered the request in time, so the agent did without. A question stays open below the chat after its time, and can still be answered; only one for a secret has to be asked again. */
 const isUnanswered = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome?.by === 'timeout'
   && (e.request.kind !== 'question' || !!e.request.questions?.some(({ secret }) => secret));
+/** No words of the user: who began the turn says so, or the words of unimux themselves. */
+export const isMachineEntry = ({ text, isAutomatic }: { text: string; isAutomatic?: true }): boolean => isAutomatic === true || machineTextOf(text) !== null;
+
 const isPending = (e: Entry | undefined): boolean => e?.kind === 'approval' && e.outcome === null || isOpenQuestion(e);
 
 /** The turn in an item id the service made (`<threadId>:<seq>:<n>`); `null` for a provider's own id. */
@@ -305,7 +313,7 @@ class Draft {
   /** An automation began the turn, and its message comes next. */
   isAutomatic: boolean;
   queue: readonly QueuedMessage[];
-  starting: QueuedMessage | null;
+  starting: StartingMessage | null;
   caps: AdapterCaps | null;
   model: string | null;
   working: boolean;
@@ -370,14 +378,15 @@ class Draft {
         this.working = true;
         this.resumedAt = null;
         this.openTurn = e.turnId;
-        this.isAutomatic = e.origin !== 'user' && e.origin !== 'queue';
+        this.isAutomatic = isByProgram(e.origin);
         break;
       case 'userMessage': {
         const turnId = turnOfItemId(this.base.threadId, e.itemId) ?? this.openTurn;
-        this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at, ...(this.isAutomatic && { isAutomatic: true as const }) });
+        // An automation writes only the message that begins its turn, and an agent may begin one without any: the next is of the user.
+        const isAutomatic = this.isAutomatic && e.itemId === `${this.openTurn}:0`;
+        this.put(e.itemId, { kind: 'user', id: e.itemId, turnId, text: e.text, attachments: e.attachments, at, ...(isAutomatic && { isAutomatic: true as const }) });
         // Its turn begins; the service says so with the next event.
         if (this.starting?.text === e.text) this.starting = null;
-        // An automation writes only the message that begins its turn.
         this.isAutomatic = false;
         break;
       }
@@ -433,7 +442,7 @@ class Draft {
         this.queue = e.items;
         break;
       case 'starting':
-        this.starting = e.message;
+        this.starting = e.message && e.origin && isByProgram(e.origin) ? { ...e.message, isAutomatic: true } : e.message;
         break;
       case 'activity':
         if (e.activity.kind === 'none') this.endActivity(at);
@@ -1205,16 +1214,25 @@ function repeatedNotices(m: ThreadModel): ReadonlySet<string> {
 
 const ROUTED_KEY = 'Przekazuję do: {names}';
 
+/** The requests of a group the notice `id` tells of; an earlier build did not say which they are. */
+function requestsAt(m: ThreadModel, id: string): string[] {
+  const entry = m.entries.get(id);
+  return entry?.kind === 'notice' && entry.key === ROUTED_KEY ? entry.params?.requests?.split(',').filter(Boolean) ?? [] : [];
+}
+
 /** The requests of a group whose rows stand at the notice `id`: at the newest one that says to whom they went. */
 export function routedHere(m: ThreadModel, id: string): string {
-  const entry = m.entries.get(id);
-  const ids = entry?.kind === 'notice' && entry.key === ROUTED_KEY ? entry.params?.requests?.split(',').filter(Boolean) ?? [] : [];
+  const ids = requestsAt(m, id);
   if (ids.length === 0) return '';
-  const later = new Set(m.order.slice(m.order.indexOf(id) + 1).flatMap((key) => {
-    const other = m.entries.get(key);
-    return other?.kind === 'notice' && other.key === ROUTED_KEY ? other.params?.requests?.split(',') ?? [] : [];
-  }));
+  const later = new Set(m.order.slice(m.order.indexOf(id) + 1).flatMap((key) => requestsAt(m, key)));
   return ids.filter((request) => !later.has(request)).join(',');
+}
+
+/** Those of `open` no notice held here tells of: it stands further up or in another chat, or an earlier build wrote it. */
+export function looseRequests(m: ThreadModel, open: readonly string[]): string {
+  if (open.length === 0 || !m.loaded || m.hasNewer) return '';
+  const told = new Set(m.order.flatMap((key) => requestsAt(m, key)));
+  return open.filter((id) => !told.has(id)).join(',');
 }
 
 /** A pause this long before a message of the user is worth a word. */
@@ -1361,7 +1379,7 @@ function rowKind(entry: Exclude<Entry, { kind: 'turnEnd' }>): RowKind {
   switch (entry.kind) {
     case 'item': return ITEM_ROWS[entry.item.kind];
     case 'approval': return entry.request.kind === 'question' ? 'question' : 'approval';
-    case 'user': return entry.isAutomatic || machineTextOf(entry.text) ? 'automatic' : 'user';
+    case 'user': return isMachineEntry(entry) ? 'automatic' : 'user';
     default: return entry.kind;
   }
 }
