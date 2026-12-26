@@ -206,6 +206,11 @@ async fn an_agent_starts_and_follows_the_workflows_of_its_project() {
     assert!(elsewhere.contains("Workflow not found"), "{elsewhere}");
     assert_eq!(lab.call_as("c2", json!({ "action": "list" })).await.unwrap(), json!({ "workflows": [] }));
 
+    // Claude asked nothing about the run because an agent of it had full access, and by now none has.
+    let owed = crate::mcp_app::tests::call("workflows", "run", run(json!(["branch=main"])));
+    crate::mcp_app::tests::owes_and_asks(&lab.bridge, &lab.sent, AppCall { cell: "c1".into(), ..owed }).await;
+    assert!(lab.workflows().runner.runs(None).is_empty());
+
     let started = lab.call(run(json!(["branch=main=1"]))).await.unwrap();
     let status = json!({ "action": "status", "runId": started["runId"] });
     let runner = lab.workflows().runner.clone();

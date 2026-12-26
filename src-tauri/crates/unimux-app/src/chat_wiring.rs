@@ -280,15 +280,16 @@ impl ApprovalBridge for ChatApprovalBridge {
             let (id, own) = (thread.id.0.clone(), call.clone());
             // It reads the agent files.
             let vouched = tokio::task::spawn_blocking(move || vouch::vouches(&ctx, &thread, &own)).await.unwrap_or(false);
-            if !vouched || !matches!(call.pass, Pass::AsksItself | Pass::MayAsk) {
+            if !matches!(call.pass, Pass::AsksItself | Pass::MayAsk) {
                 return vouched;
             }
             let Some(tools) = tools else { return false };
-            if call.pass == Pass::MayAsk && !own_question::is_sure(&tools, &id, call.clone()).await {
-                return false;
+            let asks = vouched && (call.pass == Pass::AsksItself || own_question::is_sure(&tools, &id, call.clone()).await);
+            let promised = asks && tools.promise_question(&id, &call);
+            if !promised {
+                tools.forget_late_promises(&id, &call);
             }
-            tools.promise_question(&id, &call);
-            true
+            promised
         }
         .boxed()
     }

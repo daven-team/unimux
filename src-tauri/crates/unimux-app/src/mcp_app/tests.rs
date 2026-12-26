@@ -71,6 +71,22 @@ pub(crate) fn call(group: &str, action: &str, args: Value) -> AppCall {
     }
 }
 
+/// Runs a call that owes a question about something the handler asks nothing about: the user says no to the question that comes
+/// all the same.
+pub(crate) async fn owes_and_asks(bridge: &Arc<AppBridge>, sent: &Sent, call: AppCall) {
+    use unimux_mcp::apptools::{find, registry::CONFIRM_ANY};
+    call.owed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (def, name) = (find(&call.group, &call.action).unwrap(), format!("{} {}", call.group, call.action));
+    sent.lock().clear();
+    let answer = async {
+        let question = sent_event(sent, "mcp:confirm").await;
+        assert_eq!((&question["actionKey"], &question["params"]["name"]), (&json!(CONFIRM_ANY), &json!(name)));
+        bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+    };
+    let (result, ()) = tokio::join!(AppActions::run(&**bridge, call, def), answer);
+    assert_eq!(result, Ok(json!({ "denied": true })), "{name}");
+}
+
 /// The last event of a name.
 pub(crate) fn last(sent: &Sent, event: &str) -> Option<Value> {
     sent.lock().iter().rev().find(|(e, _)| e == event).map(|(_, p)| p.clone())
@@ -464,6 +480,7 @@ async fn the_dialog_names_keys_and_public_repositories() {
     let c = call("ssh", "installKey", json!({ "action": "installKey", "hostId": host, "keyId": key_id }));
     let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "web")).await.unwrap();
     assert_eq!(text.target, "web (root@10.0.0.5:2222)");
+    assert_eq!(text.pinned["endpoint"], "web (root@10.0.0.5:2222)", "the run installs nowhere else");
     let def = find("git", "publish").unwrap();
     let publish = |private: Option<bool>| {
         let mut args = json!({ "action": "publish", "projectId": "p", "name": "acme-internal" });

@@ -133,8 +133,8 @@ impl AppActions for FakeApp {
             said
         })
     }
-    fn owes_question(&self, _call: &AppCall) -> bool {
-        self.owed.swap(false, SeqCst)
+    fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
+        Ok(self.owed.swap(false, SeqCst))
     }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));

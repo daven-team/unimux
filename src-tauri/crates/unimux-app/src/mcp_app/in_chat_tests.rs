@@ -9,17 +9,18 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
 use unimux_chat::{AdapterCaps, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, UserInput};
 use unimux_core::dev_overrides::DevOverrides;
-use unimux_mcp::OpError;
 use unimux_mcp::approval::{WithApproval, thread_key};
 use unimux_mcp::apptools::{AppTools, NO_ANSWER};
 use unimux_mcp::host::plain_ctx;
 use unimux_mcp::tools::{NoTools, ToolHost};
+use unimux_mcp::{AppActions, AppCall, OpError};
 
 use super::*;
 use crate::chat_wiring::ChatApprovalBridge;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::mcp_app::db_query::tests::nth_confirm;
 use crate::mcp_app::tests::{EVENT_WAIT, Member, Sent, bridge_over, last, sent_event};
+use crate::mcp_app::{PROMISE_KEPT, PROMISES_MOST, TOO_LATE, own_question};
 
 const MINE: &str = "11111111-1111-4111-8111-111111111111";
 const OTHER: &str = "22222222-2222-4222-8222-222222222222";
@@ -89,7 +90,7 @@ fn sh(dir: &Path, args: &[&str]) {
 /// A vault with one key. It says nothing of saved passwords, so every login may have one.
 fn vault(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>) {
     r.invoke("ssh:vault:info", |_| async {
-        Ok(json!({ "keys": [{ "id": KEY, "label": "laptop", "fingerprint": "SHA256:x" }] }))
+        Ok(json!({ "keys": [{ "id": KEY, "label": "laptop", "fingerprint": "SHA256:x", "publicKey": "ssh-ed25519 AAAA" }] }))
     });
 }
 
@@ -297,6 +298,7 @@ async fn a_text_for_another_chat_names_it_by_its_title() {
     let open = card(&lab.chat).await;
     let ask = asked_of(&open);
     assert_eq!((&ask["target"], &ask["params"]["item"]), (&json!("Review"), &json!("Deploy")));
+    assert_eq!(ask["prompt"], "old", "all that goes out");
     assert_eq!(ask["input"], json!({ "action": "send", "threadId": "Review" }), "names, no IDs");
     answer(&lab.chat, &open, true, None).await;
     lab.window_answers().await;
@@ -351,9 +353,12 @@ async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
         ("library", json!({ "action": "update", "itemId": "s", "text": "new" }), true),
         ("library", json!({ "action": "update", "itemId": "s", "name": "New" }), false),
         ("library", json!({ "action": "send", "itemId": "s", "cellId": "plain" }), true),
-        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE }), false),
+        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE }), true),
+        ("library", json!({ "action": "send", "itemId": "gone", "threadId": MINE }), false),
         ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c", "scope": "user" }), true),
-        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" }), false),
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" }), true),
+        ("skills", json!({ "action": "update", "skillRef": "user:gone", "body": "c" }), false),
+        ("agents", json!({ "action": "create", "name": "a", "description": "b", "instructions": "c" }), true),
         ("grids", json!({ "action": "restore", "archivedId": "gone" }), false),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": full }), true),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty }), false),
@@ -452,6 +457,14 @@ async fn a_push_says_how_many_commits_go_out() {
     let refused = pushing.await.unwrap().unwrap_err().describe();
     assert!(refused.contains("with 2 new commits, but this would push") && refused.contains("with 3 new commits"), "{refused}");
 
+    // As many, but another one.
+    let pushing = lab.call("git", push.clone());
+    let open = card(&lab.chat).await;
+    sh(&project, &["commit", "-q", "--allow-empty", "--amend", "-m", "five"]);
+    answer(&lab.chat, &open, true, None).await;
+    let refused = pushing.await.unwrap().unwrap_err().describe();
+    assert!(refused.contains("with 3 new commits (other commits)"), "{refused}");
+
     let pushing = lab.call("git", push);
     let open = card(&lab.chat).await;
     assert_eq!(asked_of(&open)["params"]["count"], "3");
@@ -495,38 +508,136 @@ async fn a_call_without_the_card_of_claude_is_asked_about_whatever_changed_since
     }
 }
 
-/// The same for every action that asks only sometimes, with arguments it asks nothing about.
+/// The same for every action that asks only sometimes. Where there are arguments it asks nothing about, those.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_action_that_asks_sometimes_asks_when_it_owes_a_question() {
-    use unimux_mcp::unasked::{OwnCall, Pass};
+    use unimux_mcp::apptools::registry::CONFIRM_ANY;
+    use unimux_mcp::unasked::{OwnCall, Pass, left_to_unimux};
     let lab = lab(json!({})).await;
     lab.repository();
     let (empty, new) = (lab.files.path().join("empty"), lab.files.path().join("new"));
     std::fs::create_dir(&empty).unwrap();
-    for (tool, args) in [
+    let skill = lab.files.path().join("project/.claude/skills/lint");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: lint\ndescription: Lints.\n---\n\nLint.\n").unwrap();
+    std::fs::create_dir_all(lab.ctx.data_dir.join("agents")).unwrap();
+    std::fs::write(lab.ctx.data_dir.join("agents/tester.md"), "---\nname: tester\ndescription: Tests.\n---\nTest.\n").unwrap();
+    std::fs::write(lab.files.path().join("project/n.js"), "1").unwrap();
+    // A checkout asks nothing in a clean folder.
+    std::fs::write(lab.files.path().join("project/.git/info/exclude"), "*\n").unwrap();
+    dashboard::put_card(&lab, "c", Some("p"));
+    // With an action whose every change is asked about, the question is its own.
+    let own = [
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" })),
+        ("agents", json!({ "action": "create", "name": "a", "description": "b", "instructions": "c" })),
+        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE })),
+        ("dashboard", json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900 })),
+    ];
+    let without = [
         ("databases", json!({ "action": "query", "connectionId": "d", "sql": "SELECT 1" })),
         ("databases", json!({ "action": "update", "connectionId": "d", "group": "live" })),
+        ("ssh", json!({ "action": "addHost", "label": "new", "address": "new.example" })),
         ("ssh", json!({ "action": "updateHost", "hostId": "h", "label": "web 2" })),
         ("library", json!({ "action": "update", "itemId": "s", "name": "New" })),
-        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE })),
         ("grids", json!({ "action": "restore", "archivedId": "gone" })),
-        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" })),
+        ("skills", json!({ "action": "update", "skillRef": "project:p:lint", "body": "Lint." })),
+        ("skills", json!({ "action": "enable", "skillRef": "project:p:lint" })),
+        ("agents", json!({ "action": "update", "agentRef": "unimux:tester", "description": "Tests." })),
         ("agents", json!({ "action": "start", "agentRef": "builtin:claude", "prompt": "Go." })),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty })),
         ("git", json!({ "action": "init", "dir": new })),
         ("git", json!({ "action": "checkout", "branch": "x", "create": true })),
-    ] {
-        lab.bridge.promise_question(MINE, &OwnCall { tool: tool.into(), pass: Pass::MayAsk, args: args.clone() });
+    ];
+    let mut asked: std::collections::BTreeSet<(String, String)> = Default::default();
+    for (is_plain, (tool, args)) in own.map(|call| (false, call)).into_iter().chain(without.map(|call| (true, call))) {
+        assert!(lab.bridge.promise_question(MINE, &OwnCall { tool: tool.into(), pass: Pass::MayAsk, args: args.clone() }));
         let running = lab.call(tool, args.clone());
         until("a card", || running.is_finished() || !lab.chat.pending_all().is_empty()).await;
         assert!(!running.is_finished(), "{tool} {args}: {:?}", running.await);
         let open = card(&lab.chat).await;
-        let name = format!("{tool} {}", args["action"].as_str().unwrap());
-        assert_eq!(asked_of(&open)["params"]["name"], name);
+        let action = args["action"].as_str().unwrap();
+        let ask = asked_of(&open);
+        assert_eq!(ask["actionKey"] == CONFIRM_ANY, is_plain, "{ask}");
+        assert!(!is_plain || ask["params"]["name"] == format!("{tool} {action}"), "{ask}");
         answer(&lab.chat, &open, false, None).await;
         assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })), "{tool} {args}");
+        asked.insert((tool.into(), action.into()));
     }
     assert!(!new.exists());
+    assert!(last(&lab.sent, "mcp:app-action").is_none());
+    // These have the same proof with their own labs: a_run_that_owes_a_question_asks (routines_tests.rs) and
+    // an_agent_starts_and_follows_the_workflows_of_its_project (workflows_tests.rs).
+    for (group, action) in [("routines", "runNow"), ("workflows", "run")] {
+        asked.insert((group.into(), action.into()));
+    }
+    let all = left_to_unimux(Pass::MayAsk).map(|(group, action)| (group.to_string(), action.to_string())).collect();
+    assert_eq!(asked, all, "a new action that asks only sometimes: prove here that it asks when it owes a question");
+}
+
+/// One promise is good for one call: the thread, the tool and every argument have to be the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_is_kept_for_its_own_call_only_and_once() {
+    use unimux_mcp::apptools::find;
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    let args = json!({ "action": "updateHost", "hostId": "h", "label": "web 2" });
+    let owes = |cell: &str, group: &str, args: &Value| {
+        assert!(find(group, args["action"].as_str().unwrap()).is_some());
+        let call = AppCall { cell: cell.into(), ..crate::mcp_app::tests::call(group, "updateHost", args.clone()) };
+        lab.bridge.owes_question(&call)
+    };
+    let own = OwnCall { tool: "ssh".into(), pass: Pass::MayAsk, args: args.clone() };
+    assert!(lab.bridge.promise_question(MINE, &own));
+    let mine = thread_key(MINE);
+    assert_eq!(owes(&thread_key(OTHER), "ssh", &args), Ok(false), "another thread");
+    assert_eq!(owes(MINE, "ssh", &args), Ok(false), "a cell with the same ID");
+    let mut other = args.clone();
+    other["label"] = json!("web 3");
+    assert_eq!(owes(&mine, "ssh", &other), Ok(false), "other arguments");
+    other = args.clone();
+    other["notes"] = json!("x");
+    assert_eq!(owes(&mine, "ssh", &other), Ok(false), "one argument more");
+    assert_eq!(owes(&mine, "ssh", &args), Ok(true), "its own call");
+    assert_eq!(owes(&mine, "ssh", &args), Ok(false), "once");
+
+    // Unimux keeps so many of them, and Claude asks about the rest.
+    let kept = (0..200).filter(|_| lab.bridge.promise_question(MINE, &own)).count();
+    assert_eq!(kept, PROMISES_MOST);
+    assert!(!lab.passes("library", json!({ "action": "update", "itemId": "s", "text": "new" })).await);
+    assert!(lab.bridge.promise_question(OTHER, &own), "another thread has its own");
+}
+
+/// A call that comes long after nobody was asked about it does not run, and is asked about like any other once it comes again.
+#[tokio::test(start_paused = true)]
+async fn a_call_that_comes_too_late_is_refused() {
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    let args = json!({ "action": "updateHost", "hostId": "h", "label": "web 2" });
+    let own = OwnCall { tool: "ssh".into(), pass: Pass::MayAsk, args: args.clone() };
+    assert!(lab.bridge.promise_question(MINE, &own));
+    tokio::time::sleep(PROMISE_KEPT).await;
+    assert_eq!(lab.call("ssh", args.clone()).await.unwrap(), Err(OpError::message(TOO_LATE)));
+    assert!(lab.chat.pending_all().is_empty());
+    assert!(last(&lab.sent, "mcp:app-action").is_none(), "nothing changed");
+
+    // The card of Claude is the question about this one, whatever was promised long ago about a call that never came.
+    assert!(lab.bridge.promise_question(MINE, &own));
+    tokio::time::sleep(PROMISE_KEPT).await;
+    assert!(!lab.passes("ssh", args.clone()).await);
+    let updating = lab.call("ssh", args);
+    lab.window_answers().await;
+    assert_eq!(updating.await.unwrap(), Ok(json!({ "done": true })));
+}
+
+/// An action nobody sorted never goes without the card of Claude.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_action_is_never_vouched_for() {
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    for (tool, action) in [("git", "rebase"), ("nothing", "list"), ("projects", "create"), ("waits", "create")] {
+        let own = OwnCall { tool: tool.into(), pass: Pass::MayAsk, args: json!({ "action": action }) };
+        assert!(!own_question::is_sure(&lab.bridge, MINE, own).await, "{tool} {action}");
+    }
 }
 
 /// The question about the trust in a folder says nothing of the act, so that one is still asked about.
@@ -537,7 +648,7 @@ async fn the_trust_in_a_folder_does_not_settle_the_question_about_the_act() {
     let lab = lab(json!({})).await;
     sh(&lab.repository(), &["config", "core.sshCommand", "calc"]);
     let checkout = json!({ "action": "checkout", "branch": "x", "create": true });
-    lab.bridge.promise_question(MINE, &OwnCall { tool: "git".into(), pass: Pass::MayAsk, args: checkout.clone() });
+    assert!(lab.bridge.promise_question(MINE, &OwnCall { tool: "git".into(), pass: Pass::MayAsk, args: checkout.clone() }));
     let switching = lab.call("git", checkout);
     let trust = card(&lab.chat).await;
     assert_eq!(asked_of(&trust)["actionKey"], CONFIRM_GIT_TRUST);
@@ -564,7 +675,7 @@ mod dashboard {
         DashboardService::get_or_start(&lab.ctx).unwrap().apply(change, &me).unwrap();
     }
 
-    fn put_card(lab: &Lab, id: &str, project: Option<&str>) {
+    pub(super) fn put_card(lab: &Lab, id: &str, project: Option<&str>) {
         let body = CardBody::Text { markdown: "x".into() };
         let project_id = project.map(str::to_string);
         let (title, request) = (format!("Card {id}"), String::new());

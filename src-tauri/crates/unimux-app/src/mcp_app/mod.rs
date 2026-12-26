@@ -48,10 +48,11 @@ mod usage_threads_tests;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use unimux_chat::ThreadFilter;
 use unimux_core::i18n::translate;
 use unimux_ipc::{Call, Caller, Reply, Scope};
@@ -88,8 +89,11 @@ struct Promised {
     at: Instant,
 }
 
-/// Claude runs a call right after it heard that it may; the rest of a promise nobody came back for goes after this time.
-const PROMISE_KEPT: Duration = Duration::from_secs(60 * 60);
+/// Claude runs a call right after it heard that it may. One that comes later than this is refused: nobody was asked about it.
+const PROMISE_KEPT: Duration = Duration::from_secs(10 * 60);
+/// The most promises of one thread that wait for their call: with more of them the card of Claude stays.
+const PROMISES_MOST: usize = 50;
+const TOO_LATE: &str = "Nobody was asked about this call in time, so it did not run. Call the tool again.";
 
 /// Nobody answered a question in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +164,16 @@ pub struct AppBridge {
     promised: Mutex<Vec<Promised>>,
 }
 
+impl Promised {
+    fn is_about(&self, actor: &str, group: &str, args: &Value) -> bool {
+        self.actor == actor && self.group == group && self.args == *args
+    }
+
+    fn is_late(&self) -> bool {
+        self.at.elapsed() >= PROMISE_KEPT
+    }
+}
+
 impl AppBridge {
     pub fn new(
         ctx: &Arc<AppContext>,
@@ -199,12 +213,22 @@ impl AppBridge {
         self.ctx.upgrade().ok_or_else(|| OpError::message("unimux is closing."))
     }
 
-    /// Unimux will ask about this call of the thread, so Claude did not: the call asks then, whatever changed before it came.
-    pub fn promise_question(&self, thread: &str, own: &OwnCall) {
+    /// Unimux will ask about this call of the thread, so Claude does not: the call asks then, whatever changed before it came.
+    /// False when unimux cannot keep one more such promise: then Claude has to ask.
+    pub fn promise_question(&self, thread: &str, own: &OwnCall) -> bool {
         let promise = Promised { actor: thread_key(thread), group: own.tool.clone(), args: own.args.clone(), at: Instant::now() };
         let mut promised = self.promised.lock();
-        promised.retain(|p| p.at.elapsed() < PROMISE_KEPT);
-        promised.push(promise);
+        let has_room = promised.iter().filter(|p| p.actor == promise.actor).count() < PROMISES_MOST;
+        if has_room {
+            promised.push(promise);
+        }
+        has_room
+    }
+
+    /// Claude asks about this call of the thread itself, so an old promise about the same words is of a call that never came.
+    pub fn forget_late_promises(&self, thread: &str, own: &OwnCall) {
+        let actor = thread_key(thread);
+        self.promised.lock().retain(|p| !(p.is_late() && p.is_about(&actor, &own.tool, &own.args)));
     }
 
     /// The current state (read fresh for every use).
@@ -224,8 +248,12 @@ impl AppBridge {
         }
     }
 
-    /// Runs a window action in the main window (with the caller's project as its default).
+    /// Runs a window action in the main window (with the caller's project as its default). A call that still owes a question
+    /// asks it here at the latest.
     pub async fn window(&self, call: &AppCall) -> Result<Value, OpError> {
+        if !self.ask_if(call, Gate::Confirm, None).await? {
+            return Ok(json!({ "denied": true }));
+        }
         let project = caller::caller_of(self, &call.cell).await.and_then(|c| c.project_id);
         self.window.run(call, project).await
     }
@@ -450,11 +478,14 @@ impl AppActions for AppBridge {
         })
     }
 
-    fn owes_question(&self, call: &AppCall) -> bool {
+    fn owes_question(&self, call: &AppCall) -> Result<bool, OpError> {
         let mut promised = self.promised.lock();
-        let is_it = |p: &Promised| p.actor == call.cell && p.group == call.group && p.args == call.args;
-        let found = promised.iter().position(|p| is_it(p) && p.at.elapsed() < PROMISE_KEPT);
-        found.map(|at| promised.remove(at)).is_some()
+        // The newest: an older one may be of a call that never came.
+        let found = promised.iter().rposition(|p| p.is_about(&call.cell, &call.group, &call.args));
+        match found.map(|at| promised.remove(at)) {
+            Some(promise) if promise.is_late() => Err(OpError::message(TOO_LATE)),
+            found => Ok(found.is_some()),
+        }
     }
 
     fn changes(&self, def: &'static ActionDef, args: &Value) -> bool {
@@ -511,7 +542,8 @@ impl AppActions for AppBridge {
                     let host = unimux_ssh::session::find_host(&state, &arg("hostId"));
                     let target = host.map_or(text.target.clone(), |h| ssh_probe::endpoint_name(h, &state));
                     let key = ssh::key_name(&me, &arg("keyId")).await.unwrap_or_else(|| arg("keyId"));
-                    return Ok(ConfirmText { target, ..text }.with("key", key));
+                    let pin = ssh_probe::install_pin_of(&me, &call).await?;
+                    return Ok(ConfirmText { target, ..text }.with("key", key).pin(pin));
                 }
                 ("skills", "update" | "enable" | "disable" | "delete") => Some(skills::named(&me, &arg("skillRef")).await?),
                 ("mcpServers", _) => return mcp_servers::describe(&me, &call, text),

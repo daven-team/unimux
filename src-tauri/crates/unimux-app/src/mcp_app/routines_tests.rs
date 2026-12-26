@@ -306,6 +306,16 @@ async fn an_agent_sees_and_changes_only_the_routines_of_its_project() {
     assert!(lab.routines().is_empty());
 }
 
+/// Claude asked nothing about the run because its agent had full access, and by now it has not.
+#[tokio::test]
+async fn a_run_that_owes_a_question_asks() {
+    let lab = lab();
+    let mine = lab.saved(json!({}));
+    let run = crate::mcp_app::tests::call("routines", "runNow", json!({ "action": "runNow", "routineId": mine.id }));
+    crate::mcp_app::tests::owes_and_asks(&lab.bridge, &lab.sent, AppCall { cell: "c1".into(), ..run }).await;
+    assert!(lab.service().engine.history(&mine.id).is_empty());
+}
+
 #[tokio::test]
 async fn an_agent_runs_a_routine_only_while_they_are_on() {
     let lab = lab();

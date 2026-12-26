@@ -297,9 +297,10 @@ pub trait AppActions: Send + Sync + 'static {
         false
     }
     /// Whether the provider of an Agent mode thread left out its own question about this call because unimux would ask
-    /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call.
-    fn owes_question(&self, _call: &AppCall) -> bool {
-        false
+    /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call;
+    /// an error refuses a call that comes too long after.
+    fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
+        Ok(false)
     }
     /// The project of an Agent mode thread (its token key); the state has only those of the cells.
     fn thread_project(&self, _actor: &str) -> Option<String> {
@@ -623,13 +624,6 @@ impl AppTools {
         // A read whose arguments change something (a query that writes) runs the way a change does.
         let changes = def.gate == Gate::Read && self.app.changes(def, &parsed);
         let gate = if changes { Gate::Write } else { def.gate };
-        if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
-            return fail(crate::service::PAUSED);
-        }
-        if let Some(text) = refused(&*self.app, &state, &cell, def, &parsed) {
-            return fail(text);
-        }
-        let target = target_of(&state, &cell, def, &parsed);
         let mut call = AppCall {
             cell: cell.clone(),
             group: def.group.to_string(),
@@ -643,7 +637,15 @@ impl AppTools {
             gone: CancellationToken::new(),
             owed: Arc::default(),
         };
-        let owed = self.app.owes_question(&call);
+        // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
+        let owed = self.app.owes_question(&call)?;
+        if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
+            return fail(crate::service::PAUSED);
+        }
+        if let Some(text) = refused(&*self.app, &state, &cell, def, &call.args) {
+            return fail(text);
+        }
+        let target = target_of(&state, &cell, def, &call.args);
         call.owed.store(owed, Ordering::SeqCst);
         let is_thread = cell.starts_with(THREAD_ACTOR_PREFIX);
         if gate == Gate::Read {

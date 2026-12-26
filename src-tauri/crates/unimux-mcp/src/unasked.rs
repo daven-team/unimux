@@ -86,7 +86,7 @@ static UNASKED: &[Unasked] = &[
     row("projects", &["open"], Pass::Harmless, "the user sees another project"),
     row("projects", &["folderCreate", "folderRename", "move"], Pass::Harmless, "how the list of projects is sorted"),
     row("notes", &["create", "append", "open"], Pass::Harmless, "adds to the notes, takes nothing away"),
-    row("library", &["create"], Pass::Harmless, "adds a note or a prompt nobody uses yet"),
+    row("library", &["create"], Pass::Harmless, "adds a note or a prompt; who sends it is asked with its text"),
     row("dashboard", &["add", "update", "move", "resize"], Pass::Harmless, "the agent's own cards, without a script"),
     row("projects", &["remove", "folderRemove"], Pass::AsksItself, "names the project and what works in it"),
     row("ssh", &["removeHost", "removeKey", "removeIdentity", "installKey", "forgetKnownHost"], Pass::AsksItself, "names it"),
@@ -95,7 +95,7 @@ static UNASKED: &[Unasked] = &[
     row("notes", &["remove"], Pass::AsksItself, "names the note"),
     row("library", &["delete"], Pass::AsksItself, "names the item"),
     row("skills", &["disable", "delete"], Pass::AsksItself, "names the skill"),
-    row("mcpServers", &["enable", "disable"], Pass::AsksItself, "names the server and shows how it starts"),
+    row("mcpServers", &["enable", "disable"], Pass::AsksItself, "names the server, which only the user can add"),
     row("mcpServers", &["requestAdd"], Pass::AsksItself, "opens a form that adds nothing until the user saves it"),
     row("agents", &["delete"], Pass::AsksItself, "names the agent"),
     Unasked {
@@ -108,9 +108,9 @@ static UNASKED: &[Unasked] = &[
     row("databases", &["update"], Pass::MayAsk, "read-only turned off, or a saved password for another address"),
     row("ssh", &["addHost", "updateHost"], Pass::MayAsk, "a startup command, or a saved password for another address"),
     row("grids", &["restore"], Pass::MayAsk, "the agents that start again"),
-    row("library", &["update", "send"], Pass::MayAsk, "a prompt that is replaced, or text for another agent"),
-    row("skills", &["create", "update", "enable"], Pass::MayAsk, "outside the own project, or used by other agents"),
-    row("agents", &["create", "update", "start"], Pass::MayAsk, "what an agent may do, and the limits for starting one"),
+    row("library", &["update", "send"], Pass::MayAsk, "a prompt that is replaced, or the text that goes to an agent"),
+    row("skills", &["create", "update", "enable"], Pass::MayAsk, "the text that agents will follow, unless nothing changes"),
+    row("agents", &["create", "update", "start"], Pass::MayAsk, "what an agent is told and may do, and the limits for one"),
     row("routines", &["runNow"], Pass::MayAsk, "an agent with full access"),
     row("workflows", &["run"], Pass::MayAsk, "an agent with full access"),
     row("git", &["init", "clone", "checkout"], Pass::MayAsk, "a folder with files, or changes that are not committed"),
@@ -153,6 +153,12 @@ fn group_call(group: &str, args: &Value) -> Option<OwnCall> {
     // The arguments as the tool takes them: what it asks about goes by them.
     let args = schema::action_schema(def).parse(args).ok()?;
     Some(OwnCall { tool: def.group.to_string(), pass: row.pass, args })
+}
+
+/// The actions that unimux itself asks about, some of them ([`Pass::MayAsk`]) only sometimes: the app proves of each that a call
+/// without the card of Claude is asked about.
+pub fn left_to_unimux(pass: Pass) -> impl Iterator<Item = (&'static str, &'static str)> {
+    UNASKED.iter().filter(move |row| row.pass == pass).flat_map(|row| row.actions.iter().map(|action| (row.group, *action)))
 }
 
 /// `help` alone or with a topic it knows.
