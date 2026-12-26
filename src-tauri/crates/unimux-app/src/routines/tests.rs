@@ -10,7 +10,7 @@ use unimux_chat::{
 };
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::time::now_ms;
-use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder};
+use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder, Target};
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::AgentTransport;
@@ -138,7 +138,7 @@ async fn a_thread_with_work_to_come_is_not_archived() {
 
 struct Open;
 impl Guard for Open {
-    fn allowed(&self, _: &Caller) -> bool {
+    fn allowed(&self, _: &Caller, _: Target<'_>) -> bool {
         true
     }
 }

@@ -18,6 +18,7 @@ pub mod chat_media;
 mod chat_pictures;
 pub mod dashboard;
 pub mod db;
+pub mod desk;
 pub mod fallbacks;
 pub mod files;
 pub mod git;
@@ -65,6 +66,7 @@ pub fn register_all(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     mcp_servers::register(r, ctx);
     dashboard::register(r, ctx);
     routines::register(r, ctx);
+    desk::register(r, ctx);
 }
 
 #[cfg(test)]
@@ -95,7 +97,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 342);
+        assert_eq!(report.len(), 346);
         // Their handlers come with the resume after a limit.
         for channel in ["chat:resumeAtReset", "chat:cancelResume"] {
             assert_eq!(report[channel], Status::NotYet, "{channel}");

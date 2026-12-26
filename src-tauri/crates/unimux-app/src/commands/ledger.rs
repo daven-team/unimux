@@ -159,11 +159,11 @@ mod tests {
     use unimux_core::crash_log::RollingLog;
     use unimux_core::dev_overrides::DevOverrides;
     use unimux_core::startup_timing::{StartupLog, StartupTimer};
-    use unimux_ipc::{Caller, Contract, Guard, Reply, Router};
+    use unimux_ipc::{Caller, Contract, Guard, Reply, Router, Target};
 
     struct Open;
     impl Guard for Open {
-        fn allowed(&self, _: &Caller) -> bool {
+        fn allowed(&self, _: &Caller, _: Target<'_>) -> bool {
             true
         }
     }

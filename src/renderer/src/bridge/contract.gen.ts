@@ -26,6 +26,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "auth:cancel": "send",
   "auth:start": "invoke",
   "automation:execute": "invoke",
+  "behaviour:get": "invoke",
+  "behaviour:set": "invoke",
   "catalog:duplicate": "invoke",
   "catalog:launchSpec": "invoke",
   "catalog:list": "invoke",
@@ -131,6 +133,8 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "db:sqlite:create": "invoke",
   "db:sqlite:pick": "invoke",
   "db:vault:info": "invoke",
+  "desk:chatState": "invoke",
+  "desk:openAttention": "invoke",
   "detach:attach": "invoke",
   "detach:dismiss": "invoke",
   "detach:dropOutside": "invoke",
@@ -422,5 +426,7 @@ export const EVENTS: readonly string[] = [
   "workflows:run",
   "waits:changed",
   "catalog:changed",
-  "skills:changed"
+  "skills:changed",
+  "desk:chatState",
+  "behaviour:changed"
 ];

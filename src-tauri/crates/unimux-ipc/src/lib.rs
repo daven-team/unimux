@@ -25,7 +25,7 @@ pub mod send_queue;
 pub use contract::{ChannelKind, Contract};
 pub use error::IpcError;
 pub use events::{EventSink, Events, Scope};
-pub use guard::{Caller, Guard, OPEN_COMMANDS, WindowGuard};
+pub use guard::{Caller, Guard, OPEN_COMMANDS, Target, WindowGuard};
 pub use ports::{PortOwner, PortSink, Ports};
 pub use route::{BROADCAST_CHANNELS, CELL_CHANNELS, RouteTarget, route_message};
 pub use router::{Call, Reply, Router, RouterBuilder};

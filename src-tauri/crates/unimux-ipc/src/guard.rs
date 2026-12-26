@@ -48,12 +48,80 @@ pub fn origin_of(url: &str) -> &str {
     &url[..end]
 }
 
-/// Decides whether a caller may run a guarded command.
-pub trait Guard: Send + Sync {
-    fn allowed(&self, caller: &Caller) -> bool;
+/// What a caller asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target<'a> {
+    /// A channel of the contract.
+    Command(&'a str),
+    /// One of the binary ports (`ports::PORT_KINDS`).
+    Port(&'a str),
 }
 
-/// Read-only channels open to any window that can reach mc_invoke at all (OPEN_IPC_CHANNELS of 1.1.4, with the reason).
+/// Decides whether a caller may run a guarded command or use a port.
+pub trait Guard: Send + Sync {
+    fn allowed(&self, caller: &Caller, target: Target<'_>) -> bool;
+}
+
+/// Labels of the windows on the desktop. None of them is an app window: each may use only what [`DESK_CHAT_COMMANDS`] says.
+pub const DESK_PREFIX: &str = "desk-";
+/// The small chat, an ordinary window with a page of its own.
+pub const DESK_CHAT: &str = "desk-chat";
+/// The page of the small chat, under one of the app origins.
+pub const DESK_CHAT_PAGE: &str = "/desk/desk-chat.html";
+
+/// Everything the small chat may call: one conversation with an agent. Not here, so refused: the permission level and the
+/// model of a chat, the trusted folders, the channels, stopping everything, the project's files, the state of the app and
+/// its settings.
+pub const DESK_CHAT_COMMANDS: &[&str] = &[
+    "chat:start",
+    "chat:send",
+    "chat:queue",
+    "chat:queue:hold",
+    "chat:sendQueued",
+    "chat:interrupt",
+    "chat:goOn",
+    "chat:respond",
+    "chat:question:answer",
+    "chat:resumeAtReset",
+    "chat:cancelResume",
+    "chat:list",
+    "chat:read",
+    "chat:models",
+    "chat:limits",
+    "chat:markRead",
+    "chat:visible",
+    "chat:link:resolve",
+    "chat:media:add",
+    "chat:media:addPath",
+    "chat:media:remove",
+    "chat:media:read",
+    "chat:media:open",
+    "chat:media:reveal",
+    "chat:media:saveAs",
+    "chat:media:removed",
+    "dialog:openFile",
+    "desk:chatState",
+    "desk:openAttention",
+];
+
+/// The ports of the small chat.
+pub const DESK_CHAT_PORTS: &[&str] = &["chat"];
+
+/// What a window on the desktop may ask for. The dock and the island may ask for nothing: their pages have no bridge, and
+/// this is the second lock should one ever get it.
+fn desk_allowed(caller: &Caller, target: Target<'_>) -> bool {
+    let page = &caller.url[caller.origin().len()..];
+    if caller.label != DESK_CHAT || page.split(['?', '#']).next() != Some(DESK_CHAT_PAGE) {
+        return false;
+    }
+    match target {
+        Target::Command(name) => DESK_CHAT_COMMANDS.contains(&name),
+        Target::Port(kind) => DESK_CHAT_PORTS.contains(&kind),
+    }
+}
+
+/// Read-only channels open to any window that can reach mc_invoke at all (OPEN_IPC_CHANNELS of 1.1.4, with the reason). Not
+/// to the windows on the desktop: the router asks the guard for those too.
 pub const OPEN_COMMANDS: &[(&str, &str)] = &[
     ("state:load", "reads the state in memory"),
     ("state:snapshot", "reads the state in memory"),
@@ -112,7 +180,7 @@ impl WindowGuard {
 }
 
 impl Guard for WindowGuard {
-    fn allowed(&self, caller: &Caller) -> bool {
+    fn allowed(&self, caller: &Caller, target: Target<'_>) -> bool {
         let origin = caller.origin();
         if !self.app_origins.iter().any(|o| o.eq_ignore_ascii_case(origin)) {
             return false;
@@ -122,6 +190,9 @@ impl Guard for WindowGuard {
         {
             return false;
         }
+        if caller.label.starts_with(DESK_PREFIX) {
+            return desk_allowed(caller, target);
+        }
         caller.label == "main" || self.detached.read().contains(&caller.label)
     }
 }
@@ -130,6 +201,8 @@ impl Guard for WindowGuard {
 mod tests {
     //! Cases of test/ipc-guard.test.ts and test/safe-window.test.ts (isFromWindow) in their 1.2.0 form.
     use super::*;
+
+    const EDIT: Target<'static> = Target::Command("state:edit");
 
     fn guard() -> WindowGuard {
         WindowGuard::new(vec!["http://tauri.localhost".into(), "tauri://localhost".into()])
@@ -145,20 +218,20 @@ mod tests {
 
     #[test]
     fn the_main_window_is_allowed() {
-        assert!(guard().allowed(&Caller::new("main", "http://tauri.localhost/index.html")));
-        assert!(guard().allowed(&Caller::new("main", "tauri://localhost/index.html")));
+        assert!(guard().allowed(&Caller::new("main", "http://tauri.localhost/index.html"), EDIT));
+        assert!(guard().allowed(&Caller::new("main", "tauri://localhost/index.html"), EDIT));
     }
 
     #[test]
     fn an_unknown_label_is_refused() {
-        assert!(!guard().allowed(&Caller::new("login", "http://tauri.localhost/index.html")));
-        assert!(!guard().allowed(&Caller::new("detached-1", "http://tauri.localhost/index.html")));
+        assert!(!guard().allowed(&Caller::new("login", "http://tauri.localhost/index.html"), EDIT));
+        assert!(!guard().allowed(&Caller::new("detached-1", "http://tauri.localhost/index.html"), EDIT));
     }
 
     #[test]
     fn the_update_gate_and_update_window_are_refused() {
-        assert!(!guard().allowed(&Caller::new("update-gate", "http://tauri.localhost/update-splash/index.html")));
-        assert!(!guard().allowed(&Caller::new("update-window", "http://tauri.localhost/update-splash/index.html")));
+        assert!(!guard().allowed(&Caller::new("update-gate", "http://tauri.localhost/update-splash/index.html"), EDIT));
+        assert!(!guard().allowed(&Caller::new("update-window", "http://tauri.localhost/update-splash/index.html"), EDIT));
     }
 
     #[test]
@@ -167,27 +240,27 @@ mod tests {
         assert!(g.register_detached("detached-abc"));
         assert!(!g.register_detached("detached-abc"), "a second registration is not new");
         assert!(!g.register_detached("main-imposter"));
-        assert!(g.allowed(&Caller::new("detached-abc", "http://tauri.localhost/index.html?detached=abc")));
-        assert!(!g.allowed(&Caller::new("main-imposter", "http://tauri.localhost/index.html")));
+        assert!(g.allowed(&Caller::new("detached-abc", "http://tauri.localhost/index.html?detached=abc"), EDIT));
+        assert!(!g.allowed(&Caller::new("main-imposter", "http://tauri.localhost/index.html"), EDIT));
         g.forget_detached("detached-abc");
-        assert!(!g.allowed(&Caller::new("detached-abc", "http://tauri.localhost/index.html?detached=abc")));
+        assert!(!g.allowed(&Caller::new("detached-abc", "http://tauri.localhost/index.html?detached=abc"), EDIT));
     }
 
     #[test]
     fn a_foreign_origin_is_refused() {
-        assert!(!guard().allowed(&Caller::new("main", "https://example.com/")));
-        assert!(!guard().allowed(&Caller::new("main", "http://tauri.localhost.evil.com/")));
-        assert!(!guard().allowed(&Caller::new("main", "")));
+        assert!(!guard().allowed(&Caller::new("main", "https://example.com/"), EDIT));
+        assert!(!guard().allowed(&Caller::new("main", "http://tauri.localhost.evil.com/"), EDIT));
+        assert!(!guard().allowed(&Caller::new("main", ""), EDIT));
     }
 
     #[test]
     fn a_request_from_another_origin_is_refused() {
         let page = "http://tauri.localhost/index.html";
-        assert!(guard().allowed(&Caller::new("main", page).with_request_origin(Some("http://tauri.localhost".into()))));
-        assert!(guard().allowed(&Caller::new("main", page).with_request_origin(None)));
+        assert!(guard().allowed(&Caller::new("main", page).with_request_origin(Some("http://tauri.localhost".into())), EDIT));
+        assert!(guard().allowed(&Caller::new("main", page).with_request_origin(None), EDIT));
         // A cross-origin frame inside the app page (or a page that navigated away): its own Origin.
-        assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("https://example.com".into()))));
-        assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("null".into()))));
+        assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("https://example.com".into())), EDIT));
+        assert!(!guard().allowed(&Caller::new("main", page).with_request_origin(Some("null".into())), EDIT));
     }
 
     #[test]
@@ -196,7 +269,7 @@ mod tests {
         let g = WindowGuard::new(vec!["http://tauri.localhost".into()]);
         for origin in ["null", "http://unimux-page.localhost"] {
             let caller = Caller::new("main", "http://tauri.localhost/").with_request_origin(Some(origin.into()));
-            assert!(!g.allowed(&caller), "{origin}");
+            assert!(!g.allowed(&caller, EDIT), "{origin}");
         }
     }
 
@@ -211,6 +284,66 @@ mod tests {
         let contract = crate::Contract::embedded();
         for (c, _) in OPEN_COMMANDS {
             assert!(contract.channel(c).is_some(), "{c} is not in the contract");
+        }
+    }
+
+    fn small_chat() -> Caller {
+        Caller::new(DESK_CHAT, "http://tauri.localhost/desk/desk-chat.html")
+            .with_request_origin(Some("http://tauri.localhost".into()))
+    }
+
+    /// Every channel of the contract and every port, as targets.
+    fn everything(contract: &crate::Contract) -> Vec<Target<'_>> {
+        let commands = contract.channels.keys().map(|name| Target::Command(name));
+        commands.chain(crate::ports::PORT_KINDS.iter().map(|kind| Target::Port(kind))).collect()
+    }
+
+    #[test]
+    fn the_small_chat_has_its_list_and_nothing_else() {
+        let (g, contract) = (guard(), crate::Contract::embedded());
+        let got: Vec<Target> = everything(contract).into_iter().filter(|target| g.allowed(&small_chat(), *target)).collect();
+        assert_eq!(got.len(), DESK_CHAT_COMMANDS.len() + DESK_CHAT_PORTS.len(), "a name of the list is not in the contract");
+        for refused in
+            ["state:load", "fs:readProjectFile", "chat:setPermission", "chat:setModel", "chat:trust:add", "chat:stopAll"]
+        {
+            assert!(contract.channel(refused).is_some(), "{refused}");
+            assert!(!g.allowed(&small_chat(), Target::Command(refused)), "{refused}");
+        }
+        for kind in ["pty", "sftp", "db"] {
+            assert!(!g.allowed(&small_chat(), Target::Port(kind)), "{kind}");
+        }
+        assert!(g.allowed(&small_chat(), Target::Port("chat")));
+    }
+
+    #[test]
+    fn the_small_chat_is_its_own_page_and_no_other() {
+        let send = Target::Command("chat:send");
+        let at = |url: &str| guard().allowed(&Caller::new(DESK_CHAT, url), send);
+        assert!(at("http://tauri.localhost/desk/desk-chat.html#t1"));
+        assert!(!at("http://tauri.localhost/index.html"));
+        assert!(!at("http://tauri.localhost/desk/desk-dock.html"));
+        assert!(!at("https://example.com/desk/desk-chat.html"));
+        assert!(!guard().allowed(&small_chat().with_request_origin(Some("null".into())), send));
+    }
+
+    #[test]
+    fn the_dock_and_the_island_get_nothing_at_all() {
+        let (g, contract) = (guard(), crate::Contract::embedded());
+        for label in ["desk-dock", "desk-island", "desk-other"] {
+            for page in ["desk/desk-chat.html", "desk/desk-dock.html", "index.html"] {
+                let caller = Caller::new(label, format!("http://tauri.localhost/{page}"));
+                assert!(!everything(contract).into_iter().any(|target| g.allowed(&caller, target)), "{label} at {page}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_main_window_and_the_detached_ones_have_everything() {
+        let (g, contract) = (guard(), crate::Contract::embedded());
+        g.register_detached("detached-abc");
+        for label in ["main", "detached-abc"] {
+            let caller = Caller::new(label, "http://tauri.localhost/index.html");
+            assert!(everything(contract).into_iter().all(|target| g.allowed(&caller, target)), "{label}");
         }
     }
 }

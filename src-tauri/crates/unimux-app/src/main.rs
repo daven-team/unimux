@@ -19,6 +19,7 @@ mod chat_wiring;
 mod commands;
 mod context;
 mod dashboard;
+mod desk;
 mod detached;
 #[cfg(feature = "test-bridge")]
 mod eval_bridge;
@@ -430,6 +431,8 @@ fn start_main_app(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Resul
     commands::ssh::app_started(ctx);
     // P3: the Monitor's running cells and the terminals' wind-down step.
     commands::pty::app_started(ctx);
+    // 1.3.0: the dock, the island and the small chat. Makes nothing now; the first window comes seconds later.
+    desk::service::start(ctx);
     // The wind-down stops the hook server in its own phase (1.1.4 before-quit: hooks.stop after the MCP server).
     let stopping = ctx.hooks.clone();
     ctx.lifecycle.wind_down.register(

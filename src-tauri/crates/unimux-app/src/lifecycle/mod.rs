@@ -40,6 +40,7 @@ use tauri::{Manager, WebviewWindow, WindowEvent};
 use unimux_core::crash_log::RollingLog;
 use unimux_core::i18n::{is_language, translate};
 use unimux_core::time::now_ms;
+use unimux_ipc::guard::DESK_CHAT;
 use unimux_ipc::{Events, Scope};
 use unimux_platform::lifecycle::{DialogKind, MessageDialog};
 use unimux_state::broadcast::StateBroadcaster;
@@ -122,6 +123,8 @@ pub struct Lifecycle {
     /// The wind-down steps; every service registers its own (see [`wind_down::phase`]).
     pub wind_down: WindDown,
     renderer: Mutex<RendererState>,
+    /// The crashes of the small chat's page.
+    small_chat: Mutex<ReloadLimiter>,
     /// Wakes the heartbeat loop (with `renderer`) when its next deadline changes: an answer, a navigation.
     heartbeat_wake: Condvar,
     page_gone_hooks: RwLock<Vec<LabelHook>>,
@@ -154,6 +157,7 @@ impl Lifecycle {
             confirm: Mutex::new(QuitConfirm::default()),
             wind_down: WindDown::new(),
             renderer: Mutex::new(RendererState::default()),
+            small_chat: Mutex::default(),
             heartbeat_wake: Condvar::new(),
             page_gone_hooks: RwLock::new(Vec::new()),
             exit_hooks: Mutex::new(Vec::new()),
@@ -190,6 +194,12 @@ impl Lifecycle {
     /// The single-instance guard: released before a relaunch so the new process can take the data dir.
     pub fn keep_instance(&self, guard: impl Send + 'static) {
         *self.instance.lock() = Some(Box::new(guard));
+    }
+
+    /// Whether the dead page of a window other than the main one is loaded again: always, but a small chat that keeps dying
+    /// is built anew when it is asked for the next time.
+    fn may_reload(&self, label: &str, now: u64) -> bool {
+        label != DESK_CHAT || self.small_chat.lock().allow(now)
     }
 
     fn mono_ms(&self) -> u64 {
@@ -682,8 +692,8 @@ pub fn attach_main(window: &WebviewWindow, ctx: &Arc<AppContext>) {
     }
 }
 
-/// The renderer-process events of an app window (main: counted reloads and questions; detached: always reloaded). W5 calls
-/// it for its windows.
+/// The renderer-process events of a window (main: counted reloads and questions; detached: always reloaded; the small chat:
+/// counted reloads, then it goes). W5 calls it for its windows.
 pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
     let c = ctx.clone();
     let label = window.label().to_string();
@@ -700,6 +710,10 @@ pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
             }
             webview::ProcessEvent::BrowserExited { exit_code } => {
                 c.crash.error(&format!("webview browser process gone (exit code {exit_code})"));
+                c.desk.browser_gone();
+                if label == DESK_CHAT {
+                    crate::desk::chat_window::discard(&c);
+                }
             }
         }),
     );
@@ -764,8 +778,13 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
         if reason == "clean-exit" || lc.is_quitting() {
             return;
         }
-        ctx.crash.warn(&format!("detached window renderer gone ({reason})"));
-        reload(ctx, label);
+        let window = if label == DESK_CHAT { "small chat" } else { "detached window" };
+        ctx.crash.warn(&format!("{window} renderer gone ({reason})"));
+        if lc.may_reload(label, wall_ms()) {
+            reload(ctx, label);
+        } else {
+            crate::desk::chat_window::discard(ctx);
+        }
         return;
     }
     enum Next {
@@ -1031,6 +1050,15 @@ mod tests {
         assert!(should_relaunch_after_quit(true, false));
         assert!(!should_relaunch_after_quit(true, true));
         assert!(!should_relaunch_after_quit(false, false));
+    }
+
+    #[test]
+    fn a_small_chat_that_keeps_dying_is_not_loaded_for_ever() {
+        let lifecycle = Lifecycle::new();
+        let four = |label| [0, 1000, 2000, 3000].map(|now| lifecycle.may_reload(label, now));
+        assert_eq!(four(DESK_CHAT), [true, true, true, false]);
+        assert_eq!(four("detached-1"), [true; 4]);
+        assert!(lifecycle.may_reload(DESK_CHAT, 60_000));
     }
 
     #[test]

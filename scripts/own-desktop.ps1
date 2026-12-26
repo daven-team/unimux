@@ -1,0 +1,199 @@
+# Starts a program on a Win32 desktop of its own, which nobody sees, so a script can check windows, clicks and the keyboard
+# focus while somebody works at the computer. Everything started there ends with this process. One command per line comes on
+# stdin, one line of JSON goes out for each (scripts/own-desktop.mjs has the commands).
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/own-desktop.ps1 <program>
+param([Parameter(Mandatory = $true)][string]$Program)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Forms;
+
+public static class OwnDesktop {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct StartupInfo {
+    public int cb; public string reserved, desktop, title;
+    public int x, y, xSize, ySize, xChars, yChars, fill, flags; public short show, reserved2;
+    public IntPtr reserved3, input, output, error;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr process, thread; public int processId, threadId; }
+  [StructLayout(LayoutKind.Sequential)] public struct Pt { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] public struct Box { public int left, top, right, bottom; }
+  delegate bool Each(IntPtr window, IntPtr data);
+
+  [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
+  [DllImport("user32", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+  [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string program, StringBuilder line, IntPtr a, IntPtr b, bool inherit, uint flags, IntPtr env, string dir, ref StartupInfo start, out ProcessInfo made);
+  [DllImport("kernel32")] static extern IntPtr CreateJobObjectW(IntPtr security, IntPtr name);
+  [DllImport("kernel32", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] info, int size);
+  [DllImport("kernel32", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32")] static extern int ResumeThread(IntPtr thread);
+  [DllImport("user32")] static extern IntPtr WindowFromPoint(Pt at);
+  [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr window, int which);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+  [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Box box);
+  [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+  [DllImport("user32")] static extern bool PostMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+  [DllImport("user32")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr data);
+  [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
+  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32")] static extern void NotifyWinEvent(int kind, IntPtr window, int o, int c);
+
+  static IntPtr desktop;
+  static Program program;
+
+  /// A program of the user: a window with a text field that has the keyboard.
+  class Program : Form {
+    public readonly TextBox Field = new TextBox { Text = "Tutaj", Left = 20, Top = 20, Width = 400 };
+    public int Lost;
+    public Program() {
+      Text = "program"; StartPosition = FormStartPosition.Manual; Left = 0; Top = 0; Width = 900; Height = 700; ShowInTaskbar = false;
+      Controls.Add(Field);
+      Deactivate += delegate { Lost++; };
+      Field.LostFocus += delegate { Lost++; };
+    }
+  }
+
+  static void OnDesktop(Action run) {
+    Exception failed = null;
+    var thread = new Thread(delegate() {
+      try { if (!SetThreadDesktop(desktop)) throw new Win32Exception(); run(); } catch (Exception e) { failed = e; }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    if (!thread.Join(15000)) throw new Exception("no answer on the desktop");
+    if (failed != null) throw failed;
+  }
+
+  public static int Start(string file) {
+    string name = "unimux-check-" + System.Diagnostics.Process.GetCurrentProcess().Id;
+    desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    if (desktop == IntPtr.Zero) throw new Win32Exception();
+    var ready = new ManualResetEvent(false);
+    var ui = new Thread(delegate() {
+      if (!SetThreadDesktop(desktop)) return;
+      program = new Program();
+      program.Shown += delegate { ready.Set(); };
+      Application.Run(program);
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.IsBackground = true;
+    ui.Start();
+    if (!ready.WaitOne(15000)) throw new Exception("no window on the desktop");
+
+    // Closing the last handle, also by the end of this process, ends everything in the job.
+    IntPtr job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
+    var limits = new byte[144];
+    BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
+    if (!SetInformationJobObject(job, 9, limits, limits.Length)) throw new Win32Exception();
+    var start = new StartupInfo { desktop = "WinSta0\\" + name };
+    start.cb = Marshal.SizeOf(typeof(StartupInfo));
+    ProcessInfo made;
+    if (!CreateProcessW(null, new StringBuilder("\"" + file + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x08000004, IntPtr.Zero, null, ref start, out made)) throw new Win32Exception();
+    if (!AssignProcessToJobObject(job, made.process)) throw new Win32Exception();
+    ResumeThread(made.thread);
+    return made.processId;
+  }
+
+  static string Name(IntPtr window) {
+    var name = new StringBuilder(128);
+    GetClassNameW(window, name, 128);
+    return name.ToString();
+  }
+  static IntPtr At(int x, int y) { return (IntPtr)((y << 16) | (x & 0xffff)); }
+
+  /// The program comes to the front, or fills the whole screen; every other command must leave it there.
+  public static void Come(bool full) {
+    program.Invoke((Action)delegate {
+      program.FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
+      program.Bounds = full ? Screen.PrimaryScreen.Bounds : new System.Drawing.Rectangle(0, 0, 900, 700);
+      program.TopMost = full;
+      program.Activate();
+      SetForegroundWindow(program.Handle);
+      program.Field.Focus();
+      program.Lost = 0;
+      // Only the desktop a person sees tells of another window in front.
+      NotifyWinEvent(3, program.Handle, 0, 0);
+    });
+  }
+  public static object[] Front() {
+    object[] answer = null;
+    program.Invoke((Action)delegate { answer = new object[] { program.Field.Focused, program.Lost }; });
+    return answer;
+  }
+  /// The top window a real pointer would hit there.
+  public static long Hit(int x, int y) {
+    IntPtr window = IntPtr.Zero;
+    OnDesktop(delegate { window = GetAncestor(WindowFromPoint(new Pt { x = x, y = y }), 2); });
+    return window.ToInt64();
+  }
+  /// A click as Windows makes one: the question first, whose answer decides whether the window comes to the front.
+  public static int Click(long window, int x, int y, bool right) {
+    int answer = 0;
+    OnDesktop(delegate {
+      IntPtr w = (IntPtr)window;
+      int down = right ? 0x204 : 0x201;
+      PostMessageW(w, 0x200, IntPtr.Zero, At(x, y));
+      answer = SendMessageW(w, 0x21, w, (IntPtr)((down << 16) | 1)).ToInt32();
+      if (answer != 3 && answer != 4) SetForegroundWindow(w);
+      PostMessageW(w, down, (IntPtr)(right ? 2 : 1), At(x, y));
+      PostMessageW(w, down + 1, IntPtr.Zero, At(x, y));
+    });
+    return answer;
+  }
+  public static void Post(long window, int message, long w, long l) { PostMessageW((IntPtr)window, message, (IntPtr)w, (IntPtr)l); }
+  public static List<object[]> Children(long window) {
+    var all = new List<object[]>();
+    OnDesktop(delegate { EnumChildWindows((IntPtr)window, delegate(IntPtr w, IntPtr d) { all.Add(new object[] { Name(w), IsWindowEnabled(w), IsWindowVisible(w) }); return true; }, IntPtr.Zero); });
+    return all;
+  }
+  /// What a screen reader finds in the window: the names of its buttons.
+  public static List<string> Buttons(long window) {
+    var all = new List<string>();
+    OnDesktop(delegate { foreach (AutomationElement one in Found(window)) all.Add(one.Current.Name); });
+    return all;
+  }
+  static AutomationElementCollection Found(long window) {
+    return AutomationElement.FromHandle((IntPtr)window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+  }
+  /// And how it presses one of them.
+  public static void Press(long window, int index) {
+    OnDesktop(delegate { ((InvokePattern)Found(window)[index].GetCurrentPattern(InvokePattern.Pattern)).Invoke(); });
+  }
+}
+'@
+
+function Send-Answer($value) {
+  [Console]::Out.WriteLine((ConvertTo-Json -Compress -Depth 6 -InputObject @{ value = $value }))
+  [Console]::Out.Flush()
+}
+
+Send-Answer ([OwnDesktop]::Start($Program))
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  try {
+    $a = @($line -split ' ')
+    switch ($a[0]) {
+      'come' { [OwnDesktop]::Come($a[1] -eq 'full'); Send-Answer $true }
+      'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
+      'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
+      'click' { Send-Answer ([OwnDesktop]::Click($a[1], $a[2], $a[3], ($a[4] -eq 'right'))) }
+      'post' { [OwnDesktop]::Post($a[1], $a[2], $a[3], $a[4]); Send-Answer $true }
+      'children' { Send-Answer @([OwnDesktop]::Children($a[1]) | ForEach-Object { @{ class = $_[0]; enabled = $_[1]; visible = $_[2] } }) }
+      'buttons' { Send-Answer @([OwnDesktop]::Buttons($a[1])) }
+      'press' { [OwnDesktop]::Press($a[1], $a[2]); Send-Answer $true }
+      default { throw "unknown command $($a[0])" }
+    }
+  } catch {
+    [Console]::Out.WriteLine((ConvertTo-Json -Compress -InputObject @{ error = "$($_.Exception.InnerException.Message) $($_.Exception.Message)" }))
+    [Console]::Out.Flush()
+  }
+}

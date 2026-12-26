@@ -40,16 +40,17 @@ export function freePort() {
 
 /**
  * Starts the app; `dataDir` and `scratch` (a root for the scratch home) must exist. `binary`: another check build (an older
- * version). No agent CLI of this computer can start, except the ones of `realPrograms` (cli-guard.mjs).
+ * version). No agent CLI of this computer can start, except the ones of `realPrograms` (cli-guard.mjs). `ownDesktop` (Windows):
+ * the process between that keeps the app on a desktop nobody sees (own-desktop.mjs).
  */
-export function launchApp({ dataDir, scratch, port, offscreen = true, extraEnv = {}, binary = appBinary(), realPrograms = [] }) {
+export function launchApp({ dataDir, scratch, port, offscreen = true, extraEnv = {}, binary = appBinary(), realPrograms = [], ownDesktop }) {
   const { env: homeEnv } = scratchHome(scratch);
   // macOS: the safeStorage key is a login Keychain item named after the app, not a file in the data dir; a scratch name
   // keeps harness runs away from the real `unimux Safe Storage` item (MC_SAFE_STORAGE_NAME, check build only).
   const keychain = process.platform === 'darwin' ? { MC_SAFE_STORAGE_NAME: 'unimux-check' } : {};
   const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, ...(port ? { MC_DEBUG_PORT: String(port) } : {}), ...(offscreen ? { MC_OFFSCREEN: '1' } : {}), ...keychain, ...extraEnv }, { realPrograms });
   // Never inherit and pipe at once: everything is ignored (the app logs to crash.log).
-  const child = spawn(binary, [], { env, stdio: 'ignore', windowsHide: true });
+  const child = ownDesktop ? ownDesktop(binary, env) : spawn(binary, [], { env, stdio: 'ignore', windowsHide: true });
   watchPrograms(child, { realPrograms });
   return child;
 }

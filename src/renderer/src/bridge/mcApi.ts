@@ -449,6 +449,15 @@ export function createMcApi(t: McTransport): McApi {
     dismissSwitchOffer: () => t.invoke('accounts:dismissSwitch'),
     makeMainCodexAccount: (id) => t.invoke('accounts:makeMainCodex', id),
     removeCodexAccount: (id) => t.invoke('accounts:removeCodex', id),
+    // ---- desk (1.3.0) ----
+    desk: {
+      chatState: () => t.invoke('desk:chatState'),
+      openAttention: (target) => t.invoke('desk:openAttention', target),
+    },
+    behaviour: {
+      get: () => t.invoke('behaviour:get'),
+      set: (patch) => t.invoke('behaviour:set', patch),
+    },
     windowControls: {
       minimize: () => t.send('window:minimize'),
       toggleMaximize: () => t.send('window:toggleMaximize'),

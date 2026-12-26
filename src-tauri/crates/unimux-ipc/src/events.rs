@@ -14,7 +14,12 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use serde_json::Value;
 
+use crate::guard::DESK_CHAT;
 use crate::route::{RouteTarget, detached_label, route_message};
+
+/// What the small chat on the desktop hears beside the app windows, while it is open. Nothing about cells, terminals, files
+/// or the state of the app; `desk:chatState` stands in for `state:changed` and goes to it alone.
+pub const DESK_CHAT_EVENTS: &[&str] = &["chat:threads", "chat:limits", "chat:mediaRemoved", "chat:models", "app:before-quit"];
 
 /// Where an event goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,10 +39,15 @@ pub trait EventSink: Send + Sync {
     /// Labels of the open app windows (`main`, `detached-*`), main first.
     fn app_windows(&self) -> Vec<String>;
     fn emit_to(&self, label: &str, event: &str, payload: &Value);
+    /// Whether the small chat ([`DESK_CHAT`]) is there. It is no app window: it hears [`DESK_CHAT_EVENTS`] and nothing else.
+    fn has_desk_chat(&self) -> bool {
+        false
+    }
 }
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
 type FocusHook = Arc<dyn Fn(&str) + Send + Sync>;
+type HeardHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// The event bus every domain emits through.
 pub struct Events {
@@ -47,6 +57,8 @@ pub struct Events {
     owners: RwLock<Arc<HashMap<String, String>>>,
     /// Runs before a `focus-cell` goes to a detached window (1.1.4 brings that window up).
     on_focus_cell: RwLock<Option<FocusHook>>,
+    /// Gets the name of every event (the desktop's service).
+    heard: std::sync::OnceLock<HeardHook>,
 }
 
 impl Events {
@@ -56,12 +68,18 @@ impl Events {
             before: RwLock::new(Vec::new()),
             owners: RwLock::new(Arc::new(HashMap::new())),
             on_focus_cell: RwLock::new(None),
+            heard: std::sync::OnceLock::new(),
         }
     }
 
     /// Runs before every emit (the state flush).
     pub fn before_emit(&self, hook: impl Fn() + Send + Sync + 'static) {
         self.before.write().push(Arc::new(hook));
+    }
+
+    /// Called with the name of every event after it left, on the thread that emits it: it must only take a note. Once.
+    pub fn on_event(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        let _ = self.heard.set(Arc::new(hook));
     }
 
     /// The owner table (cell id -> detached window id), replaced on every state change that moves a cell.
@@ -124,6 +142,17 @@ impl Events {
         for label in self.targets(scope) {
             self.sink.emit_to(&label, event, payload);
         }
+        self.after(event, payload);
+    }
+
+    /// The rest of the audience: the small chat, and who only wants to know that something happened.
+    fn after(&self, event: &str, payload: &Value) {
+        if DESK_CHAT_EVENTS.contains(&event) && self.sink.has_desk_chat() {
+            self.sink.emit_to(DESK_CHAT, event, payload);
+        }
+        if let Some(heard) = self.heard.get() {
+            heard(event);
+        }
     }
 
     /// 1.1.4's `send(channel, ...args)` (sendRouted in detachedWindows.ts): the waiting state change first, then every
@@ -135,7 +164,9 @@ impl Events {
         }
         let open = self.sink.app_windows();
         if !open.iter().any(|l| l.starts_with("detached-")) {
-            self.sink.emit_to("main", channel, &Value::Array(args));
+            let payload = Value::Array(args);
+            self.sink.emit_to("main", channel, &payload);
+            self.after(channel, &payload);
             return;
         }
         let owners = self.owners();
@@ -161,6 +192,7 @@ impl Events {
                 }
             }
         }
+        self.after(channel, &Value::Array(args));
     }
 }
 
@@ -258,5 +290,60 @@ mod tests {
         assert_eq!(*focused.lock(), vec!["detached-w1".to_string()]);
         // Every send but the state change itself flushed first.
         assert_eq!(*flushes.lock(), 7);
+    }
+
+    /// One detached window and the small chat.
+    #[derive(Default)]
+    struct WithDesk(Mutex<bool>, Mutex<Vec<String>>);
+    impl EventSink for WithDesk {
+        fn app_windows(&self) -> Vec<String> {
+            vec!["main".into(), "detached-a".into()]
+        }
+        fn emit_to(&self, label: &str, event: &str, _: &Value) {
+            self.1.lock().push(format!("{label} {event}"));
+        }
+        fn has_desk_chat(&self) -> bool {
+            *self.0.lock()
+        }
+    }
+
+    #[test]
+    fn the_small_chat_hears_the_chats_and_nothing_of_the_app() {
+        let sink = Arc::new(WithDesk::default());
+        let events = Events::new(sink.clone());
+        let names = Arc::new(Mutex::new(0));
+        let n = names.clone();
+        events.on_event(move |_| *n.lock() += 1);
+        let heard = |open: bool| {
+            *sink.0.lock() = open;
+            for (scope, event) in [
+                (Scope::Broadcast, "chat:threads"),
+                (Scope::Broadcast, "state:changed"),
+                (Scope::Broadcast, "app:before-quit"),
+                (Scope::Main, "chat:conductor"),
+                (Scope::Cell("c1".into()), "cell:hook"),
+            ] {
+                events.emit(scope, event, vec![]);
+            }
+            for event in ["chat:models", "cell:status", "ptyhost:ready", "state:changed", "db:session"] {
+                events.send(event, vec![json!("c1")]);
+            }
+            std::mem::take(&mut *sink.1.lock())
+        };
+        let without = heard(false);
+        assert!(!without.iter().any(|line| line.starts_with("desk-")), "{without:?}");
+        let with = heard(true);
+        let (desk, app): (Vec<String>, Vec<String>) = with.into_iter().partition(|line| line.starts_with("desk-"));
+        assert_eq!(desk, ["desk-chat chat:threads", "desk-chat app:before-quit", "desk-chat chat:models"]);
+        assert_eq!(app, without, "the app windows hear the same");
+        assert_eq!(*names.lock(), 20, "each event is noted once, however many windows get it");
+    }
+
+    #[test]
+    fn every_event_of_the_small_chat_is_one_of_the_contract() {
+        let contract = crate::Contract::embedded();
+        for event in DESK_CHAT_EVENTS {
+            assert!(contract.has_event(event), "{event}");
+        }
     }
 }

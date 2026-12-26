@@ -57,6 +57,9 @@ impl EventSink for TauriSink {
             let _ = app.emit_to(EventTarget::webview_window(label), event, payload);
         }
     }
+    fn has_desk_chat(&self) -> bool {
+        self.app.get().is_some_and(|app| app.get_webview_window(unimux_ipc::guard::DESK_CHAT).is_some())
+    }
 }
 
 /// The safeStorage of this data dir. When the key is opened (Windows: at start, see main.rs; macOS: first use, lazy Keychain
@@ -181,6 +184,8 @@ pub struct AppContext {
     pub channels: OnceLock<unimux_chat::ChannelStore>,
     /// 1.3.0 (plan 10): the conductor over the chat service, made with it.
     pub conductor: OnceLock<Arc<crate::orchestration::conductor::Conductor>>,
+    /// 1.3.0: the dock, the island and the small chat on the desktop, and `desk.json`.
+    pub desk: Arc<crate::desk::DeskService>,
     /// 1.3.0 (plan 10): the routines, made on first use or at the start when they are on (`routines::RoutineService::ensure`).
     pub routines: OnceLock<Arc<crate::routines::RoutineService>>,
 }
@@ -274,6 +279,7 @@ impl AppContext {
         let cells = Arc::new(crate::cells::Cells::default());
         wire_cells(&controller, &cells, &hooks, &detached);
         let features = unimux_core::features::Features::from_overrides(&overrides);
+        let desk = crate::desk::DeskService::new(&data_dir);
         Arc::new(Self {
             data_dir,
             overrides,
@@ -330,6 +336,7 @@ impl AppContext {
             folder_trust: OnceLock::new(),
             channels: OnceLock::new(),
             conductor: OnceLock::new(),
+            desk,
             routines: OnceLock::new(),
         })
     }

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tauri::ipc::Request;
 use tauri::{Manager, State, Webview};
 
-use unimux_ipc::{Caller, IpcError, Scope};
+use unimux_ipc::{Caller, IpcError, Scope, Target};
 
 use crate::context::AppContext;
 
@@ -138,13 +138,18 @@ pub async fn test_bridge(
                 None => request.headers().get("origin").and_then(|v| v.to_str().ok()).map(str::to_string),
             };
             let caller = Caller::new(label, url).with_request_origin(origin);
+            let target = args.get("port").and_then(Value::as_str).map(Target::Port);
+            let command = args.get("command").and_then(Value::as_str).unwrap_or("state:edit");
             Ok(json!({
                 "label": caller.label,
                 "url": caller.url,
                 "requestOrigin": caller.request_origin,
-                "allowed": ctx.guard_allows(&caller),
+                "allowed": ctx.guard_allows(&caller, target.unwrap_or(Target::Command(command))),
             }))
         }
+        // The windows on the desktop (desk/test.rs): `hold` gives them views, `take` what they said, `look` what they are now.
+        #[cfg(windows)]
+        "desk" => crate::desk::test::bridge(tauri::Manager::app_handle(&webview), &ctx, &args).await,
         // safeStorage (B2): `info` tells whether the key was opened before this call (null: nothing touched it yet), then
         // opens it; `encrypt` / `decrypt` go through the same base64 helpers the vaults use. Check build only: the harness
         // works on scratch data dirs with throwaway secrets.

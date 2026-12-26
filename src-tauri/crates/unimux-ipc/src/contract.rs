@@ -68,13 +68,13 @@ mod tests {
         // window:setZoom and window:toggleFullscreen; 1.2.8's unimux tools for agents add the main window's answers
         // (mcp:app-ready, mcp:app-action:done, mcp:confirm:answer, mcp:secret:answer) and the mcp:app-action, mcp:confirm and
         // mcp:secret events. 1.3.0 adds app:features, the providers, ledger, chat, dashboard, catalog, skills,
-        // mcpServers, routines and workflows domains and their events, app:takeNotices, cell:draft and cell:signals, and makes
+        // mcpServers, routines, workflows, desk and behaviour domains and their events, app:takeNotices, cell:draft and cell:signals, and makes
         // db:history:record an invoke.
-        assert_eq!(c.channels.len(), 342);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 295);
+        assert_eq!(c.channels.len(), 346);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 299);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 47);
-        assert_eq!(c.method_count(), 373);
-        assert_eq!(c.events.len(), 67);
+        assert_eq!(c.method_count(), 377);
+        assert_eq!(c.events.len(), 69);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

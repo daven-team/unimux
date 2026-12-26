@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 376,
-  "invokeMethods": 325,
+  "methods": 380,
+  "invokeMethods": 329,
   "sendMethods": 48,
   "syncMembers": 3,
-  "channels": 342,
-  "invokeChannels": 295,
+  "channels": 346,
+  "invokeChannels": 299,
   "sendChannels": 47,
-  "events": 67
+  "events": 69
  },
  "ports": [
   "mc:pty-port",
@@ -202,6 +202,20 @@
    "domain": "mcp",
    "methods": [
     "automation"
+   ]
+  },
+  "behaviour:get": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "behaviour.get"
+   ]
+  },
+  "behaviour:set": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "behaviour.set"
    ]
   },
   "catalog:duplicate": {
@@ -968,6 +982,20 @@
    "domain": "db",
    "methods": [
     "db.vaultInfo"
+   ]
+  },
+  "desk:chatState": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.chatState"
+   ]
+  },
+  "desk:openAttention": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.openAttention"
    ]
   },
   "detach:attach": {
@@ -3199,6 +3227,28 @@
    "name": "skills:changed",
    "domain": "catalog",
    "params": []
+  },
+  {
+   "name": "desk:chatState",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "state",
+     "type": "DeskChatState",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "behaviour:changed",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "behaviour",
+     "type": "Behaviour",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -9108,6 +9158,54 @@
    ],
    "returns": "Promise<{ ok: boolean; error?: 'busy' | 'readOnly' }>",
    "call": "t.invoke('accounts:removeCodex', id)"
+  },
+  {
+   "path": "desk.chatState",
+   "kind": "invoke",
+   "channel": "desk:chatState",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<DeskChatState>",
+   "call": "t.invoke('desk:chatState')"
+  },
+  {
+   "path": "desk.openAttention",
+   "kind": "invoke",
+   "channel": "desk:openAttention",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "target",
+     "type": "AttentionTarget",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('desk:openAttention', target)"
+  },
+  {
+   "path": "behaviour.get",
+   "kind": "invoke",
+   "channel": "behaviour:get",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<Behaviour>",
+   "call": "t.invoke('behaviour:get')"
+  },
+  {
+   "path": "behaviour.set",
+   "kind": "invoke",
+   "channel": "behaviour:set",
+   "domain": "desk",
+   "params": [
+    {
+     "name": "patch",
+     "type": "BehaviourPatch",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<Behaviour>",
+   "call": "t.invoke('behaviour:set', patch)"
   },
   {
    "path": "windowControls.minimize",

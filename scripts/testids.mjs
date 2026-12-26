@@ -257,6 +257,8 @@ export function renderedTestIds(files) {
     }
     // Shared props spread onto an element (`{ 'data-testid': '...' }`, ProviderIcons.tsx).
     for (const m of source.matchAll(/'data-testid':\s*'([^'\\]+)'/g)) exact.add(m[1]);
+    // The pages of the desktop windows are plain DOM (desk/dock.ts).
+    for (const m of source.matchAll(/setAttribute\('data-testid',\s*'([^'\\]+)'\)/g)) exact.add(m[1]);
     // An expression (`cond ? 'a' : `b-${id}``, chained conditions, `testId ?? 'a'`): every literal in a result position counts.
     for (const expr of attributeExpressions(source)) {
       for (const literal of resultLiterals(expr)) {

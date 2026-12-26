@@ -16,7 +16,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
@@ -74,13 +74,16 @@ pub enum NoticeKind {
     News,
 }
 
-/// What a click on a notification opens in the main window (`NoticeTarget` of src/shared/noticeTarget.ts). It only shows:
-/// nothing is ever approved or answered by it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What a click on a notification or on the desktop opens in the main window (`NoticeTarget` of src/shared/noticeTarget.ts,
+/// `AttentionTarget` of desk.ts). It only shows: nothing is ever approved or answered by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum NoticeTarget {
     /// The window as it is.
     Window,
+    Cell {
+        cell_id: String,
+    },
     Thread {
         thread_id: String,
     },
@@ -91,7 +94,7 @@ pub enum NoticeTarget {
     Workflow {
         project_id: String,
         workflow_id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         run_id: Option<String>,
     },
 }
@@ -270,14 +273,23 @@ impl OsService {
     fn opens(self: &Arc<Self>, target: NoticeTarget) -> NoticeAction {
         let me = Arc::downgrade(self);
         Arc::new(move |_| {
-            let Some(me) = me.upgrade() else { return };
-            me.show_cell(None);
-            #[cfg(test)]
-            me.opened.lock().push(target.clone());
-            if let (Some(ctx), false) = (me.ctx(), target == NoticeTarget::Window) {
-                ctx.events.emit(Scope::Main, "notify:open", vec![json!(target)]);
+            if let Some(me) = me.upgrade() {
+                me.open(&target);
             }
         })
+    }
+
+    /// Shows the main window with `target`; a cell in the window that has it.
+    pub fn open(&self, target: &NoticeTarget) {
+        #[cfg(test)]
+        self.opened.lock().push(target.clone());
+        if let NoticeTarget::Cell { cell_id } = target {
+            return self.show_cell(Some(cell_id));
+        }
+        self.show_cell(None);
+        if let (Some(ctx), false) = (self.ctx(), *target == NoticeTarget::Window) {
+            ctx.events.emit(Scope::Main, "notify:open", vec![json!(target)]);
+        }
     }
 
     /// `notify`: an agent's notification; 1.0.9 buttons for one cell's permission request when the setting is on.

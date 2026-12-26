@@ -236,6 +236,7 @@ pub fn show_main(ctx: &AppContext) {
         return;
     };
     ctx.mark("window-shown");
+    ctx.desk.main_shown();
     // signalUpdateReady (1.1.4 did it on ready-to-show): completes the update window's last step; clearGateFailureIfUpdated
     // (U1): the record of an attempt ends once the version it targeted runs. The heartbeat wait runs before the gate (U3).
     let data_dir = ctx.data_dir.clone();
@@ -372,31 +373,43 @@ pub(crate) fn watch_window_state(window: &WebviewWindow, ctx: Arc<AppContext>) {
     });
 }
 
-/// WebView2 settings of 1.1.4's BrowserWindow: no default context menu, no browser accelerators (Ctrl+R/F5/P/F reach the
-/// app), no zoom (Ctrl+wheel), non-client regions for the W1 caption buttons.
+/// [`webview_settings`] of a Tauri window, with the non-client regions for the W1 caption buttons.
 #[cfg(windows)]
 pub(crate) fn apply_webview_settings(window: &WebviewWindow) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Settings3, ICoreWebView2Settings9};
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings9;
     use windows::core::Interface;
     let _ = window.with_webview(|webview| {
         // SAFETY: COM calls on the live controller, on the thread Tauri runs this closure on.
         unsafe {
             let Ok(core) = webview.controller().CoreWebView2() else { return };
-            let Ok(settings) = core.Settings() else { return };
-            let _ = settings.SetAreDefaultContextMenusEnabled(false);
-            let _ = settings.SetIsZoomControlEnabled(false);
-            let _ = settings.SetIsStatusBarEnabled(false);
-            if !cfg!(dev_overrides) {
-                let _ = settings.SetAreDevToolsEnabled(false);
-            }
-            if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
-                let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
-            }
-            if let Ok(s9) = settings.cast::<ICoreWebView2Settings9>() {
+            let _ = webview_settings(&core);
+            if let Ok(s9) = core.Settings().and_then(|settings| settings.cast::<ICoreWebView2Settings9>()) {
                 let _ = s9.SetIsNonClientRegionSupportEnabled(true);
             }
         }
     });
+}
+
+/// WebView2 settings of 1.1.4's BrowserWindow, for every page of unimux: no default context menu, no browser accelerators
+/// (Ctrl+R/F5/P/F reach the app), no zoom (Ctrl+wheel).
+#[cfg(windows)]
+pub(crate) fn webview_settings(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+    use windows::core::Interface;
+    // SAFETY: COM calls on a live page, on the UI thread it belongs to.
+    unsafe {
+        let settings = core.Settings()?;
+        let _ = settings.SetAreDefaultContextMenusEnabled(false);
+        let _ = settings.SetIsZoomControlEnabled(false);
+        let _ = settings.SetIsStatusBarEnabled(false);
+        if !cfg!(dev_overrides) {
+            let _ = settings.SetAreDevToolsEnabled(false);
+        }
+        if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
+            let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]

@@ -28,7 +28,7 @@ use serde_json::Value;
 use tauri::Webview;
 use tauri::ipc::{Channel, InvokeResponseBody, Request, Response};
 
-use unimux_ipc::{IpcError, PortSink};
+use unimux_ipc::{IpcError, PortSink, Target};
 
 /// A UI thread slower than this is counted as a stall (and still waited for).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -438,7 +438,7 @@ pub async fn mc_port_pull(
     kind: String,
 ) -> Result<Response, IpcError> {
     let caller = crate::ipc::caller_of(&webview, &request);
-    if kind != "pty" || !ctx.guard_allows(&caller) {
+    if kind != "pty" || !ctx.guard_allows(&caller, Target::Port("pty")) {
         return Err(IpcError::Refused { command: format!("port:{kind}") });
     }
     let sink = pulls().lock().get(webview.label()).cloned();
