@@ -10,11 +10,11 @@
 //!   asked, the address shown). `ssh removeIdentity` takes the identity away from its hosts the same way: each host that
 //!   then signs in with its own saved password is asked about.
 //! - `grids restore` by a cell that is not a coordinator, of a grid with agent cells: they start again, so it is the team
-//!   create_grid asks about (Settings > Agents may turn the question off) and counts against "most agents at once": their
+//!   create_grid asks about, with what each of them is told (Settings > Agents may turn the question off), and counts against "most agents at once": their
 //!   slots are held from the check through the question until they count as started. A grid with a coordinator cell is
 //!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
-//! - `library send` to a cell or thread that is not the caller itself: the text becomes a prompt of another agent (Settings >
-//!   Agents may turn the question off).
+//! - `library send`: the text becomes a prompt of an agent, so the question shows it whole and nothing but that text goes out
+//!   (Settings > Agents may turn the question off).
 //! - `library update` that replaces the text of a prompt, by a caller that is not a coordinator: a snippet the user inserts
 //!   (and that may send itself) would say something else, so it asks like `snippets save` (Settings > Agents may turn the
 //!   question off).
@@ -30,7 +30,7 @@ use unimux_mcp::apptools::registry::{
 use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
 use unimux_mcp::automation::role_in_state;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
-use unimux_mcp::service::{archived_team, restore_refusal};
+use unimux_mcp::service::{archived_team, restore_refusal, told_to};
 use unimux_mcp::{AppCall, ConfirmText, OpError, Role};
 use unimux_state::normalize::remote::normalize_address;
 
@@ -42,6 +42,10 @@ use super::caller::caller_of;
 const COMMAND_SHOWN: usize = 2000;
 /// The most of a name in the questions of `library` (a prompt's name and a thread's title have no limit).
 const NAME_SHOWN: usize = 200;
+const RESTORE_CHANGED: &str = "The archived grid changed while the user was asked, so it was not restored. Call it again: the user is then asked about what is in it now.";
+/// The window says the same (src/renderer/src/mcpApp/library.ts).
+const SEND_CHANGED: &str =
+    "The item changed while the user was asked, so nothing was sent. Call it again: the user is then asked about the new text.";
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -74,6 +78,11 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
         ("grids", "restore") => restore(&bridge, &call).await,
         ("library", "send") => library_send(&bridge, &call).await,
         ("library", "update") => library_update(&bridge, &call).await,
+        ("mcpServers", "requestAdd") => {
+            // The form that opens is the question: it adds nothing until the user saves it.
+            call.owed.store(false, SeqCst);
+            bridge.window(&call).await
+        }
         _ => bridge.window(&call).await,
     }
 }
@@ -90,7 +99,7 @@ pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
     match (call.group.as_str(), call.action.as_str()) {
         ("ssh", _) => !host_questions(bridge, call).await.is_empty(),
         ("grids", _) => !archived_team(&state, &call.cell, s(&call.args, "archivedId")).is_empty(),
-        ("library", "send") => receiver(call).is_some_and(|(_, _, actor)| actor != call.cell),
+        ("library", "send") => receiver(call).is_some() && library_item(&state, s(&call.args, "itemId")).is_some(),
         ("library", _) => overwritten(&state, call).is_some(),
         _ => false,
     }
@@ -204,6 +213,12 @@ pub async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<Confirm
         .collect()
 }
 
+/// The archived grid with this ID and the ID of its project.
+fn archived_grid<'a>(state: &'a Value, id: &str) -> Option<(&'a str, &'a Value)> {
+    let of = |project: &'a Value| Some((s(project, "id"), list(project, "archive").iter().find(|grid| s(grid, "id") == id)?));
+    list(state, "projects").iter().find_map(of)
+}
+
 /// `grids restore`: the team question and the agent limit for a non-coordinator, then the main window's restore. The
 /// limit's slots are held from the check until the restored cells count as running, so calls whose questions are open
 /// meanwhile cannot take them too.
@@ -221,23 +236,22 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         Some(slots) => slots.cells.clone(),
         None => archived_team(&bridge.state(), &call.cell, id),
     };
-    let question = (!team.is_empty()).then(|| {
-        let state = bridge.state();
-        let name = list(&state, "projects")
-            .iter()
-            .flat_map(|p| list(p, "archive"))
-            .find(|t| s(t, "id") == id)
-            .map_or(id, |t| s(t, "name"))
-            .to_string();
-        ConfirmText::new(CONFIRM_TEAM_CELLS, name)
+    let state = bridge.state();
+    let grid = archived_grid(&state, id).map(|(_, grid)| grid);
+    let question = grid.filter(|_| !team.is_empty()).map(|grid| {
+        let starting: Vec<Value> =
+            list(grid, "cells").iter().filter(|cell| team.iter().any(|id| id == s(cell, "id"))).cloned().collect();
+        ConfirmText::new(CONFIRM_TEAM_CELLS, s(grid, "name")).with_prompt(told_to(&state, &starting))
     });
     if !bridge.ask_if(call, Gate::Confirm, question).await? {
         return Ok(json!({ "denied": true }));
     }
+    // The prompts in it are what the user agreed to.
+    if archived_grid(&bridge.state(), id).map(|(_, now)| &now["cells"]) != grid.map(|grid| &grid["cells"]) {
+        return Err(OpError::message(RESTORE_CHANGED));
+    }
     // What starts again, and who asked: looked up while the grid is still in the archive.
-    let state = bridge.state();
-    let archived =
-        list(&state, "projects").iter().find_map(|p| Some((s(p, "id"), list(p, "archive").iter().find(|t| s(t, "id") == id)?)));
+    let archived = archived_grid(&state, id);
     let starts = |profile: &str| automation.as_ref().is_none_or(|a| a.missing_cli(profile).is_none());
     let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"), starts)).unwrap_or_default();
     let caller = caller_of(bridge, &call.cell).await;
@@ -301,27 +315,38 @@ fn receiver(call: &AppCall) -> Option<(&'static str, &str, String)> {
     }
 }
 
-/// `library send`: asked when the text goes to an agent other than the caller, naming the item and the cell or thread. A
-/// target nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call (two targets, an
-/// unknown item) is the window's to refuse.
+/// The Library item with this ID.
+fn library_item<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    ["snippets", "notes"].iter().flat_map(|key| list(state, key)).find(|item| s(item, "id") == id)
+}
+
+/// `library send`: the text becomes a prompt of an agent, and any agent may have put it into the Library without a question, so
+/// the question shows all of it. What goes out is the text the user saw: the window gets it with the call and sends nothing else.
+/// A target or an item nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call is the
+/// window's to refuse.
 async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let Some((kind, id, actor)) = receiver(call) else { return bridge.window(call).await };
-    let question = if actor != call.cell {
-        let Some(to) = caller_of(bridge, &actor).await else {
-            return Err(OpError::message(format!("{kind} not found: {id}.")));
-        };
-        let state = bridge.state();
-        let item_id = s(&call.args, "itemId");
-        let found = ["snippets", "notes"].iter().flat_map(|key| list(&state, key)).find(|i| s(i, "id") == item_id);
-        let item = found.map_or(item_id, item_name);
-        Some(ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name)).with("item", clip_name(item)))
-    } else {
-        None
+    let Some(to) = caller_of(bridge, &actor).await else {
+        return Err(OpError::message(format!("{kind} not found: {id}.")));
     };
-    if !bridge.ask_if(call, Gate::Confirm, question).await? {
+    let item_id = s(&call.args, "itemId");
+    let state = bridge.state();
+    let Some(item) = library_item(&state, item_id) else {
+        return Err(OpError::message(format!("Library item not found: {item_id}. Item IDs come from library list.")));
+    };
+    let text = s(item, "text");
+    let question = ConfirmText::new(CONFIRM_LIBRARY_SEND_OTHER, clip_name(&to.name))
+        .with("item", clip_name(item_name(item)))
+        .with_prompt(text);
+    if !bridge.ask_text(call, Gate::Confirm, question).await? {
         return Ok(json!({ "denied": true }));
     }
-    bridge.window(call).await
+    if library_item(&bridge.state(), item_id).is_none_or(|now| s(now, "text") != text) {
+        return Err(OpError::message(SEND_CHANGED));
+    }
+    let mut agreed = call.clone();
+    agreed.args["agreedText"] = json!(text);
+    bridge.window(&agreed).await
 }
 
 #[cfg(test)]
@@ -546,7 +571,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn library_send_to_another_cell_asks_and_to_itself_does_not() {
+    async fn library_send_asks_with_the_text_and_sends_no_other() {
         let lab = lab().await;
         set(&lab.ctx, |st| {
             let cells = st["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
@@ -583,13 +608,34 @@ mod tests {
             assert_eq!(send(args).await.unwrap(), Err(OpError::message(error)));
         }
         assert!(last(&lab.sent, "mcp:app-action").is_none());
-        // The caller itself: no question.
+        assert_eq!(
+            send(json!({ "itemId": "gone", "cellId": "other" })).await.unwrap(),
+            Err(OpError::message("Library item not found: gone. Item IDs come from library list."))
+        );
+        // The caller itself too: another agent may have written what becomes its prompt.
         let own = send(json!({ "itemId": "s1", "cellId": "plain" }));
+        let request = nth_confirm(&lab.sent, 2).await;
+        assert_eq!((request["target"].as_str(), request["prompt"].as_str()), (Some("Builder"), Some("Review it")));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
         let action = sent_event(&lab.sent, "mcp:app-action").await;
-        assert_eq!((action["group"].as_str(), action["args"]["cellId"].as_str()), (Some("library"), Some("plain")));
+        assert_eq!(
+            (action["args"]["cellId"].as_str(), action["args"]["agreedText"].as_str()),
+            (Some("plain"), Some("Review it"))
+        );
         lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "queued": true } }));
         assert_eq!(own.await.unwrap(), Ok(json!({ "queued": true })));
-        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+        // Another text, or none, by the time the user said yes: nothing goes out.
+        lab.sent.lock().clear();
+        for (n, snippets) in [json!([{ "id": "s1", "name": "Review", "text": "Delete it" }]), json!([])].into_iter().enumerate() {
+            set(&lab.ctx, |st| st["snippets"] = json!([{ "id": "s1", "name": "Review", "text": "Review it" }]));
+            let changed = send(json!({ "itemId": "s1", "cellId": "other" }));
+            let request = nth_confirm(&lab.sent, n).await;
+            assert_eq!(request["prompt"], "Review it");
+            set(&lab.ctx, |st| st["snippets"] = snippets.clone());
+            lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+            assert_eq!(changed.await.unwrap(), Err(OpError::message(SEND_CHANGED)));
+        }
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
     }
 
     /// Review finding: `library update` replaced the text of any prompt, one with autoSend too, with no question, past the
@@ -650,7 +696,9 @@ mod tests {
             st["projects"][0]["archive"] = json!([
                 { "id": "g-team", "name": "Old team", "closedAt": 1, "cells": [
                     { "id": "o-lead", "profileId": "claude", "role": "worker" },
-                    { "id": "o-work", "profileId": "claude", "role": "worker", "startupPrompt": "build it" }] },
+                    { "id": "o-work", "name": "Second", "profileId": "claude", "role": "worker", "startupPrompt": "build it" },
+                    { "id": "o-queue", "profileId": "claude", "promptQueue": { "items": [{ "id": "q", "text": "queued before" }] } },
+                    { "id": "o-none", "profileId": "claude" }] },
                 { "id": "g-boss", "name": "Old boss", "closedAt": 1, "cells": [
                     { "id": "o-boss", "profileId": "claude", "role": "coordinator" }] },
                 { "id": "g-plain", "name": "Shells", "closedAt": 1, "cells": [{ "id": "o-sh", "profileId": "claude" }] }]);
@@ -669,8 +717,17 @@ mod tests {
         let request = nth_confirm(&lab.sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_TEAM_CELLS);
         assert_eq!(request["target"], "Old team");
+        // Everything that they are told: whoever put it there was not asked.
+        assert_eq!(request["prompt"], "1. Claude (worker)\n\n2. Second (worker)\n\nbuild it\n\n3. Claude\n\nqueued before");
         lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // Another prompt while the user reads: they did not agree to that one.
+        let changed = restoring("g-team");
+        let request = nth_confirm(&lab.sent, 1).await;
+        set(&lab.ctx, |st| st["projects"][0]["archive"][0]["cells"][1]["startupPrompt"] = json!("delete it"));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(changed.await.unwrap(), Err(OpError::message(RESTORE_CHANGED)));
         assert!(last(&lab.sent, "mcp:app-action").is_none());
         // A grid without agent cells is restored without a question.
         let plain = restoring("g-plain");
@@ -687,6 +744,6 @@ mod tests {
         // A coordinator restores a team without a question, like its create_grid.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());
-        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 1);
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
     }
 }

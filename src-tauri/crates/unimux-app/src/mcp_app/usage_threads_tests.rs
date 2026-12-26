@@ -45,6 +45,7 @@ fn state() -> Value {
             { "id": "q", "name": "Other", "path": "/q", "tabs": [] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "codex", "name": "Codex", "cli": "codex" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "snippets": [{ "id": "s1", "name": "Deploy", "text": "Deploy it.", "kind": "prompt" }],
         "settings": {} })
 }
 
@@ -566,10 +567,10 @@ async fn git_and_databases_use_the_threads_own_folder() {
     assert!(lab.bridge.describe(&call, find("git", "publish").unwrap(), text).await.is_err());
 }
 
-/// `library send` of a thread: to itself without a question, to another thread never without the user, who is asked in the chat
-/// that nobody has open here.
+/// `library send` of a thread never goes without the user, who is asked in the chat that nobody has open here: not to itself
+/// either, since somebody else may have written the item.
 #[tokio::test]
-async fn library_send_to_another_thread_asks_and_to_itself_does_not() {
+async fn library_send_of_a_thread_never_goes_without_the_user() {
     let lab = lab();
     lab.bridge.window_ready();
     let send = |target: Value| {
@@ -578,15 +579,10 @@ async fn library_send_to_another_thread_asks_and_to_itself_does_not() {
         let (b, call) = (lab.bridge.clone(), call_of(&actor(MINE), "library", args));
         tokio::spawn(async move { b.run(call, find("library", "send").unwrap()).await })
     };
-    let own = send(json!({ "threadId": MINE }));
-    let request = sent_event(&lab.sent, "mcp:app-action").await;
-    assert_eq!(request["args"]["threadId"], MINE);
-    lab.bridge.window.answer(&json!({ "id": request["id"], "ok": true, "result": {} }));
-    assert_eq!(own.await.unwrap(), Ok(json!({})));
-    assert!(lab.sent.lock().iter().all(|(e, _)| e != "mcp:confirm"));
-    lab.sent.lock().clear();
-    let other = send(json!({ "threadId": SPAWNED }));
-    assert_eq!(other.await.unwrap(), Ok(json!({ "denied": true, "reason": unimux_mcp::apptools::NO_ANSWER })));
+    for thread in [MINE, SPAWNED] {
+        let sent = send(json!({ "threadId": thread })).await.unwrap();
+        assert_eq!(sent, Ok(json!({ "denied": true, "reason": unimux_mcp::apptools::NO_ANSWER })), "{thread}");
+    }
     assert!(lab.sent.lock().is_empty());
 }
 

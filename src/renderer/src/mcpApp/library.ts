@@ -1,7 +1,7 @@
 // 1.3.0 MCP app tools, group `library`: notes and prompts as the Library panel shows them (src/shared/library.ts), over the
 // two arrays 1.2.8 has: a note is in `notes[]`, a prompt in `snippets[]`. projectId "current" = the caller's project. `send`
-// puts the text into a cell's prompt queue or a thread's message queue; the app core already asked the user when the target is
-// not the caller itself (unimux-app/src/mcp_app/guard.rs). The groups `notes` and `snippets` keep their own handlers.
+// puts the text into a cell's prompt queue or a thread's message queue; the app core already asked the user about that text and
+// names it (unimux-app/src/mcp_app/guard.rs). The groups `notes` and `snippets` keep their own handlers.
 import type { Snippet } from '../../../shared/types';
 import {
   editLibraryItem, findLibraryItem, libraryFields, libraryItems, libraryMatches, parseLibraryQuery, removeLibraryItem, toggleLibraryPin,
@@ -184,6 +184,8 @@ export const libraryActions: GroupHandlers = {
     if (item.kind === 'prompt' && snippetNeedsValues(item.snippet)) throw new Error('This prompt has variables; fill them in unimux.');
     const { id, text } = libraryFields(item);
     if (!text.trim()) throw new Error('This item has no text to send.');
+    // The user agreed to this text and to no other; without one the core did not ask. The core says the same (guard.rs).
+    if (args.agreedText !== text) throw new Error('The item changed while the user was asked, so nothing was sent. Call it again: the user is then asked about the new text.');
     if (cellId !== undefined) {
       const problem = queueProblem(cellId, text);
       if (problem) throw new Error(problem);
