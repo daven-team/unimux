@@ -304,11 +304,13 @@ try {
   await key('Enter', CTRL);
   await app.until(`${cell(0, 0)}?.textContent === '0'`, 'rollback undid the insert', 20000);
   check(true, 'ROLLBACK undoes the insert');
+  // The transaction is open before the statement runs in it; while that runs nothing else can be started.
+  const restsInTx = `!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]') && !!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=run]')`;
   // COMMIT typed in the script ends the transaction; the next run opens another one.
   await ui.more('txmode');
   await typeCm('SELECT 1');
   await key('Enter', CTRL);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction open again', 20000);
+  await app.until(restsInTx, 'transaction open again', 20000);
   await typeCm('COMMIT');
   await key('Enter', CTRL);
   // The session's transaction state (dbTx) and the run's end (queryEnd on the DB port) travel on different lanes, so
@@ -318,7 +320,7 @@ try {
   // "Rozłącz" with an open transaction in a SQL tab asks first.
   await typeCm('SELECT 1');
   await key('Enter', CTRL);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction for the disconnect question', 20000);
+  await app.until(restsInTx, 'transaction for the disconnect question', 20000);
   await contextOn(rowByText('local pg'));
   await menu('Rozłącz');
   await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'disconnect asks');
@@ -381,9 +383,9 @@ try {
   check((await textOf('[data-testid="db-editor"]')).includes(ssh.fingerprint.slice(0, 20)), 'the SSH host key question appears in the form');
   await app.screenshot('100-db-ssh-hostkey.png');
   await clickText('[data-testid="db-editor"] button', 'Zaufaj i zapisz');
-  await app.until(`!!document.querySelector('[data-testid="db-editor"] input[type=password]')`, 'SSH password prompt', 30000);
-  await app.setValue('[data-testid="db-editor"] input[type=password]', ssh.password);
-  await app.click('[data-testid="db-editor"] button[type=submit]');
+  await app.until(`!!document.querySelector('[data-testid="db-editor"] [data-testid="db-login"] input[type=password]')`, 'SSH password prompt', 30000);
+  await app.setValue('[data-testid="db-editor"] [data-testid="db-login"] input[type=password]', ssh.password);
+  await app.click('[data-testid="db-editor"] [data-testid="db-login"] button[type=submit]');
   await app.until(`!document.querySelector('[data-testid="db-editor"]')`, 'tunnel form closed', 30000);
   await ev(`${rowByText('pg read-only')}.click()`);
   await app.until(`[...document.querySelectorAll('[data-testid="db-tree"] [data-testid="db-name"]')].filter((n) => n.textContent === 'items').length === 1`, 'tree through the tunnel', 30000);
