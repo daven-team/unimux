@@ -159,7 +159,12 @@ try {
   assert.deepEqual(combined.acknowledgedMessageIds, [message.id]);
   assert.equal((await call(backend, 'read_inbox')).messages.length, 0);
   await call(coordinator, 'snippets', { action: 'save', name: 'Review checklist', text: 'Sprawdź testy i regresje' });
-  await call(coordinator, 'save_preset', { name: 'Review team', cells: [{ profileId: 'codex', role: 'worker', prompt: 'Review changes' }] });
+  // Its prompts would act later, so the user is asked with their text.
+  const preset = call(coordinator, 'save_preset', { name: 'Review team', cells: [{ profileId: 'codex', role: 'worker', prompt: 'Review changes' }] });
+  await until(() => evaluate(`(() => { const text = document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent ?? ''; return text.includes('Review team') && text.includes('Review changes'); })()`), 'the question about the template');
+  assert.equal((await snapshot()).state.presets.length, 0);
+  await evaluate(`document.querySelector(${js(tid('dialog-mcp-app-allow'))}).click()`);
+  await preset;
   assert.equal((await call(coordinator, 'snippets')).snippets[0].name, 'Review checklist');
   assert.equal((await call(backend, 'wait_for', { timeoutSec: 1 })).event, 'timeout');
   // A worker lists the grid tools of the app like every cell, but none that lead the team.
