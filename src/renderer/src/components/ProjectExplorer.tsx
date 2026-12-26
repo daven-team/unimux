@@ -23,7 +23,7 @@ import {
 import { useTreeListings } from '../treeListings';
 import { onTurnRefresh, refreshMatches } from '../turnRefresh';
 import {
-  flattenTree, inIgnoredFolder, indentFor, indentGuides, scrollToShow, scrollTopForPinned, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
+  flattenTree, inIgnoredFolder, indentFor, indentGuides, indentOf, scrollToShow, scrollTopForPinned, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type Indent, type TreeRow,
 } from '../../../shared/treeRows';
 import './projectExplorer.css';
 
@@ -57,12 +57,12 @@ interface RowActions {
   retry(path: string): void;
 }
 
-function Guides({ depth }: { depth: number }) {
+function Guides({ depth, indent }: { depth: number; indent: Indent }) {
   if (!depth) return null;
-  return <span className="tree-guides" aria-hidden>{indentGuides(depth).map((x) => <span key={x} style={{ left: x }} />)}</span>;
+  return <span className="tree-guides" aria-hidden>{indentGuides(depth, indent).map((x) => <span key={x} style={{ left: x }} />)}</span>;
 }
 
-function RenameRow({ entry, depth, pos, size, top, projectId, actions }: { entry: ProjectFileEntry; depth: number; pos: number; size: number; top: number; projectId: string; actions: React.MutableRefObject<RowActions> }) {
+function RenameRow({ entry, depth, indent, pos, size, top, projectId, actions }: { entry: ProjectFileEntry; depth: number; indent: Indent; pos: number; size: number; top: number; projectId: string; actions: React.MutableRefObject<RowActions> }) {
   const { tr } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
@@ -89,8 +89,8 @@ function RenameRow({ entry, depth, pos, size, top, projectId, actions }: { entry
     else { finished.current = false; input.current?.focus(); }
   };
   return (
-    <div data-testid="explorer-rename-row" className="file-entry editing" style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(depth) }} role="treeitem" aria-selected aria-level={depth + 1} aria-posinset={pos} aria-setsize={size}>
-      <Guides depth={depth} />
+    <div data-testid="explorer-rename-row" className="file-entry editing" style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(depth, indent) }} role="treeitem" aria-selected aria-level={depth + 1} aria-posinset={pos} aria-setsize={size}>
+      <Guides depth={depth} indent={indent} />
       {folder ? <span className="tree-chevron"><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon /> : <FileIcon name={entry.name} />}
       <input
@@ -114,6 +114,7 @@ function RenameRow({ entry, depth, pos, size, top, projectId, actions }: { entry
 interface RowProps {
   entry: ProjectFileEntry;
   depth: number;
+  indent: Indent;
   open: boolean;
   pos: number;
   size: number;
@@ -133,7 +134,7 @@ interface RowProps {
   actions: React.MutableRefObject<RowActions>;
 }
 
-const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size, index, top, selected, cut, dropTarget, ignored, letter, letterClass, letterTitle, dot, sticky, actions }: RowProps) {
+const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, indent, open, pos, size, index, top, selected, cut, dropTarget, ignored, letter, letterClass, letterTitle, dot, sticky, actions }: RowProps) {
   const folder = entry.kind === 'directory';
   const pinned = sticky !== undefined;
   // Pinned copies are mouse shortcuts only: hidden from assistive technology (the real row is in the tree).
@@ -152,7 +153,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
       data-kind={entry.kind}
       data-index={index}
       title={entry.kind === 'symlink' ? `${entry.path} · link` : entry.path}
-      style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: pinned ? stickyIndent(sticky) : indentFor(depth) }}
+      style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: pinned ? stickyIndent(sticky) : indentFor(depth, indent) }}
       draggable
       onClick={(e) => pinned ? actions.current.stickyClick(e, index) : actions.current.click(e, entry)}
       // A double click on a file keeps its tab (the second click opens it with 'keep'); on a folder it still renames it.
@@ -174,7 +175,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
         }
       }}
     >
-      {!pinned && <Guides depth={depth} />}
+      {!pinned && <Guides depth={depth} indent={indent} />}
       {folder ? <span data-testid="tree-chevron" className={`tree-chevron ${open ? 'open' : ''}`}><TreeChevron /></span> : <span className="tree-twistie" />}
       {folder ? <FolderIcon open={open} dot={dot} /> : <FileIcon name={entry.name} />}
       <span data-testid="explorer-name" className="file-name">{entry.name}</span>
@@ -184,15 +185,15 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, open, pos, size,
   );
 });
 
-function TreeMessageRow({ row, top, actions }: { row: Extract<TreeRow, { type: 'message' }>; top: number; actions: React.MutableRefObject<RowActions> }) {
+function TreeMessageRow({ row, indent, top, actions }: { row: Extract<TreeRow, { type: 'message' }>; indent: Indent; top: number; actions: React.MutableRefObject<RowActions> }) {
   const { tr, errorText } = useI18n();
   const text = row.message === 'loading' ? tr('Wczytywanie…')
     : row.message === 'empty' ? tr('Pusty folder')
       : row.message === 'truncated' ? tr('Wyświetlono pierwsze 2000 elementów. Pełna lista jest w menedżerze plików.')
         : errorText(row.error ?? '');
   return (
-    <div data-testid="explorer-message" className={`tree-message tree-row-message ${row.message === 'error' ? 'error' : ''}`} style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(row.depth) + TWISTIE + 4 }} role="none" title={text}>
-      <Guides depth={row.depth} />
+    <div data-testid="explorer-message" className={`tree-message tree-row-message ${row.message === 'error' ? 'error' : ''}`} style={{ top, height: TREE_ROW_HEIGHT, paddingLeft: indentFor(row.depth, indent) + TWISTIE + 4 }} role="none" title={text}>
+      <Guides depth={row.depth} indent={indent} />
       <span className="tree-message-text">{text}</span>
       {row.message === 'error' && <Button variant="link" size="sm" className="tree-message-retry" onClick={() => actions.current.retry(row.dir)}>{tr('Spróbuj ponownie')}</Button>}
     </div>
@@ -213,7 +214,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const hover = useRef<{ path: string; timer: number } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ top: 0, height: 600 });
+  const [viewport, setViewport] = useState({ top: 0, height: 600, width: 0 });
   /** The last focused row: it stays rendered while scrolled away, so the keyboard keeps working. */
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
@@ -249,7 +250,7 @@ export function ProjectExplorer({ project }: { project: Project }) {
   useLayoutEffect(() => {
     const el = treeRef.current;
     if (!el) return;
-    const measure = () => setViewport({ top: el.scrollTop, height: el.clientHeight });
+    const measure = () => setViewport({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -257,13 +258,13 @@ export function ProjectExplorer({ project }: { project: Project }) {
   }, []);
   const onScroll = () => {
     const el = treeRef.current;
-    if (el) setViewport((v) => v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight });
+    if (el) setViewport((v) => v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   };
   const scrollTo = (top: number) => {
     const el = treeRef.current;
     if (!el) return;
     el.scrollTop = top;
-    setViewport({ top: el.scrollTop, height: el.clientHeight });
+    setViewport({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   };
   /** Scrolls a row into view (below the folders that will be pinned above it) and focuses it once it is rendered. */
   const showRow = (path: string, focus: boolean, center = false) => {
@@ -537,15 +538,16 @@ export function ProjectExplorer({ project }: { project: Project }) {
     ]);
   };
 
+  const indent = indentOf(viewport.width);
   const entryRow = (i: number, top: number, position?: number) => {
     const row = rows[i];
-    if (row.type !== 'entry') return <TreeMessageRow key={row.key} row={row} top={top} actions={actionsRef} />;
+    if (row.type !== 'entry') return <TreeMessageRow key={row.key} row={row} indent={indent} top={top} actions={actionsRef} />;
     const path = row.entry.path;
-    if (position === undefined && renaming === path) return <RenameRow key={`rename:${path}`} entry={row.entry} depth={row.depth} pos={row.pos} size={row.size} top={top} projectId={project.id} actions={actionsRef} />;
+    if (position === undefined && renaming === path) return <RenameRow key={`rename:${path}`} entry={row.entry} depth={row.depth} indent={indent} pos={row.pos} size={row.size} top={top} projectId={project.id} actions={actionsRef} />;
     const mark = badgeFor(badges, path, row.entry.kind === 'directory');
     return (
       <TreeEntryRow
-        key={path} entry={row.entry} depth={row.depth} open={row.open} pos={row.pos} size={row.size} index={i} top={top} actions={actionsRef} sticky={position}
+        key={path} entry={row.entry} depth={row.depth} indent={indent} open={row.open} pos={row.pos} size={row.size} index={i} top={top} actions={actionsRef} sticky={position}
         selected={selected.has(path)} cut={cut.has(path)} dropTarget={dropTarget === path} ignored={inIgnoredFolder(rows, i)}
         letter={mark.letter?.letter} letterClass={mark.letter?.cls} letterTitle={mark.letter ? tr(mark.letter.title) : undefined} dot={mark.dot}
       />

@@ -163,13 +163,14 @@ try {
       const rows = [...t.querySelectorAll(${js(ROW)})].map((e) => ({ path: e.dataset.path, left: e.querySelector(${js(tid('explorer-name'))}).getBoundingClientRect().left, top: e.getBoundingClientRect().top, right: e.querySelector(${js(tid('explorer-name'))}).getBoundingClientRect().right }));
       const sticky = t.querySelector(${js(tid('explorer-sticky-rows'))}).getBoundingClientRect();
       const box = t.getBoundingClientRect();
-      return { overflowX: t.scrollWidth > t.clientWidth, maxLeft: Math.max(...rows.map((r) => r.left)) - box.left, width: box.width, stickyBottom: sticky.bottom - box.top, firstUnder: rows.find((r) => r.top >= sticky.bottom - 1)?.path };
+      return { overflowX: t.scrollWidth > t.clientWidth, maxLeft: Math.max(...rows.map((r) => r.left)) - box.left, nameWidth: Math.min(...rows.map((r) => r.right - r.left)), width: box.width, stickyBottom: sticky.bottom - box.top, firstUnder: rows.find((r) => r.top >= sticky.bottom - 1)?.path };
     })()`);
     results.layout = layout;
     console.log('layout', layout);
     assert.equal(layout.overflowX, false, 'no horizontal scrollbar');
-    assert.ok(layout.maxLeft < layout.width * 0.6, 'deep names keep most of the width');
     await shot('deep-sticky');
+    assert.ok(layout.maxLeft < layout.width / 2, 'deep names keep most of the width');
+    assert.ok(layout.nameWidth >= 80, 'deep names have room for a dozen letters');
     // A folder appears above the viewport and Refresh lists it: the rows on screen stay where they are.
     const firstRow = `(() => { const t = document.querySelector(${js(TREE)}); const i = Math.floor(t.scrollTop / ${rowHeight}) + 5; return { top: t.scrollTop, path: document.querySelector('${ROW}[data-index="' + i + '"]')?.dataset.path }; })()`;
     const beforeRefresh = await evaluate(firstRow);

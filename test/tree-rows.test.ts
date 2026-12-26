@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDirectory, ProjectFileEntry } from '../src/shared/types';
 import {
-  flattenTree, inIgnoredFolder, indentFor, indentGuides, INDENT, scrollToShow, scrollTopForPinned, shownFolders, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
+  flattenTree, inIgnoredFolder, indentFor, indentGuides, indentOf, INDENT, NARROW_INDENT, scrollToShow, scrollTopForPinned, shownFolders, stabilizeRows, stickyIndent, stickyRows, TWISTIE, visibleRange, type TreeRow,
 } from '../src/shared/treeRows';
 import { cpuTimer } from './helpers/cpu';
 
@@ -209,6 +209,20 @@ describe('indentation', () => {
     expect(indentFor(100)).toBe(max);
     expect(max).toBeLessThanOrEqual(100);
     expect(indentFor(-3)).toBe(INDENT.base);
+  });
+
+  it('leaves the larger part of a narrow tree to the names at every depth', () => {
+    // The tree without its scrollbar. Around the indent: 8 px outside, the chevron, the icon and the gaps before the name; 38 px with the git letter after it.
+    const nameRoom = (width: number, depth: number) => width - (8 + indentFor(depth, indentOf(width)) + 42) - 38;
+    for (const width of [217, 260, 299, 300, 480]) {
+      for (let depth = 0; depth < 40; depth++) expect(nameRoom(width, depth), `${width} px, level ${depth}`).toBeGreaterThanOrEqual(80);
+    }
+    expect(indentOf(217)).toBe(NARROW_INDENT);
+    expect(indentOf(300)).toBe(INDENT);
+    // The usual levels still differ.
+    for (let depth = 0; depth < 7; depth++) expect(indentFor(depth + 1, NARROW_INDENT) - indentFor(depth, NARROW_INDENT)).toBeGreaterThanOrEqual(3);
+    expect(indentGuides(40, NARROW_INDENT)).toHaveLength(NARROW_INDENT.cap + NARROW_INDENT.compressed);
+    expect(indentGuides(12, NARROW_INDENT).at(-1)!).toBeLessThan(indentFor(12, NARROW_INDENT));
   });
 
   it('pinned rows use a small fixed indent per stack position', () => {

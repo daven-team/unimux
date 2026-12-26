@@ -46,6 +46,8 @@ pub struct FakeState {
     pub ssh_hosts: Vec<String>,
     /// Connections a damaged state may have lost.
     pub may_be_lost: Mutex<Vec<String>>,
+    /// Runs once before the next change: another change that comes first.
+    pub before_change: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl DbStateAccess for FakeState {
@@ -53,6 +55,10 @@ impl DbStateAccess for FakeState {
         self.state.lock().clone()
     }
     fn change(&self, f: Box<dyn FnOnce(&Value) -> Value + Send>) {
+        let first = self.before_change.lock().take();
+        if let Some(first) = first {
+            first();
+        }
         let mut s = self.state.lock();
         let next = f(&s);
         *s = Arc::new(next);
@@ -192,6 +198,7 @@ pub fn setup(dir: &Path, opts: Options) -> Setup {
         state: Mutex::new(Arc::new(json!({ "dbConnections": [] }))),
         ssh_hosts: opts.ssh_hosts,
         may_be_lost: Mutex::default(),
+        before_change: Mutex::default(),
     });
     let ca = opts.ca;
     let service = DbService::new(DbDeps {
