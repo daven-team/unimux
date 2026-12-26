@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 use unimux_chat::adapter::PermissionLevel;
+use unimux_chat::thread_rules::shown_title;
 use unimux_chat::{AutomationOrigin, ChatThread, ThreadFilter};
 use unimux_mcp::apptools::THREAD_ACTOR_PREFIX;
 use unimux_mcp::service::model;
@@ -133,7 +134,7 @@ pub fn cell_name(state: &Value, cell: &str) -> Option<String> {
 
 /// What the dialogs call a thread: its title, else its agent.
 pub fn thread_name(ctx: &AppContext, t: &ChatThread) -> String {
-    match t.title.trim() {
+    match shown_title(t) {
         "" => name_of_agent(ctx, &t.agent_ref),
         title => title.to_string(),
     }

@@ -337,7 +337,7 @@ pub(crate) struct TailSnapshot {
     /// The items still streaming, with their text so far.
     pub running: Vec<ChatItem>,
     /// The message whose session starts first.
-    pub starting: Option<QueuedMessage>,
+    pub starting: Option<WaitingMessage>,
     /// What the provider does between its items, and since when.
     pub activity: Option<(i64, Activity)>,
     /// The last `ChatWireBatch` that brings something from before this point.
@@ -1018,7 +1018,7 @@ impl Actor {
             unflushed: self.log.unflushed(),
             standing,
             running: open.running().into_iter().chain(self.questions.iter().cloned()).collect(),
-            starting: self.held.as_ref().filter(|_| self.shows_held).map(|m| m.message.clone()),
+            starting: self.held.as_ref().filter(|_| self.shows_held).cloned(),
             activity: open.activity.clone(),
             wire_seq: self.shared.wire.cut(),
         }
@@ -3268,16 +3268,16 @@ impl Actor {
 
     /// Shows the held message as the one whose session starts: it is in no queue, and a user message only once its turn begins.
     fn show_held(&mut self) {
-        if let Some(message) = self.held.as_ref().map(|m| m.message.clone()) {
+        if let Some(WaitingMessage { message, origin }) = self.held.clone() {
             self.shows_held = true;
-            self.emit(ThreadEvent::Starting { message: Some(message) });
+            self.emit(ThreadEvent::Starting { message: Some(message), origin });
         }
     }
 
     /// After what shows the message where it is now.
     fn hide_held(&mut self) {
         if std::mem::take(&mut self.shows_held) {
-            self.emit(ThreadEvent::Starting { message: None });
+            self.emit(ThreadEvent::Starting { message: None, origin: None });
         }
     }
 

@@ -2244,14 +2244,14 @@ async fn a_folder_that_is_gone_is_not_asked_about() {
 
 /// The message the window shows as the one whose session starts, as the last event says.
 fn shown_starting(h: &Harness, t: &ThreadId) -> Option<String> {
-    let starting = |e| if let ThreadEvent::Starting { message } = e { Some(message.map(|m| m.text)) } else { None };
+    let starting = |e| if let ThreadEvent::Starting { message, .. } = e { Some(message.map(|m| m.text)) } else { None };
     h.events(t).into_iter().rev().find_map(starting).flatten()
 }
 
 /// The same for a window that opens the thread now.
 async fn read_starting(h: &Harness, t: &ThreadId) -> Option<String> {
     let last = h.svc.read(t, None).await.unwrap().events.pop().map(|e| e.event);
-    if let Some(ThreadEvent::Starting { message }) = last { message.map(|m| m.text) } else { None }
+    if let Some(ThreadEvent::Starting { message, .. }) = last { message.map(|m| m.text) } else { None }
 }
 
 fn in_worktree(text: &str) -> StartThreadRequest {
@@ -2332,6 +2332,26 @@ async fn a_stop_in_any_phase_of_a_start_puts_the_message_into_the_queue() {
         assert_eq!(h.deps.creations.lock().len(), usize::from(phase == "worktree"), "{phase}");
         assert_eq!(h.thread(&t).worktree.is_some(), phase == "worktree", "{phase}");
         assert!(h.calls().iter().any(|c| c == "send:queue:work"), "{phase}: {:?}", h.calls());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_of_a_program_says_so_while_its_session_starts() {
+    for (origin, said) in [(TurnOrigin::Routine, Some(TurnOrigin::Routine)), (TurnOrigin::User, None)] {
+        let h = harness(AdapterCaps::all());
+        let t = h.started_thread().await.id;
+        h.deps.set_searching(true);
+        let (svc, id) = (h.svc.clone(), t.clone());
+        let sent = tokio::spawn(async move { svc.send_as(&id, input("digest"), SendMode::Queue, origin).await });
+        h.settle_for(Duration::from_secs(1)).await;
+        let shown =
+            |event| if let ThreadEvent::Starting { message, origin } = event { Some((message.is_some(), origin)) } else { None };
+        assert_eq!(h.events(&t).into_iter().rev().find_map(shown), Some((true, said)));
+        let last = h.svc.read(&t, None).await.unwrap().events.pop().and_then(|e| shown(e.event));
+        assert_eq!(last, Some((true, said)), "also for a window that opens the thread now");
+        h.deps.set_searching(false);
+        h.settle_for(Duration::from_secs(300)).await;
+        sent.await.unwrap().unwrap();
     }
 }
 

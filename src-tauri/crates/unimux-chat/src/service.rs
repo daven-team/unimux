@@ -50,7 +50,7 @@ use crate::redact::{mask, redact};
 use crate::resume::AccountWindows;
 use crate::said;
 use crate::settings::AgentModeSettings;
-use crate::store::queue::{SavedQueue, recover_queues};
+use crate::store::queue::{SavedQueue, WaitingMessage, recover_queues};
 use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
     recover_open_turns,
@@ -1277,11 +1277,11 @@ fn fold_standing(events: &mut Vec<PersistedEvent>, standing: Vec<ThreadEvent>) {
 }
 
 /// The message whose session starts comes last: a page holds what was said before it.
-fn fold_starting(events: &mut Vec<PersistedEvent>, starting: Option<QueuedMessage>, next_seq: u64) {
-    let last = |message: QueuedMessage| PersistedEvent {
+fn fold_starting(events: &mut Vec<PersistedEvent>, starting: Option<WaitingMessage>, next_seq: u64) {
+    let last = |WaitingMessage { message, origin }| PersistedEvent {
         seq: next_seq,
         at: message.created_at,
-        event: ThreadEvent::Starting { message: Some(message) },
+        event: ThreadEvent::Starting { message: Some(message), origin },
     };
     events.extend(starting.map(last));
 }

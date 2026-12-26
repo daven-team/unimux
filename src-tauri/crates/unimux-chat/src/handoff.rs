@@ -113,14 +113,16 @@ impl Message<'_> {
 }
 
 fn messages(events: &[PersistedEvent]) -> Vec<Message<'_>> {
-    // A program or another agent writes only the message that begins its turn.
-    let mut is_automatic = false;
+    // A program or another agent writes only the message that begins its turn, which may have none; the rest is of the user.
+    let mut automatic = None;
     let said = events.iter().filter_map(|e| match &e.event {
-        ThreadEvent::TurnStarted { origin, .. } => {
-            is_automatic = !matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
+        ThreadEvent::TurnStarted { turn_id, origin } => {
+            automatic = (!matches!(origin, TurnOrigin::User | TurnOrigin::Queue)).then(|| ItemId::of(turn_id, 0));
             None
         }
-        ThreadEvent::UserMessage { text, .. } => Some((if std::mem::take(&mut is_automatic) { "unimux" } else { "User" }, text)),
+        ThreadEvent::UserMessage { item_id, text, .. } => {
+            Some((if automatic.as_ref() == Some(item_id) { "unimux" } else { "User" }, text))
+        }
         ThreadEvent::ItemCompleted { item } => match &item.body {
             ItemBody::AgentMessage { text, .. } => Some(("Assistant", text)),
             _ => None,
@@ -421,17 +423,28 @@ mod tests {
             let event = ThreadEvent::TurnStarted { turn_id: TurnId(format!("t:{seq}")), origin };
             PersistedEvent { seq, at: 0, event }
         };
+        let said = |turn: u64, n: u32, text: &str| {
+            let item_id = ItemId::of(&TurnId(format!("t:{turn}")), n);
+            PersistedEvent {
+                seq: turn,
+                at: 0,
+                event: ThreadEvent::UserMessage { item_id, text: text.into(), attachments: vec![] },
+            }
+        };
         let notice = "unimux: new task t1 \"A\" from the user: read_inbox";
         let events = [
             begun(1, TurnOrigin::Conductor),
-            user(2, notice),
-            user(3, "and faster"),
+            said(1, 0, notice),
+            said(1, 1, "and faster"),
             begun(4, TurnOrigin::User),
-            user(5, "thanks"),
+            said(4, 0, "thanks"),
+            // Begun by the agent itself, without a message.
+            begun(6, TurnOrigin::Agent),
+            said(6, 2, "stop that"),
         ];
         let said: Vec<_> = messages(&events).iter().map(|m| (m.role, m.body.to_string())).collect();
         let is = |role: &'static str, text: &str| (role, text.to_string());
-        assert_eq!(said, [is("unimux", notice), is("User", "and faster"), is("User", "thanks")]);
+        assert_eq!(said, [is("unimux", notice), is("User", "and faster"), is("User", "thanks"), is("User", "stop that")]);
     }
 
     #[test]

@@ -1,5 +1,9 @@
 //! The rules of the thread list: how many threads an agent may keep open, when an idle thread is archived and what a thread
 //! is called. Pure; `service.rs` and `actor.rs` apply them.
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use crate::adapter::ChatErrorCode;
 pub use crate::event::TitleSource;
 use crate::orchestration::AutomationOrigin;
@@ -331,16 +335,51 @@ pub fn short_title(text: &str) -> String {
     format!("{}...", start.trim_end_matches(|c: char| c.is_whitespace() || ",;:-.".contains(c)))
 }
 
+/// The id of a task or a message. Somebody may begin a text of their own with the words of a notice, but not with one.
+const ID: &str = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const SEVERAL: &str = "unimux: several new tasks and messages: read_inbox";
+const RESTARTED: &str = "unimux: this agent was restarted and the conversation resumed.";
+
+fn pattern(parts: &[&str]) -> Regex {
+    Regex::new(&parts.join("|").replace("ID", ID).replace("CUT", r"(?:\.{3}|…)")).expect("a valid pattern")
+}
+
 /// What a notice of unimux itself is about: the title of its task or the name of its wait, empty when it names none. `None`
 /// for a message somebody wrote. The window reads the same notices in `src/shared/machineText.ts`.
 fn notice_about(text: &str) -> Option<&str> {
-    let line = text.lines().next()?.strip_prefix("unimux: ")?;
-    let starts = ["new task ", "new message ", "several new tasks and messages", "wait \""];
-    if !starts.iter().any(|start| line.starts_with(start)) {
-        return None;
+    static NEWS: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(&[r#"^unimux: new (?:task ID(?: "(?<title>.*?)")?|message ID) from .+?(?<end>: read_inbox)?$"#])
+    });
+    static WAIT: LazyLock<Regex> =
+        LazyLock::new(|| pattern(&[r#"^unimux: wait "(?<title>.*)" (?:\([^()]*\) woke up|timed out after -?[0-9]+ min)\.$"#]));
+    let (line, body) = text.split_once('\n').unwrap_or((text, ""));
+    if line == SEVERAL || line == "unimux: read_inbox" || line.starts_with(RESTARTED) {
+        return Some("");
     }
-    let quoted = line.find('"').zip(line.rfind('"')).and_then(|(from, to)| line.get(from + 1..to));
-    Some(quoted.unwrap_or_default())
+    let news = NEWS.captures(line).filter(|found| found.name("end").is_some() || !body.trim().is_empty());
+    let found = news.or_else(|| WAIT.captures(line))?;
+    Some(found.name("title").map_or("", |title| title.as_str()))
+}
+
+/// The title of a thread as people read it: earlier versions kept the start of a notice as one, which then is what the notice
+/// was about, empty when nothing of that is left. The window does the same (`machineTitle` of `src/shared/machineText.ts`).
+pub fn shown_title(thread: &ChatThread) -> &str {
+    static TOLD: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(&[
+            // The id may be cut, or cut off.
+            r"^unimux: new (?:task|message)(?: [0-9a-f]{4}[0-9a-f-]*)?CUT$",
+            r#"^unimux: new (?:task|message) ID(?: ["f].*)?$"#,
+            r#"^unimux: wait "(?:[^"]*CUT|.*"(?:CUT| \([^()]*(?:CUT|\) woke.*)| timed out.*))$"#,
+        ])
+    });
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| pattern(&[r#""(.*?)(?:" (?:from|\(|timed)|"$|"?CUT$|$)"#]));
+    let title = thread.title.trim();
+    let start = title.trim_end_matches(['.', '…']);
+    let is_sentence = |all: &&str| title.starts_with(*all) || start.len() >= 24 && start != title && all.starts_with(start);
+    if thread.title_source == TitleSource::User || !TOLD.is_match(title) && ![SEVERAL, RESTARTED].iter().any(is_sentence) {
+        return title;
+    }
+    NAMED.captures(title).and_then(|found| found.get(1)).map_or("", |named| named.as_str().trim())
 }
 
 /// The title a message gives its thread: the first sentence of the line that names it ([`naming_line`]), without the greeting
@@ -520,7 +559,24 @@ mod tests {
         assert_eq!(title_from_message("\n  Fix   the login\nmore"), "Fix the login");
         let told = "unimux: new task 9f988b78-cee9-4a21-8b79-e5b26388a4e6 \"Check the \"cart\"\" from the user: read_inbox";
         assert_eq!(title_from_message(told), "Check the \"cart\"", "a notice of unimux names what it is about");
-        assert_eq!(title_from_message("unimux: new message m1 from Lead: read_inbox"), "", "and nothing without a title");
+        let id = "9f988b78-cee9-4a21-8b79-e5b26388a4e6";
+        let two = format!("unimux: new task {id} \"A\" from Lead; new task {id} \"B\" from Lead: read_inbox");
+        assert_eq!(title_from_message(&two), "A");
+        assert_eq!(
+            title_from_message(&format!("unimux: new message {id} from Lead: read_inbox")),
+            "",
+            "and nothing without a title"
+        );
+        assert_eq!(title_from_message(&format!("{RESTARTED} Your open tasks: {id} Fix login (in_progress).")), "");
+        assert_eq!(title_from_message("unimux: wait \"CI\" (exit 0) woke up.\nok"), "CI");
+        for own in [
+            "unimux: new task list needs a date",
+            "unimux: new message badge is wrong",
+            "unimux: wait \"CI\" is too long",
+            "unimux: new task \"A\" from the user",
+        ] {
+            assert_eq!(title_from_message(own), own, "words of the user");
+        }
         assert_eq!(title_from_message("unimux: how do I add a grid?"), "unimux: how do I add a grid?");
         assert_eq!(title_from_message(&"x".repeat(40)), "x".repeat(40));
         assert_eq!(title_from_message(&"ż".repeat(80)).chars().count(), 40);
@@ -621,5 +677,28 @@ mod tests {
         let one = format!("Fix {}", "x".repeat(60));
         assert_eq!(title_from_message(&one).chars().count(), 40);
         assert_eq!(short_title("hej"), "hej", "a title somebody chose is no greeting");
+    }
+
+    #[test]
+    fn a_title_of_an_earlier_version_is_shown_as_what_its_notice_was_about() {
+        let shown = |title: &str, title_source| {
+            let thread = ChatThread { title: title.into(), title_source, ..crate::store::test_support::thread("t") };
+            shown_title(&thread).to_string()
+        };
+        let id = "9f988b78-cee9-4a21-8b79-e5b26388a4e6";
+        for (title, about) in [
+            ("unimux: new task...".to_string(), ""),
+            ("unimux: several new tasks and...".into(), ""),
+            ("unimux: this agent was restarted and...".into(), ""),
+            (format!("unimux: new task {id} \"Fix the \"cart\"\" from the user"), "Fix the \"cart\""),
+            (format!("unimux: new task {id} \"Fix the..."), "Fix the"),
+            ("unimux: wait \"CI\"...".into(), "CI"),
+            ("unimux: new task list needs a date".into(), "unimux: new task list needs a date"),
+            ("unimux: wait for CI, then tag".into(), "unimux: wait for CI, then tag"),
+            (" Fix the login ".into(), "Fix the login"),
+        ] {
+            assert_eq!(shown(&title, TitleSource::Auto), about, "{title}");
+        }
+        assert_eq!(shown("unimux: new task...", TitleSource::User), "unimux: new task...", "the user called it so");
     }
 }
