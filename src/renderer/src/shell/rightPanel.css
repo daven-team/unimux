@@ -4,15 +4,15 @@
 /* No room beside the work, or a detail that takes its place: the panel lies over the work, which keeps its size. */
 .right-panel-place.is-over { position: absolute; z-index: 1; top: 0; right: 0; bottom: 0; }
 .right-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
-.right-panel__head { display: flex; flex: none; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--panel-head-h); padding: 0 var(--space-3); }
+.right-panel__head { display: flex; flex: none; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--panel-head-h); padding: 0 var(--space-3); container-type: inline-size; }
 .right-panel__tabs { flex: 1; min-width: 0; border-bottom: 0; }
 /* The four tabs of a chat fit in the narrowest panel in every language. */
 .right-panel__tabs > .ui-tabs__tab { padding: 0 var(--space-3); }
 .right-panel__title { flex: 0 1 auto; min-width: 0; margin: 0; padding-left: var(--space-3); overflow: hidden; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
-/* What the content says in the head: a small grey word after the name, and "...". */
-.right-panel__extra { display: flex; flex: 1 0 auto; align-items: center; min-width: 0; max-width: 50%; }
+/* What the content says in the head: a small grey word after the name, and "...". It takes the room that is left, so the buttons stand at the edge; a long word is cut before it takes the name away. */
+.right-panel__extra { display: flex; flex: 1 0 auto; align-items: center; min-width: 0; }
 .right-panel__tabs + .right-panel__extra { flex: none; }
-.right-panel__remark { flex: 0 1 auto; padding-left: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.right-panel__remark { flex: 0 1 auto; max-width: 40cqi; padding-left: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
 .right-panel__space { flex: 1; }
 [data-testid='right-panel-back'] + .right-panel__title { padding-left: 0; }
 .right-panel__head > .ui-icon-button, .right-panel__head > .ui-button { flex: none; }

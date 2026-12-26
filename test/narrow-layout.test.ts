@@ -98,3 +98,13 @@ it('the first-run screen leaves room for a notice under its card in a low window
   const css = sheet('components/languageSetup.css');
   expect(css.slice(css.indexOf('@media (max-height: 640px)')).split('\n}')[0]).toMatch(/:root:has\(\.ui-toast--sticky\) \.language-setup \{ padding-block: [^;]+ 120px; \}/);
 });
+
+it('the head of the right panel has its buttons at the edge, and a long word after the name is cut', () => {
+  const css = sheet('shell/rightPanel.css');
+  // The place of the word takes all that the name leaves: with a limit of its own the X stood in the middle of the head.
+  const extra = rule(css, '.right-panel__extra');
+  expect(extra).toContain('flex: 1 0 auto;');
+  expect(extra).not.toContain('max-width');
+  expect(rule(css, '.right-panel__head')).toContain('container-type: inline-size;');
+  expect(rule(css, '.right-panel__remark')).toContain('max-width: 40cqi;');
+});
