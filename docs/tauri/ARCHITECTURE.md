@@ -318,7 +318,19 @@ The meta CSP in src/renderer/index.html is removed; the policy moves to `app.sec
 
 Used by 1.1.4 and covered: single instance (+ relaunch while quitting), AUMID, taskbar flash / Dock bounce (attention:flash), Dock badge, Dock icon in dev, toasts with buttons, system beep, save/open dialogs, clipboard incl. secret, shell openExternal/openPath/showItemInFolder/trashItem, open in Cursor/VS Code (detached spawn), session end (query-session-end, session-end, powerMonitor 'shutdown'), renderer crash and unresponsive, macOS app + edit menu, getAppMetrics (Monitor panel; Rust reports WebView2 processes via ICoreWebView2Environment.GetProcessInfos and the cell trees), screen API for detached placement, crash.log, startup.log.
 
-Not used by 1.1.4 (verified by grep on 2026-11-06), so NOT added: tray icon, global shortcuts, deep links / protocol handlers, file associations, login item / autostart, jump lists / thumbar buttons / overlay icon / taskbar progress, power-save blocker, nativeTheme, crashReporter (crash.log only).
+Not used by 1.1.4 (verified by grep on 2026-11-06), so NOT added: global shortcuts, deep links / protocol handlers, file associations, jump lists / thumbar buttons / overlay icon / taskbar progress, nativeTheme, crashReporter (crash.log only). 1.3.0 added the icon next to the clock, the start with the system and the computer that stays awake, see below.
+
+### Without a window (1.3.0)
+
+`unimux-app/src/background` is the one place that hides and shows the main window. Tauri has no event for a window that is hidden without having the focus, and three things depend on it: the page (`window:shown`: spinners, timers), the output of the terminals (`set_window_hidden`) and the polling of limits. So:
+
+- Hide and show the main window with `background::hide`, `show` and `bring_up` only, never with `window.hide()` / `window.show()`. A page starts with `BootInfo.shown` and asks `window:isShown` once it listens; it never assumes that it is on the screen.
+- `Background::is_away` means put away, or not opened yet after a start with the system. A minimized window is hidden, not away. While it is away nothing asks: no dialog of ours, no update question; what has to be asked waits in `when_open`.
+- Without a place for the icon the window is minimized instead: there is always a way back. macOS has no icon in the menu bar, a click in the Dock opens the window.
+- `lifecycle/closing.rs` is the table of a close. `Close`: the main window alone (its X, Alt+F4, the taskbar). A `WM_CLOSE` that another program sends to that window alone cannot be told from Alt+F4 and counts as the user's. `Quit`: the menus, a restart. `Outside`: the window of the event loop, which only `taskkill` or an installer closes; it always ends unimux, also right after the main window was hidden by the same call. The end of the session and an update never ask and never hide. Windows labelled `desk-*` ignore a close that is not ours.
+- `windows::main_ready` (the page is there: this version runs, the marks of a failed update go) and the window coming up are two things. After a start with `--background` only the first one happens, and the cells and the detached windows wait for the first opening (`whenFirstShown`). A restart after an update and a start with files never carry the flag.
+- When the browser process ends, every window is dead. `lifecycle/rebuild.rs` builds them again as they stood, at most 3 times in 10 minutes; the terminals are adopted as after a reload.
+- `background/system.rs` is the only file that touches the icon, the power and the registry. Tests and off-screen runs have a `Recorder` there; `test_bridge` `background` reads it, and `scripts/verify-background.mjs` runs on it.
 
 ### Single instance and Electron 1.1.x on the same data dir
 
