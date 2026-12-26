@@ -28,7 +28,6 @@ impl StartupGate {
         self.tx.send_replace(true);
     }
 
-    #[cfg_attr(not(any(test, feature = "test-bridge")), allow(dead_code, reason = "read by the test bridge and the tests"))]
     pub fn is_open(&self) -> bool {
         *self.tx.borrow()
     }
