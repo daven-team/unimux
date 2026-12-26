@@ -1568,12 +1568,11 @@ export const SURFACES = [
       await settle(page);
       await sleep(200);
     },
-    async check(page) {
-      const out = await checkDialog(page, 'dialog-sftp-permissions', '');
-      // Close it: the next surface expects no open dialog.
+    check: (page) => checkDialog(page, 'dialog-sftp-permissions', ''),
+    // After the picture: the next surface expects no open dialog.
+    async close(page) {
       await page.evaluate(`(document.querySelector(${js(tid('dialog-sftp-permissions-cancel'))}).click(), true)`);
       await waitFor(page, `!document.querySelector(${js(tid('dialog-sftp-permissions'))})`, 10000, 'the permissions dialog closed');
-      return out;
     },
   },
   {
