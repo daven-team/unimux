@@ -197,12 +197,13 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
 
 /// What push and publish pin ([`ConfirmText::pinned`]): the folder and, when its status could be read, its branch
 /// (`local`), the panel's push target (`remote`, `branch`, `urlId`) and how many commits the remote branch does not have
-/// (`ahead`, when git knows).
+/// (`ahead`, when git knows), with the last of them (`head`).
 fn pin_of(at: &Place, status: Option<&Value>) -> Value {
     let mut pin = json!({ "folder": at.folder() });
     let Some(s) = status else { return pin };
     if let Some(local) = s.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty()) {
         pin["local"] = json!(local);
+        pin["head"] = s["head"].clone();
     }
     if let Some(target) = s.get("push").filter(|p| p.is_object()) {
         for k in ["remote", "branch", "urlId"] {
@@ -803,8 +804,9 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             None => push_words(pin),
         };
         let changed = || {
+            let other = if words(pin) == words(&now) { " (other commits)" } else { "" };
             fail(format!(
-                "The user allowed pushing {}, but this would push {}. Nothing was pushed: call push again to ask the user \
+                "The user allowed pushing {}, but this would push {}{other}. Nothing was pushed: call push again to ask the user \
                  about it.",
                 words(pin),
                 words(&now)
@@ -814,7 +816,7 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             return changed();
         }
         if pin.get("local").is_some() {
-            if ["local", "remote", "branch", "urlId", "ahead"].iter().any(|k| pin.get(*k) != now.get(*k)) {
+            if ["local", "remote", "branch", "urlId", "ahead", "head"].iter().any(|k| pin.get(*k) != now.get(*k)) {
                 return changed();
             }
         } else if !bridge.ask_text(call, Gate::Confirm, push_text(&now)).await? {

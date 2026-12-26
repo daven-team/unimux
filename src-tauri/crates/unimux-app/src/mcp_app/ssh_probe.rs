@@ -37,6 +37,8 @@ use crate::context::AppContext;
 
 /// `authorized_keys` bigger than this is not read (a sane file holds a few hundred keys at most).
 const AUTHORIZED_KEYS_MAX: usize = 1024 * 1024;
+const NO_HOST: &str = "SSH host not found. List the hosts with {\"action\":\"hosts\"}.";
+const INSTALL_CHANGED: &str = "The server or the key changed while the user was asked, so nothing was installed. Call it again: the user is then asked about them as they are now.";
 const SFTP_REFUSED: &str = "The server did not open SFTP, so unimux cannot reach ~/.ssh there.";
 
 /// Runs one action of the group; `call.args` are already checked against the registry (unimux-mcp apptools/registry.rs).
@@ -45,13 +47,17 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
     let state = bridge.state();
     let host_id = arg(&call, "hostId");
     let Some(host) = find_host(&state, host_id).cloned() else {
-        return Err(OpError::message("SSH host not found. List the hosts with {\"action\":\"hosts\"}."));
+        return Err(OpError::message(NO_HOST));
     };
     match call.action.as_str() {
         "test" => test(&bridge, &ctx, &call, &host).await,
         "installKey" => {
             let key_id = arg(&call, "keyId");
             let public_key = public_key(&bridge, key_id).await?;
+            // The user agreed to this key on this server.
+            if call.pinned.is_object() && call.pinned != install_pin(&host, &state, &public_key) {
+                return Err(OpError::message(INSTALL_CHANGED));
+            }
             install_key(&bridge, &ctx, &call, &host, key_id, &public_key).await
         }
         other => Err(OpError::message(format!("Unknown ssh action {other}."))),
@@ -82,6 +88,18 @@ pub fn endpoint_name(host: &Value, state: &Value) -> String {
     let endpoint = if user.is_empty() { format!("{address}:{port}") } else { format!("{user}@{address}:{port}") };
     let name = host_name(host);
     if name == str_of(host, "address") { endpoint } else { format!("{name} ({endpoint})") }
+}
+
+/// What the question of `installKey` is about: where the login goes and what it leaves there.
+fn install_pin(host: &Value, state: &Value, public_key: &str) -> Value {
+    json!({ "endpoint": endpoint_name(host, state), "publicKey": public_key })
+}
+
+/// [`install_pin`] of a call. A host or a key that is not there is refused before the user is asked.
+pub async fn install_pin_of(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let state = bridge.state();
+    let host = find_host(&state, arg(call, "hostId")).ok_or_else(|| OpError::message(NO_HOST))?;
+    Ok(install_pin(host, &state, &public_key(bridge, arg(call, "keyId")).await?))
 }
 
 /// `test`: connect, authenticate, close. A failure is an answer (`ok: false` and why), not a tool error.
@@ -908,6 +926,30 @@ mod tests {
         let s = setup(Script::Fail(SshErrorCode::Refused), FakeFiles::new(&[]));
         let r = run(s.bridge.clone(), call("ssh", "test", json!({ "action": "test", "hostId": HOST }))).await;
         assert_eq!(r, Ok(json!({ "ok": false, "error": "The server refused the connection." })));
+    }
+
+    /// The question named the server and the key; both could be others by the time the user said yes.
+    #[tokio::test]
+    async fn install_key_refuses_another_server_than_the_user_allowed() {
+        let s = setup(Script::Ok, FakeFiles::new(&[]));
+        let new = json!({ "label": "k", "type": "ed25519", "comment": "c", "savePassphrase": false });
+        let made = s.bridge.core("ssh:key:generate", vec![new]).await.unwrap();
+        let install = json!({ "action": "installKey", "hostId": HOST, "keyId": made["key"]["id"] });
+        let install = call("ssh", "installKey", install);
+        let pinned = install_pin_of(&s.bridge, &install).await.unwrap();
+        assert!(pinned["endpoint"].as_str().unwrap().starts_with("web (root@"), "{pinned}");
+        assert!(!pinned["publicKey"].as_str().unwrap().is_empty(), "{pinned}");
+        let move_host = |st: &Value| {
+            let mut st = st.clone();
+            st["sshHosts"][0]["address"] = json!("203.0.113.7");
+            Ok(st)
+        };
+        s.ctx.state.change(move_host, None, false).unwrap();
+        let refused = run(s.bridge.clone(), AppCall { pinned, ..install }).await;
+        assert_eq!(refused, Err(OpError::message(INSTALL_CHANGED)));
+        assert!(s.fake.users.lock().is_empty(), "no login");
+        let gone = call("ssh", "installKey", json!({ "action": "installKey", "hostId": KEY, "keyId": KEY }));
+        assert_eq!(install_pin_of(&s.bridge, &gone).await, Err(OpError::message(NO_HOST)));
     }
 
     /// Review finding: the host key question of a probe named the host by its label only, so a host an agent pointed at

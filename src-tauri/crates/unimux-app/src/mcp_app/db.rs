@@ -473,6 +473,18 @@ fn endpoint(c: &Value) -> Vec<String> {
     ]
 }
 
+/// Where a query of the connection goes, for its question: anybody may have made or moved the connection since the user last
+/// saw it, so its name says too little.
+pub(super) fn place_text(bridge: &AppBridge, c: &Value) -> String {
+    let place = if s(c, "kind") == "sqlite" { s(c, "path").to_string() } else { address_text(bridge, c) };
+    format!("{} ({place})", s(c, "name"))
+}
+
+/// Whether a query of `now` would go somewhere else than one of `before`, or past a protection it did not have.
+pub(super) fn is_moved(before: &Value, now: &Value) -> bool {
+    endpoint(before) != endpoint(now) || ["path", "readOnly"].iter().any(|key| before.get(*key) != now.get(*key))
+}
+
 /// The new address in plain words: `user@host:port, TLS <mode>`, through a tunnel `user@dbHost:dbPort (SSH <label>)`.
 fn address_text(bridge: &AppBridge, c: &Value) -> String {
     let ssh = c.get("ssh").filter(|t| t.is_object());
