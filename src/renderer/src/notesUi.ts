@@ -3,15 +3,14 @@
 import type { Cell, Note } from '../../shared/types';
 import { NOTE_LIMITS } from '../../shared/notes';
 import { libraryFields, libraryItems } from '../../shared/library';
-import { findCell, getProfile, moveNote, uid, upsertNote } from '../../shared/state';
-import { cellLabel } from '../../shared/agentWork';
-import { shownProfileName } from '../../shared/profiles';
+import { findCell, moveNote, uid, upsertNote } from '../../shared/state';
 import { sshHeaderName } from '../../shared/ssh';
 import {
   captureSourceLine, exportFileName, IMPORT_MAX_BYTES, isImportableNoteFile, isoDate, noteFromFile, noteFromTemplate, noteImageMarkdown,
   NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_TYPES, plainLine, type NoteTemplateId,
 } from '../../shared/noteTools';
 import { chosenLanguage, tr } from './i18n';
+import { cellTitle } from './cellNames';
 import { getS, getUi, toast, update, useStore } from './store';
 import { openNoteDocument, syncNoteDocuments } from './files';
 import { terminals } from './terminals/TerminalManager';
@@ -94,7 +93,7 @@ function fenced(text: string): string {
 function shownCellLabel(cell: Cell): string {
   const s = getS();
   if (cell.ssh) return sshHeaderName(cell.name) || s.sshHosts.find((h) => h.id === cell.ssh!.hostId)?.label || tr('Terminal');
-  return cellLabel(cell, getUi().sessionTitles, shownProfileName(getProfile(s, cell.profileId), s.settings.shell, tr));
+  return cellTitle(cell, s, getUi().sessionTitles, tr);
 }
 
 /**

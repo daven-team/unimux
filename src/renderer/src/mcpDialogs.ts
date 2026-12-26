@@ -3,11 +3,10 @@
 // the core withdrew (answered elsewhere, timed out) leaves the queue, and one sent again after a reload is not doubled. The
 // user, who may have been away, is told of one that timed out.
 import { useSyncExternalStore } from 'react';
-import { cellLabel } from '../../shared/agentWork';
 import type { McpConfirmRequest, McpSecretRequest, McpSecretAnswer } from '../../shared/mcpApp';
-import { cellShell, shownProfileName } from '../../shared/profiles';
-import { findCell, getProfile } from '../../shared/state';
+import { findCell } from '../../shared/state';
 import type { AppState } from '../../shared/types';
+import { cellTitle } from './cellNames';
 import { visibleText } from './dashboard/scriptText';
 import { tr } from './i18n';
 import { getS, getUi } from './store';
@@ -26,14 +25,13 @@ function set(next: readonly McpDialog[]): void {
 }
 
 /**
- * The asking cell as its header and the Agents panel name it (its name, its conversation's title, its profile); what the
+ * The asking cell as its header and the Agents panel name it (its name, its conversation's title, its own agent, its profile); what the
  * core sent (the cell's name or profile) for a cell that is gone.
  */
 export function askerLabel(s: AppState, sessionTitles: Readonly<Record<string, string>>, dialog: Pick<McpDialog, 'cell' | 'cellName'>, t?: (key: 'Wiersz polecenia') => string): string {
   const found = findCell(s, dialog.cell);
   if (!found) return dialog.cellName;
-  const { cell } = found;
-  return cellLabel(cell, sessionTitles, shownProfileName(getProfile(s, cell.profileId), cellShell(cell, s.settings.shell), t));
+  return cellTitle(found.cell, s, sessionTitles, t);
 }
 
 /** What the agent of a confirmation wants to do. */

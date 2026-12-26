@@ -11,7 +11,7 @@
 // The wait never waits forever on the user: an agent that waits for an answer holds the update for ASK_GRACE_MS at most, and the
 // whole wait ends after WAIT_MAX_MS (the update is then not installed; the button offers it again).
 import type { MessageKey, MessageParams } from './i18n';
-import { cellLabel, NO_CHAT_WORK, splitChatWork, workingAgents, type ChatWork } from './agentWork';
+import { cellLabel, NO_CHAT_WORK, splitChatWork, workingAgents, type AgentNamer, type ChatWork } from './agentWork';
 import { getProfile } from './state';
 import type { CellStatus } from './status';
 import type { AppState } from './types';
@@ -64,6 +64,7 @@ export interface WorkFacts {
   state: AppState;
   statuses: Readonly<Record<string, CellStatus>>;
   sessionTitles: Readonly<Record<string, string>>;
+  nameOfAgent: AgentNamer;
   /** The waits of every window's cells (the main window keeps those the detached windows report). */
   waits: Readonly<Record<string, WaitMark>>;
   unsaved?: string[];
@@ -84,13 +85,13 @@ export function collectUpdateWork(f: WorkFacts): UpdateWork {
   const s = f.state;
   const ids: string[] = [];
   for (const p of s.projects) for (const t of p.tabs) for (const c of t.cells) ids.push(c.id);
-  const working = workingAgents(s, ids, f.statuses, f.sessionTitles);
+  const working = workingAgents(s, ids, f.statuses, f.sessionTitles, f.nameOfAgent);
   const workingIds = new Set(working.map((w) => w.cellId));
   const asking: AskingCell[] = [];
   const queued: QueuedCell[] = [];
   for (const p of s.projects) for (const t of p.tabs) for (const c of t.cells) {
     const mark = f.waits[c.id];
-    const label = (): string => cellLabel(c, f.sessionTitles, getProfile(s, c.profileId).name);
+    const label = (): string => cellLabel(c, f.sessionTitles, c.agentRef ? f.nameOfAgent(c.agentRef) : getProfile(s, c.profileId).name);
     if (mark && ATTENTION_KINDS.has(mark.kind) && !workingIds.has(c.id) && f.statuses[c.id] !== 'exited') asking.push({ cellId: c.id, label: label(), since: mark.since });
     const items = c.promptQueue?.items.length ?? 0;
     if (items > 0) queued.push({ cellId: c.id, label: label(), count: items, paused: !!c.promptQueue?.paused });

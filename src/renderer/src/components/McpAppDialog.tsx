@@ -7,6 +7,7 @@
 import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import type { DbPrompt } from '../../../shared/db';
+import { useAgentFileNames } from '../cellNames';
 import { actionText, answerConfirm, answerSecret, askerLabel, useMcpDialogs, type McpDialog } from '../mcpDialogs';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -32,6 +33,7 @@ export function secretHeading(kind: DbPrompt['kind']): 'unimux pyta o klucz host
 
 function useAskerName(dialog: McpDialog): string {
   const { tr } = useI18n();
+  useAgentFileNames();
   return visibleText(useStore((st) => askerLabel(st.s, st.ui.sessionTitles, dialog, tr)));
 }
 

@@ -11,7 +11,6 @@
 // Code's limit menu gets Esc first and the prompt only once the menu is gone; a cell where the user typed, a prompt of theirs
 // is queued or another dialog is open is left alone. A queued event of a wait or a routine follows the turn of `continue`.
 import { agentTargets } from '../../shared/agentPrompt';
-import { cellLabel } from '../../shared/agentWork';
 import {
   dialogOnScreen, LIMIT_MENU_CLOSE_MS, LIMIT_PASTE_SETTLE_MS, limitResumeVerdict, liveLoginKey, LOGIN_RESUME_COOLDOWN_MS,
   LOGIN_RESUME_PROMPT, LOGIN_RESUME_RETRY_MS, loginResumeOn, loginResumeVerdict, promptDoubled, type LimitStopSignal,
@@ -21,7 +20,7 @@ import type { HookEvent, HookInfo } from '../../shared/status';
 import type { ProviderUsage } from '../../shared/usage';
 import { isStarted } from './actions';
 import { stateHere } from './agentPrompt';
-import { profileName } from './cliUi';
+import { cellTitle } from './cellNames';
 import { tr } from './i18n';
 import { deliverPrompt, goOnCellQueue, promptPending, typedSinceSettled, userQueued } from './promptQueue';
 import { getS, getUi, toast } from './store';
@@ -92,7 +91,7 @@ function isClaudeCell(cellId: string): boolean {
 function announce(cellId: string): void {
   const s = getS();
   const cell = findCell(s, cellId)?.cell;
-  const label = cell ? cellLabel(cell, getUi().sessionTitles, profileName(getProfile(s, cell.profileId), tr)) : cellId;
+  const label = cell ? cellTitle(cell, s, getUi().sessionTitles, tr) : cellId;
   toast(tr('Konto zmienione - wysłano „continue” do {cell}', { cell: label }));
 }
 
