@@ -236,12 +236,12 @@ async fn identifies_the_actor_and_scopes_reads_and_writes_to_its_project() {
     assert!(
         f.err("create_grid", json!({ "name": "U", "cells": [{ "profileId": "codex" }] }), Some(WORKER))
             .await
-            .contains("coordinator")
+            .contains(COORDINATOR_ONLY)
     );
     assert!(
         f.err("create_task", json!({ "cellId": COORDINATOR, "title": "O", "prompt": "Do" }), Some(WORKER))
             .await
-            .contains("coordinator")
+            .contains(COORDINATOR_ONLY)
     );
     // A malformed call gets the zod issues.
     assert!(matches!(
@@ -568,7 +568,7 @@ async fn close_grid_guards_archives_and_hides_ssh_cells() {
             false,
         )
         .unwrap();
-    assert!(f.err("close_grid", json!({ "gridId": grid }), Some(WORKER)).await.contains("coordinator"));
+    assert!(f.err("close_grid", json!({ "gridId": grid }), Some(WORKER)).await.contains(COORDINATOR_ONLY));
     assert!(f.err("close_grid", json!({ "gridId": TEAM }), Some(COORDINATOR)).await.contains("own grid"));
     assert!(f.err("close_grid", json!({ "gridId": grid }), Some(OUTSIDER)).await.contains("access denied"));
     assert!(f.err("close_grid", json!({ "gridId": grid }), Some(COORDINATOR)).await.contains("unfinished"));
@@ -607,7 +607,7 @@ async fn update_agent_saves_launch_settings_and_restarts_safely() {
     for patch in [json!({ "model": "gpt-5.4" }), json!({ "profileId": "codex" }), json!({ "restart": true })] {
         let mut input = patch.clone();
         input["cellId"] = json!(WORKER);
-        assert!(f.err("update_agent", input, Some(WORKER)).await.contains("coordinator"));
+        assert!(f.err("update_agent", input, Some(WORKER)).await.contains(COORDINATOR_ONLY));
     }
     assert!(
         f.err("update_agent", json!({ "cellId": WORKER, "profileId": "shell" }), Some(COORDINATOR)).await.contains("AI agent")
@@ -650,7 +650,7 @@ async fn orphans_are_cancelled_the_waiting_coordinator_hears_it_and_can_reassign
     assert_eq!((moved["id"].clone(), moved["cellId"].clone()), (queued["id"].clone(), json!(WORKER)));
     assert_eq!(f.deps.calls.lock().delivered.last().unwrap().0, WORKER);
     assert!(
-        f.err("update_task", json!({ "taskId": queued["id"], "cellId": WORKER }), Some(WORKER)).await.contains("coordinator")
+        f.err("update_task", json!({ "taskId": queued["id"], "cellId": WORKER }), Some(WORKER)).await.contains(COORDINATOR_ONLY)
     );
     let service = f.service.clone();
     let open_id = open["id"].clone();
@@ -1061,7 +1061,7 @@ async fn role_changes_apply_at_once_and_workers_read_only_their_own_tasks() {
         )
         .unwrap();
     let e = f.err("create_grid", json!({ "name": "Forbidden", "cells": [{ "profileId": "codex" }] }), Some(COORDINATOR)).await;
-    assert!(e.contains("coordinator"), "{e}");
+    assert!(e.contains(COORDINATOR_ONLY), "{e}");
 }
 
 // automation "defaults team accents distinctly and honors explicit colors/models", "restricts peer identities and grid
@@ -1087,9 +1087,9 @@ async fn colors_models_peer_identities_grid_updates_and_pause() {
     assert_eq!(f.tab(TEAM)["cells"][1], worker_before);
 
     assert!(
-        f.err("update_agent", json!({ "cellId": COORDINATOR, "name": "Hijack" }), Some(WORKER)).await.contains("coordinator")
+        f.err("update_agent", json!({ "cellId": COORDINATOR, "name": "Hijack" }), Some(WORKER)).await.contains(COORDINATOR_ONLY)
     );
-    assert!(f.err("update_grid", json!({ "gridId": TEAM, "name": "Hijack" }), Some(WORKER)).await.contains("coordinator"));
+    assert!(f.err("update_grid", json!({ "gridId": TEAM, "name": "Hijack" }), Some(WORKER)).await.contains(COORDINATOR_ONLY));
     f.ok("update_agent", json!({ "cellId": WORKER, "name": "Own", "color": "#123456" }), Some(WORKER)).await;
     f.ok("update_grid", json!({ "gridId": TEAM, "name": "Renamed", "color": "#abcdef" }), Some(COORDINATOR)).await;
     let team = f.tab(TEAM);
@@ -1570,8 +1570,8 @@ async fn member_calls_no_team_tools() {
     assert_eq!(f.service.role_of(MEMBER), Some(Role::Member));
     // Team operations need a team role.
     let text = f.err("send_message", json!({ "toCellId": WORKER, "text": "hi" }), Some(MEMBER)).await;
-    assert!(text.contains("team role"), "{text}");
-    assert!(f.err("read_inbox", json!({}), Some(MEMBER)).await.contains("team role"));
+    assert_eq!(text, TEAM_ROLE_ONLY);
+    assert_eq!(f.err("read_inbox", json!({}), Some(MEMBER)).await, TEAM_ROLE_ONLY);
     assert_eq!(f.ok("get_context", json!({}), Some(WORKER)).await["role"], "worker");
 }
 
@@ -1591,7 +1591,8 @@ fn member_catalog_has_app_access_without_team_tools_or_delegation() {
     assert!(text.contains("app tools"), "{text}");
     assert!(text.starts_with("Unimux: you are cell c-member \"Helper\" (member) in project Own project."), "{text}");
     let lead = catalog::coordinator_role_note(&Delegation::default());
-    assert!(!text.contains(&lead) && !text.contains("Delegate") && !text.contains("wait_for"), "{text}");
+    assert!(!text.contains(&lead) && !text.contains("Delegate"), "{text}");
+    assert!(text.contains("Never start agents the user did not ask for. When the user asks to split work"), "{text}");
     let names: Vec<&str> = catalog::tools_for_role(Some(Role::Member)).iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"get_context") && names.contains(&"help"), "{names:?}");
     for team in ["create_task", "read_inbox", "wait_for", "send_message", "update_task", "list_agents"] {

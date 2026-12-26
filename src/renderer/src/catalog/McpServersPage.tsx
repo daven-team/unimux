@@ -14,6 +14,7 @@ import {
   Badge, Button, Callout, Card, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, Item, openMenuAt, PanelList, SegmentedControl, Select, Switch,
   Textarea, toast, useConfirm,
 } from '../ui';
+import { PageFrame } from '../ui/PageFrame';
 import {
   defFromForm, findProblems, formFromDef, formProblems, sameVariable, SCOPE_KEYS, secretsToWrite,
   type FormProblem, type McpServerForm, type ScopeKey, type Variable,
@@ -587,9 +588,8 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
 export default function McpServersPage() {
   const { tr } = useI18n();
   return (
-    <div className="catalog-mcp-page" data-testid="mcp-servers-page">
-      <h1 className="catalog-mcp-title">{tr('Serwery MCP')}</h1>
+    <PageFrame title={tr('Serwery MCP')} width="list" testId="mcp-servers-page">
       <McpServers takesDrafts />
-    </div>
+    </PageFrame>
   );
 }

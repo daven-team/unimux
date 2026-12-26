@@ -8,7 +8,7 @@
 //   4. completion: the end of the member's turn completes the task;
 //   5. parallel: "@wszyscy status" goes to two members, the third waits and gets it when one is done;
 //   6. digest: the lead gets the answers in one turn;
-//   7. reroute: "Correct" sends a request to another member;
+//   7. reroute: "Correct" sends a request to another member; the one that had begun finishes its turn;
 //   8. cleanup: archiving a member removes its worktree but not what a `node_modules` link in it leads to; a worktree with work
 //      in it stays, and its card removes it after two questions;
 //   9. nothing new in the real profile.
@@ -134,9 +134,10 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   // 5. everyone, two at once
   await ui.say('@wszyscy status');
   await rows('reviewer', 'tester', 'writer');
-  await waitFor(page, `[...document.querySelectorAll(${js(tid('conductor-task-unimux-writer'))})].at(-1)?.textContent === 'Queued'`, 15000, 'writer in the queue');
-  const all = (await requests(channel.id)).at(-1);
+  // Everyone is queued at first, and the members get their tasks one after another.
+  const all = await until(async () => { const last = (await requests(channel.id)).at(-1); return last.queued.length < 2 && last; }, 'the tasks of the first two');
   assert.deepEqual([Object.keys(all.tasks).sort(), all.queued], [[refOf('reviewer'), refOf('tester')], [refOf('writer')]]);
+  await waitFor(page, `[...document.querySelectorAll(${js(tid('conductor-task-unimux-writer'))})].at(-1)?.textContent === 'Queued'`, 5000, 'writer in the queue');
   const delivered = await until(async () => { const last = (await requests(channel.id)).at(-1); return Object.keys(last.tasks).length === 3 && last; }, 'the task of writer', 60000);
   assert.equal(Object.keys(delivered.tasks).length, 3, js(delivered));
   await ui.shot('conductor-group');
@@ -156,19 +157,25 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   // 7. a correction
   await ui.say('@reviewer look again');
   await rows('reviewer');
+  // Whoever has begun goes on beside the new one, so that is what the correction finds.
+  const old = await until(async () => {
+    const id = (await requests(channel.id)).at(-1).tasks[refOf('reviewer')];
+    return (await tasks()).find((t) => t.id === id && t.status === 'in_progress');
+  }, 'reviewer at work');
   await ui.click(tid('conductor-correct'));
   await ui.see(tid('conductor-reroute'), 'the choice of members');
   await ui.shot('conductor-correct');
   await ui.click(tid('conductor-pick-unimux-reviewer'));
   await ui.click(tid('conductor-pick-unimux-writer'));
   await ui.click(tid('conductor-reroute-send'));
-  await rows('writer');
+  await rows('writer', 'reviewer');
   const corrected = (await requests(channel.id)).at(-1);
-  assert.deepEqual([corrected.text, corrected.routedTo], ['@reviewer look again', [refOf('writer')]]);
+  assert.deepEqual([corrected.text, corrected.routedTo, Object.keys(corrected.tasks).sort(), corrected.tasks[refOf('reviewer')]], ['@reviewer look again', [refOf('writer')], [refOf('reviewer'), refOf('writer')], old.id]);
   const moved = (await tasks()).find((t) => t.id === corrected.tasks[refOf('writer')]);
   assert.equal(moved?.cellId, `thread:${(await memberThread('writer')).id}`);
   await finished(corrected.id);
-  ok('reroute: the request went to writer instead');
+  assert.deepEqual((await tasks()).filter((t) => [old.id, moved.id].includes(t.id)).map((t) => t.status), ['completed', 'completed']);
+  ok('reroute: the request went to writer, and reviewer finished what it had begun');
 
   // 8. what the members leave
   const idle = (id) => until(async () => (await chat.call('list')).some((t) => t.id === id && ['idle', 'stopped'].includes(t.status)), 'the end of the turn');
@@ -190,7 +197,8 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await ui.click(tid(`channel-item-${channel.id}`));
   await ui.shown(lead);
   await ui.say('@tester once more');
-  await ui.see(tid('conductor-member-unimux-tester'), 'tester in the card of the request');
+  // Its name is also in the card of an older request.
+  await rows('tester');
   await finished((await requests(channel.id)).at(-1).id);
   await ui.click(tid('conductor-member-unimux-tester'));
   await ui.shown(tester.id);

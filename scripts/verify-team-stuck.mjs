@@ -130,8 +130,8 @@ try {
   await until(async () => (await evaluate('window.mc.getMcpInfo()')).connectedCellIds?.includes(WEB), 'the web worker connected');
 
   await until(() => evaluate(TEAM_SHOWN), 'the tab of the tasks');
-  // The API worker's CLI fails 1 s after its start; the archived Docs agent's task is stuck at once.
-  await until(async () => (await text(STUCK_ROW)).some((t) => t.includes('API')), 'the line of the API worker', 30000);
+  // The API worker's CLI fails 1 s after its start. Its line comes at once, the exit code with the next prompt of its shell.
+  await until(async () => (await text(STUCK_ROW)).some((t) => t.includes('API · Agent zakończył działanie (kod 1)')), 'the line of the API worker with its exit code', 30000);
   const exitCode = await evaluate(`window.__mc?.terminals?.detail?.(${JSON.stringify(API)}) ?? null`);
   console.log(`     API terminal detail: ${JSON.stringify(exitCode)}`);
   const rows = await text(TASK);
@@ -139,7 +139,6 @@ try {
   assert.ok(rows.some((r) => r.includes('Add the /orders endpoint') && /4 min/.test(r)), 'time queued');
   log('rows show how long a task is in its state');
   const states = await text(`${TASK} ${STATE}`);
-  assert.ok((await text(STUCK_ROW)).some((r) => r.includes('Agent zakończył działanie (kod 1)')), 'the card of the agent that ended');
   assert.ok(!states.some((s) => s.includes('Agent')), `the card says it, not each task: ${states}`);
   // 1.1.4: the task of the agent in the closed grid was cancelled at start ("agent closed"); it is not stuck any more.
   const docs = (await snapshot()).tasks.find((t) => t.id === 't-docs');

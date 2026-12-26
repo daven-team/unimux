@@ -203,9 +203,9 @@ const TOKEN_PROBE = `const token = (name) => {
   return value;
 };`;
 
-/** Page-side source of `cutOff(root)`: a line for every one-line text under `root` (it clips its width) that loses its lower part. */
+/** Page-side source of `cutOff(root)`: a line for every one-line text under `root` (it clips its width) that loses its lower part. Words only a screen reader gets are clipped to nothing on purpose. */
 const CUT_OFF = `const cutOff = (root) => [...root.querySelectorAll('span, strong, h2, h3')]
-  .filter((el) => el.clientHeight > 0 && getComputedStyle(el).overflowY === 'hidden' && el.scrollHeight > el.clientHeight + 1)
+  .filter((el) => el.clientHeight > 0 && getComputedStyle(el).overflowY === 'hidden' && getComputedStyle(el).clip !== 'rect(0px, 0px, 0px, 0px)' && el.scrollHeight > el.clientHeight + 1)
   .map((el) => '"' + el.textContent + '" is cut off at the bottom');`;
 
 /**
@@ -986,7 +986,11 @@ export const SURFACES = [
         const out = [];
         const panel = document.querySelector(${js(tid('team-panel'))});
         const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
-        if (getComputedStyle(panel).backgroundColor !== token('--surface-sidebar')) out.push('the panel is ' + getComputedStyle(panel).backgroundColor + ', not --surface-sidebar');
+        // The tab itself is see-through: the ground is that of the right panel around it, or of whatever comes between them.
+        let ground = panel;
+        while (ground.parentElement && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+        if (!ground.closest(${js(tid('right-panel-place'))})) out.push('the panel has no ground of its own');
+        if (getComputedStyle(ground).backgroundColor !== token('--surface-sidebar')) out.push('the panel is ' + getComputedStyle(ground).backgroundColor + ', not --surface-sidebar');
         const q = (id) => [...document.querySelectorAll('[data-testid]')].find((el) => el.dataset.testid === id);
         const press = async (id) => { const el = q(id); if (!el) { out.push(id + ' is missing'); return; } el.click(); await frames(); await frames(); };
         const list = async () => { while (q('team-back')) await press('team-back'); };

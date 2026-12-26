@@ -5,7 +5,8 @@
 // claude with a folder, an SSH host) with its dragged sizes; the palette offers "Nowa siatka z szablonu: <name>" and saving the grid;
 // the "Dodaj" menu of another project opens a new grid from the template there: same layout and sizes, same profiles, names,
 // colours, muted flag and SSH host, the folder that exists in that project resolved against its root and the missing one falling
-// back to the root with a note; the grid dialog lists the template with the folder column filled in when loaded.
+// back to the root with a note; the grid dialog lists the template, and loading it shows its cells in the preview and fills in
+// the folder column under "Nazwy i zadania", "Więcej".
 // Screenshots: <tmp>\unimux-grid-templates-shots\*.png (or GRID_TEMPLATE_SHOTS).
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -148,7 +149,12 @@ try {
   await app.click(tid('new-menu-grid'));
   await app.until(`!!document.querySelector(${js(tid('grid-template-chip'))})`, 'template chip in the grid dialog');
   await app.click(tid('grid-template-chip'), 'Pełny stack');
-  if (!(await app.evaluate(`!!document.querySelector(${js(tid('dialog-grid-cells'))})`))) await app.click(tid('dialog-grid-names'));
+  // The preview says the names at once; the folders wait behind the title of the names and tasks, and its "Więcej".
+  await app.until(`[...document.querySelectorAll(${js(tid('dialog-grid-cell'))})].map((e) => e.textContent).join('|').match(/^[^|]*Web[^|]*\\|[^|]*Review[^|]*\\|[^|]*Api[^|]*\\|[^|]*test-box[^|]*$/)`, 'the cells of the template in the preview');
+  for (const fold of ['dialog-grid-names', 'dialog-grid-cells-more']) {
+    await app.until(`document.querySelector(${js(tid(fold))})?.getAttribute('aria-expanded') === 'false'`, `${fold} folded`);
+    await app.click(tid(fold));
+  }
   await app.until(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].some((e) => e.value === 'api')`, 'folder column filled');
   const folders = await app.evaluate(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].map((e) => e.value)`);
   if (folders.join('|') !== 'web||api') fail(`folders in the dialog: ${JSON.stringify(folders)}`);

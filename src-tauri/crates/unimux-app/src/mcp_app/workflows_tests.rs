@@ -167,6 +167,7 @@ async fn create_names_the_profiles_with_full_access() {
         let mut s = s.clone();
         let free = json!({ "id": "x1", "name": "Free hand", "cli": "claude", "args": "--dangerously-skip-permissions" });
         s["profiles"].as_array_mut().unwrap().extend([free, json!({ "id": "x2", "name": "Pi", "cli": "pi", "args": "" })]);
+        s["settings"]["language"] = json!("en");
         Ok(s)
     };
     lab.ctx.state.change(edit, None, false).unwrap();
@@ -180,7 +181,7 @@ async fn create_names_the_profiles_with_full_access() {
     assert_eq!(question["actionKey"], json!(CONFIRM_WORKFLOW_CREATE_FULL));
     assert_eq!(question["params"]["profiles"], "Free hand, Pi");
     let diff = question["diff"].as_str().unwrap();
-    assert!(diff.contains("    profile: Free hand, full access\n") && !diff.contains("x1"), "{diff}");
+    assert!(diff.contains("    profile: Free hand, Full access\n") && !diff.contains("x1"), "{diff}");
 }
 
 #[tokio::test]

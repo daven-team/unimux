@@ -5,7 +5,7 @@ import { SettingRow, SettingsCard, SettingsGroup, SettingsHomeContext, SettingsT
 import { PercentSlider } from './PercentSlider';
 import { THRESHOLD_MAX, THRESHOLD_MIN, type LimitAlertSettings, type LimitWindowAlert } from '../../../shared/alerts';
 import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, isCodexLeftOut, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
-import { cardState, claudeLoginActions, formatAge, orgTag, unpaidSubscription, USAGE_INTERVALS_MINUTES, type ProviderUsage, type UsageProvider } from '../../../shared/usage';
+import { cardState, claudeLoginActions, formatAge, orgTag, planName, unpaidSubscription, USAGE_INTERVALS_MINUTES, type ProviderUsage, type UsageProvider } from '../../../shared/usage';
 import { accountLeft } from '../../../shared/usageRings';
 import { loginResumeOn } from '../../../shared/loginResume';
 import { updateSettings } from '../../../shared/state';
@@ -260,7 +260,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
                 className="provider-account"
                 testId={`provider-account-${usage.accountId}`}
                 title={usage.email || (provider === 'claude' ? 'Claude' : 'Codex')}
-                description={[wordsOf(usage), orgTag(usage, accounts), usage.plan].filter(Boolean).join(' · ') || undefined}
+                description={[wordsOf(usage), orgTag(usage, accounts), planName(usage.plan)].filter(Boolean).join(' · ') || undefined}
                 meta={usage.active && accounts.length > 1 ? <Badge>{tr('w użyciu')}</Badge> : undefined}
                 actions={<>
                   {buttonOf(usage)}
@@ -270,7 +270,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
             ))}
           </PanelList>
         )}
-        {canExchange(provider) && <div><Button variant="link" size="sm" testId="provider-account-switching" onClick={() => openAccountSettings()}>{tr('Przełączanie kont…')}</Button></div>}
+        {canExchange(provider) && <div className="provider-accounts-more"><Button variant="link" size="sm" testId="provider-account-switching" onClick={() => openAccountSettings()}>{tr('Przełączanie kont…')}</Button></div>}
       </div>
     </DetailRow>
   );

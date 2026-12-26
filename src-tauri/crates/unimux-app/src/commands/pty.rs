@@ -363,6 +363,7 @@ pub(crate) fn end_cell_mcp(ctx: &AppContext, cell: &str) {
     if let Some(server) = crate::commands::mcp::server() {
         server.revoke_cell(cell);
     }
+    crate::commands::mcp::note_tools(cell, false);
     // Only a `[\w-]{1,64}` id names a file (remove_cell_files checks): an id from a window never reaches another path.
     remove_cell_files(&CellFileDirs::in_data_dir(&ctx.data_dir), cell, &[Kind::Mcp]);
 }

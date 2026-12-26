@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { AppAsk, AppAskFile, AppAskLine } from '../../../../shared/chatEvents';
 import { parseUnifiedDiff } from '../../../../shared/git';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
+import { toldHeading } from '../../../../shared/mcpApp';
 import { formatBytes } from '../../../../shared/sftpView';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { InputFields, LongText } from '../../components/InputFields';
@@ -118,8 +119,8 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
       {diff && <Diff text={diff} />}
       {prompt && (
         <div>
-          <div className="chat-request__label">{tr('Polecenie dla agenta')}</div>
-          <LongText className="chat-request__code" label={tr('Polecenie dla agenta')} text={prompt} />
+          <div className="chat-request__label">{tr(toldHeading(titleKey))}</div>
+          <LongText className="chat-request__code" label={tr(toldHeading(titleKey))} text={prompt} />
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}

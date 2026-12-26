@@ -83,7 +83,7 @@ export const orchestrationMessages = {
   'Wybierz agenta': ['Choose an agent', 'Agenten wählen', 'Elige un agente', 'Choisir un agent', 'Escolher um agente'],
   'Ta sama komórka': ['The same cell', 'Dieselbe Zelle', 'La misma celda', 'La même cellule', 'A mesma célula'],
   'Za każdym razem nowa komórka': ['A new cell every time', 'Jedes Mal eine neue Zelle', 'Una celda nueva cada vez', 'Une nouvelle cellule à chaque fois', 'Uma nova célula de cada vez'],
-  'Polecenie dla agenta': ['Prompt for the agent', 'Prompt für den Agenten', 'Prompt para el agente', 'Prompt pour l’agent', 'Prompt para o agente'],
+  'Zadanie dla agenta': ['Task for the agent', 'Aufgabe für den Agenten', 'Tarea para el agente', 'Tâche pour l’agent', 'Tarefa para o agente'],
   'Kiedy': ['When', 'Wann', 'Cuándo', 'Quand', 'Quando'],
   'Co godzinę': ['Hourly', 'Stündlich', 'Cada hora', 'Toutes les heures', 'A cada hora'],
   'Codziennie': ['Daily', 'Täglich', 'A diario', 'Tous les jours', 'Diariamente'],

@@ -25,6 +25,7 @@ use unimux_routines::{
 use super::caller::caller_of;
 use super::workflows::{full_followers, names_of};
 use super::{AppBridge, agents, not_implemented};
+use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
 
@@ -384,8 +385,11 @@ pub(super) fn profile_name(state: &Value, profile_id: &str) -> String {
 
 /// The profile in the text of a question, which says when its CLI asks nobody.
 pub(super) fn profile_text(state: &Value, profile_id: &str) -> String {
-    let full = if agreed::has_full_access(state, profile_id) { ", full access" } else { "" };
-    format!("{}{full}", profile_name(state, profile_id))
+    let name = profile_name(state, profile_id);
+    if agreed::has_full_access(state, profile_id) {
+        return format!("{name}, {}", translate(&language(state), "Pełny dostęp", &[]));
+    }
+    name.to_string()
 }
 
 /// The name of an enum's value in the fields of the tool.

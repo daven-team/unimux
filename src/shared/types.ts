@@ -117,6 +117,12 @@ export interface Cell {
   agentRef?: string;
   /** 1.3.0: "Stop all agents" came before the cell's terminal started, so only the user starts it. The Rust side sets and removes it. */
   heldBack?: true;
+  /**
+   * 1.3.0: the ID of the cell whose agent started this one with something to do; the cell that leads them holds its own. Such a
+   * lead has only its own agents, and a cell that an agent started never leads. The Rust side sets it; a role the user picks
+   * removes it.
+   */
+  team?: string;
 }
 
 export interface Tab {

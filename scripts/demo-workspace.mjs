@@ -755,5 +755,7 @@ export async function resetView(app) {
   await app.evaluate(`(() => { const s = ${STORE}; if (s.s.libraryOpen || s.s.snippetsOpen || s.s.notesOpen) s.update((st) => ({ ...st, libraryOpen: false, snippetsOpen: false, notesOpen: false })); })()`);
   await selectGrid(app, 'agents');
   await openPanel(app, 'projects');
+  // The details of a server or a connection stay over every work until they are closed.
+  await closeRight(app);
   await app.parkMouse();
 }

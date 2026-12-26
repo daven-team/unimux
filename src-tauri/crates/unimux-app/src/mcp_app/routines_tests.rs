@@ -239,6 +239,7 @@ async fn a_change_names_the_profile_and_its_full_access() {
         let full = "--dangerously-skip-permissions";
         let profile = |id: &str, name: &str| json!({ "id": id, "name": name, "cli": "claude", "args": full });
         s["profiles"].as_array_mut().unwrap().extend([profile("x1", "Free hand"), profile("x2", "Twin"), profile("x3", "Twin")]);
+        s["settings"]["language"] = json!("en");
         Ok(s)
     };
     lab.ctx.state.change(edit, None, false).unwrap();
@@ -254,7 +255,7 @@ async fn a_change_names_the_profile_and_its_full_access() {
         (&json!(CONFIRM_ROUTINE_CREATE_FULL), &json!("Free hand"))
     );
     let diff = question["diff"].as_str().unwrap();
-    assert!(diff.contains("+profile: Free hand, full access (reuse)\n") && !diff.contains("x1"), "{diff}");
+    assert!(diff.contains("+profile: Free hand, Full access (reuse)\n") && !diff.contains("x1"), "{diff}");
 
     // Every change of it says so, and names what follows too.
     let id = made.unwrap()["routineId"].clone();

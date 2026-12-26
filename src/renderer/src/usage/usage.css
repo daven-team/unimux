@@ -5,7 +5,7 @@
 .usage-part-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); min-height: var(--control-h-md); }
 .usage-part-title { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
 .usage-part-note { margin: 0; color: var(--text-secondary); }
-.usage-accounts { display: flex; flex-direction: column; gap: var(--space-8); }
+.usage-accounts > .ui-card__body { display: flex; flex-direction: column; gap: var(--space-8); }
 .usage-filters { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .usage-filter { width: 200px; max-width: 100%; }
 

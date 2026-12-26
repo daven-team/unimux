@@ -88,9 +88,9 @@ describe('RailUsage', () => {
     await rail({ providers: [claude()] });
     await click('usage-ring-claude');
     const text = get('usage-card-claude:main')!.textContent!;
-    for (const part of ['Claude Code', 'main@example.com', 'Max', 'Zostało 25%5 godzin', 'Zostało 60%7 dni', 'Zostało 8%7 dni (Opus)', 'Zostało 76%Dodatkowe użycie', '3800 z 5000']) expect(text).toContain(part);
-    // Never what was used, and nothing to tell apart with one account.
-    for (const part of ['75%', '92%', '24%', 'główne', 'w użyciu']) expect(text).not.toContain(part);
+    for (const part of ['Claude Code', 'main@example.com', 'Max', 'Zostało 25%5 godzin', 'Zostało 60%7 dni', 'Zostało 8%7 dni (Opus)', 'Zostało 76%Dodatkowe użycie']) expect(text).toContain(part);
+    // Never what was used, no amount without a unit, and nothing to tell apart with one account.
+    for (const part of ['75%', '92%', '24%', '3800', '5000', 'główne', 'w użyciu']) expect(text).not.toContain(part);
     expect([...document.querySelectorAll('[data-testid="usage-hovercard"] .ui-meter')].map((bar) => [bar.getAttribute('aria-valuenow'), /--(warning|danger)/.exec(bar.className)?.[1]])).toEqual([['25', 'warning'], ['60', undefined], ['8', 'danger'], ['76', undefined]]);
     // No Usage page: no link to it.
     expect(get('usage-open')).toBeNull();

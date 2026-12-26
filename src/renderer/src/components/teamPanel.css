@@ -6,6 +6,7 @@
 p.team-notice { padding: 0 var(--space-4); }
 .team-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 .team-scroll > .team-note { padding: 0 var(--space-4); }
+.team-scroll > .panel-empty.team-empty { padding-inline: var(--space-4); }
 
 /* ── the list ───────────────────────────────────────────────────────────── */
 /* Who hands out the work, and a new task. */

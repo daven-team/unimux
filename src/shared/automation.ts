@@ -53,9 +53,11 @@ export interface AutomationState {
   messages: AgentMessage[];
   events: AutomationEvent[];
 }
-/** `starting`: the first start of this run has not finished yet (not shown as unavailable). */
-/** `failedForGood`: the app has stopped trying to start the server by itself; a version that never says so keeps trying in the renderer's name. */
-export interface McpInfo { running: boolean; starting?: boolean; failedForGood?: boolean; url?: string; error?: string; configuredCellIds?: string[]; connectedCellIds?: string[] }
+/**
+ * `starting`: the first start of this run has not finished yet (not shown as unavailable). `failedForGood`: the server did not
+ * start and nothing tries any more until the user does (`retryMcp`); without it an `error` is one that is still being repaired.
+ */
+export interface McpInfo { running: boolean; starting?: boolean; url?: string; error?: string; failedForGood?: boolean; /** Running agents that started while the server did not run: they get the tools once they start again. */ startedWithoutTools?: string[]; configuredCellIds?: string[]; connectedCellIds?: string[] }
 export type AgentRuntimeStatus = 'starting' | 'working' | 'ready' | 'needs_attention' | 'unknown' | 'exited';
 
 /** Longest bounded wait for a caller whose CLI is not known; below the default 60 s tool timeout of Codex and the HTTP stack. */

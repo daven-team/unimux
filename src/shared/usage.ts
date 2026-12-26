@@ -212,6 +212,9 @@ export function orgTag(usage: Pick<ProviderUsage, 'accountId' | 'email' | 'org'>
   return cards.some((c) => c.accountId !== usage.accountId && c.email?.trim().toLowerCase() === email) ? usage.org : undefined;
 }
 
+/** The plan as the cards show it: Codex sends its plans in lower case (`plus`), Claude's are written out (`Max 5x`). */
+export const planName = (plan: string | undefined): string | undefined => plan && plan.charAt(0).toUpperCase() + plan.slice(1);
+
 export function cardState(usage: Pick<ProviderUsage, 'status' | 'windows' | 'source' | 'heldBy'>): CardState {
   if (usage.status === 'apiKey') return 'apiKey';
   if (usage.status === 'expired') return 'expired';

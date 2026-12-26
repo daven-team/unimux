@@ -114,6 +114,8 @@
 .dash-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .dash-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .dash-table th, .dash-table td { max-width: 240px; padding: var(--space-1) var(--space-2); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.dash-table tr > :first-child { padding-left: 0; }
+.dash-table tr > :last-child { padding-right: 0; }
 .dash-table tbody tr + tr > td { border-top: 1px solid var(--border-subtle); }
 .dash-table .is-number { text-align: right; }
 

@@ -55,7 +55,7 @@ function ReroutePopover({ channel, request, anchor, onClose }: { channel: Conduc
   }
 
   return (
-    <Popover open anchor={anchor} onClose={close} placement="bottom-end" ariaLabel={tr('Popraw')} testId="conductor-reroute" className="conductor-reroute">
+    <Popover open anchor={anchor} onClose={close} placement="bottom-start" ariaLabel={tr('Popraw')} testId="conductor-reroute" className="conductor-reroute">
       {channel.memberAgentRefs.map((ref, i) => (
         <Checkbox
           key={ref}

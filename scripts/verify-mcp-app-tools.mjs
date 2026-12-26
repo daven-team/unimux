@@ -54,6 +54,8 @@ const ok = (line) => console.log(`ok   ${line}`);
 const GROUPS = ['projects', 'grids', 'ssh', 'databases', 'git', 'files', 'library', 'usage', 'threads', 'agents', 'skills', 'mcpServers', 'dashboard', 'routines', 'workflows', 'waits'];
 /** The 1.2.8 tools no 1.3.0 variant lists; they stay callable by name. */
 const UNLISTED = ['notes', 'snippets'];
+/** What a cell does with agents that it leads: unimux_more tells of these tools, and refuses them while the cell leads nobody. */
+const TEAM = ['create_task', 'get_tasks', 'list_agents', 'read_inbox', 'send_message', 'update_agent', 'update_task', 'wait_for'];
 
 /** One run of the app: launch, CDP, helpers; `close` ends it. */
 async function launch() {
@@ -120,10 +122,11 @@ try {
   assert.equal(tools.includes('unimux_more'), deferred.length > 0, `not listed: ${deferred}; tools: ${tools}`);
   if (deferred.length) {
     const found = (await call('unimux_more', { action: 'search' })).tools.map((t) => t.name);
-    assert.deepEqual(found.sort(), [...deferred].sort());
+    assert.deepEqual(found.sort(), [...deferred, ...TEAM].sort());
+    for (const name of TEAM) await assert.rejects(call('unimux_more', { action: 'call', name, arguments: {} }), /no agents to work with yet/, `${name} without a team`);
   }
   for (const name of UNLISTED) assert.ok(!tools.includes(name), `${name} in ${tools}`);
-  for (const team of ['create_task', 'read_inbox', 'wait_for']) assert.ok(!tools.includes(team), team);
+  for (const team of TEAM) assert.ok(!tools.includes(team), team);
   assert.ok(tools.includes('create_grid'));
   ok(`a Claude cell without a role got an MCP config: ${tools.length} tools, the app groups (${deferred.length} behind unimux_more), no team tools, no ${UNLISTED.join(' or ')}`);
 

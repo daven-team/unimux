@@ -144,7 +144,7 @@ export function SkillsPage() {
   const query = canSearch ? typed : '';
   const found = shownSkills(own, query, wordsOf);
   const { shelf, beside } = useSkillShelf({ items: useReadySkills(own), skills: own, query, projectId, onEdit: edit });
-  const create = { label: tr('Nowa umiejętność'), onClick: () => open({ kind: 'new' }), testId: 'skill-new' };
+  const create = { label: tr('Nowa umiejętność'), icon: 'plus' as const, onClick: () => open({ kind: 'new' }), testId: 'skill-new' };
   const lookedAt = looked && own.find(({ skillRef }) => skillRef === looked.skillRef);
   const projectOf = ({ name }: SkillEntry): RowProps['project'] => active
     ? { id: active.id, version: own.find((skill) => skill.scope === 'project' && skill.name === projectVersionName(name, active.path)) }

@@ -5,7 +5,7 @@ import { switchOfferText } from '../../../shared/autoSwitch';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { cardState, effectivePercent, formatAge, formatDuration, limitWindowsOf, loginEndNotice, orgTag, percentLeft, unpaidSubscription, usageErrorKind, windowUnknown, type ExtraUsage, type LimitWindow, type ProviderUsage, type UsageWindowKind } from '../../../shared/usage';
+import { cardState, effectivePercent, formatAge, formatDuration, limitWindowsOf, loginEndNotice, orgTag, percentLeft, planName, unpaidSubscription, usageErrorKind, windowUnknown, type ExtraUsage, type LimitWindow, type ProviderUsage, type UsageWindowKind } from '../../../shared/usage';
 import { cswapNoteText, noticeText, setAsideText, usageErrorKey } from '../../../shared/usageMessages';
 import { accountLeft, type RingModel } from '../../../shared/usageRings';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -209,7 +209,7 @@ function WindowRow({ provider, window: w, now, isUnknown }: { provider: Provider
   );
 }
 
-/** Claude's paid usage beyond the plan and Codex credits, in the units the endpoints send. */
+/** Claude's paid usage beyond the plan and Codex credits, in the units the endpoints send: a number without a unit shows only where no share is known. */
 function ExtraRows({ provider, extra }: { provider: ProviderId; extra: ExtraUsage }) {
   const { tr, language } = useI18n();
   const number = (value: number) => value.toLocaleString(language, { maximumFractionDigits: 2 });
@@ -217,14 +217,12 @@ function ExtraRows({ provider, extra }: { provider: ProviderId; extra: ExtraUsag
   const used = overage?.usedCredits ?? null;
   const limit = overage?.monthlyLimit ?? null;
   const share = overage?.utilization ?? (used !== null && limit ? (used / limit) * 100 : null);
-  // The amount that is left, like the percent beside it; without a limit only what was used can be told.
-  const amount = used === null ? null : limit === null ? number(used) : tr('{used} z {limit}', { used: number(Math.max(0, limit - used)), limit: number(limit) });
   const balance = credits?.unlimited ? tr('Bez limitu') : credits && credits.balance !== null ? tr('Saldo: {balance}', { balance: number(credits.balance) }) : null;
   const line = (label: string, value: string) => <div className="shell-usage-line"><span className="shell-usage-label">{label}</span><span>{value}</span></div>;
   return (
     <>
-      {overage?.enabled && share !== null && <LeftRow label={tr('Dodatkowe użycie')} provider={provider} left={Math.min(100, Math.max(0, 100 - share))}>{amount && <span className="shell-usage-reset">{amount}</span>}</LeftRow>}
-      {overage?.enabled && share === null && amount !== null && line(tr('Dodatkowe użycie'), amount)}
+      {overage?.enabled && share !== null && <LeftRow label={tr('Dodatkowe użycie')} provider={provider} left={Math.min(100, Math.max(0, 100 - share))} />}
+      {overage?.enabled && share === null && used !== null && line(tr('Dodatkowe użycie'), number(used))}
       {balance !== null && line(tr('Kredyty'), balance)}
     </>
   );
@@ -330,7 +328,7 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
   const more = <MoreItems label={isFirst ? tr('Menu konta') : `${tr('Menu konta')}: ${name}`} testId={`usage-card-menu-${usage.accountId}`} items={items} />;
   // In the card the name of the provider is the head of its accounts; on the page every account stands for itself.
   const isNamedByProduct = isFirst && place === 'card';
-  const details = [isNamedByProduct ? usage.email : place === 'page' && usage.email ? product : undefined, org, usage.plan].filter(Boolean).join(' · ');
+  const details = [isNamedByProduct ? usage.email : place === 'page' && usage.email ? product : undefined, org, planName(usage.plan)].filter(Boolean).join(' · ');
   const left = isLine && hasNumbers ? accountLeft(usage, now) : null;
 
   return (

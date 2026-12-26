@@ -51,7 +51,7 @@ export const RULES = [
   ['projects[].color', 'keep'], ['projects[].icon.kind', 'keep'],
   ['projects[].icon.value', 'text'], ['projects[].icon.dataUrl', 'image'],
   ...inGrids('id', 'id'), ...inGrids('name', 'text'), ...inGrids('color', 'keep'), ...inGrids('layout.mode', 'keep'),
-  ...['id', 'profileId', 'session.id', 'ssh.hostId', 'promptQueue.items[].id'].flatMap((field) => inCells(field, 'id')),
+  ...['id', 'profileId', 'team', 'session.id', 'ssh.hostId', 'promptQueue.items[].id'].flatMap((field) => inCells(field, 'id')),
   ...['name', 'startupPrompt', 'promptQueue.items[].text'].flatMap((field) => inCells(field, 'text')),
   ...['color', 'role', 'model', 'pathMode', 'shell', 'agentRef', 'session.cli', 'session.confirmed', 'worktree.branch', 'worktree.adopted', 'muted', 'sshBarHidden',
     'promptQueue.items[].auto', 'promptQueue.items[].keep'].flatMap((field) => inCells(field, 'keep')),

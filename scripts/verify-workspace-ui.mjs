@@ -13,7 +13,8 @@ const ACTIVE = '[aria-selected="true"]';
 const FILE_TAB = `${TAB}[data-kind="file"]`;
 const GRID_TAB = `${TAB}[data-kind="grid"]`;
 const SETTINGS_TAB = tid('workspace-tab-settings');
-const SECTION = tidStart('settings-section-');
+// The tabs of the list; the Select that stands in for it on a narrow page has the same start.
+const SECTION = `${tidStart('settings-section-')}[role=tab]`;
 const README_TAB = `${FILE_TAB}[title^="README.md"]`;
 const EDITOR_CM = `${tid('file-editor')} .cm-content`;
 const OVERLAY = tid('dialog-confirm');
@@ -92,7 +93,13 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   assert.equal(await evaluate(`!!document.querySelector(${js(`${GRID_TAB} ${tid('tab-type-icon')} svg`)}) && !!document.querySelector(${js(`${FILE_TAB} ${tid('tab-type-icon')} svg`)})`), true);
   assert.ok(await evaluate('[...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].some(el => el.textContent === "1")'), 'line numbers');
   assert.ok(await evaluate('new Set([...document.querySelectorAll(".cm-line span")].map(el => getComputedStyle(el).color)).size >= 3'), 'syntax colors');
-  assert.ok(await evaluate(`(() => { const toolbar = document.querySelector(${js(tid('file-editor-toolbar'))}); const centers = [...toolbar.firstElementChild.children].map(el => { const r = el.getBoundingClientRect(); return r.y+r.height/2; }); return Math.max(...centers)-Math.min(...centers) < 1; })()`), 'aligned editor toolbar');
+  // The head of a file: its icon, the parts of its path and "..." on one line (the path and the controls have no box of their own).
+  assert.ok(await evaluate(`(() => {
+    const boxes = (el) => (getComputedStyle(el).display === 'contents' ? [...el.children].flatMap(boxes) : el.getClientRects().length ? [el] : []);
+    const parts = [...document.querySelector(${js(tid('file-editor-toolbar'))}).firstElementChild.children].flatMap(boxes);
+    const centers = parts.map((el) => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; });
+    return ['Atlas storefront', 'src', 'catalog.mjs'].every((name) => parts.some((el) => el.textContent === name)) && parts.some((el) => el.matches(${js(tid('file-more'))})) && Math.max(...centers) - Math.min(...centers) < 1;
+  })()`), 'aligned editor toolbar');
   const openSettings = async () => {
     await click(tid('titlebar-settings'));
     await until(() => evaluate(`!!document.querySelector(${js(`${SETTINGS_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(tid('settings-page'))})`), 'settings workspace tab');
@@ -101,7 +108,12 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     assert.equal(await evaluate(`document.querySelector(${js(tid('terminal-workspace'))}).style.display`), 'none');
   };
   await openSettings();
-  const visualCards = () => evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a,b) => a.getBoundingClientRect().left-b.getBoundingClientRect().left).map(el => el.dataset.workspaceId)`);
+  // The SFTP tab stands at the end of the strip and is no part of the order (shared/workspaceOrder.ts).
+  const visualCards = async () => {
+    const cards = await evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a,b) => a.getBoundingClientRect().left-b.getBoundingClientRect().left).map(el => el.dataset.workspaceId)`);
+    assert.ok([-1, cards.length - 1].includes(cards.indexOf('sftp')), 'the SFTP tab is the last one');
+    return cards.filter((id) => id !== 'sftp');
+  };
   const dragCard = async (source, target, after) => {
     await evaluate(`window.cardTransfer = new DataTransfer(); [...document.querySelectorAll('[data-workspace-id]')].find(el => el.dataset.workspaceId === ${JSON.stringify(source)}).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: window.cardTransfer }));`);
     await until(() => evaluate(`!!document.querySelector('[data-dragging]')`), 'card drag started');
@@ -134,13 +146,21 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tid('select-label'))})].every(label => label.scrollWidth <= label.clientWidth)`), 'shell options fit without wrapping');
   await screenshot('settings-shell-menu');
   await key('Escape', 'Escape');
-  assert.ok(await evaluate(`(() => { const page = document.querySelector(${js(tid('settings-page'))}).getBoundingClientRect(); const nav = document.querySelector(${js(tid('settings-nav'))}).getBoundingClientRect(); const content = document.querySelector(${js(tid('settings-content'))}).getBoundingClientRect(); return nav.left - page.left >= 24 && nav.top - page.top >= 36 && content.left - nav.right >= 24 && page.right - content.right >= 24 && getComputedStyle(document.querySelector(${js(tid('settings-card'))})).borderTopWidth === "1px"; })()`), 'settings have outer margins, top space and a card with a thin border');
+  // 1.3.0: the sections are a column at the edge of the page, like the side panel; the margins are those of its rows and of the cards.
+  assert.ok(await evaluate(`(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const page = box(${js(tid('settings-page'))}), nav = box(${js(tid('settings-nav'))}), content = box(${js(tid('settings-content'))});
+    const section = box(${js(SECTION)}), title = box(${js(tid('settings-content-title'))}), card = box(${js(tid('settings-card'))});
+    return Math.abs(nav.left - page.left) < 1 && Math.abs(nav.bottom - page.bottom) < 1 && Math.abs(content.left - nav.right) < 1 && Math.abs(content.right - page.right) < 1
+      && section.left - nav.left >= 8 && nav.right - section.right >= 8 && title.top - page.top >= 24 && card.top - title.bottom >= 12 && Math.abs(card.left - title.left) < 1
+      && card.left - nav.right >= 24 && page.right - card.right >= 24 && getComputedStyle(document.querySelector(${js(tid('settings-card'))})).borderTopWidth === "1px";
+  })()`), 'settings have a column of sections, outer margins, top space and a card with a thin border');
   const sectionLabels = await evaluate(`[...document.querySelectorAll(${js(SECTION)})].map(button => button.textContent.trim())`);
   assert.ok(sectionLabels.length >= 8, `settings sections: ${sectionLabels.join(', ')}`); // General, Appearance, Chats, Notifications, Shortcuts, Providers and accounts, Terminal and SSH, Advanced
   for (const label of sectionLabels) {
     await click(SECTION, label);
     await until(() => evaluate(`document.querySelector(${js(tid('settings-content-title'))})?.textContent === ${JSON.stringify(label)}`), `settings section ${label}`);
-    assert.equal(await evaluate(`document.querySelectorAll(${js(`${SECTION}[role=tab][aria-selected=true]`)}).length`), 1);
+    assert.equal(await evaluate(`document.querySelectorAll(${js(`${SECTION}[aria-selected=true]`)}).length`), 1);
     await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} [role=switch], ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
     if (label === 'Notifications') {
       assert.ok(await evaluate(`['done', 'attention', 'error'].every((event) => document.getElementById('settings-alert-notify-' + event)?.getAttribute('role') === 'switch' && !!document.getElementById('settings-alert-sound-' + event))`), 'every event keeps its notification switch and its sound');
@@ -149,7 +169,9 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     }
     if (label === 'Providers and accounts') {
       await click('[data-settings-row="providers.accounts"] button');
-      await until(() => evaluate(`!!document.querySelector('#settings-ai-usage')`), 'the page of the accounts and limits');
+      await until(() => evaluate(`document.querySelector(${js(tid('accounts-advanced'))})?.getAttribute('aria-expanded') === 'false'`), 'the page of the accounts and limits');
+      await click(tid('accounts-advanced'));
+      await until(() => evaluate(`!!document.querySelector('#settings-ai-usage')`), 'the switch of the limit rings');
       const before = await evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === 'true'`);
       await click('#settings-ai-usage');
       await until(() => evaluate(`document.querySelector('#settings-ai-usage').getAttribute('aria-checked') === '${!before}'`), 'AI usage toggle');

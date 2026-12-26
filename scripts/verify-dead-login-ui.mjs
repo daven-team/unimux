@@ -31,8 +31,15 @@ const shoot = async (app, name, page = false) => {
   const { data } = await app.cdp('Page.captureScreenshot', { format: 'png', ...(page ? {} : { clip: { ...r, scale: 1 } }) });
   writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
 };
-/** The expired row of a card without its tooltip: every expired card must render it identically. */
-const expiredRow = (card) => `(() => { const row = ${card}?.querySelector(${js(tid('usage-expired'))})?.cloneNode(true); if (!row) return null; row.removeAttribute('title'); return row.outerHTML; })()`;
+/**
+ * The expired row of a card without its tooltip: every expired card must render it identically, except that its button names
+ * its own account (`name`) to a screen reader.
+ */
+const expiredRow = async (app, card, name) => {
+  const { html, label } = await app.evaluate(`(() => { const row = ${card}?.querySelector(${js(tid('usage-expired'))})?.cloneNode(true); if (!row) return {}; row.removeAttribute('title'); const button = row.querySelector('button'); const label = button?.getAttribute('aria-label'); button?.setAttribute('aria-label', ''); return { html: row.outerHTML, label }; })()`);
+  if (label !== `Zaloguj ponownie: ${name}@example.com`) throw new Error(`the button of ${name} is called ${label}`);
+  return html;
+};
 const usageBody = (five, seven) => JSON.stringify({ five_hour: { utilization: five, resets_at: new Date(Date.now() + 3_600_000).toISOString() }, seven_day: { utilization: seven, resets_at: new Date(Date.now() + 86_400_000).toISOString() } });
 const who = (name, org = 'Rossmann') => ({ emailAddress: `${name}@example.com`, organizationName: org, accountUuid: `fake-uuid-${name}`, organizationUuid: `fake-org-${org}` });
 const login = (n, expiresAt, plan = 'team') => ({ claudeAiOauth: { accessToken: `fake-access-${n}`, refreshToken: `fake-refresh-${n}`, expiresAt, scopes: ['user:inference'], subscriptionType: plan, rateLimitTier: 'default_claude_max_5x' } });
@@ -92,8 +99,8 @@ try {
     await app.until(`!!${card('daniel')} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && [...${card('daniel')}.querySelectorAll('button')].some((b) => b.textContent === 'Zaloguj ponownie') && ${inUse(card('daniel'))}`, 'dead main card says sign-in expired');
     await app.until(`!!${card('app')} && ${card('app')}.textContent.includes('Logowanie wygasło') && !!${card('support')} && ${card('support')}.textContent.includes('zostało 16%')`, 'other cards');
     if (await app.evaluate(`document.body.textContent.includes('odświeży go przy najbliższym użyciu')`)) throw new Error('dormant text shown for a dead login');
-    // Daniel (dead main login) and the app account (renewal rejected) render the very same row.
-    const [danielRow, appRow] = [await app.evaluate(expiredRow(card('daniel'))), await app.evaluate(expiredRow(card('app')))];
+    // Daniel (dead main login) and the app account (renewal rejected) render the very same row, each for its own account.
+    const [danielRow, appRow] = [await expiredRow(app, card('daniel'), 'daniel'), await expiredRow(app, card('app'), 'app')];
     if (!danielRow || danielRow !== appRow) throw new Error(`expired rows differ: ${danielRow} vs ${appRow}`);
     if (await app.evaluate(`${card('daniel')}.textContent.includes('sprzed')`)) throw new Error('old numbers shown on an expired card');
     await shoot(app, '1-dead-main-card.png');
@@ -193,7 +200,7 @@ try {
       console.log(await app.evaluate(`[...document.querySelectorAll(${js(CARD)})].map((c) => c.textContent + ' [' + [...c.querySelectorAll('[title],[data-mc-title]')].map((e) => e.className + '=' + (e.getAttribute('title') ?? e.getAttribute('data-mc-title'))).join('; ') + ']').join(' | ')`));
       throw error;
     }
-    const [rejectedRow, outdatedRow] = [await app.evaluate(expiredRow(card('rejected'))), await app.evaluate(expiredRow(card('outdated')))];
+    const [rejectedRow, outdatedRow] = [await expiredRow(app, card('rejected'), 'rejected'), await expiredRow(app, card('outdated'), 'outdated')];
     if (!rejectedRow || rejectedRow !== outdatedRow) throw new Error('expired rows differ');
     if (await app.evaluate(`${card('outdated')}.textContent.includes('%') || ${card('rejected')}.textContent.includes('%')`)) throw new Error('old numbers on an expired card');
     // No card carries more than one short line of text besides its numbers.

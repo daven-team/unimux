@@ -79,7 +79,7 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
   // Some agents (OpenCode, endpoints) report what a turn cost without its tokens.
   const isEmpty = report !== null && report.totals.tokens === 0 && report.totals.apiUsd === null;
   // Nothing was ever counted: no period and no filter would change that.
-  const isNew = isEmpty && !historyFrom && !isFiltered;
+  const isNew = !onRetry && isEmpty && !historyFrom && !isFiltered;
   const canFilter = isFiltered || Object.values(filterOptions).some((options) => options.length > 0);
   const filter = (dim: UsageFilterDim) => (value: string) => onQuery(withUsageFilter(query, dim, value));
 
@@ -101,7 +101,7 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
       return (
         <div className="usage-none" data-testid="usage-page-empty">
           <PageArt name="usage" />
-          <h3 className="usage-none-title">{tr('Tu zobaczysz, ile zużywają agenci')}</h3>
+          <h2 id="usage-spent-title" className="usage-none-title">{tr('Tu zobaczysz, ile zużywają agenci')}</h2>
           <p className="usage-none-text">{tr('Liczymy rozmowy z tego komputera.')}</p>
         </div>
       );
@@ -119,9 +119,9 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
       readOnly={status.readOnly ? tr('Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.') : null}>
       {limits}
       <section className="usage-part" aria-labelledby="usage-spent-title">
-        <div className="usage-part-head">
-          <h2 id="usage-spent-title" className="usage-part-title">{tr('Zużycie')}</h2>
-          {isNew ? null : (
+        {isNew ? null : (
+          <div className="usage-part-head">
+            <h2 id="usage-spent-title" className="usage-part-title">{tr('Zużycie')}</h2>
             <div title={historyFrom ? tr('Historia od {date}', { date: formatDay(historyFrom, uiLanguage()) }) : undefined} data-testid="usage-history">
               <SegmentedControl
                 ariaLabel={tr('Okres')}
@@ -131,8 +131,8 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
                 onChange={(v) => { const period = PERIODS.find((p) => String(p.days) === v); if (period) onQuery({ ...query, days: period.days }); }}
               />
             </div>
-          )}
-        </div>
+          </div>
+        )}
         {reading ? <Callout tone="info">{tr(reading.key, reading.params)}</Callout> : null}
         {(isFiltering || isFiltered) && canFilter ? (
           <div className="usage-filters">

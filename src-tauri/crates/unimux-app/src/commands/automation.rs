@@ -115,9 +115,8 @@ async fn restart_running(ctx: Arc<AppContext>, cell: String) -> Result<Restart, 
         return not_done("Agent is not running.");
     }
     let profile = unimux_mcp::automation::profile(&state, found.get("profileId")).cloned().unwrap_or(Value::Null);
-    let session = found.get("session").filter(|s| s.is_object());
-    let Some(session) = session.filter(|s| s.get("cli") == profile.get("cli") && truthy(s.get("confirmed"))) else {
-        return not_done("Choose a compatible conversation from History before restarting through MCP.");
+    let Some(session) = model::confirmed_session(&state, &found) else {
+        return not_done(unimux_mcp::service::NO_CONFIRMED_SESSION);
     };
     let Some(cwd) = existing_cwd(&project, &found).await else { return not_done("Project folder does not exist.") };
     if !ctx.cells.is_alive(&cell) {

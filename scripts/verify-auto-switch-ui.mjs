@@ -22,7 +22,9 @@ const js = JSON.stringify;
 const CARD = USAGE_CARD;
 
 const repo = resolve(import.meta.dirname, '..');
-const { SETTINGS_SECTIONS } = (await runnerImport(join(repo, 'src/renderer/src/settings/registry.ts'), { configFile: false, logLevel: 'silent', root: repo })).module;
+const fromSource = async (file) => (await runnerImport(join(repo, file), { configFile: false, logLevel: 'silent', root: repo })).module;
+const { SETTINGS_SECTIONS } = await fromSource('src/renderer/src/settings/registry.ts');
+const { isCodexLeftOut } = await fromSource('src/shared/autoSwitch.ts');
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-auto-switch-shots');
 mkdirSync(shots, { recursive: true });
@@ -221,13 +223,18 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     if (sections.join('|') !== expectSections.join('|')) throw new Error(`settings navigation: ${sections.join(', ')}, the registry has ${expectSections.join(', ')}`);
     ok(`the account menu opens Settings > Dostawcy i konta > Konta i limity at the switcher (${nav.join(' | ')})`);
     const openRows = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} [data-settings-row]`)})].map((el) => el.dataset.settingsRow)`);
-    if (openRows.join('|') !== 'providers.switch-enabled|providers.switch-mode|providers.limits-enabled') throw new Error(`rows in the open: ${openRows.join('|')}`);
+    // The switcher of this state is on and leaves the accounts of Codex out: only then do they have a switch of their own.
+    if (!isCodexLeftOut(state.settings.accountSwitch)) throw new Error('isCodexLeftOut no longer holds for the state of this check');
+    const expectOpen = ['providers.switch-enabled', 'providers.switch-codex', 'providers.switch-mode', 'providers.limits-enabled'];
+    if (openRows.join('|') !== expectOpen.join('|')) throw new Error(`rows in the open: ${openRows.join('|')}, expected ${expectOpen.join('|')}`);
+    const switches = await app.evaluate(`['enabled', 'codex'].map((id) => document.querySelector('#settings-switch-' + id)?.getAttribute('aria-checked'))`);
+    if (switches.join('|') !== 'true|false') throw new Error(`the switcher and the accounts of Codex: ${switches.join('|')}`);
     await shoot(app, '6-settings-accounts.png', null);
     await app.click(tid('accounts-advanced'));
     await app.until(`!!document.querySelector('#settings-switch-fiveHour-percent')`, 'the rows behind "Zaawansowane"');
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
     if (titles.join('|') !== 'Przełączanie|Na jakie konto przełączać|Ostrzeżenia|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
-    ok(`three rows in the open, behind "Zaawansowane": ${titles.join(' | ')}`);
+    ok(`${openRows.length} rows in the open (Codex left out has its own switch, off), behind "Zaawansowane": ${titles.join(' | ')}`);
     const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
     const expectSliders = ['settings-limits-percent=20 [0-99/1]', 'settings-switch-fiveHour-percent=5 [0-99/1]', 'settings-switch-sevenDay-percent=2 [0-99/1]', 'settings-limit-fiveHour-percent=20 [0-99/1]', 'settings-limit-sevenDay-percent=10 [0-99/1]'];
     if (JSON.stringify(sliders) !== JSON.stringify(expectSliders)) throw new Error(`sliders: ${JSON.stringify(sliders)}`);

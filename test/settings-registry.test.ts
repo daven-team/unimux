@@ -201,6 +201,8 @@ it('a row is found by the name it had, and by the words people look for', () => 
     expect(found(withCodex(true), word), word).toContain(`advanced.${id}`);
   }
   expect(found(withCodex(true), 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');
+  // The name of the page's group and of the menu entry that leads there: the switch itself comes first, before its thresholds.
+  for (const word of ['przełączanie', 'przełączanie kont']) expect(found(withCodex(true), word)[0], word).toBe('providers.switch-enabled');
 });
 
 /** The sections and rows of 1.2.8 and of the builds of 1.3.0 before this one. */
