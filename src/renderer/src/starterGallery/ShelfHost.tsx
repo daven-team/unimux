@@ -5,7 +5,6 @@ import { closeShelf, useShownShelf, type ShelfKind } from './openGallery';
 
 const LOADERS = {
   prompts: () => import('./PromptShelf'),
-  workflows: () => import('./WorkflowShelf'),
 };
 
 export function ShelfHost({ kind }: { kind: ShelfKind }) {

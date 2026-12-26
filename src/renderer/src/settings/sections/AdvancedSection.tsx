@@ -8,7 +8,7 @@ import { SettingLink, SettingRow, SettingsGroup } from '../../components/Setting
 import { useScripts } from '../../dashboard/useScripts';
 import { useFeatureFlags } from '../../features';
 import { useI18n } from '../../i18n';
-import { setRoutinesOn, useRoutinesOn } from '../../routines/routineActions';
+import { openRailView } from '../../shell/railView';
 import { useSshStore } from '../../sshStore';
 import { update, useStore } from '../../store';
 import { Button, NumberField, Select, Switch } from '../../ui';
@@ -63,7 +63,6 @@ export function AdvancedSection() {
   const flags = useFeatureFlags();
   const state = useStore((st) => st.s);
   const { settings } = state;
-  const hasRoutines = useRoutinesOn();
   const { folders } = useTrustedFolders(flags.agentMode);
   const { scripts } = useScripts(flags.dashboard);
   const setSetting = (patch: Partial<Settings>) => update((st) => updateSettings(st, patch));
@@ -81,11 +80,7 @@ export function AdvancedSection() {
       {flags.agentMode && <SettingLink rowId="trustedFolders" title={tr('Zaufane foldery')} value={count(folders?.length)} page="trustedFolders" />}
       {hosts > 0 && <SettingLink rowId="links-opened-without-asking" title={tr('Zaufane strony')} value={count(hosts)} page="trustedLinks" />}
       {flags.dashboard && <SettingLink rowId="scripts" title={tr('Skrypty kart')} value={settings.dashboardScriptsPaused ? tr('Wstrzymane') : count(scripts?.length)} page="scripts" />}
-      {flags.agentMode && (
-        <SettingRow rowId="routinesEnabled" title={tr('Uruchamiaj zadania z harmonogramu')} htmlFor="settings-routinesEnabled" hint={tr('Harmonogram uruchamia agentów bez Ciebie i zużywa Twoją subskrypcję.')}>
-          <Switch id="settings-routinesEnabled" label={tr('Uruchamiaj zadania z harmonogramu')} checked={hasRoutines} onChange={setRoutinesOn} />
-        </SettingRow>
-      )}
+      {flags.agentMode && <SettingLink rowId="routinesEnabled" title={tr('Automatyzacje')} onOpen={() => openRailView('workflows')} />}
       {flags.agentMode && <SettingLink rowId="skills" title={tr('Umiejętności')} onOpen={openSkillsView} />}
       <SettingLink rowId="agent-sql-ask" title={tr('Zapytania SQL, które zawsze pytają')} value={settings.agentSqlAskFunctions?.length || undefined} page="sqlAsk" />
       <SettingRow rowId="scrollback" title={tr('Historia terminala (wiersze)')} htmlFor="settings-scrollback">

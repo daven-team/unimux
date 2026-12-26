@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-// The ready skills, prompts and workflows where such a thing is made: what they show, what they write and what they never write over.
+// The ready skills and prompts where such a thing is made: what they show, what they write and what they never write over.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 import { parseSkillRef, type SkillEntry } from '../src/shared/skills';
-import type { Workflow } from '../src/shared/workflows';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
@@ -30,7 +29,6 @@ let agents: AgentEntry[];
 /** The providers the user turned on. */
 let providers: string[];
 let skills: Map<string, { entry: SkillEntry; text: string }>;
-let workflows: Workflow[];
 /** The refs whose write the disk refuses. */
 let broken: string[];
 const listeners = new Map<string, Set<() => void>>();
@@ -51,7 +49,6 @@ const saveSkill = vi.fn(async (ref: string, text: string, _hash: string | null) 
   changed('skills:changed');
   return { ok: true, entry };
 });
-const saveWorkflow = vi.fn(async (workflow: Workflow) => ({ ok: true, workflow: { ...workflow, id: 'w1', version: 1 } }));
 
 let React: any; let store: any; let parts: Record<string, any>; let content: any; let gallery: any; let agentUi: any; let page: Mounted;
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
@@ -76,7 +73,6 @@ beforeAll(async () => {
         read: async (ref: string) => (skills.has(ref) ? { ok: true, ...skills.get(ref) } : { ok: false, code: 'notFound' }),
         save: saveSkill,
       },
-      workflows: { list: async () => workflows, save: saveWorkflow },
       routines: { list: async () => [] },
       chat: { list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
@@ -89,11 +85,11 @@ beforeAll(async () => {
   content = await load('starterGallery/content/index');
   gallery = await load('starterGallery/openGallery');
   agentUi = await load('agent/agentUi');
-  // The shelves of the prompts and of the workflows stand in the Library and on the page of the workflows.
+  // The shelf of the prompts stands in the Library.
   const { ShelfHost } = await load('starterGallery/ShelfHost');
   const shelf = (kind: string) => () => React.createElement(ShelfHost, { kind });
-  parts = { skills: (await load('catalog/SkillsPage')).default, prompts: shelf('prompts'), workflows: shelf('workflows') };
-  await Promise.all(['PromptShelf', 'WorkflowShelf'].map((file) => load(`starterGallery/${file}`)));
+  parts = { skills: (await load('catalog/SkillsPage')).default, prompts: shelf('prompts') };
+  await load('starterGallery/PromptShelf');
 }, 60_000);
 
 /** Opens the shelf of a kind anew, and one thing of it. */
@@ -109,9 +105,8 @@ beforeEach(async () => {
   agents = [];
   providers = ['claude', 'codex'];
   skills = new Map();
-  workflows = [];
   broken = [];
-  for (const f of [saveAgent, saveSkill, saveWorkflow]) f.mockClear();
+  for (const f of [saveAgent, saveSkill]) f.mockClear();
   store.update((s: any) => ({
     ...s,
     settings: { ...s.settings, language: 'en', appMode: 'cli', agentTools: true, defaultProvider: undefined },
@@ -135,12 +130,8 @@ describe('the ready things', () => {
     expect(await axeViolations(q('shelf'))).toEqual([]);
     // The library stands beside the page that is open.
     expect(store.getUi()).toMatchObject({ railView: 'skills', pageRight: 'skills' });
-    await show('workflows');
-    expect(store.getUi().railView).toBe('workflows');
-    // A workflow needs an agent first, so its row only shows it.
-    expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(0);
     await page.unmount();
-    page = await mount(React.createElement(parts.workflows));
+    page = await mount(React.createElement(parts.prompts));
     expect(q('shelf'), 'a shelf left with its page').toBeNull();
   });
 
@@ -158,10 +149,6 @@ describe('the ready things', () => {
     }
     await show('prompts', 'handover');
     expect(q('gallery-text').textContent).toContain(content.STARTER_PROMPTS.find((p: any) => p.id === 'handover').texts.en);
-    await click('gallery-close');
-    await show('workflows', 'plan-approve-build');
-    expect(document.querySelector('.starter-preview__input')!.textContent).toBe('task: what the agent has to do and how you will know that it is done');
-    for (const { text = '' } of Object.values(content.STARTER_WORKFLOWS.find((w: any) => w.id === 'plan-approve-build').flow.texts.en) as { text?: string }[]) expect(q('gallery-text').textContent).toContain(text);
     expect(await axeViolations(q('gallery-preview'))).toEqual([]);
   });
 
@@ -247,26 +234,6 @@ describe('the ready things', () => {
     await click('gallery-edit');
     // Beside the page, and only for as long as it is open.
     expect([store.getUi().pageRight, store.getS().libraryOpen, q('shelf')]).toEqual(['skills', false, null]);
-  });
-
-  it('opens a workflow in the editor and saves nothing before the user does', async () => {
-    await show('workflows', 'review-before-commit');
-    await click('gallery-add');
-    expect(saveWorkflow).not.toHaveBeenCalled();
-    await click('workflow-save');
-    expect(saveWorkflow.mock.calls[0][0]).toMatchObject({ id: '', version: 0, projectId: 'p', trigger: 'manual', name: 'Review before a commit' });
-    expect(saveWorkflow.mock.calls[0][0].steps[0]).toMatchObject({ kind: 'prompt', target: { kind: 'agent', agentRef: 'builtin:claude' } });
-    expect(store.getUi().railView).toBe('workflows');
-  });
-
-  it('knows a workflow that is there already, whoever does its steps', async () => {
-    await page.unmount();
-    const { workflowDraft } = await load('starterGallery/drafts');
-    const item = content.STARTER_WORKFLOWS[0];
-    workflows = [{ ...workflowDraft(item, 'fr', 'unimux:x', 'Ma revue', 'p'), id: 'w', version: 3 }];
-    await show('workflows');
-    expect(q(`starter-has-${item.id}`)).not.toBeNull();
-    expect(q(`starter-has-${content.STARTER_WORKFLOWS[1].id}`)).toBeNull();
   });
 
 });

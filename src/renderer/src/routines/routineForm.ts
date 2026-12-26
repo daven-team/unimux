@@ -29,11 +29,13 @@ export interface RoutineForm {
   at: string;
   cron: string;
   timezone: string;
-  missedPolicy: MissedPolicy;
+  /** `null` until the user chooses: what suits the kind (`usualMissed`). */
+  missedPolicy: MissedPolicy | null;
   limitPolicy: LimitPolicy;
   /** The program and its arguments, one in a line. */
   script: string;
-  quiet: boolean;
+  /** `null` until the user chooses: on for what runs every hour. */
+  quiet: boolean | null;
   maxRunsPerDay: number;
 }
 
@@ -47,6 +49,43 @@ const clockIn = (at: number, timezone: string): string => {
     return '';
   }
 };
+
+/** What comes once a day or less often is worth doing late: the computer was off at 8:30 and the report is there at 9. */
+const usualMissed = (kind: ScheduleKind): MissedPolicy => (kind === 'daily' || kind === 'weekdays' || kind === 'weekly' || kind === 'monthly' ? 'runOnce' : 'skip');
+export const missedOf = ({ missedPolicy, kind }: Pick<RoutineForm, 'missedPolicy' | 'kind'>): MissedPolicy => missedPolicy ?? usualMissed(kind);
+export const quietOf = ({ quiet, kind }: Pick<RoutineForm, 'quiet' | 'kind'>): boolean => quiet ?? kind === 'hourly';
+
+const NAME_WORDS = 6;
+const NAME_LENGTH = 60;
+
+/** The first words of a request, as the name of what it asks for; empty without any. */
+export function nameFromPrompt(prompt: string): string {
+  const line = prompt.split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+  const words = line.split(/\s+/).slice(0, NAME_WORDS).join(' ');
+  const cut = words.length > NAME_LENGTH ? words.slice(0, words.lastIndexOf(' ', NAME_LENGTH) + 1 || NAME_LENGTH) : words;
+  const name = cut.replace(/[\s.,:;!?-]+$/, '');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Whether something under "Więcej" works differently than usual. What a saved task does about a missed time counts only when it is unusual for both old and new ones. */
+export const isMoreUnusual = (form: RoutineForm): boolean =>
+  form.timezone !== LOCAL_ZONE || form.limitPolicy !== 'waitForReset' || form.maxRunsPerDay !== ROUTINE_LIMITS.runsPerDay || form.script.trim() !== ''
+  || (form.target === 'cell' ? form.cellMode !== 'reuse' : form.quiet === true && form.kind !== 'hourly')
+  || (form.missedPolicy === 'runOnce' && usualMissed(form.kind) === 'skip');
+
+const NIGHT = { from: 22, to: 7 };
+const atNight = (at: number): boolean => { const hour = new Date(at).getHours(); return hour >= NIGHT.from || hour < NIGHT.to; };
+
+/** Whether the chosen time falls into the night of this computer, when it may be off or asleep. */
+export function isAtNight(form: RoutineForm, now: number): boolean {
+  if (form.kind === 'once') {
+    const at = timeAt(form.at, form.timezone);
+    return at !== null && atNight(at);
+  }
+  if (form.kind !== 'daily' && form.kind !== 'weekdays' && form.kind !== 'weekly' && form.kind !== 'monthly') return false;
+  const at = timeAt(`${clockIn(now, form.timezone).slice(0, 10)}T${form.time}`, form.timezone);
+  return at !== null && atNight(at);
+}
 
 const scriptText = (script: ScriptRef | undefined): string => (script?.argv ?? []).join('\n');
 
@@ -71,10 +110,10 @@ export function formFromRoutine(routine: Routine | null, start: { projectId: str
     at: clockIn(schedule?.kind === 'once' ? schedule.at : start.now + DAY_MS, timezone),
     cron: schedule?.kind === 'cron' ? schedule.expr : '0 9 * * 1-5',
     timezone,
-    missedPolicy: routine?.missedPolicy ?? 'skip',
+    missedPolicy: routine?.missedPolicy ?? null,
     limitPolicy: routine?.limitPolicy ?? 'waitForReset',
     script: scriptText(routine?.checkScript),
-    quiet: routine?.quiet ?? false,
+    quiet: routine?.quiet ?? null,
     maxRunsPerDay: routine?.maxRunsPerDay ?? ROUTINE_LIMITS.runsPerDay,
   };
 }
@@ -105,30 +144,34 @@ function scriptOf(form: RoutineForm, old: Routine | null): ScriptRef | undefined
   return argv.length > 0 ? { argv, projectId } : undefined;
 }
 
-/** The routine the form describes, or the message key of what is missing. The rest is checked by the app when it saves. */
-export function routineFromForm(form: RoutineForm, old: Routine | null, now: number): { routine: Routine } | { error: MessageKey } {
+/** What is missing and the field that wants it. */
+export interface FormError { error: MessageKey; field: 'prompt' | 'who' | 'project' | 'at' }
+
+/** The routine the form describes, or what is missing. The rest is checked by the app when it saves. */
+export function routineFromForm(form: RoutineForm, old: Routine | null, now: number): { routine: Routine } | FormError {
   const { projectId, agentRef, profileId, cellMode } = form;
-  if (!projectId) return { error: 'Najpierw dodaj projekt' };
-  if (!(form.target === 'agent' ? agentRef : profileId)) return { error: 'Wybierz agenta albo profil CLI.' };
+  if (!form.prompt.trim()) return { error: 'Napisz, co ma zrobić.', field: 'prompt' };
+  if (!projectId) return { error: 'Najpierw dodaj projekt', field: 'project' };
+  if (!(form.target === 'agent' ? agentRef : profileId)) return { error: 'Wybierz, kto ma to zrobić.', field: 'who' };
   const schedule = scheduleOf(form, old?.schedule, now);
-  if (!schedule) return { error: 'Podaj datę i godzinę.' };
+  if (!schedule) return { error: 'Podaj datę i godzinę.', field: 'at' };
   const isMoved = schedule.kind === 'once' && !(old?.schedule.kind === 'once' && old.schedule.at === schedule.at);
-  if (isMoved && schedule.at <= now) return { error: 'Podaj datę i godzinę w przyszłości.' };
+  if (isMoved && schedule.at <= now) return { error: 'Podaj datę i godzinę w przyszłości.', field: 'at' };
   const checkScript = scriptOf(form, old);
   return {
     routine: {
       id: old?.id ?? '',
-      name: form.name.trim(),
+      name: form.name.trim() || nameFromPrompt(form.prompt) || form.prompt.trim().slice(0, NAME_LENGTH),
       enabled: old?.enabled ?? true,
       target: form.target === 'agent' ? { kind: 'agent', agentRef, projectId } : { kind: 'cell', projectId, profileId, cellMode },
       prompt: form.prompt,
       schedule,
       timezone: form.timezone,
-      missedPolicy: form.missedPolicy,
+      missedPolicy: missedOf(form),
       limitPolicy: form.limitPolicy,
       ...(checkScript ? { checkScript } : {}),
       // Only an agent has the tool that ends a run without an answer.
-      quiet: form.target === 'agent' && form.quiet,
+      quiet: form.target === 'agent' && quietOf(form),
       maxRunsPerDay: form.maxRunsPerDay,
       createdAt: old?.createdAt ?? 0,
       updatedAt: old?.updatedAt ?? 0,

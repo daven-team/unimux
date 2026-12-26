@@ -3,6 +3,7 @@
 // decides which).
 // A rail view and Settings are pages: they take the whole width, so both panels step aside while one is on screen. That is only
 // what is shown: the stored fold (`sidebarCollapsed`) stays as the user left it, so the panel is back the moment the page goes.
+import { railPageNow } from '../../../shared/sidebarPanels';
 import { updateSettings } from '../../../shared/state';
 import { getS, getUi, setUi, update, useStore } from '../store';
 import { useSftpStore } from '../sftpStore';
@@ -13,7 +14,8 @@ import { useFrame, useRightPanel, frameNow } from './rightPanelStore';
 export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageFrom: null, pageFromMode: null } as const;
 
 /** Brings a rail view (a `kind: 'view'` rail page) to the front. */
-export function openRailView(id: string): void {
+export function openRailView(asked: string): void {
+  const id = railPageNow(asked);
   const { railView, settingsActive } = getUi();
   const pageFrom = settingsActive ? 'settings' : null;
   setUi({ ...(railView === null ? { ...NO_PAGE, pageFrom } : railView === id ? {} : { pagePanel: null, pageRight: null }), railView: id, settingsActive: false });

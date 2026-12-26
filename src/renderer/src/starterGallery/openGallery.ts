@@ -1,9 +1,9 @@
-/** Leads to the ready things, each where such a thing is made: skills on their page, prompts from the Library, workflows from theirs. */
+/** Leads to the ready things, each where such a thing is made: skills on their page, prompts from the Library. The ready flows are in the plus of the automations. */
 import { create } from 'zustand';
 import { openRailView } from '../shell/railView';
 import { openRight } from '../shell/rightPanelStore';
 
-export type ShelfKind = 'prompts' | 'workflows';
+export type ShelfKind = 'prompts';
 
 const useShelf = create<{ shown: ShelfKind | null }>(() => ({ shown: null }));
 

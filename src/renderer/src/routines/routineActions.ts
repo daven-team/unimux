@@ -1,4 +1,4 @@
-/** What the Schedule page and its settings do with routines, and the list of them. */
+/** What the page of the automations does with the tasks that have a clock, and the list of them. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Routine, RoutineView } from '../../../shared/routines';
@@ -8,12 +8,18 @@ import { getThread, initThreadIndex } from '../agent/threadIndex';
 import { errorText, tr } from '../i18n';
 import { setAppMode } from '../shell/appModeActions';
 import { getS, toast, update, useStore } from '../store';
+import { pageWords } from './pageWords';
 
-const NOT_SAVED: MessageKey = 'Nie udało się zapisać harmonogramu.';
+const NOT_SAVED: MessageKey = 'Nie udało się zapisać automatyzacji.';
 
 /** `settings.routinesEnabled`: absent is off. */
 export const useRoutinesOn = (): boolean => useStore((st) => st.s.settings.routinesEnabled) === true;
 export const setRoutinesOn = (on: boolean): void => update((st) => updateSettings(st, { routinesEnabled: on ? true : undefined }));
+
+/** The pause of all work that starts by itself, which the panel of the tasks has too: it holds the automations as well. */
+export const useAllPaused = (): boolean => useStore((st) => st.s.automation.paused);
+export const endPause = (): Promise<boolean> =>
+  told(window.mc.automation('set_paused', { paused: false }).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))));
 
 /** The error of an answer, or of a call that got none: a message key or what the system said. */
 export async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fallback: MessageKey): Promise<string | null> {
@@ -28,7 +34,7 @@ export async function errorOf(call: () => Promise<{ ok: boolean; error?: string 
 /** Shows the error, if there is one; whether there was none. */
 export async function told(failure: Promise<string | null>): Promise<boolean> {
   const error = await failure;
-  if (error !== null) toast(errorText(error), 'error');
+  if (error !== null) toast(errorText(pageWords(error)), 'error');
   return error === null;
 }
 
@@ -46,16 +52,16 @@ export const setRoutineEnabled = (view: RoutineView, enabled: boolean): Promise<
 export const duplicateRoutine = (view: RoutineView): Promise<boolean> =>
   told(saveRoutine({ ...routineOf(view), id: '', name: tr('{name} (kopia)', { name: view.name }), enabled: false }));
 
-export const removeRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.remove(id), 'Nie udało się usunąć zadania.'));
+export const removeRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.remove(id), 'Nie udało się usunąć automatyzacji.'));
 
-export const runRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.runNow(id), 'Nie udało się uruchomić zadania.'));
+export const runRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.runNow(id), 'Nie udało się uruchomić automatyzacji.'));
 
 /** Shows the thread of a run. */
 export async function showRunThread(threadId: string): Promise<void> {
   await initThreadIndex().catch(() => undefined);
   const thread = getThread(threadId);
   if (!thread || !getS().projects.some((p) => p.id === thread.projectId)) {
-    toast(tr('Tego wątku już nie ma.'), 'error');
+    toast(tr('Tego czatu już nie ma.'), 'error');
     return;
   }
   setAppMode('agent');

@@ -221,7 +221,7 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "routines/WorkflowsPage.tsx": {
+    "routines/AutomationRow.tsx": {
       "color": 0,
       "fontSize": 0,
       "radius": 0,
@@ -468,7 +468,7 @@
     "models/ModelPicker.tsx",
     "providers/SignInDialog.tsx",
     "routines/WorkflowEditor.tsx",
-    "routines/WorkflowsPage.tsx",
+    "routines/AutomationRow.tsx",
     "shell/RailUsage.tsx",
     "styles.css"
   ],
@@ -591,13 +591,13 @@
       "file": "routines/WorkflowEditor.tsx",
       "counter": "nativeButton",
       "max": 1,
-      "reason": "the two-line row of a step between its drag handle and its remove button, in lists inside branches; ui Item is a clickable div and ui Button has one line"
+      "reason": "the two-line row of a step beside its drag handle, in lists inside branches; ui Item is a clickable div and ui Button has one line"
     },
     {
-      "file": "routines/WorkflowsPage.tsx",
+      "file": "routines/AutomationRow.tsx",
       "counter": "nativeButton",
       "max": 1,
-      "reason": "the text of a workflow row that chooses it (name, trigger and last run in lines, a toggle with aria-pressed); ui Button has one line"
+      "reason": "the whole row of an automation that opens it (an icon, a name over its line, the state at the right, with aria-expanded); ui Button has one line"
     },
     {
       "file": "components/AuthModal.tsx",

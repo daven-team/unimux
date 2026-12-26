@@ -679,3 +679,32 @@ async fn every_action_has_a_handler() {
         assert_ne!(run(&lab, json!({ "action": d.action })).await, Err(not_implemented()), "{}", d.action);
     }
 }
+
+/// The page of the automations settles the request of the user by the chat that worked on it.
+#[tokio::test]
+async fn a_new_automation_tells_which_chat_made_it() {
+    let lab = lab();
+    let routine = json!({ "action": "create", "name": "R", "agentRef": "unimux:reviewer", "prompt": "Go.",
+        "scheduleKind": "daily", "time": "02:00" });
+    let workflow = json!({ "action": "create", "name": "W", "trigger": "manual", "steps": "[]" });
+    let answer = async |actor: &str, group: &str, args: &Value| {
+        lab.sent.lock().clear();
+        let call = AppCall { cell: actor.into(), ..crate::mcp_app::tests::call(group, "create", args.clone()) };
+        let (bridge, def) = (lab.bridge.clone(), find(group, "create").unwrap());
+        let running = tokio::spawn(async move { bridge.run(call, def).await });
+        while !running.is_finished() {
+            if let Some(question) = last(&lab.sent, "mcp:confirm") {
+                lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        running.await.unwrap().unwrap()
+    };
+    for (group, args, id) in [("routines", &routine, "routineId"), ("workflows", &workflow, "workflowId")] {
+        let made = answer(&actor(MINE), group, args).await;
+        assert_eq!(last(&lab.sent, "routines:changed"), Some(json!({ "id": made[id], "threadId": MINE })), "{group}");
+        // A cell is no chat.
+        answer("plain", group, args).await;
+        assert_eq!(last(&lab.sent, "routines:changed"), None, "{group}");
+    }
+}

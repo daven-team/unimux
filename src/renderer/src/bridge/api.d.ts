@@ -30,7 +30,7 @@ import type { McpAppApi, McpAppRequest, McpConfirmRequest, McpSecretRequest } fr
 import type { FeatureFlags } from '../../../shared/features';
 import type { ConsentRequest, DashboardApi } from '../../../shared/dashboard';
 import type { CatalogApi } from '../../../shared/catalog';
-import type { RoutinesApi, WaitsApi } from '../../../shared/routines';
+import type { AutomationMade, RoutinesApi, WaitsApi } from '../../../shared/routines';
 import type { WorkflowRunState, WorkflowsApi } from '../../../shared/workflows';
 import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
@@ -498,8 +498,9 @@ export interface McApi {
   // ---- routines (1.3.0) ----
   /** The schedule: routines, their next runs and their history. */
   routines: RoutinesApi;
-  /** A routine, one of its runs or a workflow changed; read them again with `routines.list` or `workflows.list`. */
-  on(channel: 'routines:changed', cb: () => void): () => void;
+  /** A routine, one of its runs or a workflow changed; read them again with `routines.list` or `workflows.list`. `made`: a chat
+   *  made a new one. */
+  on(channel: 'routines:changed', cb: (made?: AutomationMade) => void): () => void;
   /** Workflows: lists of steps, and their runs. */
   workflows: WorkflowsApi;
   /** A run began or changed. */

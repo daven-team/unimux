@@ -88,9 +88,9 @@ export function writeOrchestration(dataDir, state, threadId) {
 
 /** The screens, made with the steps of agent-demo.mjs. */
 export function orchestrationScreens({ screen, openPage, settingsSection, openSettingsPage, toAgent, sleep, q, has, tid, tidStart }) {
-  const openSchedule = (app) => openPage(app, 'schedule', tid(`routine-row-${ROUTINE}`));
+  const openSchedule = (app) => openPage(app, 'workflows', tid(`routine-row-${ROUTINE}`));
   const openWorkflows = (app) => openPage(app, 'workflows', tid(`workflow-row-${WORKFLOW}`));
-  const historyToggle = tid(`routine-history-toggle-${ROUTINE}`);
+  const historyToggle = tid(`routine-open-${ROUTINE}`);
   const isHistoryOpen = `${q(historyToggle)}?.getAttribute('aria-expanded') === 'true'`;
   const editRoutine = async (app) => {
     await openSchedule(app);
@@ -131,13 +131,15 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
     screen('schedule-editor', editRoutine, cancel('routine-cancel')),
     screen('schedule-editor-end', async (app) => {
       await editRoutine(app);
+      if (!(await app.evaluate(has(tid('routine-quiet'))))) await app.click(tid('routine-more'));
+      await app.until(has(tid('routine-quiet')), 'the rest of the form');
       await app.evaluate(`(${q(tid('routine-quiet'))}.scrollIntoView({ block: 'end' }), true)`);
       await sleep(300);
     }, cancel('routine-cancel')),
     screen('workflows', async (app) => { await openWorkflows(app); await sleep(300); }),
     screen('workflows-approval', async (app) => {
       await openWorkflows(app);
-      await app.click(tid(`workflow-pick-${WORKFLOW}`));
+      // The run that waits is open by itself.
       const card = tidStart(`workflow-approval-${APPROVAL_RUN}`);
       await app.until(has(card), 'the approval');
       await app.evaluate(`(${q(card)}.scrollIntoView({ block: 'center' }), true)`);
@@ -146,7 +148,9 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
     }),
     screen('workflows-editor', async (app) => {
       await openWorkflows(app);
-      await app.click(tid(`workflow-edit-${WORKFLOW}`));
+      await app.click(tid(`workflow-menu-${WORKFLOW}`));
+      await app.until(has(tid('workflow-menu-edit')), 'the menu of the workflow');
+      await app.click(tid('workflow-menu-edit'));
       await app.until(has(tid('workflow-editor')), 'the workflow editor');
       await app.parkMouse();
       await sleep(500);

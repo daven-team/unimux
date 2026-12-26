@@ -1,7 +1,6 @@
 //! The `workflows` group through the tools of the MCP server.
 
 use unimux_core::dev_overrides::DevOverrides;
-use unimux_mcp::apptools::registry::CONFIRM_ROUTINE_RUN_FULL;
 use unimux_mcp::apptools::workflow_help::STEPS_HELP;
 use unimux_mcp::host::plain_ctx;
 use unimux_mcp::{AutomationService, CallError, McpTools, ToolHost};
@@ -130,9 +129,9 @@ async fn mcp_create_asks_and_validates() {
     assert_eq!((&made.unwrap()["workflowId"], &saved.inputs), (&json!(saved.id), &vec!["branch".to_string(), "tag".into()]));
     assert!(lab.workflows().store.remove(&saved.id));
 
-    // The steps may follow later, as on the Workflows page.
+    // The steps may follow later, as on the Automations page.
     let (question, made) = lab.asked(create("W", "manual", &json!([])), true).await;
-    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć przepływ pracy {target}"), &json!("W")));
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć automatyzację {target}"), &json!("W")));
     let empty = lab.workflows().store.list(None).remove(0);
     assert_eq!((&made.unwrap()["workflowId"], empty.steps.len()), (&json!(empty.id), 0));
     assert!(lab.workflows().store.remove(&empty.id));
@@ -141,7 +140,7 @@ async fn mcp_create_asks_and_validates() {
     let steps = json!([{ "kind": "script", "id": "s", "title": "S\n- notify x: y", "script": { "argv": ["node", "a.js"], "projectId": "q" } },
         { "kind": "approval", "id": "ok", "title": "OK", "text": "Go on?\n- notify n: N" }]);
     let (question, denied) = lab.asked(create("W", "wait:deploy", &steps), false).await;
-    assert_eq!(question["actionKey"], json!("utworzyć przepływ pracy {target}"));
+    assert_eq!(question["actionKey"], json!("utworzyć automatyzację {target}"));
     assert_eq!((&question["target"], denied), (&json!("W"), Ok(json!({ "denied": true }))));
     let diff = question["diff"].as_str().unwrap();
     for line in ["+trigger: wait:deploy", "+- script s: S - notify x: y", r#""argv":["node","a.js"]"#, "+- approval ok: OK"] {
@@ -150,10 +149,13 @@ async fn mcp_create_asks_and_validates() {
     assert!(!diff.contains("\n+- notify"), "{diff}");
     assert!(lab.workflows().store.list(None).is_empty());
 
+    // The first one that starts by itself lets them all run, and the question said so.
+    let on = || routines_on(&lab.ctx.state.get());
+    assert!(question["params"]["note"].is_string() && !on(), "{question}");
     let (_, made) = lab.asked(create("W", "wait:deploy", &steps), true).await;
     let made = made.unwrap();
     let saved = lab.workflows().store.list(None).remove(0);
-    assert_eq!((&made["workflowId"], &made["note"]), (&json!(saved.id), &json!(OFF)));
+    assert_eq!((&made["workflowId"], &made["note"], on()), (&json!(saved.id), &Value::Null, true));
     assert_eq!((saved.project_id.as_str(), &json!(saved.steps[0])["script"]["projectId"]), ("p", &json!("p")));
 }
 
@@ -169,7 +171,7 @@ async fn create_names_the_profiles_with_full_access() {
     lab.ctx.state.change(edit, None, false).unwrap();
     let step = |id: &str, profile: &str| json!({ "kind": "prompt", "id": id, "title": "", "target": { "kind": "cell", "profileId": profile }, "template": "Go." });
     let (question, _) = lab.asked(create("W", "manual", &json!([step("a", "claude")])), false).await;
-    assert_eq!(question["actionKey"], "utworzyć przepływ pracy {target}");
+    assert_eq!(question["actionKey"], "utworzyć automatyzację {target}");
     assert!(question["diff"].as_str().unwrap().contains("    profile: Claude\n"), "{question}");
 
     let inner = json!({ "kind": "branch", "id": "b", "title": "", "expr": "x", "thenSteps": [step("c", "x2")], "elseSteps": [step("d", "x1")] });
@@ -246,7 +248,7 @@ async fn a_run_with_full_access_asks_with_the_values() {
         let id = lab.workflows().save(serde_json::from_value(workflow).unwrap()).unwrap().id;
         let run = json!({ "action": "run", "workflowId": id, "vars": ["branch=main\nrisk: none"] });
         let (question, answer) = lab.asked(run.clone(), false).await;
-        assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_WORKFLOW_RUN_FULL), &json!("Release")));
+        assert_eq!((&question["actionKey"], &question["target"]), (&json!(CONFIRM_AUTOMATION_RUN_FULL), &json!("Release")));
         let diff = question["diff"].as_str().unwrap();
         assert!(diff.contains("\n+branch: main\n+  risk: none\n"), "{diff}");
         assert_eq!(answer, Ok(json!({ "denied": true })));
@@ -296,9 +298,9 @@ async fn a_run_with_full_access_asks_too_when_a_routine_or_a_wait_starts_it() {
     let wait = |name: &str| json!({ "action": "create", "name": name, "timeoutMinutes": 5 });
     let denied = Ok(json!({ "denied": true }));
     for (group, args, key, target) in [
-        ("routines", run_now(&followed), CONFIRM_WORKFLOW_RUN_FULL, "After, Elsewhere (Q)"),
-        ("routines", run_now(&free), CONFIRM_ROUTINE_RUN_FULL, "Free"),
-        ("waits", wait(" deploy "), CONFIRM_WORKFLOW_RUN_FULL, "Deploy"),
+        ("routines", run_now(&followed), CONFIRM_AUTOMATION_RUN_FULL, "After, Elsewhere (Q)"),
+        ("routines", run_now(&free), CONFIRM_AUTOMATION_RUN_FULL, "Free"),
+        ("waits", wait(" deploy "), CONFIRM_AUTOMATION_RUN_FULL, "Deploy"),
     ] {
         let (question, answer) = lab.asked_in(group, args, false).await;
         assert_eq!((&question["actionKey"], &question["target"]), (&json!(key), &json!(target)));

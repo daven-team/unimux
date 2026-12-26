@@ -10,7 +10,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-const COUNT = 'Workflows waiting for your approval: 1';
+const COUNT = 'Automations waiting for your approval: 1';
 const NEEDS = 'Need you: 1';
 const waiting = { runId: 'r', workflowId: 'w', projectId: 'p', status: 'waitingApproval', currentStep: 'q', startedAt: 1, log: [{ stepId: 'q', status: 'running', startedAt: 2, output: 'Publish?' }] };
 let h: any; let store: any; let Sidebar: any;

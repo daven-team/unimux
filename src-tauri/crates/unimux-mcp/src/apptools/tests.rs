@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::fake::FakeApp;
 use super::registry::{
-    APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys,
+    APP_ACTIONS, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS, confirm_keys,
 };
 use super::{Gate, NO_ANSWER, SECRETS, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
@@ -416,7 +416,7 @@ fn routines_group_is_registered_with_its_confirm_key() {
     assert!(is_group("routines"));
     assert_eq!(schema::action_names("routines"), ["list", "create", "update", "delete", "runNow"]);
     for (action, question) in
-        [("create", CONFIRM_ROUTINE_CHANGE), ("update", CONFIRM_ROUTINE_CHANGE), ("delete", CONFIRM_ROUTINE_DELETE)]
+        [("create", CONFIRM_AUTOMATION_CREATE), ("update", CONFIRM_ROUTINE_CHANGE), ("delete", CONFIRM_ROUTINE_DELETE)]
     {
         let def = find("routines", action).unwrap();
         assert_eq!((def.gate, def.confirm), (Gate::AlwaysConfirm, Some(question)), "{action}");
@@ -425,7 +425,11 @@ fn routines_group_is_registered_with_its_confirm_key() {
     }
     assert_eq!(find("routines", "runNow").unwrap().gate, Gate::Write);
     assert_eq!(find("routines", "list").unwrap().gate, Gate::Read);
-    assert!([CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE].iter().all(|key| confirm_keys().contains(key)));
+    assert!(
+        [CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE]
+            .iter()
+            .all(|key| confirm_keys().contains(key))
+    );
     // Every variant finds it behind the discovery tool: listed, it would not fit the token budget.
     assert!(catalog::variants().all(|variant| variant.deferred().contains(&"routines")));
 }
@@ -436,8 +440,7 @@ fn workflows_group_has_nothing_that_answers_an_approval() {
     assert_eq!(schema::action_names("workflows"), ["list", "status", "run", "create"]);
     let gates = ["list", "status", "run", "create"].map(|action| find("workflows", action).unwrap().gate);
     assert_eq!(gates, [Gate::Read, Gate::Read, Gate::Write, Gate::AlwaysConfirm]);
-    assert_eq!(find("workflows", "create").unwrap().confirm, Some(CONFIRM_WORKFLOW_CREATE));
-    assert!(confirm_keys().contains(&CONFIRM_WORKFLOW_CREATE));
+    assert_eq!(find("workflows", "create").unwrap().confirm, Some(CONFIRM_AUTOMATION_CREATE));
     assert!(catalog::variants().all(|variant| variant.deferred().contains(&"workflows")));
     let help = schema::help("workflows").unwrap();
     assert!(help.contains("run {workflowId, vars?}") && help.contains("\"kind\":\"branch\""), "{help}");

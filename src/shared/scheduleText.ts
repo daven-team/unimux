@@ -1,14 +1,11 @@
-// How the Schedule page tells about routines: their schedules and runs in words, the next week by days, and the wall clock of
-// a time zone. When a routine is due is computed by the Rust crate `unimux-routines` only.
+// How the page of the automations tells about routines: their schedules and the reasons of their runs in words, and the wall
+// clock of a time zone. When a routine is due is computed by the Rust crate `unimux-routines` only.
 import type { MessageKey, MessageParams } from './i18n';
-import type { RoutineRun, RoutineView, RunStatus, Schedule } from './routines';
+import type { RoutineRun, Schedule } from './routines';
 
 type Tr = (key: MessageKey, params?: MessageParams) => string;
 
 const DAY_MS = 86_400_000;
-export const WEEK_DAYS = 7;
-/** The most `nextRuns` that `routines:list` answers for one routine. */
-export const MAX_NEXT_RUNS = 50;
 
 /** The time zone that follows the computer. */
 export const LOCAL_ZONE = 'local';
@@ -24,6 +21,14 @@ export function weekdayName(day: number, language: string, style: 'long' | 'shor
 export const dateTimeText = (at: number, language: string): string =>
   new Date(at).toLocaleString(language, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+/** An interval in the largest unit that fits it evenly; a single day stays in hours. */
+function intervalText(minutes: number, tr: Tr, language: string): string {
+  const [count, unit] = minutes % 1440 === 0 && minutes > 1440 ? [minutes / 1440, 'day'] : minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, null];
+  if (unit === null) return tr('Co {minutes} min', { minutes });
+  if (count === 1) return tr('Co godzinę');
+  return tr('Co {time}', { time: new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).format(count) });
+}
+
 export function describeSchedule(schedule: Schedule, tr: Tr, language: string): string {
   switch (schedule.kind) {
     case 'hourly': return tr('Co godzinę o {time}', { time: `xx:${String(schedule.minute).padStart(2, '0')}` });
@@ -31,7 +36,7 @@ export function describeSchedule(schedule: Schedule, tr: Tr, language: string): 
     case 'weekdays': return tr('W dni robocze o {time}', { time: schedule.time });
     case 'weekly': return tr('Co tydzień: {day}, {time}', { day: weekdayName(schedule.day, language), time: schedule.time });
     case 'monthly': return tr('Co miesiąc: dzień {day}, {time}', { day: schedule.day, time: schedule.time });
-    case 'interval': return tr('Co {minutes} min', { minutes: schedule.minutes });
+    case 'interval': return intervalText(schedule.minutes, tr, language);
     case 'once': return tr('Raz: {time}', { time: dateTimeText(schedule.at, language) });
     case 'cron': return tr('Cron: {expr}', { expr: schedule.expr });
   }
@@ -70,62 +75,17 @@ export function timeAt(text: string, timeZone: string): number | null {
   }
 }
 
-// ---- the next week ----
-
-export interface DayColumn {
-  /** "2027-01-04". */
-  day: string;
-  runs: { routineId: string; at: number }[];
-}
-
-/** The next runs by days, from today on: always seven days, the earliest run of a day first. */
-export function weekStrip(routines: readonly RoutineView[], now: number, timeZone: string): DayColumn[] {
-  const clock = clockOf(timeZone);
-  const dayAt = (at: number) => clock(at).slice(0, 10);
-  const today = Date.parse(dayAt(now));
-  const columns = Array.from({ length: WEEK_DAYS }, (_, i): DayColumn => ({ day: new Date(today + i * DAY_MS).toISOString().slice(0, 10), runs: [] }));
-  for (const { id, nextRuns } of routines) {
-    for (const at of nextRuns) {
-      const runDay = dayAt(at);
-      columns.find(({ day }) => day === runDay)?.runs.push({ routineId: id, at });
-    }
-  }
-  for (const { runs } of columns) runs.sort((a, b) => a.at - b.at);
-  return columns;
-}
-
 // ---- the runs ----
-
-export const RUN_STATUS_TEXT: Record<RunStatus, MessageKey> = {
-  queued: 'W kolejce',
-  waitingForReset: 'Czeka na reset limitu',
-  running: 'W toku',
-  sent: 'Wysłano',
-  completed: 'Zakończono',
-  noUpdate: 'Nic nowego',
-  skipped: 'Pominięto',
-  failed: 'Nie powiodło się',
-};
-
-/** One of the tones of the design system: the warning tone works, as for threads and cells. */
-export function runStatusTone(status: RunStatus): 'neutral' | 'ok' | 'warning' | 'danger' {
-  switch (status) {
-    case 'running': return 'warning';
-    case 'sent': case 'completed': return 'ok';
-    case 'failed': return 'danger';
-    default: return 'neutral';
-  }
-}
 
 /** The codes of the routine engine (`timer.rs`); any other reason is a message key or what the system said. */
 const REASONS: Readonly<Record<string, MessageKey>> = {
   missed: 'unimux wtedy nie działał albo komputer spał.',
-  paused: 'Automatyzacja była wstrzymana.',
+  paused: 'Automatyzacje były wstrzymane.',
   overlap: 'Poprzednie uruchomienie jeszcze trwało.',
   dailyCap: 'Osiągnięto limit uruchomień na dzień.',
   noWake: 'Skrypt sprawdzający uznał, że agent nie jest potrzebny.',
   limit: 'Limit użycia jest wyczerpany.',
-  disabled: 'Zadanie albo cały harmonogram wyłączono.',
+  disabled: 'Wstrzymano tę automatyzację albo wszystkie.',
   checkScript: 'Skrypt sprawdzający nie zadziałał albo nie ma Twojej zgody.',
   interrupted: 'unimux zamknięto w trakcie.',
   'Agent mode is off.': 'Tryb Agent jest wyłączony.',

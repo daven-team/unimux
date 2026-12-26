@@ -27,17 +27,6 @@ export const workflowDraft = (item: StarterFlow, language: Language, agentRef: s
   ...(item.flow.inProjectFolder ? { inProjectFolder: true } : {}), updatedAt: 0,
 });
 
-/** What the steps do, without who does them. */
-const stepTexts = (steps: readonly Step[]): string => JSON.stringify(steps.map((step) => {
-  switch (step.kind) {
-    case 'prompt': return [step.kind, step.template.trim(), step.outputs.trim()];
-    case 'condition': return [step.kind, step.expr.trim()];
-    case 'branch': return [step.kind, step.expr.trim(), stepTexts(step.thenSteps), stepTexts(step.elseSteps)];
-    case 'script': return [step.kind, step.id];
-    default: return [step.kind, step.text.trim()];
-  }
-}));
-
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name) => b.includes(name));
 
 /**
@@ -54,11 +43,6 @@ export const addedAgent = (item: StarterAgent, entries: readonly AgentEntry[]): 
 export const addedPrompt = (item: StarterPrompt, snippets: readonly Snippet[], projectId: string | null): Snippet | undefined => snippets.find((snippet) => (
   (!snippet.projectId || snippet.projectId === projectId) && LANGUAGES.some(({ code: language }) => item.texts[language] === snippet.text.trim())
 ));
-
-export function addedWorkflow(item: StarterFlow, workflows: readonly Workflow[]): Workflow | undefined {
-  const texts = LANGUAGES.map(({ code: language }) => stepTexts(workflowSteps(item, language, '')));
-  return workflows.find(({ steps, inProjectFolder }) => inProjectFolder === item.flow.inProjectFolder && texts.includes(stepTexts(steps)));
-}
 
 /** The name itself, or the first free one after it: `reviewer-2`. */
 export const freeAgentName = (name: string, taken: readonly string[]): string => (taken.includes(name) ? copyName(name, taken) : name);

@@ -3,16 +3,18 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { ScriptRef } from '../../../shared/routines';
 import type { Step, StepKind, StepPath, Workflow, WorkflowTrigger } from '../../../shared/workflows';
 import type { IconName } from '../ui/types';
+import { nameFromPrompt } from './routineForm';
 
-/** In the order of the menu. */
 export const STEP_KINDS: Readonly<Record<StepKind, { label: MessageKey; icon: IconName }>> = {
-  prompt: { label: 'Polecenie dla agenta', icon: 'agent' },
-  condition: { label: 'Warunek', icon: 'ok' },
-  approval: { label: 'Zatwierdzenie', icon: 'user' },
+  prompt: { label: 'Agent', icon: 'agent' },
+  approval: { label: 'Moja zgoda', icon: 'user' },
   notify: { label: 'Powiadomienie', icon: 'bell' },
-  script: { label: 'Skrypt', icon: 'terminal' },
+  condition: { label: 'Jeśli', icon: 'ok' },
   branch: { label: 'Rozgałęzienie', icon: 'branch' },
+  script: { label: 'Skrypt', icon: 'terminal' },
 };
+/** The groups of the menu that adds a step: what most need, then the rest. */
+export const STEP_MENU: readonly (readonly StepKind[])[] = [['prompt', 'approval', 'notify'], ['condition', 'branch', 'script']];
 
 export type TriggerKind = 'manual' | 'routine' | 'wait';
 
@@ -22,7 +24,7 @@ export interface WorkflowForm {
   trigger: TriggerKind;
   routineId: string;
   waitName: string;
-  /** The names of the variables, separated by commas. Only a start by hand asks for them, so only then they are saved. */
+  /** Names of start variables that no step says (`foundVariables` has those), separated by commas. */
   inputs: string;
   inProjectFolder: boolean;
   steps: Step[];
@@ -41,10 +43,50 @@ export function formFromWorkflow(workflow: Workflow): WorkflowForm {
     trigger: kind,
     routineId: kind === 'routine' ? name : '',
     waitName: kind === 'wait' ? name : '',
-    inputs: workflow.inputs.join(', '),
+    inputs: workflow.inputs.filter((name) => !foundVariables(workflow.steps).includes(name)).join(', '),
     inProjectFolder: workflow.inProjectFolder === true,
     steps: workflow.steps,
   };
+}
+
+/** What a condition compares, without its texts in quotation marks. */
+const QUOTED = /"[^"]*"|'[^']*'/g;
+const WORD = /(?<![\w.])[A-Za-z_]\w*/g;
+/** One word in the brackets that is no name of a variable: the agent would get it as it stands here. */
+const ANY_PLACE = /\{\{ *([\p{L}\p{N}_-]+) *\}\}/gu;
+const PLACE = /\{\{ *([A-Za-z_][A-Za-z0-9_]*) *\}\}/g;
+/** Words of the language of the conditions, which cannot name a variable (`is_variable_name` in `unimux-routines/src/condition.rs`). */
+const RESERVED = new Set(['and', 'or', 'not', 'contains', 'yes', 'no', 'true', 'false']);
+
+/** The names of the answers that a step declares. */
+const answersOf = (step: Step): string[] => {
+  if (step.kind === 'script') return step.output?.trim() ? [step.output.trim()] : [];
+  if (step.kind !== 'prompt' || step.target.kind === 'cell') return [];
+  return step.outputs.split('\n').flatMap((line) => { const name = line.split(':')[0].trim().replace(/\s*\?$/, ''); return line.includes(':') && name ? [name] : []; });
+};
+
+const textOf = (step: Step): string => (step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '');
+
+/** The names that a step uses, in its text or in its condition. */
+const namesIn = (step: Step): string[] => ('expr' in step
+  ? step.expr.replace(QUOTED, ' ').match(WORD) ?? []
+  : [...textOf(step).matchAll(PLACE)].map(([, name]) => name));
+
+/** The variables that the steps want and no step before gives: a start by hand asks for them. */
+export function foundVariables(steps: readonly Step[]): string[] {
+  const given = new Set<string>();
+  const found = new Set<string>();
+  for (const { step } of allSteps(steps)) {
+    for (const name of namesIn(step)) if (!given.has(name) && !RESERVED.has(name.toLowerCase())) found.add(name);
+    for (const name of answersOf(step)) given.add(name);
+  }
+  return [...found];
+}
+
+/** What a start by hand asks for: the found ones and the ones named besides; those that were there keep their places. */
+export function startVariables(steps: readonly Step[], typed: string, old: readonly string[]): string[] {
+  const all = new Set([...foundVariables(steps), ...typed.split(/[\s,]+/).filter(Boolean)]);
+  return [...old.filter((name) => all.has(name)), ...[...all].filter((name) => !old.includes(name))];
 }
 
 /** Every step with its place, in the order they are shown. */
@@ -120,42 +162,53 @@ function cleanStep(step: Step, old: readonly Step[]): Step {
   }
 }
 
-function missingIn(step: Step): MessageKey | null {
+/** What is wrong and the field that has it; `what` is the main field of a step. */
+export interface FormError { error: MessageKey; field: 'name' | 'routine' | 'wait' | 'who' | 'what'; stepId?: string }
+
+function wrongIn(step: Step): FormError | null {
+  const wrong = (error: MessageKey, field: 'who' | 'what' = 'what'): FormError => ({ error, field, stepId: step.id });
+  for (const [, name] of textOf(step).matchAll(ANY_PLACE)) {
+    if (!/^[A-Za-z_]\w*$/.test(name)) return wrong('Nazwa zmiennej zaczyna się od litery i ma tylko znaki a-z, cyfry i _.');
+    if (RESERVED.has(name.toLowerCase())) return wrong('Niepoprawna nazwa zmiennej.');
+  }
   switch (step.kind) {
     case 'prompt':
-      if (!step.template.trim()) return 'Polecenie jest wymagane.';
-      return (step.target.kind === 'agent' ? step.target.agentRef : step.target.profileId) ? null : 'Wybierz agenta albo profil CLI.';
+      if (!step.template.trim()) return wrong('Napisz, co ma zrobić.');
+      return (step.target.kind === 'agent' ? step.target.agentRef : step.target.profileId) ? null : wrong('Wybierz, kto ma to zrobić.', 'who');
     case 'condition':
-    case 'branch': return step.expr.trim() ? null : 'Niepoprawny warunek.';
-    case 'script': return step.script.argv.length > 0 ? null : 'Skrypt jest wymagany.';
+    case 'branch': return step.expr.trim() ? null : wrong('Niepoprawny warunek.');
+    case 'script': return step.script.argv.length > 0 ? null : wrong('Skrypt jest wymagany.');
     default: return null;
   }
 }
 
-/**
- * The workflow the form describes, or the message key of what is missing and the step it is missing in. The rest is checked
- * by the app when it saves.
- */
-export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow: Workflow } | { error: MessageKey; stepId?: string } {
-  const name = form.name.trim();
-  if (!name) return { error: 'Nazwa jest wymagana.' };
+/** The workflow the form describes, or what is wrong and where. The rest is checked by the app when it saves. */
+export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow: Workflow } | FormError {
+  const name = form.name.trim() || suggestedName(form.steps);
+  if (!name) return { error: 'Nazwa jest wymagana.', field: 'name' };
   let trigger: WorkflowTrigger = 'manual';
   if (form.trigger === 'routine') {
-    if (!form.routineId) return { error: 'Wybierz zadanie z harmonogramu.' };
+    if (!form.routineId) return { error: 'Wybierz automatyzację.', field: 'routine' };
     trigger = `routine:${form.routineId}`;
   } else if (form.trigger === 'wait') {
-    if (!form.waitName.trim()) return { error: 'Podaj nazwę oczekiwania.' };
+    if (!form.waitName.trim()) return { error: 'Podaj nazwę zdarzenia.', field: 'wait' };
     trigger = `wait:${form.waitName.trim()}`;
   }
   const saved = allSteps(old.steps).map(({ step }) => step);
   const steps = form.steps.map((step) => cleanStep(step, saved));
   for (const { step } of allSteps(steps)) {
-    const error = missingIn(step);
-    if (error) return { error, stepId: step.id };
+    const wrong = wrongIn(step);
+    if (wrong) return wrong;
   }
-  const inputs = form.trigger === 'manual' ? [...new Set(form.inputs.split(/[\s,]+/).filter(Boolean))] : [];
+  const inputs = form.trigger === 'manual' ? startVariables(steps, form.inputs, old.inputs) : [];
   const { inProjectFolder: _, ...rest } = old;
   return { workflow: { ...rest, name, trigger, inputs, steps, ...(form.inProjectFolder ? { inProjectFolder: true as const } : {}) } };
+}
+
+/** The first words that an agent gets, as the name of a flow that has none. */
+export function suggestedName(steps: readonly Step[]): string {
+  const first = allSteps(steps).find(({ step }) => step.kind === 'prompt')?.step;
+  return first?.kind === 'prompt' ? nameFromPrompt(first.template) : '';
 }
 
 const MAX_HINT = 160;
@@ -164,8 +217,7 @@ const MAX_HINT = 160;
 export function variableHint(steps: readonly Step[], name: string): string | undefined {
   const place = new RegExp(`\\{\\{ *${name} *\\}\\}`, 'g');
   for (const { step } of allSteps(steps)) {
-    const text = step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '';
-    const line = text.split('\n').find((part) => part.search(place) >= 0)?.trim();
+    const line = textOf(step).split('\n').find((part) => part.search(place) >= 0)?.trim();
     if (line === undefined) continue;
     const hint = line.replace(place, '...');
     if (/\p{L}/u.test(hint) && hint.length <= MAX_HINT) return hint;

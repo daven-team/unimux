@@ -282,7 +282,9 @@ export const README_SCREENS = {
   },
   async workflows(app) {
     await openPage(app, 'workflows', tid(`workflow-row-${WORKFLOW}`));
-    await app.click(tid(`workflow-edit-${WORKFLOW}`));
+    await app.click(tid(`workflow-menu-${WORKFLOW}`));
+    await app.until(has(tid('workflow-menu-edit')), 'the menu of the workflow');
+    await app.click(tid('workflow-menu-edit'));
     await app.until(has(tid('workflow-editor')), 'the workflow editor');
     await app.parkMouse();
     await sleep(500);

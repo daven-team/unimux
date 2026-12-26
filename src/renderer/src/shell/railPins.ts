@@ -2,7 +2,7 @@
 // Ogólne pin through here; the "..." menu opens pages that have no tile through openRailPage.
 import type { AppMode } from '../../../shared/appMode';
 import { updateSettings } from '../../../shared/state';
-import { RAIL_PAGES, panelOpenable, visiblePanels, withRailPin } from '../../../shared/sidebarPanels';
+import { RAIL_PAGES, panelOpenable, railPageNow, visiblePanels, withRailPin } from '../../../shared/sidebarPanels';
 import { tr } from '../i18n';
 import { openSidebarPanel, panelContext } from '../panelActions';
 import { SIDEBAR_PANELS } from '../panelRegistry';
@@ -20,7 +20,8 @@ export function setRailPinned(mode: AppMode, id: string, pinned: boolean): void 
  * (openRailView). A page of the other mode only changes the mode first, and closing it (closeRailPage) changes it back. False
  * when the page is unknown, has no registered entry or cannot open now.
  */
-export function openRailPage(id: string): boolean {
+export function openRailPage(asked: string): boolean {
+  const id = railPageNow(asked);
   const page = RAIL_PAGES.find((p) => p.id === id);
   if (!page) return false;
   if (page.kind === 'panel') return openSidebarPanel(id);

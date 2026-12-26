@@ -303,7 +303,7 @@ describe('form control details', () => {
     // jsdom has no layout: the rule itself.
     const wrap = /\n\.ui-segmented--wrap \{([^}]*)\}/.exec(readFileSync('src/renderer/src/ui/SegmentedControl.css', 'utf8'))![1];
     for (const part of ['flex-wrap: wrap', 'max-width: 100%', 'height: auto']) expect(wrap).toContain(part);
-    for (const file of ['components/ssh/NewKey', 'catalog/AgentEditor', 'settings/sections/ChatSection', 'routines/RoutineEditor']) {
+    for (const file of ['components/ssh/NewKey', 'catalog/AgentEditor', 'settings/sections/ChatSection']) {
       expect(readFileSync(`src/renderer/src/${file}.tsx`, 'utf8'), file).toMatch(/<SegmentedControl\s+(?:[^>]*\s)?wrap\s/);
     }
   });

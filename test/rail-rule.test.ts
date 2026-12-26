@@ -199,7 +199,7 @@ describe('a page without a tile', () => {
 
   it.each(['cli', 'agent'])('is closed by its row under "...", which leaves a folded panel folded (%s)', async (mode) => {
     await run(() => modes.setAppMode(mode));
-    for (const id of ['usage', 'schedule', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills'] : [])]) {
+    for (const id of ['usage', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills'] : [])]) {
       await click('rail-more');
       expect($(`rail-more-${id}`)!.textContent).not.toContain('Click again');
       await click(`rail-more-${id}`);
@@ -497,7 +497,7 @@ describe('the two groups', () => {
     await click('rail-more');
     const rows = (group: string) => [...$(`rail-more-group-${group}`)!.querySelectorAll<HTMLElement>('.ui-item-title')].map((el) => el.textContent);
     expect(rows('tools')).toEqual(['Files', 'Git', 'Databases', 'SSH', 'Monitor']);
-    expect(rows('pages')).toEqual(['Dashboard', 'Usage', 'Schedule', 'Workflows', 'MCP servers']);
+    expect(rows('pages')).toEqual(['Dashboard', 'Usage', 'Automations', 'MCP servers']);
     expect(['tools', 'pages'].map((group) => $(`rail-more-group-${group}`)!.firstElementChild!.textContent)).toEqual(['Panels', 'Pages']);
     const all = [...document.querySelectorAll<HTMLElement>('.shell-rail-more [data-ui-item-focus]')];
     all[5].focus();

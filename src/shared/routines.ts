@@ -63,6 +63,9 @@ export interface RoutineRun {
 /** What `routines:list` answers; `nextRuns` are the due times of the next 7 days, at most 50. */
 export interface RoutineView extends Routine { nextRuns: number[]; lastRun: RoutineRun | null }
 
+/** What `routines:changed` says when an agent made an automation: which one, and in which chat. */
+export interface AutomationMade { id: string; threadId: string }
+
 export interface RoutinesApi {
   list(): Promise<RoutineView[]>;
   /** `error` is a message key. */

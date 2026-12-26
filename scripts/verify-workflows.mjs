@@ -1,4 +1,4 @@
-// Real-app check of the Workflows page (1.3.0, plan 10 OR-4.4): a workflow in the check build, against the fake Claude, on a
+// Real-app check of the flows on the page of the automations (1.3.0): a workflow in the check build, against the fake Claude, on a
 // scratch data dir and home. The fake answers in text (`risk: high`), so its answer comes through the parser:
 //   editor          a prompt with typed answers, a branch with an approval in it and a notification, made on the page
 //   run             the button starts a run, and Claude does its step in a thread of the run
@@ -45,7 +45,7 @@ class Run {
     const env = { MC_FEATURES: 'agentMode=on', UNIMUX_FAKE_SCENARIO_FILE: file };
     const { page, ui } = await startChatApp(this.seed, { env, onChild: (child) => { this.child = child; } });
     [this.page, this.ui, this.main] = [page, ui, await mainControl({ evaluate: page.evaluate })];
-    await ui.openPage('workflows', 'workflows-page');
+    await ui.openPage('workflows', 'automations-page');
   }
 
   async quit() {
@@ -84,12 +84,15 @@ async function addStep(run, buttonId, kind, fieldId) {
 
 async function editor(run) {
   const { ui } = run;
-  await ui.click(tid('workflow-new'));
+  await ui.click(tid('automation-new'));
+  await ui.see(tid('automation-new-steps'), 'the ways to make a new one');
+  await ui.click(tid('automation-new-steps'));
   await ui.see(tid('workflow-editor'), 'the editor');
   await ui.fill('workflow-name', NAME);
   await addStep(run, 'workflow-add', 'prompt', 'workflow-template');
   await ui.choose('workflow-agent', 'builtin:claude');
   await ui.fill('workflow-template', 'Look at the changes.');
+  await ui.click(tid('workflow-step-more'));
   await ui.fill('workflow-outputs', 'risk: low|high');
   await addStep(run, 'workflow-add', 'branch', 'workflow-expr');
   await ui.fill('workflow-expr', 'risk == "high"');
@@ -112,6 +115,8 @@ async function editor(run) {
 }
 
 async function firstRun(run, workflow) {
+  await run.ui.click(tid(`workflow-open-${workflow.id}`));
+  await run.ui.see(tid(`workflow-run-${workflow.id}`), 'the open row');
   await run.ui.click(tid(`workflow-run-${workflow.id}`));
   const state = await run.status(workflow.id, 'waitingApproval', 'the approval of the first run');
   const threadId = state.threadIds['builtin:claude'];
@@ -139,12 +144,13 @@ async function approval(run, workflow, state) {
   assert(await run.notified(NEWS) === 0, 'the last step ran before the approval');
   await run.ui.click(tid(`workflow-approve-${state.runId}-${step}`));
   await run.status(workflow.id, 'completed', 'the end of the first run');
-  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`))) === 'Completed', 'the page has another word for a completed run');
+  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`)))?.endsWith('Done'), 'the page has another word for a completed run');
   assert(await run.notified(NEWS) === 1, `the last notification came ${await run.notified(NEWS)} times`);
   assert(await run.cards() === 0, 'the approval card is still there');
 }
 
 async function restart(run, workflow) {
+  await run.ui.see(tid(`workflow-run-${workflow.id}`), 'the button of a new run after the first one');
   await run.ui.click(tid(`workflow-run-${workflow.id}`));
   const before = await run.status(workflow.id, 'waitingApproval', 'the approval of the second run');
   await run.quit();
@@ -167,7 +173,7 @@ async function reject(run, workflow, state) {
   await run.ui.fill(`workflow-note-${id}`, NOTE);
   await run.ui.click(tid(`workflow-reject-${id}`));
   const done = await run.status(workflow.id, 'stopped', 'the end of the rejected run');
-  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`))) === 'Stopped', 'the page has another word for a stopped run');
+  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`)))?.endsWith('Rejected'), 'the page has another word for a rejected run');
   const last = done.log.at(-1);
   assert(last.status === 'rejected' && last.note === NOTE, `the approval ended as ${js(last)}`);
   assert(await run.notified(NEWS) === 0, 'the step after the approval ran');

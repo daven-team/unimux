@@ -103,14 +103,16 @@ fn with(mut args: Value, more: Value) -> Value {
 async fn create_asks_then_saves_in_the_callers_project() {
     let lab = lab();
     let (question, denied) = lab.asked(nightly(), false).await;
-    assert_eq!((&question["actionKey"], &question["target"]), (&json!("zmienić harmonogram {target}"), &json!("Nightly")));
+    assert_eq!((&question["actionKey"], &question["target"]), (&json!("utworzyć automatyzację {target}"), &json!("Nightly")));
     let diff = question["diff"].as_str().unwrap();
     for line in ["+agentRef: unimux:report", "+schedule: every day at 02:00", "+summarize"] {
         assert!(diff.contains(line), "{line}: {diff}");
     }
     assert_eq!((denied, lab.routines()), (Ok(json!({ "denied": true })), vec![]));
 
-    let (_, made) = lab.asked(nightly(), true).await;
+    let (question, made) = lab.asked(nightly(), true).await;
+    // They run already, so nothing more is agreed to.
+    assert!(question["params"].get("note").is_none(), "{question}");
     let made = made.unwrap();
     let routine = lab.routines().remove(0);
     assert_eq!(made["routineId"], json!(routine.id));
@@ -213,7 +215,7 @@ async fn a_change_names_the_workflows_with_full_access_that_follow() {
     let question = lab.asked(update("09:00"), true).await.0;
     assert_eq!(
         (&question["actionKey"], &question["params"]["workflows"]),
-        (&json!("zmienić harmonogram {target}"), &Value::Null)
+        (&json!("zmienić automatyzację {target}"), &Value::Null)
     );
     follow("Deploy", "p", "unimux:root");
     follow("Elsewhere", "q", "unimux:root");
@@ -237,14 +239,14 @@ async fn a_change_names_the_profile_and_its_full_access() {
     lab.ctx.state.change(edit, None, false).unwrap();
     let create = |profile: &str| json!({ "action": "create", "name": "N", "prompt": "p", "scheduleKind": "daily", "time": "02:00", "profileId": profile });
     let (question, _) = lab.asked(create("claude"), false).await;
-    assert_eq!(question["actionKey"], "zmienić harmonogram {target}");
+    assert_eq!(question["actionKey"], "utworzyć automatyzację {target}");
     let diff = question["diff"].as_str().unwrap();
     assert!(diff.contains("+profile: Claude (reuse)\n"), "{diff}");
 
     let (question, made) = lab.asked(create("x1"), true).await;
     assert_eq!(
         (&question["actionKey"], &question["params"]["profile"]),
-        (&json!(CONFIRM_ROUTINE_PROFILE_FULL), &json!("Free hand"))
+        (&json!(CONFIRM_ROUTINE_CREATE_FULL), &json!("Free hand"))
     );
     let diff = question["diff"].as_str().unwrap();
     assert!(diff.contains("+profile: Free hand, full access (reuse)\n") && !diff.contains("x1"), "{diff}");
@@ -301,9 +303,81 @@ async fn an_agent_sees_and_changes_only_the_routines_of_its_project() {
         assert!(error.starts_with("Routine not found: "), "{action}: {error}");
     }
     let (question, gone) = lab.asked(json!({ "action": "delete", "routineId": mine.id }), true).await;
-    assert_eq!(question["actionKey"], "usunąć harmonogram {target}");
+    assert_eq!(question["actionKey"], "usunąć automatyzację {target}");
     assert_eq!((&question["target"], gone.unwrap()["deleted"].clone()), (&json!("Mine"), json!(true)));
     assert!(lab.routines().is_empty());
+}
+
+fn switch(lab: &Lab, on: bool) {
+    let next = |s: &Value| {
+        let mut s = s.clone();
+        s["settings"]["routinesEnabled"] = json!(on);
+        Ok(s)
+    };
+    lab.ctx.state.change(next, None, false).unwrap();
+}
+
+#[tokio::test]
+async fn the_first_automation_wakes_them_when_the_question_said_so() {
+    let lab = lab();
+    switch(&lab, false);
+    let on = || routines_on(&lab.ctx.state.get());
+    // One that is off starts nothing, so its question says nothing of it.
+    let (question, made) = lab.asked(with(nightly(), json!({ "enabled": false })), true).await;
+    assert!(question["params"].get("note").is_none(), "{question}");
+    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+
+    let (question, denied) = lab.asked(nightly(), false).await;
+    assert_eq!(question["params"]["note"], json!(WAKES));
+    assert_eq!((denied, on()), (Ok(json!({ "denied": true })), false));
+
+    let made = lab.asked(nightly(), true).await.1.unwrap();
+    assert!(on());
+    assert_eq!((&made["note"], made["nextRun"].is_string()), (&Value::Null, true), "{made}");
+}
+
+#[tokio::test]
+async fn an_automation_beside_others_that_are_paused_wakes_nothing() {
+    let lab = lab();
+    switch(&lab, false);
+    let mine = lab.saved(json!({}));
+    let on = || routines_on(&lab.ctx.state.get());
+    let (question, made) = lab.asked(nightly(), true).await;
+    assert!(question["params"].get("note").is_none(), "{question}");
+    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+
+    // Another one came while the user was asked: the promise was about one automation.
+    for routine in lab.routines() {
+        lab.service().remove(&routine.id);
+    }
+    lab.sent.lock().clear();
+    let answer = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!(question["params"]["note"], json!(WAKES));
+        lab.saved(json!({ "name": mine.name }));
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    };
+    let (made, ()) = tokio::join!(lab.call(nightly()), answer);
+    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+}
+
+#[tokio::test]
+async fn a_missed_day_is_made_up_for_unless_the_agent_says_otherwise() {
+    let lab = lab();
+    let daily = lab.asked(nightly(), true).await.1.unwrap()["routineId"].clone();
+    let hourly = json!({ "action": "create", "name": "Often", "agentRef": "unimux:report", "prompt": "look",
+        "scheduleKind": "hourly", "minute": 0 });
+    let hourly = lab.asked(hourly, true).await.1.unwrap()["routineId"].clone();
+    let skips = lab.asked(with(nightly(), json!({ "missedPolicy": "skip" })), true).await.1.unwrap()["routineId"].clone();
+    let policy = |id: &Value| lab.routines().into_iter().find(|r| json!(r.id) == *id).unwrap().missed_policy;
+    assert_eq!(
+        [policy(&daily), policy(&hourly), policy(&skips)],
+        [MissedPolicy::RunOnce, MissedPolicy::Skip, MissedPolicy::Skip]
+    );
+    // A change of the time leaves the choice of an old one alone.
+    let mine = lab.saved(json!({}));
+    lab.asked(json!({ "action": "update", "routineId": mine.id, "time": "09:00" }), true).await.1.unwrap();
+    assert_eq!(policy(&json!(mine.id)), MissedPolicy::Skip);
 }
 
 #[tokio::test]
@@ -313,21 +387,13 @@ async fn an_agent_runs_a_routine_only_while_they_are_on() {
     let target = json!({ "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" });
     let mine = lab.saved(json!({ "target": target }));
     let run = json!({ "action": "runNow", "routineId": mine.id });
-    let switch = |on: bool| {
-        let next = |s: &Value| {
-            let mut s = s.clone();
-            s["settings"]["routinesEnabled"] = json!(on);
-            Ok(s)
-        };
-        lab.ctx.state.change(next, None, false).unwrap();
-    };
-    switch(false);
+    switch(&lab, false);
     assert_eq!(lab.call(run.clone()).await, Err(OFF.into()));
     let listed = lab.call(json!({ "action": "list" })).await.unwrap();
     assert_eq!((&listed["on"], &listed["note"]), (&json!(false), &json!(OFF)));
     assert!(lab.service().engine.history(&mine.id).is_empty());
 
-    switch(true);
+    switch(&lab, true);
     lab.call(run).await.unwrap_err();
     let listed = lab.call(json!({ "action": "list" })).await.unwrap();
     assert_eq!(listed["routines"][0]["lastRun"]["status"], "failed", "{listed}");

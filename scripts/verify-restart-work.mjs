@@ -165,8 +165,11 @@ async function raised(run) {
   assert(done.status === 'failed', `the run ended as ${js(done)}`);
   assert(js(done).includes('pełny dostęp'), `the run does not say why: ${js(done)}`);
   assert((await run.threads()).length === 0, 'the agent with full access has a thread');
-  await run.ui.openPage('workflows', 'workflows-page');
-  await waitFor(run.page, `document.querySelector(${js(tid('workflows-page'))}).textContent.includes('has full access here')`, 10000, 'the reason on the page');
+  await run.ui.openPage('workflows', 'automations-page');
+  const [{ id }] = await run.page.evaluate('window.mc.workflows.list()');
+  await run.ui.see(tid(`workflow-open-${id}`), 'the workflow on the page');
+  await run.ui.click(tid(`workflow-open-${id}`));
+  await waitFor(run.page, `document.querySelector(${js(tid('automations-page'))}).textContent.includes('has full access here')`, 10000, 'the reason on the page');
 }
 
 async function limit(run) {

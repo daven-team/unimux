@@ -1,7 +1,7 @@
-// Real-app check of the Schedule page (1.3.0, plan 10 OR-3.5): routines in the check build, against the fake Claude, on a
+// Real-app check of the tasks with a clock on the page of the automations (1.3.0): routines in the check build, against the fake Claude, on a
 // scratch data dir and home. The clock of the routines (MC_CLOCK_OFFSET_MS) stands shortly before a full UTC hour:
-//   opt-in           nothing is scheduled until the user turns the schedule on, on its page
-//   scheduled run    a routine made in the editor runs at its hour, in a thread with its name and the origin `routine`
+//   empty page       one field with its examples, and nothing may start by itself yet
+//   scheduled run    the first routine, made in the editor, turns the automations on and runs at its hour, in a thread with its name and the origin `routine`
 //   run now          the button starts one more run
 //   missed run once  after a start two days later the two missed times bring exactly one run
 //   limit wait       with the limit used up a run waits for its reset and then goes on
@@ -90,7 +90,10 @@ class Run {
     assert(isGone, 'the app did not quit by itself');
   }
 
-  openPage() { return this.ui.openPage('schedule', 'schedule-page'); }
+  openPage() { return this.ui.openPage('workflows', 'automations-page'); }
+
+  /** Whether the automations may start by themselves. */
+  isOn() { return this.page.evaluate('window.mc.loadSnapshot().then((snap) => snap.state.settings.routinesEnabled === true)'); }
 
   routines() { return this.page.evaluate('window.mc.routines.list()'); }
   history(id) { return this.page.evaluate(`window.mc.routines.history(${js(id)})`); }
@@ -109,35 +112,39 @@ class Run {
   }
 }
 
-async function optIn(run) {
+async function emptyPage(run) {
   await run.openPage();
-  assert((await run.ui.text(tid('schedule-opt-in')))?.includes('uses your subscription'), 'the opt-in does not say what the schedule costs');
-  await run.ui.click(tid('schedule-turn-on'));
-  await run.ui.gone(tid('schedule-opt-in'), 'opt-in');
-  await waitFor(run.page, 'window.mc.loadSnapshot().then((snap) => snap.state.settings.routinesEnabled === true)', 10000, 'the opt-in saved');
+  await run.ui.see(tid('automation-ask'), 'the field of the empty page');
+  assert(await run.page.evaluate(`document.querySelectorAll(${js(`${tid('automation-examples')} li`)}).length`) === 3, 'the empty page has not three examples');
+  assert(!await run.isOn(), 'the automations are on before the first one');
 }
 
 async function scheduledRun(run) {
-  await run.ui.click(tid('routine-new'));
+  await run.ui.click(tid('automation-new'));
+  await run.ui.see(tid('automation-new-task'), 'the ways to make a new one');
+  await run.ui.click(tid('automation-new-task'));
   await run.ui.see(tid('dialog-routine'), 'the editor');
-  await run.ui.fill('routine-name', NAME);
   await run.ui.fill('routine-prompt', PROMPT);
   await run.ui.choose('routine-agent', 'builtin:claude');
+  await run.ui.click(tid('routine-more'));
+  await run.ui.fill('routine-name', NAME);
   await run.ui.choose('routine-timezone', 'UTC');
-  await run.ui.choose('routine-missed', 'runOnce');
+  assert((await run.ui.text(tid('automation-wakes')))?.includes('uses your subscription'), 'the dialog does not say what the first one costs');
   const due = Math.ceil((run.now() + EDIT_MS) / MINUTE) * MINUTE;
   await run.ui.fill('routine-time', new Date(due).toISOString().slice(11, 16));
   await run.ui.click(tid('routine-save'));
   await run.ui.gone(tid('dialog-routine'), 'editor');
+  await waitFor(run.page, 'window.mc.loadSnapshot().then((snap) => snap.state.settings.routinesEnabled === true)', 10000, 'the automations turned on by the first one');
   const [routine, ...others] = await run.routines();
   assert(routine && others.length === 0, 'the editor did not save exactly one routine');
+  assert(routine.missedPolicy === 'runOnce', `a daily routine that was missed would ${routine.missedPolicy}`);
   assert(routine.nextRuns[0] === due, `the routine is due at ${routine.nextRuns[0]}, not at ${due}`);
   const { id } = routine;
   await run.ui.see(tid(`routine-row-${id}`), 'the routine in the list');
   assert((await run.history(id)).length === 0, 'the routine ran before its time');
 
   await run.status(id, ['running'], 'the run in progress', due - run.now() + 30000);
-  assert((await run.ui.text(tid(`routine-status-${id}`))) === 'Running', 'the page has another word for a run in progress');
+  assert((await run.ui.text(tid(`routine-status-${id}`))) === 'Working', 'the page has another word for a run in progress');
   const done = await run.status(id, ['completed'], 'the end of the run', 60000);
   assert(done.dueAt === due, `the run was due at ${done.dueAt}, not at ${due}`);
 
@@ -151,11 +158,12 @@ async function scheduledRun(run) {
 }
 
 async function runNow(run, id) {
+  await run.ui.click(tid(`routine-open-${id}`));
+  await run.ui.see(tid(`routine-run-${id}`), 'the open row');
   await run.ui.click(tid(`routine-run-${id}`));
   await run.status(id, ['running'], 'the run of the button', 30000);
   const runs = await run.completed(id, 2, 'the end of the run of the button');
   assert(runs.length === 2 && runs[1].threadId !== runs[0].threadId, `the button brought ${js(runs)}`);
-  await run.ui.click(tid(`routine-history-toggle-${id}`));
   await waitFor(run.page, `document.querySelectorAll(${js(tidStart('routine-history-run-'))}).length === 2`, 10000, 'both runs in the history');
 }
 
@@ -183,9 +191,11 @@ async function limitWait(run, id, usage) {
     assert(Date.now() < until, 'the app does not see that the limit is used up');
     await sleep(5000);
   }
+  await run.ui.click(tid(`routine-open-${id}`));
+  await run.ui.see(tid(`routine-run-${id}`), 'the open row');
   await run.ui.click(tid(`routine-run-${id}`));
   const waiting = await run.status(id, ['waitingForReset'], 'the run that waits for the reset', 15000);
-  assert((await run.ui.text(tid(`routine-status-${id}`))) === 'Waiting for the limit reset', 'the page has another word for a run that waits');
+  assert((await run.ui.text(tid(`routine-status-${id}`))) ?.startsWith('Limit until '), 'the page has another word for a run that waits');
   assert(waiting.resumeAt > run.now(), `the run goes on at ${waiting.resumeAt}, which has passed`);
   assert(!waiting.threadId, 'the run has a thread before the reset');
   const runs = await run.completed(id, before + 1, 'the run after the reset', RESET_MS + 90_000);
@@ -210,7 +220,7 @@ async function main() {
   try {
     const hour = Math.ceil((Date.now() + LEAD_MS) / HOUR) * HOUR;
     await run.start(hour - LEAD_MS - Date.now(), usage);
-    await phase('opt-in', () => optIn(run));
+    await phase('empty page', () => emptyPage(run));
     const id = await phase('scheduled run', () => scheduledRun(run));
     await phase('run now', () => runNow(run, id));
     await phase('missed run once', () => missedRunOnce(run, id, usage));

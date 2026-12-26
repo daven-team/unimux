@@ -3,46 +3,76 @@ import { isCliId } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
 import { PAUSE_LABEL } from '../../../shared/promptQueue';
 import { getProfile } from '../../../shared/state';
+import type { RoutineRun, RunStatus } from '../../../shared/routines';
+import { runReason } from '../../../shared/scheduleText';
+import type { AppState as WorkState } from '../../../shared/stateMarks';
 import type { AppState, Cell } from '../../../shared/types';
 import type { WorkflowRunState, WorkflowRunStatus, WorkflowStepRecord } from '../../../shared/workflows';
 import type { tr as translator } from '../i18n';
-import type { Tone } from '../ui/types';
+import { pageWords } from './pageWords';
 
 type Tr = typeof translator;
 
 export const runTime = (at: number, language: string): string =>
   new Date(at).toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-/** As for threads and cells: the warning tone works, the accent needs the user; what waits by itself has none. */
-type Look = { text: MessageKey; tone: Tone };
+const clock = (at: number, language: string): string => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
 
-export const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, Look>> = {
-  running: { text: 'W toku', tone: 'warning' },
-  waitingTurn: { text: 'Agent pracuje', tone: 'warning' },
-  waitingApproval: { text: 'Czeka na Ciebie', tone: 'accent' },
-  completed: { text: 'Zakończono', tone: 'ok' },
-  stopped: { text: 'Zatrzymano', tone: 'neutral' },
-  failed: { text: 'Nie powiodło się', tone: 'danger' },
-  cancelled: { text: 'Anulowano', tone: 'neutral' },
+/** The same as a short text: only the time for one of today. */
+export const shortTime = (at: number, language: string): string =>
+  (new Date(at).toDateString() === new Date().toDateString() ? clock(at, language) : runTime(at, language));
+
+/** A time to come: today and tomorrow by their names. */
+export function comingTime(at: number, now: number, language: string): string {
+  const days = [0, 1].find((ahead) => new Date(at).toDateString() === new Date(new Date(now).setDate(new Date(now).getDate() + ahead)).toDateString());
+  return days === undefined ? runTime(at, language) : `${new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(days, 'day')} ${clock(at, language)}`;
+}
+
+/** What a run or a step does, in the one language of states (`stateMarks.ts`). */
+export interface RunLook {
+  state: WorkState;
+  /** Until when a limit holds. */
+  until?: number;
+  /** What became of one at rest that is no success: a quiet word without a mark. */
+  word?: MessageKey;
+}
+
+const resting = (word?: MessageKey): RunLook => ({ state: 'rest', word });
+
+const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, RunLook>> = {
+  running: { state: 'working' }, waitingTurn: { state: 'working' }, waitingApproval: { state: 'permission' }, completed: { state: 'done' },
+  stopped: resting('Zatrzymano'), failed: { state: 'failed' }, cancelled: resting('Przerwane'),
 };
-
-const WAITS_LOOK: Readonly<Record<NonNullable<WorkflowRunState['waitsFor']>['kind'], Look>> = {
-  pauseEnd: { text: 'Czeka na koniec pauzy automatyzacji', tone: 'neutral' },
-  limitReset: { text: 'Czeka na reset limitu', tone: 'neutral' },
+/** `sent` is no end: the cell took the prompt then, and nobody follows its work. */
+const ROUTINE_RUN_LOOK: Readonly<Record<RunStatus, RunLook>> = {
+  queued: { state: 'working' }, running: { state: 'working' }, waitingForReset: { state: 'limit' }, sent: resting('Wysłano'), completed: { state: 'done' },
+  noUpdate: { state: 'done' }, skipped: resting('Pominięto'), failed: { state: 'failed' },
 };
-
-export const runLook = ({ status, waitsFor }: WorkflowRunState): Look => (waitsFor && WAITS_LOOK[waitsFor.kind]) ?? WORKFLOW_RUN_LOOK[status];
-
 /** A step the run did not come to is `pending` while the run may still come to it, then `skipped`. */
-export const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', Look>> = {
-  running: { text: 'W toku', tone: 'warning' },
-  completed: { text: 'Zakończono', tone: 'ok' },
-  failed: { text: 'Nie powiodło się', tone: 'danger' },
-  rejected: { text: 'Odrzucono', tone: 'neutral' },
-  cancelled: { text: 'Anulowano', tone: 'neutral' },
-  pending: { text: 'Oczekuje', tone: 'neutral' },
-  skipped: { text: 'Pominięto', tone: 'neutral' },
+const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', RunLook>> = {
+  running: { state: 'working' }, completed: { state: 'done' }, failed: { state: 'failed' }, rejected: resting('Odrzucono'), cancelled: resting(), pending: resting(), skipped: resting(),
 };
+
+export function workflowRunLook({ status, waitsFor, log }: Pick<WorkflowRunState, 'status' | 'waitsFor' | 'log'>): RunLook {
+  if (waitsFor?.kind === 'limitReset') return { state: 'limit', until: waitsFor.at };
+  // Nobody works while everything is paused; the run says so beside it.
+  if (waitsFor?.kind === 'pauseEnd') return resting();
+  // It was stopped by the user's own no, or by a condition that was not met.
+  return status === 'stopped' && log.some((record) => record.status === 'rejected') ? resting('Odrzucono') : WORKFLOW_RUN_LOOK[status];
+}
+
+/** A queued one with a cell waits there until its agent can take the prompt; without one it is being started. */
+export const routineRunLook = ({ status, resumeAt, cellId }: Pick<RoutineRun, 'status' | 'resumeAt' | 'cellId'>): RunLook =>
+  (status === 'queued' && cellId ? resting('W kolejce') : { ...ROUTINE_RUN_LOOK[status], until: resumeAt });
+
+export const stepLook = (status: keyof typeof STEP_LOOK): RunLook => STEP_LOOK[status];
+
+/** Why a run of a task did not go through, or what it waits for; a key or what the system said, for `errorText`. */
+export function routineRunNote(run: Pick<RoutineRun, 'status' | 'reason'>): string | null {
+  if (run.status === 'noUpdate') return 'Nic nowego' satisfies MessageKey;
+  const reason = runReason(run);
+  return reason && pageWords(reason);
+}
 
 export const isOpenRun = ({ status }: WorkflowRunState): boolean => status === 'running' || status === 'waitingTurn' || status === 'waitingApproval';
 
