@@ -111,11 +111,14 @@ public static class OwnDesktop {
   }
   static IntPtr At(int x, int y) { return (IntPtr)((y << 16) | (x & 0xffff)); }
 
-  /// The program comes to the front, or fills the whole screen; every other command must leave it there.
-  public static void Come(bool full) {
+  /// The program comes to the front: beside the edges, over them ("wide") or filling the whole screen ("full"); every other
+  /// command must leave it there.
+  public static void Come(string how) {
+    bool full = how == "full";
+    var screen = Screen.PrimaryScreen.Bounds;
     program.Invoke((Action)delegate {
       program.FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
-      program.Bounds = full ? Screen.PrimaryScreen.Bounds : new System.Drawing.Rectangle(0, 0, 900, 700);
+      program.Bounds = full ? screen : how == "wide" ? new System.Drawing.Rectangle(0, 0, screen.Width, screen.Height - 100) : new System.Drawing.Rectangle(0, 0, 900, 700);
       program.TopMost = full;
       program.Activate();
       SetForegroundWindow(program.Handle);
@@ -182,7 +185,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $a = @($line -split ' ')
     switch ($a[0]) {
-      'come' { [OwnDesktop]::Come($a[1] -eq 'full'); Send-Answer $true }
+      'come' { [OwnDesktop]::Come("$($a[1])"); Send-Answer $true }
       'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
       'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
       'click' { Send-Answer ([OwnDesktop]::Click($a[1], $a[2], $a[3], ($a[4] -eq 'right'))) }

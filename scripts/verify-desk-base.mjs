@@ -6,13 +6,12 @@
 //   node scripts/verify-desk-base.mjs
 //   node scripts/verify-desk-base.mjs --numbers       what the windows cost instead (10 to 20 minutes)
 //   node scripts/verify-desk-base.mjs --starts        only the time of the start
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { seedChatApp } from './chat-app.mjs';
 import { noPrograms } from './app-env.mjs';
-import { processTree } from './cli-guard.mjs';
+import { cost } from './desk-cost.mjs';
 import { OwnDesktop } from './own-desktop.mjs';
 import { bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
@@ -140,7 +139,7 @@ async function panels(run) {
 
   await run.hold(AGENTS, VIEWS.island.ask);
   const island = await run.pageOf('desk-island.html');
-  await waitFor(island, `!!document.querySelector('[data-testid="desk-answer"]')`, 5000, 'the request on the island');
+  await waitFor(island, `!!document.querySelector('[data-testid="desk-answer"][data-kind="allow"]')`, 5000, 'the request on the island');
   words = await run.said((all) => all.some((w) => w.what === 'drawn'));
   const size = words.find((w) => w.what === 'size');
   expect(size?.width === 400 && words.some((w) => w.what === 'drawn'), `the island says what it needs and what it shows (${js(words)})`);
@@ -148,9 +147,9 @@ async function panels(run) {
   const low = await desktop.ask('hit', ix + iwidth / 2, Math.round(iy + (8 + size.height - 4) * scale));
   expect(low === seen.island.window, 'the window grew with the request');
   await shot(island, 'desk-island.png');
-  await desktop.ask('click', seen.island.window, ...await island.evaluate(middle('.is-allow')));
+  await desktop.ask('click', seen.island.window, ...await island.evaluate(middle('[data-testid="desk-answer"][data-kind="allow"]')));
   words = await run.said((all) => all.some((w) => w.what === 'click'));
-  expect(words.some((w) => w.what === 'click' && w.ticket === 't1' && w.n === 1), `the answer arrives (${js(words)})`);
+  expect(words.some((w) => w.what === 'click' && w.ticket === 't1' && w.n === 2), `the answer arrives (${js(words)})`);
 
   await desktop.ask('come', 'full');
   seen = await run.look((l) => !l.dock.visible && !l.island.visible, 6000);
@@ -241,15 +240,6 @@ async function smallChat(run) {
   expect(deaths.length === 4, `crash.log has each of them (${deaths.length})`);
   chat.close();
   await run.desk({ chat: false });
-}
-
-const powershell = (script) => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 26 }));
-
-/** Every process of the app: its private memory in MiB and its processor time in ms. */
-function cost(app) {
-  const ids = processTree(app).filter(({ name }) => /^(unimux|msedgewebview2)\.exe$/i.test(name)).map(({ pid }) => pid);
-  const rows = [powershell(`ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | Where-Object { @(${ids}) -contains $_.ProcessId } | ForEach-Object { @{ pid = $_.ProcessId; page = [string]$_.CommandLine -match '--type=renderer'; memory = $_.PrivatePageCount / 1MB; time = ($_.UserModeTime + $_.KernelModeTime) / 1e4 } })`)].flat();
-  return new Map(rows.map(({ pid, ...row }) => [pid, row]));
 }
 
 /** The longest answers of the app while `during` goes on: its UI thread takes every one of them, as it hands out the terminals' output. */
