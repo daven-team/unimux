@@ -4,7 +4,6 @@ export const smallChatMessages = {
   // Its head.
   'Nie zamykaj': ['Keep open', 'Offen lassen', 'No cerrar', 'Garder ouvert', 'Manter aberto'],
   'Przypnij w doku': ['Pin to the dock', 'Im Dock anheften', 'Fijar en el dock', 'Épingler au dock', 'Afixar na doca'],
-  'Usuń z doku': ['Remove from the dock', 'Aus dem Dock entfernen', 'Quitar del dock', 'Retirer du dock', 'Remover da doca'],
   'Wszystkie czaty': ['All chats', 'Alle Chats', 'Todos los chats', 'Tous les chats', 'Todos os chats'],
   // Messages that wait until the agent is done.
   'W kolejce: {count}': ['Queued: {count}', 'In der Warteschlange: {count}', 'En cola: {count}', 'En attente : {count}', 'Em fila: {count}'],

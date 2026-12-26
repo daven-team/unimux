@@ -8,7 +8,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let h: any; let store: any; let ssh: any; let ui: any; let wanted: any; let menu: any; let Sidebar: any; let toasts: any;
+let h: any; let store: any; let ui: any; let wanted: any; let menu: any; let Sidebar: any; let toasts: any;
 let openNotice: (target: object) => void;
 let mounted: Mounted | null = null;
 
@@ -25,7 +25,6 @@ beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy(known, { get: (all, key: string) => all[key] ?? new Proxy(never, { get: () => never }) }));
   h = (await import('react')).createElement;
   store = await load('store');
-  ssh = (await load('sshStore')).useSshStore;
   ui = (await load('agent/agentUi')).useAgentUi;
   wanted = await load('agent/wantedNewChat');
   menu = await load('ui/ContextMenu');
@@ -42,7 +41,6 @@ const project = (id: string) => ({ id, name: id, path: `C:\\${id}`, color: '#888
 beforeEach(async () => {
   toasts.clearToasts();
   ui.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
-  ssh.setState({ viewActive: false });
   store.setUi({ settingsActive: false, railView: null, sidebarView: 'agents' });
   store.update((s: any) => ({
     ...s, projects: [project('p'), project('q')], activeProjectId: 'p', sidebarCollapsed: false, settings: { ...s.settings, language: 'pl', appMode: 'agent' },
@@ -63,7 +61,7 @@ const places: [string, () => void][] = [
   ['the databases on the left', () => store.setUi({ sidebarView: 'db' })],
   ['Git on the left', () => store.setUi({ sidebarView: 'git' })],
   ['Settings in front', () => store.setUi({ settingsActive: true, settingsTabOpen: true })],
-  ['SSH in front', () => ssh.setState({ viewActive: true })],
+  ['SSH on the left', () => store.setUi({ sidebarView: 'ssh' })],
   ['a page in front', () => store.setUi({ railView: 'schedule' })],
   ['the panel folded', () => store.update((s: any) => ({ ...s, sidebarCollapsed: true }))],
   ['the terminals', () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } }))],
@@ -76,7 +74,7 @@ for (const [name, leave] of places) {
     await act(async () => openNotice({ kind: 'newChat' }));
     for (let i = 0; i < 100 && !q('list-new-agent'); i++) await settle();
     expect(q('list-new-agent')).not.toBeNull();
-    expect([q('list-new')!.closest('[inert]'), store.getUi().settingsActive, ssh.getState().viewActive, store.getUi().sidebarView]).toEqual([null, false, false, 'agents']);
+    expect([q('list-new')!.closest('[inert]'), store.getUi().settingsActive, store.getUi().sidebarView]).toEqual([null, false, 'agents']);
   });
 }
 

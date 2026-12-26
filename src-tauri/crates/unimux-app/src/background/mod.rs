@@ -416,7 +416,14 @@ fn say_once(ctx: &Arc<AppContext>) {
     } else {
         "Otworzysz go ikoną przy zegarze, czasem ukrytą pod strzałką. Tam też go zakończysz."
     };
-    os.notice_with(&translate(&language, "unimux działa w tle", &[]), &translate(&language, body, &[]), Vec::new(), None, None, None);
+    os.notice_with(
+        &translate(&language, "unimux działa w tle", &[]),
+        &translate(&language, body, &[]),
+        Vec::new(),
+        None,
+        None,
+        None,
+    );
     let ctx = ctx.clone();
     std::thread::spawn(move || {
         if let Err(e) = ctx.desk.store.set(&json!({ "backgroundNoticeSeen": true })) {
