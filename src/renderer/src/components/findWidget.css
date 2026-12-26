@@ -20,7 +20,10 @@
 .find-field > .ui-icon, .find-field > .ui-input__clear { display: none; }
 .find-field > .ui-icon-button { flex: none; width: var(--space-7); height: var(--space-7); }
 
-.find-count { flex: none; padding: 0 var(--space-2); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* In a narrow cell the count gives way to the text that is typed. */
+.find-field.ui-search-field > input { min-width: 50px; }
+.find-count:not(:empty)::before, .find-count:not(:empty)::after { content: '\a0'; }
+.find-count { flex: 0 999 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .find-count[data-empty] { color: var(--status-danger); }
 
 /* Matches in the rendered previews (CSS Custom Highlight API, see MarkdownPreview.tsx); the editor and the terminal have the same

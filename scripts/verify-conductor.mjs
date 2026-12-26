@@ -107,7 +107,8 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   })()`, 15000, `the rows of ${names.join(', ')}`);
   await ui.say('@reviewer check');
   await rows('reviewer');
-  const [first] = await requests(channel.id);
+  // The row shows before the task has gone to the member.
+  const first = await until(async () => (await requests(channel.id)).find((r) => !r.queued.length), 'the request with its member');
   assert.deepEqual([first.routedTo, first.queued, first.byLead, first.done], [[refOf('reviewer')], [], false, false]);
   // The thread shows at once; Git makes its worktree afterwards.
   const reviewer = await until(async () => { const t = await memberThread('reviewer'); return t?.worktree && t; }, 'the worktree of reviewer');

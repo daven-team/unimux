@@ -1198,7 +1198,12 @@ export const SURFACES = [
           host.style.right = 'auto';
           host.style.width = width + 'px';
           const box = bar.getBoundingClientRect(), field = input.parentElement.getBoundingClientRect();
-          if (input.clientWidth < 50) out.push('the find field shows ' + input.clientWidth + 'px of text in a cell of ' + width + 'px');
+          const count = bar.querySelector('[data-testid="find-count"]'), said = count.textContent;
+          for (const text of ['', '128 / 1024']) {
+            count.textContent = text;
+            if (input.clientWidth < 50) out.push('the find field shows ' + input.clientWidth + 'px of text beside "' + text + '" in a cell of ' + width + 'px');
+          }
+          count.textContent = said;
           if (box.left < host.getBoundingClientRect().left) out.push('the find bar leaves a cell of ' + width + 'px');
           for (const button of bar.querySelectorAll('button')) {
             const r = button.getBoundingClientRect(), within = input.parentElement.contains(button) ? field : box;
