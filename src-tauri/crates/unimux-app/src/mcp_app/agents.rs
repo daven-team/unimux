@@ -22,8 +22,9 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION,
-    SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET, SPAWN_WHY,
+    CONFIRM_AGENT_CREATE, CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SKILLS,
+    CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
+    SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::service::model;
@@ -220,6 +221,11 @@ fn permission_of(def: &AgentDefinition) -> Option<&str> {
     def.unimux.as_ref()?.permission.as_deref()
 }
 
+/// The skills are instructions too.
+fn skills_of(def: &AgentDefinition) -> &[String] {
+    def.unimux.as_ref().map_or(&[], |u| &u.skills)
+}
+
 fn servers_of(def: &AgentDefinition) -> &[String] {
     def.unimux.as_ref().map_or(&[], |u| &u.mcp_servers)
 }
@@ -380,7 +386,7 @@ async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) 
     (def, privileged)
 }
 
-/// A new agent in the unimux folder.
+/// A new agent in the unimux folder. Whoever starts it later does not see its instructions, so the user is asked about them here.
 async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     check_face(call)?;
     let name = arg(call, "name").unwrap_or_default();
@@ -390,12 +396,14 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
-    let question = privileged.then(|| {
-        let diff = CatalogStore::text_diff("", &render_agent(&def));
-        let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
-        ConfirmText::new(CONFIRM_AGENT_PRIVILEGED, with_file_name(shown, name, None)).with_diff(diff)
-    });
-    if !bridge.ask_if(call, Gate::AlwaysConfirm, question).await? {
+    let (gate, key) = match privileged {
+        true => (Gate::AlwaysConfirm, CONFIRM_AGENT_PRIVILEGED),
+        false => (Gate::Confirm, CONFIRM_AGENT_CREATE),
+    };
+    let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
+    let question =
+        ConfirmText::new(key, with_file_name(shown, name, None)).with_diff(CatalogStore::text_diff("", &render_agent(&def)));
+    if !bridge.ask_text(call, gate, question).await? {
         return Ok(json!({ "denied": true }));
     }
     save(bridge, &agent, &def, None).await
@@ -427,12 +435,14 @@ fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static
     let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
     let raises = raises(&entry.def, def);
     let face = looks_different(&entry.def, def);
-    if !(instructions || raises || face || entry.scope != AgentScope::Unimux) {
+    let skills = skills_of(&entry.def) != skills_of(def);
+    if !(instructions || raises || face || skills || entry.scope != AgentScope::Unimux) {
         return None;
     }
     Some(match () {
         () if only => CONFIRM_AGENT_INSTRUCTIONS,
-        () if face && !instructions && !raises => CONFIRM_AGENT_FACE,
+        () if face && !(instructions || raises || skills) => CONFIRM_AGENT_FACE,
+        () if skills && !(instructions || raises || face) => CONFIRM_AGENT_SKILLS,
         () => CONFIRM_AGENT_PRIVILEGED,
     })
 }
@@ -441,7 +451,7 @@ fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static
 pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
     let agent = arg(call, "agentRef").unwrap_or_default();
     match call.action.as_str() {
-        "create" => drafted(bridge, call).await.1,
+        "create" => true,
         "update" => read(bridge, agent).await.is_ok_and(|entry| {
             let def = with_fields(entry.def.clone(), call);
             def != entry.def && change_question(&entry, &def).is_some()
@@ -450,7 +460,7 @@ pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
     }
 }
 
-/// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, the name
+/// Writes the fields given. Asked with the diff: every change of the instructions and the skills, whatever lets the agent do more, the name
 /// and the first tasks the user sees, and any change of a file Claude Code reads too. The hash makes sure that nothing else
 /// was changed meanwhile.
 async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
@@ -467,7 +477,8 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
     }
     let def = with_fields(entry.def.clone(), call);
     if def == entry.def {
-        return Ok(view(&entry));
+        let agreed = bridge.ask_if(call, Gate::Confirm, None).await?;
+        return Ok(if agreed { view(&entry) } else { json!({ "denied": true }) });
     }
     check(bridge, agent, &def, &entry.problems).await?;
     let question = change_question(&entry, &def)

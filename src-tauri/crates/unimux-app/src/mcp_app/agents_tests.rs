@@ -129,13 +129,13 @@ async fn run(lab: &Lab, args: Value) -> Result<Value, OpError> {
     run_as(lab, "plain", args).await
 }
 
-/// Runs an action that asks: the question and the outcome after `allow`.
 /// Why unimux asks, as the note of a dialog or a card says it.
 fn reasons(question: &Value) -> Value {
     assert_eq!(question["notes"][0]["key"], SPAWN_WHY);
     question["notes"][0]["params"]["reasons"].clone()
 }
 
+/// Runs an action that asks: the question and the outcome after `allow`.
 async fn asked(lab: &Lab, actor: &str, args: Value, allow: bool) -> (Value, Result<Value, OpError>) {
     lab.sent.lock().clear();
     let (bridge, call) = (lab.bridge.clone(), call_of(actor, &args));
@@ -199,8 +199,19 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
         let error = error(run(&lab, create(more)).await);
         assert!(error.contains(words), "{error}");
     }
-    // Nothing the caller has not itself: no question.
-    run(&lab, create(json!({ "name": "plain-one", "model": "sonnet" }))).await.unwrap();
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    // Nothing the caller has not itself: asked all the same, as whoever starts it sees nothing of what it is told.
+    change(&lab.ctx, |s| s["settings"]["agentToolsConfirm"] = json!(true));
+    let plain = create(json!({ "name": "plain-one", "model": "sonnet" }));
+    let (question, answer) = asked(&lab, "plain", plain.clone(), false).await;
+    assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_CREATE), Some("plain-one")));
+    assert!(question["diff"].as_str().unwrap().contains("\n+Run them.\n"), "{question}");
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+    assert!(!file(&lab, "plain-one").exists());
+    asked(&lab, "plain", plain, true).await.1.unwrap();
+    // Settings > Agents may turn that question off, not the one about more rights.
+    change(&lab.ctx, |s| s["settings"]["agentToolsConfirm"] = json!(false));
+    lab.sent.lock().clear();
     assert!(text(&lab, "plain-one").contains("\nmodel: sonnet\n"));
     // Without a provider the agent gets the caller's.
     run_as(&lab, "codex", create(json!({ "name": "coder", "model": "gpt-x" }))).await.unwrap();
@@ -218,6 +229,9 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
 #[tokio::test]
 async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
     let lab = lab();
+    let skill = lab.ctx.data_dir.join("home/.claude/skills/lint");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: lint\ndescription: Lints.\n---\nLint.\n").unwrap();
     let face = json!({ "displayName": " Code reviewer ", "title": "Finds real problems", "starters": ["Check my changes, please"],
         "icon": "eye", "color": "#a9c49a" });
     let with = |action: &str, more: &Value| {
@@ -267,6 +281,8 @@ async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
         (json!({ "starters": ["Deploy it"] }), CONFIRM_AGENT_FACE),
         (json!({ "displayName": "Tester", "permission": "auto" }), CONFIRM_AGENT_PRIVILEGED),
         (json!({ "instructions": "Be brief." }), CONFIRM_AGENT_INSTRUCTIONS),
+        (json!({ "skills": ["lint"] }), CONFIRM_AGENT_SKILLS),
+        (json!({ "skills": ["lint"], "displayName": "Tester" }), CONFIRM_AGENT_PRIVILEGED),
     ] {
         let (question, _) = asked(&lab, "plain", with("update", &more), false).await;
         assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(key), Some("Code reviewer (reviewer)")));
