@@ -18,8 +18,10 @@ pub struct Place {
 }
 
 impl Place {
-    fn rect(&self) -> Rect {
-        Rect::new(f64::from(self.x), f64::from(self.y), f64::from(self.width), f64::from(self.height))
+    /// A part of it (`x, y, width, height` in DIP) on the screen: the panel, not the whole window around it.
+    fn part(&self, spot: [f64; 4]) -> Rect {
+        let [x, y, width, height] = spot.map(|v| v * self.scale);
+        Rect::new(f64::from(self.x) + x, f64::from(self.y) + y, width, height)
     }
 }
 
@@ -32,11 +34,20 @@ fn pixels(dip: f64, scale: f64) -> i32 {
     (dip * scale).round() as i32
 }
 
-/// The dock at the edge of the free area of its screen. The screen the user chose may be unplugged: until it is back the
-/// dock is on the main one.
-pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f64)) -> Option<Place> {
+/// The screen of the dock. The one the user chose may be unplugged: until it is back the dock is on the main one.
+fn dock_screen<'a>(monitors: &'a [Monitor], choice: &DockChoice) -> Option<&'a Monitor> {
     let chosen = choice.screen.as_deref().and_then(|name| monitors.iter().find(|m| m.name == name));
-    let monitor = chosen.or_else(|| primary(monitors))?;
+    chosen.or_else(|| primary(monitors))
+}
+
+/// The height of the free area of the dock's screen, in DIP.
+pub fn dock_height(monitors: &[Monitor], choice: &DockChoice) -> Option<f64> {
+    dock_screen(monitors, choice).map(|monitor| monitor.work_area.height / monitor.scale)
+}
+
+/// The dock at the edge of the free area of its screen.
+pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f64)) -> Option<Place> {
+    let monitor = dock_screen(monitors, choice)?;
     let (work, scale) = (monitor.work_area, monitor.scale);
     let (width, height) = (pixels(width, scale), pixels(height, scale).min(work.height as i32));
     let x = match choice.edge {
@@ -68,24 +79,25 @@ fn touch(a: &Rect, b: &Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
-/// Whether a window lies on `spot` of the place (`x, y, width, height` in it: the panel, not the whole window around it).
+/// Whether a window lies on `spot` of the place.
 pub fn covered(place: &Place, spot: [f64; 4], windows: &[Seen]) -> bool {
-    let [x, y, width, height] = spot.map(|v| v * place.scale);
-    let at = Rect::new(f64::from(place.x) + x, f64::from(place.y) + y, width, height);
+    let at = place.part(spot);
     windows.iter().any(|w| touch(&w.rect, &at))
 }
 
-/// Whether the window in front has the whole screen of the place: a film, a game, a presentation. A maximized window leaves
-/// the taskbar free, or covers a screen without one, and is no full screen.
-pub fn full_screen(place: &Place, front: Option<&Seen>) -> bool {
-    front.is_some_and(|front| {
-        let (window, screen) = (&front.rect, &place.screen);
-        !front.maximized
+/// Whether a film, a game or a presentation has the whole screen of the place: the window in front, or the highest one under
+/// `spot`, because somebody may work on another screen meanwhile. `windows` from the highest to the lowest. A maximized window
+/// leaves the taskbar free, or covers a screen without one, and is no full screen.
+pub fn full_screen(place: &Place, spot: [f64; 4], front: Option<&Seen>, windows: &[Seen]) -> bool {
+    let at = place.part(spot);
+    let below = windows.iter().find(|w| touch(&w.rect, &at));
+    front.into_iter().chain(below).any(|seen| {
+        let (window, screen) = (&seen.rect, &place.screen);
+        !seen.maximized
             && window.x <= screen.x
             && window.y <= screen.y
             && window.right() >= screen.right()
             && window.bottom() >= screen.bottom()
-            && touch(window, &place.rect())
     })
 }
 
@@ -166,12 +178,27 @@ mod tests {
     fn a_film_is_full_screen_a_maximized_window_is_not_and_the_other_screen_is_free() {
         let screens = two(1.0);
         let place = dock(&screens, &DockChoice::default(), SIZE).unwrap();
+        let all = [0.0, 0.0, SIZE.0, SIZE.1];
+        let in_front = |place: &Place, window: Seen| full_screen(place, all, Some(&window), &[window]);
         let film = seen([0.0, 0.0, 1920.0, 1080.0], false);
-        assert!(full_screen(&place, Some(&film)));
-        assert!(!full_screen(&place, Some(&seen([-8.0, -8.0, 1936.0, 1096.0], true))));
-        assert!(!full_screen(&place, Some(&seen([0.0, 0.0, 1920.0, 1000.0], false))));
-        assert!(!full_screen(&place, None));
+        assert!(in_front(&place, film));
+        assert!(!in_front(&place, seen([-8.0, -8.0, 1936.0, 1096.0], true)));
+        assert!(!in_front(&place, seen([0.0, 0.0, 1920.0, 1000.0], false)));
+        assert!(!full_screen(&place, all, None, &[]));
         let other = dock(&screens, &chosen(Some("B"), Edge::Left, 0.5), SIZE).unwrap();
-        assert!(!full_screen(&other, Some(&film)));
+        assert!(!in_front(&other, film));
+    }
+
+    #[test]
+    fn a_film_stays_one_while_somebody_works_on_the_other_screen() {
+        let place = dock(&two(1.0), &DockChoice::default(), SIZE).unwrap();
+        let film = seen([0.0, 0.0, 1920.0, 1080.0], false);
+        let editor = seen([-2000.0, 0.0, 900.0, 700.0], false);
+        let full = |windows: &[Seen]| full_screen(&place, [0.0, 0.0, SIZE.0, SIZE.1], windows.first(), windows);
+        assert!(full(&[editor, film]));
+        assert!(full(&[seen([100.0, 100.0, 300.0, 200.0], false), film]), "a small window over another part of it");
+        let above = seen([0.0, 0.0, 1920.0, 1032.0], true);
+        assert!(!full(&[editor, above, film]), "it lies behind a program that the user looks at");
+        assert!(full(&[film, seen([1700.0, 0.0, 220.0, 1032.0], false)]));
     }
 }

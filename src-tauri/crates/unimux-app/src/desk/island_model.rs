@@ -9,7 +9,8 @@ pub fn view(_facts: &Facts, _spot: Spotted) -> Option<IslandView> {
     None
 }
 
-/// Whether it would show something if its place were free: then the windows on it are watched.
+/// Whether it would show something if its place were free or no window of unimux were in front: then the windows of other
+/// programs are watched.
 pub fn waits(_facts: &Facts) -> bool {
     false
 }

@@ -220,6 +220,23 @@ fn a_full_screen_and_a_locked_computer_hide_it() {
     assert_eq!(lab.wait(), ["build desk-island"]);
 }
 
+/// The film fills the main screen, the user types on the other one.
+#[test]
+fn a_film_hides_them_also_while_the_user_works_on_another_screen() {
+    let mut lab = Lab::with_island();
+    lab.views.dock = Some(dock_view(1));
+    let (free, film) = (sky(), Seen { rect: Rect::new(0.0, 0.0, 1920.0, 1080.0), maximized: false });
+    let editor = Seen { rect: Rect::new(2_000.0, 100.0, 900.0, 700.0), maximized: false };
+    let area = Rect::new(1920.0, 0.0, 1920.0, 1080.0);
+    let other = Monitor { name: "B".into(), bounds: area, work_area: area, scale: 1.0, primary: false };
+    let monitors = vec![free.monitors[0].clone(), other];
+    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), away: false };
+    assert_eq!(lab.say(), ["hide desk-island"], "and no dock is built");
+    assert_eq!(lab.next, Some(lab.now + LOOK_MS));
+    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), away: false };
+    assert_eq!(lab.say(), ["build desk-dock", "show desk-island"]);
+}
+
 #[test]
 fn a_covered_place_is_told_and_is_free_again_after_two_seconds() {
     let mut lab = Lab::open();
@@ -232,13 +249,20 @@ fn a_covered_place_is_told_and_is_free_again_after_two_seconds() {
         (told, next)
     };
     lab.sky = over(sky(), [0.0, 0.0, 1920.0, 700.0], true);
-    assert_eq!(ask(&mut lab).0, Spotted { covered: true, free: false });
+    let (told, next) = ask(&mut lab);
+    assert_eq!(told, Spotted { covered: true, ..Spotted::default() });
+    assert_eq!(next, Some(lab.now + LOOK_MS), "no event says that the window got smaller with its button");
+    lab.now += 1;
     lab.sky = sky();
     let (told, next) = ask(&mut lab);
-    assert_eq!(told, Spotted { covered: false, free: false });
+    assert_eq!(told, Spotted::default());
     lab.now = next.unwrap();
-    assert_eq!(ask(&mut lab).0, Spotted { covered: false, free: true });
-    assert_eq!(lab.now, 12_000);
+    assert_eq!(ask(&mut lab), (Spotted { free: true, ..Spotted::default() }, None));
+    assert_eq!(lab.now, 12_001);
+    // Switched off, nobody waits for its place.
+    lab.sky = over(sky(), [0.0, 0.0, 1920.0, 60.0], true);
+    lab.behaviour.island.on = false;
+    assert_eq!(ask(&mut lab).1, None);
 }
 
 #[test]
@@ -300,4 +324,40 @@ fn the_dock_grows_with_its_seats_and_is_a_handle_behind_the_edge() {
     assert_eq!((shape.outline.width, shape.outline.height, shape.spot), (56.0, 132.0, [0.0, 16.0, 56.0, 100.0]));
     let tucked = |edge| dock_shape(&DockView { tucked: true, edge, ..dock_view(4) }).spot;
     assert_eq!((tucked(Edge::Right), tucked(Edge::Left)), ([52.0, 46.0, 4.0, 40.0], [0.0, 46.0, 4.0, 40.0]));
+}
+
+/// The outline, the panel and the window of a dock are always of one size, on the smallest screen too.
+#[test]
+fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
+    let seat = |key: usize| -> super::super::view::Seat {
+        let look = json!({ "key": key.to_string(), "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "", "state": "rest", "label": "" });
+        serde_json::from_value(look).unwrap()
+    };
+    let terminals = super::super::view::Terminals { waiting: 0, working: 1, label: String::new() };
+    let full = DockView { seats: (0..8).map(seat).collect(), terminals: Some(terminals), ..dock_view(2) };
+    // Height of the free area, scale, room, seats and those without one.
+    for (height, scale, room, seats, more) in
+        [(1032.0, 1.0, 20, 8, 2), (1032.0, 2.0, 10, 7, 3), (672.0, 2.0, 6, 3, 7), (672.0, 4.0, 2, 0, 10), (300.0, 3.0, 1, 0, 0)]
+    {
+        let mut lab = Lab::open();
+        lab.sky.monitors[0].work_area.height = height;
+        lab.sky.monitors[0].scale = scale;
+        lab.views.dock = Some(full.clone());
+        lab.say();
+        lab.life.ready(Kind::Dock, lab.now);
+        let mut told = 0;
+        let views = lab.views.clone();
+        let look = |dock: Spotted, _| {
+            told = dock.room;
+            views
+        };
+        let (orders, _) = lab.life.round(lab.now, 0, &lab.behaviour, &lab.sky, look);
+        let [Order::Show(Kind::Dock, sight)] = &orders[..] else { panic!("{orders:?}") };
+        let view = &sight.post["view"];
+        assert_eq!((told, view["seats"].as_array().unwrap().len()), (room, seats), "{height} at {scale}");
+        assert_eq!(view["more"], json!(more), "nobody is lost without a word");
+        let [_, y, _, tall] = sight.shape.spot;
+        let window = f64::from(sight.place.height) / scale;
+        assert!(y + tall <= window && sight.shape.outline.height <= window, "{height} at {scale}: {tall} in {window}");
+    }
 }

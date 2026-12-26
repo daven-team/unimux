@@ -22,7 +22,7 @@ const QUIET_MS: i64 = 3_000;
 const LATEST_MS: i64 = 30_000;
 /// A page that says nothing for so long after the build is a dead one.
 const BUILD_MS: i64 = 10_000;
-/// While something shows or a full screen is in its way: is there one now? The rest comes by events.
+/// While something shows, or a window is in its way: what lies there now? The rest comes by events.
 pub const LOOK_MS: i64 = 2_000;
 /// The free time of a place before what was covered there comes back.
 pub const FREE_MS: i64 = 2_000;
@@ -76,8 +76,30 @@ pub struct Shape {
 
 /// The dock has a place for every seat, one for those without, one for the terminals and the plus.
 fn dock_size(view: Option<&DockView>) -> (f64, f64) {
-    let places = view.map_or(1, |v| v.seats.len() + usize::from(v.more > 0) + usize::from(v.terminals.is_some()) + 1);
-    (DOCK_WIDTH, 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * places as f64)
+    (DOCK_WIDTH, 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * view.map_or(1, places) as f64)
+}
+
+fn places(view: &DockView) -> usize {
+    view.seats.len() + usize::from(view.more > 0) + usize::from(view.terminals.is_some()) + 1
+}
+
+/// The places of a dock that is this high; the plus is always there.
+fn room_in(height: f64) -> usize {
+    (((height - 2.0 * (DOCK_EAR + DOCK_PAD)) / SEAT).floor() as usize).max(1)
+}
+
+/// A dock that is no higher than its screen, whatever the model made: the last seats go to those without one, then the
+/// terminals and the number go.
+fn fitted(mut view: DockView, room: usize) -> DockView {
+    while places(&view) > room {
+        if view.seats.pop().is_some() {
+            view.more += 1;
+            view.labels.more = None;
+        } else if view.terminals.take().is_none() {
+            view.more = 0;
+        }
+    }
+    view
 }
 
 fn dock_shape(view: &DockView) -> Shape {
@@ -106,13 +128,15 @@ pub struct Spotted {
     pub covered: bool,
     /// Nothing but the desktop for [`FREE_MS`].
     pub free: bool,
+    /// The dock: how many places its screen has room for, the plus and the one for those without a seat among them.
+    pub room: usize,
 }
 
 /// What is on the screens now.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sky {
     pub monitors: Vec<Monitor>,
-    /// The windows of all programs, ours on the desktop left out.
+    /// The windows of all programs from the highest to the lowest, ours on the desktop left out.
     pub windows: Vec<Seen>,
     pub front: Option<Seen>,
     /// The system says that a game or a presentation has the screen, or that nobody is there.
@@ -124,7 +148,7 @@ pub struct Sky {
 pub struct Views {
     pub dock: Option<DockView>,
     pub island: Option<IslandView>,
-    /// Something would show if its place were free.
+    /// Something would show if its place were free, or if no window of unimux were in front.
     pub waits: bool,
 }
 
@@ -314,14 +338,18 @@ impl Life {
             }
             Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
         };
+        let room = match kind {
+            Kind::Dock => place::dock_height(&sky.monitors, &behaviour.dock).map_or(0, room_in),
+            Kind::Island => 0,
+        };
         let covered = place.as_ref().is_some_and(|place| place::covered(place, spot, &sky.windows));
         let free_since = &mut self.surface(kind).free_since;
         if covered {
             *free_since = None;
-            return (place, Spotted { covered, free: false });
+            return (place, Spotted { covered, free: false, room });
         }
         let free = now - *free_since.get_or_insert(now) >= FREE_MS;
-        (place, Spotted { covered, free })
+        (place, Spotted { covered, free, room })
     }
 
     /// What is to be done now, and when to ask again at the latest.
@@ -340,6 +368,7 @@ impl Life {
         let views = views(dock_spot, island_spot);
         self.count_view(views.island);
         let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
+            let view = fitted(view, dock_spot.room.max(1));
             let place = place::dock(&sky.monitors, &behaviour.dock, dock_size(Some(&view)))?;
             let shape = dock_shape(&view);
             Some(sight(Kind::Dock, place, shape, json!(view)))
@@ -352,7 +381,8 @@ impl Life {
         let wanted = dock.is_some() || island.is_some() || views.waits;
         for (kind, on, sight) in [(Kind::Dock, behaviour.dock.on, dock), (Kind::Island, behaviour.island.on, island)] {
             let had = sight.is_some();
-            let sight = sight.filter(|s| !sky.away && !place::full_screen(&s.place, sky.front.as_ref()));
+            let sight =
+                sight.filter(|s| !sky.away && !place::full_screen(&s.place, s.shape.spot, sky.front.as_ref(), &sky.windows));
             // A program that leaves the full screen stays in front, so nothing says that it did.
             if had && sight.is_none() && on {
                 next.push(now + LOOK_MS);
@@ -363,7 +393,9 @@ impl Life {
             self.watching = wanted;
             orders.push(Order::Watch(wanted));
         }
-        if self.is_shown() {
+        // A window in front that gets smaller without a drag is no event either.
+        let is_covered = (behaviour.dock.on && dock_spot.covered) || (behaviour.island.on && island_spot.covered);
+        if self.is_shown() || (views.waits && is_covered) {
             next.push(now + LOOK_MS);
         }
         // Somebody waits for a place to be free long enough.
