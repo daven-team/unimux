@@ -22,6 +22,8 @@ export interface BootInfo {
   platform: AppPlatform;
   windowsBuild: number;
   label: string;
+  /** False when the window stays in the background: a start with the system, or one built again there. */
+  shown?: boolean;
 }
 
 export interface TauriDeps {

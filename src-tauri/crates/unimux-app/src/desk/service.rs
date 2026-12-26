@@ -91,6 +91,7 @@ pub struct DeskService {
     notes: Mutex<Vec<Note>>,
     bell: Condvar,
     runs: AtomicBool,
+    is_dock_shown: AtomicBool,
     /// Check build only: the views a script holds instead of the models, and the words its pages said.
     #[cfg(all(windows, feature = "test-bridge"))]
     pub test: super::test::Test,
@@ -103,6 +104,7 @@ impl DeskService {
             notes: Mutex::default(),
             bell: Condvar::new(),
             runs: AtomicBool::new(false),
+            is_dock_shown: AtomicBool::new(false),
             #[cfg(all(windows, feature = "test-bridge"))]
             test: Default::default(),
         })
@@ -118,6 +120,11 @@ impl DeskService {
     /// Something the desktop shows is there now or changed, and no event says so.
     pub fn app_changed(&self) {
         self.note(Note::Changed);
+    }
+
+    /// The dock is on the screen now.
+    pub fn is_dock_shown(&self) -> bool {
+        self.is_dock_shown.load(Ordering::Acquire)
     }
 
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
@@ -231,7 +238,7 @@ pub fn start(ctx: &Arc<AppContext>) {
         }
         _ => {}
     });
-    if ctx.main_shown.load(Ordering::SeqCst) {
+    if ctx.background.was_seen() {
         desk.main_shown();
     }
     let noted = desk.clone();
@@ -520,6 +527,11 @@ mod run {
         fn order(&mut self, ctx: &Arc<AppContext>, order: Order) {
             #[cfg(all(windows, feature = "test-bridge"))]
             ctx.desk.test.ordered(&order);
+            match &order {
+                Order::Show(Kind::Dock, _) => ctx.desk.is_dock_shown.store(true, Ordering::Release),
+                Order::Hide(Kind::Dock) | Order::Destroy(Kind::Dock) => ctx.desk.is_dock_shown.store(false, Ordering::Release),
+                _ => {}
+            }
             match order {
                 Order::Build(kind, place) => match self.app.get_webview_window(crate::windows::MAIN) {
                     Some(main) => {

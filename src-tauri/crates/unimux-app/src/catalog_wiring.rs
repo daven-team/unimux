@@ -14,7 +14,6 @@ use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use serde_json::Value;
-use tauri::{Manager, WindowEvent};
 use unimux_agents::cli::status::{CliState, CliStatusMap};
 use unimux_catalog::{
     BuiltinAgent, CatalogContext, CatalogError, CatalogErrorCode, CatalogProblem, CatalogRoots, CatalogStore, CodexSkillsCtx,
@@ -201,14 +200,8 @@ fn follow(ctx: &Arc<AppContext>, sync: bool) {
 
 /// [`refresh`] when the main window gets the focus.
 fn follow_focus(ctx: &Arc<AppContext>) {
-    if let Some(window) = ctx.app().and_then(|app| app.get_webview_window(crate::windows::MAIN)) {
-        let weak = Arc::downgrade(ctx);
-        window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Focused(true)) {
-                refresh_later(&weak, false);
-            }
-        });
-    }
+    let weak = Arc::downgrade(ctx);
+    ctx.on_main_focus(move || refresh_later(&weak, false));
 }
 
 /// The catalog, after telling the windows when the agents or skills changed since the last look (at most every 2 s; the

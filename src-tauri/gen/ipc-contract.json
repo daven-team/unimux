@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 384,
-  "invokeMethods": 333,
-  "sendMethods": 48,
+  "methods": 386,
+  "invokeMethods": 334,
+  "sendMethods": 49,
   "syncMembers": 3,
-  "channels": 350,
-  "invokeChannels": 303,
-  "sendChannels": 47,
+  "channels": 352,
+  "invokeChannels": 304,
+  "sendChannels": 48,
   "events": 70
  },
  "ports": [
@@ -132,6 +132,13 @@
    "domain": "app",
    "methods": [
     "features"
+   ]
+  },
+  "app:quit": {
+   "kind": "send",
+   "domain": "app",
+   "methods": [
+    "quitApp"
    ]
   },
   "app:quitAnswer": {
@@ -2419,6 +2426,13 @@
     "windowControls.isMaximized"
    ]
   },
+  "window:isShown": {
+   "kind": "invoke",
+   "domain": "window",
+   "methods": [
+    "windowControls.isShown"
+   ]
+  },
   "window:minimize": {
    "kind": "send",
    "domain": "window",
@@ -2962,7 +2976,12 @@
    "params": [
     {
      "name": "chat",
-     "type": "ChatWork",
+     "type": "ChatWork | null",
+     "optional": false
+    },
+    {
+     "name": "about",
+     "type": "CloseQuestion | null",
      "optional": false
     }
    ]
@@ -5588,12 +5607,21 @@
    "params": [
     {
      "name": "answer",
-     "type": "'asking' | 'quit' | 'cancel'",
+     "type": "'asking' | 'quit' | 'background' | 'cancel'",
      "optional": false
     }
    ],
    "returns": "void",
    "call": "t.send('app:quitAnswer', answer)"
+  },
+  {
+   "path": "quitApp",
+   "kind": "send",
+   "channel": "app:quit",
+   "domain": "app",
+   "params": [],
+   "returns": "void",
+   "call": "t.send('app:quit')"
   },
   {
    "path": "reportCellStatus",
@@ -9323,6 +9351,15 @@
    "params": [],
    "returns": "Promise<boolean>",
    "call": "t.invoke('window:isMaximized')"
+  },
+  {
+   "path": "windowControls.isShown",
+   "kind": "invoke",
+   "channel": "window:isShown",
+   "domain": "window",
+   "params": [],
+   "returns": "Promise<boolean>",
+   "call": "t.invoke('window:isShown')"
   },
   {
    "path": "windowControls.toggleFullscreen",

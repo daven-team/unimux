@@ -71,7 +71,8 @@ pub fn file_urls(urls: &[tauri::Url]) -> Vec<String> {
     out
 }
 
-/// The arguments of a relaunch (W6): this run's own arguments without the files it was started with (they were opened), then
+/// The arguments of a relaunch (W6): this run's own arguments without the files it was started with (they were opened) and
+/// without the flag of a start without a window (somebody asked for this one), then
 /// the files that are still waiting (a second start during the wind-down asked for them).
 pub fn relaunch_args(own: &[String], cwd: &Path, waiting: Vec<String>) -> Vec<String> {
     let opened = file_args(own, cwd);
@@ -81,7 +82,7 @@ pub fn relaunch_args(own: &[String], cwd: &Path, waiting: Vec<String>) -> Vec<St
         .filter(|a| {
             let p = Path::new(a.as_str());
             let p = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
-            !opened.contains(&p.to_string_lossy().into_owned())
+            *a != unimux_platform::autostart::BACKGROUND_ARG && !opened.contains(&p.to_string_lossy().into_owned())
         })
         .cloned()
         .collect();
@@ -175,6 +176,8 @@ mod tests {
         let a = a.to_string_lossy().into_owned();
         let own = s(&["unimux.exe", "--flag", &a]);
         assert_eq!(relaunch_args(&own, dir.path(), s(&["new.txt"])), s(&["--flag", "new.txt"]));
+        // The start without a window was the one with the system; somebody asked for this one.
+        assert_eq!(relaunch_args(&s(&["unimux.exe", "--background"]), dir.path(), Vec::new()), Vec::<String>::new());
     }
 
     #[test]

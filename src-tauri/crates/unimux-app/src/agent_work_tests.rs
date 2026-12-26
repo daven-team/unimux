@@ -8,8 +8,14 @@ use unimux_routines::Workflow;
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::commands::os::NoticeTarget;
 use crate::dashboard::tests::wait_for;
 use crate::routines::{RoutineService, RunObserver};
+
+/// The question of the quit, as the lifecycle decides it.
+fn holds_quit(ctx: &AppContext) -> bool {
+    asks_when_working(ctx) && works(ctx)
+}
 
 struct Lab {
     ctx: TestContext,
@@ -98,10 +104,15 @@ async fn threads_in_a_turn_hold_the_quit_and_the_ones_that_wait_or_rest_do_not()
         work,
         json!({ "threads": [{ "id": asks.0, "projectId": "p", "label": "Asks", "askingSince": since }], "runs": [] })
     );
+    assert!(!crate::background::alive(&lab.ctx).works, "nor does the close of the window ask for it");
+    let second = lab.thread("q", "Asks too", ScriptStep::Approval(command_request())).await;
+    lab.status(&second, ThreadStatus::NeedsYou).await;
+    let first = Some(NoticeTarget::Thread { thread_id: asks.0.clone() });
+    assert_eq!(crate::background::longest_waiting(&lab.ctx), first, "the menu of the icon opens the one that waits longest");
 
     let works = lab.thread("q", "", ScriptStep::Hold).await;
     lab.status(&works, ThreadStatus::Working).await;
-    assert!(holds_quit(&lab.ctx));
+    assert!(holds_quit(&lab.ctx) && crate::background::alive(&lab.ctx).works);
     let work = collect(&lab.ctx);
     assert_eq!(work.names_in("p"), ["Asks"]);
     assert_eq!(work.threads.iter().filter(|t| t.id == works.0 && t.asking_since.is_none()).count(), 1);

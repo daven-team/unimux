@@ -116,8 +116,8 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
     // "Działanie aplikacji" comes with the first of its parts (settings/services.ts).
-    expect(tabs).toEqual(['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'terminal', 'advanced'].map((id) => `settings-section-${id}`));
-    expect([...view.container.querySelectorAll('.settings-nav-group')].map((g) => [g.textContent, g.nextElementSibling?.getAttribute('data-testid')])).toEqual([['Ten komputer', 'settings-section-terminal']]);
+    expect(tabs).toEqual(['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'behaviour', 'terminal', 'advanced'].map((id) => `settings-section-${id}`));
+    expect([...view.container.querySelectorAll('.settings-nav-group')].map((g) => [g.textContent, g.nextElementSibling?.getAttribute('data-testid')])).toEqual([['Ten komputer', 'settings-section-behaviour']]);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);
     await press($('[data-testid="settings-section-general"]')!, 'ArrowDown');
@@ -193,11 +193,11 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
     await until(() => !!row('advanced.ssh-autocomplete')?.hasAttribute('data-search-match'));
     await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshAutocomplete: undefined } })));
-    // Nothing of it was changed, or the part is not there yet: the section, or the first one.
+    // Nothing of it was changed, or the part is not there yet: the section it belongs to.
     await act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
     await until(() => title() === 'Zaawansowane' && !!row('advanced.profiles'));
     await act(async () => open.openSettings('dock'));
-    await until(() => title() === 'Ogólne');
+    await until(() => title() === 'Działanie aplikacji');
   });
 
   it('the list a link has opened closes and opens again, and the next link opens it anew', async () => {

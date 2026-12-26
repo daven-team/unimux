@@ -69,7 +69,8 @@ describe('quit question', () => {
     expect(answers).toEqual(['asking']);
     const quitDialog = store.getUi().dialog;
     expect(quitDialog.title).toContain('agents');
-    expect(quitDialog.body).toContain('Reviewer');
+    expect(quitDialog.body).toBe('Still working: Reviewer. The turn will be cut off.');
+    expect(quitDialog.actions.map((a: { label: string }) => a.label)).toEqual(['Quit']);
     // A second Close while the dialog is open: still asking, no second dialog.
     ask();
     expect(answers).toEqual(['asking', 'asking']);
@@ -87,7 +88,7 @@ describe('quit question', () => {
     await flush();
     expect(answers.at(-1)).toBe('cancel');
     ask();
-    store.getUi().dialog.onChoose('close', false);
+    store.getUi().dialog.onChoose('close');
     await flush();
     expect(answers.at(-1)).toBe('quit');
   });
@@ -102,7 +103,7 @@ describe('quit question about agents outside the cells', () => {
     ask({ threads: [thread('t1', 'Refactor'), thread('t2', 'Asks', 5)], runs: [
       { id: 'r1', projectId: 'p1', label: 'Release', worker: 't1' }, { id: 'r2', projectId: 'p1', label: 'Nightly' },
       { id: 'r3', projectId: 'p1', label: 'By the cell', worker: 'cell:a' }] });
-    expect(store.getUi().dialog.body).toContain('(3): Reviewer, Refactor, Nightly.');
+    expect(store.getUi().dialog.body).toBe('Still working: Reviewer, Refactor, Nightly. Their turns will be cut off.');
     store.getUi().dialog.onChoose(null);
     await flush();
     expect(answers).toEqual(['asking', 'cancel']);
@@ -112,8 +113,8 @@ describe('quit question about agents outside the cells', () => {
     workingState();
     store.setUi({ statuses: {} });
     ask({ threads: [thread('t1', 'Refactor')], runs: [] });
-    expect(store.getUi().dialog.body).toContain('(1): Refactor.');
-    store.getUi().dialog.onChoose('close', false);
+    expect(store.getUi().dialog.body).toBe('Still working: Refactor. The turn will be cut off.');
+    store.getUi().dialog.onChoose('close');
     await flush();
     expect(answers).toEqual(['asking', 'quit']);
 
@@ -131,6 +132,78 @@ describe('quit question about agents outside the cells', () => {
     expect(store.getUi().dialog).toBeNull();
     await flush();
     expect(answers).toEqual(['asking', 'quit']);
+  });
+});
+
+describe('the close of the window', () => {
+  const close = (about: object = {}, chat: unknown = { threads: [], runs: [] }) => {
+    answers.length = 0;
+    handlers.get('app:confirm-quit')!(chat, { kind: 'close', dock: false, schedule: false, ...about });
+    return store.getUi().dialog;
+  };
+  const choose = async (value: string | null) => { store.getUi().dialog.onChoose(value); await flush(); };
+
+  it('says who works and leaves unimux in the background or ends it, and a closed question keeps the window', async () => {
+    workingState();
+    const dialog = close();
+    expect(dialog.title).toBe('Keep unimux in the background?');
+    expect(dialog.body).toBe('Still working: Reviewer. It finishes its work in the background.');
+    expect(dialog.actions.map((a: { label: string; primary?: boolean; testId: string }) => [a.label, !!a.primary, a.testId])).toEqual([
+      ['Quit unimux', false, 'close-quit'], ['Keep in the background', true, 'close-to-background'],
+    ]);
+    expect(dialog.cancelLabel).toBeNull();
+    await choose('background');
+    expect(answers).toEqual(['asking', 'background']);
+    close();
+    // The user has just read who works: that is not asked again.
+    await choose('quit');
+    expect(answers).toEqual(['asking', 'quit']);
+    close();
+    await choose(null);
+    expect(answers).toEqual(['asking', 'cancel']);
+  });
+
+  it('says what goes on without anybody working', async () => {
+    store.setUi({ statuses: {} });
+    expect(close({ dock: true, schedule: true }).body).toBe('Your agents stay at hand on the screen.');
+    await choose(null);
+    expect(close({ schedule: true }).body).toBe('Scheduled tasks start on time.');
+    await choose(null);
+    expect(close({}, { threads: [{ id: 't1', projectId: 'p1', label: 'Refactor' }, { id: 't2', projectId: 'p1', label: 'Docs' }], runs: [] }).body)
+      .toBe('Still working: Refactor, Docs. They finish their work in the background.');
+    await choose(null);
+  });
+
+  it('asks about running transfers only when unimux ends', async () => {
+    workingState();
+    sftpStore.useSftpStore.setState({ transfers: [{ id: 'a', state: 'running', sessionId: 'sftp:x', batchId: 'b', name: 'a' }], preparing: [] });
+    close();
+    await choose('background');
+    expect(answers).toEqual(['asking', 'background']);
+    close();
+    await choose('quit');
+    expect(store.getUi().dialog.title).toBe('Quit while transfers are running?');
+    await choose('quit');
+    expect(answers).toEqual(['asking', 'quit']);
+    sftpStore.useSftpStore.setState({ transfers: [], preparing: [] });
+  });
+
+  it('gives way to the question of a quit, and goes when it is decided without an answer', async () => {
+    workingState();
+    const first = close();
+    handlers.get('app:confirm-quit')!({ threads: [], runs: [] }, { kind: 'quit', dock: false, schedule: false });
+    expect(store.getUi().dialog.id).not.toBe(first.id);
+    expect(store.getUi().dialog.title).toContain('agents');
+    await flush();
+    expect(answers).toEqual(['asking', 'asking']);
+    handlers.get('app:confirm-quit')!(null, null);
+    expect(store.getUi().dialog).toBeNull();
+    await flush();
+    expect(answers).toEqual(['asking', 'asking']);
+    store.askChoice('Other', '', [{ label: 'Go', value: 'go' }]);
+    handlers.get('app:confirm-quit')!(null, null);
+    expect(store.getUi().dialog.title).toBe('Other');
+    await choose(null);
   });
 });
 
@@ -172,7 +245,7 @@ describe('quit question with SFTP transfers', () => {
     expect(agents.title).toContain('agents');
     ask();
     expect(answers).toEqual(['asking', 'asking']);
-    agents.onChoose('close', false);
+    agents.onChoose('close');
     await flush();
     expect(answers.at(-1)).toBe('quit');
     // A preparing folder walk counts too; nothing running and no working agent lets the quit go unasked.
@@ -252,7 +325,7 @@ describe('quit question with database work', () => {
     store.getUi().dialog.onChoose('quit');
     await flush();
     titles.push(store.getUi().dialog.title);
-    store.getUi().dialog.onChoose('close', false);
+    store.getUi().dialog.onChoose('close');
     await flush();
     expect(titles[0]).toBe('Unsaved database work');
     expect(titles[1]).toBe('Quit while transfers are running?');
@@ -308,7 +381,7 @@ describe('quit question with database work', () => {
     answers.length = 0;
     ask();
     expect(store.getUi().dialog.title).toContain('agents');
-    store.getUi().dialog.onChoose('close', false);
+    store.getUi().dialog.onChoose('close');
     await flush();
     expect(asked).toEqual([]);
     expect(answers).toEqual(['asking', 'quit']);

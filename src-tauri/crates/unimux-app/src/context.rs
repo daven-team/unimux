@@ -117,8 +117,13 @@ pub struct AppContext {
     /// `claimAppStart`: true only for the first renderer load of this run.
     pub app_start_unclaimed: AtomicBool,
     pub report_limiter: Mutex<ReportLimiter>,
-    /// The main window was shown (first page load, renderer-boot or the 5 s fallback).
+    /// The main window's page is up (first page load, renderer-boot or the 5 s fallback); the window itself may be in the
+    /// background ([`crate::background`]).
     pub main_shown: AtomicBool,
+    /// 1.3.0: unimux without its window: the icon, the start with the system, the computer kept awake.
+    pub background: crate::background::Background,
+    /// What runs when the main window gets the focus, whichever window that is by then.
+    main_focus_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
     /// W4: notifications, the copied secret, shell, dialogs, Dock badge (set by commands::os::register).
     pub os: OnceLock<Arc<crate::commands::os::OsService>>,
     /// U1: the update coordinator, the startup gate and its window (set by commands::update::register).
@@ -281,6 +286,7 @@ impl AppContext {
         wire_cells(&controller, &cells, &hooks, &detached);
         let features = unimux_core::features::Features::from_overrides(&overrides);
         let desk = crate::desk::DeskService::new(&data_dir);
+        let background = crate::background::Background::new(overrides.offscreen || cfg!(test));
         Arc::new(Self {
             data_dir,
             overrides,
@@ -305,6 +311,8 @@ impl AppContext {
             app_start_unclaimed: AtomicBool::new(true),
             report_limiter: Mutex::new(ReportLimiter::default()),
             main_shown: AtomicBool::new(false),
+            background,
+            main_focus_hooks: Mutex::default(),
             os: OnceLock::new(),
             update: OnceLock::new(),
             detached,
@@ -350,6 +358,18 @@ impl AppContext {
     /// The main window's page started loading (windows.rs, PageLoadEvent::Started).
     pub fn main_page_started(&self) {
         let hooks: Vec<_> = self.main_page_hooks.lock().clone();
+        for hook in hooks {
+            hook();
+        }
+    }
+
+    /// Registers `hook` for every time the main window gets the focus, also one that is built again.
+    pub fn on_main_focus(&self, hook: impl Fn() + Send + Sync + 'static) {
+        self.main_focus_hooks.lock().push(Arc::new(hook));
+    }
+
+    pub fn main_focused(&self) {
+        let hooks: Vec<_> = self.main_focus_hooks.lock().clone();
         for hook in hooks {
             hook();
         }

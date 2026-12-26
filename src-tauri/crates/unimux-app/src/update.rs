@@ -287,6 +287,12 @@ impl UpdateService {
             && matches!(state.status, Status::Available | Status::Downloading | Status::Ready)
     }
 
+    /// The version that is downloaded and may be installed now.
+    pub fn downloaded(&self) -> Option<String> {
+        let is_there = self.coordinator.get_state().status == Status::Ready && self.can_install_now();
+        self.coordinator.current_target().filter(|_| is_there)
+    }
+
     pub fn handover_committed(&self) -> bool {
         self.committed.load(Ordering::SeqCst)
     }

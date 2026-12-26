@@ -2,6 +2,8 @@
 //! renderer booted (5 s fallback), with the WebView2 settings and browser arguments of 1.1.4, the boot values for window.mc,
 //! the navigation lock and the minimize/restore detection behind `window:shown`.
 //!
+//! When it comes up, hides and what is told about it is up to [`crate::background`].
+//!
 //! No system title bar (W1, [`apply_chrome`]): the page draws unimux's own title bar and the caption buttons like 1.1.4's
 //! overlay; caption.rs puts the native hit-test children over them.
 
@@ -29,11 +31,26 @@ pub(crate) const WINDOW_BACKGROUND: tauri::window::Color = {
 /// fails with 0x8007139F). WebGL contexts for a 5x4 grid, no background throttling, autoplay for alert sounds.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn browser_args(debug_port: Option<u16>) -> String {
-    let args = String::from(
+    args_of(WITHOUT_GRAPHICS.load(Ordering::SeqCst), debug_port)
+}
+
+/// The pages do without the graphics card (`graphics` of desk.json): one choice for the whole run.
+static WITHOUT_GRAPHICS: AtomicBool = AtomicBool::new(false);
+
+/// Before the first webview.
+pub fn do_without_graphics() {
+    WITHOUT_GRAPHICS.store(true, Ordering::SeqCst);
+}
+
+fn args_of(without_graphics: bool, debug_port: Option<u16>) -> String {
+    let mut args = String::from(
         "--max-active-webgl-contexts=96 --disable-background-timer-throttling --disable-renderer-backgrounding \
          --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required \
          --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion",
     );
+    if without_graphics {
+        args.push_str(" --disable-gpu");
+    }
     // The DevTools port exists only in builds with dev-overrides: a release binary does not even contain the switch.
     #[cfg(dev_overrides)]
     if let Some(port) = debug_port {
@@ -85,9 +102,13 @@ pub fn main_frame_only(script: &str) -> String {
     format!("if (window === window.top) {{\n{script}\n}}")
 }
 
-/// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label).
+/// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label, and whether the window comes up
+/// when its page is there; a page that loads again gets the same, so it asks `window:isShown` too).
 pub fn boot_script(ctx: &AppContext, label: &str) -> String {
-    let boot = json!({ "platform": ctx.platform.as_str(), "windowsBuild": ctx.windows_build, "label": label });
+    let shown = label != MAIN || !ctx.background.is_away();
+    let boot = json!({
+        "platform": ctx.platform.as_str(), "windowsBuild": ctx.windows_build, "label": label, "shown": shown
+    });
     main_frame_only(&format!("window.__MC_BOOT__ = Object.freeze({boot});"))
 }
 
@@ -133,7 +154,7 @@ fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowB
             }
             if finished {
                 page_ctx.mark("page-loaded");
-                show_main(&page_ctx);
+                main_ready(&page_ctx);
             }
         })
         .devtools(cfg!(dev_overrides))
@@ -189,12 +210,20 @@ pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<Webv
     // Close and quit, session end, renderer crash and hang (W6).
     crate::lifecycle::attach_main(&window, ctx);
     crate::caption::install(&window, ctx);
+    // Tabs in windows of their own close as they are with the main one, unless it comes again (their registry stays).
+    let closing = ctx.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) && !closing.lifecycle.rebuild.runs() {
+            closing.detached.close_all();
+        }
+    });
+    crate::background::built(ctx);
 
-    // The page may never report (a renderer stuck in boot): show the window after 5 s anyway.
+    // The page may never report (a renderer stuck in boot): this version runs, and the window comes up, after 5 s anyway.
     let fallback = ctx.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
-        show_main(&fallback);
+        main_ready(&fallback);
     });
     Ok(window)
 }
@@ -225,20 +254,21 @@ pub fn apply_chrome<'a, R: tauri::Runtime, M: Manager<R>>(
     }
 }
 
-/// Shows the main window once (first page load, renderer-boot or the 5 s fallback). An offscreen run (MC_OFFSCREEN) never
-/// takes the focus.
-pub fn show_main(ctx: &AppContext) {
-    if ctx.main_shown.swap(true, Ordering::SeqCst) {
+/// The page of the main window is there (its first load, renderer-boot) or takes longer than 5 s. The first time says that
+/// this version runs, also of one that nobody sees; a window that was just built comes up, unless it is in the background.
+pub fn main_ready(ctx: &Arc<AppContext>) {
+    if ctx.app().and_then(|a| a.get_webview_window(MAIN)).is_none() {
         return;
     }
-    let Some(window) = ctx.app().and_then(|a| a.get_webview_window(MAIN)) else {
-        ctx.main_shown.store(false, Ordering::SeqCst);
-        return;
-    };
-    ctx.mark("window-shown");
-    ctx.desk.main_shown();
-    // signalUpdateReady (1.1.4 did it on ready-to-show): completes the update window's last step; clearGateFailureIfUpdated
-    // (U1): the record of an attempt ends once the version it targeted runs. The heartbeat wait runs before the gate (U3).
+    if !ctx.main_shown.swap(true, Ordering::SeqCst) {
+        this_version_runs(ctx);
+    }
+    crate::background::page_ready(ctx);
+}
+
+/// signalUpdateReady (1.1.4 did it on ready-to-show): completes the update window's last step; clearGateFailureIfUpdated
+/// (U1): the record of an attempt ends once the version it targeted runs. The heartbeat wait runs before the gate (U3).
+fn this_version_runs(ctx: &AppContext) {
     let data_dir = ctx.data_dir.clone();
     #[cfg(target_os = "macos")]
     let updates_active = crate::startup::updates_active(&ctx.overrides);
@@ -253,20 +283,6 @@ pub fn show_main(ctx: &AppContext) {
         unimux_update::window::signal_update_ready(&data_dir, unimux_core::VERSION);
         unimux_update::gate::clear_gate_failure_if_updated(&data_dir, unimux_core::VERSION);
     });
-    if ctx.overrides.offscreen {
-        show_offscreen(&window);
-    } else {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-    reapply_taskbar(ctx);
-}
-
-/// `win.on('show')` -> `taskbar.reapply()`: the Dock tile shows the current view again (W7; nothing on Windows).
-fn reapply_taskbar(ctx: &AppContext) {
-    if let Some(os) = ctx.os.get() {
-        os.taskbar.reapply();
-    }
 }
 
 /// Shows a window without activating it (SW_SHOWNOACTIVATE), where it is.
@@ -323,17 +339,6 @@ pub(crate) fn show_offscreen(window: &WebviewWindow) {
     show_without_focus(window);
 }
 
-/// A second start of unimux (or a 1.1.x started on the same data dir): bring the main window up.
-pub fn focus_main(ctx: &AppContext) {
-    let Some(window) = ctx.app().and_then(|a| a.get_webview_window(MAIN)) else { return };
-    if ctx.overrides.offscreen {
-        return;
-    }
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
-}
-
 /// Frees what a window leaves behind (send and port lanes, port sinks, detached registration) once it is destroyed. Every
 /// app window (main and, from W5, the detached ones) is built with this.
 pub fn forget_on_destroy(window: &WebviewWindow, ctx: Arc<AppContext>) {
@@ -345,7 +350,8 @@ pub fn forget_on_destroy(window: &WebviewWindow, ctx: Arc<AppContext>) {
     });
 }
 
-/// `window:shown` (false while minimized or hidden) and `window:maximized`, sent to that window on every change.
+/// `window:shown` (false while minimized or hidden) and `window:maximized`, sent to that window on every change. What the
+/// main window tells is up to [`crate::background`], which also hides it.
 pub(crate) fn watch_window_state(window: &WebviewWindow, ctx: Arc<AppContext>) {
     let shown = Arc::new(AtomicBool::new(true));
     let maximized = Arc::new(AtomicBool::new(false));
@@ -354,16 +360,16 @@ pub(crate) fn watch_window_state(window: &WebviewWindow, ctx: Arc<AppContext>) {
         if !matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
             return;
         }
-        let now_shown = w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false);
-        if shown.swap(now_shown, Ordering::SeqCst) != now_shown {
-            ctx.events.emit(Scope::Window(w.label().to_string()), "window:shown", vec![Value::Bool(now_shown)]);
-            crate::commands::pty::engine().set_window_hidden(w.label(), !now_shown);
-            if now_shown && w.label() == MAIN {
-                reapply_taskbar(&ctx);
+        if w.label() == MAIN {
+            crate::background::look(&ctx, &w);
+            if matches!(event, WindowEvent::Focused(true)) {
+                ctx.main_focused();
             }
-            // A5: no limit polls while the main window is minimized or hidden (unless warnings or the switch want them).
-            if w.label() == MAIN {
-                crate::commands::accounts::usage::main_shown(now_shown);
+        } else {
+            let now_shown = w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false);
+            if shown.swap(now_shown, Ordering::SeqCst) != now_shown {
+                ctx.events.emit(Scope::Window(w.label().to_string()), "window:shown", vec![Value::Bool(now_shown)]);
+                crate::commands::pty::engine().set_window_hidden(w.label(), !now_shown);
             }
         }
         let now_max = w.is_maximized().unwrap_or(false);
@@ -440,14 +446,15 @@ mod tests {
 
     #[test]
     fn browser_args_are_the_same_for_every_webview() {
-        let a = browser_args(None);
+        let a = args_of(false, None);
         assert!(a.contains("--max-active-webgl-contexts=96"));
         assert!(a.contains("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion"));
         assert_eq!(a, browser_args(None));
         #[cfg(dev_overrides)]
-        assert!(browser_args(Some(9333)).ends_with(" --remote-debugging-port=9333"));
+        assert!(args_of(false, Some(9333)).ends_with(" --remote-debugging-port=9333"));
         #[cfg(not(dev_overrides))]
-        assert_eq!(browser_args(Some(9333)), a);
+        assert_eq!(args_of(false, Some(9333)), a);
+        assert_eq!(args_of(true, None), format!("{a} --disable-gpu"));
     }
 
     #[test]
@@ -466,6 +473,30 @@ mod tests {
                 assert!(!text.contains(&["0x0d, 0x0d, 0x0d", ", 0xff)"].concat()), "old window black in {}", path.display());
             }
         }
+    }
+
+    /// A start with the system after an update: the page is up and nobody sees it.
+    #[tokio::test]
+    async fn a_version_that_runs_without_a_window_ends_the_record_of_its_update() {
+        let (dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
+        ctx.background.start_hidden();
+        unimux_update::gate::write_gate_record(dir.path(), unimux_core::VERSION, 1);
+        assert!(unimux_update::gate::read_gate_failure(dir.path()).is_some());
+        this_version_runs(&ctx);
+        let is_gone = || unimux_update::gate::read_gate_failure(dir.path()).is_none().then_some(());
+        crate::dashboard::tests::wait_for("end of the record", is_gone).await;
+        assert!(ctx.background.is_away() && !ctx.background.was_seen());
+        ctx.saver.stop();
+    }
+
+    #[test]
+    fn the_page_starts_with_whether_its_window_comes_up() {
+        let (_dir, ctx, _router) = crate::cells::test_ctx(json!({ "version": 1, "projects": [] }));
+        assert!(boot_script(&ctx, MAIN).contains(r#""shown":true"#));
+        ctx.background.start_hidden();
+        assert!(boot_script(&ctx, MAIN).contains(r#""shown":false"#));
+        assert!(boot_script(&ctx, "detached-1").contains(r#""shown":true"#), "a window of its own opens with the user");
+        ctx.saver.stop();
     }
 
     #[test]

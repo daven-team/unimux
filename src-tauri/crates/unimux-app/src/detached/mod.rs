@@ -59,6 +59,10 @@ pub trait Host: Send + Sync {
     fn cursor(&self) -> Option<(f64, f64)>;
     /// The main window's bounds in DIPs (None when it is gone).
     fn main_bounds(&self) -> Option<Rect>;
+    /// The main window is in the background, where nothing but the user brings it up from.
+    fn is_main_away(&self) -> bool {
+        false
+    }
     /// The main window is visible and not minimized.
     fn main_shown(&self) -> bool;
     /// A detached window's normal (not maximized) bounds in DIPs, the display they are on and whether it is maximized.
@@ -238,6 +242,25 @@ impl DetachedService {
     pub fn start(&self) {
         self.inner.lock().started = true;
         self.state_changed(&self.state.get());
+    }
+
+    /// The browser of the windows ended: they go without giving their tabs back, and [`Self::start`] opens them again. Whether
+    /// they were started. On the main thread.
+    pub fn let_go(&self) -> bool {
+        let (had_started, ids) = {
+            let mut inner = self.inner.lock();
+            inner.place_tokens.clear();
+            inner.attaching.clear();
+            (std::mem::take(&mut inner.started), inner.windows.drain().map(|(id, _)| id).collect::<Vec<_>>())
+        };
+        for id in ids {
+            self.forget_renderer(&id);
+            self.page_gone(&id, true);
+            if let Some(host) = self.host() {
+                host.destroy(&id);
+            }
+        }
+        had_started
     }
 
     /// Every state change: the registry repaired (closed grids), routes of moved cells, windows opened, closed and renamed.
@@ -660,6 +683,7 @@ impl DetachedService {
         let _ = self.state.change(|s| rules::remove_detached(s, id).ok_or_else(|| "unchanged".into()), None, false);
         if let Some(host) = self.host()
             && host.main_bounds().is_some()
+            && !host.is_main_away()
         {
             host.show("main");
         }

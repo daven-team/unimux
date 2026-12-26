@@ -1,5 +1,6 @@
 //! Commands of the `app` domain: the start claim, startup marks and renderer error reports (wave 0), the quit guard and its
-//! answer (`app:quitGuard`, `app:quitAnswer`, W6) and the development feature switches (`app:features`, 1.3.0).
+//! answer (`app:quitGuard`, `app:quitAnswer`, W6), the development feature switches (`app:features`, 1.3.0), and what the
+//! system knows of unimux on this computer (`computer:*`, 1.3.0).
 
 use std::sync::Arc;
 
@@ -62,9 +63,9 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }
             #[cfg(feature = "test-bridge")]
             c.test_marks.lock().push((call.caller.label.clone(), name.to_string(), crate::channel_bench::epoch_ms()));
-            // The renderer booted: show the main window if the page-load event did not already.
+            // The renderer booted: the page is up if the page-load event did not say so already.
             if name == "renderer-boot" && call.caller.is_main() {
-                crate::windows::show_main(&c);
+                crate::windows::main_ready(&c);
                 c.desk.main_booted();
             }
         }
@@ -77,7 +78,14 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move { crate::lifecycle::set_quit_guard(&c, call.arg(0) == &Value::Bool(true)) }
     });
 
-    // The answer to `app:confirm-quit`: 'asking' at once, then 'quit' or 'cancel'; anything else is ignored.
+    // `File > Quit unimux`: the end, whatever the close button does.
+    let c = ctx.clone();
+    r.send("app:quit", move |_| {
+        let c = c.clone();
+        async move { crate::lifecycle::request_quit(&c, crate::lifecycle::QuitSource::Request) }
+    });
+
+    // The answer to `app:confirm-quit`: 'asking' at once, then 'quit', 'background' or 'cancel'; anything else is ignored.
     let c = ctx.clone();
     r.send("app:quitAnswer", move |call| {
         let c = c.clone();
@@ -85,6 +93,32 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             if let Some(answer) = crate::lifecycle::quit_confirm::QuitAnswer::parse(call.arg(0)) {
                 crate::lifecycle::quit_answer(&c, answer);
             }
+        }
+    });
+
+    // What the system knows of unimux on this computer (1.3.0). It reads the registry, so not on an async worker.
+    let c = ctx.clone();
+    r.invoke("computer:get", move |call| {
+        let c = c.clone();
+        async move {
+            tokio::task::spawn_blocking(move || crate::background::computer(&c)).await.map_err(|e| call.fail(e.to_string()))
+        }
+    });
+    let c = ctx.clone();
+    r.invoke("computer:setStartWithSystem", move |call| {
+        let c = c.clone();
+        async move {
+            let on = call.arg(0) == &Value::Bool(true);
+            let set = tokio::task::spawn_blocking(move || crate::background::set_start_with_system(&c, on)).await;
+            set.map_err(|e| e.to_string()).and_then(|now| now).map_err(|e| call.fail(e))
+        }
+    });
+    let c = ctx.clone();
+    r.invoke("computer:restart", move |_| {
+        let c = c.clone();
+        async move {
+            crate::lifecycle::restart(&c);
+            Ok(Value::Null)
         }
     });
 
@@ -195,6 +229,34 @@ mod tests {
         assert_eq!(v["agentMode"], json!(ctx.features.on(unimux_core::features::FeatureId::AgentMode)));
         assert_eq!(v["dashboard"], json!(false));
         assert_eq!(v.as_object().unwrap().len(), unimux_core::features::FeatureId::ALL.len());
+        ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn the_start_with_the_system_follows_its_switch_and_says_why_when_it_does_not() {
+        use unimux_platform::autostart::Start;
+        let (_dir, ctx, router) = test_ctx(json!({ "version": 1, "projects": [] }));
+        let ask = async |command: &str, args: Vec<serde_json::Value>| {
+            let caller = Caller::new("main", "http://tauri.localhost/index.html");
+            match router.invoke(Call::new(command, caller, args)).await.unwrap() {
+                unimux_ipc::Reply::Json(now) => now,
+                _ => panic!("{command} answers JSON"),
+            }
+        };
+        let system = ctx.background.recorder.clone().unwrap();
+        assert_eq!(ask("computer:get", vec![]).await, json!({ "startWithSystem": false, "hasBattery": false }));
+        assert_eq!(ask("computer:setStartWithSystem", vec![json!(true)]).await["startWithSystem"], json!(true));
+        system.change(|now| {
+            now.start = Start::TurnedOff;
+            now.power.has_battery = true;
+        });
+        let turned_off = json!({ "startWithSystem": false, "hasBattery": true, "startBlocked": "taskManager" });
+        assert_eq!(ask("computer:get", vec![]).await, turned_off);
+        assert_eq!(ask("computer:setStartWithSystem", vec![json!(false)]).await["startBlocked"], json!(null));
+        // A build that is not installed, or a policy: nothing is written.
+        system.change(|now| now.may_start = false);
+        assert_eq!(ask("computer:setStartWithSystem", vec![json!(true)]).await["startBlocked"], json!("unavailable"));
+        assert_eq!(system.now().start, Start::Off);
         ctx.saver.stop();
     }
 

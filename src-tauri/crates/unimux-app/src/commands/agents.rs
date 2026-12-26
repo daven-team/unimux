@@ -27,7 +27,6 @@ use std::time::{Duration, Instant, SystemTime};
 use futures::FutureExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tauri::{Manager, WindowEvent};
 use unimux_agents::cli::{CliDetector, CliHandlers, SystemCliDeps, SystemOptions};
 use unimux_agents::context::{ContextTarget, ContextTracker, ContextTrackerDeps, ContextUsage};
 use unimux_agents::conv::service::{self, ConvSearchService};
@@ -147,13 +146,7 @@ pub fn app_started(ctx: &Arc<AppContext>) {
     tauri::async_runtime::spawn(async move {
         d.refresh_all().await;
     });
-    if let Some(window) = ctx.app().and_then(|app| app.get_webview_window("main")) {
-        window.on_window_event(move |event| {
-            if let WindowEvent::Focused(true) = event {
-                detector.invalidate_registry();
-            }
-        });
-    }
+    ctx.on_main_focus(move || detector.invalidate_registry());
 }
 
 /// The conversation search of the app (H5), kept so the exit can let it save its index (the last registered one).

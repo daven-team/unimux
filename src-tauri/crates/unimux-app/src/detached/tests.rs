@@ -342,6 +342,23 @@ fn stay_keeps_a_closing_window_until_it_attaches_itself() {
     assert!(registry(&r).is_empty());
 }
 
+/// Their browser process ended: the windows are built again with the main one, and no tab moves for it.
+#[test]
+fn windows_that_are_let_go_keep_their_tabs_and_open_again() {
+    let r = rig();
+    let id = detach_grid(&r, "tb");
+    assert!(r.svc.let_go(), "they were started");
+    // The system tells about the end of the window afterwards.
+    r.svc.closed(&id);
+    assert!(r.host.open.lock().is_empty());
+    assert_eq!(registry(&r).len(), 1);
+    assert!(!r.svc.let_go(), "nothing opens before the next start");
+    r.svc.start();
+    wait_for("the window", || r.host.open.lock().contains(&id));
+    assert!(!events_of(&r).iter().any(|event| event.contains("detach:returned")));
+    assert!(!r.host.calls().iter().any(|call| call == "show main"));
+}
+
 #[test]
 fn a_window_gone_without_answering_still_returns_its_tab_but_not_when_the_app_closes() {
     let r = rig();

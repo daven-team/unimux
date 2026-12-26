@@ -351,9 +351,10 @@ describe('Settings > Działanie aplikacji', () => {
     await click(el('#settings-background'));
     expect(setNow.mock.calls).toEqual([[{ background: true }]]);
     expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
-    setNow.mockResolvedValue({});
+    // Off is a choice too: without one the close of the window asks.
+    setNow.mockResolvedValue({ background: false });
     await click(el('#settings-background'));
-    expect(setNow.mock.lastCall).toEqual([{ background: null }]);
+    expect(setNow.mock.lastCall).toEqual([{ background: false }]);
     expect(await axeViolations(box)).toEqual([]);
   });
 

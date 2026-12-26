@@ -134,9 +134,14 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
     work
 }
 
-/// Whether the quit has to ask because of it: the same setting as for the cells.
-pub fn holds_quit(ctx: &AppContext) -> bool {
-    ctx.state.get().pointer("/settings/confirmCloseWorking") != Some(&Value::Bool(false)) && collect(ctx).works()
+/// Whether something works and does not only wait.
+pub fn works(ctx: &AppContext) -> bool {
+    collect(ctx).works()
+}
+
+/// Whether the end of unimux asks about work that it cuts off, here and in the cells: a setting of the user.
+pub fn asks_when_working(ctx: &AppContext) -> bool {
+    ctx.state.get().pointer("/settings/confirmCloseWorking") != Some(&Value::Bool(false))
 }
 
 /// A project that is removed takes its threads and runs with it, like its cells.

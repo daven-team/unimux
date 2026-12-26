@@ -18,6 +18,8 @@ pub enum ProcessEvent {
     RendererUnresponsive,
     /// The whole WebView2 browser process ended: the webview cannot come back by a reload.
     BrowserExited { exit_code: i32 },
+    /// The process that draws for every page ended; WebView2 starts another.
+    GraphicsExited { exit_code: i32 },
 }
 
 /// Calls `on_event` for the process failures of this window's webview (on the UI thread; must not block).
@@ -25,8 +27,9 @@ pub enum ProcessEvent {
 pub fn watch_process_failed(window: &WebviewWindow, on_event: Arc<dyn Fn(ProcessEvent) + Send + Sync>) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
-        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
-        COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs2,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, COREWEBVIEW2_PROCESS_FAILED_REASON,
+        ICoreWebView2ProcessFailedEventArgs2,
     };
     use webview2_com::ProcessFailedEventHandler;
     use windows::core::Interface;
@@ -51,8 +54,10 @@ pub fn watch_process_failed(window: &WebviewWindow, on_event: Arc<dyn Fn(Process
                     ProcessEvent::RendererUnresponsive
                 } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     ProcessEvent::BrowserExited { exit_code }
+                } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED {
+                    ProcessEvent::GraphicsExited { exit_code }
                 } else {
-                    // A GPU, utility or frame process: WebView2 recovers by itself (Electron's child-process-gone).
+                    // A utility or frame process: WebView2 recovers by itself (Electron's child-process-gone).
                     return Ok(());
                 };
                 let on_event = on_event.clone();
