@@ -109,6 +109,7 @@ fn what_cannot_be_answered_is_short_and_shows_what_is_hidden() {
     assert_eq!(drawn(command("ls \u{202E}a")).text, "ls <U+202E>a");
     let files = drawn(asks("fileChange", "2", json!({ "changes": [{ "path": "a.ts" }, { "path": "b.ts" }] })));
     assert_eq!((files.lead.as_deref(), files.text.as_str()), (Some("Chce zmienić pliki"), "a.ts\nb.ts"));
+    assert_eq!(drawn(asks("plan", "## The way there", json!({}))).text, "The way there");
 }
 
 #[test]

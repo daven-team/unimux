@@ -45,7 +45,7 @@
 .is-allow, .is-allow:hover { background: var(--text-primary); color: var(--text-on-accent); }
 .answer[disabled], .choice[disabled] { opacity: .45; }
 .choices { display: grid; gap: var(--space-2); }
-.choice { display: block; text-align: start; padding: var(--space-3) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-field); }
+.choice { display: block; place-items: normal; text-align: start; padding: var(--space-3) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-field); }
 .choice:hover:not([disabled]) { background: var(--surface-track); }
 .choice > span { display: block; overflow-wrap: anywhere; }
 .label { font-weight: var(--weight-semibold); }

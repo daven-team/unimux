@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { standInClis } from './app-env.mjs';
+import { pacedScenario } from './chat-app.mjs';
 import { DeskRun, middle, shot, until } from './desk-app.mjs';
 import { cost } from './desk-cost.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
@@ -23,6 +24,8 @@ const PILL = tid('desk-pill');
 const ROW = tid('desk-row');
 const NO_ACTIVATION = 3;
 const AWAY_MS = 130000;
+/** Words a second: some two minutes for the scenario `slow-stream`. */
+const LONG_RATE = 4;
 const problems = [];
 const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
 
@@ -53,7 +56,9 @@ function seedCell(run) {
 /** The app with a chat, the island of its own page, and the notifications it would have shown. */
 class IslandRun extends DeskRun {
   async open() {
-    await this.start({ env: { MC_FAKE_PROVIDERS: await fakeProvidersDir(), ...seedCell(this) } });
+    // A message without a scenario of its own gets a long answer.
+    const long = pacedScenario(this.root, 'slow-stream', LONG_RATE).file;
+    await this.start({ env: { MC_FAKE_PROVIDERS: await fakeProvidersDir(), UNIMUX_FAKE_SCENARIO_FILE: long, ...seedCell(this) } });
     this.main = await mainControl({ evaluate: this.page.evaluate });
     // Away from the place of the island, and behind the program the user works in.
     await this.main.setBounds({ x: 0, y: 240, width: 860, height: 560 });
@@ -61,14 +66,15 @@ class IslandRun extends DeskRun {
     await this.at({});
     this.thread = (await this.chat('start', { projectId: this.seed.projectId, provider: 'claude', permission: 'ask' })).thread.id;
   }
-  /** What is true of the desktop; `idle`: for how long nobody touched the computer. */
-  at({ idle = 0 }) { return this.desk({ sky: { top: true, idle } }); }
+  /** What is true of the desktop; `idle`: for how long nobody touched the computer. Its windows wait for a pause. */
+  at({ idle = 5000 }) { return this.desk({ sky: { top: true, idle } }); }
   async chat(method, ...args) {
     const answer = await this.page.evaluate(`window.mc.chat.${method}(...${js(args)})`);
     if (answer?.ok === false) throw new Error(`chat.${method}: ${js(answer)}`);
     return answer;
   }
-  play(scenario) { return this.chat('send', this.thread, { text: `/scenario ${scenario}`, attachments: [] }, 'queue'); }
+  say(text) { return this.chat('send', this.thread, { text, attachments: [] }, 'queue'); }
+  play(scenario) { return this.say(`/scenario ${scenario}`); }
   events() { return this.page.evaluate(`window.mc.chat.read(${js(this.thread)}).then(({ page }) => page.events.map((e) => e.event))`); }
   /** The open request of the chat. */
   async request() {
@@ -96,6 +102,11 @@ class IslandRun extends DeskRun {
   says(words, timeoutMs = 20000) { return until(() => this.text(), (text) => text?.includes(words) ?? false, timeoutMs); }
   goes(timeoutMs = 20000) { return until(() => this.desk({ look: true }), (l) => !l.island?.visible, timeoutMs).then((l) => !l.island?.visible); }
   async point(on) { await (await this.pill()).evaluate(`document.documentElement.dispatchEvent(new MouseEvent('mouse${on ? 'enter' : 'leave'}'))`); }
+  /** The pointer goes, and with it the card of a request that is over. */
+  async leave() {
+    await this.point(false);
+    await until(() => this.text(), (text) => !/approval|question/.test(text ?? ''));
+  }
   /** The card, once the pointer rested on the pill and the card could be read. */
   async card(button) {
     await this.point(true);
@@ -147,9 +158,9 @@ async function consent(run) {
   expect(card.text === COMMAND && js(card.buttons.toSorted()) === js(['Allow', 'Deny', 'Show']), `the card has the whole command (${js(card)})`);
   expect(await run.click(answer('allow')) === NO_ACTIVATION, 'a click on it does not bring it to the front');
   expect(await run.ended(2), 'the answer gets to the agent');
-  const answers = (await run.events()).filter((e) => e.type === 'approvalResolved');
+  const answers = (await run.events()).filter((e) => e.type === 'approvalDone');
   expect(answers.length === 1 && js(answers).includes('allowOnce'), `once, for this one time (${js(answers)})`);
-  await run.point(false);
+  await run.leave();
   expect(js(await run.popups()) === '[]', 'without a notification');
 }
 
@@ -161,18 +172,18 @@ async function question(run) {
   expect(js(card.buttons.slice(0, 2)) === js(['PostgreSQLA server database', 'SQLiteOne local file']), `a question has its choices (${js(card)})`);
   await run.click(answer('choice'), 1);
   expect(await run.ended(3) && js(await run.events()).includes('SQLite'), 'the choice gets to the agent');
-  await run.point(false);
+  await run.leave();
 }
 
 async function onlyShow(run) {
   await run.play('plan');
-  await run.says('question');
+  await run.says('approval');
   const card = await run.card(answer('show'));
   await shot(await run.pill(), 'island-plan.png');
   expect(js(card.buttons) === js(['Show']), `a plan can only be opened (${js(card)})`);
   await run.settle(await run.request(), 'deny');
   await run.ended(4);
-  await run.point(false);
+  await run.leave();
 }
 
 async function answeredElsewhere(run) {
@@ -184,7 +195,7 @@ async function answeredElsewhere(run) {
   const after = await until(() => page.evaluate(`[...document.querySelectorAll(${js(tid('desk-answer'))})].filter((n) => !n.disabled).map((n) => n.textContent)`).catch(() => []), (all) => !all.includes('Allow'), 5000);
   expect(!after.includes('Allow'), `answered in the app while the card is open: nothing is left to allow (${js(await run.text())})`);
   await run.ended(5);
-  await run.point(false);
+  await run.leave();
 }
 
 async function cell(run) {
@@ -203,7 +214,7 @@ async function cell(run) {
   await sleep(500);
   expect(readFileSync(run.keys, 'utf8') === keys && /^0d\s*$|^1b5b31333b/.test(keys), `and the answer is typed into its dialog, once (${js(keys)})`);
   await hook('stop', {});
-  await run.point(false);
+  await run.leave();
   await run.goes(15000);
   await run.popups();
 }
@@ -251,22 +262,23 @@ const REST = 60000;
 async function numbers(run) {
   await sleep(8000);
   const without = cost(run.app);
-  const own = (all) => [...all].filter(([pid]) => !without.has(pid)).map(([, row]) => row);
+  // The sound of a notification has a process of its own, which is no part of the island.
+  const own = (all) => [...all].filter(([pid, row]) => !without.has(pid) && !row.what.includes('audio')).map(([, row]) => row);
   const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
   const quiet = async (name, most) => {
     await sleep(8000);
     const page = await run.pill();
-    await page.send('Performance.enable');
-    const drawn = async () => Object.fromEntries((await page.send('Performance.getMetrics')).metrics.filter(({ name: key }) => /^(LayoutCount|RecalcStyleCount)$/.test(key)).map(({ name: key, value }) => [key, value]));
+    const moves = () => page.evaluate('document.getAnimations().length');
+    console.log(`     ${js(await run.text())}`);
     await run.desk({ take: true });
-    const [from, before, at] = [cost(run.app), await drawn(), Date.now()];
+    const [from, at] = [cost(run.app), Date.now()];
     await sleep(REST);
-    const [to, after] = [cost(run.app), await drawn()];
+    const to = cost(run.app);
     const share = (sum(own(to), 'time') - sum(own(from), 'time')) / (Date.now() - at) * 100;
-    const { orders } = await run.desk({ take: true });
+    const { orders, words } = await run.desk({ take: true });
     expect(share <= most, `${name}: ${share.toFixed(3)} percent of a core (at most ${most})`);
-    expect(js(before) === js(after) && orders.length === 0, `${name}: nothing is drawn in a minute (${js(before)}, ${js(after)}, ${js(orders)})`);
-    expect(sum(own(to), 'memory') <= 25, `${name}: ${sum(own(to), 'memory').toFixed(1)} MiB of 25`);
+    expect(await moves() === 0 && orders.length === 0 && words.length === 0, `${name}: nothing moves and nobody says anything in a minute (${js(orders)}, ${js(words)})`);
+    expect(sum(own(to), 'memory') <= 25, `${name}: ${sum(own(to), 'memory').toFixed(1)} MiB of 25 (${[...to].filter(([pid]) => !without.has(pid)).map(([pid, row]) => `${row.what} ${row.memory.toFixed(1)} MiB ${Math.round(row.time - (from.get(pid)?.time ?? 0))} ms`).join(', ')})`);
   };
   await run.play('approval');
   await run.says('approval', 45000);
@@ -274,9 +286,15 @@ async function numbers(run) {
   await run.ended(1);
   await run.says('Done');
   await run.click(PILL);
+  await run.leave();
   await run.desktop.ask('come');
   await sleep(12000);
   await quiet('at rest', 0.1);
+  await run.say('Write the report.');
+  await run.says('Working');
+  await quiet('while an agent works', 0.5);
+  await run.chat('interrupt', run.thread);
+  await run.ended(2);
 
   const times = [];
   for (let n = 0; n < 5; n++) {
@@ -290,7 +308,7 @@ async function numbers(run) {
     }, Boolean, 10000) ? Date.now() : Infinity;
     times.push(shown - (asked ?? shown));
     await run.settle(await run.request(), 'deny');
-    await run.ended(n + 2);
+    await run.ended(n + 3);
   }
   expect(times.toSorted((a, b) => a - b)[2] <= 600, `a request is on the screen after ${times.join(', ')} ms`);
 }

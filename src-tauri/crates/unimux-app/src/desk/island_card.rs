@@ -319,7 +319,9 @@ pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
             Drawn::shown(say, Some(say("Chce zmienić pliki", &[])), &text, true)
         }
         ApprovalKind::Plan | ApprovalKind::Permissions => {
-            Drawn::shown(say, Some(say("Czeka na zgodę", &[])), &request.summary, false)
+            // The heading of a plan, without the sign of Markdown.
+            let text = request.summary.trim_start().trim_start_matches('#');
+            Drawn::shown(say, Some(say("Czeka na zgodę", &[])), text, false)
         }
         ApprovalKind::Question => question(ask, say),
     }
