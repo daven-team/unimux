@@ -21,6 +21,7 @@ pub mod ids;
 pub mod jsonrpc;
 pub mod mcp_inject;
 pub mod media;
+mod models;
 pub mod notices;
 pub mod orchestration;
 pub mod pi;
@@ -49,6 +50,7 @@ pub use factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 pub use hosts::{HostKey, HostPool, HostPools};
 pub use ids::*;
 pub use orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
+pub use models::{ModelsListener, ModelsOf, SavedModels};
 pub use service::{
     ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
     WorktreeChosen, WorktreeRemoval,

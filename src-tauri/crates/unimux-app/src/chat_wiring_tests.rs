@@ -114,6 +114,34 @@ fn folder_trust_reads_the_answers_to_the_clis_and_keeps_its_own_in_the_data_fold
 }
 
 #[test]
+fn a_list_of_models_is_shown_to_the_account_it_was_told_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context_in(dir.path(), DevOverrides::default(), json!({ "version": 1, "projects": [] }));
+    let deps = AppChatDeps::new(&ctx);
+    let home = dir.path().join("test-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let sign_in = |uuid: &str| {
+        let config = json!({ "oauthAccount": { "accountUuid": uuid, "emailAddress": format!("{uuid}@example.com") } });
+        std::fs::write(home.join(".claude.json"), config.to_string()).unwrap();
+        deps.account_id(&pid("claude")).unwrap()
+    };
+    let model = unimux_chat::ModelInfo { id: "opus".into(), label: "Opus".into(), ..Default::default() };
+    let first = sign_in("11111111-1111-4111-8111-111111111111");
+    deps.save_models(&pid("claude"), &unimux_chat::ModelsOf::new(None, &first), std::slice::from_ref(&model));
+    let second = sign_in("22222222-2222-4222-8222-222222222222");
+    assert_ne!(first, second);
+    assert_eq!(deps.saved_models(&pid("claude"), &second), None);
+    // Its name is known, so the list waits for the way back.
+    deps.forget_models(&pid("claude"));
+    assert_eq!(deps.saved_models(&pid("claude"), &first).unwrap().models, std::slice::from_ref(&model));
+    // Nobody knows who is signed in to this one.
+    deps.save_models(&pid("pi"), &unimux_chat::ModelsOf::new(None, "a"), &[model]);
+    deps.forget_models(&pid("pi"));
+    assert_eq!(deps.saved_models(&pid("pi"), "a"), None);
+    ctx.saver.stop();
+}
+
+#[test]
 fn the_agent_binary_stands_next_to_the_cli() {
     let dir = tempfile::tempdir().unwrap();
     let file = |name: &str| dir.path().join(format!("{name}{}", std::env::consts::EXE_SUFFIX));

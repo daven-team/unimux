@@ -23,7 +23,7 @@ use tokio::time::timeout;
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedChild, PipedOptions, spawn_piped};
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
-use unimux_providers::{ProviderId, registry};
+use unimux_providers::{ProviderId, is_chat_model, is_effort, registry};
 use uuid::Uuid;
 
 use super::map::{CAPS, ClaudeMapper, UsageMode, UsageTotals, encode_user, model_totals};
@@ -38,6 +38,7 @@ use crate::mcp_inject;
 use crate::notices;
 use crate::service::ChatDeps;
 use crate::store::ChatDirs;
+use crate::thread::{ModelChoice, ModelInfo};
 
 /// The approval tool as the CLI names it.
 const PROMPT_TOOL: &str = "mcp__unimux__approval";
@@ -49,6 +50,9 @@ const STOP_WAIT: Duration = Duration::from_millis(600);
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// The last lines of stderr may arrive after the exit.
 const STDERR_WAIT: Duration = Duration::from_millis(50);
+
+/// The id of the request for what the CLI knows. Its answer is the only way to its models, and changes nothing in the session.
+const HELLO: &str = "unimux-hello";
 
 /// The session a process runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +99,9 @@ pub fn claude_argv(spec: &SessionSpec, files: &ThreadFiles, session: &ClaudeSess
     }
     if let Some(model) = &spec.model {
         add(&["--model", model]);
+    }
+    if let Some(effort) = &spec.effort {
+        add(&["--effort", effort]);
     }
     let mode = match spec.permission {
         PermissionLevel::Ask => "default",
@@ -256,6 +263,33 @@ struct Shared {
     line_bytes: Arc<AtomicUsize>,
     /// The adapter ends the process: that is no event.
     stopping: AtomicBool,
+    /// The models the CLI told, until the actor takes them.
+    models: Mutex<Vec<ModelInfo>>,
+}
+
+/// The models in the answer to [`HELLO`], `None` when `line` is another one. A CLI that does not know the request tells none.
+fn hello_models(line: &str) -> Option<Vec<ModelInfo>> {
+    if !line.contains(HELLO) {
+        return None;
+    }
+    let message = serde_json::from_str::<Value>(line).ok()?;
+    let response = &message["response"];
+    if message["type"] != "control_response" || response["request_id"] != HELLO {
+        return None;
+    }
+    let told = response["response"]["models"].as_array().into_iter().flatten().filter_map(|model| {
+        let id = model["value"].as_str().filter(|id| is_chat_model(id))?;
+        let label = model["displayName"].as_str().map(|name| name.split(" (recommended)").next().unwrap_or(name).trim());
+        let efforts = model["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        Some(ModelInfo {
+            id: id.to_string(),
+            label: label.filter(|name| !name.is_empty()).unwrap_or(id).to_string(),
+            default: id == "default",
+            efforts: efforts.filter(|e| is_effort(e)).map(str::to_string).collect(),
+            ..ModelInfo::default()
+        })
+    });
+    Some(told.collect())
 }
 
 struct Process {
@@ -279,6 +313,10 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
 async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
     let mut lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
+        if let Some(models) = hello_models(&line) {
+            *shared.models.lock() = models;
+            continue;
+        }
         let mapped: Vec<_> = {
             let mut mapper = shared.mapper.lock();
             mapper.count_dropped(lines.skipped());
@@ -398,11 +436,14 @@ impl ProviderAdapter for ClaudeAdapter {
                 skipped: AtomicU64::new(0),
                 line_bytes: Arc::default(),
                 stopping: AtomicBool::new(false),
+                models: Mutex::default(),
             });
             let (lines, queued) = mpsc::unbounded_channel();
             tokio::spawn(write_lines(stdin, queued));
             let reader = tokio::spawn(read_lines(stdout, shared.clone(), thread, events));
             self.process = Some(Process { shared, lines: Some(lines), reader, command });
+            let hello = json!({ "type": "control_request", "request_id": HELLO, "request": { "subtype": "initialize" } });
+            self.write(hello.to_string())?;
             Ok(SessionStarted { provider_session_id: session_id, model, caps: CAPS })
         }
         .boxed()
@@ -460,8 +501,12 @@ impl ProviderAdapter for ClaudeAdapter {
         async { Ok(()) }.boxed()
     }
 
-    fn set_model(&mut self, _model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+    fn set_model(&mut self, _choice: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
         async { Ok(false) }.boxed()
+    }
+
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        self.process.as_ref().map(|p| std::mem::take(&mut *p.shared.models.lock())).unwrap_or_default()
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
@@ -532,6 +577,7 @@ mod tests {
             extra_roots: vec![],
             skill_files: Vec::new(),
             model: None,
+            effort: None,
             permission: PermissionLevel::Ask,
             resume: None,
             fork: false,
@@ -569,6 +615,7 @@ mod tests {
             skipped: AtomicU64::new(0),
             line_bytes: Arc::default(),
             stopping: AtomicBool::new(false),
+            models: Mutex::default(),
         });
         let seen = Seen::new();
         read_lines(stdout, shared, ThreadId("t".into()), seen.clone()).await;

@@ -1008,9 +1008,9 @@ async fn diagnostics_are_redacted_and_keep_the_last_notices() {
 #[tokio::test(start_paused = true)]
 async fn models_and_limits() {
     let h = harness(AdapterCaps::all());
-    let ModelList { source, models, .. } = h.svc.models(&pid("claude")).await;
+    let ModelList { source, models, .. } = h.svc.models(&pid("claude"), true).await;
     assert_eq!(source, ModelSource::Known);
-    assert_eq!(h.svc.models(&pid("gemini")).await, ModelList::default());
+    assert_eq!(h.svc.models(&pid("gemini"), false).await, ModelList::default());
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["default", "fable", "opus", "sonnet", "haiku"]);
     assert!(models[0].default);

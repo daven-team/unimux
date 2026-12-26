@@ -55,6 +55,7 @@ use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_a
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, without_pictures};
 use crate::notices;
+use crate::models::ModelsOf;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::redact::redact;
@@ -64,7 +65,7 @@ use crate::service::{
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
-use crate::thread::{AppAsk, ChatThread, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
+use crate::thread::{AppAsk, ChatThread, ModelChoice, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
@@ -178,7 +179,7 @@ pub(crate) enum Cmd {
     /// [`EDIT_WITHIN`] is over for an edit.
     EditOver,
     SetModel {
-        model: Option<String>,
+        choice: ModelChoice,
         reply: Reply<Result<(), ChatError>>,
     },
     SetPermission {
@@ -576,7 +577,10 @@ enum Phase {
 
 struct Session {
     provider_session_id: String,
-    model: Option<String>,
+    /// The model and the effort it was told to take.
+    asked: ModelChoice,
+    /// What the models its agent tells belong to.
+    models_of: ModelsOf,
     caps: AdapterCaps,
     permission: PermissionLevel,
 }
@@ -741,7 +745,7 @@ struct Actor {
     allowed_tools: SessionAllowList,
     /// Commands that arrived while a session was starting and need the adapter, or while a message waited for its pictures.
     deferred: VecDeque<Cmd>,
-    pending_model: Option<Option<String>>,
+    pending_model: Option<ModelChoice>,
     pending_permission: Option<PermissionLevel>,
     /// What the last session said about pictures: a message that waits for an agent that sees them starts no other one.
     images: Option<bool>,
@@ -1076,9 +1080,9 @@ impl Actor {
                     let _ = reply.send(Ok(()));
                 }
             }
-            Cmd::SetModel { model, reply } => {
-                let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.model != model);
-                self.pending_model = changes.then_some(model);
+            Cmd::SetModel { choice, reply } => {
+                let changes = self.adapter.is_some() && self.session.as_ref().is_some_and(|s| s.asked != choice);
+                self.pending_model = changes.then_some(choice);
                 let _ = reply.send(Ok(()));
             }
             Cmd::SetPermission { level, reply } => {
@@ -1882,17 +1886,18 @@ impl Actor {
         if !self.may_begin(&input, origin) {
             return;
         }
-        if let Some(model) = self.pending_model.take()
+        if let Some(choice) = self.pending_model.take()
             && let Some(adapter) = self.adapter.as_mut()
         {
-            match adapter.set_model(model.clone()).await {
+            match adapter.set_model(choice.clone()).await {
                 Ok(true) => {
                     if let Some(session) = self.session.as_mut() {
-                        session.model = model;
+                        session.asked = choice;
                     }
                 }
                 _ => self.stop_session().await,
             }
+                    self.note_models();
         }
         if let Some(level) = self.pending_permission.take()
             && let Some(adapter) = self.adapter.as_mut()
@@ -2255,6 +2260,7 @@ impl Actor {
             permission: thread.permission,
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
+            effort: thread.effort.clone(),
             instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
             mcp,
             base_env,
@@ -2322,6 +2328,8 @@ impl Actor {
         let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
         let result = self.wait_in_start(adapter.start(spec, sink)).await.flatten();
         let result = match result {
+        let asked = ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
+        let models_of = self.shared.models_of(&spec.provider);
             Ok(_) if self.shared.shutting_down.load(Ordering::SeqCst) => Err(closing()),
             Ok(_) if self.died_while_starting => {
                 Err(ChatError::new(ChatErrorCode::ProcessExited, "the provider process ended while starting"))
@@ -2358,7 +2366,8 @@ impl Actor {
         self.images = started.caps.images;
         self.session = Some(Session {
             provider_session_id: started.provider_session_id.clone(),
-            model: model.clone(),
+            asked,
+            models_of,
             caps: started.caps,
             permission,
         });
@@ -2385,9 +2394,21 @@ impl Actor {
         Ok(())
     }
 
+        self.note_models();
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
     fn start_failed(&mut self, e: &ChatError) {
         let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
+    /// Keeps the models the agent told, for the pickers of all chats.
+    fn note_models(&mut self) {
+        let (Some(adapter), Some(session)) = (self.adapter.as_mut(), &self.session) else { return };
+        let models = adapter.take_models();
+        if !models.is_empty()
+            && let Some(thread) = self.shared.index.get(&self.thread)
+        {
+            self.shared.learn_models(&thread.provider, &session.models_of, models);
+        }
+    }
+
         let keeps = e.code == ChatErrorCode::CapReached || stopped;
         if !keeps {
             self.failure = Some(fail_kind(e.code));
@@ -2959,6 +2980,7 @@ impl Actor {
     fn queued(&mut self, input: UserInput, origin: TurnOrigin) -> QueuedMessage {
         let id = uuid::Uuid::new_v4().to_string();
         if let Some(origin) = automation_origin(origin) {
+        self.note_models();
             self.queued_origins.insert(id.clone(), origin);
         }
         QueuedMessage {
@@ -3503,7 +3525,6 @@ impl Actor {
                         let _ = self.claims.claim(&provider_session_id, self.owner.clone());
                         session.provider_session_id = provider_session_id.clone();
                     }
-                    session.model = model.clone();
                     session.caps = capabilities;
                     self.images = capabilities.images;
                     self.show_unseen();

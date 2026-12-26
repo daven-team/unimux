@@ -579,15 +579,9 @@ impl ProviderService {
         self.status(id.as_str())?.version
     }
 
-    /// The last models the provider's CLI reported (contract `ModelInfo` items); empty when it never did.
-    #[allow(dead_code, reason = "plan 05: chat:models")]
-    pub fn models(&self, id: &str) -> Vec<Value> {
-        self.models.get(id)
-    }
-
-    #[allow(dead_code, reason = "plan 05: chat:models")]
-    pub fn store_models(&self, id: &str, models: Vec<Value>) {
-        self.models.store(id, models, unimux_core::time::now_ms());
+    /// The last models the CLI of each provider reported.
+    pub fn models(&self) -> &ModelStore {
+        &self.models
     }
 
     /// The secrets of the providers (`<data>/providers/vault.json`).

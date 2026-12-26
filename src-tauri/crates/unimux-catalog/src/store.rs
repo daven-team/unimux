@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
+use unimux_providers::is_effort;
 
 use crate::agents::{
     AgentDefinition, KnownNames, PERMISSIONS, UNIMUX_FIELDS_IN_FRONTMATTER, UnimuxAgentFields, read_agent_text, render_agent,
@@ -191,6 +192,8 @@ pub struct LaunchDefaults {
     pub default_permission: String,
     /// Provider id -> model.
     pub provider_models: BTreeMap<String, String>,
+    /// Provider id -> effort.
+    pub provider_efforts: BTreeMap<String, String>,
 }
 
 /// What a session of an agent starts with.
@@ -200,6 +203,8 @@ pub struct LaunchParts {
     pub provider: String,
     /// `None`: the CLI's own default.
     pub model: Option<String>,
+    /// Of [`Self::model`]; `None`: its own default.
+    pub effort: Option<String>,
     /// `ask`, `auto` or `full`.
     pub permission: String,
     pub instructions: String,
@@ -471,7 +476,11 @@ impl CatalogStore {
         let named = |model: Option<String>| model.filter(|m| !m.is_empty() && m != "inherit");
         // The native key holds Claude's aliases, which mean nothing to another provider.
         let native = named(entry.def.model).filter(|_| provider == DEFAULT_PROVIDER);
-        let model = native.or_else(|| named(u.model)).or_else(|| named(defaults.provider_models.get(&provider).cloned()));
+        let own = native.or_else(|| named(u.model));
+        // The user chose the default effort for the default model: another one may not have such a level.
+        let default_effort = defaults.provider_efforts.get(&provider).filter(|_| own.is_none()).cloned();
+        let effort = u.effort.filter(|e| is_effort(e)).or(default_effort);
+        let model = own.or_else(|| named(defaults.provider_models.get(&provider).cloned()));
         let mut permission = match u.permission {
             None => defaults.default_permission.clone(),
             Some(p) if matches!(p.as_str(), "ask" | "auto" | "full") => p,
@@ -493,6 +502,7 @@ impl CatalogStore {
             agent_ref: entry.agent_ref,
             provider,
             model,
+            effort,
             permission,
             instructions: entry.def.instructions,
             skills: u.skills,
@@ -1340,6 +1350,7 @@ mod tests {
         let defaults = LaunchDefaults {
             default_permission: "ask".into(),
             provider_models: [("codex".to_owned(), "gpt-5".to_owned())].into(),
+            ..Default::default()
         };
         let agent = |name: &str, top: &str, unimux: &str| {
             text(name).replace("\n---\nBody", &format!("\n{top}unimux:\n  effort: low\n{unimux}---\nBody"))
@@ -1387,6 +1398,30 @@ mod tests {
         assert_eq!((b.provider.as_str(), b.model.as_deref(), b.permission.as_str()), ("codex", Some("gpt-5"), "ask"));
         assert_eq!((b.instructions.as_str(), b.strict_mcp, b.agents_json), ("", false, None));
         assert_eq!(s.launch_parts("unimux:gone", None, &defaults).unwrap_err().code, CatalogErrorCode::NotFound);
+    }
+
+    #[test]
+    fn the_effort_of_a_file_counts_only_when_it_can_be_one() {
+        let (tmp, s) = store();
+        let of_user = |id: &str, value: &str| [(id.to_owned(), value.to_owned())].into();
+        let defaults = LaunchDefaults {
+            provider_models: of_user("codex", "gpt-5"),
+            provider_efforts: of_user("codex", "high"),
+            ..Default::default()
+        };
+        let effort = |unimux: &str| {
+            let text = text("e").replace("\n---\nBody", &format!("\nunimux:\n  provider: codex\n{unimux}---\nBody"));
+            write(&tmp, "proj/.claude/agents/e.md", text);
+            let problems = codes(&s.read_agent("project:p1:e").unwrap());
+            (s.launch_parts("project:p1:e", None, &defaults).unwrap().effort, problems)
+        };
+        assert_eq!(effort("  effort: low\n"), (Some("low".into()), vec![]));
+        assert_eq!(effort(""), (Some("high".into()), vec![]));
+        assert_eq!(effort("  model: gpt-5-mini\n"), (None, vec![]), "the default effort is of the default model");
+        for bad in ["--dangerously-skip-permissions", "\"low; rm -rf ~\"", "High"] {
+            let read = effort(&format!("  model: gpt-5-mini\n  effort: {bad}\n"));
+            assert_eq!(read, (None, vec![ProblemCode::BadEffort]), "{bad}");
+        }
     }
 
     /// An unknown level never becomes more than "ask"; a project file cannot get around the cap by leaving the level out.

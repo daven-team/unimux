@@ -52,18 +52,18 @@
 {"language":"es","key":"Przesuń wcześniej","params":{},"out":"Mover antes"}
 {"language":"fr","key":"Przesuń wcześniej","params":{},"out":"Déplacer avant"}
 {"language":"pt","key":"Przesuń wcześniej","params":{},"out":"Mover para antes"}
-{"language":"en","key":"Szukaj skrótu…","params":{},"out":"Search shortcuts…"}
-{"language":"pl","key":"Szukaj skrótu…","params":{},"out":"Szukaj skrótu…"}
-{"language":"de","key":"Szukaj skrótu…","params":{},"out":"Kürzel suchen …"}
-{"language":"es","key":"Szukaj skrótu…","params":{},"out":"Buscar atajos…"}
-{"language":"fr","key":"Szukaj skrótu…","params":{},"out":"Rechercher un raccourci…"}
-{"language":"pt","key":"Szukaj skrótu…","params":{},"out":"Pesquisar atalhos…"}
-{"language":"en","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"The work did not finish in time for the update. Install it with the button in the status bar."}
-{"language":"pl","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce."}
-{"language":"de","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"Die Arbeit wurde nicht rechtzeitig fertig. Installiere das Update mit der Schaltfläche in der Statusleiste."}
-{"language":"es","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"El trabajo no terminó a tiempo para la actualización. Instálala con el botón de la barra de estado."}
-{"language":"fr","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"Le travail ne s’est pas terminé à temps pour la mise à jour. Installez-la avec le bouton de la barre d’état."}
-{"language":"pt","key":"Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.","params":{},"out":"O trabalho não terminou a tempo da atualização. Instale-a com o botão da barra de estado."}
+{"language":"en","key":"Przywróć wszystkie domyślne","params":{},"out":"Restore all defaults"}
+{"language":"pl","key":"Przywróć wszystkie domyślne","params":{},"out":"Przywróć wszystkie domyślne"}
+{"language":"de","key":"Przywróć wszystkie domyślne","params":{},"out":"Alle Standardwerte wiederherstellen"}
+{"language":"es","key":"Przywróć wszystkie domyślne","params":{},"out":"Restaurar todos los valores predeterminados"}
+{"language":"fr","key":"Przywróć wszystkie domyślne","params":{},"out":"Rétablir toutes les valeurs par défaut"}
+{"language":"pt","key":"Przywróć wszystkie domyślne","params":{},"out":"Repor todos os predefinidos"}
+{"language":"en","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"The update is no longer ready to install."}
+{"language":"pl","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"Aktualizacja nie jest już gotowa do instalacji."}
+{"language":"de","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"Das Update ist nicht mehr installationsbereit."}
+{"language":"es","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"La actualización ya no está lista para instalarse."}
+{"language":"fr","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"La mise à jour n’est plus prête à être installée."}
+{"language":"pt","key":"Aktualizacja nie jest już gotowa do instalacji.","params":{},"out":"A atualização já não está pronta para instalar."}
 {"language":"en","key":"Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.","params":{"variable":"v11"},"out":"Skipped the MCP server {name}: the secret v11 cannot be read. Type it again in the server's settings."}
 {"language":"pl","key":"Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.","params":{"variable":"v11"},"out":"Pominięto serwer MCP {name}: nie można odczytać sekretu v11. Wpisz go ponownie w ustawieniach serwera."}
 {"language":"de","key":"Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.","params":{"variable":"v11"},"out":"MCP-Server {name} übersprungen: Das Geheimnis v11 kann nicht gelesen werden. Gib es in den Einstellungen des Servers erneut ein."}
@@ -76,18 +76,18 @@
 {"language":"es","key":"Skróty klawiszowe","params":{},"out":"Atajos de teclado"}
 {"language":"fr","key":"Skróty klawiszowe","params":{},"out":"Raccourcis clavier"}
 {"language":"pt","key":"Skróty klawiszowe","params":{},"out":"Atalhos de teclado"}
-{"language":"en","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Run the routines of the schedule"}
-{"language":"pl","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Uruchamiaj zadania z harmonogramu"}
-{"language":"de","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Routinen des Zeitplans ausführen"}
-{"language":"es","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Ejecutar las rutinas de la programación"}
-{"language":"fr","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Exécuter les routines de la planification"}
-{"language":"pt","key":"Uruchamiaj zadania z harmonogramu","params":{},"out":"Executar as rotinas do agendamento"}
-{"language":"en","key":"Duża","params":{},"out":"Large"}
-{"language":"pl","key":"Duża","params":{},"out":"Duża"}
-{"language":"de","key":"Duża","params":{},"out":"Groß"}
-{"language":"es","key":"Duża","params":{},"out":"Grande"}
-{"language":"fr","key":"Duża","params":{},"out":"Grande"}
-{"language":"pt","key":"Duża","params":{},"out":"Grande"}
+{"language":"en","key":"Otwórz harmonogram","params":{},"out":"Open the schedule"}
+{"language":"pl","key":"Otwórz harmonogram","params":{},"out":"Otwórz harmonogram"}
+{"language":"de","key":"Otwórz harmonogram","params":{},"out":"Zeitplan öffnen"}
+{"language":"es","key":"Otwórz harmonogram","params":{},"out":"Abrir la programación"}
+{"language":"fr","key":"Otwórz harmonogram","params":{},"out":"Ouvrir la planification"}
+{"language":"pt","key":"Otwórz harmonogram","params":{},"out":"Abrir o agendamento"}
+{"language":"en","key":"Wysoka","params":{},"out":"Tall"}
+{"language":"pl","key":"Wysoka","params":{},"out":"Wysoka"}
+{"language":"de","key":"Wysoka","params":{},"out":"Hoch"}
+{"language":"es","key":"Wysoka","params":{},"out":"Alta"}
+{"language":"fr","key":"Wysoka","params":{},"out":"Haute"}
+{"language":"pt","key":"Wysoka","params":{},"out":"Alto"}
 {"language":"en","key":"Komórka dopiero się uruchamia - upuść ścieżkę ponownie za chwilę.","params":{},"out":"The cell is still starting - drop the path again in a moment."}
 {"language":"pl","key":"Komórka dopiero się uruchamia - upuść ścieżkę ponownie za chwilę.","params":{},"out":"Komórka dopiero się uruchamia - upuść ścieżkę ponownie za chwilę."}
 {"language":"de","key":"Komórka dopiero się uruchamia - upuść ścieżkę ponownie za chwilę.","params":{},"out":"Die Zelle startet noch - lege den Pfad gleich noch einmal ab."}
@@ -124,36 +124,36 @@
 {"language":"es","key":"Poczekaj do końca tury","params":{},"out":"Esperar al final del turno"}
 {"language":"fr","key":"Poczekaj do końca tury","params":{},"out":"Attendre la fin du tour"}
 {"language":"pt","key":"Poczekaj do końca tury","params":{},"out":"Esperar pelo fim do turno"}
-{"language":"en","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agents waiting for your answer (v21)"}
-{"language":"pl","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agenci czekający na Twoją odpowiedź (v21)"}
-{"language":"de","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agenten, die auf deine Antwort warten (v21)"}
-{"language":"es","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agentes esperando tu respuesta (v21)"}
-{"language":"fr","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agents en attente de votre réponse (v21)"}
-{"language":"pt","key":"Agenci czekający na Twoją odpowiedź ({count})","params":{"count":"v21"},"out":"Agentes à espera da sua resposta (v21)"}
-{"language":"en","key":"Nie zainstalowano","params":{},"out":"Not installed"}
-{"language":"pl","key":"Nie zainstalowano","params":{},"out":"Nie zainstalowano"}
-{"language":"de","key":"Nie zainstalowano","params":{},"out":"Nicht installiert"}
-{"language":"es","key":"Nie zainstalowano","params":{},"out":"No instalado"}
-{"language":"fr","key":"Nie zainstalowano","params":{},"out":"Non installé"}
-{"language":"pt","key":"Nie zainstalowano","params":{},"out":"Não instalado"}
-{"language":"en","key":"Zaloguj","params":{},"out":"Sign in"}
-{"language":"pl","key":"Zaloguj","params":{},"out":"Zaloguj"}
-{"language":"de","key":"Zaloguj","params":{},"out":"Anmelden"}
-{"language":"es","key":"Zaloguj","params":{},"out":"Iniciar sesión"}
-{"language":"fr","key":"Zaloguj","params":{},"out":"Se connecter"}
-{"language":"pt","key":"Zaloguj","params":{},"out":"Iniciar sessão"}
+{"language":"en","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"I will wait for your answer at most v21 min, then the update interrupts their question."}
+{"language":"pl","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"Poczekam na Twoją odpowiedź najwyżej v21 min, potem aktualizacja przerwie ich pytanie."}
+{"language":"de","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"Ich warte höchstens v21 Min. auf deine Antwort, dann unterbricht das Update ihre Frage."}
+{"language":"es","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"Esperaré tu respuesta como máximo v21 min; después la actualización interrumpirá su pregunta."}
+{"language":"fr","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"J’attendrai votre réponse au plus v21 min, puis la mise à jour interrompra leur question."}
+{"language":"pt","key":"Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.","params":{"minutes":"v21"},"out":"Vou esperar pela sua resposta no máximo v21 min; depois a atualização interrompe a pergunta."}
+{"language":"en","key":"Dostępna aktualizacja","params":{},"out":"Update available"}
+{"language":"pl","key":"Dostępna aktualizacja","params":{},"out":"Dostępna aktualizacja"}
+{"language":"de","key":"Dostępna aktualizacja","params":{},"out":"Update verfügbar"}
+{"language":"es","key":"Dostępna aktualizacja","params":{},"out":"Actualización disponible"}
+{"language":"fr","key":"Dostępna aktualizacja","params":{},"out":"Mise à jour disponible"}
+{"language":"pt","key":"Dostępna aktualizacja","params":{},"out":"Atualização disponível"}
+{"language":"en","key":"Wyloguj","params":{},"out":"Sign out"}
+{"language":"pl","key":"Wyloguj","params":{},"out":"Wyloguj"}
+{"language":"de","key":"Wyloguj","params":{},"out":"Abmelden"}
+{"language":"es","key":"Wyloguj","params":{},"out":"Cerrar sesión"}
+{"language":"fr","key":"Wyloguj","params":{},"out":"Se déconnecter"}
+{"language":"pt","key":"Wyloguj","params":{},"out":"Terminar sessão"}
 {"language":"en","key":"Brak agentów","params":{},"out":"No agents"}
 {"language":"pl","key":"Brak agentów","params":{},"out":"Brak agentów"}
 {"language":"de","key":"Brak agentów","params":{},"out":"Keine Agenten"}
 {"language":"es","key":"Brak agentów","params":{},"out":"Sin agentes"}
 {"language":"fr","key":"Brak agentów","params":{},"out":"Aucun agent"}
 {"language":"pt","key":"Brak agentów","params":{},"out":"Sem agentes"}
-{"language":"en","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"The sign-in starts in a moment…"}
-{"language":"pl","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"Za chwilę uruchomi się logowanie…"}
-{"language":"de","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"Die Anmeldung startet gleich…"}
-{"language":"es","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"El inicio de sesión empezará en un momento…"}
-{"language":"fr","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"La connexion démarre dans un instant…"}
-{"language":"pt","key":"Za chwilę uruchomi się logowanie…","params":{},"out":"O início de sessão começa daqui a pouco…"}
+{"language":"en","key":"Dodaj konto","params":{},"out":"Add account"}
+{"language":"pl","key":"Dodaj konto","params":{},"out":"Dodaj konto"}
+{"language":"de","key":"Dodaj konto","params":{},"out":"Konto hinzufügen"}
+{"language":"es","key":"Dodaj konto","params":{},"out":"Añadir cuenta"}
+{"language":"fr","key":"Dodaj konto","params":{},"out":"Ajouter un compte"}
+{"language":"pt","key":"Dodaj konto","params":{},"out":"Adicionar conta"}
 {"language":"en","key":"Wgraj własną ikonę","params":{},"out":"Upload custom icon"}
 {"language":"pl","key":"Wgraj własną ikonę","params":{},"out":"Wgraj własną ikonę"}
 {"language":"de","key":"Wgraj własną ikonę","params":{},"out":"Eigenes Symbol hochladen"}
@@ -184,18 +184,18 @@
 {"language":"es","key":"Nie znaleziono polecenia „{command}”. Zainstaluj {name} albo użyj innego profilu.","params":{"name":"v30"},"out":"No se encontró el comando «{command}». Instala v30 o usa otro perfil."}
 {"language":"fr","key":"Nie znaleziono polecenia „{command}”. Zainstaluj {name} albo użyj innego profilu.","params":{"name":"v30"},"out":"La commande « {command} » est introuvable. Installez v30 ou utilisez un autre profil."}
 {"language":"pt","key":"Nie znaleziono polecenia „{command}”. Zainstaluj {name} albo użyj innego profilu.","params":{"name":"v30"},"out":"O comando «{command}» não foi encontrado. Instale v30 ou use outro perfil."}
-{"language":"en","key":"Konto GitHub: {login}","params":{},"out":"GitHub account: {login}"}
-{"language":"pl","key":"Konto GitHub: {login}","params":{},"out":"Konto GitHub: {login}"}
-{"language":"de","key":"Konto GitHub: {login}","params":{},"out":"GitHub-Konto: {login}"}
-{"language":"es","key":"Konto GitHub: {login}","params":{},"out":"Cuenta de GitHub: {login}"}
-{"language":"fr","key":"Konto GitHub: {login}","params":{},"out":"Compte GitHub : {login}"}
-{"language":"pt","key":"Konto GitHub: {login}","params":{},"out":"Conta do GitHub: {login}"}
-{"language":"en","key":"Panel „Monitor”","params":{},"out":"The “Monitor” panel"}
-{"language":"pl","key":"Panel „Monitor”","params":{},"out":"Panel „Monitor”"}
-{"language":"de","key":"Panel „Monitor”","params":{},"out":"Bereich „Monitor“"}
-{"language":"es","key":"Panel „Monitor”","params":{},"out":"Panel «Monitor»"}
-{"language":"fr","key":"Panel „Monitor”","params":{},"out":"Panneau « Moniteur »"}
-{"language":"pt","key":"Panel „Monitor”","params":{},"out":"Painel “Monitor”"}
+{"language":"en","key":"Zalogowano do GitHuba","params":{},"out":"Signed in to GitHub"}
+{"language":"pl","key":"Zalogowano do GitHuba","params":{},"out":"Zalogowano do GitHuba"}
+{"language":"de","key":"Zalogowano do GitHuba","params":{},"out":"Bei GitHub angemeldet"}
+{"language":"es","key":"Zalogowano do GitHuba","params":{},"out":"Sesión iniciada en GitHub"}
+{"language":"fr","key":"Zalogowano do GitHuba","params":{},"out":"Connecté à GitHub"}
+{"language":"pt","key":"Zalogowano do GitHuba","params":{},"out":"Sessão iniciada no GitHub"}
+{"language":"en","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"Remove the page “v32”?"}
+{"language":"pl","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"Usunąć stronę „v32”?"}
+{"language":"de","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"Seite „v32“ entfernen?"}
+{"language":"es","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"¿Quitar la página «v32»?"}
+{"language":"fr","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"Retirer la page « v32 » ?"}
+{"language":"pt","key":"Usunąć stronę „{title}”?","params":{"title":"v32"},"out":"Remover a página “v32”?"}
 {"language":"en","key":"Projekt to folder, w którym będą pracować Twoi agenci.","params":{},"out":"A project is a folder where your agents will work."}
 {"language":"pl","key":"Projekt to folder, w którym będą pracować Twoi agenci.","params":{},"out":"Projekt to folder, w którym będą pracować Twoi agenci."}
 {"language":"de","key":"Projekt to folder, w którym będą pracować Twoi agenci.","params":{},"out":"Ein Projekt ist ein Ordner, in dem deine Agenten arbeiten."}
@@ -208,12 +208,12 @@
 {"language":"es","key":"Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.","params":{},"out":"Genera una clave nueva o añade una existente desde un archivo o como texto pegado. Después copia la clave pública en authorized_keys del servidor."}
 {"language":"fr","key":"Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.","params":{},"out":"Générez une nouvelle clé ou ajoutez-en une existante depuis un fichier ou en collant son texte. Copiez ensuite la clé publique dans authorized_keys sur le serveur."}
 {"language":"pt","key":"Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.","params":{},"out":"Gere uma chave nova ou adicione uma existente a partir de um ficheiro ou como texto colado. Depois copie a chave pública para authorized_keys no servidor."}
-{"language":"en","key":"Pytanie agenta","params":{},"out":"Agent question"}
-{"language":"pl","key":"Pytanie agenta","params":{},"out":"Pytanie agenta"}
-{"language":"de","key":"Pytanie agenta","params":{},"out":"Frage eines Agenten"}
-{"language":"es","key":"Pytanie agenta","params":{},"out":"Pregunta de un agente"}
-{"language":"fr","key":"Pytanie agenta","params":{},"out":"Question d'un agent"}
-{"language":"pt","key":"Pytanie agenta","params":{},"out":"Pergunta de um agente"}
+{"language":"en","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Without an answer within 2 minutes the agent does not do this and is told that nobody answered."}
+{"language":"pl","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział."}
+{"language":"de","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Ohne Antwort innerhalb von 2 Minuten tut der Agent das nicht und erfährt, dass niemand geantwortet hat."}
+{"language":"es","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Sin respuesta en 2 minutos, el agente no lo hace y se le avisa de que nadie ha respondido."}
+{"language":"fr","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Sans réponse dans les 2 minutes, l'agent ne le fait pas et apprend que personne n'a répondu."}
+{"language":"pt","key":"Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.","params":{},"out":"Sem resposta em 2 minutos, o agente não o faz e fica a saber que ninguém respondeu."}
 {"language":"en","key":"Brak zapisanych rozmów Claude/Codex dla tego folderu.","params":{},"out":"No saved Claude/Codex conversations for this folder."}
 {"language":"pl","key":"Brak zapisanych rozmów Claude/Codex dla tego folderu.","params":{},"out":"Brak zapisanych rozmów Claude/Codex dla tego folderu."}
 {"language":"de","key":"Brak zapisanych rozmów Claude/Codex dla tego folderu.","params":{},"out":"Keine gespeicherten Claude-/Codex-Gespräche für diesen Ordner."}
@@ -232,60 +232,66 @@
 {"language":"es","key":"Czekają na Ciebie w {project} ({count}): {names}","params":{"project":"v38","count":"v38","names":"v38"},"out":"v38 agentes te necesitan en v38: v38"}
 {"language":"fr","key":"Czekają na Ciebie w {project} ({count}): {names}","params":{"project":"v38","count":"v38","names":"v38"},"out":"v38 agents ont besoin de vous dans v38 : v38"}
 {"language":"pt","key":"Czekają na Ciebie w {project} ({count}): {names}","params":{"project":"v38","count":"v38","names":"v38"},"out":"v38 agentes precisam de si em v38: v38"}
-{"language":"en","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Keys deleted so far: v39. Some matching keys still exist."}
-{"language":"pl","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Usunięto już kluczy: v39. Część pasujących kluczy wciąż istnieje."}
-{"language":"de","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Bisher gelöschte Schlüssel: v39. Einige passende Schlüssel gibt es noch."}
-{"language":"es","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Claves eliminadas hasta ahora: v39. Aún quedan claves que coinciden."}
-{"language":"fr","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Clés supprimées jusqu'ici : v39. Certaines clés correspondantes existent encore."}
-{"language":"pt","key":"Usunięto już kluczy: {count}. Część pasujących kluczy wciąż istnieje.","params":{"count":"v39"},"out":"Chaves eliminadas até agora: v39. Ainda existem chaves correspondentes."}
+{"language":"en","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Open the key browser"}
+{"language":"pl","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Otwórz przeglądarkę kluczy"}
+{"language":"de","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Schlüssel-Browser öffnen"}
+{"language":"es","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Abrir el navegador de claves"}
+{"language":"fr","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Ouvrir le navigateur de clés"}
+{"language":"pt","key":"Otwórz przeglądarkę kluczy","params":{},"out":"Abrir o navegador de chaves"}
+{"language":"en","key":"Filtruj","params":{},"out":"Filter"}
+{"language":"pl","key":"Filtruj","params":{},"out":"Filtruj"}
+{"language":"de","key":"Filtruj","params":{},"out":"Filtern"}
+{"language":"es","key":"Filtruj","params":{},"out":"Filtrar"}
+{"language":"fr","key":"Filtruj","params":{},"out":"Filtrer"}
+{"language":"pt","key":"Filtruj","params":{},"out":"Filtrar"}
 {"language":"en","key":"Nie ma takiego folderu","params":{},"out":"There is no such folder"}
 {"language":"pl","key":"Nie ma takiego folderu","params":{},"out":"Nie ma takiego folderu"}
 {"language":"de","key":"Nie ma takiego folderu","params":{},"out":"Diesen Ordner gibt es nicht"}
 {"language":"es","key":"Nie ma takiego folderu","params":{},"out":"No existe esa carpeta"}
 {"language":"fr","key":"Nie ma takiego folderu","params":{},"out":"Ce dossier n'existe pas"}
 {"language":"pt","key":"Nie ma takiego folderu","params":{},"out":"Essa pasta não existe"}
-{"language":"en","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Insert prompt “v41”"}
-{"language":"pl","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Wstaw prompt „v41”"}
-{"language":"de","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Prompt „v41“ einfügen"}
-{"language":"es","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Insertar el prompt «v41»"}
-{"language":"fr","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Insérer le prompt « v41 »"}
-{"language":"pt","key":"Wstaw prompt „{name}”","params":{"name":"v41"},"out":"Inserir o prompt «v41»"}
+{"language":"en","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Insert prompt “v42”"}
+{"language":"pl","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Wstaw prompt „v42”"}
+{"language":"de","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Prompt „v42“ einfügen"}
+{"language":"es","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Insertar el prompt «v42»"}
+{"language":"fr","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Insérer le prompt « v42 »"}
+{"language":"pt","key":"Wstaw prompt „{name}”","params":{"name":"v42"},"out":"Inserir o prompt «v42»"}
 {"language":"en","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"Tracking of the remote branch will be set up as well."}
 {"language":"pl","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"Ustawione zostanie też śledzenie gałęzi zdalnej."}
 {"language":"de","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"Außerdem wird die Verfolgung des Remote-Branches eingerichtet."}
 {"language":"es","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"También se configurará el seguimiento de la rama remota."}
 {"language":"fr","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"Le suivi de la branche distante sera aussi configuré."}
 {"language":"pt","key":"Ustawione zostanie też śledzenie gałęzi zdalnej.","params":{},"out":"O acompanhamento do ramo remoto também será configurado."}
-{"language":"en","key":"Otwórz stronę instalacji","params":{},"out":"Open the install page"}
-{"language":"pl","key":"Otwórz stronę instalacji","params":{},"out":"Otwórz stronę instalacji"}
-{"language":"de","key":"Otwórz stronę instalacji","params":{},"out":"Installationsseite öffnen"}
-{"language":"es","key":"Otwórz stronę instalacji","params":{},"out":"Abrir la página de instalación"}
-{"language":"fr","key":"Otwórz stronę instalacji","params":{},"out":"Ouvrir la page d'installation"}
-{"language":"pt","key":"Otwórz stronę instalacji","params":{},"out":"Abrir a página de instalação"}
-{"language":"en","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Several agents are named \"v44\". Which one?"}
-{"language":"pl","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Kilku agentów nazywa się „v44”. Którego wybrać?"}
-{"language":"de","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Mehrere Agenten heißen „v44“. Welcher ist gemeint?"}
-{"language":"es","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Varios agentes se llaman «v44». ¿Cuál?"}
-{"language":"fr","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Plusieurs agents s’appellent « v44 ». Lequel ?"}
-{"language":"pt","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v44"},"out":"Vários agentes chamam-se \"v44\". Qual?"}
-{"language":"en","key":"Instaluję {name}…","params":{"name":"v45"},"out":"Installing v45…"}
-{"language":"pl","key":"Instaluję {name}…","params":{"name":"v45"},"out":"Instaluję v45…"}
-{"language":"de","key":"Instaluję {name}…","params":{"name":"v45"},"out":"v45 wird installiert…"}
-{"language":"es","key":"Instaluję {name}…","params":{"name":"v45"},"out":"Instalando v45…"}
-{"language":"fr","key":"Instaluję {name}…","params":{"name":"v45"},"out":"Installation de v45…"}
-{"language":"pt","key":"Instaluję {name}…","params":{"name":"v45"},"out":"A instalar v45…"}
-{"language":"en","key":"Nowy element","params":{},"out":"New item"}
-{"language":"pl","key":"Nowy element","params":{},"out":"Nowy element"}
-{"language":"de","key":"Nowy element","params":{},"out":"Neues Element"}
-{"language":"es","key":"Nowy element","params":{},"out":"Nuevo elemento"}
-{"language":"fr","key":"Nowy element","params":{},"out":"Nouvel élément"}
-{"language":"pt","key":"Nowy element","params":{},"out":"Novo elemento"}
-{"language":"en","key":"Przez CLI","params":{},"out":"By the CLI"}
-{"language":"pl","key":"Przez CLI","params":{},"out":"Przez CLI"}
-{"language":"de","key":"Przez CLI","params":{},"out":"Durch die CLI"}
-{"language":"es","key":"Przez CLI","params":{},"out":"Por la CLI"}
-{"language":"fr","key":"Przez CLI","params":{},"out":"Par la CLI"}
-{"language":"pt","key":"Przez CLI","params":{},"out":"Pela CLI"}
+{"language":"en","key":"Instalacja ręczna","params":{},"out":"Manual install"}
+{"language":"pl","key":"Instalacja ręczna","params":{},"out":"Instalacja ręczna"}
+{"language":"de","key":"Instalacja ręczna","params":{},"out":"Manuelle Installation"}
+{"language":"es","key":"Instalacja ręczna","params":{},"out":"Instalación manual"}
+{"language":"fr","key":"Instalacja ręczna","params":{},"out":"Installation manuelle"}
+{"language":"pt","key":"Instalacja ręczna","params":{},"out":"Instalação manual"}
+{"language":"en","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Several agents are named \"v45\". Which one?"}
+{"language":"pl","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Kilku agentów nazywa się „v45”. Którego wybrać?"}
+{"language":"de","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Mehrere Agenten heißen „v45“. Welcher ist gemeint?"}
+{"language":"es","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Varios agentes se llaman «v45». ¿Cuál?"}
+{"language":"fr","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Plusieurs agents s’appellent « v45 ». Lequel ?"}
+{"language":"pt","key":"Kilku agentów nazywa się „{name}”. Którego wybrać?","params":{"name":"v45"},"out":"Vários agentes chamam-se \"v45\". Qual?"}
+{"language":"en","key":"Instaluję {name}…","params":{"name":"v46"},"out":"Installing v46…"}
+{"language":"pl","key":"Instaluję {name}…","params":{"name":"v46"},"out":"Instaluję v46…"}
+{"language":"de","key":"Instaluję {name}…","params":{"name":"v46"},"out":"v46 wird installiert…"}
+{"language":"es","key":"Instaluję {name}…","params":{"name":"v46"},"out":"Instalando v46…"}
+{"language":"fr","key":"Instaluję {name}…","params":{"name":"v46"},"out":"Installation de v46…"}
+{"language":"pt","key":"Instaluję {name}…","params":{"name":"v46"},"out":"A instalar v46…"}
+{"language":"en","key":"Dodaj na początek","params":{},"out":"Push left"}
+{"language":"pl","key":"Dodaj na początek","params":{},"out":"Dodaj na początek"}
+{"language":"de","key":"Dodaj na początek","params":{},"out":"Links anfügen"}
+{"language":"es","key":"Dodaj na początek","params":{},"out":"Añadir al principio"}
+{"language":"fr","key":"Dodaj na początek","params":{},"out":"Ajouter au début"}
+{"language":"pt","key":"Dodaj na początek","params":{},"out":"Adicionar ao início"}
+{"language":"en","key":"Przez unimux","params":{},"out":"By unimux"}
+{"language":"pl","key":"Przez unimux","params":{},"out":"Przez unimux"}
+{"language":"de","key":"Przez unimux","params":{},"out":"Durch unimux"}
+{"language":"es","key":"Przez unimux","params":{},"out":"Por unimux"}
+{"language":"fr","key":"Przez unimux","params":{},"out":"Par unimux"}
+{"language":"pt","key":"Przez unimux","params":{},"out":"Pelo unimux"}
 {"language":"en","key":"Napisz do grupy albo do jednej osoby: @{name}","params":{},"out":"Write to the group or to one of them: @{name}"}
 {"language":"pl","key":"Napisz do grupy albo do jednej osoby: @{name}","params":{},"out":"Napisz do grupy albo do jednej osoby: @{name}"}
 {"language":"de","key":"Napisz do grupy albo do jednej osoby: @{name}","params":{},"out":"Schreib der Gruppe oder nur einem: @{name}"}
@@ -310,12 +316,12 @@
 {"language":"es","key":"Zaproponuj, co warto śledzić w tym projekcie.","params":{},"out":"Propón qué vale la pena seguir en este proyecto."}
 {"language":"fr","key":"Zaproponuj, co warto śledzić w tym projekcie.","params":{},"out":"Propose ce qui mérite d'être suivi dans ce projet."}
 {"language":"pt","key":"Zaproponuj, co warto śledzić w tym projekcie.","params":{},"out":"Propõe o que vale a pena acompanhar neste projeto."}
-{"language":"en","key":"klucz i hasło","params":{},"out":"key and password"}
-{"language":"pl","key":"klucz i hasło","params":{},"out":"klucz i hasło"}
-{"language":"de","key":"klucz i hasło","params":{},"out":"Schlüssel und Passwort"}
-{"language":"es","key":"klucz i hasło","params":{},"out":"clave y contraseña"}
-{"language":"fr","key":"klucz i hasło","params":{},"out":"clé et mot de passe"}
-{"language":"pt","key":"klucz i hasło","params":{},"out":"chave e palavra-passe"}
+{"language":"en","key":"klucz","params":{},"out":"key"}
+{"language":"pl","key":"klucz","params":{},"out":"klucz"}
+{"language":"de","key":"klucz","params":{},"out":"Schlüssel"}
+{"language":"es","key":"klucz","params":{},"out":"clave"}
+{"language":"fr","key":"klucz","params":{},"out":"clé"}
+{"language":"pt","key":"klucz","params":{},"out":"chave"}
 {"language":"en","key":"Testuj","params":{},"out":"Test"}
 {"language":"pl","key":"Testuj","params":{},"out":"Testuj"}
 {"language":"de","key":"Testuj","params":{},"out":"Testen"}
@@ -328,36 +334,30 @@
 {"language":"es","key":"Nie ma już tego pliku albo folderu.","params":{},"out":"Este archivo o carpeta ya no existe."}
 {"language":"fr","key":"Nie ma już tego pliku albo folderu.","params":{},"out":"Ce fichier ou ce dossier n'existe plus."}
 {"language":"pt","key":"Nie ma już tego pliku albo folderu.","params":{},"out":"Este ficheiro ou pasta já não existe."}
-{"language":"en","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"Could not read the list of secrets."}
-{"language":"pl","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"Nie udało się odczytać listy sekretów."}
-{"language":"de","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"Die Liste der Geheimnisse konnte nicht gelesen werden."}
-{"language":"es","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"No se pudo leer la lista de secretos."}
-{"language":"fr","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"Impossible de lire la liste des secrets."}
-{"language":"pt","key":"Nie udało się odczytać listy sekretów.","params":{},"out":"Não foi possível ler a lista de segredos."}
-{"language":"en","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"There is no remote repository this branch can be pushed to."}
-{"language":"pl","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź."}
-{"language":"de","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Es gibt kein Remote-Repository, an das dieser Branch gepusht werden kann."}
-{"language":"es","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"No hay un repositorio remoto al que se pueda enviar esta rama."}
-{"language":"fr","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Aucun dépôt distant ne peut recevoir cette branche."}
-{"language":"pt","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Não há nenhum repositório remoto para onde este ramo possa ser enviado."}
-{"language":"en","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Skill not found: v57"}
-{"language":"pl","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Nie znaleziono umiejętności: v57"}
-{"language":"de","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Skill nicht gefunden: v57"}
-{"language":"es","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Habilidad no encontrada: v57"}
-{"language":"fr","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Compétence introuvable : v57"}
-{"language":"pt","key":"Nie znaleziono umiejętności: {detail}","params":{"detail":"v57"},"out":"Habilidade não encontrada: v57"}
+{"language":"en","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56: the secret v56 cannot be read. Type it again in the provider's settings."}
+{"language":"pl","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56: nie można odczytać sekretu v56. Wpisz go ponownie w ustawieniach dostawcy."}
+{"language":"de","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56: Das Geheimnis v56 kann nicht gelesen werden. Gib es in den Einstellungen des Anbieters erneut ein."}
+{"language":"es","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56: no se puede leer el secreto v56. Escríbelo de nuevo en los ajustes del proveedor."}
+{"language":"fr","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56 : le secret v56 ne peut pas être lu. Saisissez-le à nouveau dans les réglages du fournisseur."}
+{"language":"pt","key":"{name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach dostawcy.","params":{"name":"v56","variable":"v56"},"out":"v56: não é possível ler o segredo v56. Escreva-o novamente nas definições do fornecedor."}
+{"language":"en","key":"Szuka w plikach","params":{},"out":"Searching the files"}
+{"language":"pl","key":"Szuka w plikach","params":{},"out":"Szuka w plikach"}
+{"language":"de","key":"Szuka w plikach","params":{},"out":"Sucht in den Dateien"}
+{"language":"es","key":"Szuka w plikach","params":{},"out":"Buscando en los archivos"}
+{"language":"fr","key":"Szuka w plikach","params":{},"out":"Cherche dans les fichiers"}
+{"language":"pt","key":"Szuka w plikach","params":{},"out":"A procurar nos ficheiros"}
 {"language":"en","key":"Odłącz tożsamość","params":{},"out":"Detach identity"}
 {"language":"pl","key":"Odłącz tożsamość","params":{},"out":"Odłącz tożsamość"}
 {"language":"de","key":"Odłącz tożsamość","params":{},"out":"Identität lösen"}
 {"language":"es","key":"Odłącz tożsamość","params":{},"out":"Quitar identidad"}
 {"language":"fr","key":"Odłącz tożsamość","params":{},"out":"Détacher l’identité"}
 {"language":"pt","key":"Odłącz tożsamość","params":{},"out":"Desassociar identidade"}
-{"language":"en","key":"Umiejętności","params":{},"out":"Skills"}
-{"language":"pl","key":"Umiejętności","params":{},"out":"Umiejętności"}
-{"language":"de","key":"Umiejętności","params":{},"out":"Skills"}
-{"language":"es","key":"Umiejętności","params":{},"out":"Habilidades"}
-{"language":"fr","key":"Umiejętności","params":{},"out":"Compétences"}
-{"language":"pt","key":"Umiejętności","params":{},"out":"Habilidades"}
+{"language":"en","key":"Serwery MCP","params":{},"out":"MCP servers"}
+{"language":"pl","key":"Serwery MCP","params":{},"out":"Serwery MCP"}
+{"language":"de","key":"Serwery MCP","params":{},"out":"MCP-Server"}
+{"language":"es","key":"Serwery MCP","params":{},"out":"Servidores MCP"}
+{"language":"fr","key":"Serwery MCP","params":{},"out":"Serveurs MCP"}
+{"language":"pt","key":"Serwery MCP","params":{},"out":"Servidores MCP"}
 {"language":"en","key":"Maksymalizuj","params":{},"out":"Maximize"}
 {"language":"pl","key":"Maksymalizuj","params":{},"out":"Maksymalizuj"}
 {"language":"de","key":"Maksymalizuj","params":{},"out":"Maximieren"}
@@ -394,12 +394,12 @@
 {"language":"es","key":"Wyczyścić historię zapytań?","params":{},"out":"¿Borrar el historial de consultas?"}
 {"language":"fr","key":"Wyczyścić historię zapytań?","params":{},"out":"Effacer l'historique des requêtes ?"}
 {"language":"pt","key":"Wyczyścić historię zapytań?","params":{},"out":"Limpar o histórico de consultas?"}
-{"language":"en","key":"Otwórz harmonogram","params":{},"out":"Open the schedule"}
-{"language":"pl","key":"Otwórz harmonogram","params":{},"out":"Otwórz harmonogram"}
-{"language":"de","key":"Otwórz harmonogram","params":{},"out":"Zeitplan öffnen"}
-{"language":"es","key":"Otwórz harmonogram","params":{},"out":"Abrir la programación"}
-{"language":"fr","key":"Otwórz harmonogram","params":{},"out":"Ouvrir la planification"}
-{"language":"pt","key":"Otwórz harmonogram","params":{},"out":"Abrir o agendamento"}
+{"language":"en","key":"Włącz harmonogram","params":{},"out":"Turn on the schedule"}
+{"language":"pl","key":"Włącz harmonogram","params":{},"out":"Włącz harmonogram"}
+{"language":"de","key":"Włącz harmonogram","params":{},"out":"Zeitplan einschalten"}
+{"language":"es","key":"Włącz harmonogram","params":{},"out":"Activar la programación"}
+{"language":"fr","key":"Włącz harmonogram","params":{},"out":"Activer la planification"}
+{"language":"pt","key":"Włącz harmonogram","params":{},"out":"Ativar o agendamento"}
 {"language":"en","key":"Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zamknąć aplikację.","params":{},"out":"The terminals are not running. You can try to restart them or quit the app."}
 {"language":"pl","key":"Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zamknąć aplikację.","params":{},"out":"Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zamknąć aplikację."}
 {"language":"de","key":"Terminale nie działają. Możesz spróbować uruchomić je ponownie albo zamknąć aplikację.","params":{},"out":"Die Terminals laufen nicht. Du kannst versuchen, sie neu zu starten, oder die App beenden."}
@@ -424,18 +424,12 @@
 {"language":"es","key":"Wyślij następny teraz","params":{},"out":"Enviar el siguiente ahora"}
 {"language":"fr","key":"Wyślij następny teraz","params":{},"out":"Envoyer le suivant maintenant"}
 {"language":"pt","key":"Wyślij następny teraz","params":{},"out":"Enviar o próximo agora"}
-{"language":"en","key":"Kopiuj prefiks","params":{},"out":"Copy prefix"}
-{"language":"pl","key":"Kopiuj prefiks","params":{},"out":"Kopiuj prefiks"}
-{"language":"de","key":"Kopiuj prefiks","params":{},"out":"Präfix kopieren"}
-{"language":"es","key":"Kopiuj prefiks","params":{},"out":"Copiar prefijo"}
-{"language":"fr","key":"Kopiuj prefiks","params":{},"out":"Copier le préfixe"}
-{"language":"pt","key":"Kopiuj prefiks","params":{},"out":"Copiar prefixo"}
-{"language":"en","key":"Nowa grupa","params":{},"out":"New group"}
-{"language":"pl","key":"Nowa grupa","params":{},"out":"Nowa grupa"}
-{"language":"de","key":"Nowa grupa","params":{},"out":"Neue Gruppe"}
-{"language":"es","key":"Nowa grupa","params":{},"out":"Nuevo grupo"}
-{"language":"fr","key":"Nowa grupa","params":{},"out":"Nouveau groupe"}
-{"language":"pt","key":"Nowa grupa","params":{},"out":"Novo grupo"}
+{"language":"en","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Delete keys matching v71…"}
+{"language":"pl","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Usuń klucze pasujące do v71…"}
+{"language":"de","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Schlüssel löschen, die v71 entsprechen…"}
+{"language":"es","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Eliminar claves que coinciden con v71…"}
+{"language":"fr","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Supprimer les clés correspondant à v71…"}
+{"language":"pt","key":"Usuń klucze pasujące do {pattern}…","params":{"pattern":"v71"},"out":"Eliminar chaves que correspondem a v71…"}
 {"language":"en","key":"Git nie odpowiedział w wyznaczonym czasie.","params":{},"out":"Git did not answer in time."}
 {"language":"pl","key":"Git nie odpowiedział w wyznaczonym czasie.","params":{},"out":"Git nie odpowiedział w wyznaczonym czasie."}
 {"language":"de","key":"Git nie odpowiedział w wyznaczonym czasie.","params":{},"out":"Git hat nicht rechtzeitig geantwortet."}
@@ -490,66 +484,72 @@
 {"language":"es","key":"odświeżanie","params":{},"out":"actualización"}
 {"language":"fr","key":"odświeżanie","params":{},"out":"actualisation"}
 {"language":"pt","key":"odświeżanie","params":{},"out":"atualização"}
-{"language":"en","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"Disconnect despite unsaved files?"}
-{"language":"pl","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"Rozłączyć mimo niezapisanych plików?"}
-{"language":"de","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"Trotz ungespeicherter Dateien trennen?"}
-{"language":"es","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"¿Desconectar aunque haya archivos sin guardar?"}
-{"language":"fr","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"Se déconnecter malgré des fichiers non enregistrés ?"}
-{"language":"pt","key":"Rozłączyć mimo niezapisanych plików?","params":{},"out":"Desligar apesar de ficheiros não guardados?"}
+{"language":"en","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Tabs with unsaved changes to files of this server use this connection. They will reconnect when you save."}
+{"language":"pl","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie."}
+{"language":"de","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Tabs mit ungespeicherten Änderungen an Dateien dieses Servers nutzen diese Verbindung. Beim Speichern verbinden sie sich neu."}
+{"language":"es","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Las pestañas con cambios sin guardar en archivos de este servidor usan esta conexión. Se volverán a conectar al guardar."}
+{"language":"fr","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Des onglets avec des modifications non enregistrées de fichiers de ce serveur utilisent cette connexion. Ils se reconnecteront à l'enregistrement."}
+{"language":"pt","key":"Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.","params":{},"out":"Separadores com alterações não guardadas em ficheiros deste servidor usam esta ligação. Voltarão a ligar ao guardar."}
 {"language":"en","key":"Koszt sesji: {cost}","params":{},"out":"Session cost: {cost}"}
 {"language":"pl","key":"Koszt sesji: {cost}","params":{},"out":"Koszt sesji: {cost}"}
 {"language":"de","key":"Koszt sesji: {cost}","params":{},"out":"Sitzungskosten: {cost}"}
 {"language":"es","key":"Koszt sesji: {cost}","params":{},"out":"Coste de la sesión: {cost}"}
 {"language":"fr","key":"Koszt sesji: {cost}","params":{},"out":"Coût de la session : {cost}"}
 {"language":"pt","key":"Koszt sesji: {cost}","params":{},"out":"Custo da sessão: {cost}"}
-{"language":"en","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Server uptime: v84"}
-{"language":"pl","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Czas działania serwera: v84"}
-{"language":"de","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Laufzeit des Servers: v84"}
-{"language":"es","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Tiempo activo del servidor: v84"}
-{"language":"fr","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Temps de fonctionnement du serveur : v84"}
-{"language":"pt","key":"Czas działania serwera: {time}","params":{"time":"v84"},"out":"Tempo ativo do servidor: v84"}
-{"language":"en","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Another thread already runs this conversation. Write there, or archive it to continue here."}
-{"language":"pl","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj."}
-{"language":"de","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Ein anderer Thread führt dieses Gespräch bereits. Schreibe dort oder archiviere ihn, um hier weiterzumachen."}
-{"language":"es","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Otro hilo ya lleva esta conversación. Escribe allí o archívalo para continuar aquí."}
-{"language":"fr","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Un autre fil mène déjà cette conversation. Écrivez-y ou archivez-le pour continuer ici."}
-{"language":"pt","key":"Tę rozmowę prowadzi już inny wątek. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.","params":{},"out":"Outro tópico já conduz esta conversa. Escreva lá ou arquive-o para continuar aqui."}
-{"language":"en","key":"Nowy folder","params":{},"out":"New folder"}
-{"language":"pl","key":"Nowy folder","params":{},"out":"Nowy folder"}
-{"language":"de","key":"Nowy folder","params":{},"out":"Neuer Ordner"}
-{"language":"es","key":"Nowy folder","params":{},"out":"Nueva carpeta"}
-{"language":"fr","key":"Nowy folder","params":{},"out":"Nouveau dossier"}
-{"language":"pt","key":"Nowy folder","params":{},"out":"Nova pasta"}
-{"language":"en","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"The file with the saved secrets was damaged. Its copy is v87. Type the secrets again."}
-{"language":"pl","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to v87. Wpisz sekrety ponownie."}
-{"language":"de","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"Die Datei mit den gespeicherten Geheimnissen war beschädigt. Ihre Kopie ist v87. Gib die Geheimnisse erneut ein."}
-{"language":"es","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"El archivo con los secretos guardados estaba dañado. Su copia es v87. Escribe los secretos de nuevo."}
-{"language":"fr","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"Le fichier des secrets enregistrés était endommagé. Sa copie est v87. Saisissez à nouveau les secrets."}
-{"language":"pt","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v87"},"out":"O ficheiro com os segredos guardados estava danificado. A cópia é v87. Escreva os segredos novamente."}
+{"language":"en","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Server uptime: v83"}
+{"language":"pl","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Czas działania serwera: v83"}
+{"language":"de","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Laufzeit des Servers: v83"}
+{"language":"es","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Tiempo activo del servidor: v83"}
+{"language":"fr","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Temps de fonctionnement du serveur : v83"}
+{"language":"pt","key":"Czas działania serwera: {time}","params":{"time":"v83"},"out":"Tempo ativo do servidor: v83"}
+{"language":"en","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"This agent already has 50 open threads. Archive an unused one to open another."}
+{"language":"pl","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny."}
+{"language":"de","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"Dieser Agent hat bereits 50 offene Threads. Archiviere einen ungenutzten, um einen weiteren zu öffnen."}
+{"language":"es","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"Este agente ya tiene 50 hilos abiertos. Archiva uno sin uso para abrir otro."}
+{"language":"fr","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"Cet agent a déjà 50 fils ouverts. Archivez-en un inutilisé pour en ouvrir un autre."}
+{"language":"pt","key":"Ten agent ma już 50 otwartych wątków. Zarchiwizuj nieużywany, aby otworzyć następny.","params":{},"out":"Este agente já tem 50 tópicos abertos. Arquive um sem uso para abrir outro."}
+{"language":"en","key":"Nazwa nowego pliku","params":{},"out":"Name of the new file"}
+{"language":"pl","key":"Nazwa nowego pliku","params":{},"out":"Nazwa nowego pliku"}
+{"language":"de","key":"Nazwa nowego pliku","params":{},"out":"Name der neuen Datei"}
+{"language":"es","key":"Nazwa nowego pliku","params":{},"out":"Nombre del nuevo archivo"}
+{"language":"fr","key":"Nazwa nowego pliku","params":{},"out":"Nom du nouveau fichier"}
+{"language":"pt","key":"Nazwa nowego pliku","params":{},"out":"Nome do novo ficheiro"}
+{"language":"en","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"The file with the saved secrets was damaged. Its copy is v86. Type the secrets again."}
+{"language":"pl","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to v86. Wpisz sekrety ponownie."}
+{"language":"de","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"Die Datei mit den gespeicherten Geheimnissen war beschädigt. Ihre Kopie ist v86. Gib die Geheimnisse erneut ein."}
+{"language":"es","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"El archivo con los secretos guardados estaba dañado. Su copia es v86. Escribe los secretos de nuevo."}
+{"language":"fr","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"Le fichier des secrets enregistrés était endommagé. Sa copie est v86. Saisissez à nouveau les secrets."}
+{"language":"pt","key":"Plik z zapisanymi sekretami był uszkodzony. Jego kopia to {file}. Wpisz sekrety ponownie.","params":{"file":"v86"},"out":"O ficheiro com os segredos guardados estava danificado. A cópia é v86. Escreva os segredos novamente."}
 {"language":"en","key":"Klient","params":{},"out":"Client"}
 {"language":"pl","key":"Klient","params":{},"out":"Klient"}
 {"language":"de","key":"Klient","params":{},"out":"Client"}
 {"language":"es","key":"Klient","params":{},"out":"Cliente"}
 {"language":"fr","key":"Klient","params":{},"out":"Client"}
 {"language":"pt","key":"Klient","params":{},"out":"Cliente"}
-{"language":"en","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"A routine sends an agent a prompt at the time you choose, while unimux is running."}
-{"language":"pl","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony."}
-{"language":"de","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"Eine Routine sendet einem Agenten zur gewählten Zeit einen Prompt, solange unimux läuft."}
-{"language":"es","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"Una rutina envía un prompt a un agente a la hora que elijas, mientras unimux está abierto."}
-{"language":"fr","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"Une routine envoie un prompt à un agent à l’heure choisie, tant qu’unimux est ouvert."}
-{"language":"pt","key":"Zadanie wysyła agentowi polecenie o wybranej porze, gdy unimux jest uruchomiony.","params":{},"out":"Uma rotina envia um prompt a um agente na hora que você escolher, enquanto o unimux está aberto."}
-{"language":"en","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"Agent mode needs version {version} or newer. Terminal mode works."}
-{"language":"pl","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa."}
-{"language":"de","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"Der Agentenmodus braucht Version {version} oder neuer. Der Terminalmodus funktioniert."}
-{"language":"es","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"El modo agente necesita la versión {version} o posterior. El modo terminal funciona."}
-{"language":"fr","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"Le mode agent demande la version {version} ou plus récente. Le mode terminal fonctionne."}
-{"language":"pt","key":"Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.","params":{},"out":"O modo agente precisa da versão {version} ou mais recente. O modo terminal funciona."}
-{"language":"en","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Refreshed v91"}
-{"language":"pl","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Odświeżono v91"}
-{"language":"de","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Aktualisiert v91"}
-{"language":"es","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Actualizada v91"}
-{"language":"fr","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Actualisée v91"}
-{"language":"pt","key":"Odświeżono {time}","params":{"time":"v91"},"out":"Atualizado v91"}
+{"language":"en","key":"Nie ma jeszcze zadań","params":{},"out":"No routines yet"}
+{"language":"pl","key":"Nie ma jeszcze zadań","params":{},"out":"Nie ma jeszcze zadań"}
+{"language":"de","key":"Nie ma jeszcze zadań","params":{},"out":"Noch keine Routinen"}
+{"language":"es","key":"Nie ma jeszcze zadań","params":{},"out":"Aún no hay rutinas"}
+{"language":"fr","key":"Nie ma jeszcze zadań","params":{},"out":"Aucune routine pour l’instant"}
+{"language":"pt","key":"Nie ma jeszcze zadań","params":{},"out":"Ainda não há rotinas"}
+{"language":"en","key":"Działa w: {name}","params":{},"out":"Runs in: {name}"}
+{"language":"pl","key":"Działa w: {name}","params":{},"out":"Działa w: {name}"}
+{"language":"de","key":"Działa w: {name}","params":{},"out":"Läuft in: {name}"}
+{"language":"es","key":"Działa w: {name}","params":{},"out":"Se ejecuta en: {name}"}
+{"language":"fr","key":"Działa w: {name}","params":{},"out":"S'exécute dans : {name}"}
+{"language":"pt","key":"Działa w: {name}","params":{},"out":"Funciona em: {name}"}
+{"language":"en","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"Could not save the answer."}
+{"language":"pl","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"Nie udało się zapisać odpowiedzi."}
+{"language":"de","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"Die Antwort konnte nicht gespeichert werden."}
+{"language":"es","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"No se pudo guardar la respuesta."}
+{"language":"fr","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"Impossible d’enregistrer la réponse."}
+{"language":"pt","key":"Nie udało się zapisać odpowiedzi.","params":{},"out":"Não foi possível guardar a resposta."}
+{"language":"en","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"The CA certificate file cannot be read"}
+{"language":"pl","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"Nie można odczytać pliku certyfikatu CA"}
+{"language":"de","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"Die CA-Zertifikatsdatei kann nicht gelesen werden"}
+{"language":"es","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"No se puede leer el archivo del certificado de la CA"}
+{"language":"fr","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"Impossible de lire le fichier du certificat de l'AC"}
+{"language":"pt","key":"Nie można odczytać pliku certyfikatu CA","params":{},"out":"Não é possível ler o ficheiro do certificado da CA"}
 {"language":"en","key":"Czeka na subagenta: {name}","params":{"name":"v92"},"out":"Waiting for the subagent: v92"}
 {"language":"pl","key":"Czeka na subagenta: {name}","params":{"name":"v92"},"out":"Czeka na subagenta: v92"}
 {"language":"de","key":"Czeka na subagenta: {name}","params":{"name":"v92"},"out":"Wartet auf den Subagenten: v92"}
@@ -568,12 +568,12 @@
 {"language":"es","key":"Dostawca wyłączony","params":{},"out":"Proveedor desactivado"}
 {"language":"fr","key":"Dostawca wyłączony","params":{},"out":"Fournisseur désactivé"}
 {"language":"pt","key":"Dostawca wyłączony","params":{},"out":"Fornecedor desativado"}
-{"language":"en","key":"Widoczność","params":{},"out":"Visibility"}
-{"language":"pl","key":"Widoczność","params":{},"out":"Widoczność"}
-{"language":"de","key":"Widoczność","params":{},"out":"Sichtbarkeit"}
-{"language":"es","key":"Widoczność","params":{},"out":"Visibilidad"}
-{"language":"fr","key":"Widoczność","params":{},"out":"Visibilité"}
-{"language":"pt","key":"Widoczność","params":{},"out":"Visibilidade"}
+{"language":"en","key":"Prywatne repozytorium","params":{},"out":"Private repository"}
+{"language":"pl","key":"Prywatne repozytorium","params":{},"out":"Prywatne repozytorium"}
+{"language":"de","key":"Prywatne repozytorium","params":{},"out":"Privates Repository"}
+{"language":"es","key":"Prywatne repozytorium","params":{},"out":"Repositorio privado"}
+{"language":"fr","key":"Prywatne repozytorium","params":{},"out":"Dépôt privé"}
+{"language":"pt","key":"Prywatne repozytorium","params":{},"out":"Repositório privado"}
 {"language":"en","key":"Nic nie zostało zmienione - zamiana została wycofana, a dane są bezpieczne.","params":{},"out":"Nothing was changed - the swap was rolled back and your data is safe."}
 {"language":"pl","key":"Nic nie zostało zmienione - zamiana została wycofana, a dane są bezpieczne.","params":{},"out":"Nic nie zostało zmienione - zamiana została wycofana, a dane są bezpieczne."}
 {"language":"de","key":"Nic nie zostało zmienione - zamiana została wycofana, a dane są bezpieczne.","params":{},"out":"Es wurde nichts geändert - der Tausch wurde zurückgesetzt, deine Daten sind sicher."}
@@ -586,24 +586,30 @@
 {"language":"es","key":"wysyłanie za {seconds} s","params":{"seconds":"v97"},"out":"se envía en v97 s"}
 {"language":"fr","key":"wysyłanie za {seconds} s","params":{"seconds":"v97"},"out":"envoi dans v97 s"}
 {"language":"pt","key":"wysyłanie za {seconds} s","params":{"seconds":"v97"},"out":"a enviar em v97 s"}
-{"language":"en","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"A repository (git init, branch main) will be created in the folder of project “v98”. Your files stay as they are, and afterwards you can add them to commits."}
-{"language":"pl","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"W folderze projektu „v98” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów."}
-{"language":"de","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"Im Ordner des Projekts „v98“ wird ein Repository angelegt (git init, Branch main). Deine Dateien bleiben unverändert und können danach in Commits aufgenommen werden."}
-{"language":"es","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"Se creará un repositorio (git init, rama main) en la carpeta del proyecto «v98». Tus archivos no cambian y luego podrás añadirlos a commits."}
-{"language":"fr","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"Un dépôt (git init, branche main) sera créé dans le dossier du projet « v98 ». Vos fichiers restent inchangés et vous pourrez ensuite les ajouter aux commits."}
-{"language":"pt","key":"W folderze projektu „{name}” powstanie repozytorium (polecenie git init, gałąź main). Pliki zostają bez zmian, a po utworzeniu możesz dodawać je do commitów.","params":{"name":"v98"},"out":"Será criado um repositório (git init, ramo main) na pasta do projeto «v98». Os seus ficheiros ficam como estão e depois pode adicioná-los a commits."}
+{"language":"en","key":"Utwórz repozytorium","params":{},"out":"Create repository"}
+{"language":"pl","key":"Utwórz repozytorium","params":{},"out":"Utwórz repozytorium"}
+{"language":"de","key":"Utwórz repozytorium","params":{},"out":"Repository erstellen"}
+{"language":"es","key":"Utwórz repozytorium","params":{},"out":"Crear repositorio"}
+{"language":"fr","key":"Utwórz repozytorium","params":{},"out":"Créer le dépôt"}
+{"language":"pt","key":"Utwórz repozytorium","params":{},"out":"Criar repositório"}
+{"language":"en","key":"Aktualizuj wszystkie","params":{},"out":"Update all"}
+{"language":"pl","key":"Aktualizuj wszystkie","params":{},"out":"Aktualizuj wszystkie"}
+{"language":"de","key":"Aktualizuj wszystkie","params":{},"out":"Alle aktualisieren"}
+{"language":"es","key":"Aktualizuj wszystkie","params":{},"out":"Actualizar todos"}
+{"language":"fr","key":"Aktualizuj wszystkie","params":{},"out":"Tout mettre à jour"}
+{"language":"pt","key":"Aktualizuj wszystkie","params":{},"out":"Atualizar todos"}
 {"language":"en","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Results are limited; narrow the search."}
 {"language":"pl","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Wyniki ograniczono, zawęź wyszukiwanie."}
 {"language":"de","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Ergebnisse sind begrenzt; Suche eingrenzen."}
 {"language":"es","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Resultados limitados; acota la búsqueda."}
 {"language":"fr","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Résultats limités ; affinez la recherche."}
 {"language":"pt","key":"Wyniki ograniczono, zawęź wyszukiwanie.","params":{},"out":"Resultados limitados; restrinja a pesquisa."}
-{"language":"en","key":"Sklonuj repozytorium tutaj","params":{},"out":"Clone a repository here"}
-{"language":"pl","key":"Sklonuj repozytorium tutaj","params":{},"out":"Sklonuj repozytorium tutaj"}
-{"language":"de","key":"Sklonuj repozytorium tutaj","params":{},"out":"Repository hierher klonen"}
-{"language":"es","key":"Sklonuj repozytorium tutaj","params":{},"out":"Clonar un repositorio aquí"}
-{"language":"fr","key":"Sklonuj repozytorium tutaj","params":{},"out":"Cloner un dépôt ici"}
-{"language":"pt","key":"Sklonuj repozytorium tutaj","params":{},"out":"Clonar um repositório aqui"}
+{"language":"en","key":"Klonuj repozytorium…","params":{},"out":"Clone repository…"}
+{"language":"pl","key":"Klonuj repozytorium…","params":{},"out":"Klonuj repozytorium…"}
+{"language":"de","key":"Klonuj repozytorium…","params":{},"out":"Repository klonen…"}
+{"language":"es","key":"Klonuj repozytorium…","params":{},"out":"Clonar repositorio…"}
+{"language":"fr","key":"Klonuj repozytorium…","params":{},"out":"Cloner un dépôt…"}
+{"language":"pt","key":"Klonuj repozytorium…","params":{},"out":"Clonar repositório…"}
 {"language":"en","key":"Zezwalaj na każde użycie {tool} w tej sesji","params":{},"out":"Allow every use of {tool} in this session"}
 {"language":"pl","key":"Zezwalaj na każde użycie {tool} w tej sesji","params":{},"out":"Zezwalaj na każde użycie {tool} w tej sesji"}
 {"language":"de","key":"Zezwalaj na każde użycie {tool} w tej sesji","params":{},"out":"Jede Verwendung von {tool} in dieser Sitzung erlauben"}
@@ -616,18 +622,18 @@
 {"language":"es","key":"Szybszy i tańszy model do codziennej pracy.","params":{},"out":"Un modelo más rápido y barato para el trabajo diario."}
 {"language":"fr","key":"Szybszy i tańszy model do codziennej pracy.","params":{},"out":"Un modèle plus rapide et moins cher pour le travail quotidien."}
 {"language":"pt","key":"Szybszy i tańszy model do codziennej pracy.","params":{},"out":"Um modelo mais rápido e barato para o trabalho diário."}
-{"language":"en","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Imported notes: v103. Skipped files: v103."}
-{"language":"pl","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Zaimportowano notatki: v103. Pominięto pliki: v103."}
-{"language":"de","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Importierte Notizen: v103. Übersprungene Dateien: v103."}
-{"language":"es","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Notas importadas: v103. Archivos omitidos: v103."}
-{"language":"fr","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Notes importées : v103. Fichiers ignorés : v103."}
-{"language":"pt","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v103","skipped":"v103"},"out":"Notas importadas: v103. Ficheiros ignorados: v103."}
-{"language":"en","key":"TLS","params":{},"out":"TLS"}
-{"language":"pl","key":"TLS","params":{},"out":"TLS"}
-{"language":"de","key":"TLS","params":{},"out":"TLS"}
-{"language":"es","key":"TLS","params":{},"out":"TLS"}
-{"language":"fr","key":"TLS","params":{},"out":"TLS"}
-{"language":"pt","key":"TLS","params":{},"out":"TLS"}
+{"language":"en","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Imported notes: v104. Skipped files: v104."}
+{"language":"pl","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Zaimportowano notatki: v104. Pominięto pliki: v104."}
+{"language":"de","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Importierte Notizen: v104. Übersprungene Dateien: v104."}
+{"language":"es","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Notas importadas: v104. Archivos omitidos: v104."}
+{"language":"fr","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Notes importées : v104. Fichiers ignorés : v104."}
+{"language":"pt","key":"Zaimportowano notatki: {count}. Pominięto pliki: {skipped}.","params":{"count":"v104","skipped":"v104"},"out":"Notas importadas: v104. Ficheiros ignorados: v104."}
+{"language":"en","key":"Tabele","params":{},"out":"Tables"}
+{"language":"pl","key":"Tabele","params":{},"out":"Tabele"}
+{"language":"de","key":"Tabele","params":{},"out":"Tabellen"}
+{"language":"es","key":"Tabele","params":{},"out":"Tablas"}
+{"language":"fr","key":"Tabele","params":{},"out":"Tables"}
+{"language":"pt","key":"Tabele","params":{},"out":"Tabelas"}
 {"language":"en","key":"Brak zmian do zapisania","params":{},"out":"No changes to save"}
 {"language":"pl","key":"Brak zmian do zapisania","params":{},"out":"Brak zmian do zapisania"}
 {"language":"de","key":"Brak zmian do zapisania","params":{},"out":"Keine Änderungen zu speichern"}
@@ -652,12 +658,12 @@
 {"language":"es","key":"Codex pominie ten serwer: sekret albo zmienna systemu jest w poleceniu, argumentach, adresie lub wewnątrz zmiennej środowiskowej.","params":{},"out":"Codex omitirá este servidor: hay un secreto o una variable del sistema en el comando, los argumentos, la dirección o dentro de una variable de entorno."}
 {"language":"fr","key":"Codex pominie ten serwer: sekret albo zmienna systemu jest w poleceniu, argumentach, adresie lub wewnątrz zmiennej środowiskowej.","params":{},"out":"Codex ignorera ce serveur : un secret ou une variable système se trouve dans la commande, les arguments, l'adresse ou une variable d'environnement."}
 {"language":"pt","key":"Codex pominie ten serwer: sekret albo zmienna systemu jest w poleceniu, argumentach, adresie lub wewnątrz zmiennej środowiskowej.","params":{},"out":"O Codex vai ignorar este servidor: há um segredo ou uma variável do sistema no comando, nos argumentos, no endereço ou dentro de uma variável de ambiente."}
-{"language":"en","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"set a startup command for the SSH host v109 that runs on the server at every connection: v109"}
-{"language":"pl","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"ustawić hostowi SSH v109 polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: v109"}
-{"language":"de","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"für den SSH-Host v109 einen Startbefehl festlegen, der bei jeder Verbindung auf dem Server läuft: v109"}
-{"language":"es","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"definir para el host SSH v109 un comando de inicio que se ejecuta en el servidor en cada conexión: v109"}
-{"language":"fr","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"définir pour l'hôte SSH v109 une commande de démarrage exécutée sur le serveur à chaque connexion : v109"}
-{"language":"pt","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v109","command":"v109"},"out":"definir para o host SSH v109 um comando de arranque que corre no servidor em cada ligação: v109"}
+{"language":"en","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"set a startup command for the SSH host v110 that runs on the server at every connection: v110"}
+{"language":"pl","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"ustawić hostowi SSH v110 polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: v110"}
+{"language":"de","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"für den SSH-Host v110 einen Startbefehl festlegen, der bei jeder Verbindung auf dem Server läuft: v110"}
+{"language":"es","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"definir para el host SSH v110 un comando de inicio que se ejecuta en el servidor en cada conexión: v110"}
+{"language":"fr","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"définir pour l'hôte SSH v110 une commande de démarrage exécutée sur le serveur à chaque connexion : v110"}
+{"language":"pt","key":"ustawić hostowi SSH {target} polecenie startowe, które uruchomi się na serwerze przy każdym połączeniu: {command}","params":{"target":"v110","command":"v110"},"out":"definir para o host SSH v110 um comando de arranque que corre no servidor em cada ligação: v110"}
 {"language":"en","key":"Konto z największym zapasem","params":{},"out":"The account with the most room"}
 {"language":"pl","key":"Konto z największym zapasem","params":{},"out":"Konto z największym zapasem"}
 {"language":"de","key":"Konto z największym zapasem","params":{},"out":"Das Konto mit der meisten Reserve"}
@@ -676,12 +682,12 @@
 {"language":"es","key":"Brak potwierdzenia","params":{},"out":"Sin confirmar"}
 {"language":"fr","key":"Brak potwierdzenia","params":{},"out":"Non confirmé"}
 {"language":"pt","key":"Brak potwierdzenia","params":{},"out":"Não confirmado"}
-{"language":"en","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"{from} does not work (access denied). Switch to v113?"}
-{"language":"pl","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"Konto {from} nie działa (odmowa dostępu). Przełączyć na v113?"}
-{"language":"de","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"{from} funktioniert nicht (Zugriff verweigert). Zu v113 wechseln?"}
-{"language":"es","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"{from} no funciona (acceso denegado). ¿Cambiar a v113?"}
-{"language":"fr","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"{from} ne fonctionne pas (accès refusé). Passer à v113 ?"}
-{"language":"pt","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v113"},"out":"{from} não funciona (acesso negado). Mudar para v113?"}
+{"language":"en","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"{from} does not work (access denied). Switch to v114?"}
+{"language":"pl","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"Konto {from} nie działa (odmowa dostępu). Przełączyć na v114?"}
+{"language":"de","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"{from} funktioniert nicht (Zugriff verweigert). Zu v114 wechseln?"}
+{"language":"es","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"{from} no funciona (acceso denegado). ¿Cambiar a v114?"}
+{"language":"fr","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"{from} ne fonctionne pas (accès refusé). Passer à v114 ?"}
+{"language":"pt","key":"Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?","params":{"to":"v114"},"out":"{from} não funciona (acesso negado). Mudar para v114?"}
 {"language":"en","key":"Zmienić właściciela pliku?","params":{},"out":"Change the file owner?"}
 {"language":"pl","key":"Zmienić właściciela pliku?","params":{},"out":"Zmienić właściciela pliku?"}
 {"language":"de","key":"Zmienić właściciela pliku?","params":{},"out":"Dateibesitzer ändern?"}
@@ -718,24 +724,18 @@
 {"language":"es","key":"hasło","params":{},"out":"contraseña"}
 {"language":"fr","key":"hasło","params":{},"out":"mot de passe"}
 {"language":"pt","key":"hasło","params":{},"out":"palavra-passe"}
-{"language":"en","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"No folder has been trusted yet."}
-{"language":"pl","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"Żaden folder nie został jeszcze zaufany."}
-{"language":"de","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"Noch keinem Ordner wurde vertraut."}
-{"language":"es","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"Aún no hay carpetas de confianza."}
-{"language":"fr","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"Aucun dossier approuvé pour l'instant."}
-{"language":"pt","key":"Żaden folder nie został jeszcze zaufany.","params":{},"out":"Ainda não há pastas de confiança."}
-{"language":"en","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"The changes are being saved. Try again in a moment."}
-{"language":"pl","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"Trwa zapisywanie zmian. Spróbuj za chwilę."}
-{"language":"de","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"Die Änderungen werden gerade gespeichert. Versuche es gleich noch einmal."}
-{"language":"es","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"Se están guardando los cambios. Inténtalo en un momento."}
-{"language":"fr","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"Les modifications sont en cours d’enregistrement. Réessayez dans un instant."}
-{"language":"pt","key":"Trwa zapisywanie zmian. Spróbuj za chwilę.","params":{},"out":"As alterações estão a ser guardadas. Tente daqui a pouco."}
-{"language":"en","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Click to open the update window - it installs when the download finishes"}
-{"language":"pl","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu"}
-{"language":"de","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Klicken, um das Update-Fenster zu öffnen - es wird nach dem Download installiert"}
-{"language":"es","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Haz clic para abrir la ventana de actualización: se instalará al terminar la descarga"}
-{"language":"fr","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Cliquez pour ouvrir la fenêtre de mise à jour : l’installation suit le téléchargement"}
-{"language":"pt","key":"Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu","params":{},"out":"Clique para abrir a janela de atualização - instala quando a transferência terminar"}
+{"language":"en","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Stop trusting the folder v121"}
+{"language":"pl","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Przestań ufać folderowi v121"}
+{"language":"de","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Dem Ordner v121 nicht mehr vertrauen"}
+{"language":"es","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Dejar de confiar en la carpeta v121"}
+{"language":"fr","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Ne plus faire confiance au dossier v121"}
+{"language":"pt","key":"Przestań ufać folderowi {path}","params":{"path":"v121"},"out":"Deixar de confiar na pasta v121"}
+{"language":"en","key":"Aktualizacja nie powiodła się","params":{},"out":"The update failed"}
+{"language":"pl","key":"Aktualizacja nie powiodła się","params":{},"out":"Aktualizacja nie powiodła się"}
+{"language":"de","key":"Aktualizacja nie powiodła się","params":{},"out":"Das Update ist fehlgeschlagen"}
+{"language":"es","key":"Aktualizacja nie powiodła się","params":{},"out":"La actualización falló"}
+{"language":"fr","key":"Aktualizacja nie powiodła się","params":{},"out":"La mise à jour a échoué"}
+{"language":"pt","key":"Aktualizacja nie powiodła się","params":{},"out":"A atualização falhou"}
 {"language":"en","key":"Brak danych","params":{},"out":"No data"}
 {"language":"pl","key":"Brak danych","params":{},"out":"Brak danych"}
 {"language":"de","key":"Brak danych","params":{},"out":"Keine Daten"}
@@ -748,12 +748,18 @@
 {"language":"es","key":"Zmienna na wynik (opcjonalna)","params":{},"out":"Variable para el resultado (opcional)"}
 {"language":"fr","key":"Zmienna na wynik (opcjonalna)","params":{},"out":"Variable pour le résultat (facultatif)"}
 {"language":"pt","key":"Zmienna na wynik (opcjonalna)","params":{},"out":"Variável para o resultado (opcional)"}
-{"language":"en","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"Could not restore the previous sign-in of the card v125. The card was set aside and will not be renewed; the app will retry the restore."}
-{"language":"pl","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"Nie udało się przywrócić poprzedniego logowania karty v125. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie."}
-{"language":"de","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"Die vorherige Anmeldung der Karte v125 konnte nicht wiederhergestellt werden. Die Karte wurde beiseitegelegt und wird nicht erneuert; die App versucht es erneut."}
-{"language":"es","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"No se pudo restaurar el inicio de sesión anterior de la tarjeta v125. La tarjeta se apartó y no se renovará; la aplicación volverá a intentarlo."}
-{"language":"fr","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"Impossible de restaurer la connexion précédente de la carte v125. La carte a été mise de côté et ne sera pas renouvelée ; l’application réessaiera."}
-{"language":"pt","key":"Nie udało się przywrócić poprzedniego logowania karty {expected}. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{"expected":"v125"},"out":"Não foi possível restaurar a sessão anterior do cartão v125. O cartão foi posto de parte e não será renovado; a aplicação vai tentar novamente."}
+{"language":"en","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"Could not restore the previous sign-in of this card. The card was set aside and will not be renewed; the app will retry the restore."}
+{"language":"pl","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie."}
+{"language":"de","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"Die vorherige Anmeldung dieser Karte konnte nicht wiederhergestellt werden. Die Karte wurde beiseitegelegt und wird nicht erneuert; die App versucht es erneut."}
+{"language":"es","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"No se pudo restaurar el inicio de sesión anterior de esta tarjeta. La tarjeta se apartó y no se renovará; la aplicación volverá a intentarlo."}
+{"language":"fr","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"Impossible de restaurer la connexion précédente de cette carte. La carte a été mise de côté et ne sera pas renouvelée ; l’application réessaiera."}
+{"language":"pt","key":"Nie udało się przywrócić poprzedniego logowania tej karty. Karta została odłożona i nie będzie odnawiana, a aplikacja ponowi przywracanie.","params":{},"out":"Não foi possível restaurar a sessão anterior deste cartão. O cartão foi posto de parte e não será renovado; a aplicação vai tentar novamente."}
+{"language":"en","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"The changes to this agent have not been saved."}
+{"language":"pl","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"Zmiany w tym agencie nie zostały zapisane."}
+{"language":"de","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"Die Änderungen an diesem Agenten wurden nicht gespeichert."}
+{"language":"es","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"Los cambios de este agente no se han guardado."}
+{"language":"fr","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"Les modifications de cet agent n'ont pas été enregistrées."}
+{"language":"pt","key":"Zmiany w tym agencie nie zostały zapisane.","params":{},"out":"As alterações deste agente não foram guardadas."}
 {"language":"en","key":"Połączyć ponownie?","params":{},"out":"Reconnect?"}
 {"language":"pl","key":"Połączyć ponownie?","params":{},"out":"Połączyć ponownie?"}
 {"language":"de","key":"Połączyć ponownie?","params":{},"out":"Erneut verbinden?"}
@@ -772,12 +778,18 @@
 {"language":"es","key":"polecenie działa","params":{},"out":"comando en ejecución"}
 {"language":"fr","key":"polecenie działa","params":{},"out":"commande en cours"}
 {"language":"pt","key":"polecenie działa","params":{},"out":"comando em execução"}
-{"language":"en","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"Git could not be installed automatically: v129"}
-{"language":"pl","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"Nie udało się zainstalować Gita automatycznie: v129"}
-{"language":"de","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"Git konnte nicht automatisch installiert werden: v129"}
-{"language":"es","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"No se pudo instalar Git automáticamente: v129"}
-{"language":"fr","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"Git n’a pas pu être installé automatiquement : v129"}
-{"language":"pt","key":"Nie udało się zainstalować Gita automatycznie: {error}","params":{"error":"v129"},"out":"Não foi possível instalar o Git automaticamente: v129"}
+{"language":"en","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"This folder is already a git repository, or git is not installed."}
+{"language":"pl","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"Ten folder jest już repozytorium git lub git nie jest zainstalowany."}
+{"language":"de","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"Dieser Ordner ist bereits ein Git-Repository oder Git ist nicht installiert."}
+{"language":"es","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"Esta carpeta ya es un repositorio git o git no está instalado."}
+{"language":"fr","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"Ce dossier est déjà un dépôt git ou git n’est pas installé."}
+{"language":"pt","key":"Ten folder jest już repozytorium git lub git nie jest zainstalowany.","params":{},"out":"Esta pasta já é um repositório git ou o git não está instalado."}
+{"language":"en","key":"Jako subagent Claude","params":{},"out":"As a Claude subagent"}
+{"language":"pl","key":"Jako subagent Claude","params":{},"out":"Jako subagent Claude"}
+{"language":"de","key":"Jako subagent Claude","params":{},"out":"Als Subagent von Claude"}
+{"language":"es","key":"Jako subagent Claude","params":{},"out":"Como subagente de Claude"}
+{"language":"fr","key":"Jako subagent Claude","params":{},"out":"Comme sous-agent de Claude"}
+{"language":"pt","key":"Jako subagent Claude","params":{},"out":"Como subagente do Claude"}
 {"language":"en","key":"Znajduje przyczynę błędu i ją naprawia","params":{},"out":"Finds the cause of a bug and fixes it"}
 {"language":"pl","key":"Znajduje przyczynę błędu i ją naprawia","params":{},"out":"Znajduje przyczynę błędu i ją naprawia"}
 {"language":"de","key":"Znajduje przyczynę błędu i ją naprawia","params":{},"out":"Findet die Ursache eines Fehlers und behebt sie"}
@@ -790,12 +802,12 @@
 {"language":"es","key":"Logowanie do konta w toku","params":{},"out":"Inicio de sesión en curso"}
 {"language":"fr","key":"Logowanie do konta w toku","params":{},"out":"Connexion au compte en cours"}
 {"language":"pt","key":"Logowanie do konta w toku","params":{},"out":"Início de sessão em curso"}
-{"language":"en","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron: v132"}
-{"language":"pl","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron: v132"}
-{"language":"de","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron: v132"}
-{"language":"es","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron: v132"}
-{"language":"fr","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron : v132"}
-{"language":"pt","key":"Cron: {expr}","params":{"expr":"v132"},"out":"Cron: v132"}
+{"language":"en","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron: v134"}
+{"language":"pl","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron: v134"}
+{"language":"de","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron: v134"}
+{"language":"es","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron: v134"}
+{"language":"fr","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron : v134"}
+{"language":"pt","key":"Cron: {expr}","params":{"expr":"v134"},"out":"Cron: v134"}
 {"language":"en","key":"Nie zapisano: plik na serwerze należy do innego użytkownika.","params":{},"out":"Not saved: the file on the server belongs to another user."}
 {"language":"pl","key":"Nie zapisano: plik na serwerze należy do innego użytkownika.","params":{},"out":"Nie zapisano: plik na serwerze należy do innego użytkownika."}
 {"language":"de","key":"Nie zapisano: plik na serwerze należy do innego użytkownika.","params":{},"out":"Nicht gespeichert: Die Datei auf dem Server gehört einem anderen Benutzer."}
@@ -814,12 +826,12 @@
 {"language":"es","key":"Przepływy","params":{},"out":"Flujos de trabajo"}
 {"language":"fr","key":"Przepływy","params":{},"out":"Workflows"}
 {"language":"pt","key":"Przepływy","params":{},"out":"Fluxos de trabalho"}
-{"language":"en","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Show more (v136 of v136)"}
-{"language":"pl","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Pokaż więcej (v136 z v136)"}
-{"language":"de","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Mehr zeigen (v136 von v136)"}
-{"language":"es","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Mostrar más (v136 de v136)"}
-{"language":"fr","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Afficher plus (v136 sur v136)"}
-{"language":"pt","key":"Pokaż więcej ({count} z {total})","params":{"count":"v136","total":"v136"},"out":"Mostrar mais (v136 de v136)"}
+{"language":"en","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Show more (v138 of v138)"}
+{"language":"pl","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Pokaż więcej (v138 z v138)"}
+{"language":"de","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Mehr zeigen (v138 von v138)"}
+{"language":"es","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Mostrar más (v138 de v138)"}
+{"language":"fr","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Afficher plus (v138 sur v138)"}
+{"language":"pt","key":"Pokaż więcej ({count} z {total})","params":{"count":"v138","total":"v138"},"out":"Mostrar mais (v138 de v138)"}
 {"language":"en","key":"Nie masz jeszcze kluczy","params":{},"out":"No keys yet"}
 {"language":"pl","key":"Nie masz jeszcze kluczy","params":{},"out":"Nie masz jeszcze kluczy"}
 {"language":"de","key":"Nie masz jeszcze kluczy","params":{},"out":"Noch keine Schlüssel"}
@@ -838,66 +850,48 @@
 {"language":"es","key":"Wersja","params":{},"out":"Versión"}
 {"language":"fr","key":"Wersja","params":{},"out":"Version"}
 {"language":"pt","key":"Wersja","params":{},"out":"Versão"}
-{"language":"en","key":"Nie udało się odczytać commita.","params":{},"out":"Could not read the commit."}
-{"language":"pl","key":"Nie udało się odczytać commita.","params":{},"out":"Nie udało się odczytać commita."}
-{"language":"de","key":"Nie udało się odczytać commita.","params":{},"out":"Der Commit konnte nicht gelesen werden."}
-{"language":"es","key":"Nie udało się odczytać commita.","params":{},"out":"No se pudo leer el commit."}
-{"language":"fr","key":"Nie udało się odczytać commita.","params":{},"out":"Impossible de lire le commit."}
-{"language":"pt","key":"Nie udało się odczytać commita.","params":{},"out":"Não foi possível ler o commit."}
+{"language":"en","key":"To żądanie zostało już wykonane.","params":{},"out":"This request has already been carried out."}
+{"language":"pl","key":"To żądanie zostało już wykonane.","params":{},"out":"To żądanie zostało już wykonane."}
+{"language":"de","key":"To żądanie zostało już wykonane.","params":{},"out":"Diese Anfrage wurde bereits ausgeführt."}
+{"language":"es","key":"To żądanie zostało już wykonane.","params":{},"out":"Esta solicitud ya se ha ejecutado."}
+{"language":"fr","key":"To żądanie zostało już wykonane.","params":{},"out":"Cette requête a déjà été exécutée."}
+{"language":"pt","key":"To żądanie zostało już wykonane.","params":{},"out":"Este pedido já foi executado."}
 {"language":"en","key":"Szukaj w historii…","params":{},"out":"Search the history…"}
 {"language":"pl","key":"Szukaj w historii…","params":{},"out":"Szukaj w historii…"}
 {"language":"de","key":"Szukaj w historii…","params":{},"out":"Verlauf durchsuchen…"}
 {"language":"es","key":"Szukaj w historii…","params":{},"out":"Buscar en el historial…"}
 {"language":"fr","key":"Szukaj w historii…","params":{},"out":"Rechercher dans l'historique…"}
 {"language":"pt","key":"Szukaj w historii…","params":{},"out":"Pesquisar no histórico…"}
-{"language":"en","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal reset - the history was kept."}
-{"language":"pl","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal zresetowany - historia została zachowana."}
-{"language":"de","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal zurückgesetzt - der Verlauf bleibt erhalten."}
-{"language":"es","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal restablecido - se conservó el historial."}
-{"language":"fr","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal réinitialisé - l’historique est conservé."}
-{"language":"pt","key":"Terminal zresetowany - historia została zachowana.","params":{},"out":"Terminal reposto - o histórico foi mantido."}
-{"language":"en","key":"Pulpit jest pusty","params":{},"out":"The dashboard is empty"}
-{"language":"pl","key":"Pulpit jest pusty","params":{},"out":"Pulpit jest pusty"}
-{"language":"de","key":"Pulpit jest pusty","params":{},"out":"Das Dashboard ist leer"}
-{"language":"es","key":"Pulpit jest pusty","params":{},"out":"El panel está vacío"}
-{"language":"fr","key":"Pulpit jest pusty","params":{},"out":"Le tableau de bord est vide"}
-{"language":"pt","key":"Pulpit jest pusty","params":{},"out":"O painel está vazio"}
-{"language":"en","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Preview of the first 256 KB. Open the editor to see the full file."}
-{"language":"pl","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze."}
-{"language":"de","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Vorschau der ersten 256 KB. Die vollständige Datei kannst du im Editor öffnen."}
-{"language":"es","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Vista previa de los primeros 256 KB. Abre el archivo completo en el editor."}
-{"language":"fr","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Aperçu des 256 premiers Ko. Ouvrez le fichier complet dans l’éditeur."}
-{"language":"pt","key":"Podgląd pierwszych 256 KB. Cały plik możesz otworzyć w edytorze.","params":{},"out":"Pré-visualização dos primeiros 256 KB. Abra o ficheiro completo no editor."}
-{"language":"en","key":"Czas wygaśnięcia","params":{},"out":"Expiry"}
-{"language":"pl","key":"Czas wygaśnięcia","params":{},"out":"Czas wygaśnięcia"}
-{"language":"de","key":"Czas wygaśnięcia","params":{},"out":"Ablauf"}
-{"language":"es","key":"Czas wygaśnięcia","params":{},"out":"Caducidad"}
-{"language":"fr","key":"Czas wygaśnięcia","params":{},"out":"Expiration"}
-{"language":"pt","key":"Czas wygaśnięcia","params":{},"out":"Expiração"}
-{"language":"en","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"This location cannot be edited in the app."}
-{"language":"pl","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"Tego miejsca nie można edytować w aplikacji."}
-{"language":"de","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"Dieser Ort kann in der App nicht bearbeitet werden."}
-{"language":"es","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"Esta ubicación no se puede editar en la aplicación."}
-{"language":"fr","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"Cet emplacement ne peut pas être modifié dans l'application."}
-{"language":"pt","key":"Tego miejsca nie można edytować w aplikacji.","params":{},"out":"Este local não pode ser editado na aplicação."}
-{"language":"en","key":"Działa w: {name}","params":{"name":"v147"},"out":"Runs in: v147"}
-{"language":"pl","key":"Działa w: {name}","params":{"name":"v147"},"out":"Działa w: v147"}
-{"language":"de","key":"Działa w: {name}","params":{"name":"v147"},"out":"Läuft in: v147"}
-{"language":"es","key":"Działa w: {name}","params":{"name":"v147"},"out":"Se ejecuta en: v147"}
-{"language":"fr","key":"Działa w: {name}","params":{"name":"v147"},"out":"S'exécute dans : v147"}
-{"language":"pt","key":"Działa w: {name}","params":{"name":"v147"},"out":"Funciona em: v147"}
-{"language":"en","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"Template \"v148\" already exists"}
-{"language":"pl","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"Szablon „v148” już istnieje"}
-{"language":"de","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"Vorlage \"v148\" existiert bereits"}
-{"language":"es","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"La plantilla \"v148\" ya existe"}
-{"language":"fr","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"Le modèle \"v148\" existe déjà"}
-{"language":"pt","key":"Szablon „{name}” już istnieje","params":{"name":"v148"},"out":"A predefinição \"v148\" já existe"}
-{"language":"en","key":"Panel","params":{},"out":"Panel"}
-{"language":"pl","key":"Panel","params":{},"out":"Panel"}
-{"language":"de","key":"Panel","params":{},"out":"Bereich"}
-{"language":"es","key":"Panel","params":{},"out":"Panel"}
-{"language":"fr","key":"Panel","params":{},"out":"Panneau"}
-{"language":"pt","key":"Panel","params":{},"out":"Painel"}
+{"language":"en","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"The terminal was sending mouse events to the shell - the mode was reset"}
+{"language":"pl","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb"}
+{"language":"de","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"Das Terminal hat Mausereignisse an die Shell gesendet - der Modus wurde zurückgesetzt"}
+{"language":"es","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"El terminal enviaba eventos de ratón a la shell - se restableció el modo"}
+{"language":"fr","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"Le terminal envoyait des événements souris au shell - le mode a été réinitialisé"}
+{"language":"pt","key":"Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb","params":{},"out":"O terminal estava a enviar eventos do rato para a shell - o modo foi reposto"}
+{"language":"en","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Please change the dashboard page \"{title}\" (id: v145) with the dashboard tool. My request: v145"}
+{"language":"pl","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Zmień proszę stronę pulpitu \"{title}\" (id: v145) narzędziem dashboard. Moja prośba: v145"}
+{"language":"de","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Bitte ändere die Dashboard-Seite \"{title}\" (id: v145) mit dem Tool dashboard. Meine Anfrage: v145"}
+{"language":"es","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Cambia, por favor, la página del panel \"{title}\" (id: v145) con la herramienta dashboard. Mi petición: v145"}
+{"language":"fr","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Modifie, s’il te plaît, la page du tableau de bord \"{title}\" (id: v145) avec l’outil dashboard. Ma demande : v145"}
+{"language":"pt","key":"Zmień proszę stronę pulpitu \"{title}\" (id: {pageId}) narzędziem dashboard. Moja prośba: {request}","params":{"pageId":"v145","request":"v145"},"out":"Altera, por favor, a página do painel \"{title}\" (id: v145) com a ferramenta dashboard. O meu pedido: v145"}
+{"language":"en","key":"Działa w: {name}","params":{"name":"v146"},"out":"Runs in: v146"}
+{"language":"pl","key":"Działa w: {name}","params":{"name":"v146"},"out":"Działa w: v146"}
+{"language":"de","key":"Działa w: {name}","params":{"name":"v146"},"out":"Läuft in: v146"}
+{"language":"es","key":"Działa w: {name}","params":{"name":"v146"},"out":"Se ejecuta en: v146"}
+{"language":"fr","key":"Działa w: {name}","params":{"name":"v146"},"out":"S'exécute dans : v146"}
+{"language":"pt","key":"Działa w: {name}","params":{"name":"v146"},"out":"Funciona em: v146"}
+{"language":"en","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"Delete template \"v147\"?"}
+{"language":"pl","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"Usunąć szablon „v147”?"}
+{"language":"de","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"Vorlage \"v147\" löschen?"}
+{"language":"es","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"¿Eliminar la plantilla \"v147\"?"}
+{"language":"fr","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"Supprimer le modèle \"v147\" ?"}
+{"language":"pt","key":"Usunąć szablon „{name}”?","params":{"name":"v147"},"out":"Eliminar a predefinição \"v147\"?"}
+{"language":"en","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Click again to collapse the panel"}
+{"language":"pl","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Kliknij ponownie, aby zwinąć panel"}
+{"language":"de","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Erneut klicken, um das Panel einzuklappen"}
+{"language":"es","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Haz clic de nuevo para contraer el panel"}
+{"language":"fr","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Cliquez à nouveau pour réduire le panneau"}
+{"language":"pt","key":"Kliknij ponownie, aby zwinąć panel","params":{},"out":"Clique novamente para recolher o painel"}
 {"language":"en","key":"Ta baza danych nie istnieje","params":{},"out":"This database does not exist"}
 {"language":"pl","key":"Ta baza danych nie istnieje","params":{},"out":"Ta baza danych nie istnieje"}
 {"language":"de","key":"Ta baza danych nie istnieje","params":{},"out":"Diese Datenbank existiert nicht"}
@@ -934,12 +928,12 @@
 {"language":"es","key":"Przywróć szerokość panelu","params":{},"out":"Restablecer ancho del panel"}
 {"language":"fr","key":"Przywróć szerokość panelu","params":{},"out":"Rétablir la largeur du panneau"}
 {"language":"pt","key":"Przywróć szerokość panelu","params":{},"out":"Restaurar largura do painel"}
-{"language":"en","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Show the other sections (v156)"}
-{"language":"pl","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Pokaż pozostałe sekcje (v156)"}
-{"language":"de","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Übrige Abschnitte zeigen (v156)"}
-{"language":"es","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Mostrar las demás secciones (v156)"}
-{"language":"fr","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Afficher les autres sections (v156)"}
-{"language":"pt","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v156"},"out":"Mostrar as outras secções (v156)"}
+{"language":"en","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Show the other sections (v155)"}
+{"language":"pl","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Pokaż pozostałe sekcje (v155)"}
+{"language":"de","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Übrige Abschnitte zeigen (v155)"}
+{"language":"es","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Mostrar las demás secciones (v155)"}
+{"language":"fr","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Afficher les autres sections (v155)"}
+{"language":"pt","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v155"},"out":"Mostrar as outras secções (v155)"}
 {"language":"en","key":"Cofnąć zmiany?","params":{},"out":"Discard the changes?"}
 {"language":"pl","key":"Cofnąć zmiany?","params":{},"out":"Cofnąć zmiany?"}
 {"language":"de","key":"Cofnąć zmiany?","params":{},"out":"Änderungen verwerfen?"}
@@ -988,36 +982,30 @@
 {"language":"es","key":"Cofnij zmiany","params":{},"out":"Descartar cambios"}
 {"language":"fr","key":"Cofnij zmiany","params":{},"out":"Annuler les modifications"}
 {"language":"pt","key":"Cofnij zmiany","params":{},"out":"Descartar alterações"}
-{"language":"en","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"The MCP servers could not be read."}
-{"language":"pl","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"Nie udało się odczytać serwerów MCP."}
-{"language":"de","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"Die MCP-Server konnten nicht gelesen werden."}
-{"language":"es","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"No se pudieron leer los servidores MCP."}
-{"language":"fr","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"Impossible de lire les serveurs MCP."}
-{"language":"pt","key":"Nie udało się odczytać serwerów MCP.","params":{},"out":"Não foi possível ler os servidores MCP."}
-{"language":"en","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Closing this window stops the install, but you are asked first."}
-{"language":"pl","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie."}
-{"language":"de","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Wenn du dieses Fenster schließt, bricht die Installation ab. Vorher kommt eine Rückfrage."}
-{"language":"es","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Cerrar esta ventana detiene la instalación, pero antes se te preguntará."}
-{"language":"fr","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Fermer cette fenêtre interrompt l’installation, mais une question vous sera d’abord posée."}
-{"language":"pt","key":"Zamknięcie okna przerwie instalację, ale najpierw pojawi się pytanie.","params":{},"out":"Fechar esta janela interrompe a instalação, mas antes surge uma pergunta."}
+{"language":"en","key":"Nie znaleziono serwerów MCP","params":{},"out":"No MCP servers found"}
+{"language":"pl","key":"Nie znaleziono serwerów MCP","params":{},"out":"Nie znaleziono serwerów MCP"}
+{"language":"de","key":"Nie znaleziono serwerów MCP","params":{},"out":"Keine MCP-Server gefunden"}
+{"language":"es","key":"Nie znaleziono serwerów MCP","params":{},"out":"No se encontraron servidores MCP"}
+{"language":"fr","key":"Nie znaleziono serwerów MCP","params":{},"out":"Aucun serveur MCP trouvé"}
+{"language":"pt","key":"Nie znaleziono serwerów MCP","params":{},"out":"Não foram encontrados servidores MCP"}
+{"language":"en","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"Script execution policy blocks the run. Check the details or use the instructions."}
+{"language":"pl","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji."}
+{"language":"de","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"Die Skriptausführungsrichtlinie blockiert den Start. Sieh in den Details nach oder nutze die Anleitung."}
+{"language":"es","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"La política de ejecución de scripts bloquea la ejecución. Revisa los detalles o usa las instrucciones."}
+{"language":"fr","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"La stratégie d’exécution des scripts bloque le lancement. Consultez les détails ou utilisez les instructions."}
+{"language":"pt","key":"Zasady wykonywania skryptów blokują uruchomienie. Sprawdź szczegóły albo skorzystaj z instrukcji.","params":{},"out":"A política de execução de scripts bloqueia a execução. Verifique os detalhes ou use as instruções."}
 {"language":"en","key":"skrypt","params":{},"out":"script"}
 {"language":"pl","key":"skrypt","params":{},"out":"skrypt"}
 {"language":"de","key":"skrypt","params":{},"out":"Skript"}
 {"language":"es","key":"skrypt","params":{},"out":"script"}
 {"language":"fr","key":"skrypt","params":{},"out":"script"}
 {"language":"pt","key":"skrypt","params":{},"out":"script"}
-{"language":"en","key":"najpierw commit","params":{},"out":"commit first"}
-{"language":"pl","key":"najpierw commit","params":{},"out":"najpierw commit"}
-{"language":"de","key":"najpierw commit","params":{},"out":"erst committen"}
-{"language":"es","key":"najpierw commit","params":{},"out":"primero un commit"}
-{"language":"fr","key":"najpierw commit","params":{},"out":"d’abord un commit"}
-{"language":"pt","key":"najpierw commit","params":{},"out":"primeiro um commit"}
-{"language":"en","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"The agent asks before it changes or runs anything."}
-{"language":"pl","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"Agent pyta, zanim coś zmieni albo uruchomi."}
-{"language":"de","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"Der Agent fragt, bevor er etwas ändert oder ausführt."}
-{"language":"es","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"El agente pregunta antes de cambiar o ejecutar algo."}
-{"language":"fr","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"L'agent demande avant de changer ou de lancer quoi que ce soit."}
-{"language":"pt","key":"Agent pyta, zanim coś zmieni albo uruchomi.","params":{},"out":"O agente pergunta antes de alterar ou executar algo."}
+{"language":"en","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"A new repository will be created on your GitHub account. Branch {branch} will be pushed to it and track it."}
+{"language":"pl","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić."}
+{"language":"de","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"In deinem GitHub-Konto wird ein neues Repository erstellt. Branch {branch} wird dorthin gepusht und verfolgt es."}
+{"language":"es","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"Se creará un repositorio nuevo en tu cuenta de GitHub. La rama {branch} se enviará a él y lo seguirá."}
+{"language":"fr","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"Un nouveau dépôt sera créé sur votre compte GitHub. La branche {branch} y sera envoyée et le suivra."}
+{"language":"pt","key":"Na Twoim koncie GitHub powstanie nowe repozytorium. Gałąź {branch} zostanie do niego wysłana i będzie je śledzić.","params":{},"out":"Será criado um novo repositório na sua conta do GitHub. O ramo {branch} será enviado para ele e irá acompanhá-lo."}
 {"language":"en","key":"Host","params":{},"out":"Host"}
 {"language":"pl","key":"Host","params":{},"out":"Host"}
 {"language":"de","key":"Host","params":{},"out":"Host"}
@@ -1042,24 +1030,30 @@
 {"language":"es","key":"nie dotyczy PowerShella","params":{},"out":"no se aplica a un intérprete"}
 {"language":"fr","key":"nie dotyczy PowerShella","params":{},"out":"sans objet pour un shell"}
 {"language":"pt","key":"nie dotyczy PowerShella","params":{},"out":"não se aplica a uma shell"}
-{"language":"en","key":"Przepływ pracy","params":{},"out":"Workflow"}
-{"language":"pl","key":"Przepływ pracy","params":{},"out":"Przepływ pracy"}
-{"language":"de","key":"Przepływ pracy","params":{},"out":"Workflow"}
-{"language":"es","key":"Przepływ pracy","params":{},"out":"Flujo de trabajo"}
-{"language":"fr","key":"Przepływ pracy","params":{},"out":"Workflow"}
-{"language":"pt","key":"Przepływ pracy","params":{},"out":"Fluxo de trabalho"}
+{"language":"en","key":"Prompty z galerii","params":{},"out":"Prompts from the gallery"}
+{"language":"pl","key":"Prompty z galerii","params":{},"out":"Prompty z galerii"}
+{"language":"de","key":"Prompty z galerii","params":{},"out":"Prompts aus der Galerie"}
+{"language":"es","key":"Prompty z galerii","params":{},"out":"Prompts de la galería"}
+{"language":"fr","key":"Prompty z galerii","params":{},"out":"Prompts de la galerie"}
+{"language":"pt","key":"Prompty z galerii","params":{},"out":"Prompts da galeria"}
 {"language":"en","key":"Ikona","params":{},"out":"Icon"}
 {"language":"pl","key":"Ikona","params":{},"out":"Ikona"}
 {"language":"de","key":"Ikona","params":{},"out":"Symbol"}
 {"language":"es","key":"Ikona","params":{},"out":"Icono"}
 {"language":"fr","key":"Ikona","params":{},"out":"Icône"}
 {"language":"pt","key":"Ikona","params":{},"out":"Ícone"}
-{"language":"en","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Files: v176, folders: v176"}
-{"language":"pl","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Plików: v176, folderów: v176"}
-{"language":"de","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Dateien: v176, Ordner: v176"}
-{"language":"es","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Archivos: v176, carpetas: v176"}
-{"language":"fr","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Fichiers : v176, dossiers : v176"}
-{"language":"pt","key":"Plików: {files}, folderów: {dirs}","params":{"files":"v176","dirs":"v176"},"out":"Ficheiros: v176, pastas: v176"}
+{"language":"en","key":"i {count} innych","params":{"count":"v174"},"out":"and v174 more"}
+{"language":"pl","key":"i {count} innych","params":{"count":"v174"},"out":"i v174 innych"}
+{"language":"de","key":"i {count} innych","params":{"count":"v174"},"out":"und v174 weitere"}
+{"language":"es","key":"i {count} innych","params":{"count":"v174"},"out":"y v174 más"}
+{"language":"fr","key":"i {count} innych","params":{"count":"v174"},"out":"et v174 autres"}
+{"language":"pt","key":"i {count} innych","params":{"count":"v174"},"out":"e mais v174"}
+{"language":"en","key":"Nieznany błąd SSH","params":{},"out":"Unknown SSH error"}
+{"language":"pl","key":"Nieznany błąd SSH","params":{},"out":"Nieznany błąd SSH"}
+{"language":"de","key":"Nieznany błąd SSH","params":{},"out":"Unbekannter SSH-Fehler"}
+{"language":"es","key":"Nieznany błąd SSH","params":{},"out":"Error SSH desconocido"}
+{"language":"fr","key":"Nieznany błąd SSH","params":{},"out":"Erreur SSH inconnue"}
+{"language":"pt","key":"Nieznany błąd SSH","params":{},"out":"Erro SSH desconhecido"}
 {"language":"en","key":"(przerwano)","params":{},"out":"(interrupted)"}
 {"language":"pl","key":"(przerwano)","params":{},"out":"(przerwano)"}
 {"language":"de","key":"(przerwano)","params":{},"out":"(abgebrochen)"}
@@ -1078,12 +1072,12 @@
 {"language":"es","key":"Adres","params":{},"out":"Dirección"}
 {"language":"fr","key":"Adres","params":{},"out":"Adresse"}
 {"language":"pt","key":"Adres","params":{},"out":"Endereço"}
-{"language":"en","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"Not found: v180"}
-{"language":"pl","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"Nie znaleziono: v180"}
-{"language":"de","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"Nicht gefunden: v180"}
-{"language":"es","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"No encontrado: v180"}
-{"language":"fr","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"Introuvable : v180"}
-{"language":"pt","key":"Nie znaleziono: {name}","params":{"name":"v180"},"out":"Não encontrado: v180"}
+{"language":"en","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"Not found: v179"}
+{"language":"pl","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"Nie znaleziono: v179"}
+{"language":"de","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"Nicht gefunden: v179"}
+{"language":"es","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"No encontrado: v179"}
+{"language":"fr","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"Introuvable : v179"}
+{"language":"pt","key":"Nie znaleziono: {name}","params":{"name":"v179"},"out":"Não encontrado: v179"}
 {"language":"en","key":"To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.","params":{},"out":"Only instructions, no scripts. An agent still has only its own permissions."}
 {"language":"pl","key":"To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.","params":{},"out":"To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia."}
 {"language":"de","key":"To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.","params":{},"out":"Nur Anweisungen, keine Skripte. Ein Agent hat weiterhin nur seine eigenen Berechtigungen."}
@@ -1102,60 +1096,66 @@
 {"language":"es","key":"90 dni","params":{},"out":"90 días"}
 {"language":"fr","key":"90 dni","params":{},"out":"90 jours"}
 {"language":"pt","key":"90 dni","params":{},"out":"90 dias"}
-{"language":"en","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 lines"}
-{"language":"pl","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 wierszy"}
-{"language":"de","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 Zeilen"}
-{"language":"es","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 líneas"}
-{"language":"fr","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 lignes"}
-{"language":"pt","key":"{count} wierszy","params":{"count":"v184"},"out":"v184 linhas"}
+{"language":"en","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 lines (default)"}
+{"language":"pl","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 wierszy (domyślnie)"}
+{"language":"de","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 Zeilen (Standard)"}
+{"language":"es","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 líneas (predeterminado)"}
+{"language":"fr","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 lignes (par défaut)"}
+{"language":"pt","key":"{count} wierszy (domyślnie)","params":{"count":"v183"},"out":"v183 linhas (predefinição)"}
 {"language":"en","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Account with the soonest weekly reset"}
 {"language":"pl","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Konto z najbliższym resetem tygodniowym"}
 {"language":"de","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Konto mit dem frühesten Wochen-Reset"}
 {"language":"es","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Cuenta con el reinicio semanal más próximo"}
 {"language":"fr","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Compte à la réinitialisation hebdomadaire la plus proche"}
 {"language":"pt","key":"Konto z najbliższym resetem tygodniowym","params":{},"out":"Conta com a reposição semanal mais próxima"}
-{"language":"en","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"The target folder cannot be created."}
-{"language":"pl","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"Nie można utworzyć folderu docelowego."}
-{"language":"de","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"Der Zielordner kann nicht erstellt werden."}
-{"language":"es","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"No se puede crear la carpeta de destino."}
-{"language":"fr","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"Le dossier cible ne peut pas être créé."}
-{"language":"pt","key":"Nie można utworzyć folderu docelowego.","params":{},"out":"Não é possível criar a pasta de destino."}
-{"language":"en","key":"Rozłączyć i przerwać transfery?","params":{},"out":"Disconnect and stop the transfers?"}
-{"language":"pl","key":"Rozłączyć i przerwać transfery?","params":{},"out":"Rozłączyć i przerwać transfery?"}
-{"language":"de","key":"Rozłączyć i przerwać transfery?","params":{},"out":"Trennen und Übertragungen abbrechen?"}
-{"language":"es","key":"Rozłączyć i przerwać transfery?","params":{},"out":"¿Desconectar y detener las transferencias?"}
-{"language":"fr","key":"Rozłączyć i przerwać transfery?","params":{},"out":"Se déconnecter et arrêter les transferts ?"}
-{"language":"pt","key":"Rozłączyć i przerwać transfery?","params":{},"out":"Desligar e parar as transferências?"}
+{"language":"en","key":"Wszystko aktualne.","params":{},"out":"Everything is up to date."}
+{"language":"pl","key":"Wszystko aktualne.","params":{},"out":"Wszystko aktualne."}
+{"language":"de","key":"Wszystko aktualne.","params":{},"out":"Alles ist aktuell."}
+{"language":"es","key":"Wszystko aktualne.","params":{},"out":"Todo está al día."}
+{"language":"fr","key":"Wszystko aktualne.","params":{},"out":"Tout est à jour."}
+{"language":"pt","key":"Wszystko aktualne.","params":{},"out":"Está tudo atualizado."}
+{"language":"en","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"Quit while transfers are running?"}
+{"language":"pl","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"Zamknąć aplikację w trakcie transferów?"}
+{"language":"de","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"Beenden, während Übertragungen laufen?"}
+{"language":"es","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"¿Salir con transferencias en curso?"}
+{"language":"fr","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"Quitter pendant des transferts en cours ?"}
+{"language":"pt","key":"Zamknąć aplikację w trakcie transferów?","params":{},"out":"Sair com transferências em curso?"}
 {"language":"en","key":"Otwórz jako siatkę","params":{},"out":"Open as grid"}
 {"language":"pl","key":"Otwórz jako siatkę","params":{},"out":"Otwórz jako siatkę"}
 {"language":"de","key":"Otwórz jako siatkę","params":{},"out":"Als Raster öffnen"}
 {"language":"es","key":"Otwórz jako siatkę","params":{},"out":"Abrir como cuadrícula"}
 {"language":"fr","key":"Otwórz jako siatkę","params":{},"out":"Ouvrir en grille"}
 {"language":"pt","key":"Otwórz jako siatkę","params":{},"out":"Abrir como grelha"}
-{"language":"en","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"send v189 from the Library to v189"}
-{"language":"pl","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"wysłać z Biblioteki v189 do v189"}
-{"language":"de","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"v189 aus der Bibliothek an v189 senden"}
-{"language":"es","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"enviar v189 de la Biblioteca a v189"}
-{"language":"fr","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"envoyer v189 de la Bibliothèque à v189"}
-{"language":"pt","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v189","target":"v189"},"out":"enviar v189 da Biblioteca para v189"}
-{"language":"en","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"New version v190 is available"}
-{"language":"pl","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"Dostępna nowa wersja v190"}
-{"language":"de","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"Neue Version v190 verfügbar"}
-{"language":"es","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"Hay una nueva versión v190"}
-{"language":"fr","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"La nouvelle version v190 est disponible"}
-{"language":"pt","key":"Dostępna nowa wersja {version}","params":{"version":"v190"},"out":"Está disponível a nova versão v190"}
+{"language":"en","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"send v188 from the Library to v188"}
+{"language":"pl","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"wysłać z Biblioteki v188 do v188"}
+{"language":"de","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"v188 aus der Bibliothek an v188 senden"}
+{"language":"es","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"enviar v188 de la Biblioteca a v188"}
+{"language":"fr","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"envoyer v188 de la Bibliothèque à v188"}
+{"language":"pt","key":"wysłać z Biblioteki {item} do {target}","params":{"item":"v188","target":"v188"},"out":"enviar v188 da Biblioteca para v188"}
+{"language":"en","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"New version v189 is available"}
+{"language":"pl","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"Dostępna nowa wersja v189"}
+{"language":"de","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"Neue Version v189 verfügbar"}
+{"language":"es","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"Hay una nueva versión v189"}
+{"language":"fr","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"La nouvelle version v189 est disponible"}
+{"language":"pt","key":"Dostępna nowa wersja {version}","params":{"version":"v189"},"out":"Está disponível a nova versão v189"}
 {"language":"en","key":"obraz","params":{},"out":"image"}
 {"language":"pl","key":"obraz","params":{},"out":"obraz"}
 {"language":"de","key":"obraz","params":{},"out":"Bild"}
 {"language":"es","key":"obraz","params":{},"out":"imagen"}
 {"language":"fr","key":"obraz","params":{},"out":"image"}
 {"language":"pt","key":"obraz","params":{},"out":"imagem"}
-{"language":"en","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"Only the next runs (v192) are shown for frequent routines: v192"}
-{"language":"pl","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"Dla częstych zadań widać tylko najbliższe uruchomienia (v192): v192"}
-{"language":"de","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"Bei häufigen Routinen sind nur die nächsten Ausführungen (v192) zu sehen: v192"}
-{"language":"es","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"De las rutinas frecuentes solo se ven las próximas ejecuciones (v192): v192"}
-{"language":"fr","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"Pour les routines fréquentes, seules les prochaines exécutions (v192) sont affichées : v192"}
-{"language":"pt","key":"Dla częstych zadań widać tylko najbliższe uruchomienia ({count}): {names}","params":{"count":"v192","names":"v192"},"out":"Das rotinas frequentes só aparecem as próximas execuções (v192): v192"}
+{"language":"en","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"No runs in the next v191 days"}
+{"language":"pl","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"Brak uruchomień w ciągu v191 dni"}
+{"language":"de","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"Keine Ausführungen in den nächsten v191 Tagen"}
+{"language":"es","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"Sin ejecuciones en los próximos v191 días"}
+{"language":"fr","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"Aucune exécution dans les v191 prochains jours"}
+{"language":"pt","key":"Brak uruchomień w ciągu {count} dni","params":{"count":"v191"},"out":"Nenhuma execução nos próximos v191 dias"}
+{"language":"en","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"The changes to this routine are not saved."}
+{"language":"pl","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"Zmiany w tym zadaniu nie zostały zapisane."}
+{"language":"de","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"Die Änderungen an dieser Routine sind nicht gespeichert."}
+{"language":"es","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"Los cambios de esta rutina no están guardados."}
+{"language":"fr","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"Les modifications de cette routine ne sont pas enregistrées."}
+{"language":"pt","key":"Zmiany w tym zadaniu nie zostały zapisane.","params":{},"out":"As alterações desta rotina não foram guardadas."}
 {"language":"en","key":"Sesja","params":{},"out":"Session"}
 {"language":"pl","key":"Sesja","params":{},"out":"Sesja"}
 {"language":"de","key":"Sesja","params":{},"out":"Sitzung"}
@@ -1282,12 +1282,12 @@
 {"language":"es","key":"Nie można odczytać pliku {path}. Inny program (antywirus, OneDrive, kopia zapasowa) może go blokować. Zamknij go i uruchom unimux ponownie.","params":{},"out":"No se puede leer el archivo {path}. Otro programa (antivirus, OneDrive, una copia de seguridad) puede estar bloqueándolo. Ciérralo y vuelve a iniciar unimux."}
 {"language":"fr","key":"Nie można odczytać pliku {path}. Inny program (antywirus, OneDrive, kopia zapasowa) może go blokować. Zamknij go i uruchom unimux ponownie.","params":{},"out":"Impossible de lire le fichier {path}. Un autre programme (antivirus, OneDrive, une sauvegarde) le bloque peut-être. Fermez-le et relancez unimux."}
 {"language":"pt","key":"Nie można odczytać pliku {path}. Inny program (antywirus, OneDrive, kopia zapasowa) może go blokować. Zamknij go i uruchom unimux ponownie.","params":{},"out":"Não é possível ler o ficheiro {path}. Outro programa (antivírus, OneDrive, uma cópia de segurança) pode estar a bloqueá-lo. Feche-o e inicie o unimux novamente."}
-{"language":"en","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Allow all v214 commands in this session"}
-{"language":"pl","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Zezwalaj na wszystkie polecenia v214 w tej sesji"}
-{"language":"de","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Alle v214-Befehle in dieser Sitzung erlauben"}
-{"language":"es","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Permitir todos los comandos de v214 en esta sesión"}
-{"language":"fr","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Autoriser toutes les commandes v214 dans cette session"}
-{"language":"pt","key":"Zezwalaj na wszystkie polecenia {tool} w tej sesji","params":{"tool":"v214"},"out":"Permitir todos os comandos v214 nesta sessão"}
+{"language":"en","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Allow all file changes with v214 in this session"}
+{"language":"pl","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Zezwalaj na wszystkie zmiany plików przez v214 w tej sesji"}
+{"language":"de","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Alle Dateiänderungen mit v214 in dieser Sitzung erlauben"}
+{"language":"es","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Permitir todos los cambios de archivos con v214 en esta sesión"}
+{"language":"fr","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Autoriser toutes les modifications de fichiers avec v214 dans cette session"}
+{"language":"pt","key":"Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji","params":{"tool":"v214"},"out":"Permitir todas as alterações de ficheiros com v214 nesta sessão"}
 {"language":"en","key":"Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.","params":{"name":"v215"},"out":"The v215 install will be cancelled and its processes stopped."}
 {"language":"pl","key":"Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.","params":{"name":"v215"},"out":"Instalacja v215 zostanie przerwana, a uruchomione procesy zatrzymane."}
 {"language":"de","key":"Instalacja {name} zostanie przerwana, a uruchomione procesy zatrzymane.","params":{"name":"v215"},"out":"Die Installation von v215 wird abgebrochen und ihre Prozesse beendet."}
@@ -1336,24 +1336,24 @@
 {"language":"es","key":"Kolejny zestaw wyników tej samej instrukcji","params":{},"out":"Otro conjunto de resultados de la misma instrucción"}
 {"language":"fr","key":"Kolejny zestaw wyników tej samej instrukcji","params":{},"out":"Autre jeu de résultats de la même instruction"}
 {"language":"pt","key":"Kolejny zestaw wyników tej samej instrukcji","params":{},"out":"Outro conjunto de resultados da mesma instrução"}
-{"language":"en","key":"Brak zapisanych hostów SSH","params":{},"out":"No saved SSH hosts"}
-{"language":"pl","key":"Brak zapisanych hostów SSH","params":{},"out":"Brak zapisanych hostów SSH"}
-{"language":"de","key":"Brak zapisanych hostów SSH","params":{},"out":"Keine gespeicherten SSH-Hosts"}
-{"language":"es","key":"Brak zapisanych hostów SSH","params":{},"out":"No hay hosts SSH guardados"}
-{"language":"fr","key":"Brak zapisanych hostów SSH","params":{},"out":"Aucun hôte SSH enregistré"}
-{"language":"pt","key":"Brak zapisanych hostów SSH","params":{},"out":"Sem anfitriões SSH guardados"}
-{"language":"en","key":"podane przez dostawcę","params":{},"out":"reported by the provider"}
-{"language":"pl","key":"podane przez dostawcę","params":{},"out":"podane przez dostawcę"}
-{"language":"de","key":"podane przez dostawcę","params":{},"out":"vom Anbieter gemeldet"}
-{"language":"es","key":"podane przez dostawcę","params":{},"out":"comunicado por el proveedor"}
-{"language":"fr","key":"podane przez dostawcę","params":{},"out":"communiqué par le fournisseur"}
-{"language":"pt","key":"podane przez dostawcę","params":{},"out":"comunicado pelo fornecedor"}
-{"language":"en","key":"Przejdź do komórki wyżej","params":{},"out":"Focus the cell above"}
-{"language":"pl","key":"Przejdź do komórki wyżej","params":{},"out":"Przejdź do komórki wyżej"}
-{"language":"de","key":"Przejdź do komórki wyżej","params":{},"out":"Zur Zelle darüber wechseln"}
-{"language":"es","key":"Przejdź do komórki wyżej","params":{},"out":"Ir a la celda de arriba"}
-{"language":"fr","key":"Przejdź do komórki wyżej","params":{},"out":"Aller à la cellule du dessus"}
-{"language":"pt","key":"Przejdź do komórki wyżej","params":{},"out":"Ir para a célula de cima"}
+{"language":"en","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"No hosts match the search"}
+{"language":"pl","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"Brak hostów pasujących do wyszukiwania"}
+{"language":"de","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"Keine Hosts passen zur Suche"}
+{"language":"es","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"Ningún host coincide con la búsqueda"}
+{"language":"fr","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"Aucun hôte ne correspond à la recherche"}
+{"language":"pt","key":"Brak hostów pasujących do wyszukiwania","params":{},"out":"Nenhum anfitrião corresponde à pesquisa"}
+{"language":"en","key":"szacunek wg cen API","params":{},"out":"API price estimate"}
+{"language":"pl","key":"szacunek wg cen API","params":{},"out":"szacunek wg cen API"}
+{"language":"de","key":"szacunek wg cen API","params":{},"out":"Schätzung nach API-Preisen"}
+{"language":"es","key":"szacunek wg cen API","params":{},"out":"estimación a precios de API"}
+{"language":"fr","key":"szacunek wg cen API","params":{},"out":"estimation aux prix API"}
+{"language":"pt","key":"szacunek wg cen API","params":{},"out":"estimativa a preços de API"}
+{"language":"en","key":"Przejdź do komórki niżej","params":{},"out":"Focus the cell below"}
+{"language":"pl","key":"Przejdź do komórki niżej","params":{},"out":"Przejdź do komórki niżej"}
+{"language":"de","key":"Przejdź do komórki niżej","params":{},"out":"Zur Zelle darunter wechseln"}
+{"language":"es","key":"Przejdź do komórki niżej","params":{},"out":"Ir a la celda de abajo"}
+{"language":"fr","key":"Przejdź do komórki niżej","params":{},"out":"Aller à la cellule du dessous"}
+{"language":"pt","key":"Przejdź do komórki niżej","params":{},"out":"Ir para a célula de baixo"}
 {"language":"en","key":"Brak uprawnień","params":{},"out":"Permission denied"}
 {"language":"pl","key":"Brak uprawnień","params":{},"out":"Brak uprawnień"}
 {"language":"de","key":"Brak uprawnień","params":{},"out":"Keine Berechtigung"}
@@ -1372,12 +1372,12 @@
 {"language":"es","key":"Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.","params":{"command":"v228","dir":"v228"},"out":"El instalador terminó sin errores, pero el comando «v228» sigue sin verse. Revisa la carpeta v228 y añádela a tu PATH."}
 {"language":"fr","key":"Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.","params":{"command":"v228","dir":"v228"},"out":"L’installateur s’est terminé sans erreur, mais la commande « v228 » reste invisible. Vérifiez le dossier v228 et ajoutez-le à votre PATH."}
 {"language":"pt","key":"Instalator zakończył się bez błędu, ale polecenie „{command}” nadal nie jest widoczne. Sprawdź katalog {dir} i dodaj go do PATH.","params":{"command":"v228","dir":"v228"},"out":"O instalador terminou sem erros, mas o comando «v228» continua sem aparecer. Verifique a pasta v228 e adicione-a ao seu PATH."}
-{"language":"en","key":"Zaloguj się do Codex","params":{},"out":"Sign in to Codex"}
-{"language":"pl","key":"Zaloguj się do Codex","params":{},"out":"Zaloguj się do Codex"}
-{"language":"de","key":"Zaloguj się do Codex","params":{},"out":"Bei Codex anmelden"}
-{"language":"es","key":"Zaloguj się do Codex","params":{},"out":"Iniciar sesión en Codex"}
-{"language":"fr","key":"Zaloguj się do Codex","params":{},"out":"Se connecter à Codex"}
-{"language":"pt","key":"Zaloguj się do Codex","params":{},"out":"Iniciar sessão no Codex"}
+{"language":"en","key":"Zaloguj ponownie do Claude","params":{},"out":"Sign in to Claude again"}
+{"language":"pl","key":"Zaloguj ponownie do Claude","params":{},"out":"Zaloguj ponownie do Claude"}
+{"language":"de","key":"Zaloguj ponownie do Claude","params":{},"out":"Erneut bei Claude anmelden"}
+{"language":"es","key":"Zaloguj ponownie do Claude","params":{},"out":"Volver a iniciar sesión en Claude"}
+{"language":"fr","key":"Zaloguj ponownie do Claude","params":{},"out":"Se reconnecter à Claude"}
+{"language":"pt","key":"Zaloguj ponownie do Claude","params":{},"out":"Iniciar sessão novamente no Claude"}
 {"language":"en","key":"Retro","params":{},"out":"Retro"}
 {"language":"pl","key":"Retro","params":{},"out":"Retro"}
 {"language":"de","key":"Retro","params":{},"out":"Retro"}
@@ -1402,12 +1402,12 @@
 {"language":"es","key":"Następna komórka, która czeka na Ciebie","params":{},"out":"Siguiente celda que te espera"}
 {"language":"fr","key":"Następna komórka, która czeka na Ciebie","params":{},"out":"Cellule suivante qui vous attend"}
 {"language":"pt","key":"Następna komórka, która czeka na Ciebie","params":{},"out":"Próxima célula à sua espera"}
-{"language":"en","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"There is no remote repository this branch can be pushed to."}
-{"language":"pl","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź."}
-{"language":"de","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Es gibt kein Remote-Repository, an das dieser Branch gepusht werden kann."}
-{"language":"es","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"No hay un repositorio remoto al que se pueda enviar esta rama."}
-{"language":"fr","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Aucun dépôt distant ne peut recevoir cette branche."}
-{"language":"pt","key":"Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.","params":{},"out":"Não há nenhum repositório remoto para onde este ramo possa ser enviado."}
+{"language":"en","key":"Zmiany","params":{},"out":"Changes"}
+{"language":"pl","key":"Zmiany","params":{},"out":"Zmiany"}
+{"language":"de","key":"Zmiany","params":{},"out":"Änderungen"}
+{"language":"es","key":"Zmiany","params":{},"out":"Cambios"}
+{"language":"fr","key":"Zmiany","params":{},"out":"Changements"}
+{"language":"pt","key":"Zmiany","params":{},"out":"Alterações"}
 {"language":"en","key":"Edytuj nazwę i ikonę…","params":{},"out":"Edit name and icon…"}
 {"language":"pl","key":"Edytuj nazwę i ikonę…","params":{},"out":"Edytuj nazwę i ikonę…"}
 {"language":"de","key":"Edytuj nazwę i ikonę…","params":{},"out":"Name und Symbol bearbeiten…"}
@@ -1420,12 +1420,12 @@
 {"language":"es","key":"Klucz ma inny typ niż oczekiwany","params":{},"out":"La clave tiene un tipo distinto del esperado"}
 {"language":"fr","key":"Klucz ma inny typ niż oczekiwany","params":{},"out":"La clé a un autre type que celui attendu"}
 {"language":"pt","key":"Klucz ma inny typ niż oczekiwany","params":{},"out":"A chave tem um tipo diferente do esperado"}
-{"language":"en","key":"Wklej klucz","params":{},"out":"Paste key"}
-{"language":"pl","key":"Wklej klucz","params":{},"out":"Wklej klucz"}
-{"language":"de","key":"Wklej klucz","params":{},"out":"Schlüssel einfügen"}
-{"language":"es","key":"Wklej klucz","params":{},"out":"Pegar clave"}
-{"language":"fr","key":"Wklej klucz","params":{},"out":"Coller une clé"}
-{"language":"pt","key":"Wklej klucz","params":{},"out":"Colar chave"}
+{"language":"en","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Drop a private key file here"}
+{"language":"pl","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Upuść tutaj plik klucza prywatnego"}
+{"language":"de","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Private Schlüsseldatei hier ablegen"}
+{"language":"es","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Suelta aquí un archivo de clave privada"}
+{"language":"fr","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Déposez un fichier de clé privée ici"}
+{"language":"pt","key":"Upuść tutaj plik klucza prywatnego","params":{},"out":"Largue aqui um ficheiro de chave privada"}
 {"language":"en","key":"Przeglądarka kluczy","params":{},"out":"Key browser"}
 {"language":"pl","key":"Przeglądarka kluczy","params":{},"out":"Przeglądarka kluczy"}
 {"language":"de","key":"Przeglądarka kluczy","params":{},"out":"Schlüssel-Browser"}
@@ -1444,30 +1444,24 @@
 {"language":"es","key":"Dodaj własne polecenie","params":{},"out":"Añadir un comando propio"}
 {"language":"fr","key":"Dodaj własne polecenie","params":{},"out":"Ajouter votre commande"}
 {"language":"pt","key":"Dodaj własne polecenie","params":{},"out":"Adicionar um comando próprio"}
-{"language":"en","key":"Dostawca wyłączony","params":{},"out":"Provider turned off"}
-{"language":"pl","key":"Dostawca wyłączony","params":{},"out":"Dostawca wyłączony"}
-{"language":"de","key":"Dostawca wyłączony","params":{},"out":"Anbieter ausgeschaltet"}
-{"language":"es","key":"Dostawca wyłączony","params":{},"out":"Proveedor desactivado"}
-{"language":"fr","key":"Dostawca wyłączony","params":{},"out":"Fournisseur désactivé"}
-{"language":"pt","key":"Dostawca wyłączony","params":{},"out":"Fornecedor desativado"}
-{"language":"en","key":"przed chwilą","params":{},"out":"just now"}
-{"language":"pl","key":"przed chwilą","params":{},"out":"przed chwilą"}
-{"language":"de","key":"przed chwilą","params":{},"out":"gerade eben"}
-{"language":"es","key":"przed chwilą","params":{},"out":"hace un momento"}
-{"language":"fr","key":"przed chwilą","params":{},"out":"à l’instant"}
-{"language":"pt","key":"przed chwilą","params":{},"out":"agora mesmo"}
-{"language":"en","key":"Usuń: {name}","params":{"name":"v243"},"out":"Remove: v243"}
-{"language":"pl","key":"Usuń: {name}","params":{"name":"v243"},"out":"Usuń: v243"}
-{"language":"de","key":"Usuń: {name}","params":{"name":"v243"},"out":"Entfernen: v243"}
-{"language":"es","key":"Usuń: {name}","params":{"name":"v243"},"out":"Quitar: v243"}
-{"language":"fr","key":"Usuń: {name}","params":{"name":"v243"},"out":"Retirer : v243"}
-{"language":"pt","key":"Usuń: {name}","params":{"name":"v243"},"out":"Remover: v243"}
-{"language":"en","key":"Host i system","params":{},"out":"Host and system"}
-{"language":"pl","key":"Host i system","params":{},"out":"Host i system"}
-{"language":"de","key":"Host i system","params":{},"out":"Host und System"}
-{"language":"es","key":"Host i system","params":{},"out":"Host y sistema"}
-{"language":"fr","key":"Host i system","params":{},"out":"Hôte et système"}
-{"language":"pt","key":"Host i system","params":{},"out":"Host e sistema"}
+{"language":"en","key":"Plik {path} trafi do kosza.","params":{},"out":"The file {path} goes to the trash."}
+{"language":"pl","key":"Plik {path} trafi do kosza.","params":{},"out":"Plik {path} trafi do kosza."}
+{"language":"de","key":"Plik {path} trafi do kosza.","params":{},"out":"Die Datei {path} kommt in den Papierkorb."}
+{"language":"es","key":"Plik {path} trafi do kosza.","params":{},"out":"El archivo {path} irá a la papelera."}
+{"language":"fr","key":"Plik {path} trafi do kosza.","params":{},"out":"Le fichier {path} ira à la corbeille."}
+{"language":"pt","key":"Plik {path} trafi do kosza.","params":{},"out":"O ficheiro {path} vai para o lixo."}
+{"language":"en","key":"Usuń: {name}","params":{"name":"v242"},"out":"Remove: v242"}
+{"language":"pl","key":"Usuń: {name}","params":{"name":"v242"},"out":"Usuń: v242"}
+{"language":"de","key":"Usuń: {name}","params":{"name":"v242"},"out":"Entfernen: v242"}
+{"language":"es","key":"Usuń: {name}","params":{"name":"v242"},"out":"Quitar: v242"}
+{"language":"fr","key":"Usuń: {name}","params":{"name":"v242"},"out":"Retirer : v242"}
+{"language":"pt","key":"Usuń: {name}","params":{"name":"v242"},"out":"Remover: v242"}
+{"language":"en","key":"Procesor","params":{},"out":"CPU"}
+{"language":"pl","key":"Procesor","params":{},"out":"Procesor"}
+{"language":"de","key":"Procesor","params":{},"out":"CPU"}
+{"language":"es","key":"Procesor","params":{},"out":"CPU"}
+{"language":"fr","key":"Procesor","params":{},"out":"Processeur"}
+{"language":"pt","key":"Procesor","params":{},"out":"CPU"}
 {"language":"en","key":"Usunięty profil","params":{},"out":"Removed profile"}
 {"language":"pl","key":"Usunięty profil","params":{},"out":"Usunięty profil"}
 {"language":"de","key":"Usunięty profil","params":{},"out":"Entferntes Profil"}
@@ -1480,30 +1474,36 @@
 {"language":"es","key":"Najpierw dodaj projekt","params":{},"out":"Añade primero un proyecto"}
 {"language":"fr","key":"Najpierw dodaj projekt","params":{},"out":"Ajoutez d’abord un projet"}
 {"language":"pt","key":"Najpierw dodaj projekt","params":{},"out":"Adicione primeiro um projeto"}
-{"language":"en","key":"Przepływy pracy","params":{},"out":"Workflows"}
-{"language":"pl","key":"Przepływy pracy","params":{},"out":"Przepływy pracy"}
-{"language":"de","key":"Przepływy pracy","params":{},"out":"Workflows"}
-{"language":"es","key":"Przepływy pracy","params":{},"out":"Flujos de trabajo"}
-{"language":"fr","key":"Przepływy pracy","params":{},"out":"Workflows"}
-{"language":"pt","key":"Przepływy pracy","params":{},"out":"Fluxos de trabalho"}
-{"language":"en","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"The request failed, trying again (v248)"}
-{"language":"pl","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"Zapytanie się nie udało, próbuje ponownie (v248)"}
-{"language":"de","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"Die Anfrage ist fehlgeschlagen, neuer Versuch (v248)"}
-{"language":"es","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"La solicitud ha fallado, reintentando (v248)"}
-{"language":"fr","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"La requête a échoué, nouvel essai (v248)"}
-{"language":"pt","key":"Zapytanie się nie udało, próbuje ponownie ({attempt})","params":{"attempt":"v248"},"out":"O pedido falhou, a tentar de novo (v248)"}
+{"language":"en","key":"Umiejętności","params":{},"out":"Skills"}
+{"language":"pl","key":"Umiejętności","params":{},"out":"Umiejętności"}
+{"language":"de","key":"Umiejętności","params":{},"out":"Skills"}
+{"language":"es","key":"Umiejętności","params":{},"out":"Habilidades"}
+{"language":"fr","key":"Umiejętności","params":{},"out":"Compétences"}
+{"language":"pt","key":"Umiejętności","params":{},"out":"Habilidades"}
+{"language":"en","key":"Uruchamia testy","params":{},"out":"Running tests"}
+{"language":"pl","key":"Uruchamia testy","params":{},"out":"Uruchamia testy"}
+{"language":"de","key":"Uruchamia testy","params":{},"out":"Führt Tests aus"}
+{"language":"es","key":"Uruchamia testy","params":{},"out":"Ejecutando pruebas"}
+{"language":"fr","key":"Uruchamia testy","params":{},"out":"Lance les tests"}
+{"language":"pt","key":"Uruchamia testy","params":{},"out":"A executar testes"}
+{"language":"en","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"unimux copies the skills from the Claude Code folders for CLIs that do not read those folders. It does not overwrite a copy that was changed outside unimux."}
+{"language":"pl","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje."}
+{"language":"de","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"unimux kopiert die Skills aus den Ordnern von Claude Code für CLIs, die diese Ordner nicht lesen. Eine außerhalb von unimux geänderte Kopie überschreibt es nicht."}
+{"language":"es","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"unimux copia las habilidades de las carpetas de Claude Code para las CLI que no leen esas carpetas. No sobrescribe una copia modificada fuera de unimux."}
+{"language":"fr","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"unimux copie les compétences des dossiers de Claude Code pour les CLI qui ne lisent pas ces dossiers. Il n'écrase pas une copie modifiée en dehors d'unimux."}
+{"language":"pt","key":"unimux kopiuje umiejętności z folderów Claude Code dla CLI, które tych folderów nie czytają. Kopii zmienionej poza unimux nie nadpisuje.","params":{},"out":"O unimux copia as habilidades das pastas do Claude Code para as CLI que não leem essas pastas. Não substitui uma cópia alterada fora do unimux."}
 {"language":"en","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"The server has too many entries or values that are too long"}
 {"language":"pl","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"Serwer ma za dużo pozycji albo zbyt długie wartości"}
 {"language":"de","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"Der Server hat zu viele Einträge oder zu lange Werte"}
 {"language":"es","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"El servidor tiene demasiadas entradas o valores demasiado largos"}
 {"language":"fr","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"Le serveur a trop d'entrées ou des valeurs trop longues"}
 {"language":"pt","key":"Serwer ma za dużo pozycji albo zbyt długie wartości","params":{},"out":"O servidor tem demasiadas entradas ou valores demasiado longos"}
-{"language":"en","key":"Do zatwierdzenia","params":{},"out":"Staged"}
-{"language":"pl","key":"Do zatwierdzenia","params":{},"out":"Do zatwierdzenia"}
-{"language":"de","key":"Do zatwierdzenia","params":{},"out":"Zum Commit vorgemerkt"}
-{"language":"es","key":"Do zatwierdzenia","params":{},"out":"Preparados"}
-{"language":"fr","key":"Do zatwierdzenia","params":{},"out":"Indexés"}
-{"language":"pt","key":"Do zatwierdzenia","params":{},"out":"Preparados"}
+{"language":"en","key":"Niedodane","params":{},"out":"Not staged"}
+{"language":"pl","key":"Niedodane","params":{},"out":"Niedodane"}
+{"language":"de","key":"Niedodane","params":{},"out":"Nicht vorgemerkt"}
+{"language":"es","key":"Niedodane","params":{},"out":"Sin preparar"}
+{"language":"fr","key":"Niedodane","params":{},"out":"Non indexés"}
+{"language":"pt","key":"Niedodane","params":{},"out":"Não preparados"}
 {"language":"en","key":"Tylko tym razem","params":{},"out":"Only this time"}
 {"language":"pl","key":"Tylko tym razem","params":{},"out":"Tylko tym razem"}
 {"language":"de","key":"Tylko tym razem","params":{},"out":"Nur dieses Mal"}
@@ -1528,18 +1528,18 @@
 {"language":"es","key":"Zamień wszystko","params":{},"out":"Reemplazar todo"}
 {"language":"fr","key":"Zamień wszystko","params":{},"out":"Tout remplacer"}
 {"language":"pt","key":"Zamień wszystko","params":{},"out":"Substituir tudo"}
-{"language":"en","key":"Tylko aktywnego projektu","params":{},"out":"Only of the active project"}
-{"language":"pl","key":"Tylko aktywnego projektu","params":{},"out":"Tylko aktywnego projektu"}
-{"language":"de","key":"Tylko aktywnego projektu","params":{},"out":"Nur des aktiven Projekts"}
-{"language":"es","key":"Tylko aktywnego projektu","params":{},"out":"Solo del proyecto activo"}
-{"language":"fr","key":"Tylko aktywnego projektu","params":{},"out":"Seulement du projet actif"}
-{"language":"pt","key":"Tylko aktywnego projektu","params":{},"out":"Só do projeto ativo"}
-{"language":"en","key":"Wybierz inny sposób","params":{},"out":"Choose another method"}
-{"language":"pl","key":"Wybierz inny sposób","params":{},"out":"Wybierz inny sposób"}
-{"language":"de","key":"Wybierz inny sposób","params":{},"out":"Andere Methode wählen"}
-{"language":"es","key":"Wybierz inny sposób","params":{},"out":"Elegir otro método"}
-{"language":"fr","key":"Wybierz inny sposób","params":{},"out":"Choisir une autre méthode"}
-{"language":"pt","key":"Wybierz inny sposób","params":{},"out":"Escolher outro método"}
+{"language":"en","key":"Tylko karty aktywnego projektu","params":{},"out":"Only tabs of the active project"}
+{"language":"pl","key":"Tylko karty aktywnego projektu","params":{},"out":"Tylko karty aktywnego projektu"}
+{"language":"de","key":"Tylko karty aktywnego projektu","params":{},"out":"Nur Tabs des aktiven Projekts"}
+{"language":"es","key":"Tylko karty aktywnego projektu","params":{},"out":"Solo pestañas del proyecto activo"}
+{"language":"fr","key":"Tylko karty aktywnego projektu","params":{},"out":"Seulement les onglets du projet actif"}
+{"language":"pt","key":"Tylko karty aktywnego projektu","params":{},"out":"Só separadores do projeto ativo"}
+{"language":"en","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Another install is in progress. Wait until it finishes."}
+{"language":"pl","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Inna instalacja jest w toku. Poczekaj, aż się zakończy."}
+{"language":"de","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Eine andere Installation läuft bereits. Warte, bis sie beendet ist."}
+{"language":"es","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Hay otra instalación en curso. Espera a que termine."}
+{"language":"fr","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Une autre installation est en cours. Attendez qu’elle se termine."}
+{"language":"pt","key":"Inna instalacja jest w toku. Poczekaj, aż się zakończy.","params":{},"out":"Outra instalação está em curso. Aguarde até terminar."}
 {"language":"en","key":"Niepoprawna godzina (GG:MM).","params":{},"out":"The time is not valid (HH:MM)."}
 {"language":"pl","key":"Niepoprawna godzina (GG:MM).","params":{},"out":"Niepoprawna godzina (GG:MM)."}
 {"language":"de","key":"Niepoprawna godzina (GG:MM).","params":{},"out":"Die Uhrzeit ist ungültig (HH:MM)."}
@@ -1606,24 +1606,24 @@
 {"language":"es","key":"Autor pulpitu","params":{},"out":"Creador de paneles"}
 {"language":"fr","key":"Autor pulpitu","params":{},"out":"Créateur de tableaux de bord"}
 {"language":"pt","key":"Autor pulpitu","params":{},"out":"Criador de painéis"}
-{"language":"en","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"Loaded v268 of v268 sessions in the background (limit)"}
-{"language":"pl","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"Wczytano v268 z v268 sesji w tle (limit)"}
-{"language":"de","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"v268 von v268 Sitzungen im Hintergrund geladen (Limit)"}
-{"language":"es","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"Cargadas v268 de v268 sesiones en segundo plano (límite)"}
-{"language":"fr","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"v268 sessions sur v268 chargées en arrière-plan (limite)"}
-{"language":"pt","key":"Wczytano {done} z {total} sesji w tle (limit)","params":{"done":"v268","total":"v268"},"out":"Carregadas v268 de v268 sessões em segundo plano (limite)"}
-{"language":"en","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"The emergency copy of the previous swap (containing sign-in data) will be deleted for good and account swaps will be unblocked. Do this only after checking that both accounts work."}
-{"language":"pl","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają."}
-{"language":"de","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"Die Notfallkopie des vorherigen Tauschs (mit Anmeldedaten) wird endgültig gelöscht und Kontotausche werden wieder freigegeben. Tu das erst, nachdem du geprüft hast, dass beide Konten funktionieren."}
-{"language":"es","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"La copia de emergencia del cambio anterior (con datos de inicio de sesión) se eliminará definitivamente y se desbloquearán los cambios de cuenta. Hazlo solo después de comprobar que ambas cuentas funcionan."}
-{"language":"fr","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"La copie de secours de l’échange précédent (avec les données de connexion) sera supprimée définitivement et les échanges de comptes seront débloqués. Ne le faites qu’après avoir vérifié que les deux comptes fonctionnent."}
-{"language":"pt","key":"Kopia awaryjna poprzedniej zamiany (z danymi logowania) zostanie usunięta na stałe, a zamiany kont zostaną odblokowane. Zrób to dopiero po sprawdzeniu, że oba konta działają.","params":{},"out":"A cópia de emergência da troca anterior (com dados de início de sessão) será eliminada de forma definitiva e as trocas de contas serão desbloqueadas. Faça isto só depois de verificar que ambas as contas funcionam."}
-{"language":"en","key":"Podaj adres hosta","params":{},"out":"Enter the host address"}
-{"language":"pl","key":"Podaj adres hosta","params":{},"out":"Podaj adres hosta"}
-{"language":"de","key":"Podaj adres hosta","params":{},"out":"Gib die Hostadresse ein"}
-{"language":"es","key":"Podaj adres hosta","params":{},"out":"Introduce la dirección del host"}
-{"language":"fr","key":"Podaj adres hosta","params":{},"out":"Saisissez l’adresse de l’hôte"}
-{"language":"pt","key":"Podaj adres hosta","params":{},"out":"Introduza o endereço do anfitrião"}
+{"language":"en","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Limit of automatic background starts: v268. The remaining sessions start when their tab is opened."}
+{"language":"pl","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Limit automatycznych startów w tle: v268. Pozostałe sesje startują po otwarciu ich zakładki."}
+{"language":"de","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Limit für automatische Hintergrundstarts: v268. Die übrigen Sitzungen starten, wenn ihr Tab geöffnet wird."}
+{"language":"es","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Límite de inicios automáticos en segundo plano: v268. Las demás sesiones se inician al abrir su pestaña."}
+{"language":"fr","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Limite des démarrages automatiques en arrière-plan : v268. Les autres sessions démarrent à l’ouverture de leur onglet."}
+{"language":"pt","key":"Limit automatycznych startów w tle: {max}. Pozostałe sesje startują po otwarciu ich zakładki.","params":{"max":"v268"},"out":"Limite de arranques automáticos em segundo plano: v268. As restantes sessões iniciam quando o separador é aberto."}
+{"language":"en","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"The new skill tells the agent to use “v269” first and then adds instructions of its own."}
+{"language":"pl","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"Nowa umiejętność każe agentowi najpierw użyć „v269”, a potem dodaje własne instrukcje."}
+{"language":"de","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"Der neue Skill weist den Agenten an, zuerst „v269“ zu verwenden, und fügt dann eigene Anweisungen hinzu."}
+{"language":"es","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"La nueva habilidad indica al agente que use primero «v269» y después añade sus propias instrucciones."}
+{"language":"fr","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"La nouvelle compétence demande à l'agent d'utiliser d'abord « v269 », puis ajoute ses propres instructions."}
+{"language":"pt","key":"Nowa umiejętność każe agentowi najpierw użyć „{name}”, a potem dodaje własne instrukcje.","params":{"name":"v269"},"out":"A nova habilidade diz ao agente para usar primeiro «v269» e depois acrescenta as suas próprias instruções."}
+{"language":"en","key":"Nieprawidłowy adres hosta","params":{},"out":"Invalid host address"}
+{"language":"pl","key":"Nieprawidłowy adres hosta","params":{},"out":"Nieprawidłowy adres hosta"}
+{"language":"de","key":"Nieprawidłowy adres hosta","params":{},"out":"Ungültige Hostadresse"}
+{"language":"es","key":"Nieprawidłowy adres hosta","params":{},"out":"Dirección del host no válida"}
+{"language":"fr","key":"Nieprawidłowy adres hosta","params":{},"out":"Adresse d’hôte non valide"}
+{"language":"pt","key":"Nieprawidłowy adres hosta","params":{},"out":"Endereço do anfitrião inválido"}
 {"language":"en","key":"Tego uruchomienia już nie ma.","params":{},"out":"This run no longer exists."}
 {"language":"pl","key":"Tego uruchomienia już nie ma.","params":{},"out":"Tego uruchomienia już nie ma."}
 {"language":"de","key":"Tego uruchomienia już nie ma.","params":{},"out":"Diese Ausführung gibt es nicht mehr."}
@@ -1654,12 +1654,12 @@
 {"language":"es","key":"Tagi","params":{},"out":"Etiquetas"}
 {"language":"fr","key":"Tagi","params":{},"out":"Étiquettes"}
 {"language":"pt","key":"Tagi","params":{},"out":"Etiquetas"}
-{"language":"en","key":"Uruchom z zapisem","params":{},"out":"Run with writes"}
-{"language":"pl","key":"Uruchom z zapisem","params":{},"out":"Uruchom z zapisem"}
-{"language":"de","key":"Uruchom z zapisem","params":{},"out":"Mit Schreibzugriff ausführen"}
-{"language":"es","key":"Uruchom z zapisem","params":{},"out":"Ejecutar con escritura"}
-{"language":"fr","key":"Uruchom z zapisem","params":{},"out":"Exécuter avec écriture"}
-{"language":"pt","key":"Uruchom z zapisem","params":{},"out":"Executar com escrita"}
+{"language":"en","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Run with writes (this once)"}
+{"language":"pl","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Uruchom z zapisem (jednorazowo)"}
+{"language":"de","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Mit Schreibzugriff ausführen (einmalig)"}
+{"language":"es","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Ejecutar con escritura (solo esta vez)"}
+{"language":"fr","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Exécuter avec écriture (une seule fois)"}
+{"language":"pt","key":"Uruchom z zapisem (jednorazowo)","params":{},"out":"Executar com escrita (só desta vez)"}
 {"language":"en","key":"Zresetuj terminal","params":{},"out":"Reset terminal"}
 {"language":"pl","key":"Zresetuj terminal","params":{},"out":"Zresetuj terminal"}
 {"language":"de","key":"Zresetuj terminal","params":{},"out":"Terminal zurücksetzen"}
@@ -1708,12 +1708,12 @@
 {"language":"es","key":"Worktree nie powstał: {error}","params":{"error":"v284"},"out":"No se pudo crear el worktree: v284"}
 {"language":"fr","key":"Worktree nie powstał: {error}","params":{"error":"v284"},"out":"Impossible de créer le worktree : v284"}
 {"language":"pt","key":"Worktree nie powstał: {error}","params":{"error":"v284"},"out":"Não foi possível criar o worktree: v284"}
-{"language":"en","key":"Pusta notatka","params":{},"out":"Empty note"}
-{"language":"pl","key":"Pusta notatka","params":{},"out":"Pusta notatka"}
-{"language":"de","key":"Pusta notatka","params":{},"out":"Leere Notiz"}
-{"language":"es","key":"Pusta notatka","params":{},"out":"Nota vacía"}
-{"language":"fr","key":"Pusta notatka","params":{},"out":"Note vide"}
-{"language":"pt","key":"Pusta notatka","params":{},"out":"Nota vazia"}
+{"language":"en","key":"Pokaż lub ukryj notatki","params":{},"out":"Show or hide notes"}
+{"language":"pl","key":"Pokaż lub ukryj notatki","params":{},"out":"Pokaż lub ukryj notatki"}
+{"language":"de","key":"Pokaż lub ukryj notatki","params":{},"out":"Notizen ein- oder ausblenden"}
+{"language":"es","key":"Pokaż lub ukryj notatki","params":{},"out":"Mostrar u ocultar las notas"}
+{"language":"fr","key":"Pokaż lub ukryj notatki","params":{},"out":"Afficher ou masquer les notes"}
+{"language":"pt","key":"Pokaż lub ukryj notatki","params":{},"out":"Mostrar ou ocultar as notas"}
 {"language":"en","key":"Eksport","params":{},"out":"Export"}
 {"language":"pl","key":"Eksport","params":{},"out":"Eksport"}
 {"language":"de","key":"Eksport","params":{},"out":"Export"}
@@ -1738,42 +1738,36 @@
 {"language":"es","key":"Folder tej rozmowy już nie istnieje: {path}","params":{"path":"v289"},"out":"La carpeta de esta conversación ya no existe: v289"}
 {"language":"fr","key":"Folder tej rozmowy już nie istnieje: {path}","params":{"path":"v289"},"out":"Le dossier de cette conversation n’existe plus : v289"}
 {"language":"pt","key":"Folder tej rozmowy już nie istnieje: {path}","params":{"path":"v289"},"out":"A pasta desta conversa já não existe: v289"}
-{"language":"en","key":"Nowy prompt","params":{},"out":"New prompt"}
-{"language":"pl","key":"Nowy prompt","params":{},"out":"Nowy prompt"}
-{"language":"de","key":"Nowy prompt","params":{},"out":"Neuer Prompt"}
-{"language":"es","key":"Nowy prompt","params":{},"out":"Nuevo prompt"}
-{"language":"fr","key":"Nowy prompt","params":{},"out":"Nouveau prompt"}
-{"language":"pt","key":"Nowy prompt","params":{},"out":"Novo prompt"}
-{"language":"en","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"The read-only change takes effect after reconnecting"}
-{"language":"pl","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu"}
-{"language":"de","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"Die Änderung des Schreibschutzes wirkt nach erneutem Verbinden"}
-{"language":"es","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"El cambio de solo lectura se aplica tras reconectar"}
-{"language":"fr","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"Le changement de lecture seule prend effet après reconnexion"}
-{"language":"pt","key":"Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu","params":{},"out":"A alteração de só leitura aplica-se após voltar a ligar"}
+{"language":"en","key":"cennik","params":{},"out":"pricing"}
+{"language":"pl","key":"cennik","params":{},"out":"cennik"}
+{"language":"de","key":"cennik","params":{},"out":"Preise"}
+{"language":"es","key":"cennik","params":{},"out":"precios"}
+{"language":"fr","key":"cennik","params":{},"out":"tarifs"}
+{"language":"pt","key":"cennik","params":{},"out":"preços"}
+{"language":"en","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"The changes differ from the SQL shown - open the preview again"}
+{"language":"pl","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie"}
+{"language":"de","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"Die Änderungen weichen vom angezeigten SQL ab - öffne die Vorschau erneut"}
+{"language":"es","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"Los cambios difieren del SQL mostrado: abre la vista previa de nuevo"}
+{"language":"fr","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"Les modifications diffèrent du SQL affiché - rouvrez l'aperçu"}
+{"language":"pt","key":"Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie","params":{},"out":"As alterações diferem do SQL mostrado - abra a pré-visualização de novo"}
 {"language":"en","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Default: v292"}
 {"language":"pl","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Domyślnie: v292"}
 {"language":"de","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Standard: v292"}
 {"language":"es","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Predeterminado: v292"}
 {"language":"fr","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Par défaut : v292"}
 {"language":"pt","key":"Domyślnie: {value}","params":{"value":"v292"},"out":"Predefinido: v292"}
-{"language":"en","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"unimux keeps copies of the pictures and files in chats. When there are too many, the oldest pictures from the work and answers of agents go away by themselves. What you add or an agent hands over to you stays."}
-{"language":"pl","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje."}
-{"language":"de","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"unimux bewahrt Kopien der Bilder und Dateien aus den Chats auf. Werden es zu viele, verschwinden die ältesten Bilder aus der Arbeit und den Antworten der Agenten von selbst. Was du hinzufügst oder ein Agent dir übergibt, bleibt."}
-{"language":"es","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"unimux guarda copias de las imágenes y los archivos de los chats. Cuando hay demasiadas, las imágenes más antiguas del trabajo y de las respuestas de los agentes desaparecen solas. Lo que tú añades o un agente te entrega se queda."}
-{"language":"fr","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"unimux garde des copies des images et fichiers des chats. Quand il y en a trop, les plus anciennes images du travail et des réponses des agents disparaissent d'elles-mêmes. Ce que vous ajoutez ou qu'un agent vous remet reste."}
-{"language":"pt","key":"unimux trzyma kopie obrazów i plików z czatów. Gdy jest ich za dużo, najstarsze obrazy z pracy i odpowiedzi agentów znikają same. To, co dodajesz lub co agent Ci przekazał, zostaje.","params":{},"out":"O unimux guarda cópias das imagens e dos ficheiros dos chats. Quando são demasiadas, as imagens mais antigas do trabalho e das respostas dos agentes desaparecem sozinhas. O que adiciona ou um agente lhe entrega fica."}
-{"language":"en","key":"Kopiuj pełną nazwę","params":{},"out":"Copy full name"}
-{"language":"pl","key":"Kopiuj pełną nazwę","params":{},"out":"Kopiuj pełną nazwę"}
-{"language":"de","key":"Kopiuj pełną nazwę","params":{},"out":"Vollständigen Namen kopieren"}
-{"language":"es","key":"Kopiuj pełną nazwę","params":{},"out":"Copiar nombre completo"}
-{"language":"fr","key":"Kopiuj pełną nazwę","params":{},"out":"Copier le nom complet"}
-{"language":"pt","key":"Kopiuj pełną nazwę","params":{},"out":"Copiar nome completo"}
-{"language":"en","key":"Pokaż zgodę","params":{},"out":"Show consent"}
-{"language":"pl","key":"Pokaż zgodę","params":{},"out":"Pokaż zgodę"}
-{"language":"de","key":"Pokaż zgodę","params":{},"out":"Zustimmung anzeigen"}
-{"language":"es","key":"Pokaż zgodę","params":{},"out":"Mostrar permiso"}
-{"language":"fr","key":"Pokaż zgodę","params":{},"out":"Afficher l’accord"}
-{"language":"pt","key":"Pokaż zgodę","params":{},"out":"Mostrar consentimento"}
+{"language":"en","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 belongs to messages that are waiting to be sent. Those files stay."}
+{"language":"pl","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 należy do wiadomości, które czekają na wysłanie. Te pliki zostają."}
+{"language":"de","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 gehören zu Nachrichten, die noch auf das Senden warten. Diese Dateien bleiben."}
+{"language":"es","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 pertenecen a mensajes que esperan a enviarse. Esos archivos se quedan."}
+{"language":"fr","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 appartiennent à des messages en attente d'envoi. Ces fichiers restent."}
+{"language":"pt","key":"{size} należy do wiadomości, które czekają na wysłanie. Te pliki zostają.","params":{"size":"v293"},"out":"v293 pertencem a mensagens que aguardam envio. Esses ficheiros ficam."}
+{"language":"en","key":"Wymaga zgody","params":{},"out":"Needs consent"}
+{"language":"pl","key":"Wymaga zgody","params":{},"out":"Wymaga zgody"}
+{"language":"de","key":"Wymaga zgody","params":{},"out":"Zustimmung nötig"}
+{"language":"es","key":"Wymaga zgody","params":{},"out":"Necesita permiso"}
+{"language":"fr","key":"Wymaga zgody","params":{},"out":"Accord requis"}
+{"language":"pt","key":"Wymaga zgody","params":{},"out":"Requer consentimento"}
 {"language":"en","key":"włączyć","params":{},"out":"turn on"}
 {"language":"pl","key":"włączyć","params":{},"out":"włączyć"}
 {"language":"de","key":"włączyć","params":{},"out":"einschalten"}
@@ -1786,16 +1780,22 @@
 {"language":"es","key":"Przerwać transfery i zmienić host?","params":{},"out":"¿Detener las transferencias y cambiar de host?"}
 {"language":"fr","key":"Przerwać transfery i zmienić host?","params":{},"out":"Arrêter les transferts et changer d'hôte ?"}
 {"language":"pt","key":"Przerwać transfery i zmienić host?","params":{},"out":"Parar as transferências e mudar de anfitrião?"}
-{"language":"en","key":"usunąć umiejętność {target}","params":{},"out":"delete the skill {target}"}
-{"language":"pl","key":"usunąć umiejętność {target}","params":{},"out":"usunąć umiejętność {target}"}
-{"language":"de","key":"usunąć umiejętność {target}","params":{},"out":"den Skill {target} löschen"}
-{"language":"es","key":"usunąć umiejętność {target}","params":{},"out":"eliminar la habilidad {target}"}
-{"language":"fr","key":"usunąć umiejętność {target}","params":{},"out":"supprimer la compétence {target}"}
-{"language":"pt","key":"usunąć umiejętność {target}","params":{},"out":"eliminar a habilidade {target}"}
-{"language":"en","key":"Nie udało się zapisać zmian","params":{},"out":"Could not save the changes"}
-{"language":"pl","key":"Nie udało się zapisać zmian","params":{},"out":"Nie udało się zapisać zmian"}
-{"language":"de","key":"Nie udało się zapisać zmian","params":{},"out":"Änderungen konnten nicht gespeichert werden"}
-{"language":"es","key":"Nie udało się zapisać zmian","params":{},"out":"No se pudieron guardar los cambios"}
-{"language":"fr","key":"Nie udało się zapisać zmian","params":{},"out":"Impossible d’enregistrer les modifications"}
-{"language":"pt","key":"Nie udało się zapisać zmian","params":{},"out":"Não foi possível guardar as alterações"}
+{"language":"en","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"{state} the MCP server v297"}
+{"language":"pl","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"{state} serwer MCP v297"}
+{"language":"de","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"den MCP-Server v297 {state}"}
+{"language":"es","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"{state} el servidor MCP v297"}
+{"language":"fr","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"{state} le serveur MCP v297"}
+{"language":"pt","key":"{state} serwer MCP {target}","params":{"target":"v297"},"out":"{state} o servidor MCP v297"}
+{"language":"en","key":"Uruchom raz","params":{},"out":"Run once"}
+{"language":"pl","key":"Uruchom raz","params":{},"out":"Uruchom raz"}
+{"language":"de","key":"Uruchom raz","params":{},"out":"Einmal ausführen"}
+{"language":"es","key":"Uruchom raz","params":{},"out":"Ejecutar una vez"}
+{"language":"fr","key":"Uruchom raz","params":{},"out":"Exécuter une fois"}
+{"language":"pt","key":"Uruchom raz","params":{},"out":"Executar uma vez"}
+{"language":"en","key":"Otwórz folder w menedżerze plików","params":{},"out":"Open folder in file manager"}
+{"language":"pl","key":"Otwórz folder w menedżerze plików","params":{},"out":"Otwórz folder w menedżerze plików"}
+{"language":"de","key":"Otwórz folder w menedżerze plików","params":{},"out":"Ordner im Dateimanager öffnen"}
+{"language":"es","key":"Otwórz folder w menedżerze plików","params":{},"out":"Abrir carpeta en el gestor de archivos"}
+{"language":"fr","key":"Otwórz folder w menedżerze plików","params":{},"out":"Ouvrir le dossier dans le gestionnaire de fichiers"}
+{"language":"pt","key":"Otwórz folder w menedżerze plików","params":{},"out":"Abrir pasta no gestor de ficheiros"}
 {"language":"en","key":"not a key {x} {y}","params":{"x":1},"out":"not a key 1 {y}"}

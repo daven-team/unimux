@@ -405,7 +405,7 @@ impl ProviderAdapter for NoSession {
     fn respond(&mut self, _: RequestId, _: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
         unreachable!()
     }
-    fn set_model(&mut self, _: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
+    fn set_model(&mut self, _: unimux_chat::ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
         unreachable!()
     }
     fn stop(&mut self) -> BoxFuture<'_, ()> {

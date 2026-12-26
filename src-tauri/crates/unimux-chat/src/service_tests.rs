@@ -1490,6 +1490,7 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
         agent_ref: "unimux:reviewer".into(),
         provider: pid("claude"),
         model: Some("sonnet".into()),
+        effort: Some("low".into()),
         permission: PermissionLevel::Auto,
         instructions: "You review.\n".into(),
         skills: Vec::new(),
@@ -1510,13 +1511,85 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
     h.svc.start(request("unimux:reviewer")).await.unwrap();
     h.settle().await;
     let spec = &h.factory.specs()[0];
-    assert_eq!((spec.model.clone(), spec.permission), (agent.model, agent.permission));
+    assert_eq!((&spec.model, &spec.effort, spec.permission), (&agent.model, &agent.effort, agent.permission));
     assert_eq!((spec.instructions.clone(), spec.agents_json.clone()), (Some(agent.instructions), agent.agents_json));
     assert!(spec.strict_mcp);
 
     h.svc.start(request("builtin:claude")).await.unwrap();
     h.settle().await;
     assert!(!h.factory.specs()[1].strict_mcp);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_model_is_that_of_the_request_then_of_the_file_for_its_provider_then_of_the_provider() {
+    use crate::service::ChatDeps;
+
+    let deps = FakeDeps::default();
+    let spec = |agent_ref: &str, provider: &str, model: &str, effort: Option<&str>| AgentLaunchSpec {
+        agent_ref: agent_ref.into(),
+        provider: pid(provider),
+        model: Some(model.into()),
+        effort: effort.map(str::to_string),
+        ..deps.agent_spec("builtin:claude", "p1").unwrap()
+    };
+    let agents = [
+        spec("unimux:reviewer", "claude", "opus", Some("high")),
+        spec("builtin:codex", "codex", "gpt-fake", Some("low")),
+        spec("builtin:claude", "claude", "sonnet", None),
+    ];
+    let h = harness_deps(agents.into_iter().fold(FakeDeps::default(), FakeDeps::with_agent), AdapterCaps::all());
+    let started = async |agent_ref: &str, provider: Option<&str>, model: Option<&str>, effort: Option<&str>| {
+        let request = StartThreadRequest {
+            project_id: "p1".into(),
+            agent_ref: Some(agent_ref.into()),
+            provider: provider.map(pid),
+            model: model.map(str::to_string),
+            effort: effort.map(str::to_string),
+            ..Default::default()
+        };
+        let thread = h.svc.start(request).await.unwrap();
+        (thread.model.unwrap_or_default(), thread.effort.unwrap_or_default())
+    };
+    let pair = |model: &str, effort: &str| (model.to_string(), effort.to_string());
+    let reviewer = "unimux:reviewer";
+    assert_eq!(started(reviewer, None, None, None).await, pair("opus", "high"));
+    assert_eq!(started(reviewer, None, Some("haiku"), None).await, pair("haiku", ""), "the level of the file is of its model");
+    assert_eq!(started(reviewer, None, Some("opus[1m]"), Some("max")).await, pair("opus[1m]", "max"));
+    assert_eq!(started(reviewer, None, None, Some("low")).await, pair("opus", "low"));
+    assert_eq!(started(reviewer, None, None, Some("--dangerous")).await, pair("opus", "high"));
+    // Another program does not know the model of the file.
+    assert_eq!(started(reviewer, Some("codex"), None, None).await, pair("gpt-fake", "low"));
+    assert_eq!(started("builtin:claude", None, None, None).await, pair("sonnet", ""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_choice_made_during_a_turn_restarts_the_session_once_after_it() {
+    let h = harness(AdapterCaps::all());
+    h.factory.set_model_result(false);
+    h.factory.set_session_id("sess-1");
+    let t = h.started_thread().await.id;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let choice = |effort: &str| ModelChoice { model: Some("opus".into()), effort: Some(effort.into()) };
+    for effort in ["low", "high"] {
+        h.svc.set_model(&t, choice(effort)).await.unwrap();
+    }
+    h.svc.set_permission(&t, PermissionLevel::Auto).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:one"], "the turn goes on");
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    for text in ["two", "three"] {
+        h.svc.send(&t, input(text), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        // The same choice again is none.
+        h.svc.set_model(&t, choice("high")).await.unwrap();
+    }
+    let starts = h.factory.specs();
+    assert_eq!(starts.len(), 2, "{:?}", h.calls());
+    assert_eq!((starts[1].effort.as_deref(), starts[1].permission), (Some("high"), PermissionLevel::Auto));
+    assert_eq!(starts[1].resume.as_deref(), Some("sess-1"));
 }
 
 /// What the agent is told about its skills follows its instructions in every session, so no packet of a branch repeats it.

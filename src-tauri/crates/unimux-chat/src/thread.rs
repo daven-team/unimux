@@ -442,6 +442,9 @@ pub struct AgentLaunchSpec {
     pub agent_ref: String,
     pub provider: ProviderId,
     pub model: Option<String>,
+    /// Of [`Self::model`]; `None`: its own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub permission: PermissionLevel,
     pub instructions: String,
     pub skills: Vec<String>,

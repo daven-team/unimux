@@ -277,6 +277,12 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
         }
     }));
     let weak = Arc::downgrade(ctx);
+    chat.on_models(Arc::new(move |provider| {
+        if let Some(ctx) = weak.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "chat:models", vec![json!({ "provider": provider })]);
+        }
+    }));
+    let weak = Arc::downgrade(ctx);
     chat.media().on_removed(Arc::new(move |thread| {
         if let Some(ctx) = weak.upgrade() {
             ctx.events.emit(Scope::Broadcast, "chat:mediaRemoved", vec![json!(thread)]);
@@ -676,6 +682,13 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
     // Not `read`: also with the switch off.
     let weak = Arc::downgrade(ctx);
+/// `refresh`: the user opened a picker, so a program may start to tell its models.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ModelOptions {
+    refresh: bool,
+}
+
     r.invoke("chat:saved", move |call| {
         let ctx = weak.upgrade();
         async move {
@@ -691,13 +704,14 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
         Ok(match ProviderId::new(&provider) {
-            Some(provider) => chat.models(&provider).await,
+            Some(provider) => chat.models(&provider, options.unwrap_or_default().refresh).await,
             None => ModelList::default(),
         })
     });
     read(r, ctx, "chat:limits", |chat, _| async move { Ok(chat.limits()) });
     read(r, ctx, "chat:diagnostics", |chat, call| async move {
         let thread = call.arg_as(0)?;
+        let options: Option<ModelOptions> = call.arg_as(1)?;
         Ok(chat.diagnostics(&thread).unwrap_or_default())
     });
     let weak = Arc::downgrade(ctx);

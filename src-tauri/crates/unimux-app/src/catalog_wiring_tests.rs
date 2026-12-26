@@ -12,7 +12,7 @@ use crate::chat_wiring::tests::{TestContext, test_context_with};
 /// Two projects, an MCP server and Claude and Codex turned on, whatever this computer has installed.
 fn context(settings: Value) -> TestContext {
     let mut all = json!({
-        "providers": { "claude": { "enabled": true, "defaultModel": "opus" }, "codex": { "enabled": true }, "gemini": { "enabled": false } },
+        "providers": { "claude": { "enabled": true, "defaultModel": "opus", "defaultEffort": "high" }, "codex": { "enabled": true }, "gemini": { "enabled": false } },
         "mcpServers": [{ "id": "s1", "name": "github", "transport": "stdio", "command": "npx", "enabled": true, "scope": {} }],
     });
     all.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
@@ -105,6 +105,7 @@ async fn agent_spec_comes_from_the_catalog() {
 
     let spec = launch_spec(&ctx, "unimux:reviewer", "p1").unwrap();
     assert_eq!((spec.provider.as_str(), spec.model.as_deref()), ("claude", Some("sonnet")));
+    assert_eq!(spec.effort, None, "the default effort is of the default model");
     assert_eq!((spec.permission, spec.strict_mcp), (PermissionLevel::Ask, true));
     assert_eq!((spec.instructions.as_str(), &spec.mcp_servers), ("You review changes.\n", &vec!["github".to_string()]));
     assert_eq!(
@@ -117,7 +118,8 @@ async fn agent_spec_comes_from_the_catalog() {
     let builtin = launch_spec(&ctx, "builtin:codex", "p1").unwrap();
     assert_eq!((builtin.provider.as_str(), builtin.instructions.as_str(), builtin.model), ("codex", "", None));
     assert_eq!((builtin.permission, builtin.strict_mcp, builtin.agents_json), (PermissionLevel::Auto, false, None));
-    assert_eq!(launch_spec(&ctx, "builtin:claude", "p1").unwrap().model.as_deref(), Some("opus"));
+    let claude = launch_spec(&ctx, "builtin:claude", "p1").unwrap();
+    assert_eq!((claude.model.as_deref(), claude.effort.as_deref()), (Some("opus"), Some("high")));
     assert!(launch_spec(&ctx, "builtin:gemini", "p1").is_none(), "turned off");
     assert!(launch_spec(&ctx, "user:nobody", "p1").is_none());
 }

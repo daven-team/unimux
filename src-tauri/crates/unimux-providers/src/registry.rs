@@ -216,6 +216,20 @@ mod tests {
     }
 
     #[test]
+    fn only_the_models_of_the_list_are_free() {
+        let agent = registry().get("opencode").unwrap().agent.clone().unwrap();
+        for (id, free) in [
+            ("opencode/big-pickle", true),
+            ("opencode/grok-free", true),
+            ("opencode/-free", false),
+            ("opencode/grok", false),
+            ("zai/glm-free", false),
+        ] {
+            assert_eq!(agent.is_free_model(id), free, "{id}");
+        }
+    }
+
+    #[test]
     fn unknown_percent_text_is_kept_and_tilde_only_at_the_start() {
         let env = |k: &str| (k == "SystemRoot").then(|| "C:\\Windows".to_string());
         assert_eq!(expand_placeholders("%SYSTEMROOT%\\x%FOO%y", "h", &env).as_deref(), Some("C:\\Windows\\x%FOO%y"));

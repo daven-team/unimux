@@ -16,12 +16,15 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
+use unimux_accounts::codex::{codex_identity_key, parse_codex_auth};
+use unimux_accounts::identity::{identity_key, read_live_claude_identity};
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust, McpGrant,
-    SessionClaims, TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef, WorktreeRemoval,
+    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust,
+    McpGrant, ModelInfo, ModelsOf, SavedModels, SessionClaims, TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef,
+    WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -450,6 +453,43 @@ impl ChatDeps for AppChatDeps {
 
     fn estimate_cost(&self, o: &UsageObservation) -> Option<f64> {
         chat_usage::estimate_cost(o)
+    }
+
+    /// Who is signed in to Claude or Codex, as their own files say. The other programs do not tell.
+    fn account_id(&self, provider: &ProviderId) -> Option<String> {
+        let ctx = self.ctx.upgrade()?;
+        let home = if cfg!(test) { ctx.data_dir.join("test-home") } else { unimux_core::home::home_dir() };
+        let own = if cfg!(test) { None } else { account_home_in(provider.as_str(), &process_env) };
+        match provider.as_str() {
+            "claude" => {
+                let own = own.map(|dir| dir.to_string_lossy().into_owned());
+                identity_key(&read_live_claude_identity(own.as_deref(), &home).ok()??)
+            }
+            "codex" => {
+                let file = own.unwrap_or_else(|| home.join(".codex")).join("auth.json");
+                codex_identity_key(&parse_codex_auth(std::fs::read_to_string(file).ok().as_deref())?.identity)
+            }
+            _ => None,
+        }
+    }
+
+    fn saved_models(&self, provider: &ProviderId, account: &str) -> Option<SavedModels> {
+        ProviderService::get(&self.ctx.upgrade()?).models().get(provider.as_str(), account)
+    }
+
+    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, models: &[ModelInfo]) {
+        if let Some(ctx) = self.ctx.upgrade() {
+            ProviderService::get(&ctx).models().store(provider.as_str(), of, models, self.now_ms());
+        }
+    }
+
+    /// The list of an account that is known by its name is found again by it.
+    fn forget_models(&self, provider: &ProviderId) {
+        if self.account_id(provider).is_none()
+            && let Some(ctx) = self.ctx.upgrade()
+        {
+            ProviderService::get(&ctx).models().forget(provider.as_str());
+        }
     }
 
     fn session_ownership(&self) -> Arc<dyn SessionClaims> {

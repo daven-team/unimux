@@ -44,6 +44,7 @@ fn spec(name: &str) -> AgentLaunchSpec {
         agent_ref: format!("unimux:{name}"),
         provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
         model: None,
+        effort: None,
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),

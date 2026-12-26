@@ -27,6 +27,12 @@ describe('provider ids and prefs', () => {
     expect(kept('x-high_2')).toBe('x-high_2');
     for (const bad of ['High', '-c', 'a b', '1st', '', 'e'.repeat(33), 7]) expect(kept(bad), String(bad)).toBeUndefined();
   });
+  it('lets the chats of a provider begin with the long window of a model, and no cell', () => {
+    const kept = (defaultModel: string) => normalizeProviderPrefsMap({ claude: { defaultModel, hiddenModels: ['opus[1m]'] } }, [])!.claude;
+    expect(kept('opus[1m]')).toEqual({ defaultModel: 'opus[1m]' });
+    for (const bad of ['opus[1m]x', '[1m]', 'opus[1 m]', '-c']) expect(kept(bad).defaultModel, bad).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(normalizeState({ version: 1, projects: [], settings: { defaultModel: 'opus[1m]' } })!.settings))).not.toHaveProperty('defaultModel');
+  });
   it('refuses the account home variable of the provider', () => {
     expect(isReservedEnvName('CLAUDE_CONFIG_DIR', 'claude')).toBe(true);
     expect(isReservedEnvName('path', 'codex')).toBe(true);

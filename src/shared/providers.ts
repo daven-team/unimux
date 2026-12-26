@@ -206,7 +206,7 @@ function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs
   const out: ProviderPrefs = {};
   if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled;
   if (raw.updatesBy === 'cli' || raw.updatesBy === 'unimux') out.updatesBy = raw.updatesBy;
-  if (isModelName(raw.defaultModel)) out.defaultModel = raw.defaultModel;
+  if (isChatModel(raw.defaultModel)) out.defaultModel = raw.defaultModel;
   if (isEffort(raw.defaultEffort)) out.defaultEffort = raw.defaultEffort;
   if (Array.isArray(raw.hiddenModels)) {
     const hidden = [...new Set(raw.hiddenModels.filter(isModelName))].slice(0, MAX_HIDDEN_MODELS);

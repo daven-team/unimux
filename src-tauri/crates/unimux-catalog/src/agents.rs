@@ -2,6 +2,7 @@
 //! `model`, `color`) with the unimux fields under the one key `unimux`. Keys unimux does not know are kept.
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use unimux_providers::is_effort;
 
 use crate::frontmatter::{self, is_kebab_name};
 use crate::problems::{CatalogProblem, ProblemCode};
@@ -315,12 +316,15 @@ fn render_unimux(fields: &UnimuxAgentFields) -> Value {
     value
 }
 
-/// The references of a definition that nothing here knows: provider, permission, skills, MCP servers, subagents.
+/// The references of a definition that nothing here knows: provider, effort, permission, skills, MCP servers, subagents.
 pub fn validate_agent(def: &AgentDefinition, known: &KnownNames) -> Vec<CatalogProblem> {
     let mut problems = Vec::new();
     let Some(u) = &def.unimux else { return problems };
     if let Some(provider) = u.provider.as_ref().filter(|p| !known.providers.contains(p)) {
         problems.push(CatalogProblem::new(ProblemCode::UnknownProvider, Some("unimux.provider"), provider));
+    }
+    if let Some(effort) = u.effort.as_ref().filter(|e| !is_effort(e)) {
+        problems.push(CatalogProblem::new(ProblemCode::BadEffort, Some("unimux.effort"), effort));
     }
     if let Some(permission) = u.permission.as_ref().filter(|p| !PERMISSIONS.contains(&p.as_str())) {
         problems.push(CatalogProblem::new(ProblemCode::BadPermission, Some("unimux.permission"), permission));
@@ -450,7 +454,7 @@ You review changes ...
     #[test]
     fn validate_reports_unknown_references() {
         let d = parse_agent(
-            "---\nname: a\ndescription: d\nunimux:\n  provider: nope\n  permission: root\n  skills: [x]\n  mcpServers: [y]\n  subagents: [z]\n---\n",
+            "---\nname: a\ndescription: d\nunimux:\n  provider: nope\n  effort: --dangerous\n  permission: root\n  skills: [x]\n  mcpServers: [y]\n  subagents: [z]\n---\n",
             "a",
         )
         .unwrap();
@@ -460,6 +464,7 @@ You review changes ...
             codes,
             [
                 ProblemCode::UnknownProvider,
+                ProblemCode::BadEffort,
                 ProblemCode::BadPermission,
                 ProblemCode::UnknownSkill,
                 ProblemCode::UnknownMcpServer,

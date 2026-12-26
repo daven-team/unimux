@@ -72,6 +72,9 @@ fn serve(log: FakeLog) -> Result<(), String> {
     let mut profile = acp::profile(&std::env::var(PROVIDER_ENV).unwrap_or_default(), http);
     // ASSUMED: the code; no agent's refusal was recorded.
     profile.refusal = std::env::var(acp::REFUSE_ENV).ok().map(|text| RpcError::new(INVALID_REQUEST, &text));
+    if std::env::var(acp::EFFORTS_ENV).is_ok_and(|on| on == "1") {
+        profile.session["configOptions"] = acp::options_with_efforts("fake-model");
+    }
     let script = Script::from_env(BINARY)?;
     let init = rpc::run_init(&script, &argv)?;
     let mut server = Server { argv, wire: Wire::new(true), script, init, profile, sessions: HashMap::new() };
@@ -104,9 +107,9 @@ fn text_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, RpcError> {
     params[key].as_str().ok_or_else(|| invalid(format!("missing field `{key}`")))
 }
 
-/// Whether one of `list` has `id` under `key`.
+/// Whether one of `list`, or of a group in it, has `id` under `key`.
 fn has(list: &Value, key: &str, id: &str) -> bool {
-    list.as_array().is_some_and(|l| l.iter().any(|entry| entry[key] == id))
+    list.as_array().is_some_and(|l| l.iter().any(|entry| entry[key] == id || has(&entry["options"], key, id)))
 }
 
 fn send_update(wire: &Wire, session: &str, update: &Value) {
@@ -177,6 +180,9 @@ impl Server {
                     json!(value);
                 if option == "model" {
                     session.model = value.to_string();
+                    if std::env::var(acp::EFFORTS_ENV).is_ok_and(|on| on == "1") {
+                        session.state["configOptions"] = acp::options_with_efforts(value);
+                    }
                 }
                 json!({ "configOptions": session.state["configOptions"] })
             }

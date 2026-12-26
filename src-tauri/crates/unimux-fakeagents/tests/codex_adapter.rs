@@ -1,5 +1,5 @@
 //! The Codex adapter of `unimux-chat` against fake-codex-app-server: the real service, process and pipes.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
-    EventSink, FailKind, HostPools, ItemBody, ModelChoice, PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted,
-    StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
+    EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource, PermissionLevel, RequestId, SendMode,
+    SessionSpec, SessionStarted, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
 };
 use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
@@ -50,7 +50,7 @@ struct Harness {
 impl Harness {
     fn codex(scenario: &str) -> Harness {
         let dir = tempfile::tempdir().unwrap();
-        for folder in ["project", "codex-home"] {
+        for folder in ["project", "codex-home", "data"] {
             std::fs::create_dir(dir.path().join(folder)).unwrap();
         }
         let deps = FakeDeps::default()
@@ -157,6 +157,7 @@ impl Harness {
             extra_roots: Vec::new(),
             skill_files: Vec::new(),
             model: None,
+            effort: None,
             permission: PermissionLevel::Ask,
             resume: Some(self.provider_session(t)),
             fork: true,
@@ -306,7 +307,7 @@ async fn steer_interrupt_limits_models_and_fork() {
     assert_eq!(h.params("turn/start").len(), 1);
     h.wait("limits", || h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Limits { .. }))).await;
 
-    let models = h.svc.models(&pid("codex")).await.models;
+    let models = h.svc.models(&pid("codex"), true).await.models;
     assert_eq!(
         models.iter().map(|m| (m.id.as_str(), m.default)).collect::<Vec<_>>(),
         [("gpt-fake", true), ("gpt-fake-mini", false)]
@@ -435,19 +436,19 @@ async fn the_models_are_listed_without_a_session() {
     let h = Harness::codex("stream-text");
     let codex = pid("codex");
     // Asked for at once: one process tells both.
-    let (first, second) = tokio::join!(h.svc.models(&codex), h.svc.models(&codex));
+    let (first, second) = tokio::join!(h.svc.models(&codex, true), h.svc.models(&codex, true));
     assert_eq!(first.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gpt-fake", "gpt-fake-mini"]);
     assert_eq!(first, second);
     assert_eq!(h.processes(), 1);
     assert!(h.params("thread/start").is_empty());
     // Another account may have others.
     h.svc.account_changed(&codex);
-    assert_eq!(h.svc.models(&codex).await, first);
+    assert_eq!(h.svc.models(&codex, true).await.models, first.models);
     assert_eq!(h.processes(), 2);
     // So may another gateway.
     h.deps.set_env("OPENAI_BASE_URL", "https://gw.example/v1");
     for _ in 0..2 {
-        assert_eq!(h.svc.models(&codex).await, first);
+        assert_eq!(h.svc.models(&codex, true).await.models, first.models);
         assert_eq!(h.processes(), 3);
     }
 }
@@ -461,7 +462,7 @@ async fn a_gateway_kept_as_a_secret_is_not_on_the_command_line() {
             true => h.deps.set_secret_env("OPENAI_BASE_URL", URL),
             false => h.deps.set_env("OPENAI_BASE_URL", URL),
         }
-        assert!(!h.svc.models(&pid("codex")).await.models.is_empty());
+        assert!(!h.svc.models(&pid("codex"), true).await.models.is_empty());
         let t = h.thread().await;
         assert_eq!(h.deps.session_envs(), 0, "nothing tells of unreadable secrets while no session starts");
         h.say(&t, "x").await;
@@ -593,7 +594,7 @@ async fn a_process_that_still_runs_is_found_after_the_one_of_a_resumed_thread_en
     h.until_turn_end(&a).await;
     assert_eq!(h.processes(), 2);
     h.svc.close(&a).await.unwrap();
-    assert!(!h.svc.models(&pid("codex")).await.models.is_empty());
+    assert!(!h.svc.models(&pid("codex"), true).await.models.is_empty());
     h.say(&c, "/scenario stream-text\nx").await;
     assert_eq!(status(&h.until_turn_end(&c).await), &TurnStatus::Completed);
     assert_eq!(h.processes(), 2);
@@ -620,4 +621,74 @@ async fn a_closed_thread_ends_its_turn_and_comes_back_with_its_new_grant() {
     assert_eq!(h.params("thread/resume")[0]["config"]["mcp_servers.unimux.tool_timeout_sec"], 1860);
     h.svc.interrupt(&b).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
+}
+
+fn choice(model: &str, effort: Option<&str>) -> ModelChoice {
+    ModelChoice { model: Some(model.into()), effort: effort.map(str::to_string) }
+}
+
+#[tokio::test]
+async fn an_effort_goes_with_the_turn_and_a_model_without_one_gets_its_own() {
+    let h = Harness::codex("stream-text");
+    let t = h.thread().await;
+    h.svc.set_model(&t, choice("gpt-fake", Some("high"))).await.unwrap();
+    h.say(&t, "a").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.params("thread/start")[0]["config"]["model_reasoning_effort"], "high");
+    for (at, (wanted, effort)) in
+        [(choice("gpt-fake-mini", Some("low")), "low"), (choice("gpt-fake", None), "medium")].into_iter().enumerate()
+    {
+        h.svc.set_model(&t, wanted.clone()).await.unwrap();
+        h.say(&t, "b").await;
+        h.until_turn_end(&t).await;
+        let turn = h.params("turn/start").remove(at + 1);
+        assert_eq!((turn["model"].as_str(), &turn["effort"]), (wanted.model.as_deref(), &json!(effort)));
+    }
+    assert_eq!((h.processes(), h.params("thread/resume").len()), (1, 0));
+
+    // The same over a restart: the server restores the level of the model before.
+    h.svc.set_model(&t, choice("gpt-fake", Some("high"))).await.unwrap();
+    h.say(&t, "c").await;
+    h.until_turn_end(&t).await;
+    h.svc.close(&t).await.unwrap();
+    h.svc.set_model(&t, choice("gpt-fake-mini", None)).await.unwrap();
+    h.say(&t, "d").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.params("thread/resume")[0]["config"]["model_reasoning_effort"], "medium");
+}
+
+#[tokio::test]
+async fn the_list_of_codex_has_its_efforts_and_waits_for_a_picker() {
+    let h = Harness::codex("stream-text");
+    let codex = pid("codex");
+    assert_eq!(h.svc.models(&codex, false).await, ModelList::default());
+    assert_eq!(h.processes(), 0);
+    let list = h.svc.models(&codex, true).await;
+    let model = &list.models[0];
+    assert_eq!((list.source, model.default_effort.as_deref()), (ModelSource::Live, Some("medium")));
+    assert_eq!(model.efforts, ["low", "medium", "high"]);
+    // It started in the data folder, never in a project.
+    let folder = h.fake_log().iter().find_map(|l| l["cwd"].as_str().map(PathBuf::from)).unwrap();
+    assert_eq!(folder.canonicalize().unwrap(), h.dir.path().join("data").canonicalize().unwrap());
+}
+
+#[tokio::test]
+async fn a_list_is_of_one_version_and_account_and_of_a_day() {
+    let h = Harness::codex("stream-text");
+    let codex = pid("codex");
+    h.deps.set_account("one");
+    let first = h.svc.models(&codex, true).await;
+    // The app starts again.
+    h.deps.restart_models();
+    let saved = h.svc.models(&codex, true).await;
+    assert_eq!((saved.source, &saved.models, h.processes()), (ModelSource::Saved, &first.models, 1));
+    // A new version may have others: until a picker asks, the old list stands.
+    h.deps.set_version("2.1.0");
+    assert_eq!((h.svc.models(&codex, false).await.source, h.processes()), (ModelSource::Saved, 1));
+    assert_eq!((h.svc.models(&codex, true).await.source, h.processes()), (ModelSource::Live, 2));
+    h.deps.advance_clock(25 * 60 * 60 * 1000);
+    assert_eq!((h.svc.models(&codex, true).await.source, h.processes()), (ModelSource::Live, 3));
+    // Nothing of one account is shown to the next.
+    h.deps.set_account("two");
+    assert_eq!((h.svc.models(&codex, false).await, h.processes()), (ModelList::default(), 3));
 }

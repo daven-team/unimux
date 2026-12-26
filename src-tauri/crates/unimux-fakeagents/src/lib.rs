@@ -465,12 +465,14 @@ impl Script {
 pub struct FakeLog(Option<Arc<Mutex<File>>>);
 
 impl FakeLog {
-    /// Opens the log and writes this process's argv to it.
+    /// Opens the log and writes this process's argv, id and folder to it.
     pub fn from_env() -> Result<FakeLog, String> {
         let Some(path) = std::env::var_os(LOG_ENV).filter(|p| !p.is_empty()) else { return Ok(FakeLog(None)) };
         let file = OpenOptions::new().create(true).append(true).open(&path);
         let log = FakeLog(Some(Arc::new(Mutex::new(file.map_err(|e| format!("{}: {e}", path.to_string_lossy()))?))));
-        log.write(&json!({ "argv": std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>() }));
+        let argv: Vec<_> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+        let cwd = std::env::current_dir().unwrap_or_default();
+        log.write(&json!({ "argv": argv, "pid": std::process::id(), "cwd": cwd }));
         Ok(log)
     }
 

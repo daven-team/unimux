@@ -586,6 +586,7 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
         agent_ref: agent_ref.to_string(),
         provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
         model: None,
+        effort: None,
         permission: PermissionLevel::Ask,
         instructions: "Work.".into(),
         skills: Vec::new(),

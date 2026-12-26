@@ -5,6 +5,7 @@
 //! gets [`EXIT_GRACE`] for that, then what is left of its tree is killed.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -16,23 +17,24 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{Notify, mpsc, oneshot};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
-use unimux_providers::ProviderDescriptor;
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
+use unimux_providers::{ProviderDescriptor, ProviderId};
 
-use super::map::{PiCommand, PiMapper, command_value, failure, message_parts, model_name};
+use super::map::{PiCommand, PiMapper, command_value, failure, message_parts, model_name, thinking_levels};
 use crate::adapter::{
-    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, ProviderAdapter, SendMode, SessionSpec, SessionStarted,
-    UserInput, piped_start,
+    AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
+    SessionSpec, SessionStarted, UserInput, piped_start,
 };
 use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
 use crate::hosts::{HostKey, HostPools, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
+use crate::models::{Unheard, with_groups};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::MIN_SECRET_CHARS;
 use crate::store::{ChatDirs, has_output};
-use crate::thread::ModelInfo;
+use crate::thread::{ModelChoice, ModelInfo};
 
 /// How long the process may take to end once its stdin is closed.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
@@ -51,12 +53,52 @@ const ERROR_TAIL_CHARS: usize = 400;
 /// Requests of an extension that expect no answer.
 const UI_WITHOUT_ANSWER: &[&str] = &["notify", "setStatus", "setWidget", "setTitle", "set_editor_text"];
 
-/// The models a Pi thread can pick, from a process that runs now; empty without one.
-pub async fn models(pools: &HostPools, provider: &str) -> Vec<ModelInfo> {
-    match pools.pi.find(provider, Process::open) {
-        Some(process) => process.models().await,
-        None => Vec::new(),
+/// The models a Pi thread can pick, from a process that runs now, at best one with the env of the hash `env`; empty without
+/// one. The flag tells whether it has that env.
+pub async fn models(pools: &HostPools, provider: &str, env: u64) -> (Vec<ModelInfo>, bool) {
+    let same = pools.pi.find(provider, |process: &Process| process.open() && process.env_hash == env);
+    match same.or_else(|| pools.pi.find(provider, Process::open)) {
+        Some(process) => (process.models().await.unwrap_or_default(), process.env_hash == env),
+        None => (Vec::new(), false),
     }
+}
+
+/// The models a process started only to tell them lists; it ends with the answer.
+pub(crate) async fn models_of_new(
+    descriptor: &ProviderDescriptor,
+    provider: &ProviderId,
+    binary: PathBuf,
+    base_env: Vec<(String, String)>,
+    env: Vec<(String, String)>,
+    args: &[String],
+    cwd: &Path,
+) -> Result<Vec<ModelInfo>, ChatError> {
+    let spec = SessionSpec {
+        thread: ThreadId::new(),
+        provider: provider.clone(),
+        binary,
+        cwd: cwd.to_path_buf(),
+        project_root: cwd.to_path_buf(),
+        extra_roots: Vec::new(),
+        skill_files: Vec::new(),
+        model: None,
+        effort: None,
+        permission: PermissionLevel::Ask,
+        resume: None,
+        fork: false,
+        instructions: None,
+        mcp: McpGrant::default(),
+        base_env,
+        env,
+        agents_json: None,
+        strict_mcp: false,
+    };
+    let sink: Arc<dyn EventSink> = Arc::new(Unheard);
+    // Pi saves no session without a message.
+    let live = Live(Process::spawn(descriptor, &spec, args, &sink)?);
+    let state = live.0.call(PiCommand::GetState, CALL_TIMEOUT).await?;
+    live.0.note_defaults(&state);
+    live.0.models().await
 }
 
 /// Who waits for the answer to a command.
@@ -137,6 +179,12 @@ struct Process {
     close: Notify,
     /// The model Pi picked by itself.
     default_model: OnceLock<String>,
+    /// The thinking level it has by itself.
+    default_level: OnceLock<String>,
+    /// [`env_hash`] of the env it runs with.
+    env_hash: u64,
+    /// Why Pi did not take the last level.
+    refused_level: Mutex<Option<String>>,
 }
 
 impl Process {
@@ -177,6 +225,9 @@ impl Process {
             changed: Notify::new(),
             close: Notify::new(),
             default_model: OnceLock::new(),
+            default_level: OnceLock::new(),
+            env_hash: env_hash(&spec.env),
+            refused_level: Mutex::default(),
         });
         tokio::spawn(write_lines(stdin, lines));
         tokio::spawn(process.clone().run(stdout));
@@ -420,18 +471,40 @@ impl Process {
         !state.closing && !state.closed
     }
 
-    async fn models(&self) -> Vec<ModelInfo> {
-        let answer = self.call(PiCommand::GetModels, CALL_TIMEOUT).await.unwrap_or_default();
+    /// The model and the level Pi has when nobody chose one; `state` as it told it first.
+    fn note_defaults(&self, state: &Value) {
+        if let Some(model) = model_name(&state["model"]["provider"], &state["model"]["id"]) {
+            let _ = self.default_model.set(model);
+        }
+        if let Some(level) = state["thinkingLevel"].as_str().filter(|_| state["model"]["reasoning"] == true) {
+            let _ = self.default_level.set(level.to_string());
+        }
+    }
+
+    /// Takes the thinking level `effort`, without one the level Pi has by itself. A refused one leaves the model as chosen.
+    async fn think(&self, effort: Option<&str>) {
+        let Some(level) = effort.or(self.default_level.get().map(String::as_str)) else { return };
+        let refused = self.call(PiCommand::SetThinkingLevel(level.to_string()), CALL_TIMEOUT).await.err();
+        *self.refused_level.lock() = refused.map(|e| format!("{level}: {}", e.message));
+    }
+
+    async fn models(&self) -> Result<Vec<ModelInfo>, ChatError> {
+        let answer = self.call(PiCommand::GetModels, CALL_TIMEOUT).await?;
         let models = answer["models"].as_array().into_iter().flatten().filter_map(|model| {
             let id = model_name(&model["provider"], &model["id"])?;
-            // The same model comes from several providers.
-            let label = match (model["name"].as_str(), model["provider"].as_str()) {
-                (Some(name), Some(provider)) => format!("{name} ({provider})"),
-                _ => id.clone(),
-            };
-            Some(ModelInfo { label, default: self.default_model.get() == Some(&id), id, ..ModelInfo::default() })
+            let efforts = thinking_levels(model);
+            Some(ModelInfo {
+                label: model["name"].as_str().unwrap_or(&id).to_string(),
+                default: self.default_model.get() == Some(&id),
+                // The same model comes from several providers.
+                group: model["provider"].as_str().map(str::to_string),
+                default_effort: self.default_level.get().filter(|level| efforts.contains(level)).cloned(),
+                efforts,
+                id,
+                ..ModelInfo::default()
+            })
         });
-        models.collect()
+        Ok(with_groups(models.collect()))
     }
 
     /// Closes our end, which ends the process.
@@ -453,9 +526,10 @@ impl Process {
         let state = self.state.lock();
         let child = self.child.lock();
         format!(
-            "argv: {}\npid: {}\nunknown messages: {:?}\nstderr:\n{}\n",
+            "argv: {}\npid: {}\nrefused level: {}\nunknown messages: {:?}\nstderr:\n{}\n",
             self.argv.join(" "),
             child.pid(),
+            self.refused_level.lock().as_deref().unwrap_or("none"),
             state.mapper.unknown_counts(),
             child.stderr_tail(),
         )
@@ -490,13 +564,15 @@ impl Drop for Live {
 pub struct PiAdapter {
     ctx: AdapterContext,
     live: Option<Live>,
+    /// The models Pi listed, until the actor takes them.
+    told: Arc<Mutex<Vec<ModelInfo>>>,
     /// The diagnostics of the session that ended.
     last: String,
 }
 
 impl PiAdapter {
     pub fn new(ctx: &AdapterContext) -> PiAdapter {
-        PiAdapter { ctx: ctx.clone(), live: None, last: String::new() }
+        PiAdapter { ctx: ctx.clone(), live: None, told: Arc::default(), last: String::new() }
     }
 
     fn process(&self) -> Result<&Process, ChatError> {
@@ -520,9 +596,14 @@ impl PiAdapter {
         let session = state["sessionId"].as_str().filter(|id| !id.is_empty());
         let session = session.ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "Pi returned no session id"))?;
         let model = model_name(&state["model"]["provider"], &state["model"]["id"]);
-        if let (None, None, Some(model)) = (&spec.model, &spec.resume, &model) {
-            let _ = process.default_model.set(model.clone());
+        if spec.model.is_none() && spec.resume.is_none() {
+            process.note_defaults(&state);
         }
+        if spec.effort.is_some() {
+            process.think(spec.effort.as_deref()).await;
+        }
+        let told = self.told.clone();
+        tokio::spawn(async move { *told.lock() = process.models().await.unwrap_or_default() });
         // Pi makes a new session when it has none with this id. One whose prompts were all refused was never saved, and
         // nothing of it is lost.
         let dirs = ChatDirs::in_data_dir(&self.ctx.data_dir);
@@ -561,11 +642,15 @@ impl PiAdapter {
         Ok(extra)
     }
 
-    async fn switch_model(&mut self, model: Option<String>) -> bool {
+    async fn switch_model(&mut self, choice: ModelChoice) -> bool {
         // Pi takes no "default", and a name without its provider only on the command line.
-        let Some(model) = model.filter(|m| m.contains('/')) else { return false };
+        let Some(model) = choice.model.filter(|m| m.contains('/')) else { return false };
         let Ok(process) = self.process() else { return false };
-        process.call(PiCommand::SetModel(model), CALL_TIMEOUT).await.is_ok()
+        if process.call(PiCommand::SetModel(model), CALL_TIMEOUT).await.is_err() {
+            return false;
+        }
+        process.think(choice.effort.as_deref()).await;
+        true
     }
 
     async fn leave(&mut self) {
@@ -626,8 +711,12 @@ impl ProviderAdapter for PiAdapter {
         Box::pin(std::future::ready(Ok(())))
     }
 
-    fn set_model(&mut self, model: Option<String>) -> BoxFuture<'_, Result<bool, ChatError>> {
-        Box::pin(async move { Ok(self.switch_model(model).await) })
+    fn set_model(&mut self, choice: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
+        Box::pin(async move { Ok(self.switch_model(choice).await) })
+    }
+
+    fn take_models(&mut self) -> Vec<ModelInfo> {
+        std::mem::take(&mut *self.told.lock())
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
@@ -679,6 +768,9 @@ mod tests {
             changed: Notify::new(),
             close: Notify::new(),
             default_model: OnceLock::new(),
+            default_level: OnceLock::new(),
+            env_hash: 0,
+            refused_level: Mutex::default(),
         };
         let tool = |id: &str| json!({ "type": "tool_execution_start", "toolCallId": id, "toolName": "shot", "args": {} });
         let result = json!({ "content": [{ "type": "image", "data": encoded(&png()), "mimeType": "image/png" }] });

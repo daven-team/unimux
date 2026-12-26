@@ -242,6 +242,16 @@ impl Session {
     }
 }
 
+/// ASSUMED: the models `initialize` answers with; the recording has none. The names are those of the types the vendor publishes.
+fn hello_models() -> Value {
+    let model = |id: &str, name: &str, efforts: &[&str]| json!({ "value": id, "displayName": name, "description": "", "supportsEffort": !efforts.is_empty(), "supportedEffortLevels": efforts });
+    json!([
+        model("default", "Default (recommended)", &["low", "medium", "high", "max"]),
+        model("opus[1m]", "Opus 5.6 (1M context)", &["low", "medium", "high", "max"]),
+        model("haiku", "Haiku", &[]),
+    ])
+}
+
 /// CAPTURED: the answer to a control request. An interrupt lists the queued messages that will still run, also when no turn
 /// runs; `initialize` answers with much more than the fake does; the CLI knows more requests than these two and answers one it
 /// does not know with this error.
@@ -257,7 +267,7 @@ pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Opti
             None => json!({ "still_queued": still_queued }),
         }),
         "initialize" => success(json!({
-            "commands": [], "agents": [], "output_style": "default", "available_output_styles": ["default"], "models": [],
+            "commands": [], "agents": [], "output_style": "default", "available_output_styles": ["default"], "models": hello_models(),
             "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "pid": std::process::id(), "claude_code_version": VERSION,
         })),
         other => json!({

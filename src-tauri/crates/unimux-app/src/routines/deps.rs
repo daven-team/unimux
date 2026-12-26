@@ -367,7 +367,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
-    use unimux_accounts::usage::types::{Source, UsageWindow, WindowId};
+    use unimux_accounts::usage::types::{ExtraWindow, Source, UsageWindow, WindowId, WindowKind};
 
     fn card(provider: &str, active: bool, windows: &[(f64, f64)]) -> ProviderUsage {
         let mut card = ProviderUsage::new("a", Provider::parse(provider).unwrap(), Status::Ok, 0.0, Source::Live);

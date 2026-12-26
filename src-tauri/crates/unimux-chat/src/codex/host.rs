@@ -15,8 +15,8 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, mpsc, oneshot};
 use unimux_exec::{ChildHandle, PipedOptions, spawn_piped};
-use unimux_providers::ProviderDescriptor;
 use unimux_providers::flavor::{AgentLaunch, agent_argv, codex_env_overrides, codex_gateway_config};
+use unimux_providers::{ProviderDescriptor, is_effort};
 
 use super::map::{CodexMapper, decision_result};
 use super::session::Session;
@@ -46,7 +46,7 @@ pub struct CodexHost {
     child: Arc<Mutex<ChildHandle>>,
     /// The handshake. The callers of [`CodexHost::ready`] share it: one that gives up leaves it to the others.
     ready: Shared<BoxFuture<'static, Result<(), RpcError>>>,
-    models: OnceCell<Vec<ModelInfo>>,
+    models: Arc<OnceCell<Vec<ModelInfo>>>,
     /// Dropped with the host, which tells its task.
     _alive: oneshot::Sender<()>,
 }
@@ -80,7 +80,7 @@ impl CodexHost {
             routes,
             child,
             ready,
-            models: OnceCell::new(),
+            models: Arc::default(),
             _alive: alive,
         }))
     }
@@ -133,12 +133,13 @@ impl CodexHost {
     }
 
     /// The models of the account; empty when the server does not tell.
-    pub async fn models(&self) -> Vec<ModelInfo> {
-        let read = async || {
-            self.ready().await?;
+    pub fn models(&self) -> impl Future<Output = Vec<ModelInfo>> + Send + 'static {
+        let (ready, peer, models) = (self.ready.clone(), self.peer.clone(), self.models.clone());
+        let read = async move || {
+            ready.await?;
             let (mut models, mut cursor) = (Vec::new(), Value::Null);
             for _ in 0..MODEL_PAGES {
-                let page = self.call("model/list", json!({ "cursor": cursor })).await?;
+                let page = peer.call("model/list", json!({ "cursor": cursor }), Some(CALL_TIMEOUT)).await?;
                 models.extend(page["data"].as_array().into_iter().flatten().filter_map(model_info));
                 cursor = page["nextCursor"].clone();
                 if cursor.is_null() {
@@ -147,7 +148,7 @@ impl CodexHost {
             }
             Ok::<_, RpcError>(models)
         };
-        self.models.get_or_try_init(read).await.cloned().unwrap_or_default()
+        async move { models.get_or_try_init(read).await.cloned().unwrap_or_default() }
     }
 
     /// `error` of a call for the user; of an ended process with the end of its stderr, without the secrets of `spec`.
@@ -198,11 +199,16 @@ async fn handshake(peer: Arc<RpcPeer>) -> Result<(), RpcError> {
 fn model_info(model: &Value) -> Option<ModelInfo> {
     // `model` is the name `turn/start` takes, `id` that of the list entry.
     let id = model["model"].as_str().or(model["id"].as_str())?.to_string();
+    let efforts = model["supportedReasoningEfforts"].as_array().into_iter().flatten();
+    let efforts = efforts.filter_map(|e| e["reasoningEffort"].as_str()).filter(|e| is_effort(e)).map(str::to_string).collect();
+    let default_effort = model["defaultReasoningEffort"].as_str().filter(|e| is_effort(e)).map(str::to_string);
     Some(ModelInfo {
         label: model["displayName"].as_str().unwrap_or(&id).to_string(),
         default: model["isDefault"] == true,
         hidden: model["hidden"] == true,
         id,
+        efforts,
+        default_effort,
         ..ModelInfo::default()
     })
 }

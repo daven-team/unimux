@@ -59,6 +59,7 @@ pub enum PiCommand {
     /// `<provider>/<model id>`, as [`model_name`] writes it.
     SetModel(String),
     GetModels,
+    SetThinkingLevel(String),
 }
 
 /// `cmd` as its JSON line, without the line end.
@@ -78,10 +79,26 @@ pub(super) fn command_value(cmd: PiCommand) -> Value {
             json!({ "type": "set_model", "provider": provider, "modelId": id })
         }
         PiCommand::GetModels => json!({ "type": "get_available_models" }),
+        PiCommand::SetThinkingLevel(level) => json!({ "type": "set_thinking_level", "level": level }),
     }
 }
 
 /// `<provider>/<id>` of a model object; `None` without a model (Pi names that one `unknown`).
+/// The thinking levels a model takes, the lowest first. The highest are only for those that name them.
+pub(super) fn thinking_levels(model: &Value) -> Vec<String> {
+    if model["reasoning"] != true {
+        return Vec::new();
+    }
+    let names = &model["thinkingLevelMap"];
+    let takes = |(level, by_itself): &(&str, bool)| match names.get(level) {
+        Some(name) => !name.is_null(),
+        None => *by_itself,
+    };
+    let levels =
+        [("off", true), ("minimal", true), ("low", true), ("medium", true), ("high", true), ("xhigh", false), ("max", false)];
+    levels.into_iter().filter(takes).map(|(level, _)| level.to_string()).collect()
+}
+
 pub(super) fn model_name(provider: &Value, id: &Value) -> Option<String> {
     match (provider.as_str()?, id.as_str()?) {
         ("" | "unknown", _) | (_, "") => None,
