@@ -12,8 +12,8 @@ import './alertsSettings.css';
 import './percentSlider.css';
 
 const EVENT_LABELS: Record<AlertEventId, MessageKey> = {
-  done: 'Skończył pracę',
-  attention: 'Potrzebuje Ciebie',
+  done: 'Gotowe',
+  attention: 'Potrzebują Cię',
   error: 'Błąd',
 };
 

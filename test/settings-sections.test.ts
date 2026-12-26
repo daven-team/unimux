@@ -82,6 +82,63 @@ describe('Settings sections on the primitives', () => {
     expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
   });
 
+  it('the retry of a refused change leaves the other fields of its group', async () => {
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ alerts: { ...settings().alerts, volume: 0.2 } }); } finally { mc.applyStateEdit = save; }
+    const enabled = !settings().alerts.enabled;
+    await set({ alerts: { ...settings().alerts, enabled } });
+    await act(async () => toastRows().at(-1).action.onClick());
+    expect(settings().alerts).toMatchObject({ volume: 0.2, enabled });
+  });
+
+  it('two refused changes share one button, which makes both', async () => {
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    await set({ fontSize: 14, scrollbackLines: 1000 });
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ fontSize: 18 }); await set({ scrollbackLines: 5000 }); } finally { mc.applyStateEdit = save; }
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([14, 1000]);
+    expect(toastRows()).toHaveLength(1);
+    await act(async () => toastRows()[0].action.onClick());
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
+    // A toast that is gone takes its changes with it.
+    clearToasts();
+    const { sayNotSaved } = await load('settings/notSaved');
+    const once = vi.fn();
+    sayNotSaved((key: string) => key, once);
+    await act(async () => toastRows()[0].action.onClick());
+    expect(once).toHaveBeenCalledOnce();
+    expect(settings().fontSize).toBe(18);
+  });
+
+  it('a state that is not on the disk is told once, tried again at once and told gone', async () => {
+    const { followUnsavedState } = await load('settings/notSaved');
+    const { mc } = window as any;
+    let tell!: (isUnsaved: boolean) => void;
+    const on = mc.on;
+    mc.on = (channel: string, cb: typeof tell) => { if (channel === 'state:unsaved') tell = cb; return () => undefined; };
+    followUnsavedState((key: string) => key);
+    mc.on = on;
+    mc.flushState = vi.fn(async () => false);
+    tell(false);
+    expect(toastRows()).toEqual([]);
+    tell(true); tell(true);
+    expect(toastRows()).toMatchObject([{ text: 'Nie udało się zapisać.', sticky: true, count: 1 }]);
+    await act(async () => toastRows()[0].action.onClick());
+    expect(mc.flushState).toHaveBeenCalledOnce();
+    expect(toastRows()).toHaveLength(1);
+    // Put away by the user, it stays away until the state was saved.
+    clearToasts();
+    tell(true);
+    expect(toastRows()).toEqual([]);
+    tell(false); tell(true);
+    expect(toastRows()).toHaveLength(1);
+    tell(false);
+    expect(toastRows()).toEqual([]);
+  });
+
   it('Ogólne: the language and the version with its one button', async () => {
     const box = await show('settings/sections/GeneralSection', 'GeneralSection', 'general');
     expect(rows(box)).toEqual(['language', 'version']);
@@ -110,7 +167,7 @@ describe('Settings sections on the primitives', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('Własne polecenia terminala: a profile keeps its name, start options and arguments', async () => {
+  it('Polecenia w komórkach: a command keeps its name, start options and arguments', async () => {
     await act(async () => store.update((s: any) => ({ ...s, profiles: [{ id: 'p', name: 'Mój', cli: 'claude', args: '', color: '#22c55e' }] })));
     const profile = () => store.getS().profiles[0];
     const box = await show('settings/sections/ProfilesPage', 'ProfilesPage', 'advanced');
@@ -134,6 +191,22 @@ describe('Settings sections on the primitives', () => {
     expect(settings().trustedLinkHosts).toEqual(['b.example']);
     await click(box.querySelector('[aria-label="Usuń b.example"]')!);
     expect(box.textContent).toBe('Brak zaufanych stron');
+  });
+
+  it('Zapytania SQL: what is no name of a function stays in the field and is named', async () => {
+    await set({ agentSqlAskFunctions: [] });
+    await show('settings/sections/SqlAskPage', 'SqlAskPage', 'advanced');
+    const field = el<HTMLTextAreaElement>('#settings-agent-sql-ask');
+    await typeInto(field, 'net.http_get\nnet.*');
+    await blur(field);
+    expect(settings().agentSqlAskFunctions).toEqual(['http_get']);
+    expect([field.value, field.getAttribute('aria-invalid')]).toEqual(['net.http_get\nnet.*', 'true']);
+    expect(document.body.textContent).toContain('To nie są nazwy funkcji: net.*');
+    await typeInto(field, 'http_get wypłata');
+    expect(field.getAttribute('aria-invalid')).not.toBe('true');
+    await view!.unmount();
+    view = null;
+    expect(toastRows().at(-1).text).toBe('To nie są nazwy funkcji: wypłata');
   });
 
   it('Zapytania SQL: what is typed is saved when the field is left, and when the page is', async () => {
@@ -174,14 +247,14 @@ describe('Settings > Zaawansowane', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('the settings of an earlier version: closed, open with the old controls, back to the defaults and undone', async () => {
-    await set({ ...clean, stripScope: 'project', sshStatusBar: false });
+  it('the other changed settings: closed, open with their controls, back to the defaults and undone', async () => {
+    await set({ ...clean, appearance: { cellGap: 6 }, sshStatusBar: false });
     const box = await open();
     const title = () => rowOf('leftovers').querySelector<HTMLElement>('[aria-expanded]')!;
-    expect(title().textContent).toBe('Ustawienia z poprzedniej wersji (2)');
+    expect(title().textContent).toBe('Inne zmienione ustawienia (2)');
     expect([title().getAttribute('aria-expanded'), rowOf('ssh-bar')]).toEqual(['false', null]);
     await click(title());
-    expect(rowOf('strip-scope')).not.toBeNull();
+    expect(rowOf('cellGap')).not.toBeNull();
     await click(el('#settings-ssh-bar'));
     // Put back by hand: it is not counted any more, but it stays under the pointer until the list is closed.
     expect(settings().sshStatusBar).toBe(true);
@@ -189,10 +262,10 @@ describe('Settings > Zaawansowane', () => {
     expect(rowOf('ssh-bar')).not.toBeNull();
     expect(await axeViolations(box)).toEqual([]);
     await click(el('[data-testid="settings-leftovers-reset"]'));
-    expect(settings().stripScope).toBe('all');
+    expect(settings().appearance.cellGap).toBe(10);
     expect(rowOf('leftovers')).toBeNull();
     await act(async () => toastRows().at(-1).action.onClick());
-    expect(settings().stripScope).toBe('project');
+    expect(settings().appearance.cellGap).toBe(6);
     expect(rowOf('leftovers')).not.toBeNull();
   });
 
@@ -200,8 +273,34 @@ describe('Settings > Zaawansowane', () => {
     await set({ ...clean, sshAutocomplete: false });
     const Section = (await load('settings/sections/AdvancedSection')).AdvancedSection;
     view = await mount(react.createElement(row.SettingsSectionContext.Provider, { value: 'advanced' },
-      react.createElement(row.SettingsTargetContext.Provider, { value: 'ssh-autocomplete' }, react.createElement(Section))));
+      react.createElement(row.SettingsTargetContext.Provider, { value: { row: 'ssh-autocomplete' } }, react.createElement(Section))));
     expect(rowOf('ssh-autocomplete')).not.toBeNull();
+  });
+
+  it('what a row counts is counted again when it changes and when Settings comes back to the front', async () => {
+    await set(clean);
+    const { mc } = window as any;
+    const { on, chat, dashboard } = mc;
+    const listeners = new Set<() => void>();
+    let folders = ['C:/a']; let scripts = [{ cardId: 'a' }];
+    mc.on = (channel: string, cb: () => void) => { if (channel === 'dashboard:changed') listeners.add(cb); return () => { listeners.delete(cb); }; };
+    mc.chat = { trustedFolders: async () => folders };
+    mc.dashboard = { scripts: async () => scripts };
+    try {
+      await open();
+      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery1', 'Skrypty kart1']);
+      folders = ['C:/a', 'C:/b']; scripts = [];
+      await act(async () => { for (const cb of listeners) cb(); });
+      await act(async () => store.setUi({ settingsActive: true }));
+      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery2', 'Skrypty kartBrak']);
+      expect(rowOf('profiles').textContent).toBe('Polecenia w komórkach');
+      await view!.unmount();
+      view = null;
+      expect(listeners.size).toBe(0);
+    } finally {
+      Object.assign(mc, { on, chat, dashboard });
+      await act(async () => store.setUi({ settingsActive: false }));
+    }
   });
 
   it('a question that was turned off stands in the open and goes back on', async () => {
@@ -225,9 +324,11 @@ describe('Settings > Zaawansowane', () => {
 describe('Settings > Działanie aplikacji', () => {
   let services: any;
   const get = vi.fn(); const setNow = vi.fn();
-  const open = async (now: object) => {
+  const setStart = vi.fn();
+  const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false }) => {
     get.mockResolvedValue(now);
     (window as any).mc.behaviour = { get, set: setNow };
+    (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
     const box = await show('settings/sections/BehaviourSection', 'BehaviourSection', 'behaviour');
     await act(async () => {});
     return box;
@@ -243,27 +344,53 @@ describe('Settings > Działanie aplikacji', () => {
   afterEach(() => { Object.assign(services, { startWithSystem: false, background: false, keepAwake: false, graphics: false, island: false, dock: false }); });
 
   it('shows what is saved and saves a default as nothing', async () => {
-    const box = await open({ hasBattery: true });
+    const box = await open({}, { startWithSystem: false, hasBattery: true });
     expect(el('#settings-background').getAttribute('aria-checked')).toBe('false');
     expect(text('keep-awake')).toContain('Tylko przy zasilaniu z sieci.');
-    setNow.mockResolvedValue({ background: true, hasBattery: true });
+    setNow.mockResolvedValue({ background: true });
     await click(el('#settings-background'));
     expect(setNow.mock.calls).toEqual([[{ background: true }]]);
     expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
-    setNow.mockResolvedValue({ hasBattery: true });
+    setNow.mockResolvedValue({});
     await click(el('#settings-background'));
     expect(setNow.mock.lastCall).toEqual([{ background: null }]);
     expect(await axeViolations(box)).toEqual([]);
   });
 
   it('the start with the system says why it does not follow the switch', async () => {
-    await open({ startWithSystem: true, startBlocked: 'taskManager' });
+    await open({}, { startWithSystem: true, startBlocked: 'taskManager', hasBattery: false });
     expect(text('start-with-system')).toContain('Wyłączone w Menedżerze zadań. Włącz tutaj, aby przywrócić.');
     expect(el('#settings-start-with-system').getAttribute('aria-checked')).toBe('false');
     await view!.unmount();
-    await open({ startBlocked: 'unavailable' });
+    await open({}, { startWithSystem: false, startBlocked: 'unavailable', hasBattery: false });
     expect(text('start-with-system')).toContain('Ten komputer nie pozwala tego ustawić.');
     expect(el<HTMLButtonElement>('#settings-start-with-system').disabled).toBe(true);
+  });
+
+  it('the start with the system goes to the system, never into the settings of the computer', async () => {
+    await open({});
+    setStart.mockResolvedValueOnce({ startWithSystem: true, hasBattery: false });
+    await click(el('#settings-start-with-system'));
+    expect(setStart.mock.calls).toEqual([[true]]);
+    expect(setNow).not.toHaveBeenCalled();
+    expect(el('#settings-start-with-system').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('two changes refused at once both go back, to what is saved', async () => {
+    await open({});
+    const no: Array<() => void> = [];
+    setNow.mockImplementation(() => new Promise((_, reject) => { no.push(() => reject(new Error('disk'))); }));
+    const checked = () => ['#settings-background', '#settings-keep-awake'].map((id) => el(id).getAttribute('aria-checked') ?? el(id).textContent);
+    const before = checked();
+    await click(el('#settings-background'));
+    const { setBehaviour } = await load('settings/behaviour');
+    await act(async () => { void setBehaviour({ keepAwake: 'always' }); });
+    expect(checked()).not.toEqual(before);
+    await act(async () => no[0]());
+    await act(async () => no[1]());
+    expect(checked()).toEqual(before);
+    setNow.mockReset().mockImplementation(async (patch: object) => patch);
+    expect(toastRows()).toHaveLength(1);
   });
 
   it('a change that cannot be saved puts the old value back and offers it once more', async () => {

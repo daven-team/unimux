@@ -9,7 +9,7 @@ import { opensPage, SETTINGS_PAGES, visibleSections, type SettingsPageId, type S
 import { SettingsSearch } from '../settings/SettingsSearch';
 import { getS, useStore } from '../store';
 import { Icon, IconButton, Select, Skeleton } from '../ui';
-import { SettingsPageContext, SettingsSectionContext, SettingsTargetContext } from './SettingRow';
+import { SettingsHomeContext, SettingsPageContext, SettingsSectionContext, SettingsTargetContext } from './SettingRow';
 
 /** How long a deep link waits for its row: the section's code and the data behind the row may still load. */
 const TARGET_POLL_MS = 50;
@@ -26,14 +26,16 @@ interface Place {
 }
 
 /** The content of a section or of a page in it; its rows get the section's id for their `data-settings-row`. */
-function Body({ place, content: Content, onPage }: { place: Place; content: LazyExoticComponent<ComponentType>; onPage: (page: SettingsPageId) => void }) {
-  return <SettingsSectionContext.Provider value={place.section}>
+function Body({ section, target, content: Content, onPage, onHome }: { section: SettingsSectionId; target: Place; content: LazyExoticComponent<ComponentType>; onPage: (page: SettingsPageId) => void; onHome: () => void }) {
+  return <SettingsSectionContext.Provider value={section}>
     <SettingsPageContext.Provider value={onPage}>
-      <SettingsTargetContext.Provider value={place.row}>
-        <div className="settings-groups">
-          <Suspense fallback={<Skeleton lines={4} className="settings-section-loading" />}><Content /></Suspense>
-        </div>
-      </SettingsTargetContext.Provider>
+      <SettingsHomeContext.Provider value={onHome}>
+        <SettingsTargetContext.Provider value={target}>
+          <div className="settings-groups">
+            <Suspense fallback={<Skeleton lines={4} className="settings-section-loading" />}><Content /></Suspense>
+          </div>
+        </SettingsTargetContext.Provider>
+      </SettingsHomeContext.Provider>
     </SettingsPageContext.Provider>
   </SettingsSectionContext.Provider>;
 }
@@ -86,6 +88,21 @@ export function SettingsPage() {
   /** Takes the mark off the row opened last. */
   const clearMatch = useRef<(() => void) | null>(null);
   useEffect(() => () => { window.clearTimeout(targetTimer.current); clearMatch.current?.(); }, []);
+  /** The keys scroll the content, which shows no ring of its own until it gets the focus another way. */
+  const focusContent = () => {
+    const content = contentRef.current;
+    if (!content) return;
+    content.setAttribute('data-quiet-focus', '');
+    // While the user is in another window it stays the active element, so that blur does not count.
+    const loud = () => {
+      if (document.activeElement === content) return;
+      content.removeAttribute('data-quiet-focus');
+      content.removeEventListener('blur', loud);
+    };
+    content.addEventListener('blur', loud);
+    content.focus({ preventScroll: true });
+  };
+  const focusHome = useCallback(() => { if (back.current) back.current.focus(); else focusContent(); }, []);
   /** Scrolls to a row that was opened by its name, marks it for a moment and gives its control the focus. */
   const showRow = (row: HTMLElement) => {
     row.scrollIntoView({ block: 'center' });
@@ -98,20 +115,10 @@ export function SettingsPage() {
       clearMatch.current = null;
     };
     const id = row.querySelector<HTMLLabelElement>('label[for]')?.htmlFor;
-    if (id) document.getElementById(id)?.focus({ preventScroll: true });
-    // A click on a hit leaves no focus behind (the results are gone): the content takes it, so the keys scroll the section.
-    // The row is marked, so the content shows no ring of its own until it gets the focus another way. While the user is in
-    // another window it stays the active element, so that blur does not count.
-    const content = contentRef.current;
-    if (document.activeElement !== document.body || !content) return;
-    content.setAttribute('data-quiet-focus', '');
-    const loud = () => {
-      if (document.activeElement === content) return;
-      content.removeAttribute('data-quiet-focus');
-      content.removeEventListener('blur', loud);
-    };
-    content.addEventListener('blur', loud);
-    content.focus({ preventScroll: true });
+    const control = id ? document.getElementById(id) : row.querySelector<HTMLElement>('[aria-expanded]');
+    control?.focus({ preventScroll: true });
+    // A click on a hit leaves no focus behind (the results are gone): the content takes it. The row is marked.
+    if (document.activeElement === document.body) focusContent();
   };
   const openPage = (next: SettingsPageId) => {
     open({ section: current.id, page: next, row: null });
@@ -204,7 +211,7 @@ export function SettingsPage() {
           {page && <IconButton ref={back} icon="arrow-left" label={tr('Wstecz')} testId="settings-back" onClick={closePage} />}
           <h2 data-testid="settings-content-title">{tr(page ? page.titleKey : current.titleKey)}</h2>
         </div>
-        <Body key={`${current.id}.${place.page ?? ''}`} place={{ ...place, section: current.id }} content={page ? page.component : current.component} onPage={openPage} />
+        <Body key={`${current.id}.${place.page ?? ''}`} section={current.id} target={place} content={page ? page.component : current.component} onPage={openPage} onHome={focusHome} />
       </div>}
     </div>
   </div>;

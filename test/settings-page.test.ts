@@ -200,13 +200,66 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await until(() => title() === 'Ogólne');
   });
 
+  it('the list a link has opened closes and opens again, and the next link opens it anew', async () => {
+    const list = () => row('advanced.leftovers')!.querySelector<HTMLElement>('[aria-expanded]')!;
+    const link = () => act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshAutocomplete: false } })));
+    await link();
+    await until(() => !!row('advanced.ssh-autocomplete'));
+    await act(async () => list().click());
+    expect([list().getAttribute('aria-expanded'), row('advanced.ssh-autocomplete')]).toEqual(['false', null]);
+    await link();
+    await until(() => !!row('advanced.ssh-autocomplete'));
+    // Back to the default by hand: the row stays while the list is open. Closing it takes the row away, not the keyboard.
+    await act(async () => document.getElementById('settings-ssh-autocomplete')!.click());
+    expect(row('advanced.ssh-autocomplete')).not.toBeNull();
+    expect(list().textContent).toBe('Inne zmienione ustawienia');
+    list().focus();
+    await act(async () => list().click());
+    expect(row('advanced.leftovers')).toBeNull();
+    expect(document.activeElement).toBe($('[data-testid="settings-content"]'));
+  });
+
+  it('a hit of a changed setting opens the list it stands in, and the reset leaves the keyboard on the page', async () => {
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshStatusBar: false } })));
+    await typeInto(field(), 'pasek stanu');
+    expect(hitIds()).toEqual(['advanced.ssh-bar']);
+    await press(field(), 'Enter');
+    await until(() => !!row('advanced.ssh-bar')?.hasAttribute('data-search-match'));
+    const reset = $('[data-testid="settings-leftovers-reset"]')!;
+    reset.focus();
+    await act(async () => reset.click());
+    expect(document.activeElement).toBe($('[data-testid="settings-content"]'));
+    // Found by the name of the whole list, it opens too.
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshStatusBar: false } })));
+    await typeInto(field(), 'inne zmienione');
+    await press(field(), 'Enter');
+    await until(() => !!row('advanced.ssh-bar'));
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshStatusBar: undefined } })));
+  });
+
+  it('an entry taken away hands the keyboard to the next one, the last one to the way back', async () => {
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, trustedLinkHosts: ['a.example', 'b.example', 'c.example'] } })));
+    await act(async () => open.openSettings('general', { row: 'links-opened-without-asking' }));
+    const remove = (host: string) => $(`[aria-label="Usuń ${host}"]`)!;
+    await until(() => title() === 'Zaufane strony' && !!remove('a.example'));
+    for (const [host, next] of [['b.example', 'c.example'], ['c.example', 'a.example']]) {
+      remove(host).focus();
+      await act(async () => remove(host).click());
+      expect(document.activeElement).toBe(remove(next));
+    }
+    await act(async () => remove('a.example').click());
+    expect(document.activeElement).toBe($('[data-testid="settings-back"]'));
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, trustedLinkHosts: undefined } })));
+  });
+
   it('the Select of a narrow page opens a section', async () => {
     await act(async () => $('[data-testid="settings-section-select"]')!.click());
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === 'Terminal i SSH')!.click());
     await until(() => !!row('terminal.shell'));
   });
 
-  const field = () => $('[data-testid="settings-search"] input') as HTMLInputElement;
+  function field() { return $('[data-testid="settings-search"] input') as HTMLInputElement; }
   const hits = () => [...view.container.querySelectorAll<HTMLElement>('[data-testid^="settings-hit-"]')];
   const hitIds = () => hits().map((el) => el.dataset.testid!.slice('settings-hit-'.length));
   const selectedHit = () => hitIds()[hits().findIndex((el) => el.querySelector('[aria-selected="true"]'))];

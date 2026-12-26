@@ -2,7 +2,7 @@
 // scratch data dir and home, and one project with a Claude cell without a role (a stand-in on a PATH without the user's
 // programs). The MCP SDK client calls `agents start` with the token of that cell (its --mcp-config file). In order:
 //   0. several starts of the cell at once leave the token that works in its config file;
-//   1. Settings > Advanced > Settings from the previous version shows the saved limits;
+//   1. Settings > Advanced > Other changed settings shows the saved limits;
 //   2. nesting 0: a start is refused and Activity says `depthLimit`;
 //   3. nesting 2 (set in Settings) and one start a minute: the first start goes, the second is refused with `rateMinute`;
 //   4. Activity has the start and both refusals;
@@ -104,7 +104,7 @@ async function check({ page, chat, ui }, client) {
   await ui.click(tid('titlebar-settings'));
   await ui.see(tid('settings-section-advanced'), 'the advanced section');
   await ui.click(tid('settings-section-advanced'));
-  await ui.see('[data-settings-row="advanced.leftovers"] [aria-expanded]', 'the settings of the previous version');
+  await ui.see('[data-settings-row="advanced.leftovers"] [aria-expanded]', 'the other changed settings');
   await ui.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
   await waitFor(page, `!!${field('capsPerDay')}`, 15000, 'the rows of the limits');
   const shown = [];

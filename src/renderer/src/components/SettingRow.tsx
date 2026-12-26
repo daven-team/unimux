@@ -43,8 +43,11 @@ export function SettingsRowSection({ rowId, className, children }: { rowId: stri
 /** Opens the page of a list inside the section (SettingsPage provides it). */
 export const SettingsPageContext = createContext<(page: SettingsPageId) => void>(() => undefined);
 
-/** The row a link or the search is on its way to: a closed list opens for it (SettingsPage provides it). */
-export const SettingsTargetContext = createContext<string | null>(null);
+/** The row a link or the search leads to, a new object for each time: a closed list opens for it (SettingsPage provides it). */
+export const SettingsTargetContext = createContext<{ row: string | null } | null>(null);
+
+/** Gives the keyboard a place when what had it is gone: the way back of a page, else the content (SettingsPage provides it). */
+export const SettingsHomeContext = createContext<() => void>(() => undefined);
 
 /** A row that opens a page: its title, what is there now and an arrow. The whole row is the button. */
 export function SettingLink({ rowId, title, value, page, onOpen }: { rowId: string; title: string; value?: ReactNode; page?: SettingsPageId; onOpen?: () => void }) {

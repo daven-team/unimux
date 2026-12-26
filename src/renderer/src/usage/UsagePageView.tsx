@@ -7,6 +7,7 @@ import {
   type UsageDim, type UsageFilterDim, type UsageFilterOption, type UsageFilterOptions, type UsageMetric,
 } from '../../../shared/usageView';
 import type { MessageKey } from '../../../shared/i18n';
+import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { EmptyState } from '../ui/EmptyState';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -36,6 +37,8 @@ export interface UsagePageViewProps {
   rowLabel?: (dim: UsageDim, key: string) => string | null;
   /** Opens a price page in the browser. */
   onOpenSource?: (url: string) => void;
+  /** Opens the choice of the plans. */
+  onChoosePlan?: () => void;
 }
 
 const PERIODS: readonly { days: ReportQuery['days']; label: MessageKey }[] = [
@@ -57,7 +60,7 @@ function UsageFilter({ dim, label, all, options, value, onChange }: { dim: Usage
   );
 }
 
-export function UsagePageView({ report, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource }: UsagePageViewProps) {
+export function UsagePageView({ report, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource, onChoosePlan }: UsagePageViewProps) {
   const tr = useUiText();
   const lang = uiLanguage();
   const banners = report ? usageBanners(report, status, providerName, modelNameOf) : [];
@@ -92,7 +95,7 @@ export function UsagePageView({ report, status, query, metric, onQuery, onMetric
           <UsageFilter dim="agent" label={tr('Agent')} all={tr('Wszyscy agenci')} options={filterOptions.agents} value={query.agentRef ?? ''} onChange={filter('agent')} />
         </div>
       </header>
-      {banners.filter((b) => b !== history).map((b) => <Callout key={b.key} tone={b.tone}>{tr(b.key, b.params)}</Callout>)}
+      {banners.filter((b) => b !== history).map((b) => <Callout key={b.key} tone={b.tone} actions={b.canChoosePlan && onChoosePlan ? <Button size="sm" onClick={onChoosePlan}>{tr('Wybierz plan')}</Button> : undefined}>{tr(b.key, b.params)}</Callout>)}
       {report === null ? <Skeleton height={84} radius="lg" testId="usage-loading" /> : null}
       {empty ? <EmptyState icon="usage" title={tr('Brak danych o użyciu w tym okresie')} description={tr('Dane pochodzą z rozmów agentów na tym komputerze.')} testId="usage-page-empty" /> : null}
       {report !== null && !empty ? (

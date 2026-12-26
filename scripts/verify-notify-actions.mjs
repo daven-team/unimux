@@ -168,7 +168,7 @@ try {
   await app.click(tid('titlebar-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings nav');
   await app.click(tid('settings-section-advanced'));
-  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the settings of the previous version');
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the other changed settings');
   await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
   await app.until(`document.querySelector('#settings-alert-actions')?.getAttribute('aria-checked') === 'false'`, 'actions switch');
   await sleep(300);

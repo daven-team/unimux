@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { FEATURE_DEFAULTS } from '../src/shared/features';
 import { LEFTOVERS } from '../src/shared/settingsLeftovers';
 import { settingsPlace, type OldSettingsSectionId } from '../src/shared/settingsPlaces';
+import { rankSettingsRows, type SearchableRow } from '../src/shared/settingsSearch';
+import { wordOf } from '../src/shared/stateMarks';
 import { SHORTCUT_DEFS } from '../src/shared/shortcuts';
 import { defaultState, updateSettings } from '../src/shared/state';
 import type { AppState } from '../src/shared/types';
@@ -12,17 +14,22 @@ interface Row { id: string; titleKey: string; descriptionKey?: string; keywords?
 interface Section { id: string; titleKey: string; icon: string; group: string; feature?: string; rows: Row[] }
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's lazy .tsx section components.
 const src = '../src/renderer/src/';
-const { SETTINGS_SECTIONS, SETTINGS_PAGES, visibleSections, questionsStayOn } = (await import(/* @vite-ignore */ `${src}settings/registry`)) as {
+const { SETTINGS_SECTIONS, SETTINGS_PAGES, visibleSections, questionsStayOn, searchableRows } = (await import(/* @vite-ignore */ `${src}settings/registry`)) as {
   SETTINGS_SECTIONS: Section[];
   SETTINGS_PAGES: Record<string, { titleKey: string; row: string }>;
   visibleSections: (now: { state: AppState; flags: typeof FEATURE_DEFAULTS; platform: 'win32' | 'darwin' }) => Section[];
   questionsStayOn: (s: AppState) => boolean;
+  searchableRows: (sections: Section[]) => SearchableRow[];
 };
+
 const { SERVICES_READY } = (await import(/* @vite-ignore */ `${src}settings/services`)) as { SERVICES_READY: Record<string, boolean> };
 
 const fresh = defaultState('win32');
 const now = (patch: Partial<AppState['settings']> = {}, flags = FEATURE_DEFAULTS) => visibleSections({ state: updateSettings(fresh, patch), flags, platform: 'win32' });
 const rowIds = (sections: Section[], id: string) => sections.find((s) => s.id === id)?.rows.map((r) => r.id);
+
+/** The rows a query finds, in Polish. */
+const found = (sections: Section[], query: string) => rankSettingsRows(searchableRows(sections), query, (key) => key).map((hit) => `${hit.sectionId}.${hit.rowId}`);
 
 /** The files that draw the rows of a section and of the pages in it, and the rows whose id is put together there. */
 const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }> = {
@@ -100,18 +107,30 @@ describe('settings registry', () => {
     }
   });
 
-  it('a user of 1.2.8 with ten changed rows sees one row for them, found by their names; a new one sees none', () => {
+  it('a user of 1.2.8 with ten changed rows sees one row for them, and finds each by its name; a new one sees none', () => {
     const changed = {
-      stripScope: 'project', updateMode: 'ask', backgroundLoad: 'all', memberWorktrees: false, sshStatusBar: false, sshAutocomplete: false, sshPathComplete: false,
+      appearance: { cellGap: 6 }, updateMode: 'ask', backgroundLoad: 'all', memberWorktrees: false, sshStatusBar: false, sshAutocomplete: false, sshPathComplete: false,
       alerts: { ...fresh.settings.alerts, notifyWhenFocused: true, flashWindow: !fresh.settings.alerts.flashWindow, notificationActions: !fresh.settings.alerts.notificationActions },
     } as Partial<AppState['settings']>;
     const extra = rowIds(now(changed), 'advanced')!.filter((id) => !rowIds(now(), 'advanced')!.includes(id));
-    expect(extra).toEqual(['leftovers']);
-    expect(now(changed).find((s) => s.id === 'advanced')!.rows.at(-1)!.keywords).toHaveLength(10);
+    expect(extra).toHaveLength(11);
+    expect(extra[0]).toBe('leftovers');
+    // A hit is the setting itself, so the list opens for it.
+    expect(found(now(changed), 'pasek stanu')).toEqual(['advanced.ssh-bar']);
+  });
+
+  it('the rows use the words of the rest of the app, and a section by the name it has', () => {
+    const title = (section: string, id: string) => SETTINGS_SECTIONS.find((s) => s.id === section)!.rows.find((r) => r.id === id)!.titleKey;
+    expect(['done', 'attention', 'error'].map((event) => title('alerts', `alert-${event}`))).toEqual([wordOf('done')!.key, 'Potrzebują Cię', 'Błąd']);
+    expect(title('advanced', 'mediaSpace')).toBe('Obrazy i pliki czatów');
+    const names = SETTINGS_SECTIONS.map((s) => s.titleKey);
+    const named = SETTINGS_SECTIONS.flatMap((s) => s.rows).flatMap((r) => [...(r.descriptionKey ?? '').matchAll(/sekcji „([^”]+)”/g)].map((m) => m[1]));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((name) => !names.includes(name))).toEqual([]);
   });
 
   it('only a question that was turned off stands in the open, above those', () => {
-    expect(rowIds(now({ agentToolsConfirm: false, confirmCloseWorking: false, stripScope: 'project' }), 'advanced')!.slice(-3)).toEqual(['agent-tools-confirm', 'confirm-close', 'leftovers']);
+    expect(rowIds(now({ agentToolsConfirm: false, confirmCloseWorking: false, updateMode: 'ask' }), 'advanced')!.slice(-4)).toEqual(['agent-tools-confirm', 'confirm-close', 'leftovers', 'updates']);
     expect(rowIds(now(), 'advanced')).not.toContain('agent-tools-confirm');
     expect(rowIds(now(), 'advanced')).not.toContain('confirm-close');
   });
@@ -126,6 +145,62 @@ describe('settings registry', () => {
       expect(readFileSync(file, 'utf8')).not.toMatch(/settingsSectionIndex|index: number; focus/);
     }
   });
+});
+
+/** The names the rows had before this order of Settings. */
+const OLD_TITLES: Record<string, string> = {
+  'general.language': 'Język aplikacji', 'general.confirm-close': 'Pytaj przed zamknięciem pracujących agentów',
+  'general.links-opened-without-asking': 'Linki otwierane bez pytania', 'general.strip-scope': 'Karty na górnym pasku',
+  'general.panel-monitor': 'Panel „Monitor”', 'general.panel-waiting': 'Panel „Czeka na Ciebie”', 'general.updates': 'Sposób instalowania aktualizacji',
+  'general.data-folder': 'Folder danych', 'appearance.cellGap': 'Odstęp między komórkami', 'appearance.density': 'Gęstość interfejsu',
+  'appearance.fontSize': 'Rozmiar czcionki terminala (nowe komórki)', 'terminal.shell': 'Shell',
+  'terminal.scrollback': 'Historia przewijania terminala', 'terminal.background-load': 'Wczytywanie sesji w tle po uruchomieniu',
+  'alerts.alerts-enabled': 'Powiadomienia i dźwięki', 'alerts.alert-volume': 'Głośność',
+  'alerts.alert-focused': 'Powiadamiaj i graj dźwięk także w aktywnym oknie', 'alerts.alert-actions': 'Przyciski w powiadomieniach o zgodę',
+  'alerts.alert-flash': 'Zwróć uwagę na okno, gdy agent potrzebuje Ciebie', 'alerts.quiet-enabled': 'Godziny ciszy',
+  'alerts.limit-warnings-and-the-account-switcher': 'Ostrzeżenia o limitach i Switcher kont',
+  'alerts.taskbar-badge': 'Liczba agentów czekających na Ciebie', 'providers.default': 'Domyślny dostawca', 'providers.connected': 'Włączeni',
+  'providers.others': 'Inni dostawcy', 'providers.custom': 'Własne polecenia i punkty końcowe', 'providers.ai-usage': 'Pokazuj pierścienie limitów',
+  'providers.usage-interval': 'Odświeżanie limitów', 'providers.switch-enabled': 'Przełączaj konto Claude automatycznie',
+  'providers.switch-fiveHour': 'Limit 5-godzinny', 'providers.switch-sevenDay': 'Limit 7-dniowy', 'providers.switch-mode': 'Gdy jest konto z zapasem',
+  'providers.switch-strategy': 'Wybór konta', 'providers.switch-target-claude': 'Przełączaj na', 'providers.switch-primary-claude': 'Konto podstawowe',
+  'providers.switch-return': 'Wracaj na konto podstawowe po resecie', 'providers.switch-cooldown': 'Najwyżej jedno przełączenie na',
+  'providers.switch-codex': 'Także konta Codex', 'providers.switch-target-codex': 'Przełączaj na', 'providers.switch-primary-codex': 'Konto podstawowe',
+  'providers.login-resume': 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code', 'providers.limits-enabled': 'Ostrzeżenia o limitach',
+  'providers.limit-fiveHour': 'Limit 5-godzinny', 'providers.limit-sevenDay': 'Limit 7-dniowy',
+  'providers.limits-resets': 'Powiadom, gdy limit znowu jest dostępny', 'agents.profiles': 'Profile agentów',
+  'agents.agent-tools': 'Narzędzia unimux dla agentów', 'agents.agent-tools-confirm': 'Pytaj przed usuwaniem, pushem i zapisem na serwerach',
+  'agents.agent-sql-ask': 'Funkcje PostgreSQL, które zawsze pytają o zgodę', 'agents.delegation-mode': 'Kiedy koordynator tworzy agentów',
+  'agents.delegation-max': 'Najwięcej agentów naraz', 'agents.memberWorktrees': 'Osobny worktree dla agentów pomocniczych',
+  'agents.trustedFolders': 'Zaufane foldery', 'skills.list': 'Umiejętności', 'skills.mirrors': 'Kopie dla innych CLI', 'mcpServers.list': 'Serwery MCP',
+  'mcpServers.import': 'Importuj serwery MCP', 'dashboard.scriptsPaused': 'Wstrzymaj wszystkie skrypty odświeżania',
+  'dashboard.scripts': 'Skrypty odświeżania', 'schedule.routinesEnabled': 'Uruchamiaj zadania z harmonogramu', 'usage.plans': 'Plany i koszty',
+  'usage.history': 'Historia użycia', 'usage.reset': 'Wyczyść dziennik i wczytaj od nowa', 'ssh.ssh-vault': 'Sejf SSH',
+  'ssh.forget-remembered-key-passphrases': 'Zapomnij zapamiętane hasła kluczy', 'ssh.ssh-restore': 'Przywracaj sesje SSH po ponownym uruchomieniu',
+  'ssh.ssh-bar': 'Pasek stanu pod terminalami SSH', 'ssh.bar-items': 'Elementy paska', 'ssh.cells-with-the-bar-hidden': 'Pokaż we wszystkich',
+  'ssh.ssh-autocomplete': 'Podpowiedzi poleceń w terminalach SSH', 'ssh.ssh-path-complete': 'Dopełnianie ścieżek z serwera',
+  'ssh.clear-all-command-history': 'Wyczyść całą historię poleceń', 'agentMode.defaultPermission': 'Domyślne uprawnienia nowych wątków',
+  'agentMode.turnSteps': 'Kroki zakończonej tury', 'agentMode.mediaSpace': 'Obrazy i pliki czatów',
+};
+
+it('a row is found by the name it had, and by the words people look for', () => {
+  const sections = now({ trustedLinkHosts: ['a.example'], agentToolsConfirm: false, confirmCloseWorking: false });
+  const shown = new Set(sections.flatMap((s) => s.rows.map((r) => `${s.id}.${r.id}`)));
+  let looked = 0;
+  for (const [id, name] of Object.entries(OLD_TITLES)) {
+    const [section, row] = id.split('.');
+    const place = settingsPlace(section as OldSettingsSectionId, row);
+    const isLeft = place.section === 'advanced' && LEFTOVERS.some((left) => left.id === place.row);
+    if (place.row === undefined || isLeft) continue;
+    expect(shown.has(`${place.section}.${place.row}`), id).toBe(true);
+    expect(found(sections, name), `${id}: ${name}`).toContain(`${place.section}.${place.row}`);
+    looked++;
+  }
+  expect(looked).toBeGreaterThan(40);
+  for (const [word, id] of [['scrollback', 'scrollback'], ['postgres', 'agent-sql-ask'], ['baza danych', 'agent-sql-ask'], ['linki', 'links-opened-without-asking'], ['narzędzia', 'mcpServers'], ['profile', 'profiles'], ['importuj', 'mcpServers'], ['kopie', 'skills']]) {
+    expect(found(sections, word), word).toContain(`advanced.${id}`);
+  }
+  expect(found(sections, 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');
 });
 
 /** The sections and rows of 1.2.8 and of the builds of 1.3.0 before this one. */

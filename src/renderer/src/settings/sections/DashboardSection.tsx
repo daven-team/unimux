@@ -5,6 +5,7 @@ import { SettingRow, SettingsGroup, SettingsRowSection, SettingsCard } from '../
 import { refreshNow, useDashboard, userChange } from '../../dashboard/dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from '../../dashboard/owners';
 import { commandText, failReason } from '../../dashboard/scriptText';
+import { useScripts } from '../../dashboard/useScripts';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
 import { Badge, Button, EmptyState, IconButton, Item, PanelList, Skeleton, Switch, Tooltip, type Tone } from '../../ui';
@@ -88,25 +89,6 @@ export function DashboardScriptsList({ scripts, allPaused = false, readOnly = fa
       )}
     </ScriptsRow>
   );
-}
-
-/** The scripts, read again after every change of the dashboard and every question; null until the first answer. */
-function useScripts(): { scripts: readonly ScriptInfo[] | null; failed: boolean } {
-  const [state, setState] = useState<{ scripts: readonly ScriptInfo[] | null; failed: boolean }>({ scripts: null, failed: false });
-  useEffect(() => {
-    let newest = 0;
-    const read = () => {
-      const mine = ++newest;
-      window.mc.dashboard.scripts().then(
-        (scripts) => { if (mine === newest) setState({ scripts, failed: false }); },
-        () => { if (mine === newest) setState((st) => ({ ...st, failed: true })); },
-      );
-    };
-    const offs = [window.mc.on('dashboard:changed', read), window.mc.on('dashboard:consent', read)];
-    read();
-    return () => { newest = -1; for (const off of offs) off(); };
-  }, []);
-  return state;
 }
 
 const NONE: readonly ScriptInfo[] = [];

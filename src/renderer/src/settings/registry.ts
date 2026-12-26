@@ -1,5 +1,5 @@
 // The registry of Settings: one entry per section with its title, icon, lazy component and the rows the search finds without
-// rendering the section. A list has a page of its own inside its section (SETTINGS_PAGES) and stands in the section as one row.
+// rendering the section. A row with a new name keeps the one it had in 1.2.8 among its keywords. A list has a page of its own inside its section (SETTINGS_PAGES) and stands in the section as one row.
 // The words of the hints are counted by test/settings-registry.test.ts: at most 12 each.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
@@ -59,7 +59,7 @@ export interface SettingsSectionDef {
 }
 
 export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: MessageKey; /** The row that opens it. */ row: string; component: LazyExoticComponent<ComponentType> }>> = {
-  profiles: { row: 'profiles', titleKey: 'Własne polecenia terminala', component: lazy(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
+  profiles: { row: 'profiles', titleKey: 'Polecenia w komórkach', component: lazy(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
   mcpServers: { row: 'mcpServers', titleKey: 'Własne serwery MCP', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
   trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazy(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
   trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
@@ -74,16 +74,16 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     id: 'general', titleKey: 'Ogólne', icon: 'settings', group: 'app',
     component: lazy(() => import('./sections/GeneralSection').then((m) => ({ default: m.GeneralSection }))),
     rows: [
-      { id: 'language', titleKey: 'Język' },
-      { id: 'version', titleKey: 'Wersja', keywords: ['Aktualizacje', 'Co nowego'] },
+      { id: 'language', titleKey: 'Język', keywords: ['Język aplikacji'] },
+      { id: 'version', titleKey: 'Wersja', keywords: ['Aktualizacje', 'Co nowego', 'Sposób instalowania aktualizacji'] },
     ],
   },
   {
     id: 'appearance', titleKey: 'Wygląd', icon: 'palette', group: 'app',
     component: lazy(() => import('./sections/AppearanceSection')),
     rows: [
-      { id: 'density', titleKey: 'Gęstość' },
-      { id: 'fontSize', titleKey: 'Rozmiar tekstu terminala', keywords: ['czcionka'] },
+      { id: 'density', titleKey: 'Gęstość', keywords: ['Gęstość interfejsu'] },
+      { id: 'fontSize', titleKey: 'Rozmiar tekstu terminala', keywords: ['czcionka', 'Rozmiar czcionki terminala (nowe komórki)'] },
     ],
   },
   {
@@ -91,8 +91,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('./sections/ChatSection').then((m) => ({ default: m.ChatSection }))),
     rows: [
       { id: 'send-key', titleKey: 'Klawisz wysyłania', keywords: ['enter'] },
-      { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia'] },
-      { id: 'turnSteps', titleKey: 'Kroki agenta' },
+      { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych wątków'] },
+      { id: 'turnSteps', titleKey: 'Kroki agenta', keywords: ['Kroki zakończonej tury'] },
     ],
   },
   {
@@ -100,8 +100,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('../components/AlertsSettings').then((m) => ({ default: m.AlertsSettings }))),
     rows: [
       { id: 'alerts-enabled', titleKey: 'Powiadomienia i dźwięki' },
-      { id: 'alert-done', titleKey: 'Skończył pracę', keywords: ['Dźwięk'] },
-      { id: 'alert-attention', titleKey: 'Potrzebuje Ciebie', keywords: ['Dźwięk'] },
+      { id: 'alert-done', titleKey: 'Gotowe', keywords: ['Dźwięk', 'Skończył pracę'] },
+      { id: 'alert-attention', titleKey: 'Potrzebują Cię', keywords: ['Dźwięk', 'Potrzebuje Ciebie'] },
       { id: 'alert-error', titleKey: 'Błąd', keywords: ['Dźwięk'] },
       { id: 'alert-volume', titleKey: 'Głośność', keywords: ['Dźwięk'] },
       { id: 'quiet-enabled', titleKey: 'Godziny ciszy' },
@@ -136,7 +136,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'switch-target-codex', titleKey: 'Przełączaj na', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
       { id: 'switch-primary-codex', titleKey: 'Konto podstawowe', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
       { id: 'login-resume', titleKey: 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code', descriptionKey: 'Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.' },
-      { id: 'limits-enabled', titleKey: 'Ostrzeżenia o limitach', descriptionKey: 'Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia i dźwięki”.' },
+      { id: 'limits-enabled', titleKey: 'Ostrzeżenia o limitach', descriptionKey: 'Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia”.', keywords: ['Ostrzeżenia o limitach i Switcher kont'] },
       { id: 'limit-fiveHour', titleKey: 'Limit 5-godzinny', keywords: ['Ostrzeżenia o limitach'] },
       { id: 'limit-sevenDay', titleKey: 'Limit 7-dniowy', keywords: ['Ostrzeżenia o limitach'] },
       { id: 'limits-resets', titleKey: 'Powiadom, gdy limit znowu jest dostępny', descriptionKey: 'Po resecie okna, które przekroczyło próg.', keywords: ['Ostrzeżenia o limitach'] },
@@ -159,27 +159,27 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     rows: [
       { id: 'shell', titleKey: 'Powłoka', keywords: ['Shell'] },
       { id: 'ssh-theme', titleKey: 'Motyw terminala SSH' },
-      { id: 'ssh-restore', titleKey: 'Przywracaj połączenia SSH', descriptionKey: 'Po ponownym uruchomieniu unimux.' },
-      { id: 'forget-remembered-key-passphrases', titleKey: 'Zapamiętane hasła kluczy', keywords: ['Sejf haseł'] },
-      { id: 'clear-all-command-history', titleKey: 'Historia poleceń SSH' },
+      { id: 'ssh-restore', titleKey: 'Przywracaj połączenia SSH', descriptionKey: 'Po ponownym uruchomieniu unimux.', keywords: ['Przywracaj sesje SSH po ponownym uruchomieniu'] },
+      { id: 'forget-remembered-key-passphrases', titleKey: 'Zapamiętane hasła kluczy', keywords: ['Sejf haseł', 'Zapomnij zapamiętane hasła kluczy'] },
+      { id: 'clear-all-command-history', titleKey: 'Historia poleceń SSH', keywords: ['Wyczyść całą historię poleceń', 'Podpowiedzi poleceń'] },
     ],
   },
   {
     id: 'advanced', titleKey: 'Zaawansowane', icon: 'checklist', group: 'computer',
     component: lazy(() => import('./sections/AdvancedSection').then((m) => ({ default: m.AdvancedSection }))),
     rows: [
-      { id: 'profiles', page: 'profiles', titleKey: 'Własne polecenia terminala', keywords: ['Profile agentów'] },
-      { id: 'mcpServers', page: 'mcpServers', titleKey: 'Własne serwery MCP', keywords: ['Sekrety'] },
+      { id: 'profiles', page: 'profiles', titleKey: 'Polecenia w komórkach', keywords: ['Profile agentów', 'Terminal'] },
+      { id: 'mcpServers', page: 'mcpServers', titleKey: 'Własne serwery MCP', keywords: ['Sekrety', 'Importuj serwery MCP', 'narzędzia'] },
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz' },
       { id: 'trustedFolders', page: 'trustedFolders', titleKey: 'Zaufane foldery', feature: 'agentMode' },
-      { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
-      { id: 'scripts', page: 'scripts', titleKey: 'Skrypty kart', keywords: ['skrypt', 'odświeżanie', 'Pulpit'], feature: 'dashboard' },
-      { id: 'scriptsPaused', page: 'scripts', titleKey: 'Wstrzymaj wszystkie skrypty', feature: 'dashboard' },
+      { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', keywords: ['Linki otwierane bez pytania'], isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
+      { id: 'scripts', page: 'scripts', titleKey: 'Skrypty kart', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Skrypty odświeżania'], feature: 'dashboard' },
+      { id: 'scriptsPaused', page: 'scripts', titleKey: 'Wstrzymaj wszystkie skrypty', keywords: ['Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard' },
       { id: 'routinesEnabled', titleKey: 'Uruchamiaj zadania z harmonogramu', keywords: ['Harmonogram'], feature: 'agentMode' },
-      { id: 'skills', titleKey: 'Umiejętności', feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
-      { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają' },
-      { id: 'scrollback', titleKey: 'Historia terminala (wiersze)' },
-      { id: 'mediaSpace', titleKey: 'Obrazy i pliki rozmów', feature: 'agentMode' },
+      { id: 'skills', titleKey: 'Umiejętności', keywords: ['Kopie dla innych CLI'], feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
+      { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają', keywords: ['Funkcje PostgreSQL, które zawsze pytają o zgodę', 'Baza danych', 'Bazy danych'] },
+      { id: 'scrollback', titleKey: 'Historia terminala (wiersze)', keywords: ['Historia przewijania terminala', 'scrollback'] },
+      { id: 'mediaSpace', titleKey: 'Obrazy i pliki czatów', feature: 'agentMode' },
       { id: 'usage', page: 'usage', titleKey: 'Historia użycia', feature: 'usageLedger' },
       { id: 'plans', page: 'usage', titleKey: 'Plany i koszty', keywords: ['koszt', 'plan', 'cennik'], feature: 'usageLedger' },
       { id: 'reset', page: 'usage', titleKey: 'Wyczyść dziennik i wczytaj od nowa', feature: 'usageLedger' },
@@ -187,16 +187,16 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'data-folder', titleKey: 'Folder danych' },
       { id: 'graphics', service: 'graphics', titleKey: 'Używaj karty graficznej', descriptionKey: 'Wyłącz, gdy widzisz czarne plamy lub migotanie. Działa po ponownym uruchomieniu.' },
       // Less safe than the default: these stand open until the user turns them back on.
-      { id: 'agent-tools-confirm', titleKey: 'Pytaj przed usuwaniem, pushem i zapisem na serwerach', isShown: ({ state }) => !state.settings.agentToolsConfirm },
+      { id: 'agent-tools-confirm', titleKey: 'Pytaj przed usuwaniem, pushem i zapisem na serwerach', keywords: ['Narzędzia unimux dla agentów'], isShown: ({ state }) => !state.settings.agentToolsConfirm },
       { id: 'confirm-close', titleKey: 'Pytaj przed zamknięciem pracujących agentów', isShown: ({ state }) => !state.settings.confirmCloseWorking },
-      { id: 'leftovers', titleKey: 'Ustawienia z poprzedniej wersji', isShown: ({ state, platform }) => changedLeftovers(state, platform).length > 0 },
+      { id: 'leftovers', titleKey: 'Inne zmienione ustawienia', isShown: ({ state, platform }) => changedLeftovers(state, platform).length > 0 },
     ],
   },
 ];
 
 /**
- * The sections and rows there are now, in the order of the list. The row of the settings of an earlier version is found by the
- * names of those that were changed; a section with nothing to show is not listed.
+ * The sections and rows there are now, in the order of the list. The changed settings without a row of their own follow the row
+ * they stand behind, so each is found by its name; a section with nothing to show is not listed.
  */
 export function visibleSections(now: SettingsNow): SettingsSectionDef[] {
   const { flags, platform, state } = now;
@@ -205,7 +205,7 @@ export function visibleSections(now: SettingsNow): SettingsSectionDef[] {
   return SETTINGS_SECTIONS.filter((section) => !section.feature || flags[section.feature])
     .map((section) => ({
       ...section,
-      rows: section.rows.filter(isThere).map((row) => (row.id === 'leftovers' ? { ...row, keywords: changedLeftovers(state, platform).map((left) => left.titleKey) } : row)),
+      rows: section.rows.filter(isThere).flatMap((row) => (row.id === 'leftovers' ? [row, ...changedLeftovers(state, platform).map(({ id, titleKey }) => ({ id, titleKey }))] : [row])),
     }))
     .filter((section) => section.rows.length > 0);
 }

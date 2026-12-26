@@ -80,7 +80,7 @@ const OFF = [
   [['settings.dashboardScriptsPaused'], () => 'Skrypty pulpitu, harmonogramu i przepływów: wstrzymane. Włączenie: Ustawienia > Zaawansowane > Skrypty kart > wyłącz „Wstrzymaj wszystkie skrypty”.'],
   [['settings.routinesEnabled'], () => 'Harmonogram: wyłączony. Włączenie: Ustawienia > Zaawansowane > „Uruchamiaj zadania z harmonogramu”.'],
   [['settings.mcpServers[].enabled'], (n) => `Twoje serwery MCP (${n}): wyłączone. Włączenie: Ustawienia > Zaawansowane > „Własne serwery MCP”.`],
-  [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Zaawansowane > Ustawienia z poprzedniej wersji > „Wczytywanie sesji w tle po uruchomieniu”.'],
+  [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Zaawansowane > Inne zmienione ustawienia > „Wczytywanie sesji w tle po uruchomieniu”.'],
   [['settings.updateMode'], () => 'Pytanie o aktualizację przy starcie: wyłączone.'],
   [[cell('ssh.resume'), closedCell('ssh.resume'), closedCell('heldBack'), closedCell('promptQueue.paused')], null],
 ];

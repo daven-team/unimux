@@ -95,16 +95,16 @@ Providers other than Claude Code and Codex get the unimux tools in Agent mode on
 
 ### Agents that start agents
 
-`agents` `start` opens an Agent mode thread with an agent and a prompt, `status` tells how it is doing, what it cost and, when it has a worktree of its own, its branch and folder, and `stop` ends a thread that an agent started (never one of yours). The limits count per project; one that you had changed has a row in **Settings > Advanced > Settings from the previous version**:
+`agents` `start` opens an Agent mode thread with an agent and a prompt, `status` tells how it is doing, what it cost and, when it has a worktree of its own, its branch and folder, and `stop` ends a thread that an agent started (never one of yours). The limits count per project; one that you had changed has a row in **Settings > Advanced > Other changed settings**:
 
 | Limit | Default | Range |
 | --- | --- | --- |
-| Most agents in a project (running threads and agent cells) | 8 | 1-32 |
-| Deepest nesting (an agent you started is level 0) | 2 | 0-2 |
-| Starts per minute | 6 | 1-60 |
-| Starts per day | 60 | 1-1000 |
+| Most in a project (running threads and agent cells) | 8 | 1-32 |
+| Most levels (an agent you started is level 0) | 2 | 0-2 |
+| Most per minute | 6 | 1-60 |
+| Most per day | 60 | 1-1000 |
 
-Over a limit, and while automation is paused, the start is refused. unimux always asks you first when the agent that asks was itself started by an agent, when the new one runs on another provider, when it would get a higher permission, when it would work in another project, and at the second level of nesting. The dialog shows the project, the provider, the model, the permission and the whole prompt, and exactly that starts: when the agent was changed meanwhile, nothing does. An agent in a cell whose profile does not say its permission counts as one that asks for everything. An agent can never give another one full access. An agent from a file in the project gets at most your default permission, and never full access, whoever starts it; when its provider asks nobody (Pi), it does not start in Agent mode until you duplicate it to your own agents. In a project folder you have not trusted yet the start is refused without a question: only you confirm a folder, with your own message in a chat (**Settings > Advanced > Trusted folders** lists the ones you confirmed). **Stop all agents** on the threads board and in the File menu stops everything agents started, threads and cells; your own threads and cells go on. Helper agents work in a git worktree of their own unless you had turned that off (**Settings > Advanced > Settings from the previous version** takes it back).
+Over a limit, and while automation is paused, the start is refused. unimux always asks you first when the agent that asks was itself started by an agent, when the new one runs on another provider, when it would get a higher permission, when it would work in another project, and at the second level of nesting. The dialog shows the project, the provider, the model, the permission and the whole prompt, and exactly that starts: when the agent was changed meanwhile, nothing does. An agent in a cell whose profile does not say its permission counts as one that asks for everything. An agent can never give another one full access. An agent from a file in the project gets at most your default permission, and never full access, whoever starts it; when its provider asks nobody (Pi), it does not start in Agent mode until you duplicate it to your own agents. In a project folder you have not trusted yet the start is refused without a question: only you confirm a folder, with your own message in a chat (**Settings > Advanced > Trusted folders** lists the ones you confirmed). **Stop all agents** on the threads board and in the File menu stops everything agents started, threads and cells; your own threads and cells go on. Helper agents work in a git worktree of their own unless you had turned that off (**Settings > Advanced > Other changed settings** takes it back).
 
 ### Waits
 

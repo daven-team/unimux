@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defaultState, normalizeState } from '../src/shared/state';
-import { BUILT_IN_SQL_ASK_FUNCTIONS, parseSqlAskFunctions } from '../src/shared/sqlAskFunctions';
+import { BUILT_IN_SQL_ASK_FUNCTIONS, readSqlAskFunctions } from '../src/shared/sqlAskFunctions';
 
 describe('agent tools settings (1.2.8)', () => {
   const load = (key: 'agentTools' | 'agentToolsConfirm', value: unknown) => {
@@ -50,8 +50,15 @@ describe('PostgreSQL functions that always ask (1.2.8)', () => {
   });
 
   it('reads the Settings field one per line or comma separated', () => {
-    expect(parseSqlAskFunctions('audit_log\n Notify_* , net.http_get,,x y\n\naudit_log')).toEqual(['audit_log', 'notify_*', 'x', 'y']);
-    expect(parseSqlAskFunctions('')).toEqual([]);
+    expect(readSqlAskFunctions('audit_log\n Notify_* ,,x y\n\naudit_log')).toEqual({ names: ['audit_log', 'notify_*', 'x', 'y'], refused: [] });
+    expect(readSqlAskFunctions('')).toEqual({ names: [], refused: [] });
+  });
+
+  it('reads a function with its schema or its arguments, and tells what is no name', () => {
+    expect(readSqlAskFunctions('net.http_get\npublic.wyplata()\nnotify(text, int)\nNet.HTTP_*\nhttp_get')).toEqual({ names: ['http_get', 'wyplata', 'notify', 'http_*'], refused: [] });
+    expect(readSqlAskFunctions('net.*\nwypłata\naudit_log\n*')).toEqual({ names: ['audit_log'], refused: ['net.*', 'wypłata', '*'] });
+    const many = readSqlAskFunctions(Array.from({ length: 201 }, (_, i) => `f${i}`).join('\n'));
+    expect([many.names.length, many.refused]).toEqual([200, ['f200']]);
   });
 
   it('shows the built-in list the Rust check uses', () => {

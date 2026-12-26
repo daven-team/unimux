@@ -1,10 +1,10 @@
-// What a user of an earlier version had changed and has no row any more: it works on, stands behind one row and goes back to the
+// What the user has changed and has no row of its own any more: it works on, stands behind one row and goes back to the
 // defaults with one button (src/shared/settingsLeftovers.ts).
 import { describe, expect, it } from 'vitest';
 import { agentToolsOf } from '../src/shared/agentTools';
 import { AGENT_MODE_DEFAULTS } from '../src/shared/chat';
 import { changedLeftovers, LEFTOVERS, resetLeftovers, restoreLeftovers } from '../src/shared/settingsLeftovers';
-import { changedSettings, defaultState, normalizeState, updateSettings } from '../src/shared/state';
+import { changesOnlySettings, defaultState, repeatSettings, normalizeState, updateSettings } from '../src/shared/state';
 import type { AppState, Settings } from '../src/shared/types';
 
 const ids = (s: AppState, platform: 'win32' | 'darwin' = 'win32') => changedLeftovers(s, platform).map((row) => row.id);
@@ -19,7 +19,6 @@ function withHiddenBar(s: AppState): AppState {
 
 /** Every row changed, one after another. */
 const CHANGES: Record<string, Partial<Settings>> = {
-  'strip-scope': { stripScope: 'project' },
   updates: { updateMode: 'ask' },
   cellGap: { appearance: { cellGap: 6 } },
   'background-load': { backgroundLoad: 'all' },
@@ -38,12 +37,11 @@ const CHANGES: Record<string, Partial<Settings>> = {
   capsPerMinute: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perMinute: 1 } } },
   capsPerDay: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perDay: 5 } } },
   'ssh-bar': { sshStatusBar: false },
-  'bar-items': { sshStatusBarItems: { cpu: false } as Settings['sshStatusBarItems'] },
   'ssh-autocomplete': { sshAutocomplete: false },
   'ssh-path-complete': { sshPathComplete: false },
 };
 
-describe('the settings of an earlier version', () => {
+describe('the changed settings without a row', () => {
   it('a fresh install has none, also after a save and a load', () => {
     expect(ids(fresh)).toEqual([]);
     expect(ids(fresh, 'darwin')).toEqual([]);
@@ -68,7 +66,7 @@ describe('the settings of an earlier version', () => {
   it('the reset touches nothing else, and what is set after it stays when it is undone', () => {
     const quietHours = { ...alerts.quietHours, enabled: true };
     const before = updateSettings(fresh, {
-      stripScope: 'project', fontSize: 17, alerts: { ...alerts, notifyWhenFocused: true, volume: 0.3, quietHours },
+      updateMode: 'ask', fontSize: 17, alerts: { ...alerts, notifyWhenFocused: true, volume: 0.3, quietHours },
       delegation: { mode: CHANGES['delegation-mode'].delegation!.mode, maxAgents: 3 },
       agentMode: { ...AGENT_MODE_DEFAULTS, maxLiveSessions: 2, defaultPermission: 'auto', openThreads: ['t1'] },
     });
@@ -81,6 +79,10 @@ describe('the settings of an earlier version', () => {
     expect(restoreLeftovers(later, before, 'win32')).toEqual(updateSettings(before, { fontSize: 20 }));
   });
 
+  it('what has its switch where it works is none of them', () => {
+    expect(ids(updateSettings(fresh, { stripScope: 'project', sshStatusBarItems: { cpu: false } }))).toEqual([]);
+  });
+
   it('the tools of unimux are none of them, and the badge of the Dock only on a Mac', () => {
     expect(ids(updateSettings(fresh, { agentTools: false, agentToolsConfirm: false }))).toEqual([]);
     expect(agentToolsOf({ agentTools: false, agentToolsConfirm: false })).toEqual({ on: true, asks: true });
@@ -88,9 +90,14 @@ describe('the settings of an earlier version', () => {
   });
 });
 
-it('a change that was refused can be made once more: only what it changed in the settings', () => {
-  const next = updateSettings(fresh, { fontSize: 20, language: 'de' });
-  expect(changedSettings(fresh, next)).toEqual({ fontSize: 20, language: 'de' });
-  expect(changedSettings(fresh, fresh)).toBeNull();
-  expect(changedSettings(fresh, { ...next, projects: [] , activeProjectId: 'x' })).toBeNull();
+it('a change that was refused can be made once more: only a change of the settings, and only the fields it changed', () => {
+  const next = updateSettings(fresh, { alerts: { ...alerts, volume: 0.2 }, agentMode: { ...AGENT_MODE_DEFAULTS, idleStopMinutes: 45 } });
+  expect(changesOnlySettings({ base: fresh, next })).toBe(true);
+  expect(changesOnlySettings({ base: fresh, next: fresh })).toBe(false);
+  expect(changesOnlySettings({ base: fresh, next: { ...next, activeProjectId: 'x' } })).toBe(false);
+  // Meanwhile other fields of the same groups were set.
+  const now = updateSettings(fresh, { alerts: { ...alerts, enabled: !alerts.enabled }, agentMode: { ...AGENT_MODE_DEFAULTS, defaultPermission: 'auto' } });
+  expect(repeatSettings(now, { base: fresh, next }).settings).toMatchObject({
+    alerts: { volume: 0.2, enabled: !alerts.enabled }, agentMode: { idleStopMinutes: 45, defaultPermission: 'auto' },
+  });
 });

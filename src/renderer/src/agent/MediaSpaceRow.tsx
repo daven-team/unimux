@@ -26,7 +26,7 @@ export function MediaSpaceRow() {
   return (
     <SettingRow
       rowId="mediaSpace"
-      title={tr('Obrazy i pliki rozmów')}
+      title={tr('Obrazy i pliki czatów')}
       htmlFor="settings-agent-mode-mediaSpace"
       hint={usage === null || usage?.waitingBytes || usage?.lostBytes ? <>
         {!!usage?.waitingBytes && <div data-testid="media-space-waiting">{waitingText(usage)}</div>}

@@ -54,10 +54,10 @@ const LAYOUT = `(() => {
 })()`;
 
 /** A screenshot of the area around the bar (and an open card or menu). */
-/** Settings > Zaawansowane with the settings of the previous version open. */
+/** Settings > Zaawansowane with the other changed settings open. */
 async function openLeftovers(app) {
   await app.click('[data-testid="settings-section-advanced"]');
-  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the settings of the previous version');
+  await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the other changed settings');
   if (await app.evaluate(`document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]').getAttribute('aria-expanded') === 'false'`)) await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
 }
 async function shotBar(app, name, extra = 0) {
@@ -172,14 +172,6 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await sleep(7000);
   const h1 = await app.evaluate(CALLS);
   check(h1 === h0, `no runs while the grid is hidden (${h1 - h0})`);
-  // The items of the bar have a row only once they were changed.
-  await app.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, sshStatusBarItems: { ...st.settings.sshStatusBarItems, uptime: false } } })), true)`);
-  await openLeftovers(app);
-  const UPTIME_BOX = `document.querySelector('[data-settings-row="advanced.bar-items"] [role="checkbox"][data-item="uptime"]')`;
-  await app.until(`${UPTIME_BOX}?.getAttribute('aria-checked') === 'false'`, 'uptime switch in Settings, off');
-  await app.screenshot('ssh-bar-settings.png');
-  await app.evaluate(`${UPTIME_BOX}.click(), true`);
-  await app.until(`!window.__mc.useStore.getState().s.settings.sshStatusBarItems?.uptime`, 'uptime switched on again');
   await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
   await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
   await app.until(`(${CALLS}) > ${h1}`, 'runs again once visible', 5000);
@@ -241,6 +233,7 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'context menu (hide)');
   await app.click('[data-testid="context-menu"] button', 'Ukryj pasek w tej komórce');
   await app.until(`!${BAR}`, 'bar hidden');
+  check(await app.evaluate(`document.body.textContent.includes('Pasek ukryty. Przywrócisz go w Ustawienia > Zaawansowane > Inne zmienione ustawienia.')`), 'the toast names the way back');
   const g0 = await app.evaluate(CALLS);
   await sleep(4000);
   check((await app.evaluate(CALLS)) === g0, 'no runs while the bar is hidden');

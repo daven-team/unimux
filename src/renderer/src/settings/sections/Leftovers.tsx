@@ -1,12 +1,12 @@
-// Settings > Zaawansowane, last row: what the user had changed in an earlier version and has no row any more
-// (shared/settingsLeftovers.ts). Closed by default; open, it shows the old controls. One button puts the defaults back.
+// Settings > Zaawansowane, last row: what the user has changed and has no row of its own (shared/settingsLeftovers.ts), most of it
+// in an earlier version. Closed by default; open, it shows the controls. One button puts the defaults back.
 import { useContext, useId, useState, type ReactNode } from 'react';
 import { AGENT_MODE_RANGES, setAgentModeField } from '../../agent/agentModeSettings';
-import { SettingRow, SettingsCard, SettingsTargetContext, useSettingsRowAttrs } from '../../components/SettingRow';
-import { BAR_ITEM_LABELS, setBarItem, showBarEverywhere } from '../../components/ssh/SshStatusBar';
+import { SettingRow, SettingsCard, SettingsHomeContext, SettingsTargetContext, useSettingsRowAttrs } from '../../components/SettingRow';
+import { showBarEverywhere } from '../../components/ssh/SshStatusBar';
 import { useI18n } from '../../i18n';
 import { getS, update, useStore } from '../../store';
-import { Button, Checkbox, Icon, NumberField, Select, Switch, toast } from '../../ui';
+import { Button, Icon, NumberField, Select, Switch, toast } from '../../ui';
 import { MAX_CELL_GAP, MIN_CELL_GAP, resolveAppearance } from '../../../../shared/appearance';
 import type { AlertSettings } from '../../../../shared/alerts';
 import { BACKGROUND_LOAD_MODES, normalizeBackgroundLoad, type BackgroundLoadMode } from '../../../../shared/backgroundLoad';
@@ -15,11 +15,9 @@ import { memberWorktreesOn } from '../../../../shared/conductor';
 import { delegationOf, normalizeDelegation } from '../../../../shared/delegation';
 import type { MessageKey } from '../../../../shared/i18n';
 import { changedLeftovers, LEFTOVERS, resetLeftovers, restoreLeftovers, type LeftoverId } from '../../../../shared/settingsLeftovers';
-import { shownBarItems, SSH_BAR_ITEMS } from '../../../../shared/sshBar';
 import { updateSettings } from '../../../../shared/state';
 import type { Settings } from '../../../../shared/types';
 import { normalizeUpdateMode } from '../../../../shared/updateMode';
-import { normalizeStripScope } from '../../../../shared/workspaceOrder';
 
 const CAP_RANGES = {
   capsPerProject: { key: 'perProject', min: 1, max: 32 },
@@ -53,8 +51,6 @@ function LeftoverControl({ id, title }: { id: LeftoverId; title: string }) {
   );
 
   switch (id) {
-    case 'strip-scope':
-      return choice(settings.stripScope, [['all', 'Wszystkich projektów'], ['project', 'Tylko aktywnego projektu']], (v) => set({ stripScope: normalizeStripScope(v) }));
     case 'updates':
       return choice(settings.updateMode, [['ask', 'Automatycznie'], ['manual', 'Ręcznie']], (v) => set({ updateMode: normalizeUpdateMode(v) }));
     case 'cellGap':
@@ -79,14 +75,6 @@ function LeftoverControl({ id, title }: { id: LeftoverId; title: string }) {
     }
     case 'ssh-bar':
       return toggle(settings.sshStatusBar !== false, (on) => set({ sshStatusBar: on }));
-    case 'bar-items': {
-      const shown = new Set(shownBarItems(settings.sshStatusBarItems));
-      return <span data-testid="ssh-bar-setting-items" className="ssh-bar-setting-items">
-        {SSH_BAR_ITEMS.map((item) => (
-          <Checkbox key={item} data-item={item} checked={shown.has(item)} disabled={shown.has(item) && shown.size === 1} onChange={(on) => setBarItem(item, on)} label={tr(BAR_ITEM_LABELS[item])} />
-        ))}
-      </span>;
-    }
     case 'cells-with-the-bar-hidden':
       return <Button onClick={showBarEverywhere}>{tr('Pokaż we wszystkich')}</Button>;
     case 'ssh-autocomplete':
@@ -100,14 +88,20 @@ export function Leftovers() {
   const { tr } = useI18n();
   const marks = useSettingsRowAttrs('leftovers');
   const target = useContext(SettingsTargetContext);
+  const focusHome = useContext(SettingsHomeContext);
   const listId = useId();
   const state = useStore((st) => st.s);
   const platform = window.mc.platform;
   const changed = changedLeftovers(state, platform).map((row) => row.id);
   // A row put back by hand stays in the open list, so a control does not vanish under the pointer; null while it is closed.
   const [listed, setListed] = useState<readonly LeftoverId[] | null>(null);
-  const isWanted = target !== null && changed.some((id) => id === target);
-  const isOpen = listed !== null || isWanted;
+  const isOpen = listed !== null;
+  // A link or a hit opens the list once; from then on it is closed and used like one opened by hand.
+  const [followed, setFollowed] = useState<typeof target>(null);
+  if (target !== followed) {
+    setFollowed(target);
+    if (target?.row === 'leftovers' || changed.some((id) => id === target?.row)) setListed(changed);
+  }
   if (changed.length === 0 && listed === null) return null;
   const shown = LEFTOVERS.filter(({ id }) => changed.includes(id) || listed?.includes(id));
 
@@ -115,20 +109,27 @@ export function Leftovers() {
     const before = getS();
     update((st) => resetLeftovers(st, platform));
     setListed(null);
+    focusHome();
     toast({ tone: 'ok', text: tr('Przywrócono domyślne'), action: { label: tr('Cofnij'), onClick: () => update((st) => restoreLeftovers(st, before, platform)) } });
+  };
+
+  const toggle = () => {
+    setListed(isOpen ? null : changed);
+    // Nothing is changed any more: the row goes with its list.
+    if (changed.length === 0) focusHome();
   };
 
   return <SettingsCard>
     <div {...marks} className="setting-row">
-      <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={() => setListed(isOpen ? null : changed)}>
+      <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={toggle}>
         <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />
-        {tr('Ustawienia z poprzedniej wersji ({n})', { n: changed.length })}
+        {changed.length > 0 ? tr('Inne zmienione ustawienia ({n})', { n: changed.length }) : tr('Inne zmienione ustawienia')}
       </Button>
       {changed.length > 0 && <div className="setting-control"><Button testId="settings-leftovers-reset" onClick={reset}>{tr('Przywróć domyślne')}</Button></div>}
     </div>
     {isOpen && <div id={listId} className="settings-rows setting-leftovers">
       {shown.map(({ id, titleKey }) => (
-        <SettingRow key={id} rowId={id} title={tr(titleKey)} htmlFor={id === 'bar-items' || id === 'cells-with-the-bar-hidden' ? undefined : `settings-${id}`}>
+        <SettingRow key={id} rowId={id} title={tr(titleKey)} htmlFor={id === 'cells-with-the-bar-hidden' ? undefined : `settings-${id}`}>
           <LeftoverControl id={id} title={tr(titleKey)} />
         </SettingRow>
       ))}

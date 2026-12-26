@@ -31,19 +31,19 @@ const OLD_SECTIONS: Readonly<Record<OldSettingsSectionId, SettingsPlace>> = {
 
 /** The rows that work on without a place of their own, by the section they were in. */
 const LEFT: Readonly<Record<string, readonly LeftoverId[]>> = {
-  general: ['strip-scope'],
   appearance: ['cellGap'],
   terminal: ['background-load'],
   alerts: ['alert-focused', 'alert-actions', 'alert-flash', 'taskbar-badge'],
   agents: ['delegation-mode', 'memberWorktrees'],
   agentMode: ['maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay'],
-  ssh: ['ssh-bar', 'bar-items', 'cells-with-the-bar-hidden', 'ssh-autocomplete', 'ssh-path-complete'],
+  ssh: ['ssh-bar', 'cells-with-the-bar-hidden', 'ssh-autocomplete', 'ssh-path-complete'],
 };
 
 const OLD_ROWS: Readonly<Record<string, SettingsPlace>> = {
   'general.confirm-close': at('advanced', 'confirm-close'),
   'general.links-opened-without-asking': at('advanced', 'links-opened-without-asking'),
-  // The tiles of the rail are pinned on the rail itself.
+  // In the list of all tabs. The tiles of the rail are pinned on the rail itself.
+  'general.strip-scope': at('general'),
   'general.panel-monitor': at('general'),
   'general.panel-waiting': at('general'),
   'general.updates': at('general', 'version'),
@@ -66,6 +66,8 @@ const OLD_ROWS: Readonly<Record<string, SettingsPlace>> = {
   'usage.reset': at('advanced', 'reset'),
   'ssh.ssh-vault': at('advanced', 'ssh-vault'),
   'ssh.forget-remembered-key-passphrases': at('terminal', 'forget-remembered-key-passphrases'),
+  // In the menu of the bar.
+  'ssh.bar-items': at('terminal'),
   'ssh.ssh-restore': at('terminal', 'ssh-restore'),
   'ssh.clear-all-command-history': at('terminal', 'clear-all-command-history'),
 };

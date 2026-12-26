@@ -2,8 +2,7 @@
 //! translates them with `tr()` and the notice's params). `DENY` and `CANCEL` reuse keys of other tables.
 
 /// `{count}`: the live session limit.
-pub const CAP_REACHED: &str =
-    "Osiągnięto limit aktywnych sesji ({count}). Zatrzymaj nieużywany wątek albo podnieś limit w ustawieniach.";
+pub const CAP_REACHED: &str = "Pracuje już tyle czatów, ile może naraz ({count}). Zatrzymaj któryś albo poczekaj, aż skończy.";
 pub const CAP_STOPPED: &str = "Sesja zatrzymana, aby zwolnić miejsce. Następna wiadomość ją wznowi.";
 /// `{minutes}`: the idle limit.
 pub const IDLE_STOPPED: &str = "Sesja zatrzymana po {minutes} min bezczynności. Następna wiadomość ją wznowi.";

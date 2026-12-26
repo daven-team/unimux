@@ -51,6 +51,3 @@
 .ssh-bar-table tbody tr.self:not(:first-child) td { padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
 .ssh-bar-you { margin-left: var(--space-3); color: var(--text-secondary); }
 .ssh-bar-note { margin: 0; color: var(--text-secondary); }
-
-/* Settings > SSH: the items of the bar as a row of checkboxes. */
-.ssh-bar-setting-items { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3) var(--space-6); }

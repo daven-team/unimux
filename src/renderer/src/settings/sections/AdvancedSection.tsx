@@ -2,8 +2,10 @@
 // the card stands what is less safe than the default and what an earlier version had set. The row ids are in settings/registry.ts.
 import { useEffect, useState } from 'react';
 import { MediaSpaceRow } from '../../agent/MediaSpaceRow';
+import { useTrustedFolders } from '../../agent/useTrustedFolders';
 import { openSkillsView } from '../../catalog/views';
 import { SettingLink, SettingRow, SettingsGroup } from '../../components/SettingRow';
+import { useScripts } from '../../dashboard/useScripts';
 import { useFeatureFlags } from '../../features';
 import { useI18n } from '../../i18n';
 import { setRoutinesOn, useRoutinesOn } from '../../routines/routineActions';
@@ -16,20 +18,19 @@ import { readOnlyStoreNote, storageLabel } from '../../../../shared/ssh';
 import { updateSettings } from '../../../../shared/state';
 import { DEFAULT_SCROLLBACK_LINES, normalizeScrollback, SCROLLBACK_CHOICES } from '../../../../shared/terminalLimits';
 import type { Settings } from '../../../../shared/types';
-import { restartUnimux, setBehaviour, useBehaviour } from '../behaviour';
+import { setBehaviour, useBehaviour } from '../behaviour';
 import { questionsStayOn } from '../registry';
 import { serviceShown } from '../services';
 import { Leftovers } from './Leftovers';
 
 /** What a call answers once; null until then and when it fails. */
-function useAnswer<T>(isAsked: boolean, ask: () => Promise<T>): T | null {
+function useAnswer<T>(ask: () => Promise<T>): T | null {
   const [answer, setAnswer] = useState<T | null>(null);
   useEffect(() => {
-    if (!isAsked) return;
     let isShown = true;
     ask().then((value) => { if (isShown) setAnswer(value); }, () => undefined);
     return () => { isShown = false; };
-  }, [isAsked]);
+  }, []);
   return answer;
 }
 
@@ -39,10 +40,9 @@ function GraphicsRow() {
   const { now } = useBehaviour();
   const [isChanged, setChanged] = useState(false);
   const title = tr('Używaj karty graficznej');
-  const restart = restartUnimux();
   return (
     <SettingRow rowId="graphics" title={title} htmlFor="settings-graphics" hint={tr('Wyłącz, gdy widzisz czarne plamy lub migotanie. Działa po ponownym uruchomieniu.')}>
-      {isChanged && restart && <Button onClick={restart}>{tr('Uruchom ponownie')}</Button>}
+      {isChanged && <Button onClick={() => void window.mc.computer.restart()}>{tr('Uruchom ponownie')}</Button>}
       <Switch id="settings-graphics" label={title} checked={now?.graphics !== 'off'} disabled={now === null} onChange={(on) => {
         setChanged(!isChanged);
         void setBehaviour({ graphics: on ? null : 'off' });
@@ -54,7 +54,7 @@ function GraphicsRow() {
 function VaultRow() {
   const { tr } = useI18n();
   const vault = useSshStore((st) => st.vault);
-  const status = useAnswer(true, () => window.mc.ssh.storageStatus());
+  const status = useAnswer(() => window.mc.ssh.storageStatus());
   const note = readOnlyStoreNote('vault', !!vault?.readOnly || !!status?.vaultReadOnly, status?.vaultFile);
   const hint = note ? <span role="alert" data-testid="ssh-banner-warn">{tr(note, { file: status?.vaultFile ?? '' })}</span>
     : vault?.storage === 'unavailable' ? tr('Klucze i hasła znikają po zamknięciu aplikacji.') : undefined;
@@ -65,17 +65,17 @@ export function AdvancedSection() {
   const { tr, language } = useI18n();
   const flags = useFeatureFlags();
   const state = useStore((st) => st.s);
-  const { settings, profiles } = state;
+  const { settings } = state;
   const hasRoutines = useRoutinesOn();
-  const folders = useAnswer(flags.agentMode, () => window.mc.chat.trustedFolders());
-  const scripts = useAnswer(flags.dashboard, () => window.mc.dashboard.scripts());
+  const { folders } = useTrustedFolders(flags.agentMode);
+  const { scripts } = useScripts(flags.dashboard);
   const setSetting = (patch: Partial<Settings>) => update((st) => updateSettings(st, patch));
   const count = (n: number | undefined) => (n === undefined ? undefined : n === 0 ? tr('Brak') : String(n));
   const hosts = trustedHosts(settings.trustedLinkHosts).length;
 
   return <>
     <SettingsGroup>
-      <SettingLink rowId="profiles" title={tr('Własne polecenia terminala')} value={count(profiles.length)} page="profiles" />
+      <SettingLink rowId="profiles" title={tr('Polecenia w komórkach')} page="profiles" />
       <SettingLink rowId="mcpServers" title={tr('Własne serwery MCP')} value={count(settings.mcpServers?.length ?? 0)} page="mcpServers" />
       <SettingRow rowId="delegation-max" title={tr('Najwięcej agentów naraz')} htmlFor="settings-delegation-max">
         <NumberField id="settings-delegation-max" className="setting-number" min={MAX_AGENTS_MIN} max={MAX_AGENTS_MAX} value={delegationOf(state).maxAgents}

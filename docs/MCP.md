@@ -93,16 +93,16 @@ Dostawcy inni niż Claude Code i Codex dostają narzędzia unimux tylko w trybie
 
 ### Agenci uruchamiający agentów
 
-`agents` `start` otwiera wątek trybu Agent z agentem i promptem, `status` mówi, jak mu idzie, ile kosztował i, gdy ma własny worktree, podaje jego gałąź i folder, a `stop` kończy wątek uruchomiony przez agenta (nigdy Twój). Limity liczą się osobno dla każdego projektu; zmieniony wcześniej limit ma wiersz w **Ustawienia > Zaawansowane > Ustawienia z poprzedniej wersji**:
+`agents` `start` otwiera wątek trybu Agent z agentem i promptem, `status` mówi, jak mu idzie, ile kosztował i, gdy ma własny worktree, podaje jego gałąź i folder, a `stop` kończy wątek uruchomiony przez agenta (nigdy Twój). Limity liczą się osobno dla każdego projektu; zmieniony wcześniej limit ma wiersz w **Ustawienia > Zaawansowane > Inne zmienione ustawienia**:
 
 | Limit | Domyślnie | Zakres |
 | --- | --- | --- |
-| Najwięcej agentów w projekcie (działające wątki i komórki agentów) | 8 | 1-32 |
-| Najgłębsze zagnieżdżenie (agent uruchomiony przez Ciebie to poziom 0) | 2 | 0-2 |
-| Uruchomień na minutę | 6 | 1-60 |
-| Uruchomień na dzień | 60 | 1-1000 |
+| Najwięcej w projekcie (działające wątki i komórki agentów) | 8 | 1-32 |
+| Najwięcej poziomów (agent uruchomiony przez Ciebie to poziom 0) | 2 | 0-2 |
+| Najwięcej na minutę | 6 | 1-60 |
+| Najwięcej na dzień | 60 | 1-1000 |
 
-Ponad limitem i przy wstrzymanej automatyzacji start jest odrzucany. unimux zawsze najpierw pyta Ciebie, gdy agenta, który prosi, sam uruchomił agent, gdy nowy działa u innego dostawcy, gdy dostałby wyższe uprawnienia, gdy miałby pracować w innym projekcie oraz na drugim poziomie zagnieżdżenia. Okno pokazuje projekt, dostawcę, model, uprawnienia i cały prompt, i rusza dokładnie to: gdy agent w tym czasie się zmienił, nie startuje nic. Agent w komórce, której profil nie mówi, jakie ma uprawnienia, liczy się jak taki, który pyta o wszystko. Agent nigdy nie może dać innemu pełnego dostępu. Agent z pliku w projekcie dostaje najwyżej Twoje domyślne uprawnienia i nigdy pełnego dostępu, ktokolwiek go uruchamia; gdy jego dostawca nikogo nie pyta (Pi), nie wystartuje w trybie Agent, dopóki nie zduplikujesz go do swoich agentów. W folderze projektu, któremu jeszcze nie ufasz, start jest odrzucany bez pytania: folder potwierdzasz tylko Ty, własną wiadomością w czacie (**Ustawienia > Zaawansowane > Zaufane foldery** pokazują te, które potwierdzasz). **Zatrzymaj wszystkich agentów** na tablicy wątków i w menu Plik zatrzymuje wszystko, co uruchomili agenci, wątki i komórki; Twoje wątki i komórki działają dalej. Agenci pomocniczy pracują we własnym git worktree, chyba że wcześniej to wyłączysz (**Ustawienia > Zaawansowane > Ustawienia z poprzedniej wersji** pozwala to cofnąć).
+Ponad limitem i przy wstrzymanej automatyzacji start jest odrzucany. unimux zawsze najpierw pyta Ciebie, gdy agenta, który prosi, sam uruchomił agent, gdy nowy działa u innego dostawcy, gdy dostałby wyższe uprawnienia, gdy miałby pracować w innym projekcie oraz na drugim poziomie zagnieżdżenia. Okno pokazuje projekt, dostawcę, model, uprawnienia i cały prompt, i rusza dokładnie to: gdy agent w tym czasie się zmienił, nie startuje nic. Agent w komórce, której profil nie mówi, jakie ma uprawnienia, liczy się jak taki, który pyta o wszystko. Agent nigdy nie może dać innemu pełnego dostępu. Agent z pliku w projekcie dostaje najwyżej Twoje domyślne uprawnienia i nigdy pełnego dostępu, ktokolwiek go uruchamia; gdy jego dostawca nikogo nie pyta (Pi), nie wystartuje w trybie Agent, dopóki nie zduplikujesz go do swoich agentów. W folderze projektu, któremu jeszcze nie ufasz, start jest odrzucany bez pytania: folder potwierdzasz tylko Ty, własną wiadomością w czacie (**Ustawienia > Zaawansowane > Zaufane foldery** pokazują te, które potwierdzasz). **Zatrzymaj wszystkich agentów** na tablicy wątków i w menu Plik zatrzymuje wszystko, co uruchomili agenci, wątki i komórki; Twoje wątki i komórki działają dalej. Agenci pomocniczy pracują we własnym git worktree, chyba że wcześniej to wyłączysz (**Ustawienia > Zaawansowane > Inne zmienione ustawienia** pozwala to cofnąć).
 
 ### Oczekiwania
 

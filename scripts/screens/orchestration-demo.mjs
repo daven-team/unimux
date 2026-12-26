@@ -171,7 +171,7 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
       // The limits have rows only for a user who had changed them.
       await app.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, agentMode: { ...st.settings.agentMode, caps: { perProject: 4, maxDepth: 1, perMinute: 3, perDay: 40 } } } })), true)`);
       await settingsSection(app, 'advanced');
-      await app.until(has('[data-settings-row="advanced.leftovers"] [aria-expanded]'), 'the settings of the previous version');
+      await app.until(has('[data-settings-row="advanced.leftovers"] [aria-expanded]'), 'the other changed settings');
       await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
       await app.until(has('[data-settings-row="advanced.capsPerDay"]'), 'the limits');
       await app.evaluate(`(${q('[data-settings-row="advanced.capsPerDay"]')}.scrollIntoView({ block: 'end' }), true)`);

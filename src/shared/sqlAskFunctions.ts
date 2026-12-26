@@ -65,7 +65,18 @@ export function normalizeSqlAskFunctions(value: unknown): string[] {
   return out;
 }
 
-/** The text of the Settings field (one name per line, or separated by commas or spaces) as the setting. */
-export function parseSqlAskFunctions(text: string): string[] {
-  return normalizeSqlAskFunctions(text.split(/[\s,;]+/));
+/**
+ * The text of the Settings field: one name per line, or separated by commas or spaces. A name counts in every schema, so
+ * "net.http_get" and "wyplata(int)" are read as their function; `refused` is what is no name, as it was typed.
+ */
+export function readSqlAskFunctions(text: string): { names: string[]; refused: string[] } {
+  const names: string[] = [];
+  const refused: string[] = [];
+  for (const typed of text.replace(/\([^()]*\)/g, ' ').split(/[\s,;]+/).filter(Boolean)) {
+    const [name] = normalizeSqlAskFunctions([typed.slice(typed.lastIndexOf('.') + 1)]);
+    if (name !== undefined && names.includes(name)) continue;
+    if (name === undefined || names.length === SQL_ASK_FUNCTIONS_MAX) refused.push(typed);
+    else names.push(name);
+  }
+  return { names, refused };
 }
