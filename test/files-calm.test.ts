@@ -19,9 +19,12 @@ const plain = async (_: string, paths: string[], isConfirmed: boolean) => {
   return result.ok ? { ok: true, trashed: paths, failed: [] } : result;
 };
 const remove = vi.fn(plain);
+let clipboard = '';
+const transfer = vi.fn(async (_: string, { paths }: { paths: string[] }) => ({ ok: true, done: paths.map((from) => ({ from, to: `lib/${from}` })), failed: [], skipped: [], notes: [] }));
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, deleteProjectEntries: remove, renameProjectEntry: rename,
+    clipboardWrite: (text: string) => { clipboard = text; }, clipboardRead: async () => clipboard, transferProjectEntries: transfer,
     listProjectDirectoryBatch: async (_: string, paths: string[]) => Object.fromEntries(paths.map((p) => [p, { ok: true, entries: names.map(entry), truncated: false }])),
     git: { trust: () => new Promise(() => undefined) },
   };
@@ -184,5 +187,36 @@ describe('moving to the bin', () => {
     await act(async () => { await explorer.undoLast('p'); });
     expect(rename.mock.calls.at(-1)).toEqual(['p', 'renamed.ts', 'a.ts']);
     expect(toasts().at(-1)).toBe('Cofnięto: a.ts');
+  });
+});
+
+describe('pasting files', () => {
+  const toasts = () => toastRows.toastRows().map((toast: { text: string }) => toast.text);
+  beforeEach(() => { transfer.mockClear(); });
+
+  it('says that the clipboard holds something else since, and the file no longer looks cut', async () => {
+    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesTab)));
+    await vi.waitFor(async () => { await settle(); expect(row('a.ts')).not.toBeNull(); });
+    const canPaste = async () => {
+      await act(async () => { row('b.ts')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+      const item = document.querySelector<HTMLElement>('[data-action="paste"]')!;
+      const isOn = item.getAttribute('aria-disabled') !== 'true' && !item.hasAttribute('disabled');
+      await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      return isOn;
+    };
+    act(() => { explorer.copyToClipboard('p', ['a.ts'], 'cut'); });
+    expect([row('a.ts')!.className.includes('cut'), await canPaste()]).toEqual([true, true]);
+    clipboard = 'C:/sklep/b.ts';
+    await act(async () => { await explorer.pasteInto('p', 'lib'); });
+    expect([transfer.mock.calls.length, toasts()]).toEqual([0, ['W schowku jest już coś innego. Skopiuj albo wytnij pliki jeszcze raz.']]);
+    expect([row('a.ts')!.className.includes('cut'), await canPaste()]).toEqual([false, false]);
+  });
+
+  it('says that files of another project stay in theirs, and keeps them for it', async () => {
+    explorer.copyToClipboard('p', ['a.ts'], 'cut');
+    await explorer.pasteInto('other', '');
+    expect([transfer.mock.calls.length, toasts()]).toEqual([0, ['Te pliki wkleisz tylko w ich projekcie.']]);
+    await explorer.pasteInto('p', 'lib');
+    expect(transfer).toHaveBeenCalledWith('p', expect.objectContaining({ kind: 'move', paths: ['a.ts'], destination: 'lib' }));
   });
 });

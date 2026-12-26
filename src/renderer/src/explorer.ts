@@ -319,9 +319,15 @@ export function copyToClipboard(projectId: string, paths: string[], mode: 'copy'
 
 export async function pasteInto(projectId: string, directory: string): Promise<void> {
   const clip = get().clipboard;
-  // When something else was copied to the text clipboard since, there is nothing of ours to paste.
-  const current = clip ? await window.mc.clipboardRead().catch(() => clip.text) : '';
-  if (!clip || clip.projectId !== projectId || !clip.paths.length || current !== clip.text) return;
+  if (!clip?.paths.length) return;
+  // When something else was copied to the text clipboard since, there is nothing of ours to paste: the tree forgets it, so that no
+  // row goes on looking cut and "Wklej" is off.
+  if (await window.mc.clipboardRead().catch(() => clip.text) !== clip.text) {
+    if (get().clipboard === clip) set({ clipboard: null });
+    toast(tr('W schowku jest już coś innego. Skopiuj albo wytnij pliki jeszcze raz.'));
+    return;
+  }
+  if (clip.projectId !== projectId) { toast(tr('Te pliki wkleisz tylko w ich projekcie.')); return; }
   const done = await transferEntries({ projectId, kind: clip.mode === 'cut' ? 'move' : 'copy', paths: clip.paths, destination: directory });
   if (clip.mode === 'cut' && done.length) set({ clipboard: null });
 }
