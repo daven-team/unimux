@@ -581,6 +581,7 @@ async fn passes_the_startup_command_and_prunes_passwords_of_deleted_hosts() {
     const GONE: &str = "00000000-0000-4000-8000-0000000000ff";
     vault.lock().set_password(GONE, "pw").unwrap();
     f.state.1.lock().push(OTHER.into());
+    *f.state.0.lock() = Arc::new(s.clone());
     f.coord.state_changed(&s);
     until(|| vault.lock().password(GONE).is_err()).await;
     assert!(vault.lock().password(OTHER).is_ok());
@@ -588,6 +589,25 @@ async fn passes_the_startup_command_and_prunes_passwords_of_deleted_hosts() {
     f.coord.state_changed(&s);
     until(|| vault.lock().password(OTHER).is_err()).await;
     until(|| f.rec.vault_changes.load(Ordering::SeqCst) > 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_clean_up_keeps_the_passwords_of_what_was_added_since_the_change() {
+    let f = setup(Opts { identity: true, ..Opts::default() }).await;
+    let vault = f.stores.vault().await;
+    const GONE: &str = "00000000-0000-4000-8000-0000000000ff";
+    vault.lock().set_password(OTHER, "pw").unwrap();
+    vault.lock().set_identity_password(IDENTITY, "pw").unwrap();
+    vault.lock().set_password(GONE, "pw").unwrap();
+    vault.lock().set_identity_password(GONE, "pw").unwrap();
+    // The change this clean-up belongs to came before the host and the identity.
+    let mut before = (*f.state.state()).clone();
+    before["sshHosts"].as_array_mut().unwrap().retain(|h| h["id"] != OTHER);
+    before["sshIdentities"] = json!([]);
+    f.coord.state_changed(&before);
+    until(|| vault.lock().password(GONE).is_err() && vault.lock().identity_password(GONE).is_err()).await;
+    assert!(vault.lock().password(OTHER).is_ok());
+    assert!(vault.lock().identity_password(IDENTITY).is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]

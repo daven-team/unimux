@@ -883,19 +883,23 @@ impl SshCoordinator {
 
     /// `stateChanged(state)`: passwords of deleted hosts and identities go; ended sessions of removed cells are forgotten.
     pub fn state_changed(&self, state: &Value) {
-        let ids = |key: &str| -> HashSet<String> {
+        fn ids(state: &Value, key: &str) -> HashSet<String> {
             state
                 .get(key)
                 .and_then(Value::as_array)
                 .map(|l| l.iter().filter_map(|h| h.get("id").and_then(Value::as_str).map(str::to_string)).collect())
                 .unwrap_or_default()
-        };
-        let (hosts, identities) = (ids("sshHosts"), ids("sshIdentities"));
+        }
+        let (mut hosts, mut identities) = (ids(state, "sshHosts"), ids(state, "sshIdentities"));
         let (stores, events, saved) = (self.deps.stores.clone(), self.deps.events.clone(), self.deps.state.clone());
         self.spawn(async move {
             let vault = stores.vault().await;
             let (a, b) = blocking(move || {
                 let mut v = vault.lock();
+                // This runs later than the change: a host added since then may already have its password.
+                let now = saved.state();
+                hosts.extend(ids(&now, "sshHosts"));
+                identities.extend(ids(&now, "sshIdentities"));
                 let a = v.prune_passwords(&|id| hosts.contains(id) || !saved.may_forget(id)).unwrap_or(false);
                 let b = v.prune_identity_passwords(&|id| identities.contains(id) || !saved.may_forget(id)).unwrap_or(false);
                 (a, b)
