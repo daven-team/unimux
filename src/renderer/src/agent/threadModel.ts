@@ -8,6 +8,7 @@ import type {
   Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
+import { madeAgentRef } from '../../../shared/madeAgent';
 import type { ChatFailure } from './chatErrors';
 import { partsOf } from './quotes';
 
@@ -92,7 +93,9 @@ export type RowKind =
   /** The requests nobody answered in time, until the user writes again. */
   | 'missed'
   /** The agents a turn started (`helpers.ts`). */
-  | 'helpers';
+  | 'helpers'
+  /** An agent that a step made: it stands behind the step, also while that is folded away. */
+  | 'madeAgent';
 
 export interface WorkOf { turnId: string; isOpen: boolean }
 
@@ -1284,8 +1287,10 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
     const version = late ? Math.max(ownVersion, late.version) * 1000 + late.media.length : ownVersion;
     const media = [...mediaOf(entry), ...late?.media ?? []];
     const turnId = steps.get(key);
+    const isMaker = entry.kind === 'item' && madeAgentRef(entry.item) !== null;
     if (turnId !== undefined && !addToWork(turnId, key, version, media)) {
       group = null;
+      if (isMaker) add({ key: `made:${key}`, kind: 'madeAgent', entryIds: [key], version });
       continue;
     }
     if (turnId !== undefined || entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
@@ -1299,6 +1304,10 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
       if (media.length > 0) group.row.media = [...group.row.media ?? [], ...media];
       // The count is part of the version: a group also changes when it only loses an entry.
       group.row.version = group.newest * 1000 + group.row.entryIds.length;
+      if (isMaker) {
+        group = null;
+        add({ key: `made:${key}`, kind: 'madeAgent', entryIds: [key], version });
+      }
       continue;
     }
     if (missed.includes(key) && key !== missed.at(-1)) continue;

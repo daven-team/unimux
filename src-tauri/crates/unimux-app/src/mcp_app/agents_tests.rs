@@ -169,7 +169,9 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     assert_eq!(answer, Ok(json!({ "denied": true })));
     assert!(!file(&lab, "tester").exists());
     let (_, answer) = asked(&lab, "plain", create(json!({ "mcpServers": ["files"] })), true).await;
-    assert_eq!(answer.unwrap()["agentRef"], "unimux:tester");
+    // The chat knows an agent that was made by the beginning of the answer.
+    let answer = answer.unwrap().to_string();
+    assert!(answer.starts_with(r#"{"created":true,"agentRef":"unimux:tester","#), "{answer}");
     assert!(text(&lab, "tester").ends_with("---\nRun them.\n"));
 
     // Refused before anyone is asked: a taken name, names nobody knows, a bad name.

@@ -2,6 +2,7 @@
 import { memo, useContext, useRef, type JSX, type MouseEvent } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
 import type { Language } from '../../../../shared/languages';
+import { madeAgentRef } from '../../../../shared/madeAgent';
 import type { ProviderId } from '../../../../shared/providers';
 import { tr as say, useI18n } from '../../i18n';
 import { modelNameOf } from '../../models/modelNames';
@@ -26,6 +27,7 @@ import { AssistantRow } from './AssistantRow';
 import { ErrorRow } from './ErrorRow';
 import { FileChangeCard } from './FileChangeCard';
 import { HelpersRow } from './HelpersRow';
+import { MadeAgentCard } from './MadeAgentCard';
 import { MediaCard } from './MediaCard';
 import { MissedRow } from './MissedRow';
 import { NoticeRow } from './NoticeRow';
@@ -66,6 +68,10 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
+  if (row.kind === 'madeAgent') {
+    const agentRef = entry?.kind === 'item' ? madeAgentRef(entry.item) : null;
+    return agentRef && <MadeAgentCard agentRef={agentRef} threadId={threadId} />;
+  }
   if (row.kind === 'steps') return <StepLines entries={entries} expanded={expanded} cwd={cwd} />;
   if (row.kind === 'missed') return <MissedRow entries={entries} threadId={threadId} />;
   switch (entry?.kind) {
@@ -239,8 +245,8 @@ function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonl
 
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries, refused = NONE } = props;
-  // The row of a turn has the first of its steps too, and that of the agents it started has none.
-  const itemId = row.work || row.kind === 'helpers' ? row.key : row.entryIds[0];
+  // The row of a turn has the first of its steps too, that of an agent the step that made it, and that of the agents it started has none.
+  const itemId = row.work || row.kind === 'helpers' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);

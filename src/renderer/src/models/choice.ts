@@ -39,7 +39,7 @@ export function rememberChoice(agentRef: string, provider: ProviderId, { model, 
   });
 }
 
-/** The file of the agent says it now: the choice made in a chat before counts no more. */
+/** The file of the agent says it now, the agent is gone, or a new one has its name: the choice made in a chat before counts no more. */
 export function forgetChoice(agentRef: string): void {
   update((st) => {
     const agentMode = agentModeSettingsOf(st.settings);

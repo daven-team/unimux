@@ -2,7 +2,7 @@
 import { agentLabel } from '../../../shared/agentNames';
 import { newChatRows } from '../../../shared/chatList';
 import { providerSignInMethods, type ProviderView } from '../../../shared/providers';
-import { openAgentEditor } from '../catalog/agentEditorHost';
+import { openNewAgent } from '../catalog/newAgentStore';
 import { tr } from '../i18n';
 import { startProviderSignIn } from '../providers/signIn';
 import { openSettings } from '../settings/openSettings';
@@ -68,7 +68,7 @@ export async function openNewChatMenu(button: HTMLElement, projectId: string): P
       ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
       { separator: true } as const,
     ] : []),
-    { id: 'agent', label: tr('Nowy agent'), icon: 'agent', testId: 'list-new-agent', onSelect: () => openAgentEditor({ projectId }) },
+    { id: 'agent', label: tr('Nowy agent'), icon: 'agent', testId: 'list-new-agent', onSelect: () => openNewAgent(projectId) },
     { id: 'group', label: tr('Nowa grupa'), icon: 'users', testId: 'list-new-group', onSelect: () => editGroup(projectId) },
   ]);
 }

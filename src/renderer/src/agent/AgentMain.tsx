@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import type { ProviderView } from '../../../shared/providers';
 import { createProject } from '../actions';
 import { useCatalogFeed } from '../catalog/agentFeed';
+import { LazyScreen } from '../components/LazyScreen';
 import { setChatWorktree } from '../git/worktreeInView';
 import { tr as say, useI18n } from '../i18n';
 import { useProviders } from '../providers/useProviders';
@@ -51,12 +52,15 @@ function useProviderFeed(): readonly ProviderView[] {
   return views;
 }
 
+const loadNewAgent = () => import('../catalog/NewAgentPage').then((m) => ({ default: m.NewAgentPage }));
+
 export function AgentMain() {
   const { tr } = useI18n();
   useThreadFeed();
   useCatalogFeed(useProviderFeed());
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
+  const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);
   useChatInFrame(thread !== null || draft !== null);
   const hasProject = useStore((st) => st.s.activeProjectId !== null);
   const { isNone, onPick } = useNoAgent();
@@ -66,7 +70,9 @@ export function AgentMain() {
   return (
     <div className="agent-main" data-testid="agent-main" {...folderDrop}>
       <ChatTabs />
-      {hasProject && isNone ? (
+      {hasProject && isMaking ? (
+        <LazyScreen load={loadNewAgent} />
+      ) : hasProject && isNone ? (
         <NoAgentReady onPick={onPick} />
       ) : thread || draft ? (
         <ChatView thread={thread} draft={draft} />

@@ -1,7 +1,8 @@
 // Real-app check of the conductor (1.3.0, spec 5.5.15 and 12.3) on the check build with the fake providers and a scratch data
 // dir and home: a git project and three members of the user's own (`<data>/agents/*.md`) that may edit files, so each works in
 // a worktree of its own. In order:
-//   1. channel: made in the dialog, with Claude as the lead, two members at once and eight assignments;
+//   1. group: made in the dialog from the faces, with Claude chosen as the lead; it has the usual numbers, two members at once and
+//      eight assignments;
 //   2. mention: "@reviewer check" makes a task of the thread of reviewer, and the lead's chat has the routing line;
 //   3. worktree: that thread came from the conductor and works in a worktree;
 //   4. completion: the end of the member's turn completes the task;
@@ -70,27 +71,22 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   const tasks = () => page.evaluate('window.__mc.useStore.getState().s.automation.tasks');
   const requests = (channelId) => page.evaluate(`window.mc.chat.channels.requests(${js(channelId)})`);
   const memberThread = async (name) => (await chat.call('list')).find((t) => t.agentRef === refOf(name));
-  const setNumber = async (testId, value) => {
-    const input = `document.querySelector(${js(`${tid(testId)} input`)})`;
-    await page.evaluate(`(${input}.focus(), ${input}.select(), true)`);
-    await page.send('Input.insertText', { text: String(value) });
-    await ui.press('Enter', 13);
-    await waitFor(page, `${input}.value === ${js(String(value))}`, 5000, `${value} in ${testId}`);
-  };
 
-  // 1. the channel
+  // 1. the group
   await ui.openAgentMode();
   await ui.newFrom('group');
   await ui.see(tid('dialog-channel'), 'the dialog of the channel');
   await page.evaluate(`(document.querySelector(${js(tid('channel-name'))}).focus(), true)`);
   await page.send('Input.insertText', { text: 'Reviews' });
-  await ui.choose('channel-lead', LEAD);
-  for (const name of MEMBERS) {
-    await ui.see(tid(`channel-member-unimux-${name}`), `${name} among the members`);
-    await ui.click(tid(`channel-member-unimux-${name}`));
+  for (const slug of [...MEMBERS.map((name) => `unimux-${name}`), 'builtin-claude']) {
+    await ui.see(tid(`channel-member-${slug}`), `the face of ${slug}`);
+    await ui.click(tid(`channel-member-${slug}`));
   }
-  await setNumber('channel-max-parallel', 2);
-  await setNumber('channel-max-assignments', 8);
+  // Whoever was clicked first leads until the user says otherwise.
+  await waitFor(page, `document.querySelector(${js(tid('channel-lead'))})?.textContent.includes('reviewer')`, 5000, 'reviewer as the lead');
+  await ui.click(tid('channel-lead'));
+  await ui.see(tid('channel-lead-builtin-claude'), 'Claude among those that can lead');
+  await ui.click(tid('channel-lead-builtin-claude'));
   await ui.click(tid('channel-save'));
   await ui.gone(tid('dialog-channel'), 'dialog of the channel');
   const [channel, ...others] = await page.evaluate(`window.mc.chat.channels.list(${js(projectId)})`);
@@ -99,7 +95,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await ui.click(tid(`channel-item-${channel.id}`));
   const lead = await ui.shown();
   await ui.see(tid(`conductor-header-${channel.id}`), 'the header of the channel');
-  ok('channel: made in the dialog, and its lead has a thread');
+  ok('group: made in the dialog, and its lead has a thread');
 
   // 2. a mention
   const line = async (text) => waitFor(page, `document.querySelector(${js(tid('conductor-routing'))})?.textContent === ${js(text)}`, 15000, `the line "${text}"`);

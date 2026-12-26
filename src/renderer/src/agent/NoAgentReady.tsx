@@ -29,12 +29,13 @@ const canWork = (view: ProviderView): boolean => view.status !== 'connecting' &&
 export function useNoAgent(): { isNone: boolean; onPick: (provider: ProviderId) => void } {
   const views = useProviderViews();
   const draft = useAgentUi((ui) => ui.draft);
-  const hasThread = useAgentUi((ui) => ui.visibleThreadId !== null);
+  /** A chat, or the page of a new agent. */
+  const hasOther = useAgentUi((ui) => ui.visibleThreadId !== null || ui.newAgentIn !== null);
   const hasText = useContents(() => draft !== null && !isEmptyContent(draftKey(draft)));
   const isWindowOpen = useStore((st) => st.ui.modal !== null || st.ui.install !== null);
   const [picked, setPicked] = useState<ProviderId | null>(null);
   const isInFront = useIsChatInFront();
-  const isIdle = !hasThread && !hasText;
+  const isIdle = !hasOther && !hasText;
   // The chat that is open may run on a provider that is in no list, as one the user turned off.
   const own = draft && (draft.provider ?? providerOfRef(draft.agentRef)?.provider);
   // As long as one is still looked for nobody knows.

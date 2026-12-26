@@ -207,6 +207,9 @@ describe('agents with files in the list', () => {
     it('takes the agent off the list with its chats in every project, once its file is gone', async () => {
       await have(thread('Login'), thread('Prices', { projectId: 'q' }), thread('Old', { archived: true }));
       await act(async () => { ui.openThread('Login'); });
+      const lastChoices = () => Object.keys(store.getS().settings.agentMode?.lastChoice ?? {});
+      const choice = { provider: 'claude', model: 'haiku', effort: null, at: 1 };
+      await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, lastChoice: { [ref]: choice, 'builtin:claude': choice } } } })));
       await menu('agent-item-unimux-reviewer');
       await click(q('agent-menu-remove'));
       expect(chats).toHaveBeenLastCalledWith({ agentRef: ref });
@@ -229,6 +232,8 @@ describe('agents with files in the list', () => {
       await settle();
       expect(archivedNow().sort()).toEqual(['Login', 'Prices']);
       expect(row()).toBeNull();
+      // A new agent under its name starts without its model.
+      expect(lastChoices()).toEqual(['builtin:claude']);
       expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, leavingAgents: [] });
       await typeInto(q('agent-search').querySelector('input')!, 'login');
       expect(q('thread-item-Login')).not.toBeNull();

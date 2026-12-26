@@ -1,67 +1,29 @@
-/** The gallery (rail page `gallery`, a lazy chunk): ready agents, skills, prompts and workflows to read, add and change. */
+/** The gallery (rail page `gallery`, a lazy chunk): ready skills, prompts and workflows to read, add and change. */
 import { useState } from 'react';
-import { agentToolsOf } from '../../../shared/agentTools';
 import type { MessageKey } from '../../../shared/i18n';
-import { providerDisplayName } from '../../../shared/providers';
 import type { Workflow } from '../../../shared/workflows';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
-import { AgentAvatar } from '../agent/AgentAvatar';
-import { requestProvider } from '../agent/requestProvider';
 import { SkillEditor } from '../catalog/SkillEditor';
 import { useI18n } from '../i18n';
 import { saveWorkflow, type SaveAnswer } from '../routines/workflowActions';
 import { WorkflowEditor } from '../routines/WorkflowEditor';
 import { openRailView } from '../shell/railView';
 import { useStore } from '../store';
-import { Badge, Button, Card, EmptyState, Field, Input, SearchField, Skeleton, Tabs } from '../ui';
+import { Badge, Button, Card, EmptyState, SearchField, Skeleton, Tabs } from '../ui';
 import type { IconName } from '../ui/types';
-import { STARTER_AGENTS, STARTER_PROMPTS, STARTER_SKILLS, STARTER_WORKFLOWS } from './content';
-import { addedAgent, addedPrompt, addedWorkflow } from './drafts';
-import { askForAgent } from './galleryActions';
+import { STARTER_PROMPTS, STARTER_SKILLS, STARTER_WORKFLOWS } from './content';
+import { addedPrompt, addedWorkflow } from './drafts';
 import { GalleryPreview } from './GalleryPreview';
 import { showGalleryTab, useGalleryTab } from './openGallery';
 import { GALLERY_TABS, type GalleryTab, type StarterItem } from './types';
-import { addedSkill, agentProviders, useOwnItems, type OwnItems } from './useOwnItems';
+import { addedSkill, useOwnItems } from './useOwnItems';
 import './starterGallery.css';
 
 const TABS: Readonly<Record<GalleryTab, { label: MessageKey; icon: IconName; items: readonly StarterItem[] }>> = {
-  agents: { label: 'Agenci', icon: 'agent', items: STARTER_AGENTS },
   skills: { label: 'Umiejętności', icon: 'skills', items: STARTER_SKILLS },
   prompts: { label: 'Prompty', icon: 'snippet', items: STARTER_PROMPTS },
   workflows: { label: 'Przepływy pracy', icon: 'workflows', items: STARTER_WORKFLOWS },
 };
-
-/** A sentence that becomes the first message to an agent, which creates the new one. */
-function AskForAgent({ own, projectId }: { own: OwnItems; projectId: string | null }) {
-  const { tr } = useI18n();
-  const settings = useStore((st) => st.s.settings);
-  const [wish, setWish] = useState('');
-  const all = agentProviders(own.agents);
-  const provider = requestProvider(all, settings);
-  const canAsk = projectId !== null && provider !== undefined && agentToolsOf(settings).on;
-  return (
-    <Card title={<h2 className="starter-gallery__name">{tr('Nie ma tu tego, czego potrzebujesz?')}</h2>} testId="gallery-ask">
-      <form
-        className="starter-gallery__ask"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canAsk && wish.trim()) askForAgent(wish, `builtin:${provider}`, projectId);
-        }}
-      >
-        <Field className="starter-gallery__wish" label={tr('Opisz agenta jednym zdaniem')} hint={tr('Otworzy się rozmowa z gotową prośbą. Przeczytasz ją i wyślesz sam.')}>
-          <Input value={wish} onChange={setWish} placeholder={tr('np. ktoś, kto sprawdza moje migracje SQL przed scaleniem')} disabled={!canAsk} testId="gallery-wish" />
-        </Field>
-        <Button type="submit" disabled={!canAsk || !wish.trim()} testId="gallery-ask-agent">{tr('Poproś agenta, żeby go stworzył')}</Button>
-      </form>
-      {provider === undefined && all.length > 0 && (
-        <p className="starter-gallery__note" data-testid="gallery-no-tools">
-          {tr('{providers} nie ma narzędzi unimux, więc nie zapisze nowego agenta. Włącz też innego dostawcę, na przykład Claude Code.', { providers: all.map((id) => providerDisplayName(id, settings)).join(', ') })}
-        </p>
-      )}
-      {projectId === null && <p className="starter-gallery__note">{tr('Najpierw dodaj projekt')}</p>}
-    </Card>
-  );
-}
 
 export function GalleryPage() {
   const { tr } = useI18n();
@@ -82,7 +44,6 @@ export function GalleryPage() {
   function isAdded(item: StarterItem): boolean {
     if (!own) return false;
     switch (item.kind) {
-      case 'agent': return addedAgent(item, own.agents) !== undefined;
       case 'skill': return addedSkill(item, own) !== undefined;
       case 'prompt': return addedPrompt(item, snippets, projectId) !== undefined;
       case 'workflow': return addedWorkflow(item, own.workflows) !== undefined;
@@ -118,12 +79,7 @@ export function GalleryPage() {
                 <Card
                   className="starter-gallery__card"
                   testId={`gallery-item-${item.id}`}
-                  title={(
-                    <span className="starter-gallery__face">
-                      {item.kind === 'agent' && <AgentAvatar agent={{ ...item, provider: 'claude', builtin: false }} />}
-                      <h2 className="starter-gallery__name" title={tr(item.title)}>{tr(item.title)}</h2>
-                    </span>
-                  )}
+                  title={<h2 className="starter-gallery__name" title={tr(item.title)}>{tr(item.title)}</h2>}
                   actions={isAdded(item) ? <Badge tone="ok" testId={`gallery-has-${item.id}`}>{tr('Już dodane')}</Badge> : undefined}
                 >
                   <p className="starter-gallery__about">{tr(item.about)}</p>
@@ -133,7 +89,6 @@ export function GalleryPage() {
             ))}
           </ul>
         )}
-        {own !== null && tab === 'agents' && <AskForAgent own={own} projectId={projectId} />}
       </div>
       {shown && own && (
         <GalleryPreview key={shown.id} item={shown} own={own} projectId={projectId} onClose={() => setShown(null)} onEditSkill={setSkillRef} onEditWorkflow={setDraft} />

@@ -1,3 +1,37 @@
-// A new agent, a new group and the first tasks.
+// A new agent and a new group: the page, the ready agents that came with it, and the dialog of a group.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const newAgentMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const newAgentMessages = {
+  // The page of a new agent.
+  'W czym ma pomagać?': ['What should it help with?', 'Wobei soll er helfen?', '¿En qué debe ayudar?', 'À quoi doit-il servir ?', 'Em que deve ajudar?'],
+  'Np. sprawdza moje zmiany, zanim zrobię commit': ['E.g. checks my changes before I commit', 'Z. B. prüft meine Änderungen vor dem Commit', 'P. ej. revisa mis cambios antes del commit', 'P. ex. vérifie mes changements avant un commit', 'P. ex. verifica as minhas alterações antes do commit'],
+  'Utwórz agenta': ['Create agent', 'Agent erstellen', 'Crear agente', 'Créer l\'agent', 'Criar agente'],
+  'Osobne instrukcje': ['Separate instructions', 'Eigene Anweisungen', 'Instrucciones aparte', 'Instructions à part', 'Instruções à parte'],
+  'Gotowi agenci': ['Ready agents', 'Fertige Agenten', 'Agentes listos', 'Agents prêts', 'Agentes prontos'],
+  'Na podstawie: {name}': ['Based on {name}', 'Vorlage: {name}', 'Basado en: {name}', 'D\'après {name}', 'Com base em: {name}'],
+  'Doda też umiejętności: {names}': ['Also adds the skills: {names}', 'Fügt auch diese Skills hinzu: {names}', 'También añade las habilidades: {names}', 'Ajoute aussi les compétences : {names}', 'Também adiciona as habilidades: {names}'],
+  // A toast: the page is closed by then.
+  'Nie utworzono agenta {name}. {error}': ['The agent {name} was not created. {error}', 'Der Agent {name} wurde nicht erstellt. {error}', 'No se creó el agente {name}. {error}', 'L\'agent {name} n\'a pas été créé. {error}', 'O agente {name} não foi criado. {error}'],
+  // What the user wrote for an agent made from a ready one; the agent reads it under its instructions.
+  'Od użytkownika: {text}': ['From the user: {text}', 'Vom Benutzer: {text}', 'Del usuario: {text}', 'De l\'utilisateur : {text}', 'Do utilizador: {text}'],
+
+  // Two of the ready agents: the title, the line, the job, then the first tasks.
+  'Organizator': ['Organizer', 'Organisator', 'Organizador', 'Organisateur', 'Organizador'],
+  'Zamienia luźne notatki i zadania w krótki plan w dobrej kolejności.': ['Turns loose notes and tasks into a short plan in the right order.', 'Macht aus losen Notizen und Aufgaben einen kurzen Plan in guter Reihenfolge.', 'Convierte notas y tareas sueltas en un plan corto y bien ordenado.', 'Transforme des notes et des tâches éparses en un plan court et bien ordonné.', 'Transforma notas e tarefas soltas num plano curto e bem ordenado.'],
+  'Układa notatki i zadania w krótki plan': ['Turns notes and tasks into a short plan', 'Ordnet Notizen und Aufgaben zu einem kurzen Plan', 'Ordena notas y tareas en un plan corto', 'Range les notes et les tâches en un plan court', 'Organiza notas e tarefas num plano curto'],
+  'Wkleję Ci notatki. Zrób z nich krótki plan.': ['I will paste my notes. Turn them into a short plan.', 'Ich füge meine Notizen ein. Mach daraus einen kurzen Plan.', 'Voy a pegar mis notas. Haz con ellas un plan corto.', 'Je vais coller mes notes. Fais-en un plan court.', 'Vou colar as minhas notas. Faça delas um plano curto.'],
+  'Zapytaj mnie, co mam do zrobienia, i ułóż to po kolei.': ['Ask me what I need to do and put it in order.', 'Frag mich, was ich zu tun habe, und bring es in eine Reihenfolge.', 'Pregúntame qué tengo que hacer y ponlo en orden.', 'Demande-moi ce que j\'ai à faire et mets-le dans l\'ordre.', 'Pergunte-me o que tenho para fazer e ponha tudo por ordem.'],
+  'Znajdź w tym projekcie notatki i listy zadań i zbierz z nich plan.': ['Find the notes and to-do lists in this project and combine them into one plan.', 'Finde die Notizen und Aufgabenlisten in diesem Projekt und mach daraus einen Plan.', 'Busca las notas y listas de tareas de este proyecto y reúnelas en un plan.', 'Trouve les notes et les listes de tâches de ce projet et réunis-les en un plan.', 'Encontre as notas e listas de tarefas deste projeto e junte-as num plano.'],
+  'Pomocnik pisania': ['Writing helper', 'Schreibhilfe', 'Ayudante de escritura', 'Aide à l\'écriture', 'Ajudante de escrita'],
+  'Pisze i poprawia maile, wiadomości i inne teksty. Zachowuje Twój styl i niczego nie wysyła.': ['Writes and edits emails, messages and other text. Keeps your style and never sends anything.', 'Schreibt und korrigiert Mails, Nachrichten und andere Texte. Behält deinen Stil und verschickt nichts.', 'Escribe y corrige correos, mensajes y otros textos. Mantiene tu estilo y no envía nada.', 'Écrit et corrige des mails, des messages et d\'autres textes. Garde votre style et n\'envoie rien.', 'Escreve e corrige emails, mensagens e outros textos. Mantém o seu estilo e não envia nada.'],
+  'Pisze i poprawia maile i teksty': ['Writes and edits emails and other text', 'Schreibt und korrigiert Mails und Texte', 'Escribe y corrige correos y textos', 'Écrit et corrige des mails et des textes', 'Escreve e corrige emails e textos'],
+  'Popraw tekst, który wkleję, ale zachowaj mój styl.': ['Edit the text I paste, but keep my style.', 'Korrigiere den Text, den ich einfüge, aber behalte meinen Stil.', 'Corrige el texto que voy a pegar, pero mantén mi estilo.', 'Corrige le texte que je vais coller, mais garde mon style.', 'Corrija o texto que vou colar, mas mantenha o meu estilo.'],
+  'Napisz maila z kilku moich punktów.': ['Write an email from a few bullet points.', 'Schreib eine Mail aus ein paar Stichpunkten von mir.', 'Escribe un correo a partir de unos puntos míos.', 'Écris un mail à partir de quelques points que je te donne.', 'Escreva um email a partir de alguns pontos meus.'],
+  'Wkleję wiadomość. Zaproponuj krótką odpowiedź.': ['I will paste a message. Suggest a short reply.', 'Ich füge eine Nachricht ein. Schlag eine kurze Antwort vor.', 'Voy a pegar un mensaje. Propón una respuesta corta.', 'Je vais coller un message. Propose une réponse courte.', 'Vou colar uma mensagem. Sugira uma resposta curta.'],
+
+  // A group.
+  'Wybierz co najmniej dwóch agentów': ['Choose at least two agents', 'Wähle mindestens zwei Agenten', 'Elige al menos dos agentes', 'Choisissez au moins deux agents', 'Escolha pelo menos dois agentes'],
+  'Dodaj agenta, który może prowadzić grupę': ['Add an agent that can lead the group', 'Füge einen Agenten hinzu, der die Gruppe leiten kann', 'Añade un agente que pueda dirigir el grupo', 'Ajoutez un agent qui peut diriger le groupe', 'Adicione um agente que possa liderar o grupo'],
+  'Grupa: {name}': ['Group: {name}', 'Gruppe: {name}', 'Grupo: {name}', 'Groupe : {name}', 'Grupo: {name}'],
+  'Pokaż grupę': ['Show the group', 'Gruppe anzeigen', 'Mostrar el grupo', 'Afficher le groupe', 'Mostrar o grupo'],
+  'unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tej grupie, a praca ruszy dalej.': ['unimux was closed before this request was done. Write in this group and the work goes on.', 'unimux wurde geschlossen, bevor diese Anfrage fertig war. Schreib in dieser Gruppe, dann geht die Arbeit weiter.', 'unimux se cerró antes de terminar esta petición. Escribe en este grupo y el trabajo sigue.', 'unimux a été fermé avant la fin de cette demande. Écrivez dans ce groupe et le travail reprend.', 'O unimux foi fechado antes de este pedido terminar. Escreva neste grupo e o trabalho continua.'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -95,7 +95,7 @@ Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mod
 - **Your own agents**: a name, instructions, a model, a permission level, skills and MCP servers. Agents are saved in Claude Code's own file format, in unimux only, in a project or for all your projects, and also start in a terminal cell.
 - **Skills and MCP servers**: see, create, edit and turn off skills. Add your own MCP servers once, test them, or import the ones you already have, and choose which projects and agents get them. Secrets are stored encrypted.
 - **Agents that start agents**: an agent can hand work to others within limits you set per project. unimux asks you when a new agent would run on another provider, work in another project or get more permissions, and **Stop all agents** stops everything that agents started.
-- **Conductor**: put several agents in one channel and write to all of them. The lead decides who takes the request, and `@name` sends a message straight to one agent.
+- **Groups**: put several agents in one chat and write to all of them. The lead decides who takes the request, and `@name` sends a message straight to one agent.
 - **Workflows**: a sequence of prompts, conditions, your approvals, notifications and scripts. A run continues where it stopped after a restart.
 - **Schedule**: send an agent a prompt every hour, day, week or month, at your own interval, or once. It is off until you turn it on, works only while unimux runs, and uses your subscription without you watching.
 

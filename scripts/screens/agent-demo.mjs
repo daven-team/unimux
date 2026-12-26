@@ -500,6 +500,16 @@ export const AGENT_SCREENS = [
     await app.parkMouse();
     await sleep(500);
   }),
+  screen('new-agent', async (app) => {
+    await toAgent(app);
+    await app.click(tid('list-new'));
+    await app.until(has(tid('list-new-agent')), 'the menu of "+"');
+    await app.click(tid('list-new-agent'));
+    await app.until(has(tid('agent-new-ready-organizer')), 'the page of a new agent');
+    await app.click(tid('agent-new-ready-organizer'));
+    await app.parkMouse();
+    await sleep(600);
+  }, (app) => app.click(tid('agent-item-unimux-recenzent'))),
   screen('editor', async (app) => {
     await toAgent(app);
     await app.evaluate(`(() => {

@@ -9,6 +9,7 @@ import { contentOf, draftKey, isEmptyContent } from '../agent/composerContent';
 import { forgetComposer } from '../agent/composerDrafts';
 import { listThreads, whenThread } from '../agent/threadIndex';
 import { tr } from '../i18n';
+import { forgetChoice } from '../models/choice';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
 import { moveToBin, request, say } from './agentActions';
@@ -145,6 +146,7 @@ export const removeAgent = (agentRef: string, confirm: Confirm): Promise<boolean
   }
   dropBegun(agentRef, begun);
   forgetTyped(agentRef);
+  forgetChoice(agentRef);
   // A session may take its time to stop, and nobody has to wait for that.
   void archiveChats(agentRef);
   return true;

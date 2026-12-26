@@ -1,22 +1,11 @@
 /** Turns an item of the gallery into what the editors write, and tells whether the user has it already. */
-import type { AgentDefinition, AgentEntry } from '../../../shared/catalog';
-import { translate } from '../../../shared/i18n';
+import type { AgentEntry } from '../../../shared/catalog';
 import { LANGUAGES, type Language } from '../../../shared/languages';
-import type { ProviderId } from '../../../shared/providers';
 import type { Snippet } from '../../../shared/types';
 import type { Step, Workflow } from '../../../shared/workflows';
-import { copyName, definitionFromForm, formFromEntry } from '../catalog/agentForm';
+import { copyName } from '../catalog/agentForm';
 import type { StarterStep } from './content/workflows';
 import type { StarterAgent, StarterFlow, StarterPrompt } from './types';
-
-/** `displayName`, the job and the first tasks are for the user, so they are written in the language of the app; the rest is for the agents. */
-export const agentDefinition = (item: StarterAgent, name: string, displayName: string, provider: ProviderId, language: Language): AgentDefinition => (
-  definitionFromForm({
-    ...formFromEntry(null, { provider, permission: 'ask' }),
-    name, displayName, description: item.description, instructions: item.instructions, skills: [...item.skills], icon: item.face, color: item.color,
-    title: translate(language, item.job), starters: item.starters.map((text) => translate(language, text)).join('\n'),
-  }, null)
-);
 
 /** `agentRef` answers every step that asks an agent. */
 export function workflowSteps({ flow }: StarterFlow, language: Language, agentRef: string): Step[] {

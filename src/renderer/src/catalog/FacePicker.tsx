@@ -1,18 +1,16 @@
 /** Choosing the face of an agent: which character, and in which colour. The big face it makes stands beside it. */
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FACE_IDS, type FaceId } from '../../../shared/agentFaces';
-import type { MessageKey } from '../../../shared/i18n';
 import { AgentFace } from '../agent/FaceSvg';
 import { useI18n } from '../i18n';
 import { FACE_COLORS } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { segmentTarget } from '../ui/SegmentedControl';
+import { FACE_LABELS } from './faceLabels';
 import './facePicker.css';
 
-export const FACE_LABELS: Readonly<Record<FaceId, MessageKey>> = {
-  owl: 'Sowa', cat: 'Kot', bear: 'Miś', robot: 'Robot', sprout: 'Kiełek', hedgehog: 'Jeżyk', frog: 'Żabka', rabbit: 'Królik',
-};
+export { FACE_LABELS } from './faceLabels';
 
 interface ChoicesProps<T extends string> {
   label: string;

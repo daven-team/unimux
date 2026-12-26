@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { openRailView } from '../shell/railView';
 import type { GalleryTab } from './types';
 
-const useTab = create<{ tab: GalleryTab }>(() => ({ tab: 'agents' }));
+const useTab = create<{ tab: GalleryTab }>(() => ({ tab: 'skills' }));
 
 export const useGalleryTab = (): GalleryTab => useTab((s) => s.tab);
 export const showGalleryTab = (tab: GalleryTab): void => useTab.setState({ tab });

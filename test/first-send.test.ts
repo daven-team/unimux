@@ -320,6 +320,13 @@ describe('no agent that can work', () => {
     await setUi({ settingsActive: false });
     expect(ui.useAgentUi.getState().draft).toBeNull();
 
+    // The page of a new agent is something else too.
+    await pick();
+    await act(async () => ui.useAgentUi.setState({ newAgentIn: 'p' }));
+    await isLater();
+    expect([ui.useAgentUi.getState().draft, ui.useAgentUi.getState().newAgentIn]).toEqual([null, 'p']);
+    await act(async () => ui.useAgentUi.setState({ newAgentIn: null }));
+
     vi.useFakeTimers();
     try {
       await pick();
