@@ -189,7 +189,7 @@ async function connectApp({ child, port, options, stderr }) {
     main.notes = async () => (await main.recorded('notify')).map((c) => c.args[0]);
   }
   // Without a project there is no strip of tabs, the start page is there instead.
-  await until(`!!document.querySelector(${JSON.stringify(`${tid('workspace-tabs')}, ${tid('start-screen')}`)})`, 'app ready');
+  await until(`!!document.querySelector(${JSON.stringify(`${tid('workspace-tabs')}, ${tid('start-screen')}`)})`, 'app ready', 90000);
   // `debugPort`: the DevTools port, for other windows of the app (1.0.8 detached windows: their own page targets).
   return { pid: child.pid, child, debugPort: port, cdp, evaluate, until, click, setValue, press, insertText, screenshot, close, quit, main,
     bridge: (op, args) => bridgeCall(evaluate, op, args) };

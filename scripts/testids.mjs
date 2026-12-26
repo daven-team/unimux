@@ -20,6 +20,7 @@ const SELECTORS_1_2_8 = {
   'project-name': '.name',
   'workspace-tabs': '.app .workspace-tabs',
   'workspace-tabs-all': '.tabs-all',
+  'start-screen': '.empty > .welcome',
   'titlebar-settings': '.tb-btn[aria-label="Settings"]',
   'team-toggle': '.team-toggle',
   'git-log': '.git-log',

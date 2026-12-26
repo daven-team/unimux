@@ -23,6 +23,8 @@ const TEXT = {
 if (!TEXT) throw new Error(`SSH_CHECK_LANGUAGE=${LANGUAGE} has no TEXT entry`);
 /** The pencil of a host opens it in the right panel. */
 const editHost = (app, name) => app.evaluate(`(() => { const row = [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})); row.querySelector('[data-testid="ssh-host-edit"]').click(); return true; })()`);
+/** The row of the vault, for a picture: it stands far down among the advanced settings. */
+const showVault = (app) => app.evaluate(`(document.querySelector('[data-settings-row="advanced.ssh-vault"]').scrollIntoView({ block: 'center' }), true)`);
 /** The known hosts, from the "..." of the SSH panel. */
 const openKnownHosts = async (app) => {
   await openSshList(app);
@@ -542,6 +544,7 @@ const PARTS = {
         const storage = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
         if (!/Windows \(DPAPI\)|pęk kluczy macOS/.test(storage)) throw new Error(`storage row: ${storage}`);
         if (storage.includes('tylko do odczytu')) throw new Error('a healthy store is shown as read-only');
+        await showVault(app);
         await app.screenshot('ssh-settings.png');
         // The known hosts are in the SSH tool.
         await openKnownHosts(app);
@@ -570,6 +573,7 @@ const PARTS = {
         await app.until(`!!document.querySelector('[data-settings-row="advanced.ssh-vault"] [data-testid="ssh-banner-warn"]')`, 'the read-only note of the vault');
         const text = await app.evaluate(`document.querySelector('[data-settings-row="advanced.ssh-vault"]').textContent`);
         for (const needle of ['Sejf SSH jest tylko do odczytu', vaultFile]) if (!text.includes(needle)) throw new Error(`Settings text misses: ${needle}`);
+        await showVault(app);
         await app.screenshot('ssh-settings-readonly.png');
         await openKnownHosts(app);
         await app.until(`document.querySelectorAll('[data-testid="ssh-known-row"]').length === 1`, 'known hosts list');
