@@ -57,7 +57,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
    so the icon does not show through and the count keeps its edge on the pressed button. */
 .titlebar-right { position: relative; display: inline-flex; }
 .titlebar-right .titlebar-right-count {
-  position: absolute; top: calc(var(--space-1) * -1); right: calc(var(--space-1) * -1); height: var(--space-6); padding: 0 var(--space-2);
+  position: absolute; top: 1px; right: calc(var(--space-1) * -1); height: var(--space-6); padding: 0 var(--space-2);
   background: var(--surface-field); color: var(--text-primary); outline: 1px solid var(--surface-chrome); font-variant-numeric: tabular-nums; pointer-events: none;
 }
 

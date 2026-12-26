@@ -12,7 +12,7 @@ function TaskRow({ team, task, onOpen }: { team: Team; task: AgentTask; onOpen()
     <Item testId={`team-task-${task.id}`} className="team-row" data-state={task.status} data-stuck={team.stuck.get(task.id)?.kind} onClick={onOpen}
       title={<span title={task.title}>{task.title}</span>}
       meta={<Age team={team} at={taskTime(task)} />}
-      description={<><Name>{team.name(task.cellId)}</Name><State doing={doingOf(task, team)} /></>} />
+      description={<>{!(team.isGone(task.cellId) && team.stuck.has(task.id)) && <Name>{team.name(task.cellId)}</Name>}<State doing={doingOf(task, team)} /></>} />
   );
 }
 

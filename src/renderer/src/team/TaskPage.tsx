@@ -29,7 +29,7 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
     <Page title={task.title} testId="team-detail" more={more} onBack={onBack}>
       <div className="team-scroll team-detail" data-state={task.status}>
         <p className="team-facts">
-          <span className="team-who"><Mark team={team} cellId={task.cellId} /><Name>{team.name(task.cellId)}</Name></span>
+          {!(down && team.isGone(task.cellId)) && <span className="team-who"><Mark team={team} cellId={task.cellId} /><Name>{team.name(task.cellId)}</Name></span>}
           <State doing={doing} />
           <Age team={team} at={taskTime(task)} />
         </p>

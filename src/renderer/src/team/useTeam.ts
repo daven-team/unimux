@@ -44,6 +44,8 @@ export interface Team {
   stuck: ReadonlyMap<string, Stuck>;
   /** Without `cellId`: the user. */
   name(cellId?: string): string;
+  /** Nothing about it is left, not even its name. */
+  isGone(cellId: string): boolean;
   /** Whose mark the agent has; none for the user and for one that is gone. */
   providerOf(cellId?: string): ProviderId | undefined;
   /** What the agent stopped for, by its cell. */
@@ -184,6 +186,7 @@ export function useTeam(isShown: boolean): Team | null {
   const cancel: Team['cancel'] = async (ids) => { for (const taskId of ids) if (!(await run('update_task', { taskId, status: 'cancelled' }))) return; };
   return {
     tr, language, now, busy, paused: automation.paused, project, tasks, messages, agents, agentOf, recipients, threadOf, runtime, exits, stuck, name, run, remove, cancel,
+    isGone: (cellId) => (isThread(cellId) ? threadsRead !== 'no' && !threadOf.has(cellId) : !agentOf.has(cellId) && !archived.has(cellId)),
     providerOf: (cellId = '') => threadOf.get(cellId)?.provider ?? agentOf.get(cellId)?.cli ?? archived.get(cellId)?.cli,
     stoppedFor: (cellId) => stoppedState(runtime?.[cellId], waits[cellId]),
     needsRestart: (cellId) => info.running && !!agentOf.get(cellId)?.cell.role && !!info.configuredCellIds && !info.configuredCellIds.includes(cellId) && runtime?.[cellId] !== 'exited',

@@ -189,9 +189,10 @@ describe('a task that does not move', () => {
     const box = await show({ tasks: [task('a', 'in_progress', 'gone'), task('b', 'queued', 'gone')] });
     const row = get('team-stuck-row-gone')!;
     expect(row.classList.contains('ui-problem')).toBe(true);
-    expect(row.querySelector('[role="alert"]')!.textContent).toBe('Agent niedostępny · Agent zamkniętyTask a, Task b');
+    expect(row.querySelector('[role="alert"]')!.textContent).toBe('Agent zamkniętyTask a, Task b');
     expect(buttons(row)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
     expect(get('team-task-a')!.querySelector('[data-testid="team-state"]')!.textContent).toBe('Agent zamknięty');
+    expect(get('team-task-a')!.textContent, 'what is wrong says it once').not.toContain('Agent niedostępny');
     expect(await axeViolations(box)).toEqual([]);
     const targets = await menu('team-reassign');
     expect(targets.map((el) => el.textContent), 'the ones that do the work first').toEqual(['APISiatka 1', 'LeadSiatka 1']);
@@ -250,7 +251,7 @@ describe('a task that does not move', () => {
     await change({ t1: { status: 'idle', needsYou: false, archived: true } });
     expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Ala z biura');
     await change({}, ['t1']);
-    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Agent niedostępny');
+    expect(get('team-stuck-row-thread:t1')!.textContent).toContain('Agent zamknięty');
     expect(buttons(get('team-stuck')!)).toEqual(['Przydziel ponownie', 'Anuluj zadania']);
   });
 

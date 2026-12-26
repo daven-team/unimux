@@ -133,7 +133,7 @@ export function DownAgent({ team, agent }: { team: Team; agent: StuckAgent }) {
     <Problem testId={`team-stuck-row-${agent.cellId}`} className="team-problem"
       action={!isClosed ? { label: tr('Uruchom ponownie'), testId: 'team-stuck-restart', disabled: team.busy, onClick: () => team.restart(agent.cellId) } : targets.length > 0 ? reassign : cancel}
       second={isClosed && targets.length > 0 ? cancel : undefined}>
-      <strong>{team.name(agent.cellId)}</strong> · {downWord(agent, tr)}
+      {team.isGone(agent.cellId) ? <strong>{downWord(agent, tr)}</strong> : <><strong>{team.name(agent.cellId)}</strong> · {downWord(agent, tr)}</>}
       <span className="team-problem-tasks" title={titles}>{titles}</span>
     </Problem>
   );
