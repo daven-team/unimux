@@ -7,16 +7,21 @@ import { mount, type Mounted } from './helpers/dom';
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
 const entry = (path: string) => ({ name: path, path, kind: 'file' });
 let h: any; let store: any; let explorer: any; let panels: any; let panel: any; let ui: any; let m: Mounted;
-let names: string[];
+let names: string[]; let toastRows: any;
 let answer: (isConfirmed: boolean) => any;
-const remove = vi.fn(async (_: string, paths: string[], isConfirmed: boolean) => {
+const rename = vi.fn(async (_: string, path: string, name: string) => {
+  names = names.map((at) => (at === path ? name : at));
+  return { ok: true, from: path, to: name };
+});
+const plain = async (_: string, paths: string[], isConfirmed: boolean) => {
   const result = answer(isConfirmed);
   if (result.ok) names = names.filter((name) => !paths.includes(name));
   return result.ok ? { ok: true, trashed: paths, failed: [] } : result;
-});
+};
+const remove = vi.fn(plain);
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, deleteProjectEntries: remove,
+    platform: 'win32', on: () => () => undefined, deleteProjectEntries: remove, renameProjectEntry: rename,
     listProjectDirectoryBatch: async (_: string, paths: string[]) => Object.fromEntries(paths.map((p) => [p, { ok: true, entries: names.map(entry), truncated: false }])),
     git: { trust: () => new Promise(() => undefined) },
   };
@@ -29,13 +34,16 @@ beforeAll(async () => {
   panels = await load('panelRegistry');
   panel = await load('components/FilesPanel');
   ui = await load('ui/ContextMenu');
+  toastRows = await load('ui/Toast');
   store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'Sklep', path: 'C:/sklep', templates: [], cells: [], grids: [] }], settings: { ...st.s.settings, language: 'pl' } } }));
 }, 120_000);
 beforeEach(async () => {
   names = ['a.ts', 'b.ts', 'c.ts'];
   answer = () => ({ ok: true });
   remove.mockClear();
-  explorer.useExplorer.setState({ selection: {} });
+  rename.mockClear();
+  toastRows.clearToasts();
+  explorer.useExplorer.setState({ selection: {}, undo: [] });
   store.setUi({ dialog: null });
 });
 afterEach(async () => { await m?.unmount(); });
@@ -76,6 +84,7 @@ describe('moving to the bin', () => {
     await vi.waitFor(async () => { await settle(); expect(row(path)).not.toBeNull(); });
     await act(async () => { row(path)!.focus(); explorer.selectPaths('p', [path], path); });
   };
+  const choosePath = (path: string) => act(async () => { row(path)!.focus(); explorer.selectPaths('p', [path], path); });
   const press = (init: KeyboardEventInit = {}) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true, cancelable: true, ...init })); });
 
   it('asks nothing where the bin takes it, and the keyboard goes to the next row', async () => {
@@ -89,8 +98,8 @@ describe('moving to the bin', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
-  it.each([['noBin', 'Usunąć na stałe?', 'Usuń na stałe'], ['repo', 'Przenieść do kosza?', 'Przenieś do kosza'], ['many', 'Przenieść do kosza?', 'Przenieś do kosza']])('asks when the system says %s', async (reason, title, button) => {
-    answer = (isConfirmed) => isConfirmed ? { ok: true } : { ok: false, code: 'ask', reason };
+  it.each([['noBin', 'Usunąć na stałe?', 'Usuń na stałe'], ['repo', 'Przenieść do kosza?', 'Przenieś do kosza'], ['large', 'Przenieść do kosza?', 'Przenieś do kosza']])('asks when the system says %s', async (reason, title, button) => {
+    answer = (isConfirmed) => isConfirmed ? { ok: true } : { ok: false, code: 'ask', reason, paths: ['a.ts'] };
     await start('a.ts');
     await press();
     await settle();
@@ -106,5 +115,74 @@ describe('moving to the bin', () => {
     await act(async () => { store.getUi().dialog.onChoose('go'); });
     await settle();
     expect(remove.mock.calls.at(-1)).toEqual(['p', ['a.ts'], true]);
+  });
+
+  const toasts = () => toastRows.toastRows().map((toast: { text: string }) => toast.text);
+  const answerDialog = async (value: string) => { await act(async () => { store.getUi().dialog.onChoose(value); }); await settle(); };
+
+  it('names only what the bin does not take, and says afterwards where each of them is', async () => {
+    answer = (isConfirmed) => isConfirmed ? { ok: true } : { ok: false, code: 'ask', reason: 'noBin', paths: ['c.ts'] };
+    await start('a.ts');
+    await act(async () => { explorer.selectPaths('p', ['a.ts', 'b.ts', 'c.ts'], 'a.ts'); });
+    await press();
+    await settle();
+    expect(store.getUi().dialog.body).toBe('Kosz tego nie przyjmie: c.ts. Tego nie da się cofnąć.');
+    await answerDialog('go');
+    expect(toasts()).toEqual(['Usunięto na stałe: c.ts\nW koszu: a.ts, b.ts']);
+  });
+
+  it('says how many there are when that is the reason to ask', async () => {
+    const many = Array.from({ length: 24 }, (_, i) => `f${i}.ts`);
+    answer = () => ({ ok: false, code: 'ask', reason: 'many', paths: many });
+    await start('a.ts');
+    await press();
+    await settle();
+    expect(store.getUi().dialog.title).toBe('Przenieść do kosza 24 elementy?');
+    await answerDialog('');
+  });
+
+  describe('while the bin is slow', () => {
+    let finish: Array<() => void> = [];
+    const slow = async (_: string, paths: string[], isConfirmed: boolean) => {
+      await new Promise<void>((done) => { finish.push(done); });
+      names = names.filter((name) => !paths.includes(name));
+      return { ok: true, trashed: paths, failed: [], isConfirmed };
+    };
+    beforeEach(() => { finish = []; names = ['a.ts', 'b.ts', 'c.ts', 'z.ts']; remove.mockImplementation(slow as any); });
+    afterEach(() => { remove.mockReset(); remove.mockImplementation(plain); });
+    const next = async () => { await vi.waitFor(() => expect(finish).toHaveLength(1)); await act(async () => { finish.pop()!(); }); await settle(); };
+
+
+    it('leaves the user on the file chosen meanwhile, and deletes that one with the next press', async () => {
+      await start('a.ts');
+      await press();
+      // The same key again is the same file.
+      await press();
+      await choosePath('z.ts');
+      await press();
+      await next();
+      expect(explorer.selectedPaths('p')).toEqual(['z.ts']);
+      await next();
+      await vi.waitFor(async () => { await settle(); expect(row('z.ts')).toBeNull(); });
+      expect(remove.mock.calls.map((call) => call[1])).toEqual([['a.ts'], ['z.ts']]);
+      expect(names).toEqual(['b.ts', 'c.ts']);
+      expect(explorer.selectedPaths('p')).toEqual(['c.ts']);
+    });
+  });
+
+  it('never undoes an older rename for a delete', async () => {
+    await start('b.ts');
+    await act(async () => { await explorer.renameEntry('p', 'a.ts', 'renamed.ts'); });
+    await choosePath('b.ts');
+    await press();
+    await vi.waitFor(async () => { await settle(); expect(row('b.ts')).toBeNull(); });
+    expect(toasts()).toEqual(['W koszu: b.ts']);
+    await act(async () => { await explorer.undoLast('p'); });
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(toasts().at(-1)).toBe('Te pliki są w koszu systemowym, przywrócisz je stamtąd: b.ts');
+    // What came before it is still there to undo, by name.
+    await act(async () => { await explorer.undoLast('p'); });
+    expect(rename.mock.calls.at(-1)).toEqual(['p', 'renamed.ts', 'a.ts']);
+    expect(toasts().at(-1)).toBe('Cofnięto: a.ts');
   });
 });

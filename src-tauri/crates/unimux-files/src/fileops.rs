@@ -8,7 +8,7 @@
 //! junction escapes (real paths are compared), and nothing is ever deleted permanently (replaced and deleted items go to
 //! the trash). Answers are the JSON objects 1.1.4 answered (same keys, same order, same Polish texts).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -472,49 +472,97 @@ pub fn create_project_entry(project_root: &str, directory: &Value, name: &Value,
 
 // ---------- delete (to the trash only) ----------
 
-/// How many bytes the bin of the drive a path lies on takes; None: that drive has no bin, so a delete there is for good.
-pub type BinFn = dyn Fn(&str) -> Option<u64> + Send + Sync;
+/// The bin of the drive a path lies on.
+pub struct Bin {
+    /// Names the drive: what is deleted together shares the bin.
+    pub drive: String,
+    /// How many bytes it takes.
+    pub room: u64,
+}
+
+/// The bin for a path; None: its drive has none, so a delete there is for good.
+pub type BinFn = dyn Fn(&str) -> Option<Bin> + Send + Sync;
 
 /// Above this many items a delete asks first.
 pub const ASK_ABOVE: usize = 20;
 
-/// What makes a delete ask first, the gravest reason: no bin to take it back from, a repository of its own, many items.
-/// A folder too large to be looked through counts as many.
-fn why_ask(entries: &[Entry], bin: &BinFn) -> Option<&'static str> {
-    let (mut has_repo, mut is_many) = (false, entries.len() > ASK_ABOVE);
-    for entry in entries {
-        let Some(room) = bin(&entry.real) else { return Some("noBin") };
-        has_repo |= entry.rel.split('/').any(|part| part == ".git");
-        let (mut count, mut bytes) = (0u64, 0u64);
-        let mut stack = vec![entry.real.clone()];
-        while let Some(path) = stack.pop() {
-            let Some(info) = fsx::lstat_or_none(&path) else { continue };
-            count += 1;
-            if info.is_file {
-                bytes = bytes.saturating_add(info.size);
-            }
-            if bytes > room {
-                return Some("noBin");
-            }
-            if count > LARGE_COPY_ENTRIES {
-                is_many = true;
-                break;
-            }
-            if info.is_dir {
-                let Ok(names) = fsx::readdir_names(&path) else { continue };
-                has_repo |= names.iter().any(|name| name == ".git");
-                stack.extend(names.iter().map(|name| jspath::join_name(F, &path, name)));
-            }
+/// What a walk through an item saw: a repository of its own, how many entries and bytes.
+#[derive(Default)]
+struct Inside {
+    has_repo: bool,
+    count: u64,
+    bytes: u64,
+}
+
+/// Ends once there are more than `room` bytes. How many entries there are ends it only where the bin takes everything: elsewhere
+/// the bytes decide whether the delete can be taken back.
+fn look_inside(entry: &Entry, room: u64) -> Inside {
+    let mut inside = Inside { has_repo: entry.rel.split('/').any(|part| part == ".git"), ..Inside::default() };
+    let mut stack = vec![entry.real.clone()];
+    while let Some(path) = stack.pop() {
+        let Some(info) = fsx::lstat_or_none(&path) else { continue };
+        inside.count += 1;
+        if info.is_file {
+            inside.bytes = inside.bytes.saturating_add(info.size);
+        }
+        if inside.bytes > room || (room == u64::MAX && inside.count > LARGE_COPY_ENTRIES) {
+            break;
+        }
+        if info.is_dir {
+            let Ok(names) = fsx::readdir_names(&path) else { continue };
+            inside.has_repo |= names.iter().any(|name| name == ".git");
+            stack.extend(names.iter().map(|name| jspath::join_name(F, &path, name)));
         }
     }
-    if has_repo {
-        return Some("repo");
+    inside
+}
+
+/// What makes a delete ask first, the gravest reason with the items it is about: the bin would not take them (each alone, or all
+/// that go to the same one), a repository of its own, many items, a folder with very much in it.
+fn why_ask(entries: &[Entry], bin: &BinFn) -> Option<(&'static str, Vec<String>)> {
+    let (mut lost, mut repos, mut large) = (HashSet::new(), HashSet::new(), HashSet::new());
+    let mut drives: HashMap<String, (u64, u64, Vec<&str>)> = HashMap::new();
+    for entry in entries {
+        let rel = entry.rel.as_str();
+        let Some(Bin { drive, room }) = bin(&entry.real) else {
+            lost.insert(rel);
+            continue;
+        };
+        let inside = look_inside(entry, room);
+        if inside.bytes > room {
+            lost.insert(rel);
+            continue;
+        }
+        if inside.has_repo {
+            repos.insert(rel);
+        }
+        if inside.count > LARGE_COPY_ENTRIES {
+            large.insert(rel);
+        }
+        let (_, bytes, together) = drives.entry(drive).or_insert((room, 0, Vec::new()));
+        *bytes = bytes.saturating_add(inside.bytes);
+        together.push(rel);
     }
-    is_many.then_some("many")
+    // Each would fit, but the last ones would push the first ones out of the bin again.
+    for (_, _, together) in drives.into_values().filter(|(room, bytes, _)| bytes > room) {
+        lost.extend(together);
+    }
+    let named = |of: &HashSet<&str>| entries.iter().map(|e| e.rel.clone()).filter(|rel| of.contains(rel.as_str())).collect();
+    if !lost.is_empty() {
+        return Some(("noBin", named(&lost)));
+    }
+    if !repos.is_empty() {
+        return Some(("repo", named(&repos)));
+    }
+    if entries.len() > ASK_ABOVE {
+        return Some(("many", entries.iter().map(|e| e.rel.clone()).collect()));
+    }
+    (!large.is_empty()).then(|| ("large", named(&large)))
 }
 
 /// `deleteProjectEntries(projectRoot, paths, confirmed)`: every top-level entry to the trash, failures per item. `bin`: the
-/// user has not been asked yet, so what could not be taken back easily answers `ask` with the reason and deletes nothing.
+/// user has not been asked yet, so what could not be taken back easily answers `ask` with the reason and the paths it is about,
+/// and deletes nothing.
 pub fn delete_project_entries(project_root: &str, paths: &Value, trash: &TrashFn, bin: Option<&BinFn>) -> Value {
     let run = || -> Result<Value, FsError> {
         if paths.as_array().is_none_or(|a| a.is_empty()) {
@@ -527,8 +575,8 @@ pub fn delete_project_entries(project_root: &str, paths: &Value, trash: &TrashFn
         for path in top_level_paths(&posix) {
             entries.push(entry_of(&ctx, &Value::String(path))?);
         }
-        if let Some(reason) = bin.and_then(|bin| why_ask(&entries, bin)) {
-            return Ok(json!({ "ok": false, "code": "ask", "reason": reason }));
+        if let Some((reason, paths)) = bin.and_then(|bin| why_ask(&entries, bin)) {
+            return Ok(json!({ "ok": false, "code": "ask", "reason": reason, "paths": paths }));
         }
         let mut trashed = Vec::new();
         let mut failures = Vec::new();

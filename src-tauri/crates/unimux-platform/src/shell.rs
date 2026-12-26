@@ -355,11 +355,11 @@ pub fn trash_item(path: &Path) -> Result<(), String> {
     }
 }
 
-/// How many bytes the Recycle Bin of the drive a path lies on takes; None when what is deleted there is gone for good: a USB
+/// The Recycle Bin of the drive a path lies on: a name for the drive and how many bytes the bin takes; None when what is deleted there is gone for good: a USB
 /// stick, a network or substituted drive, a bin switched off for the drive or by a policy. When in doubt there is no bin.
 /// macOS has no limit, and where a volume has no Trash the move there fails instead of deleting.
 #[cfg(windows)]
-pub fn bin_room(path: &Path) -> Option<u64> {
+pub fn bin_of(path: &Path) -> Option<(String, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -388,12 +388,13 @@ pub fn bin_room(path: &Path) -> Option<u64> {
         return None;
     }
     // Unset until the bin of the drive is used for the first time.
-    Some(reg_dword(HKEY_CURRENT_USER, &key, "MaxCapacity").map_or(u64::MAX, |megabytes| u64::from(megabytes) << 20))
+    let room = reg_dword(HKEY_CURRENT_USER, &key, "MaxCapacity").map_or(u64::MAX, |megabytes| u64::from(megabytes) << 20);
+    Some((guid.to_string(), room))
 }
 
 #[cfg(not(windows))]
-pub fn bin_room(_path: &Path) -> Option<u64> {
-    Some(u64::MAX)
+pub fn bin_of(_path: &Path) -> Option<(String, u64)> {
+    Some((String::new(), u64::MAX))
 }
 
 #[cfg(windows)]
@@ -825,10 +826,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_share_and_a_missing_drive_have_no_bin() {
-        assert_eq!(bin_room(Path::new(r"\\localhost\nothing-here\a.txt")), None);
+        assert_eq!(bin_of(Path::new(r"\\localhost\nothing-here\a.txt")), None);
         let free = ('a'..='z').rev().find(|letter| !Path::new(&format!(r"{letter}:\")).exists());
         if let Some(letter) = free {
-            assert_eq!(bin_room(Path::new(&format!(r"{letter}:\a.txt"))), None);
+            assert_eq!(bin_of(Path::new(&format!(r"{letter}:\a.txt"))), None);
         }
     }
 

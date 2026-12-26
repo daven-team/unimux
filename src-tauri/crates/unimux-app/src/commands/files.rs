@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_files::fileops::{self, BinFn, OpOptions, TrashFn};
+use unimux_files::fileops::{self, Bin, BinFn, OpOptions, TrashFn};
 use unimux_files::fserr::FsError;
 use unimux_files::fsx;
 use unimux_files::jspath::{self, Flavor};
@@ -305,8 +305,11 @@ pub fn trash_fn(ctx: &AppContext) -> Arc<TrashFn> {
 /// What the bin of a drive takes; the folder of MC_TRASH_DIR takes everything.
 fn bin_fn(ctx: &AppContext) -> Arc<BinFn> {
     match ctx.overrides.trash_dir {
-        Some(_) => Arc::new(|_: &str| Some(u64::MAX)),
-        None => Arc::new(|path: &str| unimux_platform::shell::bin_room(Path::new(path))),
+        Some(_) => Arc::new(|_: &str| Some(Bin { drive: String::new(), room: u64::MAX })),
+        None => Arc::new(|path: &str| {
+            let (drive, room) = unimux_platform::shell::bin_of(Path::new(path))?;
+            Some(Bin { drive, room })
+        }),
     }
 }
 
