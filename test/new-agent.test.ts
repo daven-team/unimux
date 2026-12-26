@@ -7,7 +7,7 @@ import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 
 /** Outside the node TypeScript project, so it is imported through a computed path. */
 const src = '../src/renderer/src/';
-const { freeLook, emptyAgent, withBase, withoutBase, displayNameOf, fileNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
+const { freeLook, emptyAgent, withBase, withoutBase, hasMore, displayNameOf, fileNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
 const { STARTER_AGENTS } = await import(/* @vite-ignore */ `${src}starterGallery/content/agents`);
 const { addedAgent } = await import(/* @vite-ignore */ `${src}starterGallery/drafts`);
 
@@ -95,7 +95,7 @@ describe('the agent that is written', () => {
 
 describe('an agent made from a ready one', () => {
   const item = starter('code-reviewer');
-  const filled = withBase(form({ name: 'x', skills: ['mine'] }), item, 'pl');
+  const filled = withBase(form({ skills: ['mine'] }), item, 'pl');
   const parts = { item, fileName: 'recenzent-kodu', displayName: 'Recenzent kodu' };
 
   it('fills the page with what the card brings', () => {
@@ -117,12 +117,31 @@ describe('an agent made from a ready one', () => {
     expect(def.unimux!.title).toBeNull();
   });
 
-  it('gives back what it filled when the user takes it away, and leaves what they wrote', () => {
-    const look = { face: 'frog', color: FACE_COLORS[2] };
-    expect(withoutBase(filled, look)).toMatchObject({ name: '', purpose: '', ...look, skills: ['mine'], base: null });
-    expect(withoutBase({ ...filled, purpose: 'moje', face: 'bear' }, look)).toMatchObject({ name: '', purpose: 'moje', face: 'bear', color: item.color });
+  it('takes back what it filled when the user takes it away, and leaves what they wrote', () => {
+    expect(withoutBase(filled)).toEqual(form({ skills: ['mine'] }));
+    expect(withoutBase({ ...filled, purpose: 'moje', face: 'bear' })).toMatchObject({ name: '', purpose: 'moje', face: 'bear', color: item.color });
     const other = withBase(filled, starter('organizer'), 'pl');
     expect([other.name, other.skills]).toEqual(['Organizator', ['mine']]);
+  });
+
+  it('never takes the words of the user, and gives back the look they chose, also after a second card', () => {
+    const typed = form({ name: 'Hania', purpose: 'Pilnuje umów z klientami', face: 'bear', color: FACE_COLORS[4] });
+    const taken = withBase(typed, item, 'pl');
+    expect(taken).toMatchObject({ name: 'Hania', purpose: 'Pilnuje umów z klientami', face: item.face, color: item.color });
+    expect(newAgentDefinition(taken, { ...parts, provider: 'claude', language: 'pl' }).instructions).toBe(`${item.instructions}\n\nOd użytkownika: Pilnuje umów z klientami`);
+    expect(withoutBase(taken)).toEqual(typed);
+    expect(withoutBase(withBase(taken, starter('organizer'), 'pl'))).toEqual(typed);
+    // The same words as those of the card are still the user's.
+    expect(withoutBase(withBase(form({ name: 'Recenzent kodu' }), item, 'pl')).name).toBe('Recenzent kodu');
+  });
+
+  it('asks again for full access, and keeps any other level', () => {
+    expect(withBase(form({ permission: 'full' }), item, 'pl').permission).toBeNull();
+    expect(withBase(form({ permission: 'auto' }), item, 'pl').permission).toBe('auto');
+  });
+
+  it('has more to show only when the user set something there', () => {
+    expect([form(), filled, form({ permission: 'auto' }), form({ instructions: 'x' }), withBase(form(), item, 'pl')].map(hasMore)).toEqual([false, true, true, true, false]);
   });
 });
 

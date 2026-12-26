@@ -25,9 +25,12 @@ export interface NewAgent {
   skills: readonly string[];
   /** With them the purpose only describes the agent. */
   instructions: string;
-  /** The ready agent it is made from, and what that filled in. */
-  base: { id: string; name: string; purpose: string; skills: readonly string[]; face: FaceId; color: string } | null;
+  /** The ready agent it is made from, with what that filled in and what the user had there before. */
+  base: ({ id: string; skills: readonly string[]; before: Filled } & Filled) | null;
 }
+
+/** What a ready agent fills in. */
+type Filled = Pick<NewAgent, 'name' | 'purpose' | 'face' | 'color'>;
 
 /** A face and a colour that no agent of the list has, by chance. */
 export function freeLook(agents: readonly Pick<AgentSummary, 'face' | 'color'>[], random: () => number = Math.random): Pick<NewAgent, 'face' | 'color'> {
@@ -43,29 +46,45 @@ export const emptyAgent = (look: Pick<NewAgent, 'face' | 'color'>): NewAgent => 
   ...look, name: '', purpose: '', model: null, permission: null, skills: [], instructions: '', base: null,
 });
 
-/** The form with what a ready agent brings; it takes the place of what another one brought. */
+/**
+ * The form with what a ready agent brings; it takes the place of what another one brought. Words of the user stay: the agent gets
+ * them with its own instructions. The full access was given to another agent, so this one asks for it again.
+ */
 export function withBase(form: NewAgent, item: StarterAgent, language: Language): NewAgent {
-  const brought = { id: item.id, name: translate(language, item.title), purpose: translate(language, item.job), skills: item.skills, face: item.face, color: item.color };
-  const own = withoutBase(form, form);
-  return { ...own, ...pickBrought(brought), skills: [...new Set([...own.skills, ...item.skills])], base: brought };
+  const own = withoutFullAccess(withoutBase(form));
+  const { name, purpose, face, color } = own;
+  const brought = { name: translate(language, item.title), purpose: translate(language, item.job), face: item.face, color: item.color };
+  return {
+    ...own,
+    ...brought,
+    name: name.trim() ? name : brought.name,
+    purpose: purpose.trim() ? purpose : brought.purpose,
+    skills: [...new Set([...own.skills, ...item.skills])],
+    base: { id: item.id, skills: item.skills, ...brought, before: { name, purpose, face, color } },
+  };
 }
 
-const pickBrought = ({ name, purpose, face, color }: NonNullable<NewAgent['base']>): Pick<NewAgent, 'name' | 'purpose' | 'face' | 'color'> => ({ name, purpose, face, color });
-
-/** The form without what the ready agent filled in; what the user wrote over it stays. */
-export function withoutBase(form: NewAgent, look: Pick<NewAgent, 'face' | 'color'>): NewAgent {
+/** The form as it was before the ready agent filled it in; what the user changed since then stays. */
+export function withoutBase(form: NewAgent): NewAgent {
   const { base } = form;
   if (!base) return form;
   const isLook = form.face === base.face && form.color === base.color;
   return {
     ...form,
-    ...(isLook ? { face: look.face, color: look.color } : {}),
-    name: form.name === base.name ? '' : form.name,
-    purpose: form.purpose === base.purpose ? '' : form.purpose,
+    ...(isLook ? { face: base.before.face, color: base.before.color } : {}),
+    name: form.name === base.name ? base.before.name : form.name,
+    purpose: form.purpose === base.purpose ? base.before.purpose : form.purpose,
     skills: form.skills.filter((name) => !base.skills.includes(name)),
     base: null,
   };
 }
+
+/** A yes to full access is for the agent it was given to. */
+export const withoutFullAccess = (form: NewAgent): NewAgent => (form.permission === 'full' ? { ...form, permission: null } : form);
+
+/** Whether the form holds something of the user that only the folded part of the page shows. */
+export const hasMore = ({ permission, instructions, skills, base }: NewAgent): boolean =>
+  permission !== null || instructions.trim() !== '' || skills.some((name) => !base?.skills.includes(name));
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const cut = (text: string, length: number): string => [...text].slice(0, length).join('').trim();

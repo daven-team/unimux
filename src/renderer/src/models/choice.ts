@@ -39,6 +39,16 @@ export function rememberChoice(agentRef: string, provider: ProviderId, { model, 
   });
 }
 
+/** For an agent that is gone, or a new one under its name. */
+export function forgetChoice(agentRef: string): void {
+  update((st) => {
+    const agentMode = agentModeSettingsOf(st.settings);
+    if (!agentMode.lastChoice?.[agentRef]) return st;
+    const { [agentRef]: _gone, ...lastChoice } = agentMode.lastChoice;
+    return updateSettings(st, { agentMode: { ...agentMode, lastChoice } });
+  });
+}
+
 const OWN_DEFAULTS_KEY = 'unimux.ownModels';
 
 interface OwnDefault {

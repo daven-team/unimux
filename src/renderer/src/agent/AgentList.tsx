@@ -307,6 +307,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [open, setOpen] = useState<Folds>({});
   const search = useRef<HTMLInputElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   /** The rows as they stood before the pointer came. */
   const order = useRef<readonly string[]>([]);
   /** The chats the tab of the unread showed since it was opened, in their order. */
@@ -332,6 +333,15 @@ function ProjectAgents({ projectId }: { projectId: string }) {
     useAgentListUi.setState({ isSearchWanted: false });
   }, [isSearchWanted]);
 
+  const isMaking = useAgentUi((ui) => ui.newAgentIn === projectId);
+  // The agent that is being made is the first row of the whole list.
+  useLayoutEffect(() => {
+    if (!isMaking) return;
+    setQuery('');
+    setTab('all');
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [isMaking]);
+
   const isReading = !isDirectoryRead || indexState === 'reading';
   const isSlow = useAfter(200, isReading && own.length === 0);
   const hasRows = rows.length > 0 || needs.rows.length > 0;
@@ -354,11 +364,10 @@ function ProjectAgents({ projectId }: { projectId: string }) {
         onOpen={() => setOpen({})}
       />
     )));
-  const isMaking = useAgentUi((ui) => ui.newAgentIn === projectId);
   const isFirst = isAll && !isMaking && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
 
   return (
-    <div className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} {...stillProps}>
+    <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} {...stillProps}>
       {hasTools && (
         <>
           <PanelToolbar className="agent-list__tools">

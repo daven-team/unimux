@@ -1,8 +1,9 @@
 /* The page of a new agent (NewAgentPage.tsx): the form in the middle and the ready agents under it. In a low window the face
    stands beside its choices and every label beside its field, so that all of it shows without scrolling. */
-.new-agent-page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; container: new-agent / size; }
-.new-agent { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); box-sizing: border-box; min-height: 100%; padding: var(--space-8) var(--space-7); }
-.new-agent::before, .new-agent::after { flex: 1; content: ''; }
+.new-agent-page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; outline: none; container: new-agent / size; }
+/* It stands where the usual page would be in the middle, however high it is now: what opens or comes later moves nothing above it. */
+.new-agent { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); box-sizing: border-box; min-height: 100%; padding: max(var(--space-8), calc(50cqh - 330px)) var(--space-7) var(--space-8); }
+.new-agent__close.ui-icon-button { position: absolute; top: var(--space-5); right: var(--space-5); }
 .new-agent__form { display: flex; flex-direction: column; gap: var(--space-6); width: 100%; max-width: var(--form-w); }
 .new-agent__look { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); }
 .new-agent__look .face-picker { align-items: center; }
@@ -11,18 +12,21 @@
 .new-agent__levels { align-self: flex-start; }
 .new-agent__skills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--control-h-md); }
 .new-agent__skills > .new-agent__add { width: 140px; }
-.new-agent__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
-.new-agent__foot > .ui-button--ghost { margin-left: calc(-1 * var(--space-5)); }
+/* The rows of "more" open between its button and the one that creates, so the first stays under the pointer. */
+.new-agent__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-4); }
+.new-agent__foot > .ui-button--ghost { margin-left: calc(-1 * var(--space-6)); }
+.new-agent__foot > .new-agent__more { flex: 0 0 100%; min-width: 0; }
+.new-agent__foot > .new-agent__create { margin-left: auto; }
 .new-agent__quiet { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 1.5; }
-/* Its place is there without it, so that a click on a card does not move the cards. */
-.new-agent__brings { min-height: 1.5em; margin-top: calc(-1 * var(--space-4)); text-align: end; }
+/* Its place is there without it, two lines in every language, so that a click on a card does not move the cards. */
+.new-agent__brings { min-height: 3em; margin-top: calc(-1 * var(--space-4)); text-align: end; }
 
-.new-agent__ready { width: 100%; max-width: var(--page-w-list); }
+.new-agent__ready { width: 100%; max-width: 900px; }
 .new-agent__shelf { display: flex; flex-direction: column; gap: var(--space-4); }
 /* As high as the chip, so that nothing moves when it comes. */
 .new-agent__shelf-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: var(--control-h-sm); }
 .new-agent__shelf-head > .new-agent__quiet { flex: none; }
-.new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: var(--space-4); }
+.new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-4); }
 .new-agent__card.ui-button { justify-content: flex-start; height: 60px; padding: 0 var(--space-4); border-color: transparent; border-radius: var(--radius-lg); background-color: var(--surface-card); white-space: normal; }
 .new-agent__card.ui-button[aria-pressed='true'] { border-color: var(--accent); }
 .new-agent__card > .ui-button__label { display: flex; align-items: center; gap: var(--space-4); text-align: start; }
@@ -34,14 +38,15 @@
   .new-agent__look .face-picker__faces { grid-template-columns: repeat(4, 44px); }
 }
 
-@container new-agent (max-height: 560px) {
-  .new-agent { gap: var(--space-4); padding-block: var(--space-4); }
+@container new-agent (max-height: 700px) {
+  .new-agent { gap: var(--space-3); padding-block: max(var(--space-3), calc(50cqh - 230px)) var(--space-3); }
   .new-agent__form { gap: var(--space-4); }
   .new-agent__look { flex-direction: row; justify-content: center; }
   .new-agent__look .agent-avatar--xl, .new-agent__look .agent-avatar--xl > .agent-face { width: 64px; height: 64px; }
   .new-agent__look .face-picker { align-items: flex-start; }
   .new-agent__look .face-picker__faces { grid-template-columns: repeat(8, 40px); }
   .new-agent__look .face-picker__faces .face-picker__option { width: 40px; height: 40px; }
+  .new-agent__form textarea { max-height: 72px; }
   .new-agent__form .ui-field { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: var(--space-4); }
   .new-agent__form .model-field.ui-button { min-height: var(--control-h-lg); }
   .new-agent__more { gap: var(--space-4); }
@@ -53,6 +58,6 @@
   .new-agent__card-name { font-size: var(--text-sm); }
   .new-agent__card-job { display: none; }
 }
-@container new-agent (max-width: 449px) and (max-height: 560px) {
+@container new-agent (max-width: 449px) and (max-height: 700px) {
   .new-agent__look .face-picker__faces { grid-template-columns: repeat(4, 40px); }
 }

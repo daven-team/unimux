@@ -32,12 +32,13 @@ const save = vi.fn(async (ref: string, written: AgentDefinition, _hash: string |
 });
 const saveSkill = vi.fn(async (ref: string, _text: string, _hash: string | null) => ({ ok: true, entry: { skillRef: ref } }));
 
-let React: any; let store: any; let ui: any; let pageStore: any; let parts: any[]; let mounted: Mounted;
+let toastRows: any; let clearToasts: any; let React: any; let store: any; let ui: any; let pageStore: any; let parts: any[]; let mounted: Mounted;
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const field = (testId: string) => q(testId) as HTMLInputElement;
 const click = (testId: string) => act(async () => { q(testId).click(); });
 const written = () => save.mock.calls.at(-1)![1];
 const uiNow = () => ui.useAgentUi.getState();
+const toasts = () => toastRows().map((row: { text: string }) => row.text);
 const settle = (check: () => void) => vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); check(); }, 10_000);
 
 beforeAll(async () => {
@@ -68,6 +69,7 @@ beforeAll(async () => {
   });
   React = await import('react');
   store = await load('store');
+  ({ toastRows, clearToasts } = await load('ui/Toast'));
   await (await load('features')).loadFeatures();
   ui = await load('agent/agentUi');
   pageStore = await load('catalog/newAgentStore');
@@ -80,6 +82,14 @@ const open = async () => {
   await settle(() => expect(q('agent-new-ready-organizer')).not.toBeNull());
 };
 
+/** Lets a write wait until the returned function is called. */
+const holdWrites = () => {
+  let release = () => {};
+  gate = new Promise((resolve) => { release = resolve; });
+  return () => act(async () => { release(); });
+};
+const press2 = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+
 beforeEach(async () => {
   entries = [];
   providers = [view('claude'), view('codex')];
@@ -91,6 +101,7 @@ beforeEach(async () => {
   setCatalogAgents([]);
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null, newAgentIn: null, selectedAgentRef: null, composerSeed: null });
   pageStore.clearNewAgent();
+  clearToasts();
   store.setUi({ modal: null, install: null });
   store.update((s: any) => ({
     ...s,
@@ -187,6 +198,126 @@ describe('the page of a new agent', () => {
     expect([save.mock.calls.length, uiNow().draft.agentRef, pageStore.useNewAgent.getState().form]).toEqual([1, 'builtin:codex', null]);
   });
 
+  it('stays busy for whoever leaves it and comes back, writes one agent and then opens its chat', async () => {
+    const release = holdWrites();
+    await open();
+    await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
+    await click('agent-new-create');
+    await act(async () => { ui.openDraft('builtin:codex', 'p'); });
+    await open();
+    expect([field('agent-new-name').readOnly, field('agent-new-purpose').value, q('agent-new-create').getAttribute('aria-busy')]).toEqual([true, 'Pilnuje testów', 'true']);
+    await click('agent-new-create');
+    await press(q('agent-new-name'), 'Escape');
+    expect(q('agent-new')).not.toBeNull();
+    await release();
+    await settle(() => expect(uiNow().draft?.agentRef).toMatch(/^unimux:/));
+    expect([save.mock.calls.length, pageStore.useNewAgent.getState()]).toEqual([1, { form: null, isMaking: false, failure: null }]);
+  });
+
+  it('begins anew in another project once the agent of the first one is made', async () => {
+    const release = holdWrites();
+    await open();
+    await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
+    await click('agent-new-create');
+    await act(async () => { store.update((s: any) => ({ ...s, activeProjectId: 'r' })); ui.followProject('r'); });
+    await act(async () => { pageStore.openNewAgent('r'); });
+    await settle(() => expect(q('agent-new-name')).not.toBeNull());
+    await release();
+    await settle(() => expect(entries).toHaveLength(1));
+    await settle(() => expect(field('agent-new-purpose').value).toBe(''));
+    expect([uiNow().newAgentIn, uiNow().draft, field('agent-new-name').readOnly, q('list-making-agent') !== null]).toEqual(['r', null, false, true]);
+  });
+
+  it('tells whoever went away that nothing was made, and says it on the page too', async () => {
+    const release = holdWrites();
+    refusals = ['io'];
+    await open();
+    await typeInto(field('agent-new-name'), 'reviewer');
+    await click('agent-new-create');
+    await act(async () => { ui.openDraft('builtin:codex', 'p'); });
+    await release();
+    await settle(() => expect(toasts()).toEqual(['Nie utworzono agenta reviewer. Nie udało się odczytać ani zapisać pliku agenta.']));
+    await open();
+    expect([field('agent-new-name').value, q('agent-new-failure').textContent]).toEqual(['reviewer', 'Nie udało się odczytać ani zapisać pliku agenta.']);
+    // Whoever sees the page reads it there.
+    refusals = ['io'];
+    await click('agent-new-create');
+    await settle(() => expect(refusals).toEqual([]));
+    await settle(() => expect(q('agent-new-failure')).not.toBeNull());
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it('starts with the model it shows, not with one the user chose for an agent that had the name before', async () => {
+    const { choiceOfDraft } = ui;
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { lastChoice: { 'unimux:sowa': { provider: 'claude', model: 'haiku', effort: null, at: 1, base: { model: null, effort: null } } } } } }));
+    await open();
+    await click('face-owl');
+    await click('agent-new-create');
+    await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:sowa'));
+    expect(choiceOfDraft(uiNow().draft)).toMatchObject({ model: null, effort: null });
+  });
+
+  it('listens to Escape wherever the user clicked on it, and has a button to close it', async () => {
+    await act(async () => { ui.openDraft('builtin:codex', 'p'); });
+    await open();
+    const page = document.querySelector<HTMLElement>('.new-agent-page')!;
+    // A click beside the fields gives the page itself the focus.
+    expect(page.tabIndex).toBe(-1);
+    await act(async () => { page.focus(); });
+    await press(page, 'Escape');
+    expect(q('agent-new')).toBeNull();
+    await open();
+    await click('agent-new-close');
+    expect([q('agent-new'), uiNow().draft.agentRef]).toEqual([null, 'builtin:codex']);
+  });
+
+  it('keeps the focus when the chip under it goes: on the card, or on the page', async () => {
+    await open();
+    await click('agent-new-ready-code-reviewer');
+    const cross = () => q('agent-new-base').querySelector('button')!;
+    await act(async () => { cross().focus(); });
+    await press2(cross());
+    expect(document.activeElement).toBe(q('agent-new-ready-code-reviewer'));
+    await click('agent-new-ready-code-reviewer');
+    await click('agent-new-more-toggle');
+    const skill = q('agent-new-skills').querySelector('button')!;
+    await act(async () => { skill.focus(); });
+    await press2(skill);
+    expect(document.activeElement).toBe(document.querySelector('.new-agent-page'));
+    await press(document.activeElement!, 'Escape');
+    expect(q('agent-new')).toBeNull();
+  });
+
+  it('shows what stands under "more" when it opens again, and asks for full access again', async () => {
+    await open();
+    await click('agent-new-more-toggle');
+    await click('agent-new-permission-full');
+    await press2(document.querySelector('[role="alertdialog"], [role="dialog"]')!.querySelector('[data-testid="confirm-ok"]')!);
+    await typeInto(field('agent-new-instructions'), 'Uruchom testy.');
+    expect(pageStore.useNewAgent.getState().form.permission).toBe('full');
+    expect(q('agent-new-full')).toBeNull();
+    // Folded by hand the level stays in sight.
+    await click('agent-new-more-toggle');
+    expect(q('agent-new-full').textContent).toBe('Pełny dostęp');
+    await act(async () => { ui.openDraft('builtin:codex', 'p'); });
+    await open();
+    expect(field('agent-new-instructions').value).toBe('Uruchom testy.');
+    expect(q('agent-new-permission-ask').getAttribute('aria-checked')).toBe('true');
+    await click('agent-new-create');
+    await settle(() => expect(written()).toMatchObject({ instructions: 'Uruchom testy.', unimux: { permission: null } }));
+  });
+
+  it('is the first row of the whole list, whatever the list showed before', async () => {
+    await settle(() => expect(q('list-tab-unread')).not.toBeNull());
+    const search = () => q('agent-search').querySelector('input')!;
+    await click('list-tab-unread');
+    await typeInto(search(), 'nic');
+    const scroll = document.querySelector('.agent-list__scroll')!;
+    scroll.scrollTop = 500;
+    await open();
+    expect([q('list-making-agent') !== null, q('list-tab-all').getAttribute('aria-selected'), search().value, scroll.scrollTop]).toEqual([true, 'true', '', 0]);
+  });
+
   it('goes back with Escape and keeps what was typed until an agent is made', async () => {
     await act(async () => { ui.openDraft('builtin:codex', 'p'); });
     await open();
@@ -236,6 +367,9 @@ describe('the page of a new agent', () => {
     expect([field('agent-new-name').value, field('agent-new-purpose').value]).toEqual(['Recenzent kodu', 'Znajduje prawdziwe problemy w zmianach']);
     expect(q('agent-new-base').textContent).toBe('Na podstawie: Recenzent kodu');
     expect(q('agent-new-brings').textContent).toBe('Doda też umiejętności: Metoda przeglądu kodu');
+    // The same skill has one name on the page.
+    await click('agent-new-more-toggle');
+    expect([q('agent-new-skills').textContent, q('agent-new-skills').querySelector('button')!.getAttribute('aria-label')]).toEqual(['Metoda przeglądu kodu', 'Usuń: Metoda przeglądu kodu']);
     await act(async () => { q('agent-new-base').querySelector('button')!.click(); });
     expect([field('agent-new-name').value, q('agent-new-brings'), q('agent-new-base')]).toEqual(['', null, null]);
     await click('agent-new-ready-code-reviewer');
@@ -253,6 +387,8 @@ describe('the page of a new agent', () => {
     await open();
     await click('agent-new-ready-code-reviewer');
     expect(q('agent-new-brings')).toBeNull();
+    await click('agent-new-more-toggle');
+    expect(q('agent-new-skills').textContent).toContain('code-review-method');
     await click('agent-new-create');
     await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:recenzent-kodu'));
     expect(saveSkill).not.toHaveBeenCalled();
