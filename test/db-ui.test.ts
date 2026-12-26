@@ -185,6 +185,18 @@ describe('database tree', () => {
     expect(filtered.rows.some((r) => r.type === 'folder' && r.folder === 'views')).toBe(false);
   });
 
+  it('looks at every name: a match keeps what is in it, the rest goes away', () => {
+    const list = [conn(C1, { name: 'atlas (local)', group: 'Local' }), conn(C2, { name: 'atlas (production)', group: 'Production' })];
+    const names = (filter: string, open = [nodeKey.connection(C1)]) => buildDbTree({ connections: list, open: new Set(open), loads, filter, live: (id) => id === C1 }).rows
+      .map((r) => (r.type === 'connection' ? r.connection.name : r.type === 'group' ? r.name : r.type === 'object' ? r.object.name : r.type === 'schema' ? r.schema.name : r.type === 'database' ? r.database : r.type === 'status' ? `${r.status}${r.unmatched ? ' of all' : ''}` : r.type));
+    expect(names('production')).toEqual(['Production', 'atlas (production)']);
+    expect(names('ord')).toEqual(['Local', 'atlas (local)', 'app', 'public', 'orders']);
+    expect(names('atlas')).toContain('items');
+    // In a folded group too.
+    expect(names('(prod', [`${nodeKey.group('Production')}!`])).toEqual(['Production', 'atlas (production)']);
+    expect(names('nothing like it')).toEqual(['empty of all']);
+  });
+
   it('leaves out a level with one thing in it, and shows what belongs to the server only when asked', () => {
     const one = { ...loads, [loadKey.databases(C1)]: ready(dbs.slice(0, 1)), [loadKey.schemas(C1, 'app')]: ready(schemas.slice(0, 2)), [loadKey.objects(C1, 'app', 'pg_catalog')]: ready([obj('pg_class', 'table', 'pg_catalog')]) };
     const open = new Set([nodeKey.connection(C1)]);
