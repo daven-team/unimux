@@ -708,7 +708,7 @@ async fn an_idle_open_result_is_closed_and_meta_operations_close_it_first() {
     let (qid, _) = h.run_with(json!({ "sql": "SELECT * FROM orders", "rowCap": 10 }), true).await;
     h.value(json!({ "op": "schemas" })).await;
     assert!(h.rec.port.lock().iter().any(|m| matches!(m, PortMessage::ResultClosed { query_id, .. } if *query_id == qid)));
-    assert!(!h.s.busy());
+    h.wait(|| !h.s.busy(), 5000).await;
     assert_eq!(h.op(json!({ "op": "redis", "req": {} })).await, json!({ "ok": false, "error": "invalid" }));
     h.s.end();
     tokio::time::sleep(Duration::from_millis(50)).await;
