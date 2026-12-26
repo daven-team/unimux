@@ -23,7 +23,7 @@
 @container cell-card (max-height: 170px) or (max-width: 220px) {
   .cell-card__media { display: none; }
   .cell-card__column { gap: var(--space-3); padding: var(--space-3); }
-  .cell-card__title { font-size: var(--text-md); }
+  .cell-card__title { flex-direction: column; gap: var(--space-3); font-size: var(--text-md); }
   .cell-card__text { font-size: var(--text-sm); }
 }
 @container cell-card (max-height: 110px) {

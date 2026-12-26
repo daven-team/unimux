@@ -94,6 +94,8 @@ html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
    one ends with an ellipsis (its full text is the title). */
 .terminal-cell .cell-head .cell-state,
 .terminal-cell .cell-head .cell-restart { flex: 0 1 auto; max-width: 52%; min-width: 0; }
+.terminal-cell .cell-head .cell-state,
+.terminal-cell .cell-head .cell-turn-time { margin-right: var(--space-2); }
 .terminal-cell .cell-head .cell-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .terminal-cell .cell-head .cell-state[data-state='question'],
 .terminal-cell .cell-head .cell-state[data-state='permission'] { color: var(--status-waiting); }
