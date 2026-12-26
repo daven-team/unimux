@@ -1,7 +1,6 @@
 /* The Dashboard page: the grid of cards and what the cards show; the page is a PageFrame, cards, chips, tabs, menus and charts come from ui/. */
 .dash-view > .ui-page__head > .ui-page__tabs > .ui-tabs__tab { max-width: 240px; }
 .dash-note { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin: 0; color: var(--text-secondary); }
-.ui-page__empty .dash-note { justify-content: center; }
 
 .dash-grid {
   display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 136px; grid-auto-flow: dense; gap: var(--space-6);

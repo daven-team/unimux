@@ -174,7 +174,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz' },
       { id: 'trustedFolders', page: 'trustedFolders', titleKey: 'Zaufane foldery', feature: 'agentMode' },
       { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', keywords: ['Linki otwierane bez pytania'], isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
-      { id: 'scripts', titleKey: 'Pulpit', keywords: ['skrypt', 'odświeżanie', 'Skrypty odświeżania', 'Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard', open: () => void import('../shell/railView').then((m) => m.openRailView('dashboard')) },
+      { id: 'scripts', titleKey: 'Skrypty odświeżania', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard', open: () => void import('../shell/railView').then((m) => m.openRailView('dashboard')) },
       { id: 'routinesEnabled', titleKey: 'Automatyzacje', keywords: ['Uruchamiaj zadania z harmonogramu', 'Harmonogram', 'Przepływy pracy'], feature: 'agentMode', open: () => void import('../shell/railView').then((m) => m.openRailView('workflows')) },
       { id: 'skills', titleKey: 'Umiejętności', keywords: ['Kopie dla innych CLI'], feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
       { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają', keywords: ['Funkcje PostgreSQL, które zawsze pytają o zgodę', 'Baza danych', 'Bazy danych'] },

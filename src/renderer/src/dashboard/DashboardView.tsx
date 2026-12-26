@@ -19,7 +19,7 @@ import { CARDS_TAB, dashboardRequests } from './dashboardRequests';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
 import { PageView } from './PageView';
-import { PausedNote, PAUSED, pauseAll, useAllPaused } from './pause';
+import { usePause } from './pause';
 import { projectNames } from './ProjectName';
 import './dashboard.css';
 
@@ -181,30 +181,10 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
 
   // ---- the pause of every script ----
 
-  const isPaused = useAllPaused();
-  const hasScripts = cards.some((card) => card.refresh);
-  const frame = useRef<HTMLElement>(null);
-  const hasResumed = useRef(false);
-  function pause(): void {
-    pauseAll(true);
-    setSaid(tr(PAUSED));
-  }
-  function resume(): void {
-    pauseAll(false);
-    setSaid(tr('Karty znów się odświeżają.'));
-    hasResumed.current = true;
-  }
-  // The button that did it went with the note, and "..." too when it has nothing more to offer.
-  useEffect(() => {
-    if (isPaused || !hasResumed.current) return;
-    hasResumed.current = false;
-    if (!frame.current?.contains(document.activeElement)) frame.current?.querySelector<HTMLElement>('.ui-page__buttons button, textarea')?.focus({ preventScroll: true });
-  });
-  const paused = isPaused ? <PausedNote onResume={resume} /> : null;
+  const pause = usePause(setSaid);
   const more: MenuItem[] = [
-    ...(hasScripts ? [{ id: 'scripts', label: tr('Skrypty odświeżania'), icon: 'terminal', testId: 'dashboard-scripts', onSelect: () => setDialog('scripts') } satisfies MenuItem] : []),
-    ...(isPaused ? [{ id: 'resume', label: tr('Wznów odświeżanie'), icon: 'play', testId: 'dashboard-resume-all', onSelect: resume } satisfies MenuItem]
-      : hasScripts ? [{ id: 'pause', label: tr('Wstrzymaj odświeżanie'), icon: 'pause', testId: 'dashboard-pause-all', onSelect: pause } satisfies MenuItem] : []),
+    ...(cards.some((card) => card.refresh) ? [{ id: 'scripts', label: tr('Skrypty odświeżania'), icon: 'terminal', testId: 'dashboard-scripts', onSelect: () => setDialog('scripts') } satisfies MenuItem] : []),
+    pause.item,
   ];
 
   const tabs: TabDef[] = [
@@ -215,18 +195,17 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
   let state: PageState | null = null;
   if (isEmpty) {
     const art = <PageArt name="dashboard" />;
-    const notes = damaged || paused ? <>{damaged}{paused}</> : undefined;
     // While nothing can be written, agents cannot add cards either: no use asking for one.
     if (readOnly) state = { kind: 'empty', title: tr('Pulpit jest pusty'), art };
-    else if (!projectId) state = { kind: 'noProject', title: tr('Co chcesz mieć na oku?'), art, content: notes, action: { label: tr('Otwórz folder'), icon: 'folder', testId: 'dashboard-open-folder', onClick: () => void createProject() } };
-    else state = { kind: 'empty', title: tr('Co chcesz mieć na oku?'), art, content: <>{notes}<AddCard projectId={projectId} /></> };
+    else if (!projectId) state = { kind: 'noProject', title: tr('Wybierz folder, w którym mają pracować agenci'), art, action: { label: tr('Otwórz folder'), icon: 'folder', testId: 'dashboard-open-folder', onClick: () => void createProject() } };
+    else state = { kind: 'empty', title: tr('Co chcesz mieć na oku?'), art, content: <AddCard projectId={projectId} /> };
   }
 
   return (
     <>
       <div role="status" className="sr-only" data-testid="dashboard-status">{said}</div>
       <PageFrame
-        ref={frame}
+        ref={pause.frame}
         className="dash-view"
         testId="dashboard-view"
         title={tr('Pulpit')}
@@ -237,9 +216,8 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
         primary={projectId ? { label: tr('Dodaj'), icon: 'plus', testId: 'dashboard-add', onClick: () => setDialog('add') } : undefined}
         more={more}
         moreTestId="dashboard-more"
+        notice={damaged || pause.note ? <>{damaged}{pause.note}</> : undefined}
       >
-        {damaged}
-        {paused}
         {requests.length > 0 && <Suspense fallback={null}><RequestRows dashboard={dashboard} tab={tab} onTab={setTab} onWords={setSaid} /></Suspense>}
         {page ? <PageView key={page.id} page={page} projectName={projects.get(page.projectId ?? '')} readOnly={readOnly} />
           : cards.length > 0 && <CardGrid cards={cards} projects={projects} readOnly={readOnly} />}
@@ -256,13 +234,24 @@ const LOADING = (
   </div>
 );
 
-export function DashboardView() {
+/** Before the dashboard is read, and when it cannot be: the pause of the scripts does not depend on it. */
+function UnreadDashboard() {
   const { tr } = useI18n();
-  const dashboard = useDashboard();
   const failed = useDashboardFailed();
-  if (dashboard) return <DashboardBody dashboard={dashboard} />;
+  const [said, setSaid] = useState('');
+  const pause = usePause(setSaid);
   const state: PageState = failed ? { kind: 'error', onRetry: () => { void loadDashboard(); } } : { kind: 'loading', shape: LOADING };
-  return <PageFrame className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} />;
+  return (
+    <>
+      <div role="status" className="sr-only" data-testid="dashboard-status">{said}</div>
+      <PageFrame ref={pause.frame} className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} more={[pause.item]} moreTestId="dashboard-more" notice={pause.note} />
+    </>
+  );
+}
+
+export function DashboardView() {
+  const dashboard = useDashboard();
+  return dashboard ? <DashboardBody dashboard={dashboard} /> : <UnreadDashboard />;
 }
 
 export default DashboardView;

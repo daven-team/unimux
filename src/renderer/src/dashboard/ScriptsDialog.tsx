@@ -1,6 +1,6 @@
 // The scripts that refresh the cards, from "..." of the Dashboard, with what the user allowed. Agents add the scripts; here the
 // user can only pause, run and allow them.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { intervalText, type ScriptInfo } from '../../../shared/dashboard';
 import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
@@ -8,7 +8,7 @@ import { useStore } from '../store';
 import { Badge, Button, Dialog, EmptyState, IconButton, Item, PanelList, Skeleton, Tooltip, type Tone } from '../ui';
 import { refreshNow, useDashboard, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
-import { useAllPaused } from './pause';
+import { PausedNote, pauseAll, useAllPaused } from './pause';
 import { commandText, failReason } from './scriptText';
 import { useScripts } from './useScripts';
 import './dashboard.css';
@@ -48,7 +48,7 @@ function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; 
       title={<span title={script.cardTitle}>{script.cardTitle}</span>}
       description={<>
         <span className="dash-script-line">
-          {[script.ownerLabel, tr('co {interval}', { interval: intervalText(script.everySeconds, language) }), stopped ? tr('Odświeżanie wstrzymane') : ''].filter(Boolean).join(' \u00b7 ')}
+          {[script.ownerLabel, tr('co {interval}', { interval: intervalText(script.everySeconds, language) }), paused ? tr('Odświeżanie wstrzymane') : ''].filter(Boolean).join(' \u00b7 ')}
         </span>
         <Tooltip content={command}><code className="dash-script-line dash-script-command">{command}</code></Tooltip>
         <LastRun script={script} now={now} />
@@ -98,8 +98,15 @@ export function ScriptsDialog({ onClose }: { onClose: () => void }) {
     () => scripts?.map((script) => ({ ...script, ownerLabel: cardOwner(script, s, sessionTitles, threads, tr, nameOf, routines).label })) ?? null,
     [scripts, s, sessionTitles, threads, tr, nameOf, routines],
   );
+  const body = useRef<HTMLDivElement>(null);
+  const resume = (): void => {
+    // The button goes with its line.
+    body.current?.closest<HTMLElement>('.ui-dialog')?.focus();
+    pauseAll(false);
+  };
   return (
     <Dialog open size="lg" title={tr('Skrypty odświeżania')} testId="dialog-dashboard-scripts" onClose={onClose}>
+      <div ref={body}>{allPaused && <PausedNote testId="dashboard-scripts-paused" resumeTestId="dashboard-scripts-resume" onResume={resume} />}</div>
       {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} />
         : failed ? <p className="dash-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}
     </Dialog>

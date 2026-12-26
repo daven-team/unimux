@@ -19,6 +19,4 @@ export const dashboardCalmMessages = {
   'Skrypty znów działają.': ['The scripts run again.', 'Die Skripte laufen wieder.', 'Los scripts vuelven a funcionar.', 'Les scripts fonctionnent à nouveau.', 'Os scripts voltam a funcionar.'],
   // Why the script of an automation did not run.
   'Skrypty są wstrzymane. Wznów je na stronie Pulpit.': ['Scripts are paused. Resume them on the Dashboard page.', 'Skripte sind pausiert. Setze sie auf der Seite Dashboard fort.', 'Los scripts están en pausa. Reanúdalos en la página Panel.', 'Les scripts sont en pause. Reprenez-les sur la page Tableau de bord.', 'Os scripts estão em pausa. Retome-os na página Painel.'],
-  'Karty znów się odświeżają.': ['The cards refresh again.', 'Die Karten werden wieder aktualisiert.', 'Las tarjetas vuelven a actualizarse.', 'Les cartes s’actualisent à nouveau.', 'Os cartões voltam a atualizar-se.'],
-  'Skrypty są wstrzymane na Pulpicie.': ['Scripts are paused on the Dashboard.', 'Skripte sind auf dem Dashboard angehalten.', 'Los scripts están en pausa en el Panel.', 'Les scripts sont en pause dans le Tableau de bord.', 'Os scripts estão em pausa no Painel.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

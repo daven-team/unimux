@@ -55,6 +55,8 @@ export type PageFrameProps = CommonProps & NativeSectionProps & {
   /** Data of a newer version, a folder that cannot be written: one quiet line, and no button that would fail (the way to a
    *  project or a sign-in stays). */
   readOnly?: string | null;
+  /** Lines about the page over whatever it shows, in every state: that something is paused, with the way back. */
+  notice?: ReactNode;
   /** `list` 760 px, `wide` 1080 px, `full` as wide as the work. */
   width?: 'list' | 'wide' | 'full';
   /** Without a state the page shows its children. */
@@ -74,7 +76,7 @@ function Loading({ shape }: { shape?: ReactNode }) {
   );
 }
 
-export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, width = 'wide', state, children, testId, className, ref, ...rest }: PageFrameProps) {
+export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, notice, width = 'wide', state, children, testId, className, ref, ...rest }: PageFrameProps) {
   const tr = useUiText();
   const empty = state && state.kind !== 'loading' && state.kind !== 'error' ? state : null;
   const isBlocked = state?.kind === 'noProject' || state?.kind === 'signedOut';
@@ -95,6 +97,7 @@ export function PageFrame({ title, tabs, controls, primary, more, moreTestId, re
         {tabs && tabs.tabs.length > 1 ? <Tabs {...tabs} className="ui-page__tabs" /> : null}
         {readOnly ? <p className="ui-page__note"><Icon name="info" size={14} />{readOnly}</p> : null}
       </header>
+      {notice != null ? <div className="ui-page__notice">{notice}</div> : null}
       {empty ? (
         <div className={cx('ui-page__empty', content != null && 'has-content')}>
           {empty.art}

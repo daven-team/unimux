@@ -94,13 +94,18 @@ describe('DashboardScriptsList', () => {
 });
 
 describe('the dialog', () => {
-  it('runs nothing while all are paused, and says so', async () => {
-    scripts.mockResolvedValue([script()]);
+  it('runs nothing while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
+    scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true })]);
     mounted = await mount(scriptsDialog());
-    expect([row('a').textContent!.includes(en('Odświeżanie wstrzymane')), button('a', 'run')!.disabled]).toEqual([false, false]);
+    const note = () => shown().querySelector<HTMLElement>('[data-testid="dashboard-scripts-paused"]');
+    const saysPaused = () => ['a', 'b'].map((id) => row(id).textContent!.includes(en('Odświeżanie wstrzymane')));
+    expect([note(), button('a', 'run')!.disabled, ...saysPaused()]).toEqual([null, false, false, true]);
     await pauseAll(true);
-    expect([row('a').textContent!.includes(en('Odświeżanie wstrzymane')), button('a', 'run')!.disabled]).toEqual([true, true]);
+    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([true, false, true]);
+    expect(note()!.textContent).toContain(en('Odświeżanie kart i skrypty automatyzacji są wstrzymane.'));
     expect(await axeViolations(shown())).toEqual([]);
+    await click(note()!.querySelector('button'));
+    expect([store.getS().settings.dashboardScriptsPaused, note(), button('a', 'run')!.disabled, document.activeElement]).toEqual([undefined, null, false, shown()]);
   });
   it('runs, pauses and asks for one script', async () => {
     scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true }), script({ cardId: 'c', consent: 'missing' }), script({ cardId: 'd', consent: 'missing', paused: true })]);

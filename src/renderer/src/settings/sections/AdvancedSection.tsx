@@ -77,7 +77,7 @@ export function AdvancedSection() {
       </SettingRow>
       {flags.agentMode && <SettingLink rowId="trustedFolders" title={tr('Zaufane foldery')} value={count(folders?.length)} page="trustedFolders" />}
       {hosts > 0 && <SettingLink rowId="links-opened-without-asking" title={tr('Zaufane strony')} value={count(hosts)} page="trustedLinks" />}
-      {flags.dashboard && <SettingLink rowId="scripts" title={tr('Pulpit')} onOpen={() => openRailView('dashboard')} />}
+      {flags.dashboard && <SettingLink rowId="scripts" title={tr('Skrypty odświeżania')} onOpen={() => openRailView('dashboard')} />}
       {flags.agentMode && <SettingLink rowId="routinesEnabled" title={tr('Automatyzacje')} onOpen={() => openRailView('workflows')} />}
       {flags.agentMode && <SettingLink rowId="skills" title={tr('Umiejętności')} onOpen={openSkillsView} />}
       <SettingLink rowId="agent-sql-ask" title={tr('Zapytania SQL, które zawsze pytają')} value={settings.agentSqlAskFunctions?.length || undefined} page="sqlAsk" />
