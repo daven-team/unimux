@@ -130,6 +130,12 @@ fn every_action_is_unique_and_documented_by_its_group() {
     assert!(super::find("git", "push").unwrap().idempotent && super::find("ssh", "addHost").unwrap().idempotent);
 }
 
+/// Agents draw cards and pages of their own: what they read about the tool says how a state looks in unimux.
+#[test]
+fn the_dashboard_tool_says_how_to_show_a_state() {
+    assert!(schema::help("dashboard").unwrap().contains("Never put a coloured stripe on the side of a box"));
+}
+
 #[test]
 fn every_confirm_key_has_a_translation() {
     for key in confirm_keys() {

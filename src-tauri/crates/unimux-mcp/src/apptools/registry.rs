@@ -84,7 +84,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "dashboard",
-        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. You can change only what you added; all runs of a routine share theirs, so before adding, list and update what is there. help {topic:\"charts\"} explains the chart format. Refresh scripts: help {topic:\"dashboard-scripts\"}.",
+        intro: "Dashboard cards and pages you own; the user sees them on the Dashboard page. Cards: stat, numbers, chart, table, text. Pages: Markdown or HTML. Never put a coloured stripe on the side of a box: show state with a dot, an icon or a word. You can change only what you added; all runs of a routine share theirs, so before adding, list and update what is there. help {topic:\"charts\"} explains the chart format. Refresh scripts: help {topic:\"dashboard-scripts\"}.",
         example: "{\"action\":\"add\",\"title\":\"Open PRs\",\"request\":\"show open PRs\",\"size\":\"small\",\"body\":{\"kind\":\"stat\",\"value\":7,\"caption\":\"open pull requests\"}}",
     },
     GroupDef {
