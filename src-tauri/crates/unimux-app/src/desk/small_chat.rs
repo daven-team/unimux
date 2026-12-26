@@ -109,9 +109,10 @@ impl State {
         live.or(self.size).unwrap_or(SIZE)
     }
 
-    /// Whether a click elsewhere closes it.
+    /// Whether a click elsewhere closes it. While it is built and shown the keyboard may go and come back within a moment: that
+    /// is no click.
     fn goes(&self) -> bool {
-        self.is_open && !self.is_pinned && !self.is_busy
+        self.is_open && !self.has_keys && !self.is_pinned && !self.is_busy
     }
 
     /// The chat the user has in front of them there; `None` also while nothing changed.
@@ -769,6 +770,9 @@ mod tests {
             ctx.desk.chat.state.lock().goes()
         };
         assert!(goes(false, false));
+        ctx.desk.chat.state.lock().has_keys = true;
+        assert!(!ctx.desk.chat.state.lock().goes(), "it lost the keyboard only while it opened");
+        ctx.desk.chat.state.lock().has_keys = false;
         assert!(!goes(true, false), "pinned");
         assert!(!goes(false, true), "typed or on its way");
         ctx.desk.chat.closed();
