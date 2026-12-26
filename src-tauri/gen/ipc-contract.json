@@ -3942,10 +3942,15 @@
      "name": "mode",
      "type": "SendMode",
      "optional": false
+    },
+    {
+     "name": "byAgent",
+     "type": "true",
+     "optional": true
     }
    ],
    "returns": "Promise<ChatResult<{}>>",
-   "call": "t.invoke('chat:send', threadId, input, mode)"
+   "call": "t.invoke('chat:send', threadId, input, mode, byAgent)"
   },
   {
    "path": "chat.setQueue",
