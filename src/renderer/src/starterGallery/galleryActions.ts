@@ -3,7 +3,9 @@ import type { AgentDefinition, AgentEntry, CatalogErrorCode } from '../../../sha
 import type { SkillEntry } from '../../../shared/skills';
 import { openDraft, useAgentUi } from '../agent/agentUi';
 import { contentOf, draftKey } from '../agent/composerContent';
+import { openAgentSettings } from '../agent/openAgentSettings';
 import { request } from '../catalog/agentActions';
+import { openAgentEditor } from '../catalog/agentEditorHost';
 import { withSkillName } from '../catalog/skillsView';
 import { tr } from '../i18n';
 import { setAppMode } from '../shell/appModeActions';
@@ -38,6 +40,13 @@ export const addSkill = (item: StarterSkill, name: string, projectId: string | n
 export function startConversation(agentRef: string, projectId: string): void {
   setAppMode('agent');
   openDraft(agentRef, projectId);
+}
+
+/** Beside a chat with it, where all of it can be changed; without a project there is no chat. */
+export function editAgent(agentRef: string, projectId: string | null): void {
+  if (projectId === null) return openAgentEditor({ agentRef, projectId: '' });
+  setAppMode('agent');
+  openAgentSettings(agentRef, projectId);
 }
 
 /** By composer: the request that was put there last. */

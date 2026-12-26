@@ -50,7 +50,7 @@ export function usePermission(provider: ProviderId, wanted: PermissionLevel, onC
 
   async function choose(next: PermissionLevel): Promise<void> {
     if (next === level && (saved === undefined || saved === next || asksNobody(transport))) return;
-    if (next !== 'full' || await confirmFullAccess(confirm)) onChange(next);
+    if (next !== 'full' || await confirmFullAccess(confirm, saved !== undefined)) onChange(next);
   }
 
   const choices = permissionChoices().filter(({ value }) => value === level || !levels || levels.includes(value)).map(({ value, label }): MenuItem => ({
@@ -145,8 +145,8 @@ interface ModelProps {
   onChange: (choice: ModelChoice, provider: ProviderId) => void;
 }
 
-/** What a chat runs, the same in its head and in the tab `Agent`. */
-export function ThreadModel({ thread, form, testId, openKey, onChange }: ModelProps & { thread: ChatThread; openKey?: string }) {
+/** What a chat runs, the same in its head and in the tab `Agent`. It stays with its provider: `offers` are others for what comes after it. */
+export function ThreadModel({ thread, form, testId, openKey, offers, onChange }: ModelProps & { thread: ChatThread; openKey?: string; offers?: (provider: ProviderId) => boolean }) {
   const isReady = useThreadValue(thread.id, (m) => m.caps !== null);
   const reported = useThreadValue(thread.id, (m) => m.model);
   return (
@@ -156,6 +156,7 @@ export function ThreadModel({ thread, form, testId, openKey, onChange }: ModelPr
       choice={{ model: thread.model, effort: thread.effort ?? null }}
       reported={reported}
       isReady={isReady}
+      offers={offers}
       disabled={thread.archived || isStarting(thread)}
       openKey={openKey}
       testId={testId}

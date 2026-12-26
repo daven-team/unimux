@@ -32,6 +32,7 @@
 .agent-panel__toggle.ui-button { margin-left: calc(-1 * var(--space-4)); }
 .agent-panel__toggle .ui-icon { margin-right: var(--space-3); }
 .agent-panel__toggle .ui-icon.is-open { transform: rotate(90deg); }
+.agent-panel__more, .agent-panel__open { scroll-margin-bottom: var(--space-5); }
 .agent-panel__more { display: flex; flex-direction: column; align-items: flex-start; padding-top: var(--space-2); }
 .agent-panel__more > .ui-button { max-width: 100%; margin-left: calc(-1 * var(--space-4)); }
 
@@ -40,4 +41,14 @@
 .agent-panel--writing > .text-code-editor { flex: 1; min-height: 0; }
 .agent-panel__writing-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); }
 .agent-panel__notice { padding: 0 var(--space-5); }
+/* It stays in sight: the rows at the end are used too while something could not be saved. */
+.agent-panel__notice--over { position: sticky; top: 0; z-index: var(--z-sticky); padding: 0; border-radius: var(--radius-lg); background: var(--avatar-ground); }
 .agent-panel__foot { display: flex; justify-content: flex-end; padding: 0 var(--space-5); }
+
+/* In a low window the rows need the room. */
+@media (max-height: 560px) {
+  .agent-panel__who { padding-top: 0; }
+  .agent-panel__face--own.ui-button { width: 56px; height: 56px; }
+  .agent-panel__face :is(.agent-avatar, .agent-face) { width: 40px; height: 40px; }
+  .agent-panel__pencil { right: 0; bottom: 0; }
+}

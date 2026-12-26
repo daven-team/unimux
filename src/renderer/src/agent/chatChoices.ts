@@ -15,11 +15,14 @@ import { agentTransportOf } from './composerLogic';
 import { asksNobody, lastTurn, levelOn } from './headerLogic';
 import { chatWire } from './wire';
 
-/** Asks before an agent gets full access. */
-export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
+/** Asks before an agent gets full access. `isForFile`: its file changes too, and with it every chat and automation to come. */
+export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolean>, isForFile = false): Promise<boolean> {
   return confirm({
     title: tr('Pełny dostęp'),
-    message: tr('Pełny dostęp pozwala agentowi uruchamiać polecenia i zmieniać pliki bez pytania, także poza projektem.'),
+    message: [
+      tr('Pełny dostęp pozwala agentowi uruchamiać polecenia i zmieniać pliki bez pytania, także poza projektem.'),
+      ...(isForFile ? [tr('Dotyczy też nowych czatów z tym agentem i jego automatyzacji.')] : []),
+    ].join('\n\n'),
     confirmLabel: tr('Włącz pełny dostęp'),
     tone: 'danger',
     cautious: true,
@@ -86,8 +89,8 @@ function moveDraft(draft: DraftThread, provider: ProviderId, choice: ModelChoice
 export const mayGoTo = (agent: Pick<AgentSummary, 'builtin' | 'scope'>, provider: ProviderId): boolean =>
   (agent.builtin ? !isCustomOrEndpointKey(provider) : agent.scope !== 'project' || !asksNobody(agentTransportOf(provider)));
 
-/** Another model, maybe of another provider, for a chat that has not begun; whether it has it now. */
-export async function setDraftModel(draft: DraftThread, agent: AgentSummary, choice: ModelChoice, next: ProviderId): Promise<boolean> {
+/** Another model, maybe of another provider, for a chat that has not begun; whether it has it now. `isForFile`: the file of its agent gets it too. */
+export async function setDraftModel(draft: DraftThread, agent: AgentSummary, choice: ModelChoice, next: ProviderId, isForFile = false): Promise<boolean> {
   const provider = draft.provider ?? agent.provider;
   if (next === provider) {
     changeDraft(draft, choice);
@@ -95,7 +98,7 @@ export async function setDraftModel(draft: DraftThread, agent: AgentSummary, cho
   }
   const level = permissionOfDraft(draft) ?? 'ask';
   const isRaised = levelOn(agentTransportOf(next), level) === 'full' && levelOn(agentTransportOf(provider), level) !== 'full';
-  if (isRaised && !await confirmFullAccess(requestConfirm)) return false;
+  if (isRaised && !await confirmFullAccess(requestConfirm, isForFile)) return false;
   // A picture that is still being read would stay behind.
   if (isAdding(contentOf(draftKey(draft)))) await whenAdded(draftKey(draft));
   // The user sent it meanwhile: it goes to the one it was written to.

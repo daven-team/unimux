@@ -12,6 +12,7 @@ import { tr } from '../i18n';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
 import { moveToBin, request, say } from './agentActions';
+import { forgetTyped } from './agentFile';
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
@@ -143,6 +144,7 @@ export const removeAgent = (agentRef: string, confirm: Confirm): Promise<boolean
     return false;
   }
   dropBegun(agentRef, begun);
+  forgetTyped(agentRef);
   // A session may take its time to stop, and nobody has to wait for that.
   void archiveChats(agentRef);
   return true;
@@ -162,6 +164,7 @@ export const removeFromList = ({ agentRef, name }: Pick<AgentSummary, 'agentRef'
     tone: 'danger',
   })) return false;
   dropBegun(agentRef, begun);
+  forgetTyped(agentRef);
   const isAll = await archiveChats(agentRef);
   if (isAll) toast(tr('Czaty z agentem {name} są w archiwum.', { name }));
   return isAll;

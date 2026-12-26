@@ -10,8 +10,9 @@ import { getThread, listThreads } from './threadIndex';
 function showChatWith(agentRef: string, projectId: string): void {
   const isIts = (chat: { agentRef: string; projectId: string } | null | undefined): boolean => chat?.agentRef === agentRef && chat.projectId === projectId;
   const { visibleThreadId, draft } = useAgentUi.getState();
-  // A page may cover it.
-  if (visibleThreadId && isIts(getThread(visibleThreadId))) return openThread(visibleThreadId);
+  const front = visibleThreadId ? getThread(visibleThreadId) : undefined;
+  // A page may cover it. In an archived one the model cannot be changed.
+  if (front && isIts(front) && !front.archived) return openThread(front.id);
   if (isIts(draft)) return showTerminalTabs();
   const [last] = listThreads({ agentRef, projectId });
   if (last) openThread(last.id);
@@ -22,7 +23,7 @@ export function openAgentSettings(agentRef: string, projectId: string): void {
   // No chat starts from a broken file.
   if (findAgent(agentRef)?.broken) return openAgentEditor({ agentRef, projectId });
   showChatWith(agentRef, projectId);
-  // The panel is what was asked for, also where it lies over the chat.
+  // The panel is what was asked for, also where it lies over the chat: it gets the focus, not the composer.
   useAgentUi.setState({ isChatWanted: false });
-  openRight('agent');
+  openRight('agent', true);
 }

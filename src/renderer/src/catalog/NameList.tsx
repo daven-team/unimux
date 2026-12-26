@@ -1,4 +1,5 @@
 /** Names an agent gets something by (skills, servers, other agents) as chips, with a list to add one from. */
+import { useLayoutEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 import { Chip } from '../ui/Chip';
 import { Field } from '../ui/Field';
@@ -13,16 +14,31 @@ export interface NameChoiceProps {
   testId: string;
   /** Names the list to add from where no label stands over it. */
   ariaLabel?: string;
+  /** The name that had the focus was removed, and nothing here can take it. */
+  onEmptied?: () => void;
 }
 
-export function NameChoice({ names, options, onChange, testId, ariaLabel }: NameChoiceProps) {
+export function NameChoice({ names, options, onChange, testId, ariaLabel, onEmptied }: NameChoiceProps) {
   const { tr } = useI18n();
   const left = options.filter((name) => !names.includes(name));
+  const box = useRef<HTMLDivElement>(null);
+  const removed = useRef<{ name: string; at: number } | null>(null);
+  // The button goes with its name, maybe only after the file was written: the next one takes the focus, unless it is somewhere else by then.
+  useLayoutEffect(() => {
+    const last = removed.current;
+    if (!last || names.includes(last.name)) return;
+    removed.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const buttons = box.current!.querySelectorAll<HTMLElement>('.ui-chip__remove');
+    const next = buttons[Math.min(last.at, buttons.length - 1)] ?? box.current!.querySelector<HTMLElement>('button');
+    if (next) next.focus();
+    else onEmptied?.();
+  });
   return (
-    <>
+    <div ref={box} className="name-list">
       {names.length > 0 && (
         <div className="name-list__names">
-          {names.map((name) => {
+          {names.map((name, at) => {
             const isKnown = options.includes(name);
             return (
               <Chip
@@ -30,7 +46,7 @@ export function NameChoice({ names, options, onChange, testId, ariaLabel }: Name
                 tone={isKnown ? 'neutral' : 'warning'}
                 title={isKnown ? undefined : tr('Nie znaleziono: {name}', { name })}
                 removeLabel={tr('Usuń: {name}', { name })}
-                onRemove={() => onChange(names.filter((n) => n !== name))}
+                onRemove={() => { removed.current = { name, at }; onChange(names.filter((n) => n !== name)); }}
               >
                 {name}
               </Chip>
@@ -44,7 +60,7 @@ export function NameChoice({ names, options, onChange, testId, ariaLabel }: Name
           {left.map((name) => <option key={name} value={name}>{name}</option>)}
         </Select>
       )}
-    </>
+    </div>
   );
 }
 

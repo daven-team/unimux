@@ -1,19 +1,20 @@
 /**
  * The tab `Agent` of the right panel: the agent of the chat in front and, under it, what is known of that chat. Each row saves by
  * itself. An agent of the user has a file, and what is chosen here goes into it; the model and the permissions count for the open
- * chat too. A built-in agent, and one from the files of a project, get them for the chat alone, as in its head.
+ * chat too, but one that has begun keeps its provider. A built-in agent, and one from the files of a project, get them for the
+ * chat alone, as in its head.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import type { ChatThread, ModelChoice, PermissionLevel } from '../../../shared/chat';
-import type { ProviderId } from '../../../shared/providers';
+import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
 import { AgentAvatar } from '../agent/AgentAvatar';
-import type { AgentSummary } from '../agent/agentDirectory';
+import { BUILTIN, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, MAX_DISPLAY_NAME, MAX_TITLE } from '../agent/agentFace';
-import { useAgent, useDraftPermission, type DraftThread } from '../agent/agentUi';
+import { useAgent, useDraftChoice, useDraftPermission, type DraftThread } from '../agent/agentUi';
 import { DraftModel, ThreadModel, usePermission } from '../agent/ChatHeader';
-import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, setDraftModel, setThreadModel, setThreadPermission } from '../agent/chatChoices';
+import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, mayGoTo, setDraftModel, setThreadModel, setThreadPermission } from '../agent/chatChoices';
 import { draftKey, useComposerContent } from '../agent/composerContent';
 import { agentTransportOf } from '../agent/composerLogic';
 import { copyDiagnostics } from '../agent/diagnostics';
@@ -21,10 +22,13 @@ import { levelOn, PERMISSION_LABELS } from '../agent/headerLogic';
 import { deleteMedia } from '../agent/mediaSpace';
 import { hasUsage, ThreadCost } from '../agent/ThreadCost';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
+import type { TextCodeEditorApi } from '../components/TextCodeEditor';
 import { useI18n } from '../i18n';
 import { forgetChoice } from '../models/choice';
+import { useModelWords } from '../models/ModelPicker';
 import { askToDrop } from '../shell/askToDrop';
 import { matchesShortcut } from '../shortcuts';
+import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
@@ -40,7 +44,7 @@ import { agentMenu, copyAgent } from './agentActions';
 import { hasCliMode, startAgentInCell } from './agentCells';
 import { openAgentEditor } from './agentEditorHost';
 import {
-  agentDefaults, changeAgent, dropTyped, readAgentFile, reloadAgentFile, saveTyped, typeInto, useAgentFile, type AgentFile, type TypedField,
+  agentDefaults, changeAgent, conflictOf, dropTyped, readAgentFile, saveTyped, typeInto, useAgentFile, type AgentFile, type TypedField,
 } from './agentFile';
 import { BrokenFile } from './AgentFileProblem';
 import { formFromEntry, hexColor, isReadable, nameOf, permissionOptions, purposeOf, withModel, withProvider, type AgentForm } from './agentForm';
@@ -66,16 +70,24 @@ interface RowProps {
   controls?: string;
   disabled?: boolean;
   onClick: (row: HTMLElement) => void;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** A line with its value on the right, as the field of the model beside it. */
-function Row({ label, value, testId, popup, isOpen, controls, disabled, onClick }: RowProps) {
+function Row({ label, value, testId, popup, isOpen, controls, disabled, onClick, ref }: RowProps) {
   return (
-    <Button className="agent-row" iconRight={popup || isOpen !== undefined ? 'chevron-down' : 'chevron-right'} aria-haspopup={popup} aria-expanded={isOpen} aria-controls={controls} disabled={disabled} testId={testId} onClick={(e) => onClick(e.currentTarget)}>
+    <Button ref={ref} className="agent-row" iconRight={popup || isOpen !== undefined ? 'chevron-down' : 'chevron-right'} aria-haspopup={popup} aria-expanded={isOpen} aria-controls={controls} disabled={disabled} testId={testId} onClick={(e) => onClick(e.currentTarget)}>
       <span className="agent-row__label">{label}</span>
       {value && <span className="agent-row__value">{value}</span>}
     </Button>
   );
+}
+
+/** What opens under its button is on the screen then, also at the end of a low panel. */
+function useInView(isOpen: boolean): Ref<HTMLDivElement> {
+  const part = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (isOpen) part.current?.scrollIntoView({ block: 'nearest' }); }, [isOpen]);
+  return part;
 }
 
 /** What was typed goes into the file once the field is left, also when it goes away with the chat. */
@@ -107,7 +119,7 @@ function NameField({ agentRef, file, form }: FileProps) {
   const { tr } = useI18n();
   return (
     <Field label={tr('Nazwa')}>
-      <Input value={file.typed.name?.text ?? nameOf(form)} maxLength={MAX_DISPLAY_NAME} onChange={(text) => typeInto(agentRef, 'name', text)} testId="agent-panel-name" {...useTypedField(agentRef, 'name')} />
+      <Input value={file.typed.name?.text ?? nameOf(form)} maxLength={MAX_DISPLAY_NAME} onChange={(text) => typeInto(agentRef, 'name', text)} testId="agent-panel-name" data-first-focus {...useTypedField(agentRef, 'name')} />
     </Field>
   );
 }
@@ -156,26 +168,49 @@ function SkillsRow({ agentRef, form, entry, projectId }: { agentRef: string; for
   const [isOpen, setOpen] = useState(false);
   /** `null` until they were read. */
   const [skills, setSkills] = useState<readonly SkillEntry[] | null>(null);
+  const [isFailed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  const row = useRef<HTMLButtonElement>(null);
+  const part = useInView(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     let last = 0;
     const read = () => {
       const mine = ++last;
-      window.mc.skills.list(projectId).then((list) => { if (mine === last) setSkills(list); }, () => undefined);
+      window.mc.skills.list(projectId).then(
+        (list) => { if (mine === last) { setSkills(list); setFailed(false); } },
+        () => { if (mine === last) setFailed(true); },
+      );
     };
     read();
     const off = window.mc.on('skills:changed', read);
     return () => { last = -1; off(); };
-  }, [isOpen, projectId]);
+  }, [isOpen, projectId, tries]);
   const { options, notes } = skillChoice(form, entry, skills ?? []);
+
+  /** Only what the user did: the row may be older than the file while an earlier change is on its way. */
+  function choose(names: readonly string[]): void {
+    const added = names.filter((name) => !form.skills.includes(name));
+    const removed = form.skills.filter((name) => !names.includes(name));
+    void changeAgent(agentRef, (now) => ({ ...now, skills: [...now.skills.filter((name) => !removed.includes(name) && !added.includes(name)), ...added] }));
+  }
+
+  function retry(): void {
+    setFailed(false);
+    setTries(tries + 1);
+    row.current?.focus();
+  }
+
   return (
     <>
-      <Row label={tr('Umiejętności')} value={String(form.skills.length)} testId="agent-panel-skills" isOpen={isOpen} controls={isOpen ? id : undefined} onClick={() => setOpen(!isOpen)} />
-      {isOpen && skills && (
-        <div id={id} className="agent-panel__open" role="group" aria-label={tr('Umiejętności')}>
-          <NameChoice names={form.skills} options={options} ariaLabel={tr('Umiejętności')} testId="agent-panel-skill" onChange={(names) => void changeAgent(agentRef, (now) => ({ ...now, skills: names }))} />
-          {options.length === 0 && form.skills.length === 0 && <p className="agent-panel__note">{tr('Nie ma jeszcze umiejętności')}</p>}
-          {notes.map((note) => <p key={note} className="agent-panel__note">{note}</p>)}
+      <Row ref={row} label={tr('Umiejętności')} value={String(form.skills.length)} testId="agent-panel-skills" isOpen={isOpen} controls={isOpen ? id : undefined} onClick={() => setOpen(!isOpen)} />
+      {isOpen && (
+        <div ref={part} id={id} className="agent-panel__open" role="group" aria-label={tr('Umiejętności')}>
+          <NameChoice names={form.skills} options={options} ariaLabel={tr('Umiejętności')} testId="agent-panel-skill" onChange={choose} onEmptied={() => row.current?.focus()} />
+          {isFailed && <Problem testId="agent-panel-skills-error" action={{ label: tr('Spróbuj ponownie'), onClick: retry }}>{tr('Nie udało się odczytać ani zapisać plików umiejętności.')}</Problem>}
+          {skills && options.length === 0 && form.skills.length === 0 && <p className="agent-panel__note">{tr('Nie ma jeszcze umiejętności')}</p>}
+          {/* Until the list was read, none of them would seem to be here. */}
+          {skills && notes.map((note) => <p key={note} className="agent-panel__note">{note}</p>)}
         </div>
       )}
     </>
@@ -184,14 +219,28 @@ function SkillsRow({ agentRef, form, entry, projectId }: { agentRef: string; for
 
 const firstLine = (text: string): string => text.split('\n').map((line) => line.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? '';
 
+interface InstructionsProps {
+  agentRef: string;
+  /** What the file says. */
+  written: string;
+  typed: string | undefined;
+  /** Not while the file cannot take them. */
+  canSave: boolean;
+  /** The user opened them now, so the cursor goes there. */
+  takesFocus: boolean;
+  notice: ReactNode;
+  onApi: (editor: TextCodeEditorApi | null) => void;
+  onClose: () => void;
+}
+
 /** The instructions over the whole panel; they are saved by their button. */
-function Instructions({ agentRef, file, form, notice, onClose }: FileProps & { notice: ReactNode; onClose: () => void }) {
+function Instructions({ agentRef, written, typed, canSave, takesFocus, notice, onApi, onClose }: InstructionsProps) {
   const { tr } = useI18n();
   const [isSaving, setSaving] = useState(false);
-  const typed = file.typed.instructions;
+  const isTyped = typed !== undefined;
 
   async function save(): Promise<void> {
-    if (isSaving) return;
+    if (isSaving || !isTyped || !canSave) return;
     setSaving(true);
     const isSaved = await saveTyped(agentRef, 'instructions');
     setSaving(false);
@@ -199,7 +248,7 @@ function Instructions({ agentRef, file, form, notice, onClose }: FileProps & { n
   }
 
   async function back(): Promise<void> {
-    if (typed && !await askToDrop()) return;
+    if (isTyped && !await askToDrop()) return;
     dropTyped(agentRef, 'instructions');
     onClose();
   }
@@ -219,8 +268,8 @@ function Instructions({ agentRef, file, form, notice, onClose }: FileProps & { n
         <h3 className="agent-panel__title">{tr('Instrukcje')}</h3>
       </div>
       {notice && <div className="agent-panel__notice">{notice}</div>}
-      <LazyTextCodeEditor value={typed?.text ?? form.instructions} language="markdown" autoFocus ariaLabel={tr('Instrukcje')} onChange={(text) => typeInto(agentRef, 'instructions', text)} />
-      <div className="agent-panel__foot"><Button variant="primary" loading={isSaving} keepsFocus disabled={!typed} testId="agent-panel-save" onClick={() => void save()}>{tr('Zapisz')}</Button></div>
+      <LazyTextCodeEditor value={typed ?? written} language="markdown" autoFocus={takesFocus} ariaLabel={tr('Instrukcje')} onApi={onApi} onChange={(text) => typeInto(agentRef, 'instructions', text)} />
+      <div className="agent-panel__foot"><Button variant="primary" loading={isSaving} keepsFocus disabled={!isTyped || !canSave} testId="agent-panel-save" onClick={() => void save()}>{tr('Zapisz')}</Button></div>
     </div>
   );
 }
@@ -230,12 +279,13 @@ function Advanced({ children }: { children: ReactNode }) {
   const { tr } = useI18n();
   const id = useId();
   const [isOpen, setOpen] = useState(false);
+  const part = useInView(isOpen);
   return (
     <div className="agent-panel__advanced">
       <Button variant="ghost" size="sm" className="agent-panel__toggle" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="agent-panel-advanced" onClick={() => setOpen(!isOpen)}>
         <Icon name="chevron-right" size={12} className={cx(isOpen && 'is-open')} />{tr('Zaawansowane')}
       </Button>
-      {isOpen && <div id={id} className="agent-panel__more">{children}</div>}
+      {isOpen && <div ref={part} id={id} className="agent-panel__more">{children}</div>}
     </div>
   );
 }
@@ -257,10 +307,28 @@ function BrokenAgent({ entry, projectId }: { entry: AgentEntry; projectId: strin
   );
 }
 
-/** `wanted`: the level of the chat; `null` while the file it comes from was not read yet. */
-function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { wanted: PermissionLevel | null; isStarting?: boolean }) {
+/** What the next chats with an agent start with, while this one runs on another provider. */
+function NewChats({ agentRef, projectId, provider }: { agentRef: string; projectId: string; provider: ProviderId }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
+  const agent = useAgent(agentRef);
+  const { name, effort } = useModelWords(agent.provider, useDraftChoice({ agentRef, projectId, model: null, permission: null }));
+  if (agent.provider === provider) return null;
+  const model = [providerDisplayName(agent.provider, settings), name, effort].filter(Boolean).join(', ');
+  return <p className="agent-panel__note" data-testid="agent-panel-new-chats">{tr('Nowe czaty z tym agentem: {model}', { model })}</p>;
+}
+
+/** One for a chat before and after its first message: what is open and being written stays. */
+function AgentPanel({ thread, draft }: Chat) {
   const { tr } = useI18n();
   const confirm = useConfirm();
+  const settings = useStore((st) => st.s.settings);
+  const draftLevel = useDraftPermission(draft);
+  /** `null` while the file it comes from was not read yet. */
+  const wanted = thread ? thread.permission : draftLevel;
+  // The thread that is being made has its level already.
+  const { starting } = useComposerContent(draft ? draftKey(draft) : '');
+  const isStarting = draft !== null && starting === true;
   const { agentRef, projectId } = thread ?? draft;
   const agent = useAgent(agentRef, thread?.provider ?? draft?.provider);
   const provider = thread?.provider ?? draft?.provider ?? agent.provider;
@@ -272,63 +340,99 @@ function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { want
   const saved = form && !isOfProject ? form : null;
 
   async function chooseModel(choice: ModelChoice, next: ProviderId): Promise<void> {
-    // A chat that was moved to another provider says nothing about the agent, until the user picks one more provider here.
-    const isForFile = saved !== null && (next === saved.provider || next !== provider);
-    if (!isForFile) return thread ? chooseThreadModel(thread, choice) : chooseDraftModel(draft, agent, choice, next);
-    // The chat may have full access already while the file does not: the question about the chat would not come.
+    if (!saved) return thread ? chooseThreadModel(thread, choice) : chooseDraftModel(draft, agent, choice, next);
+    // An empty chat asks by itself, but not when it has full access already. One that has begun does not move at all.
     const isFull = (id: ProviderId, level: PermissionLevel): boolean => levelOn(agentTransportOf(id), level) === 'full';
     const isRaised = isFull(next, saved.permission) && !isFull(saved.provider, saved.permission);
-    if (isRaised && isFull(provider, permission.level) && !await confirmFullAccess(confirm)) return;
-    if (!await (thread ? setThreadModel(thread, choice) : setDraftModel(draft, agent, choice, next))) return;
-    if (await changeAgent(agentRef, (now) => withModel(withProvider(now, next), choice.model ?? '', choice.effort ?? ''))) forgetChoice(agentRef);
+    if (isRaised && (thread || isFull(provider, permission.level)) && !await confirmFullAccess(confirm, true)) return;
+    const isStaying = thread !== null && next !== provider;
+    if (!isStaying && !await (thread ? setThreadModel(thread, choice) : setDraftModel(draft, agent, choice, next, true))) return;
+    if (!await changeAgent(agentRef, (now) => withModel(withProvider(now, next), choice.model ?? '', choice.effort ?? ''))) return;
+    forgetChoice(agentRef);
+    if (isStaying) toast(tr('Nowe czaty z tym agentem zaczną z {next}. Ten czat zostaje przy {provider}.', { next: providerDisplayName(next, settings), provider: providerDisplayName(provider, settings) }));
   }
 
-  function choosePermission(level: PermissionLevel): void {
+  async function choosePermission(level: PermissionLevel): Promise<void> {
     if (level !== permission.level) {
-      if (thread) void setThreadPermission(thread, level);
-      else changeDraft(draft, { permission: level });
+      if (!thread) changeDraft(draft, { permission: level });
+      else if (!await setThreadPermission(thread, level)) return;
     }
-    if (saved) void changeAgent(agentRef, (now) => ({ ...now, permission: level }));
+    if (saved) await changeAgent(agentRef, (now) => ({ ...now, permission: level }));
   }
 
-  const permission = usePermission(provider, wanted ?? 'ask', choosePermission, {
+  const permission = usePermission(provider, wanted ?? 'ask', (level) => void choosePermission(level), {
     levels: isOfProject ? permissionOptions('project', agentDefaults().permission) : undefined, saved: saved?.permission,
   });
 
   const isBroken = entry !== null && !entry.editable;
+  const isMissing = file.missing === 'notFound';
+  const conflict = conflictOf(file);
+  const panel = useRef<HTMLDivElement>(null);
+  const editor = useRef<TextCodeEditorApi | null>(null);
+
+  /** Puts the field that somebody else changed to what the file says. */
+  async function reload(field: TypedField): Promise<void> {
+    if (field === 'instructions' && !await askToDrop()) return;
+    dropTyped(agentRef, field);
+    await readAgentFile(agentRef);
+    // The button is gone with the notice.
+    if (field === 'instructions') editor.current?.focus();
+    else panel.current?.querySelector<HTMLElement>(`[data-testid="agent-panel-${field}"]`)?.focus();
+  }
+
   let notice: ReactNode = null;
-  if (failure?.code === 'conflict') {
-    notice = <Problem testId="agent-panel-conflict" action={{ label: tr('Wczytaj ponownie'), onClick: () => void reloadAgentFile(agentRef), testId: 'agent-panel-reload' }}>{tr('Plik zmienił się poza unimux.')}</Problem>;
+  if (conflict) {
+    notice = (
+      <Problem testId="agent-panel-conflict" action={{ label: tr('Wczytaj ponownie'), onClick: () => void reload(conflict), testId: 'agent-panel-reload' }}>
+        {tr('Plik zmienił się poza unimux.')} {tr('Twoje zmiany nie są zapisane. Wczytanie pliku je odrzuci.')}
+      </Problem>
+    );
   } else if (failure) {
     notice = <Problem testId="agent-panel-error" raw={failure.problems?.map(problemText).join('\n')}>{tr(ERRORS[failure.code])}</Problem>;
-  } else if (file.missing && file.missing !== 'notFound') {
+  } else if (file.missing && !isMissing) {
     notice = <Problem testId="agent-panel-error" action={{ label: tr('Spróbuj ponownie'), onClick: () => void readAgentFile(agentRef) }}>{tr(ERRORS[file.missing])}</Problem>;
   }
 
-  // The row that opened the instructions has the focus again once they are closed.
-  const rows = useRef<HTMLDivElement>(null);
-  // What was written there and not saved is what the user comes back to.
-  const [isOpened, setWriting] = useState(file.typed.instructions !== undefined);
-  const isWriting = form !== null && isOpened;
+  // What was written there and not saved is what the user comes back to; the focus stays where it is then.
+  const typed = file.typed.instructions?.text;
+  const [opened, setOpened] = useState<'byRow' | 'again' | null>(typed === undefined ? null : 'again');
+  // The file may be gone or broken for a moment: what was written stays on the screen.
+  const isWriting = opened !== null && (form !== null || typed !== undefined);
   const wasWriting = useRef(isWriting);
   useEffect(() => {
-    if (wasWriting.current && !isWriting) rows.current?.querySelector<HTMLElement>('[data-testid="agent-panel-instructions"]')?.focus();
+    // The row that opened the instructions has the focus again once they are closed.
+    if (wasWriting.current && !isWriting) panel.current?.querySelector<HTMLElement>('[data-testid="agent-panel-instructions"]')?.focus();
+    if (!isWriting) setOpened(null);
     wasWriting.current = isWriting;
   }, [isWriting]);
-  if (form && isWriting) return <Instructions agentRef={agentRef} file={file} form={form} notice={notice} onClose={() => setWriting(false)} />;
+  if (isWriting) {
+    return (
+      <Instructions
+        agentRef={agentRef}
+        written={form?.instructions ?? ''}
+        typed={typed}
+        canSave={form !== null && conflict !== 'instructions'}
+        takesFocus={opened === 'byRow'}
+        notice={isMissing ? <Problem testId="agent-panel-error">{tr('Nie ma już tego agenta')}</Problem> : isBroken ? <BrokenFile entry={entry} /> : notice}
+        onApi={(api) => { editor.current = api; }}
+        onClose={() => setOpened(null)}
+      />
+    );
+  }
 
   // The fields come at once with what they hold.
   if (!agent.builtin && !agent.gone && !entry && !file.missing) return <div className="agent-panel" data-testid="agent-panel" aria-busy="true" />;
 
-  const isGone = agent.gone || file.missing === 'notFound';
+  const isGone = agent.gone || isMissing;
   const state = isGone && !agent.builtin ? tr('Nie ma już tego agenta') : isOfProject ? tr('Z projektu') : null;
   const duplicate = () => openAgentEditor({ duplicateOf: agentRef, projectId });
   const model = { form: 'field' as const, testId: 'agent-panel-model', onChange: (choice: ModelChoice, next: ProviderId) => void chooseModel(choice, next) };
   return (
-    <div className="agent-panel" data-testid="agent-panel">
+    <div ref={panel} className="agent-panel" data-testid="agent-panel">
       {/* A broken file says itself what is wrong. */}
-      {!isBroken && notice}
+      {!isBroken && notice && <div className="agent-panel__notice agent-panel__notice--over">{notice}</div>}
       <div className="agent-panel__who">
+        <Face agent={agent} form={form} entry={entry} />
         {form && (
           <IconButton
             className="agent-panel__menu"
@@ -345,7 +449,6 @@ function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { want
             }))}
           />
         )}
-        <Face agent={agent} form={form} entry={entry} />
         {!form && <h3 className="agent-panel__name">{agent.name}</h3>}
         {state && <span className="agent-panel__state">{state}</span>}
       </div>
@@ -356,11 +459,12 @@ function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { want
         </>
       )}
       {isBroken && <BrokenAgent entry={entry} projectId={projectId} />}
-      <div ref={rows} className="agent-panel__rows">
-        {thread ? <ThreadModel thread={thread} {...model} /> : <DraftModel draft={draft} {...model} />}
+      <div className="agent-panel__rows">
+        {thread ? <ThreadModel thread={thread} offers={saved ? (id) => mayGoTo(agent, id) : undefined} {...model} /> : <DraftModel draft={draft} {...model} />}
+        {saved && saved.provider !== provider && <NewChats agentRef={agentRef} projectId={projectId} provider={provider} />}
         {wanted && <Row label={tr('Uprawnienia')} value={tr(PERMISSION_LABELS[permission.level])} testId="agent-panel-permission" popup="menu" disabled={isStarting} onClick={(row) => openMenuAt(row, permission.items)} />}
         {form && entry && <SkillsRow agentRef={agentRef} form={form} entry={entry} projectId={projectId} />}
-        {form && <Row label={tr('Instrukcje')} value={firstLine(form.instructions)} testId="agent-panel-instructions" onClick={() => setWriting(true)} />}
+        {form && <Row label={tr('Instrukcje')} value={firstLine(form.instructions)} testId="agent-panel-instructions" onClick={() => setOpened('byRow')} />}
       </div>
       {agent.builtin && !isGone && <Button className="agent-panel__own" testId="agent-panel-own" onClick={duplicate}>{tr('Zrób własnego na tej podstawie')}</Button>}
       {thread && (hasUsage(thread) || thread.worktree) && (
@@ -370,7 +474,8 @@ function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { want
             { label: tr('Zużycie'), value: hasUsage(thread) && <ThreadCost thread={thread} /> },
             // Only an agent with a worktree of its own works somewhere else than in the project folder.
             { label: tr('Gałąź'), value: thread.worktree?.branch },
-            { label: tr('Folder'), value: thread.worktree?.path },
+            // Its end tells the copy: it wraps and is never cut.
+            { label: tr('Folder'), value: thread.worktree && <>{thread.worktree.path}</> },
           ]} />
         </section>
       )}
@@ -385,16 +490,12 @@ function AgentPanel({ thread, draft, wanted, isStarting = false }: Chat & { want
   );
 }
 
-function DraftPanel({ draft }: { draft: DraftThread }) {
-  const wanted = useDraftPermission(draft);
-  // The thread that is being made has its level already.
-  const { starting } = useComposerContent(draftKey(draft));
-  return <AgentPanel thread={null} draft={draft} wanted={wanted} isStarting={starting} />;
-}
-
 /** One of the two is there while the tab shows. */
 export function AgentSettingsPanel({ thread, draft }: { thread: ChatThread | null; draft: DraftThread | null }) {
-  // Another agent starts with all of it closed, and what was typed about the last one goes into its file.
-  if (thread) return <AgentPanel key={thread.agentRef} thread={thread} draft={null} wanted={thread.permission} />;
-  return draft && <DraftPanel key={draft.agentRef} draft={draft} />;
+  const chat: Chat | null = thread ? { thread, draft: null } : draft && { thread: null, draft };
+  if (!chat) return null;
+  const { agentRef } = chat.thread ?? chat.draft;
+  // Another agent starts with all of it closed, and what was typed about the last one goes into its file. The built-in ones have
+  // nothing of the kind, and an empty chat goes from one to the other while its model is picked.
+  return <AgentPanel key={agentRef.startsWith(BUILTIN) ? BUILTIN : agentRef} {...chat} />;
 }

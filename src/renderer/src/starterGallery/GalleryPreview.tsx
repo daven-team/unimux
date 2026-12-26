@@ -8,7 +8,6 @@ import type { Step, Workflow } from '../../../shared/workflows';
 import { agentTransportOf } from '../agent/composerLogic';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentName, freeTitle, NAME_PROBLEM, shownName, TAKEN_PROBLEM } from '../catalog/agentForm';
-import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ERRORS } from '../catalog/problemText';
 import { SKILL_ERRORS } from '../catalog/skillActions';
 import { isSkillName } from '../catalog/skillsView';
@@ -23,7 +22,7 @@ import { Button, Callout, Dialog, Field, Input, SegmentedControl, Select } from 
 import { starterSkill } from './content';
 import { readStarterFile } from './content/starterFile';
 import { addedAgent, addedPrompt, addedWorkflow, agentDefinition, freeAgentName, workflowDraft, workflowSteps } from './drafts';
-import { addAgent, addSkill, startConversation, type AddedAgent } from './galleryActions';
+import { addAgent, addSkill, editAgent, startConversation, type AddedAgent } from './galleryActions';
 import type { StarterAgent, StarterFlow, StarterItem, StarterPrompt, StarterSkill } from './types';
 import { addedSkill, agentProviders, copyProviders, disabledSkill, neededSkill, type NeededSkill, type OwnItems } from './useOwnItems';
 
@@ -194,7 +193,7 @@ function AgentPreview({ item, own, projectId, onClose }: PreviewProps<StarterAge
       )}
       actions={added ? (
         <>
-          <Button testId="gallery-edit" onClick={() => { onClose(); openAgentEditor({ agentRef: added.agentRef, projectId: projectId ?? '' }); }}>{tr('Edytuj')}</Button>
+          <Button testId="gallery-edit" onClick={() => { onClose(); editAgent(added.agentRef, projectId); }}>{tr('Edytuj')}</Button>
           <Button variant="primary" disabled={projectId === null} title={projectId === null ? tr('Najpierw dodaj projekt') : undefined} testId="gallery-start" onClick={() => { if (projectId !== null) { onClose(); startConversation(added.agentRef, projectId); } }}>{tr('Rozpocznij rozmowę')}</Button>
         </>
       ) : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
