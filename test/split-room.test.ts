@@ -20,18 +20,18 @@ beforeAll(async () => {
   split = await load('splitView');
   right = await load('shell/rightPanelStore');
   ({ SplitDivider } = await load('components/SplitDivider'));
-  split.initSplitView({ surface: () => right.frameNow().surface, makeRoom: right.makeSplitRoom });
+  split.initSplitView({ surface: () => right.frameNow().surface, makeRoom: right.makeSplitRoom, subscribe: right.subscribeFrame });
 }, 60_000);
 
 const surface = () => right.frameNow().surface;
-const start = (available: number) => act(async () => {
+const start = (available: number, last: 'left' | 'right' = 'left', sidebarWidth = 280) => act(async () => {
   split.useSplitStore.setState({ on: false });
   store.useStore.setState((st: any) => ({ s: {
     ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#3b82f6', tabs: [], archive: [] }],
-    sidebarCollapsed: false, sidebarWidth: 280, libraryOpen: true, snippetsWidth: 300, settings: { ...st.s.settings, appMode: 'cli', language: 'pl' },
+    sidebarCollapsed: false, sidebarWidth, libraryOpen: true, snippetsWidth: 300, settings: { ...st.s.settings, appMode: 'cli', language: 'pl' },
   } }));
   store.setUi({ railView: null, pageRight: null, settingsActive: false });
-  right.useRightPanel.setState({ available, isChatOpen: false, hidden: null });
+  right.useRightPanel.setState({ available, isChatOpen: false, hidden: null, last });
   files.useFileStore.setState({ documents: [{ id: 'd', projectId: 'p', relativePath: 'a.ts', name: 'a.ts', text: '', savedText: '', status: 'ready' }], activeFileId: 'd' });
 });
 beforeEach(() => { localStorage.clear(); });
@@ -49,6 +49,30 @@ it('puts the panels away when both sides would not fit beside them, and comes ba
   expect([surface(), split.gridCovered(false, false)]).toEqual(['file', true]);
   await act(async () => { store.update((s: any) => ({ ...s, sidebarCollapsed: true })); });
   expect([surface(), split.gridCovered(false, false)]).toEqual(['split', false]);
+});
+
+it.each([[800, 'left'], [800, 'right'], [900, 'left'], [900, 'right']] as const)('makes room in a window of %i px where one of the panels waits (the %s one is shown)', async (width, last) => {
+  await start(width, last, 228);
+  expect([surface(), right.frameNow().aside]).toEqual(['file', last === 'left' ? 'right' : 'left']);
+  await act(async () => split.openBesideGrid('d'));
+  expect([surface(), right.frameNow().right]).toEqual(['split', 0]);
+  // The Library is put away, not closed: its button brings it back.
+  await act(async () => right.toggleRightPanel());
+  expect(right.frameNow().right).toBeGreaterThan(0);
+});
+
+it('offers what can be done with what is on the screen, not with a split that a panel hides', async () => {
+  const labels = () => split.splitMenuItems('d').map((item: { id: string }) => item.id);
+  let items: { id: string; onSelect(): void }[] = [];
+  const Probe = () => { items = split.useSplitItems('d'); return null; };
+  await start(1000);
+  mounted = await mount(h(Probe));
+  await act(async () => split.openBesideGrid('d'));
+  expect([labels(), items.map((item) => item.id)]).toEqual([['split-close', 'split-swap'], ['split-view', 'split-swap']]);
+  await act(async () => { store.update((s: any) => ({ ...s, sidebarCollapsed: false, sidebarWidth: 330 })); });
+  expect([surface(), labels(), items.map((item) => item.id)]).toEqual(['file', ['split-open'], ['split-view']]);
+  await act(async () => items[0].onSelect());
+  expect(surface()).toBe('split');
 });
 
 it('leaves the panels alone in a wide window', async () => {

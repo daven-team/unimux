@@ -140,15 +140,16 @@ export function frameNow(): FrameNow {
 /** What the panels leave to the work. */
 const workWidth = ({ left, right, over }: Frame, available: number): number => available - RAIL - left - (over ? 0 : right);
 
-/** Opens the split view: the panels it has no room beside are put away, the right one first. */
+/** Opens the split view: the panels it has no room beside are put away, the right one first (one that waits too: it would take the place of the left one). */
 export function makeSplitRoom(): void {
   const isWaiting = (): boolean => { const { surface, page } = frameNow(); return page === null && surface === 'file' && useSplitStore.getState().on && getAppMode() === 'cli'; };
   if (!isWaiting() || !splitFits(useRightPanel.getState().available - RAIL)) return;
-  if (frameNow().right > 0) hideRight();
+  if (frameNow().view.isOpen) hideRight();
   if (isWaiting() && frameNow().left > 0) update((s) => ({ ...s, sidebarCollapsed: true }));
 }
 
-function subscribeFrame(listener: () => void): () => void {
+/** Tells of every change that may move the frame. */
+export function subscribeFrame(listener: () => void): () => void {
   const offs = stores().map((store) => store.subscribe(listener));
   return () => { for (const off of offs) off(); };
 }

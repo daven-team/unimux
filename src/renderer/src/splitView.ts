@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { clampSplitRatio, rememberSplitFile, splitEndsAfterClose, splitSides, SPLIT_DEFAULT_RATIO, type SplitSides } from '../../shared/splitView';
 import type { MainSurface } from '../../shared/mainSurface';
@@ -41,7 +42,7 @@ function sidesNow(): SplitSides {
 }
 
 /** The frame of the window (shell/rightPanelStore.ts), given at the start: this module is one of those it reads. */
-export interface SplitFrame { surface(): MainSurface; /** Puts away the panels the split has no room beside. */ makeRoom(): void }
+export interface SplitFrame { surface(): MainSurface; /** Puts away the panels the split has no room beside. */ makeRoom(): void; subscribe(listener: () => void): () => void }
 let frame: SplitFrame | null = null;
 
 let started = false;
@@ -109,9 +110,13 @@ export function getShownFileId(): string | null {
   return splitSides({ on: on && getAppMode() === 'cli', activeFileId, projectId, recent: projectId ? recent[projectId] : undefined, documents }).fileId;
 }
 
+/** Both sides are on the screen. The split may be on without that: a panel opened later took the room of one of them. */
+const isSplitShown = (): boolean => (frame ? frame.surface() === 'split' : useSplitStore.getState().on);
+const followSplit = (listener: () => void): (() => void) => (frame ? frame.subscribe(listener) : useSplitStore.subscribe(listener));
+
 /** What the "..." of the file on screen offers: the grid beside it, and with both on screen the other order. Agent mode has no split. */
 export function useSplitItems(id: string | null): MenuItem[] {
-  const on = useSplitStore((st) => st.on);
+  const on = useSyncExternalStore(followSplit, isSplitShown);
   if (useAppMode() !== 'cli' || !id) return [];
   return [
     { id: 'split-view', label: on ? tr('Zamknij widok obok') : tr('Otwórz obok siatki'), icon: 'split', onSelect: () => (on ? closeSplit() : openBesideGrid(id)) },
@@ -121,7 +126,7 @@ export function useSplitItems(id: string | null): MenuItem[] {
 
 /** The tab menu items: the tab beside the grid, or, when this tab already is there, the split turned off and the sides swapped. */
 export function splitMenuItems(id: string): MenuItem[] {
-  const besideNow = useSplitStore.getState().on && sidesNow().fileId === id;
+  const besideNow = isSplitShown() && sidesNow().fileId === id;
   return besideNow
     ? [{ id: 'split-close', label: tr('Zamknij widok obok'), onSelect: closeSplit }, { id: 'split-swap', label: tr('Zamień strony'), onSelect: swapSplitSides }]
     : [{ id: 'split-open', label: tr('Otwórz obok siatki'), onSelect: () => openBesideGrid(id) }];
