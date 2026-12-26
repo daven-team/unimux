@@ -5,8 +5,9 @@ use serde_json::json;
 use super::*;
 use crate::adapter::{AdapterCaps, SendMode};
 use crate::event::{ApprovalQuestion, TurnOrigin};
+use crate::notices::{FOLDER_UNREADABLE, FOLDER_UNTRUSTED, GOES_ON_ALREADY, LIMIT_IS_OVER, LIMIT_WITHOUT_END, PROJECT_REMOVED};
 use crate::service::ChatDeps;
-use crate::service::tests::next_run;
+use crate::service::tests::{asking_harness, next_run};
 use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
 use crate::thread::ThreadStatus;
 
@@ -172,6 +173,53 @@ async fn one_that_is_too_late_is_dropped_while_unimux_runs_too() {
     assert_eq!((sent(&h).len(), resume_at(&h, &t)), (1, None));
 }
 
+/// The user is not there to be asked: the thread says what kept it from starting, and the lists show that something is wrong.
+#[tokio::test(start_paused = true)]
+async fn one_that_cannot_start_says_why() {
+    for (what, key) in [("trust", FOLDER_UNTRUSTED), ("folder", FOLDER_UNREADABLE), ("project", PROJECT_REMOVED)] {
+        let (h, trust, root, _store) = asking_harness();
+        trust.trust(&root).unwrap();
+        let t = armed(&h).await;
+        let h = next_run(h, false).await;
+        h.svc.startup_sweep();
+        match what {
+            "trust" => trust.remove(&root).unwrap(),
+            "folder" => std::fs::remove_dir_all(&root).unwrap(),
+            _ => h.deps.remove_project("p1"),
+        }
+        pass(&h, HOUR + 2 * 60_000).await;
+        let events = h.svc.read(&t, None).await.unwrap().events;
+        let told = |e: &&PersistedEvent| matches!(&e.event, ThreadEvent::Notice { key: k, .. } if k == key);
+        assert_eq!(events.iter().filter(told).count(), 1, "{what}");
+        let now = h.thread(&t);
+        assert_eq!((sent(&h).len(), now.resume_at, now.standstill), (1, None, None), "{what}");
+        assert_eq!((now.status, now.unseen_failure), (ThreadStatus::Error, Some(FailKind::Provider)), "{what}");
+        if what == "trust" {
+            // The row still offers the next try, and the window asks then.
+            trust.trust(&root).unwrap();
+            let Limited { turn, input, .. } = h.svc.limited(&t).await.unwrap().unwrap();
+            h.svc.go_on(&t, turn, input).await.unwrap();
+            h.settle().await;
+            assert_eq!((sent(&h).len(), h.thread(&t).unseen_failure, h.thread(&t).failure), (2, None, None));
+        }
+    }
+}
+
+/// The user gave up on it at the very moment: that is no failure.
+#[tokio::test(start_paused = true)]
+async fn what_stands_in_the_way_is_no_word_about_a_thread_that_goes_on() {
+    let h = harness(AdapterCaps::all());
+    let t = armed(&h).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    say(&h, &t, "two").await;
+    h.settle().await;
+    let error = crate::service::project_removed();
+    h.svc.shared().dispatch(&t, Cmd::NotResumed { error }).unwrap();
+    h.settle().await;
+    assert_eq!((h.thread(&t).status, h.thread(&t).unseen_failure), (ThreadStatus::Working, None));
+    assert!(!h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Notice { .. })));
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_open_question_stays_open() {
     let h = harness(AdapterCaps::all());
@@ -190,14 +238,19 @@ async fn without_a_limit_or_a_time_there_is_no_timer() {
     let unknown = h.started_thread().await.id;
     say(&h, &unknown, "one").await;
     h.settle().await;
-    for t in [&well, &unknown] {
-        assert_eq!(h.svc.resume_at_reset(t).await.unwrap_err().code, ChatErrorCode::Refused);
+    for (t, key) in [(&well, GOES_ON_ALREADY), (&unknown, LIMIT_WITHOUT_END)] {
+        let refused = h.svc.resume_at_reset(t).await.unwrap_err();
+        assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(key)));
         assert_eq!(resume_at(&h, t), None);
     }
     assert_eq!(h.svc.cancel_resume(&ThreadId("nobody".into())).unwrap_err().code, ChatErrorCode::UnknownThread);
 
     let h = harness(AdapterCaps::all());
     let t = limited(&h, Vec::new()).await;
+    // The click came a moment after the reset.
+    h.deps.advance_clock(HOUR + 1_000);
+    assert_eq!(h.svc.resume_at_reset(&t).await.unwrap_err().key.as_deref(), Some(LIMIT_IS_OVER));
+    h.deps.advance_clock(-HOUR - 1_000);
     h.factory.push_turn(vec![ScriptStep::Hold]);
     say(&h, &t, "two").await;
     h.settle().await;

@@ -18,9 +18,7 @@ use crate::hosts::env_hash;
 use crate::ids::ThreadId;
 use crate::pi::session as pi;
 use crate::policy::{self, VersionGate};
-#[cfg(doc)]
-use crate::service::ChatDeps;
-use crate::service::Shared;
+use crate::service::{ChatDeps, Shared};
 use crate::thread::{ModelInfo, ModelList, ModelProblem, ModelSource};
 
 /// A list younger than this is not read again.
@@ -74,6 +72,10 @@ pub(crate) struct ModelBook {
 }
 
 fn told(saved: SavedModels, now: bool) -> ModelList {
+    if saved.models.is_empty() {
+        // The program lets nobody choose.
+        return ModelList::default();
+    }
     let source = if now && saved.is_of_this_run { ModelSource::Live } else { ModelSource::Saved };
     ModelList { source, at: Some(saved.at), models: saved.models, problem: None }
 }
@@ -120,20 +122,31 @@ pub(crate) fn with_groups(mut models: Vec<ModelInfo>) -> Vec<ModelInfo> {
     models
 }
 
+/// [`ModelsOf::account`] now.
+fn account_of(deps: &dyn ChatDeps, provider: &ProviderId) -> String {
+    let mut env = deps.spawn_env(provider);
+    env.sort();
+    let mut digest = Sha256::new();
+    let account = deps.account_id(provider).unwrap_or_default();
+    for text in env.iter().flat_map(|(name, value)| [name, value]).chain([&account]) {
+        digest.update((text.len() as u64).to_le_bytes());
+        digest.update(text);
+    }
+    digest.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The effort `model` has by itself, as the last list of its provider says.
+pub(crate) fn own_effort(deps: &dyn ChatDeps, provider: &ProviderId, model: &str) -> Option<String> {
+    let saved = deps.saved_models(provider, &account_of(deps, provider))?;
+    saved.models.into_iter().find(|known| known.id == model)?.default_effort
+}
+
 impl Shared {
     /// What a list of `provider` told now belongs to.
     pub fn models_of(&self, provider: &ProviderId) -> ModelsOf {
-        let mut env = self.deps.spawn_env(provider);
-        env.sort();
-        let mut digest = Sha256::new();
-        let account = self.deps.account_id(provider).unwrap_or_default();
-        for text in env.iter().flat_map(|(name, value)| [name, value]).chain([&account]) {
-            digest.update((text.len() as u64).to_le_bytes());
-            digest.update(text);
-        }
         ModelsOf {
             version: self.deps.provider_version(provider),
-            account: digest.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect(),
+            account: account_of(self.deps.as_ref(), provider),
             changes: self.models.changes.lock().get(provider.as_str()).copied().unwrap_or(0),
         }
     }
@@ -185,13 +198,13 @@ impl Shared {
     pub async fn list_models(&self, provider: &ProviderId, may_start: bool) -> ModelList {
         let Some(transport) = self.transport_of(provider) else { return ModelList::default() };
         let of = self.models_of(provider);
-        let saved = || self.deps.saved_models(provider, &of.account).filter(|saved| !saved.models.is_empty());
+        let saved = || self.deps.saved_models(provider, &of.account);
         let is_fresh =
             |saved: &SavedModels| saved.version == of.version && (0..FRESH_MS).contains(&(self.deps.now_ms() - saved.at));
         if let Some(fresh) = saved().filter(is_fresh) {
             return told(fresh, true);
         }
-        let old = || saved().map(|saved| told(saved, false));
+        let old = || saved().filter(|saved| !saved.models.is_empty()).map(|saved| told(saved, false));
         if transport == AgentTransport::ClaudeStreamJson {
             return old().unwrap_or_else(|| ModelList::known(policy::claude_models()));
         }
@@ -208,14 +221,26 @@ impl Shared {
             return told(fresh, true);
         }
         let problem = match self.models_of_new(provider, transport).await {
-            Ok(models) if !models.is_empty() => {
+            // An answer too, and the same one tomorrow.
+            Ok(None) => {
+                if of == self.models_of(provider) {
+                    let had_some = saved().is_some_and(|saved| !saved.models.is_empty());
+                    self.deps.save_models(provider, &of, &[]);
+                    if had_some {
+                        self.tell_models(provider);
+                    }
+                }
+                return ModelList::default();
+            }
+            Ok(Some(models)) if !models.is_empty() => {
                 self.learn_models(provider, &of, models.clone());
                 return match saved() {
                     Some(saved) if *of.account == *self.models_of(provider).account => told(saved, true),
                     _ => ModelList::live(models),
                 };
             }
-            Ok(_) => ModelProblem::Failed,
+            // It has some, and none for this user: not signed in, say.
+            Ok(Some(_)) => ModelProblem::Failed,
             Err(e) => problem_of(&e),
         };
         ModelList { problem: Some(problem), ..old().unwrap_or_default() }
@@ -237,7 +262,8 @@ impl Shared {
     }
 
     /// The list of a process that is started for it, in the data folder, and ends with the answer or when it takes too long.
-    async fn models_of_new(&self, provider: &ProviderId, transport: AgentTransport) -> Result<Vec<ModelInfo>, ChatError> {
+    /// `None`: the program lets nobody choose.
+    async fn models_of_new(&self, provider: &ProviderId, transport: AgentTransport) -> Result<Option<Vec<ModelInfo>>, ChatError> {
         let not_installed = || ChatError::new(ChatErrorCode::NotInstalled, format!("{} is not installed", provider.as_str()));
         let base_env = self.deps.program_vars(provider).await;
         let descriptor = self.deps.descriptor(provider).ok_or_else(not_installed)?;
@@ -256,13 +282,15 @@ impl Shared {
         let list = async {
             match transport {
                 AgentTransport::CodexAppServer => {
-                    codex::models_of_new(&descriptor, provider, binary, base_env, env, &args, dir).await
+                    codex::models_of_new(&descriptor, provider, binary, base_env, env, &args, dir).await.map(Some)
                 }
-                AgentTransport::PiRpc => pi::models_of_new(&descriptor, provider, binary, base_env, env, &args, dir).await,
+                AgentTransport::PiRpc => {
+                    pi::models_of_new(&descriptor, provider, binary, base_env, env, &args, dir).await.map(Some)
+                }
                 AgentTransport::Acp => {
                     acp::models_of_new(self.deps.as_ref(), &descriptor, provider, binary, base_env, env, dir).await
                 }
-                AgentTransport::ClaudeStreamJson => Ok(Vec::new()),
+                AgentTransport::ClaudeStreamJson => Ok(None),
             }
         };
         let late = |_| ChatError::new(ChatErrorCode::Failed, "the program did not tell its models in time");

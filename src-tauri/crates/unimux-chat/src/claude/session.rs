@@ -578,6 +578,7 @@ mod tests {
             skill_files: Vec::new(),
             model: None,
             effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: None,
             fork: false,

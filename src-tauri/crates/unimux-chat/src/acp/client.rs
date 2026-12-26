@@ -38,7 +38,7 @@ use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::media::{NO_PICTURES, read_picture};
-use crate::models::{Unheard, split_house, with_groups};
+use crate::models::{Unheard, own_effort, split_house, with_groups};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::ChatDeps;
@@ -743,11 +743,17 @@ impl AcpHost {
     }
 
     /// Opens the session of `spec`, following the agent's rules: a forgotten session is replaced by a new one, and a missing
-    /// sign-in is asked about again where it may only mean that the agent is offline.
-    async fn open_for(&self, spec: &SessionSpec, sink: &Arc<dyn EventSink>, mcp: &[Value]) -> Result<Opened, ChatError> {
+    /// sign-in is asked about again after each of `rechecks` ([`AcpFlavor::auth_recheck`]).
+    async fn open_for(
+        &self,
+        spec: &SessionSpec,
+        sink: &Arc<dyn EventSink>,
+        mcp: &[Value],
+        rechecks: &[Duration],
+    ) -> Result<Opened, ChatError> {
         let flavor = flavor_for(spec.provider.as_str());
         let mut resume = spec.resume.as_deref().filter(|_| self.capability("/loadSession"));
-        let mut waits = flavor.auth_recheck.iter();
+        let mut waits = rechecks.iter();
         loop {
             let route = Route::new(spec, sink.clone(), self.shared.long_lines.clone(), resume.is_some());
             let e = match self.open(&route, resume, &spec.cwd, mcp).await {
@@ -891,8 +897,8 @@ fn offered_models(state: &Value, agent: Option<&AgentSpec>, own: Option<&str>) -
     with_groups(models.collect())
 }
 
-/// The models of an agent started only to tell them. It opens a session in `cwd`, for its list comes with one; the agent and its
-/// children end with the answer, or when nobody waits for it any more.
+/// The models of an agent started only to tell them; `None`: it lets nobody choose. It opens a session in `cwd`, for its list
+/// comes with one; the agent and its children end with the answer, or when nobody waits for it any more.
 pub(crate) async fn models_of_new(
     deps: &dyn ChatDeps,
     descriptor: &ProviderDescriptor,
@@ -901,7 +907,7 @@ pub(crate) async fn models_of_new(
     base_env: Vec<(String, String)>,
     env: Vec<(String, String)>,
     cwd: &Path,
-) -> Result<Vec<ModelInfo>, ChatError> {
+) -> Result<Option<Vec<ModelInfo>>, ChatError> {
     let spec = SessionSpec {
         thread: ThreadId::new(),
         provider: provider.clone(),
@@ -912,6 +918,7 @@ pub(crate) async fn models_of_new(
         skill_files: Vec::new(),
         model: None,
         effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: None,
         fork: false,
@@ -927,11 +934,14 @@ pub(crate) async fn models_of_new(
         AgentStart { provider, binary: &spec.binary, root: cwd, base_env: &spec.base_env, env: &spec.env, home: home.as_deref() };
     let host = AcpHost::spawn(start, deps).await?;
     let sink: Arc<dyn EventSink> = Arc::new(Unheard);
-    let Opened { route, id, state, .. } = host.open_for(&spec, &sink, &[]).await?;
+    // Somebody looks at the picker: a missing sign-in is told at once.
+    let Opened { route, id, state, .. } = host.open_for(&spec, &sink, &[], &[]).await?;
     let state = with_options(state, &route);
-    let own = choice(&state, "model").and_then(|c| c.current);
-    let mut models = offered_models(&state, descriptor.agent.as_ref(), own.as_deref());
-    note_own_effort(&mut models, &state);
+    let models = choice(&state, "model").map(|Choice { current: own, .. }| {
+        let mut models = offered_models(&state, descriptor.agent.as_ref(), own.as_deref());
+        note_own_efforts(&mut models, &effort_in(&state).into_iter().collect());
+        models
+    });
     if host.initialize["agentCapabilities"]["sessionCapabilities"]["close"].is_object() {
         let _ = host.call("session/close", json!({ "sessionId": id }), CLOSE_TIMEOUT).await;
     }
@@ -939,16 +949,16 @@ pub(crate) async fn models_of_new(
     Ok(models)
 }
 
-/// The effort the model in use has now is the one it has by itself: nobody chose another.
-fn note_own_effort(models: &mut [ModelInfo], state: &Value) {
-    let (Some(model), Some(effort)) = (
-        choice(state, "model").and_then(|c| c.current),
-        choice(state, "thought_level").and_then(|c| c.current).filter(|effort| is_effort(effort)),
-    ) else {
-        return;
-    };
-    if let Some(model) = models.iter_mut().find(|m| m.id == model) {
-        model.default_effort = Some(effort);
+/// The model in use and the effort it has now.
+fn effort_in(state: &Value) -> Option<(String, String)> {
+    let model = choice(state, "model")?.current?;
+    Some((model, choice(state, "thought_level")?.current.filter(|effort| is_effort(effort))?))
+}
+
+/// `own`: the efforts that models have by themselves.
+fn note_own_efforts(models: &mut [ModelInfo], own: &HashMap<String, String>) {
+    for model in models {
+        model.default_effort = own.get(&model.id).cloned();
     }
 }
 
@@ -971,6 +981,8 @@ struct Session {
     own_model: Option<String>,
     /// The effort of the model in use is its own.
     has_own_effort: bool,
+    /// The efforts that models have by themselves, by model.
+    own_efforts: HashMap<String, String>,
     /// Why the agent did not take the last effort.
     refused_effort: Option<String>,
     /// The actor has not seen the models as they are now.
@@ -1014,12 +1026,32 @@ impl Session {
         Ok(())
     }
 
-    /// Takes `effort` for the model in use. A refused one leaves the model as chosen.
-    async fn think(&mut self, effort: Option<&str>) {
+    /// Keeps the effort the model in use has now, unless somebody chose it.
+    fn learn_own_effort(&mut self) {
+        self.refresh();
+        if self.has_own_effort {
+            self.own_efforts.extend(effort_in(&self.state));
+        }
+    }
+
+    /// Takes `effort` for the model in use, without one the effort that model has by itself; `saved` knows it from the list of the
+    /// provider. A refused one leaves the model as chosen.
+    async fn think(&mut self, effort: Option<String>, saved: impl FnOnce(&str) -> Option<String>) {
         self.refused_effort = None;
+        self.learn_own_effort();
         // The one chosen before may still be there.
+        let was_own = self.has_own_effort;
         self.has_own_effort &= effort.is_none();
-        let Some(effort) = effort else { return };
+        let effort = match effort {
+            Some(effort) => effort,
+            None if was_own => return,
+            None => {
+                let Some(model) = self.choice("model").and_then(|c| c.current) else { return };
+                let Some(own) = self.own_efforts.get(&model).cloned().or_else(|| saved(&model)) else { return };
+                own
+            }
+        };
+        let effort = effort.as_str();
         let refused = match self.choice("thought_level") {
             Some(choice) if choice.ids.iter().any(|id| id == effort) => self.pick(choice, effort).await.err().map(|e| e.message),
             _ => Some("the model does not take it".into()),
@@ -1029,14 +1061,12 @@ impl Session {
 
     /// The models as they are now; empty when nothing changed since the last call.
     fn take_models(&mut self, agent: Option<&AgentSpec>) -> Vec<ModelInfo> {
-        self.refresh();
+        self.learn_own_effort();
         if !std::mem::take(&mut self.has_news) {
             return Vec::new();
         }
         let mut models = offered_models(&self.state, agent, self.own_model.as_deref());
-        if self.has_own_effort {
-            note_own_effort(&mut models, &self.state);
-        }
+        note_own_efforts(&mut models, &self.own_efforts);
         models
     }
 
@@ -1099,7 +1129,8 @@ impl AcpAdapter {
         let bridge_file = || write_bridge_file(&dirs, &spec.thread, &spec.mcp.url, &spec.mcp.token);
         let (mcp, left_out) = mcp_servers_for(&host.initialize["agentCapabilities"], &spec.mcp, bridge_file)
             .map_err(|e| ChatError::new(ChatErrorCode::Failed, format!("the MCP servers of the session: {e}")))?;
-        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp).await?;
+        let rechecks = flavor_for(spec.provider.as_str()).auth_recheck;
+        let Opened { route, id, state, resumed } = host.open_for(&spec, &sink, &mcp, rechecks).await?;
         if !left_out.is_empty() {
             let provider = self.ctx.deps.descriptor(&spec.provider).map(|d| d.display_name);
             let provider = provider.unwrap_or_else(|| spec.provider.as_str().into());
@@ -1127,7 +1158,8 @@ impl AcpAdapter {
             cwd: spec.cwd,
             state,
             own_model: None,
-            has_own_effort: !resumed && spec.effort.is_none(),
+            has_own_effort: !resumed,
+            own_efforts: HashMap::new(),
             refused_effort: None,
             has_news: true,
             preface,
@@ -1147,8 +1179,9 @@ impl AcpAdapter {
             session.pick(choice, &wanted).await?;
             model = Some(wanted);
         }
-        if spec.effort.is_some() {
-            session.think(spec.effort.as_deref()).await;
+        if spec.effort.is_some() || spec.effort_due {
+            let deps = self.ctx.deps.clone();
+            session.think(spec.effort, |model| own_effort(&*deps, &spec.provider, model)).await;
         }
         session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
         let provider_session_id = session.id.clone();
@@ -1270,6 +1303,7 @@ impl ProviderAdapter for AcpAdapter {
     /// In place when the agent offers `model`; else a restart, which reports an unknown one.
     fn set_model(&mut self, wanted: ModelChoice) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(async move {
+            let deps = self.ctx.deps.clone();
             let session = self.session_mut()?;
             let (Some(choice), Some(model)) = (session.choice("model"), wanted.model) else { return Ok(false) };
             if !choice.ids.contains(&model) {
@@ -1277,7 +1311,8 @@ impl ProviderAdapter for AcpAdapter {
             }
             // Not every agent tells of a change it made by itself, so the call is always made.
             session.pick(Choice { current: None, ..choice }, &model).await?;
-            session.think(wanted.effort.as_deref()).await;
+            let provider = session.route.provider.clone();
+            session.think(wanted.effort, |model| own_effort(&*deps, &provider, model)).await;
             session.route.state.lock().mapper.set_model(&model);
             Ok(true)
         })
@@ -1415,6 +1450,7 @@ mod tests {
             skill_files: Vec::new(),
             model: None,
             effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: Some("s".into()),
             fork: false,
@@ -1498,6 +1534,7 @@ mod tests {
             state: Value::Null,
             own_model: None,
             has_own_effort: true,
+            own_efforts: HashMap::new(),
             refused_effort: None,
             has_news: false,
             preface: None,

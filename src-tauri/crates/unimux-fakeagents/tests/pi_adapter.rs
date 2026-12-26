@@ -462,6 +462,35 @@ async fn a_thinking_level_follows_the_model_and_a_refused_one_keeps_it() {
     assert_eq!(h.argvs().len(), 1);
 }
 
+/// No level means the one Pi has by itself, also in a session that began with another model or level, and in one it opens again.
+#[tokio::test]
+async fn a_thinking_level_that_is_taken_back_is_gone_from_the_session_too() {
+    let h = Harness::pi("stream-text");
+    let choice = |effort: Option<&str>| ModelChoice { model: Some("fake/pi-large".into()), effort: effort.map(str::to_string) };
+    let levels = || {
+        let sent = h.sent().into_iter().filter(|m| m["type"] == "set_thinking_level");
+        sent.map(|m| m["level"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let t = h.thread_with(Some("fake/pi-large")).await;
+    let say = async |effort: Option<&str>| {
+        h.svc.set_model(&t, choice(effort)).await.unwrap();
+        h.say(&t, "x").await;
+        h.until_turn_end(&t).await;
+    };
+    say(Some("high")).await;
+    say(None).await;
+    assert_eq!(levels(), ["high", "medium"]);
+    say(Some("high")).await;
+    // The list knows the own level for the process that opens the session again.
+    h.svc.close(&t).await.unwrap();
+    say(None).await;
+    assert_eq!((levels(), h.argvs().len()), (["high", "medium", "high", "medium"].map(String::from).to_vec(), 2));
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((levels().len(), h.argvs().len()), (4, 3), "Pi keeps it itself from now on");
+}
+
 #[tokio::test]
 async fn pi_tells_its_models_without_a_session() {
     let h = Harness::pi("stream-text");

@@ -158,6 +158,7 @@ impl Harness {
             skill_files: Vec::new(),
             model: None,
             effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: Some(self.provider_session(t)),
             fork: true,
@@ -655,6 +656,22 @@ async fn an_effort_goes_with_the_turn_and_a_model_without_one_gets_its_own() {
     h.say(&t, "d").await;
     h.until_turn_end(&t).await;
     assert_eq!(h.params("thread/resume")[0]["config"]["model_reasoning_effort"], "medium");
+
+    // The same model, and the user took its level back.
+    let restarted = async |effort: Option<Option<&str>>, at: usize| {
+        h.svc.close(&t).await.unwrap();
+        if let Some(effort) = effort {
+            h.svc.set_model(&t, choice("gpt-fake", effort)).await.unwrap();
+        }
+        h.say(&t, "e").await;
+        h.until_turn_end(&t).await;
+        h.params("thread/resume")[at]["config"]["model_reasoning_effort"].clone()
+    };
+    assert_eq!(restarted(Some(Some("high")), 1).await, "high");
+    assert_eq!(restarted(Some(None), 2).await, "medium");
+    assert!(!h.svc.thread(&t).unwrap().effort_due);
+    // From then on the server keeps what the thread has: the config of the user may say another level.
+    assert_eq!(restarted(None, 3).await, Value::Null);
 }
 
 #[tokio::test]

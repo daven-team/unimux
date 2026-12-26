@@ -74,6 +74,7 @@ pub(crate) async fn models_of_new(
         skill_files: Vec::new(),
         model: None,
         effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: None,
         fork: false,
@@ -462,10 +463,10 @@ async fn open_thread(
         }
     }
     if let Some(model) = spec.model.as_deref().filter(|_| spec.effort.is_none())
-        && saved_thread(host, known).await["model"].as_str().is_some_and(|saved| saved != model)
+        && (spec.effort_due || saved_thread(host, known).await["model"].as_str().is_some_and(|saved| saved != model))
         && let Some(effort) = own_effort(host, model).await
     {
-        // Another model than the thread had: the level of that one is not meant for it.
+        // The user took the level of the thread back, or it was meant for another model.
         params["config"]["model_reasoning_effort"] = effort.into();
     }
     let resumed = params.clone();
@@ -688,6 +689,7 @@ mod tests {
             skill_files: Vec::new(),
             model: None,
             effort: None,
+            effort_due: false,
             permission: PermissionLevel::Auto,
             resume: None,
             fork: false,

@@ -48,6 +48,9 @@ pub struct ChatThread {
     /// The effort the user chose for it; `None`: the one the model has by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The user took back the effort they chose, and the session of the provider still has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub effort_due: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_session_id: Option<String>,
     pub permission: PermissionLevel,
@@ -504,6 +507,7 @@ mod tests {
             provider: ProviderId::new("claude").unwrap(),
             model: None,
             effort: None,
+            effort_due: false,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::NeedsYou,
@@ -555,7 +559,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&plain).unwrap(), old);
         let mut new = old;
         let more = json!({
-            "effort": "high", "lastMessage": { "from": "agent", "text": "", "at": 3, "kind": "picture" },
+            "effort": "high", "effortDue": true, "lastMessage": { "from": "agent", "text": "", "at": 3, "kind": "picture" },
             "asks": { "kind": "permission", "text": "npm test" }, "missed": { "text": "npm test", "at": 4 },
             "userWrote": true, "resumeAt": 5
         });

@@ -205,6 +205,7 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         skill_files: Vec::new(),
         model: None,
         effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: Some(old.clone()),
         fork: true,

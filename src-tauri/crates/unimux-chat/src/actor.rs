@@ -236,6 +236,10 @@ pub(crate) enum Cmd {
     Tail {
         reply: Reply<TailSnapshot>,
     },
+    /// The time of [`ChatThread::resume_at`] came, and `error` kept the thread from going on.
+    NotResumed {
+        error: ChatError,
+    },
     /// The service has something to say in the thread.
     Notice {
         level: NoticeLevel,
@@ -1149,6 +1153,7 @@ impl Actor {
                 let _ = reply.send(self.footprint());
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
+            Cmd::NotResumed { error } => self.not_resumed(&error),
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             Cmd::Decided { generation, adapter_id, decision } => {
@@ -1333,6 +1338,8 @@ impl Actor {
                 let _ = reply.send(self.footprint());
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
+            // It goes on.
+            Cmd::NotResumed { .. } => {}
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             other => self.deferred.push_back(other),
@@ -1894,6 +1901,7 @@ impl Actor {
         {
             match adapter.set_model(choice.clone()).await {
                 Ok(true) => {
+                    self.effort_is_set(&choice);
                     if let Some(session) = self.session.as_mut() {
                         session.asked = choice;
                     }
@@ -2261,6 +2269,7 @@ impl Actor {
             skill_files,
             model: thread.model.clone(),
             effort: thread.effort.clone(),
+            effort_due: thread.effort_due,
             permission: thread.permission,
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
@@ -2365,6 +2374,7 @@ impl Actor {
             }
         }
         let model = started.model.clone().or(model);
+        self.effort_is_set(&asked);
         self.adapter = Some(adapter);
         self.images = started.caps.images;
         self.session = Some(Session {
@@ -2396,6 +2406,13 @@ impl Actor {
         self.snapshot_diagnostics();
         self.note_models();
         Ok(())
+    }
+
+    /// The session runs with `asked` now.
+    fn effort_is_set(&self, asked: &ModelChoice) {
+        if asked.effort.is_none() && self.shared.index.get(&self.thread).is_some_and(|t| t.effort_due) {
+            self.mark_thread(|t| t.effort_due = false);
+        }
     }
 
     /// Keeps the models the agent told, for the pickers of all chats.
@@ -2453,6 +2470,18 @@ impl Actor {
             }
         }
         self.refresh_status();
+    }
+
+    /// `e` kept the thread from going on at the time the user was promised, and nobody was asked about it: the thread says why,
+    /// and the lists show that it did not work.
+    fn not_resumed(&mut self, e: &ChatError) {
+        if self.turn.is_some() || self.adapter.is_some() || self.shared.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
+        self.start_failed(e);
+        let unseen = (!self.shared.is_watched(&self.thread)).then_some(fail_kind(e.code));
+        // The limit is over.
+        self.update_thread(|t| (t.unseen_failure, t.standstill) = (unseen, None));
     }
 
     /// The notice `key` about the provider, which also says why the queue waits.

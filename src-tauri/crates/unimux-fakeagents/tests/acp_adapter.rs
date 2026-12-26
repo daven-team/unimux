@@ -707,6 +707,65 @@ async fn an_effort_is_picked_after_the_model_from_the_options_that_one_has() {
     assert_eq!(models, [("Fake Model", Some("Fast House"), 3), ("Fake Model Mini", Some("Slow House"), 0)]);
 }
 
+/// No effort means the one the model has by itself, not the one that was chosen before.
+#[tokio::test]
+async fn an_effort_that_is_taken_back_is_gone_from_the_session_too() {
+    let h = Harness::with("kimi", "stream-text", |deps, _| deps.with_env(unimux_fakeagents::acp::EFFORTS_ENV, "kept"));
+    let picked = || {
+        let calls = h.sent("session/set_config_option").into_iter().filter(|m| m["params"]["configId"] == "reasoning");
+        calls.map(|m| m["params"]["value"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let say = async |t: &ThreadId, effort: Option<&str>| {
+        h.svc.set_model(t, choice("fake-model", effort)).await.unwrap();
+        h.say(t, "x").await;
+        h.until_turn_end(t).await;
+    };
+    // The session knows what the model had, also when the thread began with another effort.
+    let t = h.thread().await;
+    say(&t, Some("high")).await;
+    say(&t, None).await;
+    assert_eq!(picked(), ["high", "medium"]);
+    // Nobody chose anything: the agent keeps what it has.
+    say(&t, None).await;
+    assert_eq!(picked(), ["high", "medium"]);
+
+    // Another process loads the session with the old effort; the list of the provider knows the own one.
+    let list = h.svc.models(&pid("kimi"), false).await;
+    assert_eq!((h.processes(), list.models[0].default_effort.as_deref()), (1, Some("medium")));
+    say(&t, Some("high")).await;
+    h.svc.close(&t).await.unwrap();
+    say(&t, None).await;
+    assert_eq!((picked(), h.sent("session/load").len()), (["high", "medium", "high", "medium"].map(String::from).to_vec(), 1));
+    assert!(!h.svc.thread(&t).unwrap().effort_due);
+    // It is done: the next start leaves it to the agent.
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!((picked().len(), h.sent("session/load").len()), (4, 2));
+}
+
+/// Nobody has to try again: there is nothing to choose, today and tomorrow.
+#[tokio::test]
+async fn an_agent_without_a_choice_of_models_is_asked_once() {
+    let h = Harness::with("kimi", "stream-text", |deps, _| deps.with_env(unimux_fakeagents::acp::MODELS_ENV, "0"));
+    for _ in 0..3 {
+        assert_eq!(h.svc.models(&pid("kimi"), true).await, ModelList::default());
+        assert_eq!((h.processes(), h.sent("session/new").len()), (1, 1));
+    }
+}
+
+/// An agent that is asked again before a chat starts is not asked again for a list: somebody looks at the picker.
+#[tokio::test]
+async fn a_picker_hears_at_once_that_nobody_is_signed_in() {
+    for provider in ["kimi", "gemini", "antigravity"] {
+        let h = Harness::acp(provider, "auth-required").await;
+        let started = Instant::now();
+        let list = h.svc.models(&pid(provider), true).await;
+        assert_eq!((list.source, list.problem), (ModelSource::None, Some(ModelProblem::SignedOut)), "{provider}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{provider}: {:?}", started.elapsed());
+    }
+}
+
 #[tokio::test]
 async fn an_agent_tells_its_models_to_a_picker_in_the_data_folder() {
     let h = Harness::with("opencode", "stream-text", |deps, _| deps);

@@ -5,9 +5,11 @@ use std::sync::Weak;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use crate::actor::Cmd;
 use crate::adapter::{Attachment, ChatError, ChatErrorCode, UserInput};
 use crate::event::{FailKind, ItemBody, LimitWindow, QueuedMessage, ThreadEvent, TurnStatus};
 use crate::ids::{ItemId, ThreadId, TurnId};
+use crate::notices;
 use crate::policy::CONTINUE_TEXT;
 use crate::service::{ChatService, Shared, unknown_thread};
 use crate::store::is_live;
@@ -132,8 +134,14 @@ fn limited_turn(events: &[PersistedEvent]) -> Option<Limited> {
     Some(Limited { turn, input, model })
 }
 
+/// The refusal with the message key `why`.
 fn refused(why: &str) -> ChatError {
-    ChatError::new(ChatErrorCode::Refused, why)
+    ChatError::new(ChatErrorCode::Refused, why).with_key(why)
+}
+
+/// A window that was used up starts anew by now.
+fn is_over(windows: &[LimitWindow], now: i64) -> bool {
+    windows.iter().any(|w| w.used_percent >= 100.0 && w.resets_at.saturating_mul(1000) <= now)
 }
 
 impl ChatService {
@@ -141,11 +149,8 @@ impl ChatService {
     pub async fn resume_at_reset(&self, thread: &ThreadId) -> Result<(), ChatError> {
         let known = self.thread(thread).ok_or_else(|| unknown_thread(thread))?;
         let limited = self.limited(thread).await?.filter(|_| !known.archived);
-        let limited = limited.ok_or_else(|| refused("the last turn did not end at a usage limit"))?;
-        let at = self
-            .shared()
-            .reset_for(&known, limited.model.as_deref())
-            .ok_or_else(|| refused("nobody knows when the limit is over"))?;
+        let limited = limited.ok_or_else(|| refused(notices::GOES_ON_ALREADY))?;
+        let at = self.shared().reset_for(&known, limited.model.as_deref())?;
         self.shared().arm(thread, at + AFTER_RESET_MS)
     }
 
@@ -170,11 +175,13 @@ impl ChatService {
 }
 
 impl Shared {
-    fn reset_for(&self, thread: &ChatThread, used: Option<&str>) -> Option<i64> {
+    fn reset_for(&self, thread: &ChatThread, used: Option<&str>) -> Result<i64, ChatError> {
         let provider = &thread.provider;
         let (reported, heard_at) = self.limits_heard(provider);
         let windows = windows_now(self.deps.account_windows(provider), reported, heard_at);
-        reset_at(&windows, self.deps.now_ms(), thread.model.as_deref().or(used))
+        let now = self.deps.now_ms();
+        let why = if is_over(&windows, now) { notices::LIMIT_IS_OVER } else { notices::LIMIT_WITHOUT_END };
+        reset_at(&windows, now, thread.model.as_deref().or(used)).ok_or_else(|| refused(why))
     }
 
     fn arm(self: &Arc<Self>, thread: &ThreadId, at: i64) -> Result<(), ChatError> {
@@ -187,7 +194,7 @@ impl Shared {
             }
         });
         if !is_armed {
-            return Err(refused("the thread goes on already"));
+            return Err(refused(notices::GOES_ON_ALREADY));
         }
         self.index.schedule_save();
         self.watch_resumes(Duration::ZERO);
@@ -250,8 +257,14 @@ impl Shared {
         for (thread, late) in self.take_due(|_| true) {
             if late <= TOO_LATE_MS {
                 let service = ChatService::over(self.clone());
-                // What keeps it from starting stands in the thread, and its row offers the next try.
-                tokio::spawn(async move { service.resume(&thread).await });
+                tokio::spawn(async move {
+                    // No window made this call: the thread itself has to say what kept it from starting. A stop is no failure.
+                    if let Err(error) = service.resume(&thread).await
+                        && error.key.as_deref() != Some(notices::STOPPED)
+                    {
+                        let _ = service.shared().dispatch(&thread, Cmd::NotResumed { error });
+                    }
+                });
             }
         }
     }

@@ -70,6 +70,8 @@ export interface ChatThread {
   model: string | null;
   /** The effort the user chose for it; absent: the one the model has by itself. */
   effort?: string;
+  /** The user took back the effort they chose, and the session of the provider still has it. */
+  effortDue?: true;
   providerSessionId?: string;
   permission: PermissionLevel;
   status: ThreadStatus;

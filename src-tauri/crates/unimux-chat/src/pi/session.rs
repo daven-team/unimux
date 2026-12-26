@@ -29,7 +29,7 @@ use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
 use crate::hosts::{HostKey, HostPools, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
-use crate::models::{Unheard, with_groups};
+use crate::models::{Unheard, own_effort, with_groups};
 use crate::notices;
 use crate::redact::redact;
 use crate::service::MIN_SECRET_CHARS;
@@ -83,6 +83,7 @@ pub(crate) async fn models_of_new(
         skill_files: Vec::new(),
         model: None,
         effort: None,
+        effort_due: false,
         permission: PermissionLevel::Ask,
         resume: None,
         fork: false,
@@ -181,6 +182,8 @@ struct Process {
     default_model: OnceLock<String>,
     /// The thinking level it has by itself.
     default_level: OnceLock<String>,
+    /// The model a new session began with and its level, which Pi fits to a model the user chose.
+    first_level: OnceLock<(String, String)>,
     /// [`env_hash`] of the env it runs with.
     env_hash: u64,
     /// Why Pi did not take the last level.
@@ -226,6 +229,7 @@ impl Process {
             close: Notify::new(),
             default_model: OnceLock::new(),
             default_level: OnceLock::new(),
+            first_level: OnceLock::new(),
             env_hash: env_hash(&spec.env),
             refused_level: Mutex::default(),
         });
@@ -476,15 +480,17 @@ impl Process {
         if let Some(model) = model_name(&state["model"]["provider"], &state["model"]["id"]) {
             let _ = self.default_model.set(model);
         }
-        if let Some(level) = state["thinkingLevel"].as_str().filter(|_| state["model"]["reasoning"] == true) {
-            let _ = self.default_level.set(level.to_string());
+        if let Some(level) = level_of(state) {
+            let _ = self.default_level.set(level);
         }
     }
 
-    /// Takes the thinking level `effort`, without one the level Pi has by itself. A refused one leaves the model as chosen.
-    async fn think(&self, effort: Option<&str>) {
-        let Some(level) = effort.or(self.default_level.get().map(String::as_str)) else { return };
-        let refused = self.call(PiCommand::SetThinkingLevel(level.to_string()), CALL_TIMEOUT).await.err();
+    /// Takes the thinking level `effort`, without one the level Pi has by itself; `saved` knows that of a session it did not
+    /// begin. A refused one leaves the model as chosen.
+    async fn think(&self, effort: Option<String>, saved: impl FnOnce() -> Option<String>) {
+        let own = || self.default_level.get().or(self.first_level.get().map(|(_, level)| level)).cloned();
+        let Some(level) = effort.or_else(own).or_else(saved) else { return };
+        let refused = self.call(PiCommand::SetThinkingLevel(level.clone()), CALL_TIMEOUT).await.err();
         *self.refused_level.lock() = refused.map(|e| format!("{level}: {}", e.message));
     }
 
@@ -493,12 +499,13 @@ impl Process {
         let models = answer["models"].as_array().into_iter().flatten().filter_map(|model| {
             let id = model_name(&model["provider"], &model["id"])?;
             let efforts = thinking_levels(model);
+            let first = self.first_level.get().filter(|(model, _)| *model == id).map(|(_, level)| level);
             Some(ModelInfo {
                 label: model["name"].as_str().unwrap_or(&id).to_string(),
                 default: self.default_model.get() == Some(&id),
                 // The same model comes from several providers.
                 group: model["provider"].as_str().map(str::to_string),
-                default_effort: self.default_level.get().filter(|level| efforts.contains(level)).cloned(),
+                default_effort: self.default_level.get().or(first).filter(|level| efforts.contains(level)).cloned(),
                 efforts,
                 id,
                 ..ModelInfo::default()
@@ -536,6 +543,11 @@ impl Process {
     }
 }
 
+/// The thinking level of a state, when its model takes one.
+fn level_of(state: &Value) -> Option<String> {
+    state["thinkingLevel"].as_str().filter(|_| state["model"]["reasoning"] == true).map(str::to_string)
+}
+
 fn ended(stderr: &str) -> ChatError {
     let message = ["Pi ended", stderr].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(": ");
     ChatError::new(ChatErrorCode::ProcessExited, message)
@@ -563,6 +575,8 @@ impl Drop for Live {
 /// The adapter of one Pi thread.
 pub struct PiAdapter {
     ctx: AdapterContext,
+    /// Of the session that was opened last.
+    provider: Option<ProviderId>,
     live: Option<Live>,
     /// The models Pi listed, until the actor takes them.
     told: Arc<Mutex<Vec<ModelInfo>>>,
@@ -572,7 +586,7 @@ pub struct PiAdapter {
 
 impl PiAdapter {
     pub fn new(ctx: &AdapterContext) -> PiAdapter {
-        PiAdapter { ctx: ctx.clone(), live: None, told: Arc::default(), last: String::new() }
+        PiAdapter { ctx: ctx.clone(), provider: None, live: None, told: Arc::default(), last: String::new() }
     }
 
     fn process(&self) -> Result<&Process, ChatError> {
@@ -596,12 +610,18 @@ impl PiAdapter {
         let session = state["sessionId"].as_str().filter(|id| !id.is_empty());
         let session = session.ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "Pi returned no session id"))?;
         let model = model_name(&state["model"]["provider"], &state["model"]["id"]);
-        if spec.model.is_none() && spec.resume.is_none() {
-            process.note_defaults(&state);
+        if spec.resume.is_none() {
+            if spec.model.is_none() {
+                process.note_defaults(&state);
+            }
+            if let Some(first) = model.clone().zip(level_of(&state)) {
+                let _ = process.first_level.set(first);
+            }
         }
-        if spec.effort.is_some() {
-            process.think(spec.effort.as_deref()).await;
+        if spec.effort.is_some() || spec.effort_due {
+            process.think(spec.effort.clone(), || self.saved_level(&spec.provider, model.as_deref()?)).await;
         }
+        self.provider = Some(spec.provider.clone());
         let told = self.told.clone();
         tokio::spawn(async move { *told.lock() = process.models().await.unwrap_or_default() });
         // Pi makes a new session when it has none with this id. One whose prompts were all refused was never saved, and
@@ -642,14 +662,18 @@ impl PiAdapter {
         Ok(extra)
     }
 
+    fn saved_level(&self, provider: &ProviderId, model: &str) -> Option<String> {
+        own_effort(&*self.ctx.deps, provider, model)
+    }
+
     async fn switch_model(&mut self, choice: ModelChoice) -> bool {
         // Pi takes no "default", and a name without its provider only on the command line.
         let Some(model) = choice.model.filter(|m| m.contains('/')) else { return false };
         let Ok(process) = self.process() else { return false };
-        if process.call(PiCommand::SetModel(model), CALL_TIMEOUT).await.is_err() {
+        if process.call(PiCommand::SetModel(model.clone()), CALL_TIMEOUT).await.is_err() {
             return false;
         }
-        process.think(choice.effort.as_deref()).await;
+        process.think(choice.effort, || self.saved_level(self.provider.as_ref()?, &model)).await;
         true
     }
 
@@ -769,6 +793,7 @@ mod tests {
             close: Notify::new(),
             default_model: OnceLock::new(),
             default_level: OnceLock::new(),
+            first_level: OnceLock::new(),
             env_hash: 0,
             refused_level: Mutex::default(),
         };

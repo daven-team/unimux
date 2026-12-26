@@ -129,6 +129,8 @@ pub struct SessionSpec {
     pub model: Option<String>,
     /// Of the model; `None`: its own default. Already checked with `is_effort`.
     pub effort: Option<String>,
+    /// The session to resume still has an effort the user has taken back: it gets the one its model has by itself.
+    pub effort_due: bool,
     pub permission: PermissionLevel,
     /// The provider session id to resume.
     pub resume: Option<String>,
@@ -404,6 +406,7 @@ mod tests {
             skill_files: Vec::new(),
             model: None,
             effort: None,
+            effort_due: false,
             permission: PermissionLevel::Ask,
             resume: None,
             fork: false,

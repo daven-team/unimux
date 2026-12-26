@@ -1542,6 +1542,7 @@ impl ChatService {
             provider,
             model,
             effort,
+            effort_due: false,
             provider_session_id: None,
             permission,
             status: ThreadStatus::Idle,
@@ -1706,6 +1707,7 @@ impl ChatService {
             archived: false,
             parent_thread_id: Some(parent.id.0),
             branch_from_item_id: Some(item.0),
+            effort_due: false,
             worktree_due: None,
             worktree_waits: false,
             channel_id: None,
@@ -1784,6 +1786,7 @@ impl ChatService {
         let thread = ChatThread {
             id: id.clone(),
             effort: spec.as_ref().and_then(|s| s.effort.clone()),
+            effort_due: false,
             model: spec.and_then(|s| s.model),
             agent_ref,
             project_id: req.project_id,
@@ -2061,7 +2064,10 @@ impl ChatService {
     /// counts as none: the model's own.
     pub async fn set_model(&self, thread: &ThreadId, choice: ModelChoice) -> Result<(), ChatError> {
         let choice = ModelChoice { effort: choice.effort.filter(|e| is_effort(e)), ..choice };
-        self.update_index(thread, |t| (t.model, t.effort) = (choice.model.clone(), choice.effort.clone()))?;
+        self.update_index(thread, |t| {
+            t.effort_due = choice.effort.is_none() && (t.effort_due || t.effort.is_some());
+            (t.model, t.effort) = (choice.model.clone(), choice.effort.clone());
+        })?;
         self.ask(thread, |reply| Cmd::SetModel { choice, reply }).await?
     }
 

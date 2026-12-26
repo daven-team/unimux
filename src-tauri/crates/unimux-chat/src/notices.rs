@@ -53,6 +53,10 @@ pub const FOLDER_NOT_TRUSTED: &str =
 /// The folder of the thread waits for the user's yes (`trust.rs`).
 pub const FOLDER_UNTRUSTED: &str = "Nic się nie uruchomiło: ten folder nie jest jeszcze zaufany. Otwórz czat w tym projekcie, wyślij wiadomość i potwierdź, że ufasz folderowi.";
 pub const FOLDER_UNREADABLE: &str = "Nic się nie uruchomiło: nie można otworzyć folderu tej rozmowy. Sprawdź, czy istnieje.";
+/// Why no timer is set after a usage limit.
+pub const LIMIT_IS_OVER: &str = "Limit już minął. Spróbuj ponownie.";
+pub const LIMIT_WITHOUT_END: &str = "Nie wiadomo, kiedy limit się skończy.";
+pub const GOES_ON_ALREADY: &str = "Ten czat działa już dalej.";
 /// `{provider}`.
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
 /// A project's file never gives full access; the copy is the user's own choice.
@@ -149,6 +153,9 @@ pub const CHAT_KEYS: &[&str] = &[
     FOLDER_NOT_TRUSTED,
     FOLDER_UNTRUSTED,
     FOLDER_UNREADABLE,
+    LIMIT_IS_OVER,
+    LIMIT_WITHOUT_END,
+    GOES_ON_ALREADY,
     NO_APPROVALS,
     PROJECT_AGENT_ASKS_NOBODY,
     CANNOT_ASK,

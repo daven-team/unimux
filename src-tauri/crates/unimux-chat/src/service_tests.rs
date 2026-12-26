@@ -1933,7 +1933,7 @@ async fn codex_gets_an_mcp_server_under_a_name_its_own_config_does_not_have() {
 }
 
 /// A harness whose folders wait for the user's yes: its trust, the folder of its project and the one the trust is kept in.
-fn asking_harness() -> (Harness, std::sync::Arc<crate::trust::FolderTrust>, String, tempfile::TempDir) {
+pub(crate) fn asking_harness() -> (Harness, std::sync::Arc<crate::trust::FolderTrust>, String, tempfile::TempDir) {
     use crate::trust::{FolderTrust, TrustPlaces, UntrustedFolder};
 
     let store = tempfile::tempdir().unwrap();
