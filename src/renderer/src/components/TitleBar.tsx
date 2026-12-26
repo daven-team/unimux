@@ -156,7 +156,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const projectColor = (owner: Project | undefined): string | null => (hasSeveralProjects ? stripTabColor({ project: owner }) : null);
   // Without anything to choose from there is no strip: a chat alone, or no project yet.
   const isDrawn = mode === 'agent'
-    ? forms.open.length > 0 || settingsActive || shown.some((key) => key.startsWith('file:'))
+    ? forms.open.length > 0 || settingsTabOpen || shown.some((key) => key.startsWith('file:'))
     : project !== null || settingsTabOpen || forms.open.length > 0 || shown.length > 0;
   const tabLabels = useMemo(() => gridTabLabels(projects), [projects]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);

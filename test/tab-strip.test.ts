@@ -121,6 +121,9 @@ describe('the strip', () => {
     // The form of a new thing is a tab too.
     await run(() => forms.openNewForm('sshHost'));
     expect(get('workspace-tab-form:sshHost')).not.toBeNull();
+    // So are the settings, also with the chat in front again.
+    await run(() => { forms.dropForm('sshHost'); store.setUi({ settingsTabOpen: true, settingsActive: false }); });
+    expect(get('workspace-tabs')).not.toBeNull();
   });
 
   it('is not there without a project', async () => {
