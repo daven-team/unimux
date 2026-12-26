@@ -2,10 +2,12 @@
 // the conversation search. The search thread of main reads the transcript; this side renders the Markdown and saves it to a
 // file (the notes' save dialog), to the clipboard or as a note.
 import { capText, exportBaseName, renderConvMarkdown, type ConvExportData, type ConvExportSource, type MarkdownLabels } from '../../shared/convExport';
+import { machineTextOf } from '../../shared/machineText';
 import { NOTE_LIMITS } from '../../shared/notes';
 import { isCliId } from '../../shared/cliStatus';
 import { exportFileName } from '../../shared/noteTools';
 import { findCell, getProfile } from '../../shared/state';
+import { machineLine } from './agent/machineLine';
 import { tr } from './i18n';
 import { addNoteOrTell, openNoteInPanel } from './notesUi';
 import { getS, setUi, toast } from './store';
@@ -38,6 +40,11 @@ export function exportCellConversation(cellId: string | null | undefined): void 
 export const markdownLabels = (): MarkdownLabels => ({
   you: tr('Ty'), date: tr('Data'), folder: tr('Folder projektu'), agent: tr('Agent'), session: tr('Sesja'), tool: tr('Narzędzie'),
   untitled: tr('Rozmowa bez tytułu'), cutMessage: tr('wiadomość skrócona'), capped: tr('Rozmowa jest bardzo długa: wyeksportowano tylko jej początek.'),
+  machine: (text) => {
+    const told = machineTextOf(text);
+    if (!told) return null;
+    return { line: machineLine(text), body: told.kind === 'answers' ? told.members.map((m) => `### ${m.name}\n\n${m.text}`).join('\n\n') : told.body };
+  },
 });
 
 export const renderExport = (data: ConvExportData, tools: boolean): string => renderConvMarkdown(data, { tools }, markdownLabels());

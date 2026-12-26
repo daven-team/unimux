@@ -148,10 +148,13 @@ describe('the history', () => {
     await act(async () => { store.setUi({ modal: { kind: 'history', projectId: 'p' } }); });
     const dialog = tid('dialog-history')!;
     await vi.waitFor(() => expect(dialog.textContent).toContain('Fix the login'));
+    const badges = () => [...dialog.querySelectorAll('[role="listitem"] .ui-badge, [role="listitem"] .ui-chip')].map((el) => el.textContent);
+    expect(badges()).toEqual(['Claude Code']);
     expect(document.activeElement).toBe(dialog.querySelector('input'));
     expect(await axeViolations(dialog)).toEqual([]);
     await click(dialog.querySelectorAll('[role="tab"]')[1]);
     expect([...dialog.querySelectorAll('[role="listitem"]')].map((r) => r.querySelector('.ui-item-title')!.textContent)).toEqual(['Old grid']);
+    expect(badges()).toEqual(['Terminal']);
     expect(await axeViolations(dialog)).toEqual([]);
     await typeInto(dialog.querySelector('input')!, 'zzz');
     await press(dialog.querySelector('input')!, 'Escape');
@@ -169,6 +172,8 @@ describe('the editors', () => {
     const name = dialog.querySelector<HTMLInputElement>('#project-name')!;
     expect(document.activeElement).toBe(name);
     expect(await axeViolations(dialog)).toEqual([]);
+    // The initial in a colour, or a picture of the user: no wall of emoji.
+    expect([dialog.querySelector('.modals-icons'), /\p{Extended_Pictographic}/u.test(dialog.textContent!)]).toEqual([null, false]);
     await typeInto(name, 'Beta');
     const colors = dialog.querySelectorAll('.modals-colors > button');
     await click(colors[1]);

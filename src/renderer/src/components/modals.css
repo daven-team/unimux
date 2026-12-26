@@ -40,17 +40,13 @@
 
 /* The colour and icon choices: one button per choice, the chosen one ringed. The swatches show the user's palette. */
 .modals-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.modals-icons { display: grid; grid-template-columns: repeat(auto-fill, var(--control-h-lg)); gap: var(--space-3); }
-.modals-colors > button, .modals-icons > button {
+.modals-colors > button {
   display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-ui); cursor: pointer;
 }
 .modals-colors > button { width: var(--control-h-sm); height: var(--control-h-sm); }
-.modals-icons > button { width: var(--control-h-lg); height: var(--control-h-lg); font-size: var(--text-xl); }
-.modals-icons > button:hover { background: var(--surface-track); }
-.modals-icons > button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .modals-colors > button[aria-pressed='true'] { border: 2px solid var(--text-primary); }
-.modals-colors > button:focus-visible, .modals-icons > button:focus-visible, .modals-avatar > button:focus-visible {
+.modals-colors > button:focus-visible, .modals-avatar > button:focus-visible {
   outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring);
 }
 

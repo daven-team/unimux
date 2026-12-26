@@ -2,6 +2,7 @@
 // and saves it to a file, to the clipboard or as a note. Opened from a cell (menu, palette) or from the conversation search.
 import { useEffect, useMemo, useState } from 'react';
 import type { ConvExportData, ConvExportSource } from '../../../shared/convExport';
+import { shownTitle } from '../agent/machineLine';
 import { copyExport, renderExport, saveExportAsNote, saveExportToFile } from '../convExport';
 import { useI18n } from '../i18n';
 import { closeModal, setUi } from '../store';
@@ -20,7 +21,7 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
 
   useEffect(() => {
     let live = true;
-    void window.mc.conversations.exportData(source).then((d) => { if (live) setData(d); });
+    void window.mc.conversations.exportData(source).then((d) => { if (live) setData({ ...d, title: shownTitle(d.title) }); });
     return () => { live = false; };
   }, [JSON.stringify(source)]); // eslint-disable-line react-hooks/exhaustive-deps
 
