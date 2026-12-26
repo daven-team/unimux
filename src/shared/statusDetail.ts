@@ -1,8 +1,8 @@
 // What a cell says about itself, everywhere it shows: its state in the one language of states (stateMarks.ts), and the sentence
-// behind it for a tooltip ("praca: Edit", "kod wyjścia 1"). The tracker (status.ts) keeps the detail this is made of.
+// behind it for a tooltip ("praca: polecenie", "kod wyjścia 1"). The tracker (status.ts) keeps the detail this is made of.
 import { errorPhrase } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
-import { markOf, wordOf, type AppState, type MarkKind } from './stateMarks';
+import { markOf, toolText, wordOf, type AppState, type MarkKind } from './stateMarks';
 import type { SshPhase } from './ssh';
 import type { CellStatus, StatusDetail } from './status';
 import { LIMIT_CODES, saysLess, waitKindOf, waitState, type WaitMark } from './waiting';
@@ -18,8 +18,8 @@ export interface StatusText {
 /** Flat, so that a cell draws again only when one of these changes. */
 export interface CellSays {
   state: AppState;
-  /** The request that waits: the tool that asks for a permission. */
-  what?: string;
+  /** The tool that asks for a permission. */
+  tool?: string;
   /** Its agent or its process ended: it can only be started again. */
   isEnded: boolean;
   /** Only the mark: a command of a shell that failed and was read is no news. */
@@ -56,7 +56,7 @@ export function cellSays(status: CellStatus, { detail, failure, mark, hasEnded =
   const wait = saysLess(known, mark, !detail && failure === undefined) ? mark : known;
   if (!wait || (wait.kind === 'done' && isRead)) return says('rest');
   if (wait.kind === 'failed') return says('failed', { isMarkOnly: isRead });
-  return says(waitState(wait.kind), wait.tool === undefined ? {} : { what: wait.tool });
+  return says(waitState(wait.kind), wait.tool === undefined ? {} : { tool: wait.tool });
 }
 
 /** An SSH cell until its shell is open; null then: its terminal says the rest. Its card has the words of a closed session. */
@@ -79,7 +79,10 @@ export function cellDetail(status: CellStatus, detail: StatusDetail | undefined,
   if (status === 'waiting' && failure !== undefined) return LIMIT_CODES.has(failure) ? null : { key: errorPhrase(failure) };
   if (status !== 'working') return detail?.kind === 'exit-code' && detail.code ? { key: 'kod wyjścia {code}', params: { code: detail.code } } : null;
   switch (detail?.kind) {
-    case 'tool': return detail.tool ? { key: 'praca: {tool}', params: { tool: detail.tool } } : null;
+    case 'tool': {
+      const tool = detail.tool ? toolText(detail.tool) : null;
+      return tool && { key: 'praca: {tool}', params: { tool } };
+    }
     case 'subagent': return detail.tool ? { key: 'subagent: {name}', params: { name: detail.tool } } : { key: 'subagent pracuje' };
     case 'compact': return { key: 'kompaktuje kontekst' };
     case 'background': return { key: 'zadania w tle' };

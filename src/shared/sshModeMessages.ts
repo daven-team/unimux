@@ -31,7 +31,6 @@ export const sshModeMessages = {
     'A chave privada vai aparecer no ecrã. Quem a vir ou copiar pode iniciar sessão com ela nos servidores que confiam nela.',
   ],
   'Ukryj klucz': ['Hide key', 'Schlüssel ausblenden', 'Ocultar clave', 'Masquer la clé', 'Ocultar chave'],
-  'Skopiowano klucz prywatny': ['Private key copied', 'Privater Schlüssel kopiert', 'Clave privada copiada', 'Clé privée copiée', 'Chave privada copiada'],
   'Nie udało się skopiować klucza prywatnego': ['Could not copy the private key', 'Der private Schlüssel konnte nicht kopiert werden', 'No se pudo copiar la clave privada', 'Impossible de copier la clé privée', 'Não foi possível copiar a chave privada'],
   'Klucz jest chroniony hasłem, więc pokazany tekst jest zaszyfrowany.': [
     'The key is protected by a passphrase, so the text shown is encrypted.',

@@ -8,7 +8,7 @@
 // here) and the detached windows' unsaved work (closeGuard.detachedWork).
 import { create } from 'zustand';
 import {
-  collectUpdateWork, hasUpdateWork, pendingText, stepUpdateWait, updateBlockers, updateWorkGroups, WAIT_TICK_MS,
+  collectUpdateWork, pendingText, stepUpdateWait, updateBlockers, updateWorkGroups, WAIT_TICK_MS,
   type Blocker, type UpdateText, type UpdateWaitState, type UpdateWork,
 } from '../../shared/updateWait';
 import type { UpdateState } from '../../shared/types';
@@ -122,16 +122,14 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
   try {
     if (useUpdateWait.getState().pending) { await askAboutWaiting(); return; }
     const work = await currentUpdateWork();
-    if (!hasUpdateWork(work)) { startUpdate(); return; }
     const now = Date.now();
     const blockers = updateBlockers(work, now, now);
-    const waits = blockers.length > 0;
-    const intro = tr('Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.');
-    const choice = await askChoice(waits ? tr('Aktualizacja przerwie pracę w toku') : tr('Zaktualizować aplikację?'), intro, waits ? [
-      { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
+    // What is kept over the restart (drafts, staged edits, paused queues) needs no answer.
+    if (!blockers.length) { startUpdate(); return; }
+    const intro = tr('unimux zamknie się i uruchomi w nowej wersji. Rozmowy wrócą, ale przerwana praca agentów przepadnie.');
+    const choice = await askChoice(tr('Aktualizacja przerwie pracę w toku'), intro, [
+      { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa pracę agentów i wszystko inne w toku') },
       { label: tr('Zaktualizuj, gdy skończą'), value: 'wait', primary: true },
-    ] : [
-      { label: tr('Zaktualizuj'), value: 'now', primary: true },
     ], { groups: groupsOf(work) });
     if (choice === 'now') startUpdate();
     else if (choice === 'wait') waitThenUpdate(Date.now(), blockers);
@@ -141,9 +139,9 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
 /** A click on the waiting update: what it still waits for, with "update now" and "do not update". */
 async function askAboutWaiting(): Promise<void> {
   const work = await currentUpdateWork();
-  const choice = await askChoice(tr('Aktualizacja czeka na koniec pracy'), tr('Aktualizacja zacznie się sama, gdy nic nie będzie w toku. Możesz dalej pracować i wysyłać prompty.'), [
+  const choice = await askChoice(tr('Aktualizacja czeka na koniec pracy'), tr('Aktualizacja zacznie się sama, gdy nic nie będzie w toku.'), [
     { label: tr('Nie aktualizuj'), value: 'cancel' },
-    { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
+    { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa pracę agentów i wszystko inne w toku') },
   ], { groups: groupsOf(work), cancelLabel: tr('Czekaj dalej') });
   if (!useUpdateWait.getState().pending) return;
   if (choice === 'now') startUpdate();

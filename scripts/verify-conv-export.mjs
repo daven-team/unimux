@@ -142,7 +142,7 @@ try {
 
   await openCellExport();
   await app.click(tid('dialog-conv-export-copy'), 'Kopiuj do schowka');
-  await app.until(`/Skopiowano rozmowę jako Markdown/.test([...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | '))`, 'copy toast');
+  await app.until(`/Skopiowano/.test([...document.querySelectorAll(${js(tid('toast'))})].map((t) => t.textContent).join(' | '))`, 'copy toast');
   ok(`copy: ${await toastText()}`);
 
   await app.click(tid('dialog-conv-export-save-note'), 'Zapisz jako notatkę');

@@ -9,6 +9,16 @@ export const stateMessages = {
   'Nie doczekał się zgody: {what}': ['No approval in time: {what}', 'Freigabe blieb aus: {what}', 'Sin aprobación a tiempo: {what}', 'Pas d’autorisation à temps : {what}', 'Sem aprovação a tempo: {what}'],
   // Where what it asked for stands beside it.
   'Nie doczekał się zgody': ['No approval in time', 'Freigabe blieb aus', 'Sin aprobación a tiempo', 'Pas d’autorisation à temps', 'Sem aprovação a tempo'],
+  // What an agent asks for or does now, where only the name of its tool is known: "Czeka na zgodę: polecenie", "praca: polecenie".
+  'polecenie': ['a command', 'ein Befehl', 'un comando', 'une commande', 'um comando'],
+  'zmiana pliku': ['a file change', 'eine Dateiänderung', 'un cambio de archivo', 'une modification de fichier', 'uma alteração de ficheiro'],
+  'odczyt pliku': ['reading a file', 'eine Datei lesen', 'leer un archivo', 'lire un fichier', 'ler um ficheiro'],
+  'internet': ['the internet', 'das Internet', 'internet', 'Internet', 'a internet'],
+  'plan działania': ['a plan', 'ein Plan', 'un plan', 'un plan', 'um plano'],
+  'umiejętność': ['a skill', 'ein Skill', 'una habilidad', 'une compétence', 'uma habilidade'],
+  'inny agent': ['another agent', 'ein weiterer Agent', 'otro agente', 'un autre agent', 'outro agente'],
+  'narzędzie {name}': ['a tool of {name}', 'ein Werkzeug von {name}', 'una herramienta de {name}', 'un outil de {name}', 'uma ferramenta de {name}'],
+  'działanie w unimux': ['an action in unimux', 'eine Aktion in unimux', 'una acción en unimux', 'une action dans unimux', 'uma ação no unimux'],
   'Gotowe': ['Done', 'Fertig', 'Listo', 'Terminé', 'Concluído'],
   'Gotowe: {name}': ['Done: {name}', 'Fertig: {name}', 'Listo: {name}', 'Terminé : {name}', 'Concluído: {name}'],
   'Błąd': ['Error', 'Fehler', 'Error', 'Erreur', 'Erro'],
@@ -21,7 +31,7 @@ export const stateMessages = {
   'Zezwól': ['Allow', 'Erlauben', 'Permitir', 'Autoriser', 'Permitir'],
   'Odmów': ['Deny', 'Ablehnen', 'Denegar', 'Refuser', 'Recusar'],
   'Pokaż': ['Show', 'Anzeigen', 'Mostrar', 'Afficher', 'Mostrar'],
-  'Odpowiedz': ['Answer', 'Antworten', 'Responder', 'Répondre', 'Responder'],
+  'Odpowiedz': ['Reply', 'Antworten', 'Responder', 'Répondre', 'Responder'],
 
   'Zainstaluję, gdy agenci skończą': ['Installs when the agents finish', 'Wird installiert, sobald die Agenten fertig sind', 'Se instalará cuando terminen los agentes', 'Installation dès que les agents auront fini', 'Instala quando os agentes terminarem'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

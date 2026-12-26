@@ -338,7 +338,7 @@ describe('owners', () => {
       owners.cardOwner({ ownerKind: 'thread', ownerId: `routine:${routineId}` }, state, {}, threads, (key: string) => en(key), (ref: string) => ref, routines);
     expect(nameOf('r', [{ id: 'q', name: 'Other' }, { id: 'r', name: 'Daily report' }])).toEqual({ label: 'Daily report', provider: 'codex' });
     expect(nameOf('r', [])).toEqual({ label: 'Report tue', provider: 'codex' });
-    expect(nameOf('gone', [])).toEqual({ label: en('Usunięte zadanie'), provider: null });
+    expect(nameOf('gone', [])).toEqual({ label: en('Usunięta automatyzacja'), provider: null });
     // In cells it has no threads: the profile tells the provider.
     const inCells = { id: 'cells', name: 'Daily report', target: { kind: 'cell', projectId: 'p', profileId: 'codex', cellMode: 'new' } };
     expect(nameOf('cells', [inCells])).toEqual({ label: 'Daily report', provider: 'codex' });

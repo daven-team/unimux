@@ -85,7 +85,7 @@ fn run_of(automation: Option<AutomationOrigin>) -> Option<String> {
 
 /// What a chat is called, also one without a title yet.
 pub(crate) fn named(ctx: &AppContext, title: String) -> String {
-    if title.trim().is_empty() { translate(&crate::lifecycle::language(ctx), "Nowy wątek", &[]) } else { title }
+    if title.trim().is_empty() { translate(&crate::lifecycle::language(ctx), "Nowy czat", &[]) } else { title }
 }
 
 /// What works now, and the runs that wait.

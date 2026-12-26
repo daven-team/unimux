@@ -109,7 +109,7 @@ describe('what the user can do after a turn', () => {
     const queued = (parked?: boolean): ThreadEvent => ({ type: 'queueChanged', items: [{ id: 'q', text: 'q', attachments: [], createdAt: 1, parked }] });
     expect([queued(), queued(true)].map((items) => queueWait(model(begin(1), items)))).toEqual([null, 'Kolejka czeka na Ciebie']);
     expect(queueWait(model(begin(1), end(1, interrupted)))).toBe('Zatrzymano, kolejka czeka na Ciebie');
-    expect(queueWait(model(begin(1), end(1, failed())))).toBe('Ostatnia tura się nie udała, kolejka czeka na Ciebie');
+    expect(queueWait(model(begin(1), end(1, failed())))).toBe('Agent nie dokończył pracy, kolejka czeka na Ciebie');
     expect(queueWait(model(begin(1), end(1, interrupted), ended('crashed')))).toBe('Kolejka czeka na Ciebie');
     expect(queueWait(model())).toBe('Kolejka czeka na Ciebie');
     // It goes on by itself after the limit, and takes along what is not parked.

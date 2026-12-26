@@ -84,7 +84,7 @@ export const nextStepOf = (m: ThreadModel, turnId: string): NextStep | null => n
 export function queueWait(m: ThreadModel, isArmed = false): MessageKey | null {
   if (m.working || m.starting || isArmed) return m.queue.some(({ parked }) => parked) ? 'Kolejka czeka na Ciebie' : null;
   const end = m.entries.get(m.order[lastEnd(m)]);
-  if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Ostatnia tura się nie udała, kolejka czeka na Ciebie';
+  if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Agent nie dokończył pracy, kolejka czeka na Ciebie';
   if (end?.kind === 'turnEnd' && end.status.status === 'interrupted' && !end.isCutOff) return 'Zatrzymano, kolejka czeka na Ciebie';
   return 'Kolejka czeka na Ciebie';
 }

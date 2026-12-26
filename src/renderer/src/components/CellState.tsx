@@ -42,7 +42,7 @@ export function useCellWord(cell: Cell, says: CellSays, cli: CliKind): string | 
     const { day, time } = at === null ? {} : limitTimeParts(at, now, language);
     until = [day, time].filter(Boolean).join(', ') || undefined;
   }
-  const word = wordOf(says.state, { what: says.what, time: until });
+  const word = wordOf(says.state, { tool: says.tool, time: until });
   return word && tr(word.key, word.params);
 }
 

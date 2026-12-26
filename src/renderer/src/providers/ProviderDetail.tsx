@@ -284,7 +284,7 @@ export function ProviderDetail({ view, onDisk, onBack, onChecked }: {
   const copyDiagnostics = async () => {
     try {
       window.mc.clipboardWrite(await window.mc.providers.diagnostics(id));
-      toast({ tone: 'ok', text: tr('Skopiowano diagnostykę') });
+      toast({ tone: 'ok', text: tr('Skopiowano') });
     } catch {
       toast({ tone: 'danger', text: tr('Nie udało się odczytać diagnostyki.') });
     }

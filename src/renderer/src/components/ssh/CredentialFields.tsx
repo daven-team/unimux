@@ -20,7 +20,7 @@ export function PasswordField({ value, onChange, isSaved, isLocked }: { value: s
   return (
     <Field label={tr('Hasło')}
       error={isLocked && !value ? tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.') : undefined}
-      hint={readOnly ? tr(READ_ONLY_VAULT_HINT) : isForNow ? tr('Tylko do zamknięcia aplikacji') : undefined}>
+      hint={readOnly ? tr(READ_ONLY_VAULT_HINT) : isForNow ? tr('Tylko do zakończenia unimux') : undefined}>
       <Input type="password" autoComplete="off" testId="ssh-field-password" data-field="password" data-state={isSaved ? 'saved' : undefined} value={value} maxLength={1024} disabled={readOnly}
         placeholder={isSaved ? '••••••••••' : ''} title={isSaved ? tr('Hasło zapisane') : undefined} onChange={onChange} />
     </Field>

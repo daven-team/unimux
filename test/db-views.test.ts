@@ -795,6 +795,31 @@ describe('a SQL editor', () => {
     expect([get('db-result-error'), document.querySelector('.ui-badge--danger')]).toEqual([null, null]);
   });
 
+  it('closes a script nobody changed without a question, and asks about a changed one and an open transaction', async () => {
+    server.script = answerRows;
+    const close = () => { const closing = files.closeFile(front()); return { closing, question: () => until(() => expect(store.getUi().dialog).not.toBeNull()) }; };
+    const answer = async (closing: Promise<boolean>, choice: string | null) => { await run(() => store.getUi().dialog.onChoose(choice)); return closing; };
+    await openSql();
+    await run(async () => { expect(await close().closing).toBe(true); });
+    expect([docs().length, store.getUi().dialog]).toEqual([0, null]);
+
+    await run(() => { tabs.openSqlTab(A, 'shop', 'select 1'); });
+    await run(() => files.useFileStore.setState({ documents: docs().map((d: any) => ({ ...d, text: 'select 2' })) }));
+    let one = close();
+    await one.question();
+    expect(store.getUi().dialog.title).toBe('Close the SQL script?');
+    expect([await answer(one.closing, null), docs().length]).toEqual([false, 1]);
+
+    await run(() => files.useFileStore.setState({ documents: docs().map((d: any) => ({ ...d, text: 'select 1' })) }));
+    await click(action('run'));
+    await drawn();
+    setTx(Object.values(client.useDbStore.getState().tabSessions)[0] as string, 'open');
+    one = close();
+    await one.question();
+    expect(store.getUi().dialog.title).toBe('A transaction is open');
+    expect([await answer(one.closing, null), docs().length]).toEqual([false, 1]);
+  });
+
   it('says in the foot that a transaction is open, with its two ends', async () => {
     server.script = answerRows;
     await openSql();

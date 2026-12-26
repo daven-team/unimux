@@ -83,6 +83,11 @@ describe('names of models', () => {
   it('is the same in a table, where nobody noted the provider', () => {
     names.rememberModels('codex', [{ id: 'gpt-x', label: 'GPT X' }]);
     expect(['claude-opus-5-6', 'gpt-x', 'nobody'].map(names.modelNameOf)).toEqual(['Opus 5.6', 'GPT X', 'nobody']);
+    // One nobody told a name of is said as people say it.
+    expect(['claude-3-5-haiku-20241022', 'anthropic/claude-sonnet-5.5', 'gpt-6.2-sol', 'gpt-5', 'openai/gpt-5.4-mini', 'openrouter/qwen/qwen4-coder'].map(names.modelNameOf))
+      .toEqual(['Haiku 3.5', 'Sonnet 5.5', 'GPT-6.2 Sol', 'GPT-5', 'GPT-5.4 Mini', 'qwen4-coder']);
+    // A list that only repeats the id.
+    expect(names.modelName('codex', 'gpt-6.1-sol', 'gpt-6.1-sol')).toBe('GPT-6.1 Sol');
   });
 
   it('shows an effort it does not know as the provider calls it', () => {

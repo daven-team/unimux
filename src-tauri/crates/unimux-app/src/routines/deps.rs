@@ -33,7 +33,7 @@ use crate::context::AppContext;
 use crate::mcp_app::routines::project_of;
 
 /// The title of a notification that names no routine.
-const SCHEDULE: &str = "Harmonogram";
+const SCHEDULE: &str = "Automatyzacje";
 
 /// How often and how long a switch is tried again while something else changes the accounts.
 const SWITCH_AGAIN: Duration = Duration::from_secs(1);
@@ -521,7 +521,7 @@ mod tests {
         );
         assert_eq!(notice("Raport: Error: no network"), of("Raport", "Error: no network"));
         assert_eq!(notice("Raport: Agent mode is off."), of("Raport", "Agent mode is off."));
-        assert_eq!(notice("Inny: x"), of("Schedule", "Inny: x"));
+        assert_eq!(notice("Inny: x"), of("Automations", "Inny: x"));
         assert_eq!(notice_of("Raport: Agent mode is off.", &names, "pl").1, "Tryb Agent jest wyłączony.");
     }
 }

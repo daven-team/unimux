@@ -92,7 +92,7 @@ try {
   await app.evaluate(`(${updateButton}).click(), true`);
   await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog');
   const text = await dialogText();
-  for (const part of ['The update would interrupt work in progress', 'Agents in the middle of a turn (2)', 'Reviewer', 'Writer', 'Update when they finish', 'Update now', 'Cancel', 'conversations come back after the restart']) {
+  for (const part of ['The update would interrupt work in progress', 'Working agents (2)', 'Reviewer', 'Writer', 'Update when they finish', 'Update now', 'Cancel', 'Conversations come back']) {
     if (!text.includes(part)) throw new Error(`dialog lacks "${part}": ${text}`);
   }
   if (text.includes('Tester')) throw new Error('an idle agent was listed');

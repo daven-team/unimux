@@ -41,7 +41,7 @@ export async function saveMedia(threadId: string, media: ChatMedia): Promise<voi
 export function copyMediaPath({ sourcePath }: ChatMedia): void {
   if (!sourcePath) return;
   window.mc.clipboardWrite(sourcePath);
-  toast(tr('Skopiowano ścieżkę.'));
+  toast(tr('Skopiowano'));
 }
 
 export const mediaMenu = (threadId: string, media: ChatMedia): MenuItem[] => [

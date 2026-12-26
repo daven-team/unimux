@@ -189,7 +189,7 @@ fn texts(events: &[ThreadEvent]) -> Vec<&str> {
 async fn pi_turns_stream_steer_abort_and_resume() {
     let h = Harness::pi("stream-text");
     let t = h.thread().await;
-    assert!(h.has_notice(&t, "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.").await);
+    assert!(h.has_notice(&t, "{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.").await);
     h.say(&t, "hi").await;
     let events = h.until_turn_end(&t).await;
     assert_eq!(status(&events), &TurnStatus::Completed);

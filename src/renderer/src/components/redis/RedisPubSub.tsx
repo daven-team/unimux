@@ -6,6 +6,7 @@ import { isBinaryData, redisDataDisplay, redisDataKey, type RedisData } from '..
 import { clockTime, formatBytes, formatJson, hexDump, isJsonText, messageMatches, type RedisPubSubRow } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
 import { toast } from '../../store';
+import { CopyButton } from '../CopyButton';
 import { pubsubOf, resultText, setPaused, updatePubSub, useRedisStore, withTab } from '../../redis/redisClient';
 import { Button, Checkbox, IconButton, Input, SearchField } from '../../ui';
 import { FootBar } from '../../ui/FootBar';
@@ -135,7 +136,7 @@ function MessageDetail({ m, onClose }: { m: RedisPubSubRow; onClose: () => void 
         <span className="redis-dim">{formatBytes(m.payload.bytes)}{m.payload.truncated ? ` ${tr('(ucięto)')}` : ''}</span>
         <span className="redis-grow" />
         {json && <Checkbox checked={pretty} onChange={setPretty} label="JSON" />}
-        <Button variant="ghost" size="sm" onClick={() => { window.mc.clipboardWrite(text); toast(tr('Skopiowano')); }}>{tr('Kopiuj')}</Button>
+        <CopyButton variant="ghost" size="sm" text={text} />
         <IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} />
       </div>
       <pre data-testid="redis-message-body" className="redis-msg-body">{body}</pre>

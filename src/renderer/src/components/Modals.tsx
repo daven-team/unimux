@@ -259,7 +259,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
           { id: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
         ]}
       />
-      <Input autoFocus aria-label={tr("Szukaj…")} placeholder={tr("Szukaj…")} value={q} onChange={setQ} />
+      <Input autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
       {view === 'archive' && archive.length > 0 && (
         <PanelList ariaLabel={tr('Historia')} className="modals-history-list">
           {archive.map((t) => (
@@ -291,7 +291,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
               title={<span title={x.title}>{x.title}</span>}
               meta={<>
                 {x.worktree && <Badge tone={x.worktree.exists ? 'accent' : 'neutral'} title={x.worktree.path}>
-                  {x.worktree.exists ? tr('worktree {name}', { name: x.worktree.label }) : tr('worktree {name} (usunięty)', { name: x.worktree.label })}
+                  {x.worktree.exists ? tr('kopia {name}', { name: x.worktree.label }) : tr('kopia {name} (usunięta)', { name: x.worktree.label })}
                 </Badge>}
                 {openIds.has(x.id) && <Badge tone="accent">{tr("otwarta")}</Badge>}
                 <span>{formatAgo(language, x.updatedAt)}</span>

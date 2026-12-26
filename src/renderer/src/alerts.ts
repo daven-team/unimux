@@ -1,7 +1,8 @@
 // Raises the alerts (OS notification and sound) for agent status changes. The decision itself is pure (shared/alerts).
 import { ALERT_EVENTS, alertEventOf, createAlertSoundThrottle, createTurnDedupe, decideAlert, type AlertDecision, type AlertEventId } from '../../shared/alerts';
-import { alertBody as bodyOf, alertNotice, createAlertBurst, groupAlerts, type AlertItem } from '../../shared/alertBurst';
+import { alertNotice, createAlertBurst, groupAlerts, type AlertItem } from '../../shared/alertBurst';
 import { activeProject, activeTab, findCell, getProfile } from '../../shared/state';
+import { waitKindOf, waitState } from '../../shared/waiting';
 import { shouldNotify, type CellStatus, type HookInfo, type StatusCause, type StatusReason } from '../../shared/status';
 import { playAlertSound } from './alertSound';
 import { cellTitle } from './cellNames';
@@ -16,11 +17,6 @@ function isVisible(cellId: string): boolean {
   if (!tab?.cells.some((c) => c.id === cellId)) return false;
   const max = getUi().maximizedCellId;
   return !max || max === cellId;
-}
-
-/** Body of the OS notification: what happened to which agent (and for an error, the human phrase of its code). */
-export function alertBody(event: AlertEventId, name: string, errorCode?: string): string {
-  return bodyOf(tr, event, name, errorCode);
 }
 
 /** Notifications wait about a second for others: a burst of turn ends becomes one notification per event. */
@@ -66,9 +62,12 @@ export function alertForStatus(
   if (decision.suppressed) statusLog.markAlert(cellId, decision.suppressed);
   if (!decision.notify && !decision.sound) return;
   statusLog.markAlert(cellId);
+  const wait = decision.event === 'attention' ? waitKindOf(status, terminals.detail(cellId), undefined) : undefined;
+  const state = wait && waitState(wait.kind);
   raiseAgentAlert({
     event: decision.event, cellId, label: cellTitle(found.cell, s, getUi().sessionTitles, tr), errorCode: info?.error,
     took: decision.event === 'done' ? freshTurnTook(cellId) : undefined,
+    asks: state === 'permission' || state === 'question' ? state : undefined, tool: wait?.tool,
     projectId: found.project.id, projectName: found.project.name, tabId: found.tab.id, tabName: found.tab.name,
   }, decision);
 }

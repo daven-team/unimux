@@ -502,9 +502,9 @@ export async function removeCell(cellId: string): Promise<void> {
   const use = cellWorktreeUse(getS(), cellId, openThreads(), window.mc.platform);
   if (use === 'gone') return;
   if (cell.worktree && use === 'own' && unread !== null) {
-    toast(tr('Nie udało się sprawdzić stanu worktree: {error}', { error: errorText(unread) }), 'error');
+    toast(tr(COPY.checkFailed, { error: errorText(unread) }), 'error');
   } else if (cell.worktree && use === 'own') {
-    const answer = await askWorktreeRemoval(project.path, cell.worktree, tr('Zamknąć komórkę z worktree?'), CELL_WORDS);
+    const answer = await askWorktreeRemoval(project.path, cell.worktree, tr('Zamknąć komórkę z osobną kopią plików?'));
     if (answer === null) return;
     removeWt = answer;
   }
@@ -520,36 +520,23 @@ export async function removeCell(cellId: string): Promise<void> {
   }
   killAndDispose(cellId);
   update((s) => removeCellState(s, now.project.id, now.tab.id, cellId));
-  if (use === 'cell' || use === 'thread') tellWorktreeUser(use, CELL_WORDS);
+  if (use === 'cell' || use === 'thread') tellWorktreeUser(use);
   if (removeWt && cell.worktree) {
     // Windows can't delete a folder that is still some process's cwd: wait for the pty to exit.
     await window.mc.killCellAndWait(cellId);
     const { worktree } = cell;
-    await deleteWorktree(project.path, worktree, CELL_WORDS, removeWt.confirmed, () => worktreeStays(worktree, CELL_WORDS));
+    await deleteWorktree(project.path, worktree, removeWt.confirmed, () => worktreeStays(worktree));
   }
 }
 
-/** What the questions and the notes about a worktree call it. */
-type WorktreeWords = Readonly<Record<
-  'keep' | 'remove' | 'removeOwned' | 'checkFailed' | 'stays' | 'nested' | 'unsaved' | 'newWork' | 'done' | 'branchStayed' | 'folderStayed' | 'failed' | 'kept' | 'usedByCell' | 'usedByThread', MessageKey
->>;
-
-const CELL_WORDS: WorktreeWords = {
-  keep: 'Zostaw worktree', remove: 'Usuń worktree', removeOwned: 'Usuń worktree i branch', checkFailed: 'Nie udało się sprawdzić stanu worktree: {error}',
-  stays: 'Worktree zostanie na dysku.', nested: 'W tym worktree są inne. Najpierw usuń: {paths}', unsaved: 'Usunąć worktree z niezapisaną pracą?',
-  newWork: 'W worktree pojawiła się nowa praca. Usunąć mimo to?', done: 'Usunięto worktree {branch}', branchStayed: 'Usunięto worktree, ale branch {branch} został: {error}',
-  folderStayed: 'Usunięto worktree, ale jego folder został na dysku: {path}', failed: 'Nie udało się usunąć worktree: {error}', kept: 'Worktree {branch} został na dysku.',
-  usedByCell: 'Worktree zostaje: używa go inna komórka lub zamknięta siatka.', usedByThread: 'Worktree zostaje: pracuje w nim otwarty wątek.',
-};
-
-/** For the one a chat left: the card of that chat calls it a copy of the files (routines/WorktreeCard.tsx). */
-const CHAT_WORDS: WorktreeWords = {
+/** What the questions and the notes about a worktree say: a separate copy of the files (as routines/WorktreeCard.tsx). */
+const COPY = {
   keep: 'Zostaw kopię', remove: 'Usuń kopię', removeOwned: 'Usuń kopię i gałąź', checkFailed: 'Nie udało się sprawdzić kopii plików: {error}',
   stays: 'Kopia zostanie na dysku.', nested: 'W tej kopii są inne. Najpierw usuń: {paths}', unsaved: 'Usunąć kopię z niezapisaną pracą?',
   newWork: 'W kopii pojawiła się nowa praca. Usunąć mimo to?', done: 'Usunięto kopię plików {branch}', branchStayed: 'Usunięto kopię plików, ale gałąź {branch} została: {error}',
   folderStayed: 'Usunięto kopię plików, ale jej folder został na dysku: {path}', failed: 'Nie udało się usunąć kopii plików: {error}', kept: 'Kopia plików {branch} została na dysku.',
   usedByCell: 'Kopia zostaje: używa jej komórka lub zamknięta siatka.', usedByThread: 'Kopia zostaje: pracuje w niej otwarty czat.',
-};
+} as const satisfies Record<string, MessageKey>;
 
 /** Only branches unimux created for a cell go with its worktree (the same rule as ownsBranch in src/main/worktree.ts). */
 const ownsBranch = (wt: Worktree): boolean => !wt.adopted && wt.branch.startsWith('mc/');
@@ -560,24 +547,22 @@ const lostFiles = (i: WorktreeInspection): number => i.dirty + i.ignored;
 /**
  * What goes before the removal of a worktree (`title` asks about it): shows what removing it would lose (uncommitted and
  * ignored files, commits the project's branch does not have) and asks a second time when that is anything. One that holds
- * other worktrees can only stay. null = cancelled, false = keep it.
+ * other worktrees, or that could not be checked, can only stay, which a notice says. null = cancelled, false = keep it.
  */
-async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: string, words: WorktreeWords): Promise<false | { confirmed?: WorktreeInspection } | null> {
+async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: string): Promise<false | { confirmed?: WorktreeInspection } | null> {
   let checked: WorktreeInspectResult;
   try { checked = await window.mc.inspectWorktree(projectPath, wt); } catch (e) { checked = { ok: false, error: (e as Error).message }; }
   const owned = ownsBranch(wt);
-  const lines = [wt.path, ...(wt.branch ? [words === CHAT_WORDS ? tr('Gałąź: {branch}', { branch: wt.branch }) : `branch ${wt.branch}`] : []), ''];
+  const lines = [wt.path, ...(wt.branch ? [tr('Gałąź: {branch}', { branch: wt.branch })] : []), ''];
   if (!checked.ok) {
     // Nothing is known about what it holds: it can only stay (removing it is possible later in git or the file manager).
-    lines.push(tr(words.checkFailed, { error: errorText(checked.error) }), tr(words.stays));
-    const choice = await askChoice(title, lines.join('\n'), [{ label: tr(words.keep), value: 'keep', primary: true }]);
-    return choice ? false : null;
+    toast(`${tr(COPY.stays)} ${tr(COPY.checkFailed, { error: errorText(checked.error) })}`, 'error', wt.path);
+    return false;
   }
   const info = checked.inspection;
   if (info.worktrees.length > 0) {
-    lines.push(tr(words.nested, { paths: info.worktrees.join(', ') }), tr(words.stays));
-    const choice = await askChoice(title, lines.join('\n'), [{ label: tr(words.keep), value: 'keep', primary: true }]);
-    return choice ? false : null;
+    toast(`${tr(COPY.stays)} ${tr(COPY.nested, { paths: info.worktrees.join(', ') })}`, 'info', wt.path);
+    return false;
   }
   const losesNothing = !lostFiles(info) && !lostCommits(wt, info);
   if (losesNothing) lines.push(owned ? tr('Brak niezatwierdzonych plików i commitów spoza {base}.', { base: info.base }) : tr('Brak niezatwierdzonych plików i commitów, które by przepadły.'));
@@ -588,29 +573,26 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: stri
       lines.push(tr('Pliki i foldery pomijane przez gita: {count} ({names})', { count: info.ignored, names }));
     }
     if (owned) lines.push(tr('Commity, których nie ma w {base}: {count}', { base: info.base, count: info.unmerged }));
-    if (info.detached) lines.push(tr(words === CHAT_WORDS ? 'Commity poza każdą gałęzią: {count}' : 'Commity poza każdym branchem (odłączony HEAD): {count}', { count: info.detached }));
+    if (info.detached) lines.push(tr('Commity poza każdą gałęzią: {count}', { count: info.detached }));
     if (info.submoduleCommits) lines.push(tr('Commity w submodułach, których nie ma na żadnym serwerze: {count}', { count: info.submoduleCommits }));
   }
-  if (!owned) {
-    // An adopted worktree (a resumed conversation) may well have an mc/ branch from an earlier cell: no claim about who made it.
-    lines.push('', words === CHAT_WORDS ? tr('Gałąź tej kopii zostaje.') : wt.adopted ? tr('Branch tego worktree zostaje (komórka dołączyła do istniejącego worktree).') : tr('Branch tego worktree nie zostanie usunięty (nie utworzył go unimux).'));
-  }
+  if (!owned) lines.push('', tr('Gałąź tej kopii zostaje.'));
   const choice = await askChoice(title, lines.join('\n'), [
-    { label: tr(words.keep), value: 'keep', primary: true },
-    { label: tr(owned ? words.removeOwned : words.remove), value: 'remove', danger: true },
+    { label: tr(COPY.keep), value: 'keep', primary: true },
+    { label: tr(owned ? COPY.removeOwned : COPY.remove), value: 'remove', danger: true },
   ]);
   if (!choice) return null;
   if (choice !== 'remove') return false;
   if (losesNothing) return {};
-  const again = await confirmLoss(wt, info, words, tr(words.unsaved));
+  const again = await confirmLoss(wt, info, tr(COPY.unsaved));
   if (again === null) return null;
   return again ? { confirmed: info } : false;
 }
 
 /** The second, explicit confirmation of a loss; true = remove anyway, false = keep, null = cancelled. */
-async function confirmLoss(wt: Worktree, info: WorktreeInspection, words: WorktreeWords, title: string): Promise<boolean | null> {
+async function confirmLoss(wt: Worktree, info: WorktreeInspection, title: string): Promise<boolean | null> {
   const answer = await askChoice(title, `${wt.path}\n\n${tr('Tej pracy nie da się potem odzyskać.')}`, [
-    { label: tr(words.keep), value: 'keep', primary: true },
+    { label: tr(COPY.keep), value: 'keep', primary: true },
     { label: tr('Usuń mimo to: przepadną pliki ({files}) i commity ({commits})', { files: lostFiles(info), commits: lostCommits(wt, info) }), value: 'force', danger: true },
   ]);
   return answer === null ? null : answer === 'force';
@@ -621,7 +603,7 @@ async function confirmLoss(wt: Worktree, info: WorktreeInspection, words: Worktr
  * work appeared than the user accepted (the agent kept writing while the dialog was open), it refuses and the user is asked
  * again with the new numbers. `mustStay` is asked before every try: something may have begun to use it during a dialog.
  */
-async function deleteWorktree(projectPath: string, wt: Worktree, words: WorktreeWords, confirmed?: WorktreeInspection, mustStay?: () => boolean): Promise<boolean> {
+async function deleteWorktree(projectPath: string, wt: Worktree, confirmed?: WorktreeInspection, mustStay?: () => boolean): Promise<boolean> {
   const name = wt.branch || wt.path;
   for (let round = 0; round < 5; round++) {
     if (mustStay?.()) return false;
@@ -629,38 +611,38 @@ async function deleteWorktree(projectPath: string, wt: Worktree, words: Worktree
     try { result = await window.mc.removeWorktree(projectPath, wt, true, confirmed); }
     catch (e) { result = { ok: false, code: 'failed', error: (e as Error).message }; }
     if (result.ok) {
-      toast(tr(words.done, { branch: name }));
+      toast(tr(COPY.done, { branch: name }));
       return true;
     }
     if (result.code === 'branch') {
-      toast(tr(words.branchStayed, { branch: wt.branch, error: result.error }), 'error');
+      toast(tr(COPY.branchStayed, { branch: wt.branch, error: result.error }), 'error');
       return true;
     }
     if (result.code === 'folder') {
-      toast(tr(words.folderStayed, { path: fileName(wt.path) }), 'error', wt.path);
+      toast(tr(COPY.folderStayed, { path: fileName(wt.path) }), 'error', wt.path);
       return true;
     }
     if (result.code !== 'unsafe' || !result.inspection) {
-      toast(tr(words.failed, { error: errorText(result.error) }), 'error');
+      toast(tr(COPY.failed, { error: errorText(result.error) }), 'error');
       return false;
     }
-    const again = await confirmLoss(wt, result.inspection, words, tr(words.newWork));
+    const again = await confirmLoss(wt, result.inspection, tr(COPY.newWork));
     if (!again) break;
     confirmed = result.inspection;
   }
-  toast(tr(words.kept, { branch: name }));
+  toast(tr(COPY.kept, { branch: name }));
   return false;
 }
 
 /** Whether a worktree stays because a cell or an open thread works in it; the user is told which. After `readThreads`. */
-function worktreeStays(wt: Worktree, words: WorktreeWords): boolean {
+function worktreeStays(wt: Worktree): boolean {
   const user = worktreeUser(getS(), openThreads(), wt.path, window.mc.platform);
-  if (user) tellWorktreeUser(user, words);
+  if (user) tellWorktreeUser(user);
   return user !== null;
 }
 
-function tellWorktreeUser(user: 'cell' | 'thread', words: WorktreeWords): void {
-  toast(tr(user === 'cell' ? words.usedByCell : words.usedByThread));
+function tellWorktreeUser(user: 'cell' | 'thread'): void {
+  toast(tr(user === 'cell' ? COPY.usedByCell : COPY.usedByThread));
 }
 
 /**
@@ -671,18 +653,18 @@ function tellWorktreeUser(user: 'cell' | 'thread', words: WorktreeWords): void {
 export async function removeThreadWorktree(projectId: string, projectPath: string, wt: Worktree): Promise<boolean> {
   const failed = (e: Error) => ({ ok: false as const, error: e.message });
   const listed = await readThreads().then(() => window.mc.git.worktrees(projectId)).catch(failed);
-  if (worktreeStays(wt, CHAT_WORDS)) return false;
+  if (worktreeStays(wt)) return false;
   if (!listed.ok) {
-    toast(tr(CHAT_WORDS.checkFailed, { error: errorText(listed.error) }), 'error');
+    toast(tr(COPY.checkFailed, { error: errorText(listed.error) }), 'error');
     return false;
   }
   const inside = listed.data.filter(({ path }) => (relativeInside(wt.path, path, window.mc.platform) ?? '.') !== '.');
   if (inside.length > 0) {
-    toast(tr(CHAT_WORDS.nested, { paths: inside.map((w) => w.path).join(', ') }), 'error');
+    toast(tr(COPY.nested, { paths: inside.map((w) => w.path).join(', ') }), 'error');
     return false;
   }
-  const answer = await askWorktreeRemoval(projectPath, wt, tr('Usunąć osobną kopię plików?'), CHAT_WORDS);
-  return answer ? deleteWorktree(projectPath, wt, CHAT_WORDS, answer.confirmed, () => worktreeStays(wt, CHAT_WORDS)) : false;
+  const answer = await askWorktreeRemoval(projectPath, wt, tr('Usunąć osobną kopię plików?'));
+  return answer ? deleteWorktree(projectPath, wt, answer.confirmed, () => worktreeStays(wt)) : false;
 }
 
 function killAndDispose(cellId: string): void {
@@ -884,7 +866,7 @@ export async function removeProject(projectId: string): Promise<void> {
     tr('Usunąć projekt „{name}” z listy?', { name: p.name }),
     tr('Folder na dysku zostaje nietknięty.') + (live ? ' ' + tr('Zamkniętych zostanie {count} terminali.', { count: live }) : '')
       + (aiItems ? ' ' + tr('Zadania i wiadomości agentów tego projektu zostaną usunięte.') : '')
-      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
+      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich praca zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
       + (waiting.length ? '\n\n' + tr('Czekające przepływy pracy ({count}): {names}. Zostaną anulowane.', { count: waiting.length, names: namesList(waiting) }) : ''),
     [{ label: tr("Usuń z listy"), value: 'yes', danger: true }],
   );
@@ -1010,7 +992,7 @@ export async function addAgent(profileId: string, worktree = false): Promise<voi
       wt = await window.mc.createWorktree(p.path, `${tab.name}-${tab.cells.length + 1}`);
     } catch (e) {
       // Never in the folder of the project instead.
-      toast(tr('Worktree nie powstał: {error}', { error: (e as Error).message }), 'error');
+      toast(tr('Nie udało się utworzyć kopii plików: {error}', { error: (e as Error).message }), 'error');
       return;
     }
   }
@@ -1074,7 +1056,7 @@ export function resumeSession(info: SessionInfo, target: 'cell' | 'newCell' | 'n
   const session: CellSession = { cli: info.cli, id: info.id, confirmed: true };
   // A conversation of a worktree resumes in that folder (the cell is bound to the worktree); a removed folder cannot.
   const wt = info.worktree;
-  if (wt && !wt.exists) return void toast(tr('Folder worktree {name} już nie istnieje, więc tej rozmowy nie da się wznowić: {path}', { name: wt.label, path: fileName(wt.path) }), 'error', wt.path);
+  if (wt && !wt.exists) return void toast(tr('Kopii plików {name} już nie ma, więc tej rozmowy nie da się wznowić: {path}', { name: wt.label, path: fileName(wt.path) }), 'error', wt.path);
   // Adopted: the cell joins the folder but never owns its branch (closing it never deletes the branch); an unknown branch stays ''.
   const worktree: Worktree | undefined = wt ? { path: wt.path, branch: wt.branch ?? '', adopted: true } : undefined;
   const focused = getUi().focusedCellId;

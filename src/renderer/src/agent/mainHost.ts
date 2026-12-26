@@ -48,7 +48,7 @@ async function update(provider: ProviderId): Promise<void> {
 async function copyDiagnostics(threadId: string): Promise<void> {
   try {
     window.mc.clipboardWrite(await window.mc.chat.diagnostics(threadId));
-    toast(tr('Skopiowano diagnostykę'));
+    toast(tr('Skopiowano'));
   } catch (error) {
     toast(errorText(error instanceof Error ? error.message : String(error)), 'error');
   }

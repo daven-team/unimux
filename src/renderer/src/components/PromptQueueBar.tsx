@@ -48,7 +48,7 @@ function Bar({ cell, open }: { cell: Cell; open: boolean }) {
     ? tr('wysyłanie za {seconds} s', { seconds: Math.max(1, Math.ceil((due - now) / 1000)) })
     : paused ? tr('wstrzymana')
     : verdict.kind === 'wait' && verdict.why === 'unsure' ? tr('wyślij ręcznie') : '';
-  const reason = paused ? tr(PAUSE_LABEL[paused]) : verdict.kind === 'wait' ? tr(WAIT_LABEL[verdict.why]) : tr('następny po zakończeniu tury');
+  const reason = paused ? tr(PAUSE_LABEL[paused]) : verdict.kind === 'wait' ? tr(WAIT_LABEL[verdict.why]) : tr('następny, gdy agent skończy');
   const next = items[0];
   return (
     <div ref={setBar} data-testid="queue-bar" className="queue-bar" onMouseDown={(e) => e.stopPropagation()}>
@@ -105,7 +105,7 @@ function Panel({ cell, items, anchor, reason }: { cell: Cell; items: QueuedPromp
     <Popover open anchor={anchor} onClose={closeQueue} placement="top-start" ariaLabel={tr('Kolejka promptów')} testId="queue-panel" className="queue-panel">
       <div className="queue-panel-head">
         <span className="queue-panel-title">{tr('Kolejka promptów')}</span>
-        <span className="queue-panel-hint">{(items.length > 0 && reason) || tr('Następny prompt trafi do agenta, gdy skończy turę.')}</span>
+        <span className="queue-panel-hint">{(items.length > 0 && reason) || tr('Następny prompt trafi do agenta, gdy skończy.')}</span>
         <IconButton icon="close" size="sm" label={tr('Zamknij')} onClick={closeQueue} />
       </div>
       {items.length > 0 && <ol className="queue-list" onDragOver={(e) => e.preventDefault()}>

@@ -104,6 +104,6 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
   { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
-  { id: 'mcpServers', label: 'Serwery MCP', icon: TMcpServers, view: McpServersLazy },
+  { id: 'mcpServers', label: 'Własne narzędzia', icon: TMcpServers, view: McpServersLazy },
   { id: 'workflows', label: 'Automatyzacje', icon: TWorkflows, view: AutomationsLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
 ];

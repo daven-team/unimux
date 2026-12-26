@@ -142,7 +142,8 @@ export interface Stuck {
   archived?: boolean;
   /** What it waits for, or how its turn ended (waiting). */
   state?: 'question' | 'permission' | 'limit' | 'failed';
-  /** What it asks to be allowed. */
+  /** What it asks to be allowed: a cell knows the tool, a chat the request. */
+  tool?: string;
   what?: string;
   /** The code of the error its turn ended with. */
   error?: string;
@@ -186,7 +187,7 @@ export function taskStuck(task: AgentTask, health: AgentHealth | undefined, now:
   const state = stoppedState(health.runtime, health.wait);
   if (state === 'limit' || state === 'failed') return { kind: 'waiting', state, ...(health.wait?.error ? { error: health.wait.error } : {}) };
   // The status alone tells of no question: Codex has it after every turn.
-  if (state === 'question' || state === 'permission') return { kind: 'waiting', state, ...(health.wait?.tool ? { what: health.wait.tool } : {}) };
+  if (state === 'question' || state === 'permission') return { kind: 'waiting', state, ...(health.wait?.tool ? { tool: health.wait.tool } : {}) };
   if (task.status === 'queued' && !health.connected && now - Math.max(task.createdAt, health.startedAt ?? 0, baseline) > NEVER_STARTED_MS) return { kind: 'never-started' };
   return null;
 }

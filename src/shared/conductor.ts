@@ -78,13 +78,13 @@ export const TASK_REASONS: Readonly<Record<string, MessageKey>> = {
   'Not started: the agent left the channel.': 'Nie uruchomiono: agent nie należy już do grupy.',
   'Not started: the agent has no approvals, so it gets no text of another member.': 'Nie uruchomiono: ten agent działa bez pytania o zgodę, więc nie dostaje tekstu od innych członków grupy.',
   // The provider gave no message.
-  'The turn failed:': 'Tura agenta nie powiodła się.',
+  'The turn failed:': 'Agent nie dokończył pracy.',
   'agent closed': 'Agent zamknięty',
 };
 /** The same with an explanation after it, which is often in the language of the app already. */
 export const TASK_REASON_STARTS: Readonly<Record<string, MessageKey>> = {
   'Not started: ': 'Nie uruchomiono: {reason}',
-  'The turn failed: ': 'Tura agenta nie powiodła się: {reason}',
+  'The turn failed: ': 'Agent nie dokończył pracy: {reason}',
 };
 
 /** Those of them that say the user, or the end of a session, stopped it before it began. */

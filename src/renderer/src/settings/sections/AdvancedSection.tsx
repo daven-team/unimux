@@ -70,7 +70,7 @@ export function AdvancedSection() {
   return <>
     <SettingsGroup>
       <SettingLink rowId="profiles" title={tr('Polecenia w komórkach')} page="profiles" />
-      <SettingLink rowId="mcpServers" title={tr('Własne serwery MCP')} value={count(settings.mcpServers?.length ?? 0)} page="mcpServers" />
+      <SettingLink rowId="mcpServers" title={tr('Własne narzędzia')} value={count(settings.mcpServers?.length ?? 0)} page="mcpServers" />
       <SettingRow rowId="delegation-max" title={tr('Najwięcej agentów naraz')} htmlFor="settings-delegation-max">
         <NumberField id="settings-delegation-max" className="setting-number" min={MAX_AGENTS_MIN} max={MAX_AGENTS_MAX} value={delegationOf(state).maxAgents}
           onChange={(maxAgents) => update((st) => updateSettings(st, { delegation: { ...delegationOf(st), maxAgents } }))} />

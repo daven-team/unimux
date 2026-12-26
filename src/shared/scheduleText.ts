@@ -31,7 +31,7 @@ function intervalText(minutes: number, tr: Tr, language: string): string {
 
 export function describeSchedule(schedule: Schedule, tr: Tr, language: string): string {
   switch (schedule.kind) {
-    case 'hourly': return tr('Co godzinę o {time}', { time: `xx:${String(schedule.minute).padStart(2, '0')}` });
+    case 'hourly': return schedule.minute === 0 ? tr('Co godzinę') : tr('Co godzinę, {minute} min po pełnej', { minute: schedule.minute });
     case 'daily': return tr('Codziennie o {time}', { time: schedule.time });
     case 'weekdays': return tr('W dni robocze o {time}', { time: schedule.time });
     case 'weekly': return tr('Co tydzień: {day}, {time}', { day: weekdayName(schedule.day, language), time: schedule.time });
@@ -94,5 +94,5 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
 /** Why a run did not end well, for `errorText`; `null` when there is nothing to tell. */
 export function runReason({ status, reason }: Pick<RoutineRun, 'status' | 'reason'>): string | null {
   if (reason) return Object.hasOwn(REASONS, reason) ? REASONS[reason] : reason;
-  return status === 'failed' ? 'Tura agenta nie powiodła się.' satisfies MessageKey : null;
+  return status === 'failed' ? 'Agent nie dokończył pracy.' satisfies MessageKey : null;
 }

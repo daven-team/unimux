@@ -10,7 +10,7 @@ const TEXTS: Record<ChatErrorCode, MessageKey> = {
   signedOut: 'Zaloguj się u dostawcy',
   ownedElsewhere: 'Ta rozmowa jest otwarta w terminalu',
   folderUntrusted: 'Ten folder nie jest jeszcze zaufany',
-  unknownThread: 'Nie znaleziono wątku',
+  unknownThread: 'Nie znaleziono czatu',
   busy: 'Agent jest zajęty',
   refused: 'Odmówiono',
   processExited: 'Proces dostawcy się zakończył',

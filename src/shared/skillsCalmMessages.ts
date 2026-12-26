@@ -28,5 +28,4 @@ export const skillsCalmMessages = {
   'Gotowe prompty': ['Ready prompts', 'Fertige Prompts', 'Prompts listos', 'Prompts prêts', 'Prompts prontos'],
   // The Library.
   'Miejsce na notatki i prompty': ['A place for notes and prompts', 'Ein Platz für Notizen und Prompts', 'Un lugar para notas y prompts', 'Un endroit pour vos notes et prompts', 'Um lugar para notas e prompts'],
-  'Kliknij prompt, a trafi do rozmowy.': ['Click a prompt and it goes into the conversation.', 'Klick auf einen Prompt, und er landet im Gespräch.', 'Haz clic en un prompt y pasará a la conversación.', 'Cliquez sur un prompt et il arrive dans la conversation.', 'Clique num prompt e ele vai para a conversa.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

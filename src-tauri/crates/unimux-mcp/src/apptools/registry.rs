@@ -186,12 +186,12 @@ pub const CONFIRM_SKILL_ENABLE: &str = "włączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
 /// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
-pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} serwer MCP {target}";
+pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} własne narzędzia {target}";
 pub const MCP_SERVER_ON: &str = "włączyć";
 pub const MCP_SERVER_OFF: &str = "wyłączyć";
 /// `agents create` / `update` that sets or raises the permission, adds MCP servers or changes the provider, and every change
 /// of an agent Claude Code reads too (asked with the diff, always).
-pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą uprawnień, dostawcy lub serwerów MCP";
+pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą uprawnień, dostawcy lub własnych narzędzi";
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
 /// `agents update` of the name the user sees or of the first tasks, when nothing of the above changes (asked with the diff,
@@ -595,7 +595,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
         "removeWorktree",
         C,
         &[GIT_AT[0], req("worktreePath", Path), opt("force", Bool)],
-        "usunąć worktree {target}",
+        "usunąć osobną kopię plików {target}",
         false,
         // The worktree (the app resolves a relative path against the project).
         &["worktreePath"],

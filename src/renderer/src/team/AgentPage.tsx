@@ -16,7 +16,7 @@ function Message({ team, message }: { team: Team; message: AgentMessage }) {
   const { tr, busy, paused } = team;
   const { id, text, readAt } = message;
   const items: MenuItem[] = [
-    { id: 'copy', label: tr('Kopiuj treść'), onSelect: () => team.copy(`[Unimux message ${id}]\n${text}\nUse read_inbox with acknowledge:true to mark it read.`, 'Skopiowano. Wklej do wybranego agenta.') },
+    { id: 'copy', label: tr('Kopiuj treść'), onSelect: () => team.copy(`[Unimux message ${id}]\n${text}\nUse read_inbox with acknowledge:true to mark it read.`) },
     ...(!readAt && message.delivery === 'pending' ? [{ id: 'deliver', label: tr('Wyślij ponownie'), disabled: busy || paused, onSelect: () => void team.run('deliver_message', { messageId: id }) }] : []),
     readAt
       ? { id: 'remove', label: tr('Usuń'), danger: true, disabled: busy, onSelect: () => void team.remove('message', [id]) }

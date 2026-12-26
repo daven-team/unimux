@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import type { UsageProvider } from '../../../shared/usage';
 import type { StartScreen } from '../../../shared/startScreen';
 import { useI18n } from '../i18n';
-import { toast } from '../store';
+import { CopyButton } from './CopyButton';
 import { terminals } from '../terminals/TerminalManager';
 import { Button } from '../ui/Button';
 import { BusyRing } from '../ui/Spinner';
@@ -62,10 +62,6 @@ export function CellStartCard({ cellId, cli, agentRef, name, screen, onRestart }
     e.preventDefault();
     terminals.focus(cellId);
   };
-  const copy = () => {
-    window.mc.clipboardWrite([title, ended, ...output].join('\n'));
-    toast(tr('Skopiowano'));
-  };
   const icon = <ProviderIcon provider={cli} size={MEDIA_PX} />;
   const showTerminal = <Button size="sm" variant={failed ? 'secondary' : 'ghost'} onClick={() => { terminals.showTerminal(cellId); terminals.focus(cellId); }}>{tr('Pokaż terminal')}</Button>;
   return (
@@ -81,7 +77,7 @@ export function CellStartCard({ cellId, cli, agentRef, name, screen, onRestart }
           <Button variant="ghost" size="sm" icon={isOpen ? 'chevron-down' : 'chevron-right'} testId="cell-start-toggle" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{tr('Szczegóły')}</Button>
           {isOpen && <>
             <pre data-testid="cell-start-tail" className="cell-start-tail">{[ended, ...output].join('\n')}</pre>
-            <Button variant="ghost" size="sm" onClick={copy}>{tr('Kopiuj błąd')}</Button>
+            <CopyButton variant="ghost" size="sm" text={[title, ended, ...output].join('\n')}>{tr('Kopiuj błąd')}</CopyButton>
           </>}
         </div>
       )}

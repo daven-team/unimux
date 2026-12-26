@@ -277,6 +277,22 @@ fn is_own_tool(name: &str) -> bool {
     name.starts_with("mcp__unimux") || name.starts_with("unimux")
 }
 
+/// What an agent wants to do with a tool: the ones every CLI brings in people's words, any other by its exact name, as a consent
+/// has to name it. Beside `TOOL_WORDS` of `src/shared/stateMarks.ts`.
+pub fn tool_lead(name: &str, say: Say) -> String {
+    let key = match name {
+        "Bash" | "PowerShell" | "shell" | "local_shell" | "exec_command" => "Chce uruchomić polecenie",
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => "Chce zmienić pliki",
+        "WebFetch" | "WebSearch" => "Chce skorzystać z internetu",
+        "Read" | "NotebookRead" | "Glob" | "Grep" | "LS" => "Chce odczytać pliki",
+        "Skill" => "Chce użyć umiejętności",
+        "Task" | "Agent" => "Chce uruchomić innego agenta",
+        "ExitPlanMode" => "Chce zatwierdzenia planu",
+        _ => return say("Chce użyć narzędzia: {name}", &[("name", name)]),
+    };
+    say(key, &[])
+}
+
 /// A request of a chat. `folders`: where it works.
 pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
     let request = &ask.request;
@@ -305,7 +321,7 @@ pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
         }
         ApprovalKind::Tool => {
             let name = one_line(&request.summary, 60);
-            let lead = Some(say("Chce użyć narzędzia: {name}", &[("name", &name)]));
+            let lead = Some(tool_lead(&name, say));
             let is_exact = details.as_object().is_some_and(|d| d.len() == 2 && d.contains_key("tool") && d.contains_key("input"));
             let tool = details["tool"].as_str().filter(|_| is_exact);
             let text = tool.and_then(|_| arguments(&details["input"]));

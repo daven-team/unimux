@@ -153,7 +153,7 @@ export function findProblems(form: McpServerForm, others: readonly McpServerDef[
       else if (!env || !taken.includes(env)) problems.push({ field: 'headers', row, key: 'Wybierz zmienną dla nagłówka' });
     });
   }
-  if (others.length >= MAX_SERVERS) problems.push({ field: 'form', key: 'Można mieć najwyżej {max} serwerów MCP', params: { max: MAX_SERVERS } });
+  if (others.length >= MAX_SERVERS) problems.push({ field: 'form', key: 'Można mieć najwyżej {max} serwerów', params: { max: MAX_SERVERS } });
   if (problems.length === 0) {
     // The settings drop what is over their limits, so nothing may be lost there without a word.
     const def = defFromForm(form);

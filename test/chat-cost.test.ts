@@ -146,7 +146,7 @@ describe('cost of a thread', () => {
     expect(q('chat-details-cost').textContent).toBe('≥ $1.84');
     await act(async () => q('chat-usage').click());
     const told = () => [...document.querySelectorAll('.thread-cost__lines > div')].map((el) => [...el.children].map((c) => c.textContent).join(' '));
-    expect(told()).toEqual(['API price estimate $1.50', 'Cache hit rate: 89%', 'Some turns have no price']);
+    expect(told()).toEqual(['API price estimate $1.50', 'Cache hit rate: 89%', 'Some answers have no price']);
     expect(await axeViolations(document.body)).toEqual([]);
     // A price the ledger lacks says nothing about the total.
     costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null, source: 'mixed' }) });

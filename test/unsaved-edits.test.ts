@@ -23,6 +23,7 @@ const mc: Record<string, unknown> = {
   catalog: { list: async () => [] },
   detach: { focus: () => undefined },
   updateBusy: async () => ({ swap: false, login: false }),
+  installUpdate: vi.fn(), getUpdate: async () => ({ status: 'ready' }),
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
   on: () => () => undefined,
@@ -141,6 +142,18 @@ describe('a form of a rail view that leaves the front', () => {
     await openForm('automation-new-steps');
     await typeInto(field('workflow-name'), 'typed');
     expect((await updates.currentUpdateWork()).saving).toBe(1);
+  });
+
+  it('an update starts at the click when nothing would be interrupted, and asks before it stops an agent', async () => {
+    await act(async () => { await updates.requestUpdateInstall('ready'); });
+    expect([(mc.installUpdate as any).mock.calls.length, store.getUi().dialog]).toEqual([1, null]);
+    await act(async () => { store.setUi({ statuses: { a: 'working' } }); });
+    const asked = updates.requestUpdateInstall('ready');
+    const dialog = await vi.waitFor(() => { const { dialog } = store.getUi(); if (!dialog) throw new Error('no question'); return dialog; });
+    expect(dialog.title).toBe(en('Aktualizacja przerwie pracę w toku'));
+    await act(async () => { dialog.onChoose(null); await asked; });
+    expect((mc.installUpdate as any).mock.calls.length).toBe(1);
+    await act(async () => { store.setUi({ statuses: {} }); });
   });
 });
 

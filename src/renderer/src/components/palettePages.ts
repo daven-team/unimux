@@ -15,7 +15,7 @@ const ICONS: Readonly<Record<string, IconName>> = {
 };
 
 /** The names a page had before it took another one in; they still find it. */
-const OLD_NAMES: Readonly<Record<string, readonly MessageKey[]>> = { workflows: ['Harmonogram', 'Przepływy pracy'] };
+const OLD_NAMES: Readonly<Record<string, readonly MessageKey[]>> = { workflows: ['Harmonogram', 'Przepływy pracy'], mcpServers: ['Serwery MCP'] };
 
 /** Every page that can open now. One of the other mode only says so, as opening it changes the mode. */
 export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => string): PaletteEntry[] {

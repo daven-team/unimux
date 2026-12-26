@@ -229,7 +229,7 @@ async function saveString(p: ValueProps, tr: Tr, d: { mode: StringMode; text: st
     return store(value);
   }
   if (d.mode === 'json') {
-    // The stored formatting is kept (pretty or compact); any other style is not rewritten without asking.
+    // The stored formatting is kept; one that cannot be kept to the letter is not rewritten without asking.
     const plan = jsonSaveText(d.stored, d.text);
     if (plan.kind === 'invalid') { toast(tr('Nieprawidłowy JSON: {error}', { error: jsonError(d.text) ?? '' }), 'error'); return false; }
     if (plan.kind === 'save') return store(plan.text);

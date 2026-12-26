@@ -26,8 +26,6 @@ export const providerPageMessages = {
   'Użyj': ['Use', 'Verwenden', 'Usar', 'Utiliser', 'Usar'],
   'Nie używaj': ["Don't use", 'Nicht verwenden', 'No usar', 'Ne pas utiliser', 'Não usar'],
   'Nie znaleziono programu': ['Program not found', 'Programm nicht gefunden', 'Programa no encontrado', 'Programme introuvable', 'Programa não encontrado'],
-  // The installed version and the newest one.
-  '{from} do {to}': ['{from} to {to}', '{from} auf {to}', '{from} a {to}', '{from} vers {to}', '{from} para {to}'],
   // The account and the API key.
   'Zalogowano': ['Signed in', 'Angemeldet', 'Sesión iniciada', 'Connecté', 'Sessão iniciada'],
   'Nie zalogowano': ['Not signed in', 'Nicht angemeldet', 'Sin sesión iniciada', 'Non connecté', 'Sem sessão iniciada'],

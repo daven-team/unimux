@@ -216,7 +216,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
             onDoubleClick={(e) => { if (!(e.target as Element).closest('a, input, button') && mode === 'preview') setMode('edit', true); }} />
         </Suspense>
       ) : (
-        <button className="note-preview-empty" onClick={() => setMode('edit', true)}>{tr('Pusta notatka. Kliknij, aby pisać.')}</button>
+        <button className="note-preview-empty" onClick={() => setMode('edit', true)}>{tr('Pusta notatka')}</button>
       )}
     </div>
   );

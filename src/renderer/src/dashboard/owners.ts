@@ -55,7 +55,7 @@ export function cardOwner(
     const target = routine?.target;
     const cli = target?.kind === 'cell' ? s.profiles.find((p) => p.id === target.profileId)?.cli : undefined;
     const provider = cli && cli !== 'shell' ? cli : newest?.provider ?? null;
-    return { label: routine?.name.trim() || shownTitle(newest ?? '').trim() || tr('Usunięte zadanie'), provider };
+    return { label: routine?.name.trim() || shownTitle(newest ?? '').trim() || tr('Usunięta automatyzacja'), provider };
   }
   if (ownerKind === 'thread') {
     const thread = threads.find((t) => t.id === ownerId);

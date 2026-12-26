@@ -170,7 +170,7 @@ try {
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
   check(await main.evaluate(badge) === '2', 'the tile of the projects counts 2');
   check(await main.evaluate(`document.querySelector(${js(tid('needs-count'))})?.textContent`) === '2', 'the group counts the same');
-  check(byCell[ids.perm]?.what === 'Atlas · Czeka na zgodę: Bash', 'permission with its project and tool', byCell[ids.perm]?.what);
+  check(byCell[ids.perm]?.what === 'Atlas · Czeka na zgodę: polecenie', 'permission with its project and tool', byCell[ids.perm]?.what);
   check(byCell[ids.ask]?.what === 'Atlas · Ma pytanie', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
   check(byCell[ids.perm]?.where === 'Agenci · Atlas', 'grid and project of a row', byCell[ids.perm]?.where);
   check(list.every((r) => r.age === 'teraz' || /^[1-9] min$/.test(r.age)), 'fresh waits say how long');
@@ -229,7 +229,7 @@ try {
   check(await main.evaluate(`${store}.ui.waits['${ids.quiet}'].inFront === true && !${quietRow}`), 'a permission in the detached window in front is not repeated above the projects');
   await side.shot('04-detached-window');
   await side.look(false);
-  await main.until(`!!${quietRow}?.what.endsWith('Czeka na zgodę: Edit')`, 'the detached permission has its row in the main window')
+  await main.until(`!!${quietRow}?.what.endsWith('Czeka na zgodę: zmiana pliku')`, 'the detached permission has its row in the main window')
     && check(true, 'a permission asked in the detached window shows above the projects when that window is left');
   check(await main.evaluate(badge) === null, 'a muted cell has its row and is not counted', await main.evaluate(badge));
   await main.shot('03-detached-rows');

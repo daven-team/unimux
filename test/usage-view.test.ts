@@ -114,8 +114,8 @@ describe('usage view', () => {
   });
 
   it('table rows follow the metric and name the empty keys', () => {
-    const rows = tableRows({ ...report, byRole: [{ key: 'none', label: 'none', usd: null, share: 1, tokens: 10, cacheHitRate: null }] }, 'role', 'tokens', (_d, k) => (k === 'none' ? 'Bez roli' : k), 'en');
-    expect(rows).toEqual([{ key: 'none', label: 'Bez roli', cost: null, share: '100%', tokens: '10', cache: null }]);
+    const rows = tableRows({ ...report, byProject: [{ key: 'none', label: 'none', usd: null, share: 1, tokens: 10, cacheHitRate: null }] }, 'project', 'tokens', (_d, k) => (k === 'none' ? 'Bez projektu' : k), 'en');
+    expect(rows).toEqual([{ key: 'none', label: 'Bez projektu', cost: null, share: '100%', tokens: '10', cache: null }]);
     expect(tableRows(report, 'day', 'cost', (_d, k) => k, 'en')[0].key).toBe(report.toDay);
   });
   it('gives no share of the cost to a row whose cost is not known', () => {
@@ -124,8 +124,9 @@ describe('usage view', () => {
     expect(usageShares(report, 'model', 'cost').get('mystery')).toBeNull();
   });
   it('sorts by tokens when tokens are counted', () => {
-    expect(tableRows(report, 'role', 'cost', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['worker', 'none']);
-    expect(tableRows(report, 'role', 'tokens', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['none', 'worker']);
+    const ranked = { ...report, byAccount: report.byRole };
+    expect(tableRows(ranked, 'account', 'cost', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['worker', 'none']);
+    expect(tableRows(ranked, 'account', 'tokens', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['none', 'worker']);
   });
   it('keeps the share of accounts a share of everything, since not every record has an account', () => {
     expect(tableRows(report, 'account', 'cost', (_d, k) => k, 'en')[0].share).toBe('40%');

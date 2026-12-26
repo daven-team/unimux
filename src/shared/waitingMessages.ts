@@ -8,5 +8,4 @@ export const waitingMessages = {
   '{n} d': ['{n} d', '{n} T.', '{n} d', '{n} j', '{n} d'],
   'Następna komórka, która czeka na Ciebie': ['Next cell waiting for you', 'Nächste Zelle, die auf dich wartet', 'Siguiente celda que te espera', 'Cellule suivante qui vous attend', 'Próxima célula à sua espera'],
   'Poprzednia komórka, która czeka na Ciebie': ['Previous cell waiting for you', 'Vorherige Zelle, die auf dich wartet', 'Celda anterior que te espera', 'Cellule précédente qui vous attend', 'Célula anterior à sua espera'],
-  'Nic na Ciebie nie czeka.': ['Nothing is waiting for you.', 'Nichts wartet auf dich.', 'Nada te está esperando.', 'Rien ne vous attend.', 'Nada está à sua espera.'],
 } as const;

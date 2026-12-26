@@ -1,4 +1,4 @@
-// 1.2.5: links opened from a terminal. "Nie pytaj więcej o ten adres" trusts one host (with its port): later links to it open
+// Which links open without a question. 1.2.5: "Nie pytaj więcej o ten adres" trusts one host (with its port): later links to it open
 // without the question. The list lives in `settings.trustedLinkHosts` (optional, so older versions keep it untouched) and is
 // read defensively here: the file may hold anything.
 
@@ -31,6 +31,32 @@ export const isTrustedLink = (raw: unknown, address: string): boolean => {
   const host = linkHost(address);
   return !!host && trustedHosts(raw).includes(host);
 };
+
+/**
+ * Endings of domains that are endings of files as well: `main.rs` or `build.sh` in an answer reads as a file of the project, and
+ * nobody expects a page behind it.
+ */
+const FILE_ENDINGS = new Set('bar bin box cab cat cc data dot gs ink java la map md mk ml mm mov mp ms nc pages pl pm pro ps pub py rest rs sc sh so st tf tm vi zip'.split(' '));
+
+/** An address in the form two of them are compared in: without https://, www. and the last slash; null when it is no plain one. */
+function bareAddress(shown: string): string | null {
+  const [, scheme = '', www = '', host = '', rest = ''] = /^(https?:\/\/)?(www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?)((?:[/?#].*)?)$/i.exec(shown) ?? [];
+  if (!host || /(?:^|\.)xn--/i.test(host)) return null;
+  if (!scheme && !www && FILE_ENDINGS.has(host.slice(host.lastIndexOf('.') + 1).toLowerCase())) return null;
+  return `${scheme.toLowerCase() === 'http://' ? 'http://' : ''}${host.toLowerCase()}${/[?#]/.test(rest) ? rest : rest.replace(/\/$/, '')}`;
+}
+
+/**
+ * Whether the words of a link are its address: all of it and nothing else, so nothing about the click is hidden. The words come from
+ * an agent or a page: an address among other words, one that is only a part of the target, a user name, letters from outside a-z and
+ * marks nobody sees are all asked about.
+ */
+export function showsItsAddress(text: string, address: string): boolean {
+  const shown = text.trim();
+  if (!/^[!-~]+$/.test(shown) || !linkHost(address)) return false;
+  const bare = bareAddress(shown);
+  return bare !== null && bare === bareAddress(address);
+}
 
 /** The sign-in pages of the providers whose commands print one; every other host is asked about. */
 const SIGN_IN_HOSTS: Readonly<Record<string, readonly string[]>> = {

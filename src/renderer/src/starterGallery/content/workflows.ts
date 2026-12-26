@@ -691,7 +691,7 @@ W odpowiedzi notes podaj gotowy tekst.`,
           title: 'Zgoda na notatki',
           text: `{{notes}}
 
-Zatwierdź, aby zapisać ten tekst w projekcie. Odrzuć, aby niczego nie zapisywać; szkic zostaje w wątku agenta i tam możesz poprosić o zmiany.`,
+Zatwierdź, aby zapisać ten tekst w projekcie. Odrzuć, aby niczego nie zapisywać; szkic zostaje w czacie agenta i tam możesz poprosić o zmiany.`,
         },
         save: {
           title: 'Zapis',
@@ -731,7 +731,7 @@ In the answer notes give the finished text.`,
           title: 'Permission for the notes',
           text: `{{notes}}
 
-Approve to save this text in the project. Reject to save nothing; the draft stays in the thread of the agent, where you can ask for changes.`,
+Approve to save this text in the project. Reject to save nothing; the draft stays in the chat of the agent, where you can ask for changes.`,
         },
         save: {
           title: 'Saving',
@@ -771,7 +771,7 @@ In der Antwort notes steht der fertige Text.`,
           title: 'Zustimmung zu den Hinweisen',
           text: `{{notes}}
 
-Gib es frei, um diesen Text im Projekt zu speichern. Lehne ab, um nichts zu speichern; der Entwurf bleibt im Thread des Agenten, dort kannst du um Änderungen bitten.`,
+Gib es frei, um diesen Text im Projekt zu speichern. Lehne ab, um nichts zu speichern; der Entwurf bleibt im Chat des Agenten, dort kannst du um Änderungen bitten.`,
         },
         save: {
           title: 'Speichern',
@@ -811,7 +811,7 @@ En la respuesta notes indica el texto terminado.`,
           title: 'Permiso para las notas',
           text: `{{notes}}
 
-Aprueba para guardar este texto en el proyecto. Rechaza para no guardar nada; el borrador se queda en el hilo del agente, donde puedes pedir cambios.`,
+Aprueba para guardar este texto en el proyecto. Rechaza para no guardar nada; el borrador se queda en el chat del agente, donde puedes pedir cambios.`,
         },
         save: {
           title: 'Guardar',
@@ -851,7 +851,7 @@ Dans la réponse notes, donne le texte terminé.`,
           title: 'Accord sur les notes',
           text: `{{notes}}
 
-Approuvez pour enregistrer ce texte dans le projet. Rejetez pour ne rien enregistrer ; le brouillon reste dans le fil de l'agent, où vous pouvez demander des changements.`,
+Approuvez pour enregistrer ce texte dans le projet. Rejetez pour ne rien enregistrer ; le brouillon reste dans le chat de l'agent, où vous pouvez demander des changements.`,
         },
         save: {
           title: 'Enregistrement',
@@ -891,7 +891,7 @@ Na resposta notes indique o texto terminado.`,
           title: 'Autorização das notas',
           text: `{{notes}}
 
-Aprove para guardar este texto no projeto. Rejeite para não guardar nada; o rascunho fica no tópico do agente, onde pode pedir alterações.`,
+Aprove para guardar este texto no projeto. Rejeite para não guardar nada; o rascunho fica no chat do agente, onde pode pedir alterações.`,
         },
         save: {
           title: 'Guardar',

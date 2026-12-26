@@ -135,10 +135,14 @@ fn what_the_agent_says_about_a_command_stands_below_it() {
 fn a_tool_with_short_arguments_can_be_allowed() {
     let input = json!({ "url": "https://example.com", "count": 3, "deep": false, "word": "3" });
     let card = drawn(asks("tool", "WebFetch", json!({ "tool": "WebFetch", "input": input })));
-    assert_eq!(card.lead.as_deref(), Some("Chce użyć narzędzia: WebFetch"));
+    assert_eq!(card.lead.as_deref(), Some("Chce skorzystać z internetu"));
     let mut lines: Vec<&str> = card.text.lines().collect();
     lines.sort_unstable();
     assert_eq!(lines, ["count: 3", "deep: false", "url: https://example.com", "word: \"3\""]);
+    assert!(card.can(ButtonKind::Allow));
+    // A tool of a server has no such words: its consent names it whole.
+    let card = drawn(asks("tool", "github: get_me", json!({ "tool": "mcp__github__get_me", "input": {} })));
+    assert_eq!(card.lead.as_deref(), Some("Chce użyć narzędzia: github: get_me"));
     assert!(card.can(ButtonKind::Allow));
 }
 

@@ -1,9 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { detectLanguage, type Language } from '../../shared/languages';
+import { detectLanguage, systemLanguageOf, type Language } from '../../shared/languages';
+import { updateSettings } from '../../shared/state';
 import { messages } from '../../shared/messages';
 import { translate, translateError, type MessageKey, type MessageParams } from '../../shared/i18n';
 import { isLanguageLoaded, languageLoadFailed, languageTablesVersion, loadLanguageTable, messageTable, subscribeLanguageTables } from './messageTable';
-import { getS, toast, useStore } from './store';
+import { getS, toast, update, useStore } from './store';
 
 const systemLanguage = () => detectLanguage(navigator.languages);
 
@@ -14,6 +15,12 @@ let shown: Language | null = null;
 
 /** The chosen language, or the system one before the first-run choice. */
 export const chosenLanguage = (): Language => getS().settings.language ?? systemLanguage();
+
+/** A new installation speaks the language of the system without asking; a system language the app does not have asks (LanguageSetup). */
+export function adoptSystemLanguage(): void {
+  const language = systemLanguageOf(navigator.languages);
+  if (language && getS().settings.language === null) update((st) => updateSettings(st, { language }));
+}
 
 /** Loads a language's translations; switch to a language only after this resolves (boot, Settings, first run). */
 export function loadLanguage(language: Language): Promise<void> {

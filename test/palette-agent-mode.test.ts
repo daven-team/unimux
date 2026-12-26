@@ -99,6 +99,29 @@ describe('the palette in 1.3.0', () => {
     expect([loaded.more, chatList.mock.calls.length, loaded.chat]).toEqual([1, 1, 0]);
   }, 30000);
 
+  it('offers the way to the next waiting cell only while there is one', async () => {
+    const next = 'Następna komórka, która czeka na Ciebie';
+    await open();
+    await search('czeka na ciebie');
+    expect(titles()).not.toContain(next);
+    await act(async () => { store.setUi({ palette: false }); });
+    await mounted!.unmount();
+    const cell = { id: 'c1', profileId: 'claude', cwd: 'C:/p' };
+    const show = (isMuted: boolean) => act(async () => {
+      store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], tabs: [{ id: 't', name: 'Siatka', cells: [{ ...cell, ...(isMuted && { muted: true }) }], layout: { areas: [{ c: 1, r: 1, cs: 1, rs: 1 }], cols: [1], rows: [1] } }], activeTabId: 't' }] }));
+      store.setUi({ waits: { c1: { kind: 'permission', since: 1 } }, palette: true });
+    });
+    for (const isMuted of [true, false]) {
+      mounted = await mount(h(CommandPalette));
+      await show(isMuted);
+      await search('czeka na ciebie');
+      expect(titles().includes(next)).toBe(!isMuted);
+      await act(async () => { store.setUi({ palette: false }); });
+      await mounted.unmount();
+    }
+    await act(async () => { store.setUi({ waits: {} }); });
+  });
+
   it('opens a page that is not pinned, one of the other mode in its mode', async () => {
     await open();
     await search('harmon');
@@ -123,7 +146,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Serwery MCP']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Własne narzędzia']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 
@@ -333,6 +356,6 @@ describe('the palette in 1.3.0', () => {
     }
     expect([chatList, providers, catalog].map((f) => f.mock.calls.length)).toEqual(asked);
     await search('serwery mcp');
-    expect(titles()).toContain('Serwery MCP');
+    expect(titles()).toContain('Własne narzędzia');
   });
 });

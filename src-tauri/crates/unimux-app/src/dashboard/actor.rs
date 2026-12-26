@@ -132,7 +132,7 @@ pub fn owner_label(ctx: &Arc<AppContext>, kind: OwnerKind, id: &str) -> String {
             let name = name.filter(|name| !name.is_empty());
             let name = name.or_else(|| routine_thread(threads(), routine).map(|thread| thread_name(ctx, &thread)));
             // As owners.ts names it on the card.
-            name.or_else(|| Some(translate(&language(&ctx.state.get()), "Usunięte zadanie", &[])))
+            name.or_else(|| Some(translate(&language(&ctx.state.get()), "Usunięta automatyzacja", &[])))
         }
         (OwnerKind::Cell, _) => cell_name(&ctx.state.get(), id),
         (OwnerKind::Thread, _) => threads().iter().find(|thread| thread.id.0 == id).map(|thread| thread_name(ctx, thread)),

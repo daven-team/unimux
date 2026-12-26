@@ -20,6 +20,7 @@ import { readDroppedPaths } from '../droppedFiles';
 import { programName, useAgentFileNames } from '../cellNames';
 import { useCellNumbers } from '../cellNumbers';
 import { titleWithShortcut, useShortcutText } from '../shortcuts';
+import { modelNameOf } from '../models/modelNames';
 import { getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { TerminalFind } from '../terminals/terminalFind';
@@ -251,7 +252,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
             {!ssh && cell.session && <ContextMeter cell={cell} />}
             {!ssh && cell.session && <CellCost cell={cell} />}
             {hasProfile && <span data-testid="cell-meta-item" className="cell-meta-item">{who}</span>}
-            {cell.model && <span data-testid="cell-meta-item" className="cell-meta-item is-model" title={cell.model}>{cell.model}</span>}
+            {cell.model && <span data-testid="cell-meta-item" className="cell-meta-item is-model" title={cell.model}>{modelNameOf(cell.model)}</span>}
             {cell.worktree && (
               <span data-testid="cell-meta-item" className="cell-meta-item is-branch" title={cell.worktree.path}><Icon name="branch" size={12} /><span>{cell.worktree.branch || cell.worktree.path}</span></span>
             )}

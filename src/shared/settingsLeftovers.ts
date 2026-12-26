@@ -85,7 +85,7 @@ export const LEFTOVERS: readonly Leftover[] = [
   setting('background-load', 'Wczytywanie sesji w tle po uruchomieniu', 'backgroundLoad', (s) => s.backgroundLoad !== DEFAULT_BACKGROUND_LOAD),
   alert('alert-focused', 'Powiadamiaj i graj dźwięk także w aktywnym oknie', 'notifyWhenFocused'),
   alert('alert-actions', 'Przyciski w powiadomieniach o zgodę', 'notificationActions'),
-  alert('alert-flash', 'Zwróć uwagę na okno, gdy agent potrzebuje Ciebie', 'flashWindow'),
+  alert('alert-flash', 'Zwróć uwagę na okno, gdy agent czeka na Ciebie', 'flashWindow'),
   alert('taskbar-badge', 'Liczba agentów czekających na Ciebie', 'taskbarBadge'),
   {
     id: 'delegation-mode', titleKey: 'Kiedy agent tworzy innych agentów',

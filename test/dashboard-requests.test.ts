@@ -247,7 +247,7 @@ describe('the row of a request', () => {
     const button = () => inRow('open')!;
     expect(button().textContent).toBe('Open the chat');
     await tell(id, { status: 'needsYou', needsYou: true });
-    expect([button().textContent, said()]).toEqual(['Answer', 'Claude Code is waiting for you']);
+    expect([button().textContent, said()]).toEqual(['Reply', 'Claude Code is waiting for you']);
     await act(async () => { button().click(); });
     await settle();
     expect(openThread).toHaveBeenCalledWith(id);

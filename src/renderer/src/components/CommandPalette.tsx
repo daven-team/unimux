@@ -241,8 +241,11 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
     // 1.3.0: the panel opens whether or not its tile is pinned (in Agent mode it goes back to CLI, where the panel lives).
     if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });
-    out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
-    out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
+    // Muted cells are no stop on the way (stepToWaiting), so with no other one there is nowhere to go.
+    if (currentWaiting().some((entry) => !entry.muted)) {
+      out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
+      out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
+    }
     out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => openNewConnection() });
     out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: 'database', run: () => { openSidebarPanel('db'); } });
     for (const c of s.dbConnections) {
@@ -258,7 +261,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }
       window.mc.clipboardWrite(statusLog.toText());
-      toast(tr('Skopiowano dziennik statusów. Wpisów: {count}', { count: statusLog.size }));
+      toast(tr('Skopiowano'));
     } });
 
     // Redis connections (1.0.0): the keys, the console, Pub/Sub and the server views of each saved connection.
