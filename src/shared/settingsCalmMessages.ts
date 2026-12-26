@@ -3,7 +3,6 @@
 export const settingsCalmMessages = {
   // The sections and what opens in them.
   'Sekcja ustawień': ['Settings section', 'Einstellungsbereich', 'Sección de ajustes', 'Section des paramètres', 'Secção das definições'],
-  'Ten komputer': ['This computer', 'Dieser Computer', 'Este equipo', 'Cet ordinateur', 'Este computador'],
   'Powiadomienia': ['Notifications', 'Benachrichtigungen', 'Notificaciones', 'Notifications', 'Notificações'],
   'Skróty': ['Shortcuts', 'Tastenkürzel', 'Atajos', 'Raccourcis', 'Atalhos'],
   'Dostawcy i konta': ['Providers and accounts', 'Anbieter und Konten', 'Proveedores y cuentas', 'Fournisseurs et comptes', 'Fornecedores e contas'],
