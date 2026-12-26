@@ -17,6 +17,12 @@ import { useThreadValue } from '../threadStore';
 import { chatWire } from '../wire';
 import { RoutedRequests, useRowThread } from './threadContext';
 
+/** Notices that earlier builds saved in the chats, by the words they have now. */
+const NEW_WORDS: Readonly<Record<string, MessageKey>> = {
+  'Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.':
+    'Nie mogę teraz zapytać Cię o zgodę, więc odrzucam wszystko, co jej wymaga. Spróbuj w nowym czacie.',
+};
+
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
   const { tr } = useI18n();
   const threadId = useRowThread();
@@ -45,7 +51,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const fixes = fixOf(code);
   const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
-  const text = tr(key as MessageKey, params);
+  const text = tr(NEW_WORDS[key] ?? key as MessageKey, params);
   if (level === 'info') {
     const line = <div className="chat-notice-line">{text}</div>;
     return routed && requests ? <routed.Rows ids={requests.split(',')}>{line}</routed.Rows> : line;
