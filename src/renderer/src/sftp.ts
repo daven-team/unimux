@@ -9,7 +9,7 @@ import { chosenLanguage, tr } from './i18n';
 import { askChoice, askChoiceChecked, getS, getUi, setUi, toast, useStore } from './store';
 import { useForms } from './shell/formStore';
 import { leaveMainViews } from './shell/railView';
-import { useSftpStore } from './sftpStore';
+import { choosing, useSftpStore } from './sftpStore';
 import { liveSession, pinnedHosts } from './remoteSessions';
 import { followMoves } from './files';
 
@@ -183,6 +183,15 @@ const tabsUse = (sessionId: string, hostId: string | null): boolean => !!hostId 
 /** Connects the view to a saved host; a session of another host with running transfers is asked about first. */
 export async function connectSftp(hostId: string, initialPath?: string): Promise<boolean> {
   const seq = ++connectSeq;
+  useSftpStore.setState((st) => choosing(st, hostId));
+  try {
+    return await connectTo(hostId, initialPath, seq);
+  } finally {
+    if (seq === connectSeq) useSftpStore.setState({ connectingTo: null });
+  }
+}
+
+async function connectTo(hostId: string, initialPath: string | undefined, seq: number): Promise<boolean> {
   const st = useSftpStore.getState();
   if (!getS().sshHosts.some((h) => h.id === hostId)) return false;
   const live = st.session && (st.session.state === 'connected' || st.session.state === 'connecting');
@@ -249,7 +258,7 @@ async function endSession(more: Partial<ReturnType<typeof useSftpStore.getState>
   if (seq !== connectSeq) return;
   // An answer to a connect still on its way finds nobody. The view goes first: what is opened from now on is a session of its own.
   connectSeq++;
-  useSftpStore.setState({ sessionId: null, session: null, prompt: null, remoteGoto: null, ...more });
+  useSftpStore.setState({ sessionId: null, session: null, prompt: null, remoteGoto: null, connectingTo: null, ...more });
   if (sessionId) await window.mc.sftp.disconnect(sessionId);
 }
 
@@ -267,13 +276,13 @@ export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: tr
 export function openSftp(opts: { hostId?: string; path?: string; picker?: boolean } = {}): void {
   setUi({ settingsActive: false });
   leaveMainViews();
-  useSftpStore.setState((st) => ({ isOpen: true, isFront: true, isPanelCalled: false, ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
+  useSftpStore.setState((st) => ({ isOpen: true, isFront: true, isPanelCalled: false, ...(opts.hostId && choosing(st, opts.hostId)), ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
   if (opts.hostId) void connectSftp(opts.hostId, opts.path);
   else if (opts.picker) openHostPicker();
 }
 
 /** Closes the SFTP tab with its connection; what would be lost with it is asked about, as when disconnecting. Copies on this computer go on. */
-export const closeSftp = (): Promise<void> => endSession({ isOpen: false, isFront: false, hostId: null, pickerOpen: false });
+export const closeSftp = (): Promise<void> => endSession({ isOpen: false, isFront: false, hostId: null, pickerOpen: false, keepsAside: false });
 
 const titleOf = (session: unknown, hostId: string | null, hosts: ReadonlyArray<{ id: string; label: string }>): string => {
   const label = session ? hosts.find((h) => h.id === hostId)?.label : undefined;

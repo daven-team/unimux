@@ -26,7 +26,11 @@ interface SftpStore {
   transfersOpen: boolean;
   /** The host picker of the remote pane is open. */
   pickerOpen: boolean;
-  /** The user called the left panel back beside that list of hosts (shell/rightPanelStore.ts). */
+  /** The host a session is on its way to: chosen already, and nothing of it is known yet. */
+  connectingTo: string | null;
+  /** The host was chosen from that list while the SSH panel stood aside for it, so the panel stays away (`isPanelAside`). */
+  keepsAside: boolean;
+  /** The user called the left panel back beside the tab (shell/rightPanelStore.ts). */
   isPanelCalled: boolean;
   /** A folder the remote pane should go to (set by "Otwórz SFTP tutaj" on the connected host); bumped by `seq`. */
   remoteGoto: { path: string; seq: number } | null;
@@ -37,9 +41,18 @@ interface SftpStore {
 }
 
 export const useSftpStore = create<SftpStore>(() => ({
-  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], transferRun: new Set(), preparing: [], transfersOpen: false, pickerOpen: false, isPanelCalled: false, remoteGoto: null, serverSeq: 0, opProgress: {},
+  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], transferRun: new Set(), preparing: [], transfersOpen: false, pickerOpen: false, connectingTo: null, keepsAside: false, isPanelCalled: false, remoteGoto: null, serverSeq: 0, opProgress: {},
 }));
 
 /** Whether the side of the server is the list of hosts to choose from. */
 export const isPickingHost = ({ pickerOpen, session, sessionId }: Pick<SftpStore, 'pickerOpen' | 'session' | 'sessionId'>): boolean =>
   pickerOpen || !session || (!sessionId && session.state !== 'error');
+
+/**
+ * Whether the SSH panel, which has the same hosts, stands aside where it would leave no room for both sides: for the list of hosts,
+ * and after a choice from it, until the user calls the panel. A host chosen in the panel itself never moves it.
+ */
+export const isPanelAside = (st: SftpStore): boolean => !st.isPanelCalled && (st.keepsAside || (st.connectingTo === null && isPickingHost(st)));
+
+/** What a choice of `hostId` changes at once, in one step: the panel must not go and come back meanwhile. */
+export const choosing = (st: SftpStore, hostId: string): Partial<SftpStore> => ({ connectingTo: hostId, keepsAside: st.isFront && isPanelAside(st) });

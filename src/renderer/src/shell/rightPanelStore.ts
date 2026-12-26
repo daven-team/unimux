@@ -16,7 +16,7 @@ import { splitFits } from '../../../shared/splitView';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
-import { isPickingHost, useSftpStore } from '../sftpStore';
+import { isPanelAside, useSftpStore } from '../sftpStore';
 import { getS, setUi, update, useStore } from '../store';
 import { detachedId } from '../windowRole';
 import { getAppMode } from './appModeActions';
@@ -130,10 +130,9 @@ export function frameNow(): FrameNow {
     surface = useFileStore.getState().activeFileId === fileId ? 'file' : 'grid';
     frame = fit(false);
   }
-  // SFTP asks for a host, and both its sides have no room beside the panel: the SSH panel with the same hosts waits until one is chosen.
+  // Both sides of SFTP have no room beside the SSH panel, and one of them is, or was, the list of the same hosts.
   if (surface === 'sftp' && page === null && ui.sidebarView === 'ssh' && frame.left > 0 && workWidth(frame, st.available) < SFTP_BOTH_SIDES) {
-    const files = useSftpStore.getState();
-    if (!files.isPanelCalled && isPickingHost(files)) frame = fit(true, false);
+    if (isPanelAside(useSftpStore.getState())) frame = fit(true, false);
   }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
   const next: FrameNow = { ...frame, surface, page, work, workKey, view };
