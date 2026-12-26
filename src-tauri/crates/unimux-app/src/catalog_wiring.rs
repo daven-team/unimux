@@ -5,8 +5,10 @@
 //! Nothing watches the folders: [`refresh`] looks for edits made outside unimux when the agents or skills are listed, when the
 //! main window gets the focus, after a launch and when something the catalog depends on changed ([`follow_changes`]).
 //!
-//! AD-2.3: the copies of the skills for the other CLIs ([`sync_skills`]) are made after a change of a skill in unimux and
-//! when a provider is turned on or off or its CLI was installed, whether or not anything used the catalog before. Once there are copies, they also follow the changes [`refresh`] finds.
+//! AD-2.3: the copies of the skills for the other CLIs ([`sync_skills`]) are made without a question: with the first list of
+//! the skills ([`refresh_skills`]), after a change of a skill in unimux and when a provider is turned on or off or its CLI was
+//! installed, whether or not anything used the catalog before. Once there are copies, they also follow the changes
+//! [`refresh`] finds.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -214,18 +216,39 @@ fn follow_focus(ctx: &Arc<AppContext>) {
 /// The catalog, after telling the windows when the agents or skills changed since the last look (at most every 2 s; the
 /// folders of every project are looked at, so not on an async worker).
 pub fn refresh(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
-    look(ctx, false)
+    look(ctx, Copies::Follow)
 }
 
-/// [`refresh`]; `sync` brings the copies of the skills up to date even when there are none yet.
-fn look(ctx: &Arc<AppContext>, sync: bool) -> Arc<CatalogStore> {
+/// [`refresh`] for whoever wants to use the skills (their page, the menu of a chat): what they list, every CLI in use reads.
+pub fn refresh_skills(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
+    look(ctx, Copies::First)
+}
+
+/// When a look at the folders writes the copies of the skills.
+#[derive(Clone, Copy, PartialEq)]
+enum Copies {
+    /// After a change, once there are copies: a window that gets the focus makes no first ones in the user's folders.
+    Follow,
+    /// Also while there are none yet.
+    First,
+    Always,
+}
+
+fn look(ctx: &Arc<AppContext>, copies: Copies) -> Arc<CatalogStore> {
     let store = ensure_catalog(ctx);
     let changed = store.refresh_if_changed();
-    // A look at the skills never makes the first copies in the user's folders.
-    if sync || (changed && lock_file(ctx).is_file()) {
+    let has_copies = || lock_file(ctx).is_file();
+    let had_copies = has_copies();
+    let writes = match copies {
+        Copies::Follow => changed && had_copies,
+        Copies::First => changed || !had_copies,
+        Copies::Always => true,
+    };
+    if writes {
         sync_skills(ctx, &store);
     }
-    if sync || changed {
+    // Who hears of a change lists the skills again: only the first copies are news, never that there is nothing to copy.
+    if changed || copies == Copies::Always || (!had_copies && has_copies()) {
         emit_changed(ctx);
     }
     store
@@ -235,7 +258,7 @@ fn refresh_later(ctx: &Weak<AppContext>, sync: bool) {
     let ctx = ctx.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(ctx) = ctx.upgrade() {
-            look(&ctx, sync);
+            look(&ctx, if sync { Copies::Always } else { Copies::Follow });
         }
     });
 }
