@@ -1,4 +1,4 @@
-// The small chat on the desktop in the real app (Windows): it opens beside the edge of an off-screen desktop, shows a request
+// The small chat on the desktop in the real app (Windows): it grows out of the dock on an off-screen desktop, shows a request
 // whole, takes the answer, hands a text to the main window and comes back at once. Nothing shows up where somebody works.
 //
 //   npm run build:check
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { seedChatApp, startChatApp, uiOf } from './chat-app.mjs';
 import { processTree } from './cli-guard.mjs';
-import { ensureShots } from './real-app.mjs';
+import { bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, killTree, sleep, waitExit, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
@@ -29,7 +29,7 @@ function memory() {
   return new Map(rows.map(({ pid, memory: mib }) => [pid, mib]));
 }
 
-async function shot(page, name, width = 380, height = 560) {
+async function shot(page, name, width = 368, height = 548) {
   await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
   await sleep(400);
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
@@ -52,6 +52,11 @@ async function main() {
   const target = async () => (await targets()).find((t) => t.url.includes('desk-chat.html'));
   const { thread } = await app.chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask', initialMessage: { text: 'Prüfe bitte die Preise', attachments: [] } });
   await waitFor(page, `window.mc.chat.list().then((all) => all.some((t) => t.id === ${js(thread.id)} && t.status === 'needsYou'))`, 60000, 'the request of the agent');
+  // A chat opens in the dock: without it, it would open in the main window.
+  const desk = () => bridgeCall(page.evaluate, 'desk', { look: true });
+  let look;
+  for (const end = Date.now() + 60000; !(look = await desk()).dock?.visible && Date.now() < end;) await sleep(200);
+  expect(look.dock?.visible, 'the dock is there');
   const before = memory();
 
   const open = async (target) => page.evaluate(`window.mc.desk.openAttention(${js(target)}).then(() => 0)`);
@@ -72,10 +77,10 @@ async function main() {
   const request = await ui.request().catch(async (error) => { await shot(small, 'desk-chat-failed.png'); throw error; });
   await shot(small, 'desk-chat-ask-de.png');
   const answers = `${tid(`approval-card-${request}`)} button`;
-  expect((await small.evaluate(cut(answers))).length === 0, `every answer is whole at 380 px in German (${js(await small.evaluate(cut(answers)))})`);
+  expect((await small.evaluate(cut(answers))).length === 0, `every answer is whole at 368 px in German (${js(await small.evaluate(cut(answers)))})`);
   expect(await ui.has(tid('chat-composer')), 'with the field under it');
-  await shot(small, 'desk-chat-ask-small.png', 340, 420);
-  expect((await small.evaluate(cut(answers))).length === 0, `and in the smallest window (${js(await small.evaluate(cut(answers)))})`);
+  await shot(small, 'desk-chat-ask-small.png', 368, 408);
+  expect((await small.evaluate(cut(answers))).length === 0, `and on a low screen (${js(await small.evaluate(cut(answers)))})`);
   await small.send('Emulation.clearDeviceMetricsOverride');
 
   await ui.click(`${tid(`approval-card-${request}`)} [aria-keyshortcuts="Enter"]`);
