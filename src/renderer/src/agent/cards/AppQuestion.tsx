@@ -92,7 +92,7 @@ function File({ file: { path, text, bytes, truncated, binary } }: { file: AppAsk
       <div className="chat-request__label">{name}</div>
       {binary && <div className="input-cut">{tr('Plik binarny, treść nie jest pokazana.')}</div>}
       {truncated && !binary && <div className="input-cut">{tr('Plik jest za duży, by pokazać go w całości (pokazano {shown} z {size}).', { shown: formatBytes(new TextEncoder().encode(text).length, language), size })}</div>}
-      {!binary && <LongText className="chat-request__code" label={name} text={text || tr('Pusty plik')} whole />}
+      {!binary && <LongText className="chat-request__code" label={name} text={text || tr('Pusty plik')} />}
     </div>
   );
 }
@@ -108,7 +108,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   return (
     <>
       {isLong(app, tr) && <div className="chat-request__text">{appQuestion(app, tr)}</div>}
-      {command && <LongText className="chat-request__code" label={tr('Polecenie')} text={command} whole />}
+      {command && <LongText className="chat-request__code" label={tr('Polecenie')} text={command} />}
       {lines.length > 0 && (
         <div id={moreId} role="alert">
           {lines.map((line, i) => <div key={i} className="chat-request__text">{visibleText(sentence(line, input, tr))}</div>)}
@@ -119,11 +119,11 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
       {prompt && (
         <div>
           <div className="chat-request__label">{tr('Polecenie dla agenta')}</div>
-          <LongText className="chat-request__code" label={tr('Polecenie dla agenta')} text={prompt} whole />
+          <LongText className="chat-request__code" label={tr('Polecenie dla agenta')} text={prompt} />
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}
-      {short ? <InputLines lines={short} /> : <InputFields fields={rest} whole />}
+      {short ? <InputLines lines={short} /> : <InputFields fields={rest} />}
     </>
   );
 }

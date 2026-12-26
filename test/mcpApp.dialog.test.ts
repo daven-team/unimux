@@ -131,7 +131,7 @@ describe('McpAppDialog', () => {
     expect(body).not.toMatch(/minut|mcp-app-hint/);
   });
 
-  it('shows the whole prompt of an agent that is started, and says when it is a part', () => {
+  it('shows the whole prompt of an agent that is started', () => {
     const body = (prompt: string) => html(react.createElement(dialog.ConfirmBody, {
       dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch})',
         target: 'reviewer', params: { project: 'Shop', launch: 'Codex, gpt-5, Ask' }, notes: [{ key: 'Unimux pyta, bo: {reasons}.', params: { reasons: 'why' } }], prompt },
@@ -140,11 +140,7 @@ describe('McpAppDialog', () => {
     expect(short).toContain('start the agent reviewer in the project Shop (Codex, gpt-5, Ask)');
     expect(short).toContain('Unimux asks because of this: why.');
     expect(short).toContain('Review &lt;it&gt;.\nThen push&lt;U+202E&gt;.');
-    expect(short).not.toContain('mcp-app-prompt-cut');
-    const long = body(`${'a'.repeat(8000)}THE END`);
-    expect(long).not.toContain('THE END');
-    expect(long).toContain('8,000 of 8,007 characters of the prompt are shown.');
-    expect(long).toContain('data-testid="mcp-app-prompt-all"');
+    expect(body(`${'a'.repeat(200000)}THE END`)).toContain('THE END');
   });
 
   it('lists the arguments of the call and shows hidden characters', () => {
@@ -154,6 +150,11 @@ describe('McpAppDialog', () => {
     }));
     expect(markup).toContain('Dev&lt;U+202E&gt;');
     expect(markup).toContain('li&lt;U+200B&gt;nt');
+    // The end of a long text may be the part that does harm.
+    const long = html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć umiejętność {target}', target: 'lint', input: { body: `${'a\n'.repeat(5000)}THE END` } },
+    }));
+    expect(long).toContain('THE END');
     expect([...markup.matchAll(/<dt>(.*?)<\/dt><dd><pre[^>]*>(.*?)<\/pre>/g)].map((m) => [m[1], m[2]])).toEqual([['skillRef', 'lint'], ['force', 'true'], ['note', '&quot;&quot;']]);
   });
 
@@ -169,8 +170,8 @@ describe('McpAppDialog', () => {
     const markup = body(diff);
     const rows = [...markup.matchAll(/data-testid="git-diff-line".*?<\/div>/g)].map((m) => `<${m[0]}`.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
     expect(rows.slice(1, 3)).toEqual(['1 - old line', '1 + new line']);
-    expect(rows).toHaveLength(400);
-    expect(markup).toContain('data-testid="mcp-app-diff-more"');
+    expect(rows).toHaveLength(453);
+    expect(rows.at(-1)).toContain('line 449');
     expect(body()).not.toContain('mcp-app-diff');
   });
 });

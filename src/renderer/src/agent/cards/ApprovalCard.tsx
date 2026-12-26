@@ -55,7 +55,7 @@ function Command({ request, cwd }: RequestProps) {
         {/* The summary may be cut. */}
         <div>{visibleText(textOf(details.command) || request.summary)}</div>
       </div>
-      <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} whole />
+      <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} />
     </>
   );
 }
@@ -78,7 +78,7 @@ function Files({ request, cwd }: RequestProps) {
     <>
       {files}
       {part && details.input !== undefined && <div className="input-cut">{tr('Diff nie pokazuje całej zmiany. Pełne dane są poniżej.')}</div>}
-      <InputFields fields={fields} whole />
+      <InputFields fields={fields} />
     </>
   );
 }
@@ -103,7 +103,7 @@ function ToolInput({ request }: RequestProps) {
     <>
       {!shortTool(request) && <div className="chat-request__name">{visibleText(toolOf(request))}</div>}
       {lines && <InputLines lines={lines} />}
-      {text && <LongText className="chat-request__code" label={tr('Dane od agenta')} text={text} whole />}
+      {text && <LongText className="chat-request__code" label={tr('Dane od agenta')} text={text} />}
     </>
   );
 }
@@ -119,7 +119,7 @@ function Plan({ request, cwd }: RequestProps) {
       <div className="chat-request__plan" role="group" aria-label={tr('Plan')} tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
       {UNDRAWN.test(plan) && <>
         <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
-        <LongText className="chat-request__code" label={tr('Plan')} text={plan} whole />
+        <LongText className="chat-request__code" label={tr('Plan')} text={plan} />
       </>}
     </>
   );
@@ -144,7 +144,7 @@ function Permissions({ request, cwd }: RequestProps) {
   return (
     <>
       <div className="chat-request__code" role="group" aria-label={tr('Uprawnienia')} tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
-      <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} whole />
+      <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} />
     </>
   );
 }

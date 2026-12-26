@@ -5,7 +5,7 @@
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
 // types goes to the core as the prompt's reply and never to the agent. The question pops up on its own while the user may
 // be typing elsewhere, so its cards keep the focus on Cancel (safeFocus). One dialog at a time, the oldest first.
-import { lazy, Suspense, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, type CSSProperties } from 'react';
 import type { PromptReply } from './ssh/promptReply';
 import type { DbPrompt } from '../../../shared/db';
 import type { MessageKey } from '../../../shared/i18n';
@@ -44,24 +44,13 @@ function Asker({ dialog, name }: { dialog: McpDialog; name: string }) {
   </div>;
 }
 
-/** Characters of a prompt drawn before "Pokaż całe polecenie". */
-const PROMPT_SHOWN = 8000;
-
-/** What an agent will be told: all of it is what runs, so a part says that it is one. */
+/** What an agent will be told: all of it, as all of it is what runs. */
 function PromptText({ text }: { text: string }) {
-  const { tr, language } = useI18n();
-  const [all, setAll] = useState(false);
-  const chars = [...text];
-  const cut = !all && chars.length > PROMPT_SHOWN;
-  const count = (n: number): string => n.toLocaleString(language);
+  const { tr } = useI18n();
   return <section className="mcp-app-task" aria-label={tr('Polecenie dla agenta')} data-testid="mcp-app-prompt">
     <h3>{tr('Polecenie dla agenta')}</h3>
     {/* Focusable, so the keyboard can scroll it. */}
-    <pre tabIndex={0}>{visibleText(cut ? chars.slice(0, PROMPT_SHOWN).join('') : text)}</pre>
-    {cut && <div className="mcp-app-diff-note" data-testid="mcp-app-prompt-cut">
-      {tr('Widać {shown} z {total} znaków polecenia.', { shown: count(PROMPT_SHOWN), total: count(chars.length) })}{' '}
-      <Button variant="ghost" size="sm" icon="chevron-down" testId="mcp-app-prompt-all" onClick={() => setAll(true)}>{tr('Pokaż całe polecenie')}</Button>
-    </div>}
+    <pre tabIndex={0}>{visibleText(text)}</pre>
   </section>;
 }
 
