@@ -10,7 +10,7 @@ use super::fake::FakeApp;
 use super::registry::{
     APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys,
 };
-use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, asks, schema};
+use super::{AppActions, Gate, NO_ANSWER, SECRETS, TOOLS_OFF, asks, call_of, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
@@ -250,7 +250,7 @@ async fn more_call_keeps_gates() {
 
 #[tokio::test]
 async fn more_refuses_listed_groups_and_hidden_groups_stay_callable() {
-    let (_automation, _app, tools) = setup();
+    let (_automation, app, tools) = setup();
     for client in [McpClientKind::Codex, McpClientKind::Acp] {
         let more = |name: &str| {
             let args = json!({ "action": "call", "name": name, "arguments": { "action": "list" } });
@@ -269,6 +269,12 @@ async fn more_refuses_listed_groups_and_hidden_groups_stay_callable() {
     };
     assert_eq!(more("databases").await, Err(CallError::Tool("Call databases directly.".into())));
     assert_eq!(more("agents").await.unwrap(), json!({ "ran": "agents.list" }));
+    // A question that a refused call owed is not left for a later one.
+    app.owe_a_question();
+    let remove = json!({ "action": "remove", "connectionId": "d" });
+    let args = json!({ "action": "call", "name": "databases", "arguments": remove });
+    call_from(McpClientKind::Claude, &tools, "plain", "unimux_more", args).await.unwrap_err();
+    assert!(!app.owes_question(&call_of("plain", "databases", "remove", remove)).unwrap());
     for (client, name) in [
         (McpClientKind::Codex, "databases"),
         (McpClientKind::Acp, "notes"),
@@ -546,7 +552,7 @@ async fn a_question_nobody_answered_is_told_apart_from_a_refusal() {
     // The tools of a team ask in the same way.
     let team = super::AppTools::new(Arc::new(app.clone()));
     let text = super::ConfirmText::new("x {target}", "Review");
-    let asked = team.team_confirm(&state(), "plain", Gate::AlwaysConfirm, "snippets", "remove", text).await;
+    let asked = team.team_confirm(&state(), "plain", Gate::AlwaysConfirm, false, "snippets", "remove", text).await;
     assert_eq!(asked, Err(unanswered));
     let outcomes: Vec<_> = app.records().into_iter().map(|(.., outcome)| outcome).collect();
     assert_eq!(outcomes, ["no answer", "no answer"]);

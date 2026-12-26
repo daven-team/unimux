@@ -295,13 +295,18 @@ fn preset_cells(state: &Value, args: &Value) -> Option<Vec<Value>> {
     preset.get("cells")?.as_array().cloned()
 }
 
+/// The cells that `create_grid` or `add_agents` makes.
+fn new_cells(state: &Value, args: &Value) -> Vec<Value> {
+    match args.get("cells") {
+        Some(Value::Array(cells)) => cells.clone(),
+        _ => preset_cells(state, args).unwrap_or_default(),
+    }
+}
+
 /// The confirmation target of a non-coordinator's team: the grid's name and how many agents it starts.
 fn team_target(state: &Value, args: &Value) -> String {
     let team = |cells: &[Value]| cells.iter().filter(|c| truthy(c.get("role")) || truthy(c.get("prompt"))).count();
-    let cells: Vec<Value> = match args.get("cells") {
-        Some(Value::Array(c)) => c.clone(),
-        _ => preset_cells(state, args).unwrap_or_default(),
-    };
+    let cells = new_cells(state, args);
     let grid =
         args.get("gridId").and_then(|id| {
             state.get("projects")?.as_array()?.iter().find_map(|p| {
@@ -923,7 +928,7 @@ impl<A: Automation> Run<'_, A> {
                 return fail(crate::service::PAUSED);
             }
             let text = apptools::ConfirmText::new(key, target.clone()).with_input(parsed.clone());
-            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "save", text).await;
+            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "snippets", "save", text).await;
             if let Err(denial) = asked {
                 return Ok(denial);
             }
@@ -947,13 +952,17 @@ impl<A: Automation> Run<'_, A> {
         let cell = args["cellId"].as_str().unwrap_or_default();
         let target = self.a.card(cell).and_then(|card| card.name).map_or_else(|| cell.to_string(), |name| js::to_string(&name));
         let part = |key: &str| snippet[key].as_str().unwrap_or_default().to_string();
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_LIBRARY_SEND_OTHER, target.clone())
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_LIBRARY_SEND_OTHER, target)
             .with("item", part("name"))
             .with_prompt(part("text"))
             .with_input(args.clone());
-        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "apply", text).await;
+        let (gate, question) = app.about_receiver(self.actor(), cell, text.clone()).await;
+        let asked = app.team_confirm(&state, self.actor(), gate, false, "snippets", "apply", question.clone()).await;
         if let Err(denial) = asked {
             return Ok(denial);
+        }
+        if app.about_receiver(self.actor(), cell, text).await.1 != question {
+            return fail("The agent changed while the user was asked, so nobody got the snippet. Call it again.");
         }
         if get().await?.get("text") != snippet.get("text") {
             return fail(
@@ -966,8 +975,10 @@ impl<A: Automation> Run<'_, A> {
     /// `save_preset`: opening a preset starts its agents with one click and says nothing of their prompts, so the user is asked
     /// about those when it is saved.
     async fn save_preset(&self, args: Value) -> R<Value> {
+        // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
+        let owed = self.app.map_or(Ok(false), |app| app.owes(self.actor(), "save_preset", &args))?;
         let cells = args.get("cells").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        if !cells.iter().any(|cell| truthy(cell.get("prompt"))) {
+        if !crate::unasked::has_prompts(&args) {
             return self.exec("save_preset", args, false).await;
         }
         let state = self.a.state();
@@ -976,12 +987,19 @@ impl<A: Automation> Run<'_, A> {
         }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_PRESET_PROMPTS, name).with_input(args.clone());
-        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "save_preset", text).await;
-        match asked {
-            Ok(()) => self.exec("save_preset", args, false).await,
-            Err(denial) => Ok(denial),
+        let told = |state: &Value| crate::service::told_to(cells, |profile| app.profile_text(state, profile));
+        let shown = told(&state);
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_PRESET_PROMPTS, name)
+            .with_prompt(&shown)
+            .with_input(args.clone());
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, owed, "grids", "save_preset", text).await;
+        if let Err(denial) = asked {
+            return Ok(denial);
         }
+        if told(&self.a.state()) != shown {
+            return fail("A profile changed while the user was asked, so nothing was saved. Call it again.");
+        }
+        self.exec("save_preset", args, false).await
     }
 
     /// `snippets remove`: the snippet must exist and be the caller's to remove (checked before the user is asked), then the
@@ -1000,7 +1018,7 @@ impl<A: Automation> Run<'_, A> {
         let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone())
             .with_input(json!({ "snippetId": snippet_id }));
-        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "remove", text).await;
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "snippets", "remove", text).await;
         if let Err(denial) = asked {
             return Ok(denial);
         }
@@ -1078,19 +1096,21 @@ impl<A: Automation> Run<'_, A> {
         // A non-coordinator's team cells: the service checked everything else, now the user decides.
         let state = self.a.state();
         let target = team_target(&state, &args);
-        let mut text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target).with_input(args.clone());
-        // The arguments name a preset by its ID only.
-        let preset = preset_cells(&state, &args);
-        if let Some(cells) = &preset {
-            text = text.with_prompt(crate::service::told_to(&state, cells));
-        }
-        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await;
+        // The arguments name a preset and the profiles by their IDs only.
+        let cells = new_cells(&state, &args);
+        let told = |state: &Value| crate::service::told_to(&cells, |profile| app.profile_text(state, profile));
+        let shown = told(&state);
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target)
+            .with_prompt(&shown)
+            .with_input(args.clone());
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "grids", op, text).await;
         if let Err(denial) = asked {
             return Ok(denial);
         }
-        if preset_cells(&self.a.state(), &args) != preset {
+        let now = self.a.state();
+        if new_cells(&now, &args) != cells || told(&now) != shown {
             return fail(
-                "The preset changed while the user was asked, so nothing was started. Call it again: the user is then asked about what is in it now.",
+                "The preset or a profile changed while the user was asked, so nothing was started. Call it again: the user is then asked about what is in it now.",
             );
         }
         self.exec_app(op, args, AppScope::Confirmed).await
@@ -1152,7 +1172,7 @@ impl<A: Automation> Run<'_, A> {
                 .filter(|n| !n.is_null())
                 .map_or_else(|| js::to_string_opt(js::get(Some(a), "gridId")), |n| js::to_string(&n));
             let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_CLOSE_RUNNING, target).with_input(args.clone());
-            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "close_grid", text).await;
+            let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "grids", "close_grid", text).await;
             if let Err(denial) = asked {
                 return Ok(denial);
             }

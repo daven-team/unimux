@@ -84,7 +84,10 @@ pub async fn run_more<A: Automation>(
             _ => unknown(),
         },
         "call" if !is_group(name) => unknown(),
-        "call" if variant.groups().contains(&name) => fail(format!("Call {name} directly.")),
+        "call" if variant.groups().contains(&name) => {
+            app.forget_question(&ctx.cell, name, &args["arguments"]);
+            fail(format!("Call {name} directly."))
+        }
         "call" => {
             let arguments = args.get("arguments").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!({}));
             app.call(a, name, arguments, ctx).await

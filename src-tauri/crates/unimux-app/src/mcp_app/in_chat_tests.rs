@@ -254,7 +254,8 @@ async fn a_publish_from_an_untrusted_folder_asks_for_the_trust_and_once_for_the_
     let publishing = lab.call("git", publish.clone());
     let mut last = None;
     for key in [CONFIRM_GIT_TRUST, CONFIRM_PUBLISH] {
-        until("the next card", || lab.chat.pending_all().iter().any(|open| Some(&open.request.request_id) != last.as_ref())).await;
+        until("the next card", || lab.chat.pending_all().iter().any(|open| Some(&open.request.request_id) != last.as_ref()))
+            .await;
         let open = card(&lab.chat).await;
         assert_eq!(asked_of(&open)["actionKey"], key);
         last = Some(open.request.request_id.clone());
@@ -343,7 +344,7 @@ async fn a_text_for_another_chat_names_it_by_its_title() {
 }
 
 /// Who had turned the tools off is asked, whatever they stored about the questions; who turned the questions off has the card
-/// of Claude for every change instead.
+/// of Claude instead for every change that unimux then asks nothing about, and for no other.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_card_of_claude_stays_exactly_while_unimux_does_not_ask() {
     let lab = lab(json!({ "agentToolsConfirm": false })).await;
@@ -351,13 +352,27 @@ async fn the_card_of_claude_stays_exactly_while_unimux_does_not_ask() {
         ("notes", json!({ "action": "remove", "noteId": "n" })),
         ("notes", json!({ "action": "create", "name": "a", "text": "b" })),
         ("git", json!({ "action": "push" })),
-        ("ssh", json!({ "action": "installKey", "hostId": "h", "keyId": "k" })),
         ("library", json!({ "action": "update", "itemId": "s", "text": "new" })),
+        ("library", json!({ "action": "send", "itemId": "s", "threadId": OTHER })),
+        ("save_preset", json!({ "name": "Kit", "cells": [{ "profileId": "claude", "prompt": "build it" }] })),
+    ];
+    // Unimux asks about these whatever the settings say, so the card would be the second question.
+    let always = [
+        ("ssh", json!({ "action": "installKey", "hostId": "h", "keyId": "k" })),
+        ("ssh", json!({ "action": "updateHost", "hostId": "h", "startupCommand": "htop" })),
         ("databases", json!({ "action": "query", "connectionId": "d", "sql": "DELETE FROM a" })),
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c", "scope": "user" })),
     ];
     for (tool, input) in changes.clone() {
-        assert!(!lab.passes(tool, input.clone()).await, "nobody else asks: {tool} {input}");
+        assert!(!lab.passes(tool, input.clone()).await, "unimux does not ask: {tool} {input}");
     }
+    for (tool, input) in always.clone() {
+        assert!(lab.passes(tool, input.clone()).await, "unimux asks: {tool} {input}");
+    }
+    let installing = lab.call("ssh", json!({ "action": "installKey", "hostId": "h", "keyId": KEY }));
+    let open = card(&lab.chat).await;
+    answer(&lab.chat, &open, false, None).await;
+    assert_eq!(installing.await.unwrap(), Ok(json!({ "denied": true })));
     assert!(lab.passes("projects", json!({ "action": "list" })).await, "a read changes nothing");
     assert!(lab.passes("chat", json!({ "action": "show", "paths": ["a.png"] })).await, "asks whatever the settings say");
     let removing = lab.call("notes", json!({ "action": "remove", "noteId": "n" }));
@@ -365,7 +380,7 @@ async fn the_card_of_claude_stays_exactly_while_unimux_does_not_ask() {
     assert_eq!(removing.await.unwrap(), Ok(json!({ "done": true })), "the user wanted no question");
 
     lab.change(|s| s["settings"]["agentTools"] = json!(false));
-    for (tool, input) in changes {
+    for (tool, input) in changes.into_iter().chain(always) {
         assert!(lab.passes(tool, input.clone()).await, "{tool} {input}");
     }
 }
@@ -399,6 +414,7 @@ async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
         ("skills", json!({ "action": "update", "skillRef": "user:gone", "body": "c" }), false),
         ("agents", json!({ "action": "create", "name": "a", "description": "b", "instructions": "c" }), true),
         ("grids", json!({ "action": "restore", "archivedId": "gone" }), false),
+        ("waits", json!({ "action": "create", "name": "ci", "timeoutMinutes": 5 }), false),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": full }), true),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty }), false),
         ("git", json!({ "action": "init", "dir": full }), true),
@@ -410,6 +426,20 @@ async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
     ] {
         assert_eq!(lab.passes(tool, input.clone()).await, passes, "{tool} {input}");
     }
+    // Unimux asks about a wait, whatever the settings say, once a workflow with full access starts after it.
+    let agents = lab.ctx.data_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let root = "---\nname: root\ndescription: May do anything.\nunimux:\n  permission: full\n---\nWork.\n";
+    std::fs::write(agents.join("root.md"), root).unwrap();
+    let step = json!({ "kind": "prompt", "id": "a", "title": "A", "template": "Go.",
+        "target": { "kind": "agent", "agentRef": "unimux:root" } });
+    let workflow = json!({ "id": "", "name": "Deploy", "projectId": "p", "trigger": "wait:ci", "steps": [step] });
+    crate::routines::RoutineService::ensure(&lab.ctx).workflows.save(serde_json::from_value(workflow).unwrap()).unwrap();
+    lab.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
+    for (name, passes) in [("ci", true), ("other", false)] {
+        assert_eq!(lab.passes("waits", json!({ "action": "create", "name": name, "timeoutMinutes": 5 })).await, passes);
+    }
+    lab.change(|s| s["settings"]["agentToolsConfirm"] = json!(true));
     // Nothing is left that a checkout would ask about.
     std::fs::remove_dir_all(&full).unwrap();
     assert!(!lab.passes("git", checkout).await);
@@ -586,6 +616,7 @@ async fn every_action_that_asks_sometimes_asks_when_it_owes_a_question() {
         ("agents", json!({ "action": "start", "agentRef": "builtin:claude", "prompt": "Go." })),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty })),
         ("git", json!({ "action": "init", "dir": new })),
+        ("waits", json!({ "action": "create", "name": "ci", "timeoutMinutes": 5 })),
         ("git", json!({ "action": "checkout", "branch": "x", "create": true })),
     ];
     let mut asked: std::collections::BTreeSet<(String, String)> = Default::default();
@@ -645,6 +676,29 @@ async fn a_promise_is_kept_for_its_own_call_only_and_once() {
     assert_eq!(kept, PROMISES_MOST);
     assert!(!lab.passes("library", json!({ "action": "update", "itemId": "s", "text": "new" })).await);
     assert!(lab.bridge.promise_question(OTHER, &own), "another thread has its own");
+    // What a thread that is over was promised goes with it.
+    lab.bridge.forget_promises(MINE);
+    assert_eq!(lab.bridge.promised.lock().len(), 1);
+    assert!(lab.bridge.promise_question(MINE, &own));
+}
+
+/// Calls that never came kept the card of Claude at every later one, until unimux ended.
+#[tokio::test(start_paused = true)]
+async fn promises_of_calls_that_never_came_leave_room() {
+    use unimux_mcp::unasked::{OwnCall, Pass};
+    let lab = lab(json!({})).await;
+    let args = |n: usize| json!({ "action": "updateHost", "hostId": "h", "label": format!("web {n}") });
+    let own = |n: usize| OwnCall { tool: "ssh".into(), pass: Pass::MayAsk, args: args(n) };
+    for round in 0..3 {
+        for n in 0..PROMISES_MOST {
+            assert!(lab.bridge.promise_question(MINE, &own(round * PROMISES_MOST + n)), "{round} {n}");
+        }
+        tokio::time::sleep(PROMISE_KEPT).await;
+    }
+    assert!(lab.bridge.promise_question(MINE, &own(1000)));
+    assert_eq!(lab.bridge.promised.lock().len(), PROMISES_MOST + 1, "the oldest are gone");
+    let late = args(3 * PROMISES_MOST - 1);
+    assert_eq!(lab.call("ssh", late).await.unwrap(), Err(OpError::message(TOO_LATE)), "the others are still refused");
 }
 
 /// A call that comes long after nobody was asked about it does not run, and is asked about like any other once it comes again.
@@ -674,7 +728,7 @@ async fn a_call_that_comes_too_late_is_refused() {
 async fn an_unknown_action_is_never_vouched_for() {
     use unimux_mcp::unasked::{OwnCall, Pass};
     let lab = lab(json!({})).await;
-    for (tool, action) in [("git", "rebase"), ("nothing", "list"), ("projects", "create"), ("waits", "create")] {
+    for (tool, action) in [("git", "rebase"), ("nothing", "list"), ("projects", "create"), ("waits", "list")] {
         let own = OwnCall { tool: tool.into(), pass: Pass::MayAsk, args: json!({ "action": action }) };
         assert!(!own_question::is_sure(&lab.bridge, MINE, own).await, "{tool} {action}");
     }

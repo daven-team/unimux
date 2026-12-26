@@ -91,7 +91,8 @@ struct Promised {
 
 /// Claude runs a call right after it heard that it may. One that comes later than this is refused: nobody was asked about it.
 const PROMISE_KEPT: Duration = Duration::from_secs(10 * 60);
-/// The most promises of one thread that wait for their call: with more of them the card of Claude stays.
+/// The most promises of one thread that wait for their call: with more of them the card of Claude stays. As many late ones are
+/// kept, to refuse their calls.
 const PROMISES_MOST: usize = 50;
 const TOO_LATE: &str = "Nobody was asked about this call in time, so it did not run. Call the tool again.";
 
@@ -218,11 +219,23 @@ impl AppBridge {
     pub fn promise_question(&self, thread: &str, own: &OwnCall) -> bool {
         let promise = Promised { actor: thread_key(thread), group: own.tool.clone(), args: own.args.clone(), at: Instant::now() };
         let mut promised = self.promised.lock();
-        let has_room = promised.iter().filter(|p| p.actor == promise.actor).count() < PROMISES_MOST;
+        let of_thread = |p: &Promised, is_late: bool| p.actor == promise.actor && p.is_late() == is_late;
+        while promised.iter().filter(|p| of_thread(p, true)).count() > PROMISES_MOST {
+            // The oldest comes first.
+            let oldest = promised.iter().position(|p| of_thread(p, true));
+            oldest.map(|at| promised.remove(at));
+        }
+        let has_room = promised.iter().filter(|p| of_thread(p, false)).count() < PROMISES_MOST;
         if has_room {
             promised.push(promise);
         }
         has_room
+    }
+
+    /// The thread has no way to call unimux any more.
+    pub fn forget_promises(&self, thread: &str) {
+        let actor = thread_key(thread);
+        self.promised.lock().retain(|p| p.actor != actor);
     }
 
     /// Claude asks about this call of the thread itself, so an old promise about the same words is of a call that never came.
@@ -263,17 +276,6 @@ impl AppBridge {
     /// `{"denied": true}` then; a question that nobody answered is marked in [`AppCall::unanswered`]), an error while
     /// automation is paused. [`Gate::Confirm`] asks only while Settings > Agents asks before removing, pushing and writing to
     /// servers; [`Gate::AlwaysConfirm`] always.
-    pub async fn ask(
-        &self,
-        call: &AppCall,
-        gate: Gate,
-        action_key: &'static str,
-        target: impl Into<String>,
-    ) -> Result<bool, OpError> {
-        self.ask_text(call, gate, ConfirmText::new(action_key, target)).await
-    }
-
-    /// [`Self::ask`] with a text that has more parameters than its target.
     pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
         self.ask_all(call, gate, vec![text]).await
     }
@@ -502,6 +504,15 @@ impl AppActions for AppBridge {
         matches!((def.group, def.action), ("agents", "start") | ("chat", "show" | "ask"))
     }
 
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        routines::profile_text(state, profile_id)
+    }
+
+    fn about_receiver(&self, from: &str, to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
+        let (me, from, to) = (self.arc(), from.to_string(), to.to_string());
+        Box::pin(async move { guard::about_receiver(&me, &from, &to, question).await })
+    }
+
     /// A thread is in no grid: its project comes from the chat service (which runs when one of its agents calls).
     fn thread_project(&self, actor: &str) -> Option<String> {
         let (id, ctx) = (thread_of(actor)?, self.ctx.upgrade()?);
@@ -529,7 +540,7 @@ impl AppActions for AppBridge {
                 ("ssh", "removeKey") => ssh::key_name(&me, &arg("keyId")).await,
                 // The passwords that would go out with it stand in the same question.
                 ("ssh", "removeIdentity") => {
-                    let asked_by_run = !guard::detach_questions(&me, &call).await.is_empty();
+                    let asked_by_run = !guard::host_questions(&me, &call).await.is_empty();
                     return Ok(ConfirmText { asked_by_run, pinned: json!({ "askedByRun": asked_by_run }), ..text });
                 }
                 ("ssh", "forgetKnownHost") => {

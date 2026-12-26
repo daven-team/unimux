@@ -336,11 +336,14 @@ impl Git {
         }
         fingerprint.extend(hook_prints);
         // Another folder of hooks: one that the repository names, or one inside it that the user's own configuration names.
-        if let Some(shown) = hooks_path.ok().map(|out| out.stdout.trim_end_matches(['\r', '\n']).to_string()).filter(|p| !p.is_empty()) {
+        if let Some(shown) =
+            hooks_path.ok().map(|out| out.stdout.trim_end_matches(['\r', '\n']).to_string()).filter(|p| !p.is_empty())
+        {
             let is_named = |key: &String| key.eq_ignore_ascii_case("core.hooksPath");
             let (repository, folder) = (PathBuf::from(root), paths::resolve(root, &shown));
             // Nothing here may connect to the server of a network path: that it is named already needs the trust.
-            let is_elsewhere = folder.starts_with(r"\\") && !folder.to_lowercase().starts_with(&paths::resolve(root, ".").to_lowercase());
+            let is_elsewhere =
+                folder.starts_with(r"\\") && !folder.to_lowercase().starts_with(&paths::resolve(root, ".").to_lowercase());
             if is_elsewhere {
                 fingerprint.push(format!("hooksPath:{shown}:network"));
             } else if keys.iter().any(is_named) || paths::is_inside_path(root, &folder) {

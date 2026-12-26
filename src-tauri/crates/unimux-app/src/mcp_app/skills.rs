@@ -257,13 +257,18 @@ async fn update_gate(bridge: &AppBridge, call: &AppCall, skill: &str, entry: &Sk
     }
 }
 
-/// Whether [`create`], [`update`] or `enable` asks the user about this call.
-pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+/// The gate of the question that [`create`], [`update`] or `enable` asks about this call, if it asks one.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
+    let gate = |is_own| if is_own { Gate::Confirm } else { Gate::AlwaysConfirm };
     if call.action == "create" {
-        return true;
+        return Some(gate(arg(call, "scope") != Some("user")));
     }
-    let Ok((entry, _)) = read(bridge, arg(call, "skillRef").unwrap_or_default()).await else { return false };
-    call.action == "update" || !entry.enabled
+    let skill = arg(call, "skillRef").unwrap_or_default();
+    let (entry, _) = read(bridge, skill).await.ok()?;
+    match call.action.as_str() {
+        "update" => Some(update_gate(bridge, call, skill, &entry).await.0),
+        _ => (!entry.enabled).then_some(gate(in_own_project(bridge, call, skill).await)),
+    }
 }
 
 /// Writes a new description or new instructions when the user agrees, with the change in front of them; the hash makes sure that nothing else was changed

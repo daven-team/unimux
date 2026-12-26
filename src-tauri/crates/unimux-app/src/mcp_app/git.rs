@@ -384,14 +384,7 @@ fn failure(e: unimux_git::GitFailure) -> OpError {
 fn is_change(channel: &str) -> bool {
     matches!(
         channel,
-        "git:fetch"
-            | "git:pull"
-            | "git:push"
-            | "git:stage"
-            | "git:unstage"
-            | "git:commit"
-            | "git:checkout"
-            | "github:publish"
+        "git:fetch" | "git:pull" | "git:push" | "git:stage" | "git:unstage" | "git:commit" | "git:checkout" | "github:publish"
     )
 }
 
@@ -854,9 +847,8 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         if moved_folder(pin, &at) {
             return push_changed(pin, &now);
         }
-        let is_other = |a: &Value, b: &Value| {
-            ["local", "remote", "branch", "urlId", "ahead", "head"].iter().any(|k| a.get(*k) != b.get(*k))
-        };
+        let is_other =
+            |a: &Value, b: &Value| ["local", "remote", "branch", "urlId", "ahead", "head"].iter().any(|k| a.get(*k) != b.get(*k));
         if pin.get("local").is_some() {
             if is_other(pin, &now) {
                 return push_changed(pin, &now);
@@ -1054,7 +1046,9 @@ async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
             now = after;
         }
         if ["local", "head"].iter().any(|k| asked.get(*k) != now.get(*k)) {
-            return fail("The branch or its commits changed after the user allowed the publish. Nothing was published: call publish again.");
+            return fail(
+                "The branch or its commits changed after the user allowed the publish. Nothing was published: call publish again.",
+            );
         }
         let branch = asked.get("local").and_then(Value::as_str).map(str::to_string);
         if let Some(branch) = branch {

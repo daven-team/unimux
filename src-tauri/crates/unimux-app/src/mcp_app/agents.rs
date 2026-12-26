@@ -387,6 +387,13 @@ async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) 
     (def, privileged)
 }
 
+fn create_gate(privileged: bool) -> (Gate, &'static str) {
+    match privileged {
+        true => (Gate::AlwaysConfirm, CONFIRM_AGENT_PRIVILEGED),
+        false => (Gate::Confirm, CONFIRM_AGENT_CREATE),
+    }
+}
+
 /// A new agent in the unimux folder. Whoever starts it later does not see its instructions, so the user is asked about them here.
 async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     check_face(call)?;
@@ -397,10 +404,7 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
-    let (gate, key) = match privileged {
-        true => (Gate::AlwaysConfirm, CONFIRM_AGENT_PRIVILEGED),
-        false => (Gate::Confirm, CONFIRM_AGENT_CREATE),
-    };
+    let (gate, key) = create_gate(privileged);
     let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
     let question =
         ConfirmText::new(key, with_file_name(shown, name, None)).with_diff(CatalogStore::text_diff("", &render_agent(&def)));
@@ -448,17 +452,18 @@ fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static
     })
 }
 
-/// Whether [`create`], [`update`] or [`start`] asks the user about this call.
-pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+/// The gate of the question that [`create`], [`update`] or [`start`] asks about this call, if it asks one.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
     let agent = arg(call, "agentRef").unwrap_or_default();
-    match call.action.as_str() {
-        "create" => true,
+    let asks = match call.action.as_str() {
+        "create" => return Some(create_gate(drafted(bridge, call).await.1).0),
         "update" => read(bridge, agent).await.is_ok_and(|entry| {
             let def = with_fields(entry.def.clone(), call);
             def != entry.def && change_question(&entry, &def).is_some()
         }),
         _ => start_asks(bridge, call, agent).await.unwrap_or(false),
-    }
+    };
+    asks.then_some(Gate::AlwaysConfirm)
 }
 
 /// Writes the fields given. Asked with the diff: every change of the instructions and the skills, whatever lets the agent do more, the name

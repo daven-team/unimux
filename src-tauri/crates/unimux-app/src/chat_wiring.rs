@@ -284,7 +284,7 @@ impl ApprovalBridge for ChatApprovalBridge {
                 return vouched;
             }
             let Some(tools) = tools else { return false };
-            let asks = vouched && (call.pass == Pass::AsksItself || own_question::is_sure(&tools, &id, call.clone()).await);
+            let asks = vouched && own_question::is_sure(&tools, &id, call.clone()).await;
             let promised = asks && tools.promise_question(&id, &call);
             if !promised {
                 tools.forget_late_promises(&id, &call);
@@ -418,6 +418,9 @@ impl ChatDeps for AppChatDeps {
     fn revoke_mcp(&self, thread: &ThreadId) {
         if let Some(server) = crate::commands::mcp::server() {
             server.revoke_cell(&thread_key(&thread.0));
+        }
+        if let Some(tools) = crate::commands::mcp::app_tools() {
+            tools.forget_promises(&thread.0);
         }
     }
 

@@ -136,6 +136,13 @@ impl AppActions for FakeApp {
     fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
         Ok(self.owed.swap(false, SeqCst))
     }
+    /// A profile with `--yolo` has full access.
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        let profile = state["profiles"].as_array().and_then(|all| all.iter().find(|profile| profile["id"] == *profile_id));
+        let name = profile.and_then(|profile| profile["name"].as_str()).unwrap_or(profile_id);
+        let is_full = profile.and_then(|profile| profile["args"].as_str()).is_some_and(|args| args.contains("--yolo"));
+        if is_full { format!("{name}, full access") } else { name.to_string() }
+    }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));
     }

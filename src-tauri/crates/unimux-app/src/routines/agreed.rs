@@ -100,10 +100,14 @@ pub fn has_full_access(state: &Value, profile_id: &str) -> bool {
     is_full(state, profile["cli"].as_str().unwrap_or_default(), level)
 }
 
-/// Some providers never ask, whatever the level says.
 fn is_full(state: &Value, provider: &str, level: PermissionLevel) -> bool {
+    level_of(state, provider, level) == PermissionLevel::Full
+}
+
+/// What an agent of the provider may really do with `level`: some providers never ask, whatever it says.
+pub fn level_of(state: &Value, provider: &str, level: PermissionLevel) -> PermissionLevel {
     let transport = descriptor_of(state, provider).and_then(|d| d.agent).map(|a| a.transport);
-    permission_for(transport, level) == PermissionLevel::Full
+    permission_for(transport, level)
 }
 
 /// Who gets the prompts of the steps, the ones inside branches too.

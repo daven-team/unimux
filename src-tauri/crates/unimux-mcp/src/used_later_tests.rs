@@ -69,8 +69,12 @@ const APPLIED: Use = (
 );
 /// It lands in the prompt of a terminal unsent, unless it sends itself, and that is asked about when it is made. Where every
 /// line would run by itself, the user sees all of them first.
-const INSERTED: Use =
-    ("the user inserts a prompt", ByHand, "test/snippet-lines.test.ts", "shows all of the text before a terminal runs it line by line");
+const INSERTED: Use = (
+    "the user inserts a prompt",
+    ByHand,
+    "test/snippet-lines.test.ts",
+    "shows all of the text before a terminal runs it line by line",
+);
 const RESTORED: Use = ("grids restore", Shown, "unimux-app/src/mcp_app/guard.rs", "restoring_an_archived_team_asks");
 const QUERIED: Use = ("databases query", Shown, "unimux-app/src/mcp_app/db_query.rs", "delete_asks_and_denied_changes_nothing");
 const INSTALLED: Use =
@@ -100,7 +104,10 @@ static TABLE: &[Row] = &[
         &["update"],
         "another folder of a project, also one the user trusts already",
         Sometimes,
-        &[("agents start", AtMaking, "unimux-app/src/mcp_app/guard.rs", "a_project_gets_another_folder_only_after_a_question"), ELSEWHERE],
+        &[
+            ("agents start", AtMaking, "unimux-app/src/mcp_app/guard.rs", "a_project_gets_another_folder_only_after_a_question"),
+            ELSEWHERE,
+        ],
     ),
     row("projects", &["folderCreate", "folderRename", "move"], "the order of the list of projects", Passes, &[]),
     row("projects", &["remove", "folderRemove"], "takes away", Asks, &[]),
@@ -211,8 +218,8 @@ static TABLE: &[Row] = &[
         &[("workflows run", AtMaking, "unimux-app/src/mcp_app/workflows_tests.rs", "mcp_create_asks_and_validates")],
     ),
     row("workflows", &["run"], "starts agents and scripts", Sometimes, &[]),
-    // It wakes the agent that made it. A workflow that starts with it is asked about here.
-    row("waits", &["create"], "a wait of the caller", Passes, &[]),
+    // It wakes the agent that made it. A workflow with full access that starts after it is asked about here.
+    row("waits", &["create"], "a wait of the caller", Sometimes, &[]),
     row("waits", &["list", "close"], NOTHING, Passes, &[]),
     row("chat", &["show", "ask"], "a picture, a file or a question in the own chat", Passes, &[]),
     // `call` is the action it calls.

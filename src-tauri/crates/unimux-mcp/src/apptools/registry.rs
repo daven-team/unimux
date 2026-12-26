@@ -135,7 +135,8 @@ pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym 
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
 /// The notes to it: the settings and hooks (`{names}`) by which git starts programs, and what the trust does not look at.
 pub const GIT_TRUST_NAMES: &str = "Git uruchomi tu programy i skrypty, które wskazują: {names}.";
-pub const GIT_TRUST_SCRIPTS: &str = "Unimux zapyta ponownie, gdy się zmienią. Nie zauważy jednak zmian w innych skryptach, które one uruchamiają.";
+pub const GIT_TRUST_SCRIPTS: &str =
+    "Unimux zapyta ponownie, gdy się zmienią. Nie zauważy jednak zmian w innych skryptach, które one uruchamiają.";
 /// `projects update` that gives the project another folder (`{old}`, `{new}`), and the note when other projects (`{projects}`)
 /// have a part of it.
 pub const CONFIRM_PROJECT_FOLDER: &str = "zmienić folder projektu {target} z {old} na {new}";
@@ -151,6 +152,11 @@ pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
 pub const CONFIRM_SNIPPET_OVERWRITE: &str = "nadpisać prompt {target}";
 /// The same, turning autoSend on (the text is sent by itself when the snippet is inserted).
 pub const CONFIRM_SNIPPET_OVERWRITE_AUTO: &str = "nadpisać prompt {target} i włączyć mu automatyczne wysyłanie";
+/// `library update` that gives a prompt with autoSend another name (`{name}`): the user would start it for the one they know.
+pub const CONFIRM_SNIPPET_RENAME: &str = "zmienić nazwę promptu {target} na {name}";
+/// The notes to the two: the new name of a prompt that also gets another text, and that nobody presses Enter.
+pub const SNIPPET_NEW_NAME: &str = "Nowa nazwa promptu: {name}.";
+pub const SNIPPET_SENDS_ITSELF: &str = "Ten prompt wysyła się sam, gdy go użyjesz.";
 /// `snippets save` of a new snippet with autoSend on.
 pub const CONFIRM_SNIPPET_AUTO: &str = "zapisać prompt {target} z automatycznym wysyłaniem";
 /// `git publish` of a public repository (the registry's own key is the private one, the default).
@@ -219,12 +225,18 @@ pub const CONFIRM_ROUTINE_PROFILE_FULL: &str = "zmienić harmonogram {target}, w
 pub const CONFIRM_ROUTINE_BOTH_FULL: &str = "zmienić harmonogram {target}, w którym profil {profile} ma pełny dostęp i po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
 /// `routines runNow` when its agent has full access (asked with the prompt, always).
 pub const CONFIRM_ROUTINE_RUN_FULL: &str = "uruchomić harmonogram {target}, w którym agent ma pełny dostęp";
+/// The same when a workflow in which an agent has full access starts after the routine, without and with full access of its own.
+pub const CONFIRM_ROUTINE_RUN_FOLLOWED: &str =
+    "uruchomić harmonogram {target}, po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
+pub const CONFIRM_ROUTINE_RUN_BOTH: &str = "uruchomić harmonogram {target}, w którym agent ma pełny dostęp i po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
+/// `waits create` when such a workflow starts after the wait `{target}` (always asked).
+pub const CONFIRM_WAIT_FOLLOWED: &str =
+    "utworzyć oczekiwanie {target}, po którym rusza przepływ pracy z pełnym dostępem agenta ({workflows})";
 /// `workflows create` (asked with every step; `{target}` is the name).
 pub const CONFIRM_WORKFLOW_CREATE: &str = "utworzyć przepływ pracy {target}";
 /// The same when profiles of its steps have full access (`{profiles}` are their names).
 pub const CONFIRM_WORKFLOW_CREATE_FULL: &str = "utworzyć przepływ pracy {target}, w którym pełny dostęp mają profile: {profiles}";
-/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always); also `routines
-/// runNow` and `waits create` when such a workflow starts with them.
+/// `workflows run` when an agent of its steps has full access (asked with the values of the inputs, always).
 pub const CONFIRM_WORKFLOW_RUN_FULL: &str = "uruchomić przepływ pracy {target}, w którym agent ma pełny dostęp";
 
 /// `projects remove` when something works in the project (`{names}`): it is stopped with it.
@@ -247,6 +259,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_SNIPPET_REMOVE,
         CONFIRM_SNIPPET_OVERWRITE,
         CONFIRM_SNIPPET_OVERWRITE_AUTO,
+        CONFIRM_SNIPPET_RENAME,
         CONFIRM_SNIPPET_AUTO,
         CONFIRM_PUBLISH_PUBLIC,
         CONFIRM_SSH_STARTUP,
@@ -277,6 +290,9 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_ROUTINE_PROFILE_FULL,
         CONFIRM_ROUTINE_BOTH_FULL,
         CONFIRM_ROUTINE_RUN_FULL,
+        CONFIRM_ROUTINE_RUN_FOLLOWED,
+        CONFIRM_ROUTINE_RUN_BOTH,
+        CONFIRM_WAIT_FOLLOWED,
         CONFIRM_WORKFLOW_CREATE,
         CONFIRM_WORKFLOW_CREATE_FULL,
         CONFIRM_WORKFLOW_RUN_FULL,

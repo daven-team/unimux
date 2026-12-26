@@ -19,8 +19,16 @@ use crate::{catalog, schemas};
 /// Our own tools as Claude names them.
 const OWN_PREFIX: &str = "mcp__unimux__";
 
-/// Why a call needs no permission card. The changes ([`Pass::is_change`]) keep it while the user turned the questions of unimux
-/// off: the card is then the only question left.
+/// The one tool of the team that a chat has and unimux asks about: a template with prompts ([`has_prompts`]).
+pub const SAVE_PRESET: &str = "save_preset";
+
+/// Whether an agent of the template that `save_preset` gets is told something.
+pub(crate) fn has_prompts(args: &Value) -> bool {
+    args["cells"].as_array().is_some_and(|cells| cells.iter().any(|cell| cell["prompt"].as_str().is_some_and(|p| !p.is_empty())))
+}
+
+/// Why a call needs no permission card. While the user turned the questions of unimux off, the changes that it then asks nothing
+/// about keep the card: it is the only question left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
     /// It gives texts of unimux itself, or names, places and counts; or it only speaks to the user in the chat.
@@ -34,12 +42,6 @@ pub enum Pass {
     AsksItself,
     /// Unimux itself asks about some of these calls: the app looks which.
     MayAsk,
-}
-
-impl Pass {
-    pub fn is_change(self) -> bool {
-        matches!(self, Pass::Harmless | Pass::AsksItself | Pass::MayAsk)
-    }
 }
 
 /// Actions of a group that need no card, and why.
@@ -114,6 +116,7 @@ static UNASKED: &[Unasked] = &[
     row("agents", &["create", "update", "start"], Pass::MayAsk, "what an agent is told and may do, and the limits for one"),
     row("routines", &["runNow"], Pass::MayAsk, "an agent with full access"),
     row("workflows", &["run"], Pass::MayAsk, "an agent with full access"),
+    row("waits", &["create"], Pass::MayAsk, "a workflow with full access that starts after the wait"),
     row("git", &["init", "clone", "checkout"], Pass::MayAsk, "a folder with files, or changes that are not committed"),
 ];
 
@@ -133,6 +136,10 @@ pub(crate) fn own_call(prompt_input: &Value) -> Option<OwnCall> {
     let explains = match tool {
         "help" => is_help(input),
         "get_context" => schemas::tool(tool)?.parse(input).is_ok(),
+        SAVE_PRESET => {
+            let args = schemas::tool(tool)?.parse(input).ok().filter(has_prompts)?;
+            return Some(OwnCall { tool: tool.to_string(), pass: Pass::AsksItself, args });
+        }
         MORE_TOOL => match input["action"].as_str()? {
             "search" => has_only(input, &["action", "query"]) && input.get("query").is_none_or(Value::is_string),
             "describe" => has_only(input, &["action", "name"]) && is_group(input["name"].as_str()?),
@@ -243,7 +250,7 @@ mod tests {
         ("agents", &["stop"], "ends the work of an agent"),
         ("dashboard", &["remove"], "takes away what the user looks at"),
         ("workflows", &["status"], "the values the user typed for a run and what scripts printed"),
-        ("waits", &["create", "list", "close"], "what wakes an agent from outside"),
+        ("waits", &["list", "close"], "what wakes an agent from outside"),
     ];
 
     /// The changes that pass, by name: this list and [`UNASKED`] say the same, so nothing passes by a slip in one of them.
@@ -450,6 +457,18 @@ mod tests {
             ("agents", json!({ "action": "list", "projectId": 1 }), false),
         ] {
             assert_eq!(call(tool, &input).is_some(), passes, "{tool} {input}");
+        }
+    }
+
+    /// Unimux asks about a template with prompts only, so the card of the others stays.
+    #[test]
+    fn a_template_with_prompts_is_left_to_unimux() {
+        let template = |cell: Value| json!({ "name": "Kit", "cells": [cell] });
+        let told = template(json!({ "profileId": "claude", "prompt": "build it" }));
+        let call = call(SAVE_PRESET, &told).unwrap();
+        assert_eq!((call.tool.as_str(), call.pass, &call.args), (SAVE_PRESET, Pass::AsksItself, &told));
+        for other in [json!({ "profileId": "claude" }), json!({ "profileId": "claude", "prompt": "" }), json!({ "prompt": 1 })] {
+            assert_eq!(super::own_call(&asked_for(SAVE_PRESET, template(other.clone()))), None, "{other}");
         }
     }
 

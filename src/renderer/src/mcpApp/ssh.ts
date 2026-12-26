@@ -54,6 +54,14 @@ function hostOf(s: AppState, hostId: unknown): SshHost {
   return host;
 }
 
+/** The user was asked about the hosts as they were then: the core sends them along (mcp_app/guard.rs makes the same list). */
+function checkAgreed(agreed: unknown, hosts: readonly SshHost[]): void {
+  const now = hosts.map((h) => [h.id, h.address, h.port, h.identityId, h.startupCommand].map((value) => value ?? null));
+  if (agreed !== undefined && JSON.stringify(agreed) !== JSON.stringify(now)) {
+    throw new Error('The host changed while the user was asked, so nothing was saved. Call it again: the user is then asked about it as it is now.');
+  }
+}
+
 /** A host as the agent sees it: its fields and whether its login (its own or its identity's) has a saved password. */
 function hostView(h: SshHost, s: AppState, vault: SshVaultInfo, full = false) {
   const login = hostLogin(h, s.sshIdentities ?? []);
@@ -189,6 +197,7 @@ export const sshActions: GroupHandlers = {
     const vault = await vaultInfo();
     const s = getS();
     const host = hostOf(s, a.hostId);
+    checkAgreed(a.agreedHosts, [host]);
     checkRefs(a, s, vault);
     const value = validated(withArgs(hostToDraft(host), a), s);
     // The form's "Zapisz": every optional field is replaced by what the draft holds (absent = removed).
@@ -253,6 +262,7 @@ export const sshActions: GroupHandlers = {
     const s = getS();
     const identity = (s.sshIdentities ?? []).find((i) => i.id === a.identityId);
     if (!identity) throw new Error(IDENTITY_NOT_FOUND);
+    checkAgreed(a.agreedHosts, hostsUsingIdentity(s.sshHosts, identity.id));
     const hosts = hostsUsingIdentity(s.sshHosts, identity.id).map((h) => ({ hostId: h.id, label: h.label }));
     update((st) => removeSshIdentity(st, identity.id));
     return { removed: true, identityId: identity.id, name: identity.label, hostsDetached: hosts };

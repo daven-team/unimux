@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_ipc::{Call, Caller, Contract, Reply, RouterBuilder};
 use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::{NO_ANSWER, Said};
-use unimux_mcp::{AppActions, AppCall, OpError};
+use unimux_mcp::{AppActions, AppCall, ConfirmText, OpError};
 
 use super::window::NOT_READY;
 use super::{AppBridge, Attention, Emit, Unanswered};
@@ -335,7 +335,7 @@ async fn confirm_answer_true_allows() {
 async fn ask_follows_the_gate_and_the_settings() {
     let (_dir, ctx, _router, bridge, sent) = bridge();
     let c = call("databases", "query", json!({}));
-    assert_eq!(bridge.ask(&c, Gate::Read, "x {target}", "db").await, Ok(true));
+    assert_eq!(bridge.ask_text(&c, Gate::Read, ConfirmText::new("x {target}", "db")).await, Ok(true));
     ctx.state
         .change(
             |s| {
@@ -348,12 +348,13 @@ async fn ask_follows_the_gate_and_the_settings() {
         )
         .unwrap();
     // Questions off: Confirm goes on without a dialog, AlwaysConfirm still asks.
-    assert_eq!(bridge.ask(&c, Gate::Confirm, "x {target}", "db").await, Ok(true));
+    assert_eq!(bridge.ask_text(&c, Gate::Confirm, ConfirmText::new("x {target}", "db")).await, Ok(true));
     assert!(last(&sent, "mcp:confirm").is_none());
     let asking = tokio::spawn({
         let (b, c) = (bridge.clone(), c.clone());
         async move {
-            b.ask(&c, Gate::AlwaysConfirm, "wykonać w bazie {target} zapytanie, które zmienia dane: {command}", "db").await
+            let key = "wykonać w bazie {target} zapytanie, które zmienia dane: {command}";
+            b.ask_text(&c, Gate::AlwaysConfirm, ConfirmText::new(key, "db")).await
         }
     });
     let id = sent_event(&sent, "mcp:confirm").await["id"].as_str().unwrap().to_string();

@@ -28,7 +28,8 @@ const MAX_DEPTH: usize = 6;
 /// Reads the agent files and the dashboard, so not on an async worker.
 pub fn vouches(ctx: &Arc<AppContext>, thread: &ChatThread, call: &OwnCall) -> bool {
     let state = ctx.state.get();
-    if call.pass.is_change() && !agent_tools_of(&state["settings"]).asks {
+    // Of the changes that unimux asks about, the app looks whether it asks with these settings (`own_question`).
+    if call.pass == Pass::Harmless && !agent_tools_of(&state["settings"]).asks {
         return false;
     }
     if call.pass == Pass::OwnProject && !stays_in_project(&thread.project_id, call) {

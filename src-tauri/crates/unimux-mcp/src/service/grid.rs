@@ -248,19 +248,22 @@ fn prompts_of(cell: &Value) -> Vec<&str> {
     own.chain(queue.iter().filter_map(|item| text(item, "text"))).filter(|prompt| !prompt.trim().is_empty()).collect()
 }
 
-/// The agents of `cells` and everything they are told, for the question about starting them: whoever wrote the prompts was not
-/// asked about them.
-pub fn told_to(state: &Value, cells: &[Value]) -> String {
-    let profile = |cell: &Value| {
-        let used = text(cell, "profileId").unwrap_or_default();
-        let known = list(state, "profiles").iter().find(|profile| id(profile) == used);
-        known.and_then(|profile| text(profile, "name")).unwrap_or(used).to_string()
-    };
+/// The agents of `cells`, each with its profile as `profile` writes it ([`crate::AppActions::profile_text`]), and everything
+/// they are told, for the question about starting them: whoever wrote the prompts was not asked about them.
+pub fn told_to(cells: &[Value], profile: impl Fn(&str) -> String) -> String {
     let agents = cells.iter().filter(|cell| truthy(cell.get("role")) || !prompts_of(cell).is_empty());
     let told = agents.enumerate().map(|(n, cell)| {
-        let name = text(cell, "name").filter(|name| !name.trim().is_empty()).map_or_else(|| profile(cell), str::to_string);
-        let role = text(cell, "role").filter(|role| !role.is_empty()).map(|role| format!(" ({role})")).unwrap_or_default();
-        let head = format!("{}. {name}{role}", n + 1);
+        // On one line, so that no name can pass for another agent.
+        let name = text(cell, "name").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let profile = profile(text(cell, "profileId").unwrap_or_default());
+        let role = text(cell, "role").filter(|role| !role.is_empty());
+        let head = match (name.is_empty(), role) {
+            (true, None) => profile,
+            (true, Some(role)) => format!("{profile} ({role})"),
+            (false, None) => format!("{name} ({profile})"),
+            (false, Some(role)) => format!("{name} ({profile}, {role})"),
+        };
+        let head = format!("{}. {head}", n + 1);
         std::iter::once(head.as_str()).chain(prompts_of(cell)).collect::<Vec<_>>().join("\n\n")
     });
     told.collect::<Vec<_>>().join("\n\n")

@@ -302,6 +302,17 @@ pub trait AppActions: Send + Sync + 'static {
     fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
         Ok(false)
     }
+    /// The profile in the text of a question: by its name, and that its CLI asks nobody when it has full access.
+    fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        let profiles = state.get("profiles").and_then(Value::as_array).into_iter().flatten();
+        let name = profiles.filter(|profile| profile["id"] == *profile_id).find_map(|profile| profile["name"].as_str());
+        name.unwrap_or(profile_id).to_string()
+    }
+    /// `question` about a text of the agent `from` that goes to the agent `to` (token keys): with what tells the receiver from
+    /// others of its name, and with why the user is asked whatever the settings say.
+    fn about_receiver(&self, _from: &str, _to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
+        Box::pin(async move { (Gate::Confirm, question) })
+    }
     /// The project of an Agent mode thread (its token key); the state has only those of the cells.
     fn thread_project(&self, _actor: &str) -> Option<String> {
         None
@@ -544,17 +555,20 @@ impl AppTools {
     }
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
-    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off). A denial is recorded in Activity, and `Err` answers the call.
+    /// `gate` (Settings > Agents may turn [`Gate::Confirm`] off, but not for a call that owes a question, [`Self::owes`]). A
+    /// denial is recorded in Activity, and `Err` answers the call.
+    #[allow(clippy::too_many_arguments)]
     pub async fn team_confirm(
         &self,
         state: &Value,
         cell: &str,
         gate: Gate,
+        owed: bool,
         group: &str,
         action: &str,
         text: ConfirmText,
     ) -> Result<(), Value> {
-        if !asks(gate, state) {
+        if !owed && !asks(gate, state) {
             return Ok(());
         }
         let target = text.target.clone();
@@ -565,6 +579,21 @@ impl AppTools {
         let denial = denial(said);
         self.app.record(cell, group, action, &target, denied_outcome(&denial));
         Err(denial)
+    }
+
+    /// Whether this call of a team tool owes the user a question ([`AppActions::owes_question`]).
+    pub fn owes(&self, cell: &str, tool: &str, args: &Value) -> Result<bool, OpError> {
+        self.app.owes_question(&call_of(cell, tool, "", args.clone()))
+    }
+
+    /// [`AppActions::profile_text`].
+    pub fn profile_text(&self, state: &Value, profile_id: &str) -> String {
+        self.app.profile_text(state, profile_id)
+    }
+
+    /// [`AppActions::about_receiver`].
+    pub async fn about_receiver(&self, from: &str, to: &str, question: ConfirmText) -> (Gate, ConfirmText) {
+        self.app.about_receiver(from, to, question).await
     }
 
     /// The Activity entry of a team tool's change: `ok` or the error text (clipped like the registry's).
@@ -603,6 +632,14 @@ impl AppTools {
         if admitted(a, cell) && agent_tools_on(&a.state()) { schema::group_tools() } else { &[] }
     }
 
+    /// Forgets that the call of a group tool owes a question ([`AppActions::owes_question`]): it is refused before it gets there.
+    fn forget_question(&self, cell: &str, group: &str, args: &Value) {
+        let def = args["action"].as_str().and_then(|action| find(group, action));
+        if let Some(parsed) = def.and_then(|def| schema::action_schema(def).parse(args).ok()) {
+            let _ = self.owes(cell, group, &parsed);
+        }
+    }
+
     /// Runs a group tool for the cell of `ctx`.
     pub async fn call<A: Automation>(&self, a: &A, group: &str, args: Value, ctx: &CallCtx) -> Result<Value, OpError> {
         let state = a.state();
@@ -624,19 +661,7 @@ impl AppTools {
         // A read whose arguments change something (a query that writes) runs the way a change does.
         let changes = def.gate == Gate::Read && self.app.changes(def, &parsed);
         let gate = if changes { Gate::Write } else { def.gate };
-        let mut call = AppCall {
-            cell: cell.clone(),
-            group: def.group.to_string(),
-            action: def.action.to_string(),
-            args: parsed,
-            cancel: CancellationToken::new(),
-            progress: ctx.progress.clone(),
-            pinned: Value::Null,
-            unanswered: Arc::default(),
-            refusal: Arc::default(),
-            gone: CancellationToken::new(),
-            owed: Arc::default(),
-        };
+        let mut call = AppCall { progress: ctx.progress.clone(), ..call_of(&cell, def.group, def.action, parsed) };
         // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
         let owed = self.app.owes_question(&call)?;
         if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
@@ -771,6 +796,22 @@ impl AppTools {
                 }
             }
         }
+    }
+}
+
+fn call_of(cell: &str, group: &str, action: &str, args: Value) -> AppCall {
+    AppCall {
+        cell: cell.to_string(),
+        group: group.to_string(),
+        action: action.to_string(),
+        args,
+        cancel: CancellationToken::new(),
+        progress: None,
+        pinned: Value::Null,
+        unanswered: Arc::default(),
+        refusal: Arc::default(),
+        gone: CancellationToken::new(),
+        owed: Arc::default(),
     }
 }
 

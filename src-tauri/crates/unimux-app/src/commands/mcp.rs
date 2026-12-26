@@ -104,6 +104,11 @@ pub fn server() -> Option<Arc<McpServer>> {
     SERVICE.get().map(|s| s.server.clone())
 }
 
+/// The app's side of the unimux tools for agents (None before `register`).
+pub fn app_tools() -> Option<Arc<crate::mcp_app::AppBridge>> {
+    SERVICE.get().map(|s| s.bridge.clone())
+}
+
 /// The automation service of this run (None before `register`): P4 tells it about spawns (`runtime_started`, `starting`).
 pub fn automation() -> Option<Arc<AutomationService>> {
     SERVICE.get().map(|s| s.automation.clone())

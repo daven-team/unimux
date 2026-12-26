@@ -87,7 +87,8 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     let deps = deps.with_folder_trust(Arc::new(trust(&ctx.data_dir)));
     let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat).is_ok());
-    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register, crate::commands::git::register]);
+    let (bridge, sent) =
+        bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register, crate::commands::git::register]);
     let lab = Lab { ctx, bridge, sent, factory };
     write(&lab, "reviewer", REVIEWER);
     lab
@@ -540,7 +541,19 @@ async fn a_start_in_another_folder_than_the_callers_asks() {
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     git(&["init", "-q", "-b", "main"]);
-    git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "1"]);
+    git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "1",
+    ]);
     let worktree = lab.ctx.data_dir.join("project-wt-x");
     git(&["worktree", "add", "-q", &worktree.to_string_lossy()]);
     let caller = Caller { dir: Some(worktree.to_string_lossy().into()), ..caller_of(&lab.bridge, &actor(MINE)).await.unwrap() };

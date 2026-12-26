@@ -31,7 +31,6 @@ const INPUTS_NEED_MANUAL: &str = "inputs are only for the trigger manual: nothin
 const PAUSE_END: &str = "The run waits until the user ends the pause of automation.";
 const LIMIT_RESET: &str = "The agent of this step waits for the reset of its usage limit.";
 const CHANGED: &str = "The workflow changed while the user was asked. Run it again.";
-const FOLLOWERS_CHANGED: &str = "What starts with this changed while the user was asked. Do it again.";
 const USERS_TURN: &str = "The run waits for the user, who answers the approval in unimux.";
 
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -141,32 +140,8 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<W
     found.ok_or_else(|| OpError::message(format!("Workflow not found: {id}. Workflow IDs come from workflows list.")))
 }
 
-/// An agent is about to set off `trigger` in `project`: the question of `run`, once for all the workflows that start with it and
-/// have an agent with full access. Answers what the user agreed to, which the start compares with what is there then; `None`
-/// when they refused.
-pub(super) async fn agreed_to_follow(
-    bridge: &AppBridge,
-    call: &AppCall,
-    service: &Arc<RoutineService>,
-    project: &str,
-    trigger: Trigger,
-) -> Result<Option<Vec<Agreed>>, OpError> {
-    let now = async || full_followers(bridge, service, project, &trigger).await;
-    let before = now().await?;
-    if before.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
-    let question = ConfirmText::new(CONFIRM_WORKFLOW_RUN_FULL, names_of(bridge, &before, project));
-    if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
-        return Ok(None);
-    }
-    if now().await? != before {
-        return Err(OpError::message(FOLLOWERS_CHANGED));
-    }
-    Ok(Some(before.into_iter().map(|(agreed, _)| agreed).collect()))
-}
-
-/// The workflows that start with `trigger` in `project` and have an agent with full access.
+/// The workflows that start with `trigger` in `project` and have an agent with full access. An agent that sets it off needs the
+/// user for them, and the start compares what they agreed to with what is there then.
 pub(super) async fn full_followers(
     bridge: &AppBridge,
     service: &Arc<RoutineService>,
