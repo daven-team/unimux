@@ -130,7 +130,7 @@ export function frameNow(): FrameNow {
     surface = useFileStore.getState().activeFileId === fileId ? 'file' : 'grid';
     frame = fit(false);
   }
-  // SFTP asks for a host where one side fits: its list stands alone, not beside the same one of the SSH panel.
+  // SFTP asks for a host, and both its sides have no room beside the panel: the SSH panel with the same hosts waits until one is chosen.
   if (surface === 'sftp' && page === null && ui.sidebarView === 'ssh' && frame.left > 0 && workWidth(frame, st.available) < SFTP_BOTH_SIDES) {
     const files = useSftpStore.getState();
     if (!files.isPanelCalled && isPickingHost(files)) frame = fit(true, false);
