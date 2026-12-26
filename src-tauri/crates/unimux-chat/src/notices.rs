@@ -41,8 +41,7 @@ pub const OWNED_IN_TERMINAL: &str = "Ta rozmowa jest otwarta w terminalu. Zamkni
 pub const OWNED_IN_CHAT: &str = "Tę rozmowę prowadzi już inny czat. Pisz w nim albo go zarchiwizuj, aby kontynuować tutaj.";
 /// The 50 is `thread_rules::MAX_OPEN_PER_AGENT`.
 pub const OPEN_THREADS: &str = "Ten agent ma już 50 otwartych czatów. Zarchiwizuj nieużywany, aby otworzyć następny.";
-pub const AGENT_UNREADABLE: &str =
-    "Nie można odczytać pliku tego agenta. Popraw go albo przywróć i wyślij wiadomość ponownie.";
+pub const AGENT_UNREADABLE: &str = "Nie można odczytać pliku tego agenta. Popraw go albo przywróć i wyślij wiadomość ponownie.";
 pub const PROJECT_REMOVED: &str =
     "Projekt tego czatu został usunięty z unimux, więc agent nie może tu dalej pracować. Zacznij nowy czat w innym projekcie.";
 pub const SESSION_EXPIRED: &str = "Poprzednia sesja dostawcy wygasła. Zaczęto nową sesję w tym czacie.";
