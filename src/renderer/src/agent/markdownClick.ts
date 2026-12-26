@@ -2,6 +2,7 @@
 import type { MouseEvent } from 'react';
 import type { ChatMedia, RefuseReason } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
+import { showsItsHost } from '../../../shared/linkTrust';
 import { copyMarkdownCode, externalMarkdownUrl } from '../components/markdown';
 import { tr } from '../i18n';
 import { toast } from '../store';
@@ -76,7 +77,9 @@ export function handleMarkdownClick(e: MouseEvent, { threadId, media }: ClickedM
   const href = anchor.dataset.chatLink ?? anchor.getAttribute('href') ?? '';
   const external = externalMarkdownUrl(href);
   if (external) {
-    void chatHost().openLink(external);
+    // The user saw where it leads; asked is about what the words hide.
+    if (showsItsHost(anchor.textContent ?? '', external)) window.mc.openExternal(external);
+    else void chatHost().openLink(external);
     return;
   }
   // Only a link the agent wrote as a path; a place in the message, a mail address and the like lead to no file.
