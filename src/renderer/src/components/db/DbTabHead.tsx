@@ -44,6 +44,8 @@ export function DbTabHead({ tab, name, sessionId, readOnly, state, more, readAt,
   const [isInfoOpen, setInfoOpen] = useState(false);
   const isReadOnly = session ? session.readOnly : connection?.readOnly;
   const isPending = !!session && !!connection && session.readOnly !== connection.readOnly;
+  // Set to read-only, but the session of before still writes.
+  const isStillWriting = isPending && connection.readOnly && !readOnly;
   const why = isPending ? tr('Zmiana trybu tylko do odczytu zadziała po ponownym połączeniu') : isReadOnly ? tr('To połączenie jest tylko do odczytu') : readOnly;
   const isOpenToAll = session?.state === 'connected' && session.tls === false && !!connection && !isOutOfReach(connection);
   return (
@@ -53,9 +55,10 @@ export function DbTabHead({ tab, name, sessionId, readOnly, state, more, readAt,
         testId="db-tab-head"
         mark={connection ? <DbKindIcon kind={connection.kind} flavor={connection.flavor} /> : 'database'}
         path={[connection?.name ?? tr('To połączenie zostało usunięte'), ...between(tab, connection), name]}
-        state={state || isReadOnly || readOnly || isOpenToAll ? <span className="db-head-state">
+        state={state || isReadOnly || readOnly || isStillWriting || isOpenToAll ? <span className="db-head-state">
           {state}
           {(isReadOnly || readOnly) && <span data-testid="db-field-ro" title={why ?? undefined}><Icon name="lock" size={14} />{tr('Tylko odczyt')}</span>}
+          {isStillWriting && <span data-testid="db-field-ro-pending" title={why ?? undefined}><Icon name="warning" size={14} className="is-warning" />{tr('Tylko odczyt po ponownym połączeniu')}</span>}
           {isOpenToAll && <span data-testid="db-field-tls"><Icon name="warning" size={14} className="is-warning" />{tr('Połączenie nieszyfrowane')}</span>}
         </span> : undefined}
         more={[...more, ...(connection ? [{ id: 'connection-info', label: tr('Informacje o połączeniu'), onSelect: () => setInfoOpen(true) }] : [])]}

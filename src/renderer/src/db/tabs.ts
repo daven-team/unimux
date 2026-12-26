@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import type { DbColumn, DbConnection, DbConnectionInput, DbResult, DbObjectKind, DbSessionState, DbSort, DbTableInfo, DbTxStatus, DbValue } from '../../../shared/db';
 import { DB_LIMITS } from '../../../shared/db';
-import { dbTabId, editRowLabel, failedTarget, isStagedEmpty, nextSqlName, parseHistory, parseStaged, serializeStaged, stagedCount, stagedEdits, withoutSent, type DbEditTarget, type DbStaged, type DbTabRef } from '../../../shared/dbTabs';
+import { beginsTransaction, dbTabId, editRowLabel, failedTarget, isStagedEmpty, nextSqlName, parseHistory, parseStaged, serializeStaged, stagedCount, stagedEdits, withoutSent, type DbEditTarget, type DbStaged, type DbTabRef } from '../../../shared/dbTabs';
 import { DB_HISTORY_LIMITS, type DbHistoryRecord } from '../../../shared/dbHistory';
 import { uid } from '../../../shared/state';
 import { splitSql, type SqlDialect } from '../../../shared/dbSql';
@@ -26,7 +26,10 @@ export interface TableTabState {
   info: DbTableInfo | null;
   columns: DbColumn[];
   rows: DbValue[][];
+  /** Where the page begins that was asked for last. */
   offset: number;
+  /** Where the rows shown begin: still the page of before while another one is read, and after a read that failed. */
+  rowsOffset: number;
   pageSize: number;
   sort: DbSort[];
   /** The WHERE condition of the rows shown. */
@@ -40,6 +43,8 @@ export interface TableTabState {
   error: string | null;
   /** The error is that there is no connection, not something about the rows. */
   offline?: boolean;
+  /** The server refused the read because of what is in the filter. */
+  isFilterWrong?: boolean;
   notice: string | null;
   /** The row a failed save named (highlighted, and shown when it is on the page). */
   conflict: DbEditTarget | null;
@@ -78,6 +83,8 @@ export interface SqlTabState {
   sessionId: string | null;
   connecting: boolean;
   running: boolean;
+  /** "Save only after a commit": every run that finds no transaction opens one first. */
+  isManual?: boolean;
   queryId: string | null;
   /** The text the last run sent and where it starts in the editor. */
   runText: string;
@@ -101,7 +108,7 @@ const patchTab = <T extends TabState>(id: string, change: Partial<T> | ((t: T) =
   return { ...st, [id]: { ...cur, ...(typeof change === 'function' ? change(cur) : change) } };
 });
 
-const newTable = (): TableTabState => ({ kind: 'table', sessionId: null, info: null, columns: [], rows: [], offset: 0, pageSize: 100, sort: [], filter: '', hasMore: false, loading: false, saving: false, timeMs: null, error: null, notice: null, conflict: null, loads: 0 });
+const newTable = (): TableTabState => ({ kind: 'table', sessionId: null, info: null, columns: [], rows: [], offset: 0, rowsOffset: 0, pageSize: 100, sort: [], filter: '', hasMore: false, loading: false, saving: false, timeMs: null, error: null, notice: null, conflict: null, loads: 0 });
 const newSql = (): SqlTabState => ({ kind: 'sql', sessionId: null, connecting: false, running: false, queryId: null, runText: '', runOffset: 0, results: [], notices: [], shown: 0, timeMs: null, cancelled: false, error: null });
 export function tabState<T extends TabState>(id: string, kind: T['kind']): T {
   const cur = useDbTabs.getState()[id];
@@ -167,7 +174,9 @@ export function openSqlTab(connectionId: string, database: string, text = ''): s
 export function openDdlTab(connectionId: string, database: string, schema: string, name: string, objectKind: DbObjectKind, args?: string, mode: OpenMode = 'keep'): string {
   const dialect = dialectOf(connectionId);
   const id = openTab({ kind: 'ddl', connectionId, database, schema, name, objectKind, ...(args ? { args } : {}) }, name, `${connName(connectionId)} · ${dialect === 'sqlite' ? name : `${dialect === 'mysql' ? '' : `${database} · `}${schema}.${name}`} (DDL)`, '', false, mode);
-  if (mode === 'keep' || !useDbTabs.getState()[id]) void loadDdl(id);
+  // Two clicks are one read: the text is there or on its way ("Odśwież" reads it again).
+  const st = useDbTabs.getState()[id] as DdlTabState | undefined;
+  if (!st || (!st.loading && !st.text)) void loadDdl(id);
   return id;
 }
 
@@ -200,11 +209,12 @@ export function readOnlyReason(ref: DbTabRef | undefined, info: DbTableInfo | nu
 const reads = new Map<string, number>();
 let readCount = 0;
 
-export async function loadPage(id: string, change: Partial<Pick<TableTabState, 'offset' | 'pageSize' | 'sort' | 'filter'>> = {}): Promise<void> {
+/** `isStepBack`: the page asked for has no rows any more, so this is the one before it. */
+export async function loadPage(id: string, change: Partial<Pick<TableTabState, 'offset' | 'pageSize' | 'sort' | 'filter'>> = {}, isStepBack = false): Promise<void> {
   const ref = docOf(id)?.db;
   if (ref?.kind !== 'table') return;
   tabState<TableTabState>(id, 'table');
-  patchTab<TableTabState>(id, { ...change, loading: true, error: null, offline: false, notice: null });
+  patchTab<TableTabState>(id, { ...change, loading: true, error: null, offline: false, isFilterWrong: false, notice: null });
   const read = ++readCount;
   reads.set(id, read);
   const isLast = () => reads.get(id) === read && !!useDbTabs.getState()[id];
@@ -227,6 +237,7 @@ export async function loadPage(id: string, change: Partial<Pick<TableTabState, '
   let columns: DbColumn[] = [];
   const rows: DbValue[][] = [];
   let failed: string | null = null;
+  let isRefused = false;
   let hasMore = false;
   let timeMs: number | null = null;
   let off = () => {};
@@ -235,15 +246,21 @@ export async function loadPage(id: string, change: Partial<Pick<TableTabState, '
       if (m.t === 'columns') columns = m.columns;
       else if (m.t === 'rows') rows.push(...m.rows);
       else if (m.t === 'statementEnd') { hasMore = m.hasMore; timeMs = m.timeMs; }
-      else if (m.t === 'statementError') failed = m.error === 'inTransaction' ? tr('Najpierw zakończ otwartą transakcję') : dbErrorMessage(m.error, m.server, ref.connectionId);
+      else if (m.t === 'statementError') {
+        failed = m.error === 'inTransaction' ? tr('Najpierw zakończ otwartą transakcję') : dbErrorMessage(m.error, m.server, ref.connectionId);
+        // 42501: the rights are missing, with or without a filter.
+        isRefused = m.error === 'server' && m.server?.code !== '42501';
+      }
       else if (m.t === 'queryEnd') { off(); resolve(); }
     });
   });
   const r = await retryBusy(() => window.mc.db.pg.tablePage(sid, { queryId, schema: ref.schema, table: ref.table, limit: pageSize, offset, sort, ...(filter.trim() ? { filter } : {}) }), isLast);
   if (!r.ok) { off(); end({ error: resultError(r, ref.connectionId) }); return; }
   await done;
-  if (failed) { end({ error: failed }); return; }
-  if (isLast()) patchTab<TableTabState>(id, (t) => ({ loading: false, columns, rows, hasMore, timeMs, readAt: Date.now(), loads: t.loads + 1 }));
+  if (failed) { end({ error: failed, isFilterWrong: isRefused && !!filter.trim() }); return; }
+  // The rows of the last page were deleted: the one before it is the last now, or else the table starts over.
+  if (isLast() && !rows.length && offset > 0) { await loadPage(id, { offset: isStepBack ? 0 : Math.max(0, offset - pageSize) }, true); return; }
+  if (isLast()) patchTab<TableTabState>(id, (t) => ({ loading: false, columns, rows, rowsOffset: offset, hasMore, timeMs, readAt: Date.now(), loads: t.loads + 1 }));
 }
 
 /** The SQL a save would run, with the staged set it was built from (a save from the preview applies only that set). */
@@ -283,13 +300,13 @@ export async function applyStaged(id: string, expect?: string): Promise<boolean>
   if (ref?.kind !== 'table' || !edits.length) return true;
   if (expect !== undefined && serializeStaged(staged) !== expect) {
     tabState<TableTabState>(id, 'table');
-    patchTab<TableTabState>(id, { error: tr('Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie') });
+    patchTab<TableTabState>(id, { error: tr('Zmiany różnią się od pokazanego SQL - otwórz podgląd ponownie'), isFilterWrong: false });
     return false;
   }
   tabState<TableTabState>(id, 'table');
-  patchTab<TableTabState>(id, { saving: true, error: null, notice: null, conflict: null });
+  patchTab<TableTabState>(id, { saving: true, error: null, offline: false, isFilterWrong: false, notice: null, conflict: null });
   const s = await ensureShared(ref.connectionId, ref.database);
-  if (!s.ok) { patchTab<TableTabState>(id, { saving: false, error: s.error }); return false; }
+  if (!s.ok) { patchTab<TableTabState>(id, { saving: false, error: s.error, offline: true }); return false; }
   const r = await retryBusy(() => window.mc.db.pg.applyEdits(s.sessionId, { schema: ref.schema, table: ref.table, edits }));
   if (!r.ok) {
     const row = r.index !== undefined ? editRowLabel(edits[r.index]) : null;
@@ -350,6 +367,8 @@ async function sqlSession(id: string): Promise<string | null> {
   return s.ok ? s.sessionId : null;
 }
 
+const BEGIN = 'BEGIN;\n';
+
 /** Runs `sql` (a statement, the selection or the whole script; `offset`: where it starts in the editor). */
 export async function runSql(id: string, sql: string, offset: number, opts: { readWrite?: boolean } = {}): Promise<void> {
   const ref = docOf(id)?.db;
@@ -357,7 +376,20 @@ export async function runSql(id: string, sql: string, offset: number, opts: { re
   const cur = tabState<SqlTabState>(id, 'sql');
   if (cur.running) return;
   const sid = await sqlSession(id);
-  if (!sid) return;
+  // Another run may have come first while this one waited for the session.
+  if (!sid || tabState<SqlTabState>(id, 'sql').running) return;
+  if (cur.isManual && sqlTx(id) === 'idle' && !beginsTransaction(sql)) {
+    if (!useDbStore.getState().sessions[sid]?.readOnly) {
+      patchTab<SqlTabState>(id, { running: true, error: null });
+      const begun = await window.mc.db.pg.transaction(sid, 'begin');
+      // Without it the changes would be saved at once.
+      if (!begun.ok) { patchTab<SqlTabState>(id, { running: false, error: resultError(begun, ref.connectionId) }); return; }
+    } else if (opts.readWrite) {
+      // Writing is allowed for this one run alone, so its transaction has to begin in it.
+      sql = `${BEGIN}${sql}`;
+      offset -= BEGIN.length;
+    }
+  }
   queryListeners.get(id)?.();
   const queryId = uid();
   const started = Date.now();
@@ -427,7 +459,10 @@ export async function cancelSql(id: string): Promise<void> {
   if (st?.sessionId && st.running) await window.mc.db.pg.cancel(st.sessionId);
 }
 
-/** BEGIN / COMMIT / ROLLBACK from the toolbar. */
+/** "Save only after a commit" on or off; what is open stays open. */
+export const setManual = (id: string, isManual: boolean): void => patchTab<SqlTabState>(id, { isManual });
+
+/** COMMIT / ROLLBACK from the foot. */
 export async function sqlTransaction(id: string, action: 'begin' | 'commit' | 'rollback'): Promise<void> {
   const ref = docOf(id)?.db;
   const sid = await sqlSession(id);

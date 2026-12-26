@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   addInsert, cellCommit, conflictRowIndex, EMPTY_STAGED, failedTarget, pruneHistory, pushHistory, redactSql, setInsertValue, stageCell, stagedCount,
-  stagedEdits, toggleDeletes, txToggle, withoutSent,
+  stagedEdits, toggleDeletes, txEnding, withoutSent, beginsTransaction,
 } from '../src/shared/dbTabs';
 import { translate } from '../src/shared/i18n';
 import type { Language } from '../src/shared/languages';
@@ -58,14 +58,13 @@ describe('cell editor', () => {
   });
 });
 
-describe('transaction toggle', () => {
-  it('follows the session state only', () => {
-    expect(txToggle('idle', true)).toBe('begin');
-    expect(txToggle(undefined, true)).toBe('begin');
-    expect(txToggle('transaction', true)).toBeNull();
-    expect(txToggle('transaction', false)).toBe('ask');
-    expect(txToggle('failed', false)).toBe('rollback');
-    expect(txToggle('idle', false)).toBeNull();
+describe('"save only after a commit"', () => {
+  it('asks how an open transaction ends when it is switched off', () => {
+    expect((['transaction', 'failed', 'idle'] as const).map(txEnding)).toEqual(['ask', 'rollback', null]);
+  });
+
+  it('leaves a script that opens its own transaction alone', () => {
+    expect(['begin; update t', ' START  TRANSACTION;', '-- by hand\n/* all\nof it */ BEGIN;', 'update t', 'beginning', '-- begin\nupdate t'].map(beginsTransaction)).toEqual([true, true, true, false, false, false]);
   });
 });
 
@@ -98,5 +97,7 @@ it('counts the rows of a query result with the words of the database view, not w
   const count = (code: Language, n: number) => countOf({ tr: (key, params) => translate(code, key, params), language: code }, 'rows', n);
   expect([1, 3, 12, 22, 1000].map((n) => count('pl', n))).toEqual(['1 wiersz', '3 wiersze', '12 wierszy', '22 wiersze', '1000 wierszy']);
   expect([1, 3, 1000].map((n) => count('en', n))).toEqual(['1 row', '3 rows', '1,000 rows']);
+  // At least that many: the plus stands at the number, and one form of the word is right for all of them.
+  expect(countOf({ tr: (key, params) => translate('pl', key, params), language: 'pl' }, 'rows', 502, true)).toBe('502+ wierszy');
   expect(count('es', 1000)).toBe('1000 filas');
 });

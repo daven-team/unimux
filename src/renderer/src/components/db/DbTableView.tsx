@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DB_LIMITS, isTruncated, type DbSort } from '../../../../shared/db';
 import { addInsert, conflictRowIndex, isDeleted, parseStaged, removeInserts, rowKey, rowOriginal, sameKey, setInsertValue, stageCell, stagedCell, stagedCount, toggleDeletes, type DbRowKey, type DbStaged, type DbTabRef } from '../../../../shared/dbTabs';
+import { isNumericKind, quoteIdent } from '../../../../shared/dbSql';
 import { uid } from '../../../../shared/state';
 import { countOf } from '../../../../shared/dbCounts';
 import { ensureShared, resultError, useDbStore } from '../../db/dbClient';
-import { applyStaged, loadPage, openDdlTab, previewStaged, readOnlyReason, setStaged, stagedOf, tabState, useDbTabs, type TableTabState } from '../../db/tabs';
+import { applyStaged, dialectOf, loadPage, openDdlTab, previewStaged, readOnlyReason, setStaged, stagedOf, tabState, useDbTabs, type TableTabState } from '../../db/tabs';
 import { openValue } from '../../db/valueViewer';
 import type { FileDocument } from '../../files';
 import { useI18n } from '../../i18n';
@@ -175,20 +176,26 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
     const choice = await askChoice(tr('Cofnąć zmiany?'), tr('Zmiany czekające na zapis: {count}.', { count: stagedCount(staged) }), [{ label: tr('Cofnij zmiany'), value: 'discard', danger: true }]);
     if (choice === 'discard') setStaged(id, { updates: [], inserts: [], deletes: [] });
   };
+  // An example that works in this table: a number that is no key says something about the row.
+  const example = useMemo(() => {
+    const column = [...columns].sort((a, b) => Number(a.key) - Number(b.key)).find((c) => isNumericKind(c.kind));
+    if (!column) return null;
+    return `${/^[a-z_][a-z0-9_]*$/.test(column.name) ? column.name : quoteIdent(column.name, dialectOf(tab.connectionId))} > 100`;
+  }, [columns, tab.connectionId]);
   const applyFilter = (text: string) => { setFilter(text); void loadPage(id, { filter: text, offset: 0 }); };
 
   const pending = stagedCount(staged);
   const nf = new Intl.NumberFormat(language);
-  const range = { from: nf.format(st.offset + 1), to: nf.format(st.offset + st.rows.length) };
-  const isPaged = st.offset > 0 || st.hasMore;
+  const range = { from: nf.format(st.rowsOffset + 1), to: nf.format(st.rowsOffset + st.rows.length) };
+  const isPaged = st.rowsOffset > 0 || st.hasMore;
   // The estimate of the server is of the whole table, and it may be older than the rows on the screen.
-  const estimate = !st.filter && info?.rowEstimate != null && info.rowEstimate > st.offset + st.rows.length ? info.rowEstimate : null;
+  const estimate = !st.filter && info?.rowEstimate != null && info.rowEstimate > st.rowsOffset + st.rows.length ? info.rowEstimate : null;
   const rowsText = !st.rows.length ? null : !isPaged ? countOf({ tr, language }, 'rows', st.rows.length)
     : !st.hasMore ? tr('{from}-{to} z {count}', { ...range, count: range.to })
       : estimate !== null ? tr('{from}-{to} z około {count}', { ...range, count: nf.format(Math.round(estimate)) }) : `${range.from}-${range.to}`;
   const pager = isPaged && <>
-    <IconButton size="sm" icon="chevron-left" label={tr('Poprzednia strona')} disabled={st.offset === 0 || st.loading} data-action="prev-page" onClick={() => void loadPage(id, { offset: Math.max(0, st.offset - st.pageSize) })} />
-    <IconButton size="sm" icon="chevron-right" label={tr('Następna strona')} disabled={!st.hasMore || st.loading} data-action="next-page" onClick={() => void loadPage(id, { offset: st.offset + st.pageSize })} />
+    <IconButton size="sm" icon="chevron-left" label={tr('Poprzednia strona')} disabled={st.rowsOffset === 0 || st.loading} data-action="prev-page" onClick={() => void loadPage(id, { offset: Math.max(0, st.rowsOffset - st.pageSize) })} />
+    <IconButton size="sm" icon="chevron-right" label={tr('Następna strona')} disabled={!st.hasMore || st.loading} data-action="next-page" onClick={() => void loadPage(id, { offset: st.rowsOffset + st.pageSize })} />
   </>;
   const isOffline = !!st.error && !!st.offline && !st.rows.length;
 
@@ -199,7 +206,7 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
         tab={tab} name={doc.name} sessionId={st.sessionId} readOnly={readOnly} readAt={st.readAt} timeMs={st.timeMs}
         filter={isOffline ? undefined : {
           label: tr('Filtr'), isSet: st.filter !== '',
-          field: <SearchField data-testid="db-field-where" className="db-where" value={filter} placeholder={tr('Filtr: {example}', { example: 'price > 100' })} aria-label={tr('Filtr')} maxLength={DB_LIMITS.filter}
+          field: <SearchField data-testid="db-field-where" className="db-where" value={filter} placeholder={example ? tr('Filtr: {example}', { example }) : tr('Filtr')} aria-label={tr('Filtr')} maxLength={DB_LIMITS.filter}
             title={tr('Warunek działa w transakcji tylko do odczytu, ale nie jest piaskownicą: wpisuj tylko warunki, którym ufasz.')}
             onChange={setFilter} onClear={() => { if (st.filter) applyFilter(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyFilter(filter); } }} />,
         }}
@@ -213,13 +220,13 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
       />
       {prompt && <div className="db-tab-login"><DbLogin sessionId={prompt} /></div>}
       {st.error && !isOffline && (
-        <Problem testId="db-field-error" className="db-problem" action={st.filter && !st.conflict && !st.offline
+        <Problem testId="db-field-error" className="db-problem" action={st.isFilterWrong
           ? { label: tr('Wyczyść filtr'), onClick: () => applyFilter('') }
           : { label: st.conflict ? tr('Odśwież') : tr('Spróbuj ponownie'), onClick: () => void loadPage(id) }}>{st.error}</Problem>
       )}
       <div className="db-tab-body">
         {isOffline ? <NoConnection name={connectionName} error={st.error!} onRetry={() => void loadPage(id)} /> : (
-          <DbGrid label={doc.name} columns={columns} rowCount={rowCount} cell={cell} rowState={rowState} firstNumber={st.offset + 1} sort={st.sort}
+          <DbGrid label={doc.name} columns={columns} rowCount={rowCount} cell={cell} rowState={rowState} firstNumber={st.rowsOffset + 1} sort={st.sort}
             onSort={changeSort} canEdit={canEdit} onEdit={onEdit} onOpenValue={showValue} onDeleteKey={locked ? undefined : deleteRows}
             resetKey={st.loads} widths={widths} onWidths={setWidths} isReading={st.loading} reveal={reveal}
             empty={st.error || !columns.length ? null : <div className="db-middle">
@@ -227,8 +234,8 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
               {st.filter ? <Button onClick={() => applyFilter('')}>{tr('Wyczyść filtr')}</Button> : !locked && <Button onClick={addRow}>{tr('Dodaj wiersz')}</Button>}
             </div>}
             menuItems={(rows) => locked ? [] : [
-              { id: 'duplicate-rows', label: tr('Duplikuj wiersz'), onSelect: () => duplicateRows(rows) },
-              { id: 'delete-rows', label: rows.every((r) => rowState(r) === 'deleted') ? tr('Przywróć wiersze') : tr('Usuń wiersze'), danger: true, onSelect: () => deleteRows(rows) },
+              { id: 'duplicate-rows', label: tr(rows.length > 1 ? 'Duplikuj wiersze' : 'Duplikuj wiersz'), onSelect: () => duplicateRows(rows) },
+              { id: 'delete-rows', label: rows.every((r) => rowState(r) === 'deleted') ? tr(rows.length > 1 ? 'Przywróć wiersze' : 'Przywróć wiersz') : tr(rows.length > 1 ? 'Usuń wiersze' : 'Usuń wiersz'), danger: true, onSelect: () => deleteRows(rows) },
             ]} />
         )}
       </div>
@@ -236,7 +243,7 @@ export function DbTableView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTa
         <FootBar tall testId="db-save-bar" count={<span data-testid="db-field-pending">{countOf({ tr, language }, 'changes', pending)}</span>}>
           {pager}
           <Button variant="ghost" data-action="show-sql" onClick={() => void showSql()}>{tr('Pokaż SQL')}</Button>
-          <Button variant="ghost" data-action="discard" disabled={st.saving} onClick={() => void discard()}>{tr('Cofnij')}</Button>
+          <Button variant="ghost" data-action="discard" disabled={st.saving} onClick={() => void discard()}>{tr('Cofnij zmiany')}</Button>
           <Button variant="primary" data-action="save" loading={st.saving} disabled={!!readOnly} onClick={() => void applyStaged(id)}>{tr('Zapisz zmiany')}</Button>
         </FootBar>
       ) : !isOffline && (

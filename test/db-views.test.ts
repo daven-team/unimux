@@ -18,20 +18,23 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-const A = '11111111-1111-4111-8111-111111111111';
+const [A, B, C] = ['1', '2', '3'].map((n) => n.repeat(8) + '-1111-4111-8111-111111111111');
 const connection = (id = A, patch: object = {}) => ({ id, kind: 'postgres', name: 'atlas', host: 'localhost', port: 5432, user: 'u', database: 'shop', tls: 'disable', ssh: null, readOnly: false, createdAt: 0, updatedAt: 0, ...patch });
 const column = (name: string, position: number, typeName = 'text', kind = 'text') => ({ name, position, typeName, typeOid: 1, kind, nullable: true, default: null, identity: false, generated: false });
 const COLUMNS = [column('id', 1, 'integer', 'int'), column('name', 2), column('price', 3, 'numeric', 'numeric')];
 
 /** The server of the tests: what it answers, and what it was asked. */
-const server = { refuses: false, holds: false, rows: [['1', 'lamp', '9.50'], ['2', 'desk', '120.00']] as unknown[][], readOnly: false, script: null as null | ((queryId: string, sql: string) => object[]) };
+const server = { refuses: false, holds: false, holdsConnect: false, asks: false, fails: null as null | { error: string; server?: object }, total: 0, columns: null as null | object[], rows: [['1', 'lamp', '9.50'], ['2', 'desk', '120.00']] as unknown[][], readOnly: false, script: null as null | ((queryId: string, sql: string) => object[]) };
 const events: Record<string, Array<(...args: unknown[]) => void>> = {};
 const emit = (name: string, ...args: unknown[]) => events[name]?.forEach((fn) => fn(...args));
 let port: MessagePort;
 const held: Array<() => void> = [];
 const answer = (queryId: string, messages: object[]) => messages.forEach((m) => port.postMessage({ queryId, ...m }));
-const page = (queryId: string) => answer(queryId, [
-  { t: 'columns', index: 0, columns: COLUMNS }, { t: 'rows', index: 0, rows: server.rows }, { t: 'statementEnd', index: 0, command: 'SELECT', rowCount: server.rows.length, hasMore: false, timeMs: 4 }, { t: 'queryEnd', timeMs: 4, cancelled: false },
+const page = (queryId: string, offset = 0) => answer(queryId, server.fails ? [{ t: 'statementError', index: 0, ...server.fails, timeMs: 1 }, { t: 'queryEnd', timeMs: 1, cancelled: false }] : server.total ? [
+  { t: 'columns', index: 0, columns: COLUMNS }, { t: 'rows', index: 0, rows: Array.from({ length: Math.max(0, Math.min(100, server.total - offset)) }, (_, i) => [String(offset + i + 1), 'x', '1.00']) },
+  { t: 'statementEnd', index: 0, command: 'SELECT', rowCount: 0, hasMore: server.total > offset + 100, timeMs: 4 }, { t: 'queryEnd', timeMs: 4, cancelled: false },
+] : [
+  { t: 'columns', index: 0, columns: server.columns ?? COLUMNS }, { t: 'rows', index: 0, rows: server.rows }, { t: 'statementEnd', index: 0, command: 'SELECT', rowCount: server.rows.length, hasMore: false, timeMs: 4 }, { t: 'queryEnd', timeMs: 4, cancelled: false },
 ]);
 let opened = 0;
 const ok = (value?: unknown) => ({ ok: true, value });
@@ -40,23 +43,36 @@ const pg = {
   schemas: vi.fn(async () => ok([{ name: 'pg_catalog', owner: 'u', system: true }, { name: 'public', owner: 'u', system: false }])),
   objects: vi.fn(async (_: string, schema: string) => ok(['customers', 'orders', 'products'].map((name) => ({ schema, name, kind: 'table', oid: 1 })))),
   tableInfo: vi.fn(async (_: string, schema: string, name: string) => ok({ schema, name, kind: 'table', oid: 1, rowEstimate: 2, columns: COLUMNS, primaryKey: ['id'], uniqueKeys: [], editKey: ['id'], indexes: [], constraints: [] })),
-  tablePage: vi.fn(async (_: string, request: any) => { if (server.holds) held.push(() => page(request.queryId)); else setTimeout(() => page(request.queryId)); return { ok: true }; }),
+  tablePage: vi.fn(async (_: string, request: any) => { if (server.holds) held.push(() => page(request.queryId, request.offset)); else setTimeout(() => page(request.queryId, request.offset)); return { ok: true }; }),
   query: vi.fn(async (_: string, { queryId, sql }: any) => { const send = () => answer(queryId, server.script!(queryId, sql)); if (server.holds) held.push(send); else setTimeout(send); return { ok: true }; }),
-  cancel: vi.fn(async () => ({ ok: true })), transaction: vi.fn(async () => ({ ok: true })),
+  cancel: vi.fn(async () => ({ ok: true })), ddl: vi.fn(async () => ok('CREATE SEQUENCE s;')), applyEdits: vi.fn(async (_: string, request: any) => { server.total -= request.edits.length; return ok({ affected: request.edits.length }); }),
+  transaction: vi.fn(async (id: string, what: string) => { setTx(id, what === 'begin' ? 'transaction' : 'idle'); return { ok: true }; }),
 };
 const saveConnection = vi.fn(async (input: any) => {
-  const saved = connection(input.id ?? A, input);
-  store.useStore.setState((st: any) => ({ s: { ...st.s, dbConnections: [saved] } }));
-  return { ok: true, connection: saved };
+  const now = saved();
+  if (input.id && !now.some((c) => c.id === input.id)) return { ok: false, error: 'notFound' };
+  const id = input.id ?? [A, B, C].find((free) => !now.some((c) => c.id === free));
+  const one = connection(id, { ...input, id, updatedAt: Date.now() });
+  setSaved([...now.filter((c) => c.id !== id), one]);
+  return { ok: true, connection: one };
 });
+const saved = (): any[] => store.useStore.getState().s.dbConnections;
+const setSaved = (list: object[]) => store.useStore.setState((st: any) => ({ s: { ...st.s, dbConnections: list } }));
+const sessions = (): any[] => Object.values(client.useDbStore.getState().sessions);
+const setTx = (id: string, tx: string) => emit('db:session', { ...client.useDbStore.getState().sessions[id], tx });
+const closeSessions = (connectionId: string) => { for (const s of sessions()) if (s.connectionId === connectionId) emit('db:session', { ...s, state: 'closed' }); };
+const deleteConnection = vi.fn(async (id: string) => { closeSessions(id); setSaved(saved().filter((c) => c.id !== id)); return { ok: true }; });
 const db = {
-  vaultInfo: async () => ({ storage: 'dpapi', saved: [], locked: [], readOnly: false }), sessions: async () => ({ sessions: [], prompts: [] }), pg, saveConnection,
+  vaultInfo: async () => ({ storage: 'dpapi', saved: [], locked: [], readOnly: false }), sessions: async () => ({ sessions: [], prompts: [] }), pg, saveConnection, deleteConnection,
   testConnection: vi.fn(async () => ({ ok: true, serverVersion: '16.2', timeMs: 5 })),
   history: { list: vi.fn(async () => ({ enabled: true, entries: [{ id: 'h', sql: 'select 7', at: Date.now(), ok: true, timeMs: 3, rows: 3, star: true }] })), record: async () => ({}) },
   connect: vi.fn(async (connectionId: string) => {
     const id = `s${++opened}`;
     const session = { id, connectionId, kind: 'postgres', state: 'connected', phase: 'ready', since: 1, database: 'shop', readOnly: server.readOnly, tx: 'idle' };
-    setTimeout(() => emit('db:session', server.refuses ? { ...session, state: 'closed', error: 'connectionRefused', message: 'ECONNREFUSED' } : session));
+    const { asks } = server;
+    const done = () => emit('db:session', server.refuses ? { ...session, state: 'closed', error: 'connectionRefused', message: 'ECONNREFUSED' } : session);
+    if (asks) setTimeout(() => { emit('db:session', { ...session, state: 'connecting' }); emit('db:prompt', id, { id: 'p', kind: 'dbPassword', connectionName: 'x', user: 'u', endpoint: 'e', canSave: true, retry: false }); });
+    if (server.holdsConnect || asks) held.push(done); else setTimeout(done);
     return { ok: true, sessionId: id };
   }),
   disconnect: async () => ({ ok: true }),
@@ -115,18 +131,19 @@ async function start(list: object[] = [connection()]): Promise<void> {
   mounted = await mount(h(Work));
 }
 beforeEach(() => {
-  Object.assign(server, { refuses: false, holds: false, readOnly: false, script: null, rows: [['1', 'lamp', '9.50'], ['2', 'desk', '120.00']] });
+  Object.assign(server, { refuses: false, holds: false, holdsConnect: false, asks: false, fails: null, total: 0, columns: null, readOnly: false, script: null, rows: [['1', 'lamp', '9.50'], ['2', 'desk', '120.00']] });
   held.length = 0;
   store.setUi({ dialog: null, settingsActive: false, railView: null });
   files.useFileStore.setState({ documents: [], activeFileId: null });
   tabs.useDbTabs.setState({}, true);
   client.useDbStore.setState({ sessions: {}, prompts: {}, shared: {}, tabSessions: {}, loads: {}, open: [], filter: '' });
   forms.useForms.setState({ open: [], front: null });
-  connections.useConnectionForms.setState({ open: null, asked: null });
+  connections.useConnectionForms.setState({ open: null, trying: null });
   right.useRightPanel.setState({ tab: null, details: {}, hidden: null, available: 1400, last: 'right' });
   vi.clearAllMocks();
 });
-afterEach(async () => { await mounted?.unmount(); mounted = null; });
+// Nobody waits for a connection of the test before.
+afterEach(async () => { await run(() => held.splice(0).forEach((send) => send())); await mounted?.unmount(); mounted = null; });
 
 describe('the tree', () => {
   const openConnection = async () => {
@@ -169,7 +186,75 @@ describe('the tree', () => {
     await until(() => expect(row('products')).not.toBeNull());
     expect(document.querySelector('.db-retry')).toBeNull();
   });
+
+  it('tells the reason without a pointer: once by itself, in the name of the row and behind "Details"', async () => {
+    server.refuses = true;
+    await start();
+    await click(row('atlas'));
+    await until(() => expect(document.querySelector('.db-retry')).not.toBeNull());
+    const failed = document.querySelector('.db-retry')!.closest('[role="treeitem"]')!;
+    expect(failed.getAttribute('aria-label')).toContain('ECONNREFUSED');
+    expect([get('db-tree-news')!.getAttribute('role'), get('db-tree-news')!.textContent]).toEqual(['status', expect.stringContaining('ECONNREFUSED')]);
+    vi.stubGlobal('CSS', { escape: (text: string) => text.replace(/["\\]/g, '\\$&') });
+    const tree = get('db-tree')!;
+    await press(tree, 'ArrowDown');
+    await press(tree, 'F10', { shiftKey: true });
+    await click(action('details'));
+    expect(store.getUi().dialog).toMatchObject({ title: 'Could not connect to atlas', body: expect.stringContaining('ECONNREFUSED') });
+    server.refuses = false;
+    await run(() => store.getUi().dialog.onChoose('retry'));
+    await until(() => expect(row('products')).not.toBeNull());
+    expect(get('db-tree-news')!.textContent).toBe('');
+  });
+
+  it('forgets a failure once the connection worked, or has other values', async () => {
+    server.refuses = true;
+    await start();
+    await click(row('atlas'));
+    await until(() => expect(document.querySelector('.db-retry')).not.toBeNull());
+    server.refuses = false;
+    await openTable();
+    await drawn();
+    await run(() => closeSessions(A));
+    expect(document.querySelector('.db-retry')).toBeNull();
+    server.refuses = true;
+    await click(row('atlas'));
+    await until(() => expect(document.querySelector('.db-retry')).not.toBeNull());
+    await run(() => saveConnection({ ...saved()[0], host: 'elsewhere' }));
+    expect(document.querySelector('.db-retry')).toBeNull();
+  });
+
+  it('says that nothing matches, and finds a connection by its name', async () => {
+    await start([connection(), connection(B, { name: 'other' })]);
+    await click(row('atlas'));
+    await until(() => expect(row('products')).not.toBeNull());
+    await typeInto(get<HTMLInputElement>('db-filter')!, 'oth');
+    expect(all('db-name').map((el) => el.textContent)).toEqual(['other']);
+    await typeInto(get<HTMLInputElement>('db-filter')!, 'nowhere');
+    expect(all('db-name').map((el) => el.textContent)).toEqual(['Nothing matches']);
+  });
+
+  it('reads the text of a sequence once for a double click', async () => {
+    pg.objects.mockResolvedValueOnce(ok([{ schema: 'public', name: 's', kind: 'sequence', oid: 1 }, { schema: 'public', name: 't', kind: 'table', oid: 2 }]) as never);
+    await start();
+    await click(row('atlas'));
+    await until(() => expect(row('Sequences')).not.toBeNull());
+    await click(row('Sequences'));
+    await click(row('s'), 1);
+    await click(row('s'), 2);
+    await run(() => row('s')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    await until(() => expect(action('open-sql')).not.toBeNull());
+    expect(pg.ddl).toHaveBeenCalledTimes(1);
+    await press(document.querySelector('[data-kind="ddl"]')!, 'F5');
+    await until(() => expect(pg.ddl).toHaveBeenCalledTimes(2));
+  });
 });
+
+const newForm = async () => {
+  await start([]);
+  await run(() => connections.openNewConnection('postgres'));
+  await until(() => expect(get('dialog-db-connection')).not.toBeNull());
+};
 
 describe('a new connection', () => {
   it('starts with the four kinds in the work when there is none, and leaves with the panel', async () => {
@@ -216,19 +301,131 @@ describe('a new connection', () => {
     expect(forms.useForms.getState().open).toEqual([]);
   });
 
-  it('says why it could not connect, and saves the corrected values over the same connection', async () => {
+  it('says why it could not connect, and leaves nothing in the list until the values are right', async () => {
     server.refuses = true;
     await start([]);
     await run(() => connections.openNewConnection('postgres'));
     await until(() => expect(get('dialog-db-connection')).not.toBeNull());
     await click(get('dialog-db-connection-save'));
     await until(() => expect(get('db-connect-problem')?.textContent).toContain('ECONNREFUSED'));
+    expect([saved(), row('localhost'), forms.useForms.getState().open.length]).toEqual([[], null, 1]);
     server.refuses = false;
+    // The kind may have been the mistake.
+    expect(get<HTMLButtonElement>('db-kind-mysql')!.disabled).toBe(false);
     await typeInto(get<HTMLInputElement>('db-field-host')!, '127.0.0.1');
     expect(get('db-connect-problem')).toBeNull();
     await click(get('dialog-db-connection-save'));
     await until(() => expect(names()).toEqual(['customers']));
-    expect(saveConnection.mock.calls.map(([input]) => [input.id, input.host])).toEqual([[undefined, 'localhost'], [A, '127.0.0.1']]);
+    expect(saveConnection.mock.calls.map(([input]) => [input.id, input.host])).toEqual([[undefined, 'localhost'], [undefined, '127.0.0.1']]);
+    expect(saved().map((c) => c.host)).toEqual(['127.0.0.1']);
+  });
+
+  it('keeps the typed password after a failure, asks before it is lost, and can save for a server that is off', async () => {
+    server.refuses = true;
+    await newForm();
+    await typeInto(get<HTMLInputElement>('db-field-password')!, 'pw');
+    await click(get('dialog-db-connection-save'));
+    await until(() => expect(get('db-save-anyway')).not.toBeNull());
+    expect(get<HTMLInputElement>('db-field-password')!.value).toBe('pw');
+    await run(() => { void forms.closeForm('dbConnection'); });
+    expect(store.getUi().dialog).not.toBeNull();
+    await run(() => store.getUi().dialog.onChoose(null));
+    await click(get('db-save-anyway'));
+    expect(saveConnection.mock.calls.at(-1)).toMatchObject([{ host: 'localhost' }, { set: 'pw' }]);
+    expect([forms.useForms.getState().open, row('localhost') !== null]).toEqual([[], true]);
+  });
+
+  it('asks for the login in the form while that is in front, and beside the tree when it is not', async () => {
+    server.asks = true;
+    await start([connection(B, { name: 'other' })]);
+    await run(() => connections.openNewConnection('postgres'));
+    await until(() => expect(get('dialog-db-connection')).not.toBeNull());
+    await click(get('dialog-db-connection-save'));
+    await until(() => expect(all('db-login')).toHaveLength(1));
+    expect([get('new-form-dbConnection')!.contains(get('db-login')), row('localhost')]).toEqual([true, null]);
+    await run(() => forms.useForms.setState({ front: null }));
+    expect(all('db-panel-login')).toHaveLength(1);
+    await run(() => forms.useForms.setState({ front: 'dbConnection' }));
+    server.refuses = true;
+    await run(() => held.shift()!());
+    await until(() => expect(get('db-connect-problem')).not.toBeNull());
+    // A question of a connection from the tree, with the failed form still open.
+    await click(row('other'));
+    await until(() => expect(all('db-login')).toHaveLength(1));
+    expect(get('db-panel')!.contains(get('db-login'))).toBe(true);
+  });
+
+  it('asks beside the tree when the table that would ask lies behind a form', async () => {
+    server.asks = true;
+    await start();
+    await openTable();
+    await until(() => expect(all('db-login')).toHaveLength(1));
+    expect(get('db-panel')!.contains(get('db-login'))).toBe(false);
+    await run(() => connections.openNewConnection('postgres'));
+    expect(all('db-login')).toHaveLength(1);
+    expect(get('db-panel')!.contains(get('db-login'))).toBe(true);
+  });
+
+  it('leaves another form alone when the one that connects was closed', async () => {
+    server.holdsConnect = true;
+    await newForm();
+    await click(get('dialog-db-connection-save'));
+    await until(() => expect(held).toHaveLength(1));
+    // What is typed while it connects would not be connected.
+    expect(get<HTMLInputElement>('db-field-host')!.readOnly).toBe(true);
+    await run(() => forms.closeForm('dbConnection'));
+    await run(() => connections.openNewConnection('postgres'));
+    await until(() => expect(get('db-field-host')).not.toBeNull());
+    await typeInto(get<HTMLInputElement>('db-field-host')!, 'db.example.org');
+    await run(() => held[0]());
+    await run(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect([get<HTMLInputElement>('db-field-host')?.value, names(), saved()]).toEqual(['db.example.org', [], []]);
+  });
+
+  it('does not take the user out of Settings or a page when it is done', async () => {
+    for (const ui of [{ settingsActive: true }, { railView: 'dashboard' }]) {
+      server.holdsConnect = true;
+      setSaved([]);
+      await mounted?.unmount();
+      await newForm();
+      await click(get('dialog-db-connection-save'));
+      await until(() => expect(held).toHaveLength(1));
+      await run(() => store.setUi(ui));
+      await run(() => held.shift()!());
+      await until(() => expect(forms.useForms.getState().open).toEqual([]));
+      expect(store.getUi()).toMatchObject(ui);
+      expect([names(), saved().length]).toEqual([[], 1]);
+      store.setUi({ settingsActive: false, railView: null });
+      closeSessions(A);
+    }
+  });
+
+  it('gives the focus to the table it opens', async () => {
+    await newForm();
+    await run(() => get('dialog-db-connection-save')!.focus());
+    await click(get('dialog-db-connection-save'));
+    await drawn();
+    await until(() => expect(document.activeElement).toBe(get('db-grid')));
+  });
+
+  it('keeps the arrows in the choice of the kind, past the fields each kind brings', async () => {
+    await newForm();
+    expect(document.activeElement).toBe(get('db-field-host'));
+    await run(() => get('db-kind-postgres')!.focus());
+    for (let i = 0; i < 3; i++) await press(document.activeElement!, 'ArrowRight');
+    expect(document.activeElement).toBe(get('db-kind-redis'));
+    expect(get('db-kind-redis')!.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the typed address when it goes through an SSH host, and back', () => {
+    const { draft } = connections.newEdit();
+    const typed = { ...draft, host: 'db.example.org', port: '6000' };
+    const there = connections.withTunnel(typed, 'h');
+    expect(there).toMatchObject({ sshHostId: 'h', sshDbHost: 'db.example.org', sshDbPort: '6000' });
+    expect(connections.withTunnel(there, null)).toEqual(typed);
+    expect(connections.withTunnel({ ...there, sshDbHost: '10.0.0.5' }, null)).toMatchObject({ host: '10.0.0.5', port: '6000', sshDbHost: '127.0.0.1' });
+    // Nothing typed: the usual address of a server behind SSH.
+    expect(connections.withTunnel(draft, 'h')).toMatchObject({ sshDbHost: '127.0.0.1', sshDbPort: '5432' });
   });
 });
 
@@ -252,6 +449,18 @@ describe('the form of a saved connection', () => {
     expect([get<HTMLInputElement>('db-field-host')!.value, get('db-field-pending')!.textContent]).toEqual(['elsewhere', '1 change']);
   });
 
+  it('is not hidden under a value of the table', async () => {
+    await start();
+    await openTable();
+    await drawn();
+    await rightClick(all('db-gcell')[1]);
+    await click(action('show-value'));
+    await until(() => expect(right.frameNow().view.detail.kind).toBe('dbValue'));
+    await click(get(`db-edit-${A}`));
+    await until(() => expect(get('dialog-db-connection')).not.toBeNull());
+    expect(right.frameNow().view.detail.kind).toBe('dbConnection');
+  });
+
   it('asks before the typed values are thrown away', async () => {
     await change();
     await typeInto(get<HTMLInputElement>('db-field-host')!, 'elsewhere');
@@ -273,7 +482,92 @@ describe('the form of a saved connection', () => {
   });
 });
 
+const rightClick = (el: Element) => run(() => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 10 })));
+
 describe('a table', () => {
+  it('has a menu for the row under the pointer, whatever was chosen before', async () => {
+    await start();
+    await openTable();
+    await drawn();
+    const cells = () => all('db-gcell');
+    await rightClick(cells()[1]);
+    expect(action('delete-rows')!.textContent).toBe('Delete row');
+    await press(document.activeElement!, 'Escape');
+    await run(() => cells()[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    await rightClick(cells()[COLUMNS.length + 1]);
+    await click(action('delete-rows'));
+    expect(tabs.stagedOf(front()).deletes.map((d: any) => d.key)).toEqual([{ id: '2' }]);
+    // From the narrow column the whole selection counts, if the row belongs to it.
+    const marks = all('db-rn').filter((el) => el.closest('[data-testid^="db-row-"]'));
+    await run(() => marks[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+    await run(() => marks[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true })));
+    await run(() => marks[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })));
+    await rightClick(marks[1]);
+    expect(['duplicate-rows', 'delete-rows'].map((id) => action(id)!.textContent)).toEqual(['Duplicate rows', 'Delete rows']);
+  });
+
+  it('goes back a page when the last one was deleted, and never calls such a table empty', async () => {
+    server.total = 102;
+    await start();
+    await openTable();
+    await drawn();
+    await click(action('next-page'));
+    await until(() => expect(get('db-field-pageinfo')!.textContent).toBe('101-102 of 102'));
+    await run(() => tabs.setStaged(front(), { updates: [], inserts: [], deletes: [{ key: { id: '101' } }, { key: { id: '102' } }] }));
+    await click(action('save'));
+    await until(() => expect(get('db-field-pageinfo')?.textContent).toBe('100 rows'));
+    expect(get('db-grid')!.parentElement!.textContent).not.toContain('empty');
+    expect(get('db-notice')!.textContent).toContain('2');
+  });
+
+  it('counts the rows on the screen, not those of a page that did not come', async () => {
+    server.total = 102;
+    await start();
+    await openTable();
+    await drawn();
+    server.fails = { error: 'statementTimeout' };
+    await click(action('next-page'));
+    await until(() => expect(get('db-field-error')).not.toBeNull());
+    expect(get('db-field-pageinfo')!.textContent).toMatch(/^1-100/);
+    // The page that was asked for is tried again.
+    server.fails = null;
+    await click([...get('db-field-error')!.querySelectorAll('button')].find((el) => el.textContent === 'Try again')!);
+    await until(() => expect(get('db-field-pageinfo')!.textContent).toBe('101-102 of 102'));
+  });
+
+  it('offers to clear the filter only when the filter is what is wrong', async () => {
+    await start();
+    await openTable();
+    await drawn();
+    const way = async (fails: typeof server.fails, key: string, on: string) => {
+      server.fails = fails;
+      await press(get(on)!, key);
+      await until(() => expect(get('db-grid')!.getAttribute('aria-busy')).toBeNull());
+      return [...get('db-field-error')!.querySelectorAll('button')].map((el) => el.textContent);
+    };
+    await typeInto(get<HTMLInputElement>('db-field-where')!, 'prize > 1');
+    expect(await way({ error: 'server', server: { message: 'no column', code: '42703' } }, 'Enter', 'db-field-where')).toEqual(['Clear filter']);
+    expect(await way({ error: 'statementTimeout' }, 'F5', 'db-grid')).toEqual(['Try again']);
+    expect(await way({ error: 'server', server: { message: 'denied', code: '42501' } }, 'F5', 'db-grid')).toEqual(['Try again']);
+  });
+
+  it('shows a filter that works in this table as the example', async () => {
+    await start();
+    await openTable();
+    await drawn();
+    expect(get<HTMLInputElement>('db-field-where')!.placeholder).toBe('Filter: price > 100');
+    const others = [[column('id', 1, 'integer', 'int'), column('unitsLeft', 2, 'integer', 'int')], [column('id', 1, 'integer', 'int')], [column('name', 1)]];
+    const examples = [];
+    for (const columns of others) {
+      server.columns = columns;
+      server.rows = [];
+      await press(get('db-grid')!, 'F5');
+      await until(() => expect(get('db-grid')!.getAttribute('aria-busy')).toBeNull());
+      examples.push(get<HTMLInputElement>('db-field-where')!.placeholder);
+    }
+    expect(examples).toEqual(['Filter: "unitsLeft" > 100', 'Filter: id > 100', 'Filter']);
+  });
+
   it('has one head with few controls, a foot with the rows, and the rest behind "..."', async () => {
     await start();
     await openTable();
@@ -351,7 +645,7 @@ describe('a table', () => {
     await drawn();
     await click(action('add-row'));
     expect(get('db-save-bar')!.textContent).toContain('1 change');
-    expect(['show-sql', 'discard', 'save'].map((id) => action(id)!.textContent)).toEqual(['Show SQL', 'Undo', 'Save changes']);
+    expect(['show-sql', 'discard', 'save'].map((id) => action(id)!.textContent)).toEqual(['Show SQL', 'Discard changes', 'Save changes']);
     expect(document.querySelector('[data-testid^="db-row-"][data-state]')!.getAttribute('data-state')).toBe('inserted');
     expect(get('db-foot')).toBeNull();
   });
@@ -388,6 +682,90 @@ describe('a SQL editor', () => {
     // One answer with rows needs no tabs.
     expect(all('db-result-tab')).toEqual([]);
     expect(get('db-field-result-rows')!.textContent).toBe('2 rows · 7 ms');
+  });
+
+  it('runs once, however late "Cancel" was pressed', async () => {
+    server.script = () => [...answerRows().slice(0, 4), { t: 'queryEnd', timeMs: 7, cancelled: true }];
+    server.holds = true;
+    await openSql('insert into t values (1)');
+    await click(action('run'));
+    await until(() => expect(held).toHaveLength(1));
+    await click(action('cancel'), 1);
+    held[0]();
+    await until(() => expect(action('run')).not.toBeNull());
+    await click(action('run'), 2);
+    await click(action('run'), 1);
+    expect(pg.query).toHaveBeenCalledTimes(1);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600);
+    await click(action('run'), 1);
+    clock.mockRestore();
+    await until(() => expect(pg.query).toHaveBeenCalledTimes(2));
+  });
+
+  it('opens a transaction before every run while it saves only after a commit', async () => {
+    server.script = answerRows;
+    await openSql('update t set a = 1');
+    await choose('txmode');
+    // Nothing is open before something ran.
+    expect([pg.transaction.mock.calls.length, get('db-foot')]).toEqual([0, null]);
+    const again = () => run(() => tabs.runSql(front(), 'update t set a = 1', 0));
+    await again();
+    await until(() => expect(action('commit')).not.toBeNull());
+    await until(() => expect(action('run')).not.toBeNull());
+    await click(action('commit'));
+    await until(() => expect(action('commit')).toBeNull());
+    await again();
+    expect(pg.transaction.mock.calls.map(([, what]) => what)).toEqual(['begin', 'commit', 'begin']);
+    expect(pg.transaction.mock.invocationCallOrder[2]).toBeLessThan(pg.query.mock.invocationCallOrder[1]);
+    await until(() => expect(action('run')).not.toBeNull());
+    await click(get('db-more'));
+    expect(action('txmode')!.getAttribute('aria-checked')).toBe('true');
+    // Switched off with something open: that needs an end first.
+    await click(action('txmode'));
+    await run(() => store.getUi().dialog.onChoose('rollback'));
+    await until(() => expect(action('rollback')).toBeNull());
+    await again();
+    expect(pg.transaction.mock.calls.map(([, what]) => what)).toEqual(['begin', 'commit', 'begin', 'rollback']);
+  });
+
+  it('runs nothing when the transaction could not be opened', async () => {
+    await openSql('update t set a = 1');
+    await choose('txmode');
+    pg.transaction.mockResolvedValueOnce({ ok: false, error: 'dbFailed' } as never);
+    await click(action('run'));
+    await until(() => expect(get('db-field-error')).not.toBeNull());
+    expect([pg.query.mock.calls.length, action('run') !== null]).toEqual([0, true]);
+  });
+
+  it('begins the transaction inside the one run that may write on a read-only connection', async () => {
+    server.script = answerRows;
+    server.readOnly = true;
+    await openSql('update t set a = 1');
+    await choose('txmode');
+    await run(() => tabs.runSql(front(), 'update t set a = 1', 0));
+    await until(() => expect(action('run')).not.toBeNull());
+    await run(() => tabs.runSql(front(), 'update t set a = 1', 0, { readWrite: true }));
+    expect(pg.transaction).not.toHaveBeenCalled();
+    expect(pg.query.mock.calls.map(([, r]) => r.sql)).toEqual(['update t set a = 1', 'BEGIN;\nupdate t set a = 1']);
+  });
+
+  it('says that a connection set to read-only still writes until it connects again', async () => {
+    server.script = answerRows;
+    await openSql();
+    await click(action('run'));
+    await drawn();
+    expect(get('db-field-ro-pending')).toBeNull();
+    await run(() => setSaved([connection(A, { readOnly: true })]));
+    expect(get('db-field-ro-pending')!.textContent).toBe('Read-only after reconnecting');
+    expect(get('db-field-ro')).toBeNull();
+  });
+
+  it('puts the plus of a longer answer at its number', async () => {
+    server.script = () => answerRows().map((m: any) => (m.t === 'statementEnd' ? { ...m, hasMore: true } : m));
+    await openSql();
+    await click(action('run'));
+    await until(() => expect(get('db-field-result-rows')?.textContent).toBe('2+ rows · 7 ms'));
   });
 
   it('gives several answers their tabs, and "Messages" where one has no rows', async () => {

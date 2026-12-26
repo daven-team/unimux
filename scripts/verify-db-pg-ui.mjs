@@ -290,7 +290,7 @@ try {
   check((await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]').textContent`)).includes('nope') && await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-db-error')`), 'a server error is shown and marked in the editor');
   // Transaction mode.
   await ui.more('txmode');
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction open', 20000);
+  check(await ui.isTxMode() && await ev(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`), '"save only after a commit" is on, and nothing is open before something ran');
   await typeCm(`INSERT INTO items (id, name) VALUES (7777, 'in tx')`);
   await key('Enter', CTRL);
   await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-affected"]')?.textContent.includes('INSERT')`, 'insert in tx', 20000);
@@ -298,22 +298,27 @@ try {
   await app.screenshot('100-db-transaction.png');
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=rollback]');
   await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'rolled back', 20000);
+  check(await ui.isTxMode(), 'the choice stays after the end of a transaction');
+  await ui.more('txmode');
+  check(!(await ui.isTxMode()), 'with nothing open it is switched off without a question');
   await typeCm('SELECT count(*) FROM items WHERE id = 7777');
   await key('Enter', CTRL);
   await app.until(`${cell(0, 0)}?.textContent === '0'`, 'rollback undid the insert', 20000);
   check(true, 'ROLLBACK undoes the insert');
-  // COMMIT typed in the script ends the transaction: the toggle follows the session.
+  // COMMIT typed in the script ends the transaction; the next run opens another one.
   await ui.more('txmode');
+  await typeCm('SELECT 1');
+  await key('Enter', CTRL);
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction open again', 20000);
-  check(await ui.isTxMode(), 'the item in "..." is checked while a transaction is open');
   await typeCm('COMMIT');
   await key('Enter', CTRL);
-  // The session's transaction state (dbTx) and the run's end (queryEnd on the DB port) travel on different lanes: the
-  // toggle can turn off while the run still counts as running (toggle disabled), so wait for the run to end too.
+  // The session's transaction state (dbTx) and the run's end (queryEnd on the DB port) travel on different lanes, so
+  // wait for the run to end too.
   await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]') && !document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')`, 'transaction over after a typed COMMIT', 20000);
-  check(!(await ui.isTxMode()), 'a COMMIT typed in the script turns the transaction toggle off');
+  check(await ui.isTxMode(), 'a COMMIT typed in the script leaves the choice on');
   // "Rozłącz" with an open transaction in a SQL tab asks first.
-  await ui.more('txmode');
+  await typeCm('SELECT 1');
+  await key('Enter', CTRL);
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction for the disconnect question', 20000);
   await contextOn(rowByText('local pg'));
   await menu('Rozłącz');
@@ -323,6 +328,7 @@ try {
   await clickText('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=rollback]');
   await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'rolled back after the question', 20000);
+  await ui.more('txmode');
 
   // ── read-only connection ──
   const ro = await ev(`window.mc.db.saveConnection({ kind: 'postgres', name: 'pg read-only', color: '#f59e0b', host: '127.0.0.1', port: ${pg.port}, user: 'postgres', database: 'postgres', tls: 'disable', ssh: null, readOnly: true }, { keep: true })`);

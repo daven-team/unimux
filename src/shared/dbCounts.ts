@@ -10,4 +10,6 @@ const WORDS: Record<'rows' | 'changes', Record<ReturnType<typeof polishPlural>, 
 
 interface Words { tr: (key: MessageKey, params?: Record<string, string | number>) => string; language: string }
 
-export const countOf = ({ tr, language }: Words, what: keyof typeof WORDS, n: number): string => tr(WORDS[what][polishPlural(n)], { n: new Intl.NumberFormat(language).format(n) });
+/** `isMore`: at least that many ("500+ wierszy"). */
+export const countOf = ({ tr, language }: Words, what: keyof typeof WORDS, n: number, isMore = false): string =>
+  tr(WORDS[what][isMore ? 'many' : polishPlural(n)], { n: `${new Intl.NumberFormat(language).format(n)}${isMore ? '+' : ''}` });

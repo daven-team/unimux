@@ -1,12 +1,12 @@
 // A SQL editor (1.0.0) with what its statements returned. The editor has the whole work until something ran. One button runs
 // the statement under the cursor or the selection and, while it works, stops it.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { SQLNamespace } from '@codemirror/lang-sql';
 import { errorSpan, splitSql, statementAt } from '../../../../shared/dbSql';
-import { txToggle, type DbTabRef } from '../../../../shared/dbTabs';
+import { txEnding, type DbTabRef } from '../../../../shared/dbTabs';
 import { countOf } from '../../../../shared/dbCounts';
 import { useDbStore } from '../../db/dbClient';
-import { cancelSql, connectionOf, dialectOf, loadMore, runSql, sqlTransaction, tabState, useDbTabs, type SqlResult, type SqlTabState } from '../../db/tabs';
+import { cancelSql, connectionOf, dialectOf, loadMore, runSql, setManual, sqlTransaction, tabState, useDbTabs, type SqlResult, type SqlTabState } from '../../db/tabs';
 import { dropStaleValue, openValue } from '../../db/valueViewer';
 import { editFile, type FileDocument } from '../../files';
 import { useI18n } from '../../i18n';
@@ -28,6 +28,8 @@ const resultSource = (queryId: string | null, { index }: SqlResult): string => `
 const columnsOf = (result: SqlResult): GridColumn[] => (result.columns ?? []).map((c) => ({ name: c.name, typeName: c.typeName, kind: c.kind }));
 /** The smallest and the largest share of the editor above its results. */
 const SPLIT = { min: 0.15, max: 0.85, step: 0.05 } as const;
+/** A press this soon after a run has ended was still meant for "Anuluj". */
+const LATE_PRESS_MS = 500;
 const clampSplit = (share: number): number => Math.max(SPLIT.min, Math.min(SPLIT.max, share));
 
 export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabRef, { kind: 'sql' }> }) {
@@ -51,6 +53,14 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
   const [split, setSplit] = useState(0.5);
   const body = useRef<HTMLDivElement>(null);
 
+  const isBusy = st.running || st.connecting;
+  const endedAt = useRef(0);
+  useLayoutEffect(() => { if (isBusy) return () => { endedAt.current = Date.now(); }; }, [isBusy]);
+  /** "Uruchom" and "Anuluj" are one button: a press on the one must never do the other. */
+  const pressRun = (e: MouseEvent) => {
+    if (e.detail > 1 || Date.now() - endedAt.current < LATE_PRESS_MS || !api.current) return;
+    run(api.current.request('auto'));
+  };
   const run = (req: SqlRunRequest) => {
     if (req.kind === 'script') { void runSql(id, req.text, 0); return; }
     if (req.to > req.from) { void runSql(id, req.text.slice(req.from, req.to), req.from); return; }
@@ -78,15 +88,21 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
     const choice = await askChoice(tr('Uruchomić z zapisem?'), text, [{ label: tr('Uruchom z zapisem'), value: 'run', danger: true }]);
     if (choice === 'run') void runSql(id, st.runText, st.runOffset, { readWrite: true });
   };
-  const toggleTx = async () => {
-    const action = txToggle(tx, tx === 'idle');
-    if (action === 'begin' || action === 'rollback') { void sqlTransaction(id, action); return; }
-    if (action !== 'ask') return;
+  const isManual = st.isManual === true;
+  const toggleManual = async () => {
+    const ending = isManual ? txEnding(tx) : null;
+    if (ending !== 'ask') {
+      setManual(id, !isManual);
+      if (ending) void sqlTransaction(id, ending);
+      return;
+    }
     const choice = await askChoice(tr('Zakończyć transakcję?'), tr('Zatwierdź zmiany (COMMIT) albo je wycofaj (ROLLBACK).'), [
       { label: tr('Zatwierdź zmiany'), value: 'commit', primary: true },
       { label: tr('Wycofaj'), value: 'rollback', danger: true },
     ]);
-    if (choice === 'commit' || choice === 'rollback') void sqlTransaction(id, choice);
+    if (choice !== 'commit' && choice !== 'rollback') return;
+    setManual(id, false);
+    void sqlTransaction(id, choice);
   };
   const isHistoryOpen = useFrame((frame) => isTabShown(frame, 'history'));
   useEffect(() => dropStaleValue(id, st.results.map((r) => resultSource(st.queryId, r))), [id, st.queryId, st.results]);
@@ -140,7 +156,7 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
   const count = [
     tx === 'failed' ? tr('Transakcja przerwana') : tx !== 'idle' && tr('Transakcja otwarta'),
     st.connecting ? tr('Łączenie…') : st.running ? tr('Wykonywanie…') : st.cancelled ? tr('Zapytanie anulowano') : null,
-    !st.running && shown?.columns && !shown.error && countOf({ tr, language }, 'rows', shown.rows.length) + (shown.hasMore && !shown.closed ? '+' : ''),
+    !st.running && shown?.columns && !shown.error && countOf({ tr, language }, 'rows', shown.rows.length, shown.hasMore && !shown.closed),
     !st.running && st.timeMs !== null && `${shown?.timeMs ?? st.timeMs} ms`,
   ].filter(Boolean);
   const limit = !shown || st.running ? null
@@ -153,13 +169,13 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
     <section data-testid={`db-tab-${id}`} data-kind="sql" className="db-tab" aria-label={doc.name}>
       <DbTabHead
         tab={tab} name={doc.name} sessionId={st.sessionId} timeMs={st.timeMs}
-        action={st.running || st.connecting
+        action={isBusy
           // The second click of a double one is no "Anuluj".
           ? { id: 'cancel', label: tr('Anuluj'), icon: 'stop', primary: true, disabled: st.connecting, onClick: (e) => { if (e.detail < 2) void cancelSql(id); } }
-          : { id: 'run', label: tr('Uruchom'), icon: 'play', primary: true, title: tr('Uruchom instrukcję pod kursorem lub zaznaczenie (Ctrl+Enter)'), onClick: () => { if (api.current) run(api.current.request('auto')); } }}
+          : { id: 'run', label: tr('Uruchom'), icon: 'play', primary: true, title: tr('Uruchom instrukcję pod kursorem lub zaznaczenie (Ctrl+Enter)'), onClick: pressRun }}
         more={[
           { id: 'run-script', label: tr('Uruchom cały skrypt'), shortcut: 'Ctrl+Shift+Enter', disabled: st.running, onSelect: () => { if (api.current) run(api.current.request('script')); } },
-          { id: 'txmode', label: tr('Zapisuj dopiero po zatwierdzeniu'), checked: tx !== 'idle', disabled: st.running, onSelect: () => void toggleTx() },
+          { id: 'txmode', label: tr('Zapisuj dopiero po zatwierdzeniu'), checked: isManual, disabled: st.running, onSelect: () => void toggleManual() },
           { id: 'history', label: tr('Historia'), checked: isHistoryOpen, onSelect: () => toggleRightTab('history') },
           ...(shown?.columns ? [exportItem(doc.name, columnsOf(shown), shown.rows)] : []),
         ]}
