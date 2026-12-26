@@ -660,6 +660,14 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(sent.map(empty))
         }
     });
+    action(r, ctx, "chat:resumeAtReset", |chat, call| async move {
+        let thread = call.arg_as(0)?;
+        Ok(chat.resume_at_reset(&thread).await.map(empty))
+    });
+    action(r, ctx, "chat:cancelResume", |chat, call| async move {
+        let thread = call.arg_as(0)?;
+        Ok(chat.cancel_resume(&thread).map(empty))
+    });
     action(r, ctx, "chat:queue:hold", |chat, call| async move {
         let (thread, message) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.hold_queued(&thread, message).await.map(empty))
@@ -674,6 +682,13 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
+/// `refresh`: the user opened a picker, so a program may start to tell its models.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ModelOptions {
+    refresh: bool,
+}
+
 /// What the UI reads, and the thread a window shows.
 fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:list", |chat, call| async move {
@@ -682,13 +697,6 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
     // Not `read`: also with the switch off.
     let weak = Arc::downgrade(ctx);
-/// `refresh`: the user opened a picker, so a program may start to tell its models.
-#[derive(Default, serde::Deserialize)]
-#[serde(default)]
-struct ModelOptions {
-    refresh: bool,
-}
-
     r.invoke("chat:saved", move |call| {
         let ctx = weak.upgrade();
         async move {
@@ -703,6 +711,7 @@ struct ModelOptions {
     });
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
+        let options: Option<ModelOptions> = call.arg_as(1)?;
         Ok(match ProviderId::new(&provider) {
             Some(provider) => chat.models(&provider, options.unwrap_or_default().refresh).await,
             None => ModelList::default(),
@@ -711,7 +720,6 @@ struct ModelOptions {
     read(r, ctx, "chat:limits", |chat, _| async move { Ok(chat.limits()) });
     read(r, ctx, "chat:diagnostics", |chat, call| async move {
         let thread = call.arg_as(0)?;
-        let options: Option<ModelOptions> = call.arg_as(1)?;
         Ok(chat.diagnostics(&thread).unwrap_or_default())
     });
     let weak = Arc::downgrade(ctx);

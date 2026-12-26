@@ -426,16 +426,13 @@ describe('a limit', () => {
     expect(q('chat-limit-resume')).not.toBeNull();
   });
 
-  it('stays quiet when the backend has no timer yet, and shows a refusal', async () => {
+  it('shows a refusal, and can be asked again', async () => {
     await act(async () => limits.setProviderLimits('claude', windows(hour)));
     await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
-    resumeAtReset.mockRejectedValueOnce(Object.assign(new Error('not yet'), { code: 'MC_NOT_YET' }));
-    await click(q('chat-limit-resume'));
-    expect(contents.contentOf(t).failure).toBeUndefined();
-    expect((q('chat-limit-resume') as HTMLButtonElement).disabled).toBe(false);
     resumeAtReset.mockResolvedValueOnce({ ok: false, code: 'busy' });
     await click(q('chat-limit-resume'));
     expect(contents.contentOf(t).failure).toMatchObject({ code: 'busy' });
+    expect((q('chat-limit-resume') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('is known after a restart too, when no chat has reported it yet', async () => {

@@ -20,12 +20,6 @@ import { useThread } from '../threadIndex';
 
 type Timer = ReturnType<typeof window.mc.chat.resumeAtReset>;
 
-/** A backend that has no such timer yet answers so; the row then stays as it is. */
-const quietNotYet = (error: unknown): Awaited<Timer> => {
-  if ((error as { code?: string } | null)?.code === 'MC_NOT_YET') return { ok: true };
-  throw error;
-};
-
 const isUsageProvider = (provider: ProviderId): provider is UsageProvider => provider === 'claude' || provider === 'codex';
 
 /** The other account the user can switch to, the one with the most room; `null` without one. */
@@ -69,7 +63,7 @@ export function LimitRow({ threadId, provider, model, again, ...common }: LimitR
 
   async function change(call: () => Timer): Promise<void> {
     setBusy(true);
-    const failure = await chatFailure(() => call().catch(quietNotYet));
+    const failure = await chatFailure(call);
     if (failure) changeContent(threadId, { failure });
     setBusy(false);
   }

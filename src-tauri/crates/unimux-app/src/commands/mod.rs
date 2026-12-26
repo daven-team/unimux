@@ -96,11 +96,10 @@ mod tests {
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
         assert_eq!(report.len(), 341);
-        // Their handlers come with the resume after a limit.
-        for channel in ["chat:resumeAtReset", "chat:cancelResume"] {
-            assert_eq!(report[channel], Status::NotYet, "{channel}");
-        }
         for channel in [
+            // The resume after a limit.
+            "chat:resumeAtReset",
+            "chat:cancelResume",
             "state:load",
             "state:snapshot",
             "state:edit",

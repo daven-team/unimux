@@ -22,7 +22,7 @@ use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust,
+    AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust,
     McpGrant, ModelInfo, ModelsOf, SavedModels, SessionClaims, TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef,
     WorktreeRemoval,
 };
@@ -471,6 +471,11 @@ impl ChatDeps for AppChatDeps {
             }
             _ => None,
         }
+    }
+
+    fn account_windows(&self, provider: &ProviderId) -> Option<AccountWindows> {
+        let hub = crate::commands::accounts::usage::existing()?;
+        crate::routines::deps::windows_of(&hub.usage.state(), provider.as_str())
     }
 
     fn saved_models(&self, provider: &ProviderId, account: &str) -> Option<SavedModels> {

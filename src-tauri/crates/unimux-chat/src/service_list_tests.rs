@@ -357,7 +357,7 @@ async fn nothing_is_archived_by_itself_that_waits_for_the_user() {
         "unread" => t.unread = 1,
         "failed" => t.unseen_failure = Some(FailKind::Provider),
         "cut off" => t.standstill = Some(Standstill::CutOff),
-        "resumes" => t.resume_at = Some(1),
+        "resumes" => t.resume_at = Some(t.updated_at + 60 * DAY),
         "missed" => t.missed = Some(MissedAsk { text: "ls".into(), at: 1 }),
         _ => {}
     });

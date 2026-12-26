@@ -47,6 +47,7 @@ use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
 use crate::redact::{mask, redact};
+use crate::resume::AccountWindows;
 use crate::said;
 use crate::settings::AgentModeSettings;
 use crate::store::queue::{SavedQueue, recover_queues};
@@ -176,8 +177,12 @@ pub trait ChatDeps: Send + Sync {
     fn save_models(&self, _provider: &ProviderId, _of: &ModelsOf, _models: &[ModelInfo]) {}
     /// The list of `provider` is read again before it is believed: another account may be signed in.
     fn forget_models(&self, _provider: &ProviderId) {}
-    fn settings(&self) -> AgentModeSettings;
+    /// The limit windows of the main account of `provider`; `None` when the app does not read them.
+    fn account_windows(&self, _provider: &ProviderId) -> Option<AccountWindows> {
+        None
+    }
     fn session_ownership(&self) -> Arc<dyn SessionClaims>;
+    fn settings(&self) -> AgentModeSettings;
     fn now_ms(&self) -> i64;
     fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor>;
     fn blocklist(&self) -> Vec<BlockEntry>;
@@ -275,6 +280,8 @@ pub(crate) struct Shared {
     /// archived by itself before.
     drafts: Mutex<HashMap<String, HashSet<ThreadId>>>,
     limits: Mutex<BTreeMap<String, Vec<LimitWindow>>>,
+    /// When (ms) the sessions of a provider told [`Shared::limits`] last.
+    limits_at: Mutex<HashMap<String, i64>>,
     limit_listeners: Mutex<Vec<LimitsListener>>,
     interceptor: Mutex<Option<Arc<dyn SendInterceptor>>>,
     observers: Mutex<Vec<Arc<dyn ThreadObserver>>>,
@@ -289,6 +296,8 @@ pub(crate) struct Shared {
     /// `shutdown` began: no session starts any more.
     pub shutting_down: AtomicBool,
     pub models: ModelBook,
+    /// Whether somebody looks at the clock for [`ChatThread::resume_at`].
+    pub watches_resumes: Mutex<bool>,
 }
 
 /// A thread that `start` is making, or an archived one that gets a new worktree.
@@ -379,12 +388,12 @@ fn chosen_model(
     ModelChoice { effort: effort.or(choice.effort), ..choice }
 }
 
-    thread.worktree = Some(made.clone());
-    thread.worktree_due = None;
-}
 /// Gives `thread` the worktree Git made for it.
 fn work_in(thread: &mut ChatThread, made: &WorktreeRef) {
     thread.cwd.clone_from(&made.path);
+    thread.worktree = Some(made.clone());
+    thread.worktree_due = None;
+}
 
 /// The answer to whatever would start an agent of a project that is gone: no list shows its threads any more.
 pub(crate) fn project_removed() -> ChatError {
@@ -1124,7 +1133,14 @@ impl Shared {
 
     pub fn set_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
         self.limits.lock().insert(provider.as_str().to_string(), windows.to_vec());
+        self.limits_at.lock().insert(provider.as_str().to_string(), self.deps.now_ms());
         self.tell_limits(provider, windows);
+    }
+
+    /// What the sessions of `provider` told about its limits, and when (ms).
+    pub fn limits_heard(&self, provider: &ProviderId) -> (Vec<LimitWindow>, i64) {
+        let windows = self.limits.lock().get(provider.as_str()).cloned().unwrap_or_default();
+        (windows, self.limits_at.lock().get(provider.as_str()).copied().unwrap_or(0))
     }
 
     fn tell_limits(&self, provider: &ProviderId, windows: &[LimitWindow]) {
@@ -1320,6 +1336,15 @@ pub struct ChatService {
 }
 
 impl ChatService {
+    /// The same service once more, for what it does by itself.
+    pub(crate) fn over(shared: Arc<Shared>) -> ChatService {
+        ChatService { shared }
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
+    }
+
     /// The service with the adapters of this build.
     pub fn new(deps: Arc<dyn ChatDeps>, data_dir: PathBuf) -> Arc<ChatService> {
         ChatService::with_factory(deps, data_dir, Arc::new(DefaultAdapters))
@@ -1361,6 +1386,7 @@ impl ChatService {
                 watch_listeners: Mutex::default(),
                 drafts: Mutex::default(),
                 limits: Mutex::new(BTreeMap::new()),
+                limits_at: Mutex::default(),
                 limit_listeners: Mutex::new(Vec::new()),
                 interceptor: Mutex::new(None),
                 observers: Mutex::new(Vec::new()),
@@ -1370,6 +1396,7 @@ impl ChatService {
                 diag: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
                 models: ModelBook::default(),
+                watches_resumes: Mutex::default(),
             }
         });
         Arc::new(ChatService { shared })
@@ -1389,6 +1416,7 @@ impl ChatService {
             let waiting = index.all().into_iter().filter(|t| t.archived && t.worktree_waits);
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
+        self.shared.take_up_resumes();
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
         tokio::spawn(note_old_messages(Arc::downgrade(&self.shared)));
         tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
@@ -1755,6 +1783,7 @@ impl ChatService {
         let title = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         let thread = ChatThread {
             id: id.clone(),
+            effort: spec.as_ref().and_then(|s| s.effort.clone()),
             model: spec.and_then(|s| s.model),
             agent_ref,
             project_id: req.project_id,
@@ -1775,7 +1804,6 @@ impl ChatService {
             branch_from_item_id: None,
             channel_id: None,
             spawn: None,
-            effort: spec.as_ref().and_then(|s| s.effort.clone()),
             automation: None,
             unread: 0,
             needs_you: false,
@@ -2419,6 +2447,7 @@ impl ChatService {
     /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived), and the ones that
     /// are only being started: those do not start. The count.
     pub async fn stop_agent_started(&self) -> usize {
+        self.shared.forget_resumes_of_agents();
         let starting = self.agent_starting().len();
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
@@ -2543,7 +2572,7 @@ impl ChatService {
 
 #[cfg(test)]
 #[path = "service_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "service_question_tests.rs"]

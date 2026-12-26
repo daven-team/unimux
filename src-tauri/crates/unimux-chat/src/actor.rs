@@ -1445,6 +1445,7 @@ impl Actor {
         self.shared.touch(&self.thread);
         if origin == TurnOrigin::User {
             self.shared.forget_missed(&self.thread);
+            self.shared.forget_resume(&self.thread);
             self.forgive_crashes();
         }
         if self.adapter.is_some() {
@@ -1639,6 +1640,7 @@ impl Actor {
     /// The queued message `id` may go out: with `goes_on` alone, as a new message would, else with the queue behind it.
     fn let_go(&mut self, id: &str, goes_on: bool) {
         self.shared.forget_missed(&self.thread);
+        self.shared.forget_resume(&self.thread);
         if goes_on {
             self.parked.remove(id);
             self.release_queue(TurnOrigin::User);
@@ -1895,9 +1897,9 @@ impl Actor {
                     if let Some(session) = self.session.as_mut() {
                         session.asked = choice;
                     }
+                    self.note_models();
                 }
                 _ => self.stop_session().await,
-                    self.note_models();
             }
         }
         if let Some(level) = self.pending_permission.take()
@@ -2258,9 +2260,9 @@ impl Actor {
             extra_roots: Vec::new(),
             skill_files,
             model: thread.model.clone(),
+            effort: thread.effort.clone(),
             permission: thread.permission,
             fork: fork.is_some(),
-            effort: thread.effort.clone(),
             resume: fork.or_else(|| resume.clone()),
             instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
             mcp,
@@ -2326,10 +2328,10 @@ impl Actor {
         self.refresh_status();
         let cwd = spec.cwd.to_string_lossy().into_owned();
         let (model, permission) = (spec.model.clone(), spec.permission);
-        let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
-        let result = self.wait_in_start(adapter.start(spec, sink)).await.flatten();
         let asked = ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
         let models_of = self.shared.models_of(&spec.provider);
+        let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
+        let result = self.wait_in_start(adapter.start(spec, sink)).await.flatten();
         let result = match result {
             Ok(_) if self.shared.shutting_down.load(Ordering::SeqCst) => Err(closing()),
             Ok(_) if self.died_while_starting => {
@@ -2392,9 +2394,9 @@ impl Actor {
         }
         self.refresh_status();
         self.snapshot_diagnostics();
+        self.note_models();
         Ok(())
     }
-        self.note_models();
 
     /// Keeps the models the agent told, for the pickers of all chats.
     fn note_models(&mut self) {
@@ -2407,11 +2409,11 @@ impl Actor {
         }
     }
 
-        let keeps = e.code == ChatErrorCode::CapReached || stopped;
-        if !keeps {
     /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
     fn start_failed(&mut self, e: &ChatError) {
         let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
+        let keeps = e.code == ChatErrorCode::CapReached || stopped;
+        if !keeps {
             self.failure = Some(fail_kind(e.code));
         }
         self.phase = match self.phase {
@@ -2536,9 +2538,9 @@ impl Actor {
                 kind: FailKind::ProcessExited,
                 // `PROCESS_GONE` in `threadModel.ts`.
                 message: "the provider process ended during the turn".into(),
+                model_refused: false,
             });
         }
-                model_refused: false,
         self.emit(ThreadEvent::SessionEnded { reason });
         if mid_turn || reason == SessionEndReason::Crashed {
             let crashes = self.shared.policy.lock().crash(&self.thread, Instant::now());
@@ -2680,6 +2682,9 @@ impl Actor {
 
     /// `replies`: see [`Actor::wait_in_stop`].
     async fn on_interrupt(&mut self, by_user: bool, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
+        if by_user {
+            self.shared.forget_resume(&self.thread);
+        }
         let Some(turn) = self.turn.as_mut() else {
             // The start that this ended left its messages in the queue.
             if by_user {
@@ -2714,6 +2719,7 @@ impl Actor {
 
     async fn on_close(&mut self, reason: &str) {
         self.shared.broker.deny_all(&self.thread, reason);
+        self.shared.forget_resume(&self.thread);
         self.deferred.clear();
         let had_session = self.adapter.is_some();
         self.stop_session().await;
@@ -2755,6 +2761,7 @@ impl Actor {
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there.
         self.close_questions();
+        self.shared.forget_resume(&self.thread);
         self.refresh_status();
         self.flush();
         Ok(TerminalHandoff { cell_command: HandoffCommand::Resume, provider: thread.provider, session_id, cwd: thread.cwd })
@@ -2973,6 +2980,7 @@ impl Actor {
         self.count_answer(&turn);
         self.refresh_status();
         self.snapshot_diagnostics();
+        self.note_models();
         self.just_ended = Some(status.clone());
         if let Some(thread) = self.shared.index.get(&self.thread) {
             let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
@@ -2980,7 +2988,6 @@ impl Actor {
         }
     }
 
-        self.note_models();
     /// `input` as a queued message. A message of the user starts its turn as `queue`, every other one keeps its origin.
     fn queued(&mut self, input: UserInput, origin: TurnOrigin) -> QueuedMessage {
         let id = uuid::Uuid::new_v4().to_string();
@@ -3878,6 +3885,12 @@ impl Actor {
                     turn.shown.files.extend(media.source_path.clone());
                 }
             }
+        }
+        // The thread goes on, or the user went on without the turn that met the limit.
+        if matches!(event, ThreadEvent::TurnStarted { .. })
+            || self.turn.is_none() && matches!(event, ThreadEvent::UserMessage { .. })
+        {
+            self.shared.forget_resume(&self.thread);
         }
         match &event {
             ThreadEvent::ItemCompleted { item } => self.note_agent_message(&item.body, now),
