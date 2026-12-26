@@ -296,8 +296,8 @@ describe('panel helpers', () => {
       file('d', '?', '?', { untracked: true, staged: false, unstaged: false }), file('e', 'U', 'U', { conflict: true, staged: false, unstaged: false }),
     ]);
     expect(groups.staged.map((f) => f.path)).toEqual(['a', 'c']);
-    expect(groups.unstaged.map((f) => f.path)).toEqual(['a', 'b']);
-    expect(groups.untracked.map((f) => f.path)).toEqual(['d']);
+    // What is not added yet is one group, new files too.
+    expect(groups.changed.map((f) => f.path)).toEqual(['a', 'b', 'd']);
     expect(groups.conflict.map((f) => f.path)).toEqual(['e']);
   });
 

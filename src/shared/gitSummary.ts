@@ -14,7 +14,7 @@ export function gitDoneText(tr: Tr, action: string, { summary }: GitOpResult): s
         ? tr('Pobrane commity: {commits}', { commits: summary.commits })
         : tr('Pobrane commity: {commits}, zmienione pliki: {files}', { commits: summary.commits, files: summary.files });
     case 'fetched':
-      if (summary.behind) return tr('Nowe commity: {count}. Pobierzesz je przez Pull.', { count: summary.behind });
+      if (summary.behind) return tr('Nowe commity: {count}.', { count: summary.behind });
       if (!summary.updated) return tr('Nic nowego.');
       return summary.behind === 0 ? tr('Twoja gałąź jest aktualna. Nowości są tylko w innych gałęziach lub tagach.') : tr('Pobrano nowości ze zdalnego repozytorium.');
     case 'pushed':

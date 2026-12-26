@@ -9,13 +9,6 @@ export const gitSummaryMessages = {
     'Commits récupérés : {commits}, fichiers modifiés : {files}',
     'Commits recebidos: {commits}, ficheiros alterados: {files}',
   ],
-  'Nowe commity: {count}. Pobierzesz je przez Pull.': [
-    'New commits: {count}. Pull to get them.',
-    'Neue Commits: {count}. Mit Pull holst du sie.',
-    'Commits nuevos: {count}. Haz Pull para traerlos.',
-    'Nouveaux commits : {count}. Faites un Pull pour les récupérer.',
-    'Commits novos: {count}. Faça Pull para os receber.',
-  ],
   'Nic nowego.': ['Nothing new.', 'Nichts Neues.', 'Nada nuevo.', 'Rien de nouveau.', 'Nada de novo.'],
   'Twoja gałąź jest aktualna. Nowości są tylko w innych gałęziach lub tagach.': [
     'Your branch is up to date. Only other branches or tags have changes.',

@@ -57,9 +57,14 @@ async function check({ name, height, files, keepsHeight }) {
     if (keepsHeight && Math.abs(r.history.h - SAVED_HISTORY) > 1) problems.push(`the history lost its saved height (${r.history.h} px)`);
     if (problems.length) throw new Error(`${name}: ${problems.join('; ')} ${JSON.stringify(r)}`);
 
+    const toggleChanges = async () => {
+      await app.click(tid('git-more'));
+      await app.until(`!!document.querySelector('[data-action="show-changes"]')`, 'git menu');
+      await app.click('[data-action="show-changes"]');
+    };
     // Changes collapsed: the history fills the rest of the panel (the saved height is not applied), its rows fill the list
     // down to the bottom (the row window re-measures), and scrolled to the end the last commit shows.
-    await app.click(tid('git-changes-head'));
+    await toggleChanges();
     await app.until(`!!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes collapsed');
     await sleep(400);
     const fill = () => app.evaluate(`(() => {
@@ -87,7 +92,7 @@ async function check({ name, height, files, keepsHeight }) {
     if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-collapsed-changes-${height}-end.png`);
 
     // Changes expanded again: the saved split comes back.
-    await app.click(tid('git-changes-head'));
+    await toggleChanges();
     await app.until(`!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes expanded');
     await sleep(400);
     const back = await app.evaluate(`Math.round(document.querySelector(${js(tid('git-history'))}).getBoundingClientRect().height)`);

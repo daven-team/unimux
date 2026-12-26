@@ -444,6 +444,35 @@ async fn pull_refuses_diverged_branches_and_push_never_forces_or_runs_without_a_
     assert_eq!(lab.sh(&clone, &["rev-parse", "HEAD"]), before);
     assert_eq!(lab.sh(&clone, &["status", "--porcelain"]).trim(), "");
 
+    // Asked to join them (the one button that gets and sends): a merge commit, and the push goes through.
+    ok(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await;
+    assert_eq!(lab.sh(&clone, &["rev-list", "--count", "--merges", "HEAD"]).trim(), "1");
+    assert_eq!(ok(&git, &clone, "status", json!({})).await["behind"], 0);
+    push_now(&git, &clone, None).await.unwrap();
+
+    // The same place changed on both sides: nothing is left half done, and what was not committed yet is still there.
+    let (_, clone, other) = lab.remote_pair("conflict");
+    lab.commit_file(&other, "a.txt", "theirs\n", "theirs");
+    lab.sh(&other, &["push", "-q", "origin", "main"]);
+    lab.commit_file(&clone, "a.txt", "ours\n", "ours");
+    write(&clone, "draft.txt", "draft\n");
+    let before = lab.sh(&clone, &["rev-parse", "HEAD"]);
+    let (failed, message) = call(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await.unwrap_err();
+    assert_eq!((failed, message.as_str()), (GitErrorCode::Failed, unimux_git::ops::MERGE_CONFLICT));
+    assert_eq!(lab.sh(&clone, &["rev-parse", "HEAD"]), before);
+    assert_eq!(lab.sh(&clone, &["status", "--porcelain"]).trim(), "?? draft.txt");
+    assert_eq!(std::fs::read_to_string(clone.join("a.txt")).unwrap().trim(), "ours");
+
+    // A merge the user is in the middle of stays theirs.
+    lab.sh(&clone, &["config", "merge.conflictStyle", "merge"]);
+    let _ =
+        std::process::Command::new("git").args(["merge", "origin/main"]).current_dir(&clone).env_clear().envs(&lab.env).output();
+    assert!(call(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await.is_err());
+    assert!(
+        lab.sh(&clone, &["status", "--porcelain"]).contains("AA a.txt")
+            || lab.sh(&clone, &["status", "--porcelain"]).contains("UU a.txt")
+    );
+
     // 'pushes to the confirmed target only and never forces'
     let (bare, clone, other) = lab.remote_pair("push");
     lab.commit_file(&clone, "p.txt", "p\n", "to push");

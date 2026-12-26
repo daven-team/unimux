@@ -37,6 +37,8 @@ pub const NOT_UNTRACKED: &str = "To nie jest nieśledzony plik tego repozytorium
 pub const PUSH_NEEDS_BRANCH: &str = "Push wymaga gałęzi z co najmniej jednym commitem.";
 pub const NO_PUSH_REMOTE: &str = "Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.";
 pub const PUSH_TARGET_CHANGED: &str = "Cel push zmienił się od ostatniego odświeżenia. Odśwież panel i spróbuj ponownie.";
+pub const MERGE_CONFLICT: &str =
+    "Te same miejsca zmieniono u Ciebie i na serwerze. Nic się nie zmieniło, połącz gałęzie w terminalu (git pull).";
 pub const NOTHING_STAGED: &str = "Nic nie jest dodane do commita. Dodaj najpierw pliki.";
 pub const DIRTY: &str = "Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.";
 pub const NO_SUCH_BRANCH: &str = "Nie ma takiej gałęzi.";
@@ -626,16 +628,38 @@ impl Git {
         .await
     }
 
-    /// `pull(dir, requestId, scope)`: fast-forward only; never a merge commit, never a rebase, stops when the branches diverged.
-    pub async fn pull(&self, dir: &str, request_id: &str, scope: Option<&str>) -> GitResult<GitOpResult> {
+    /// `pull(dir, requestId, scope, merge)`: fast-forward only, it stops when the branches diverged; with `merge` they are
+    /// joined by a merge commit, or stay as they were when the same places changed. Never a rebase.
+    pub async fn pull(&self, dir: &str, request_id: &str, scope: Option<&str>, merge: bool) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
-            let args = ["pull", "--ff-only", "--no-rebase", "--no-edit"];
+            let args = ["pull", if merge { "--ff" } else { "--ff-only" }, "--no-rebase", "--no-edit"];
             let before = self.commit_of(&root, "HEAD").await;
-            let done = op_message(&self.network(&root, &args, timeout, true).await?, "OK");
-            Ok(GitOpResult { summary: self.pulled(&root, before).await, ..done })
+            // A merge the user is in the middle of is theirs: git refuses the pull and nothing ends it here.
+            let is_ours = merge && matches!(self.commit_of(&root, "MERGE_HEAD").await, Ok(None));
+            let out = match self.network(&root, &args, timeout, true).await {
+                Err(failure) if is_ours => return Err(self.unmerge(&root, failure).await),
+                out => out?,
+            };
+            Ok(GitOpResult { summary: self.pulled(&root, before).await, ..op_message(&out, "OK") })
         })
         .await
+    }
+
+    /// Takes back a merge that stopped half way, so a pull either worked or changed nothing; says why it stopped.
+    async fn unmerge(&self, root: &str, failure: GitFailure) -> GitFailure {
+        if !matches!(self.commit_of(root, "MERGE_HEAD").await, Ok(Some(_))) {
+            return failure;
+        }
+        let conflicts = self.run(root, &["ls-files", "--unmerged"], &self.read_options()).await;
+        let timeout = self.options().read_timeout;
+        if let Err(stuck) = self.run(root, &["merge", "--abort"], &self.write_options(timeout)).await {
+            return stuck;
+        }
+        match conflicts {
+            Ok(out) if !out.stdout.trim().is_empty() => GitFailure::new(GitErrorCode::Failed, MERGE_CONFLICT),
+            _ => failure,
+        }
     }
 
     /// `push(dir, req, scope)`: the current branch to the target the status showed; the remote, branch and URL id the user

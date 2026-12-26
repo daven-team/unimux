@@ -11,7 +11,7 @@ describe('the sentence after a Git action', () => {
     expect(say({ kind: 'pulled', commits: 12, files: 2453 })).toBe('Pobrane commity: 12, zmienione pliki: 2453');
     expect(say({ kind: 'pulled', commits: 12, files: null })).toBe('Pobrane commity: 12');
     expect(say({ kind: 'pulled', commits: 0, files: 0 })).toBe('Wszystko aktualne.');
-    expect(say({ kind: 'fetched', updated: true, behind: 3 })).toBe('Nowe commity: 3. Pobierzesz je przez Pull.');
+    expect(say({ kind: 'fetched', updated: true, behind: 3 })).toBe('Nowe commity: 3.');
     expect(say({ kind: 'fetched', updated: false, behind: 0 })).toBe('Nic nowego.');
     expect(say({ kind: 'fetched', updated: false, behind: null })).toBe('Nic nowego.');
     expect(say({ kind: 'fetched', updated: true, behind: 0 })).toContain('Twoja gałąź jest aktualna.');

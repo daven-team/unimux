@@ -321,6 +321,9 @@ pub struct GitMutation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
     pub request_id: String,
+    /// Only a pull has it: both sides have something new, so they are joined.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub merge: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -721,10 +724,14 @@ pub fn validate_git_request(channel: GitChannel, input: &Value, windows: bool) -
             };
             Ok(GitRequest::Diff(GitDiffRequest { worktree, source, path, old_path, hash }))
         }
-        GitChannel::Fetch | GitChannel::Pull | GitChannel::TrustGrant | GitChannel::TrustRevoke => match request_id() {
-            Some(request_id) => Ok(GitRequest::Mutation(GitMutation { worktree, request_id })),
-            None => invalid(),
-        },
+        GitChannel::Fetch | GitChannel::Pull | GitChannel::TrustGrant | GitChannel::TrustRevoke => {
+            let is_pull = channel == GitChannel::Pull;
+            let Some(request_id) = request_id() else { return invalid() };
+            if is_pull && bad_flag(input, "merge") {
+                return invalid();
+            }
+            Ok(GitRequest::Mutation(GitMutation { worktree, request_id, merge: is_pull && flag(input, "merge") }))
+        }
         GitChannel::Push => {
             let Some(request_id) = request_id() else { return invalid() };
             let (Some(remote), Some(branch), Some(url_id)) = (

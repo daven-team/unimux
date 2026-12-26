@@ -8,7 +8,7 @@ import {
   baseName, buildChangeTree, commitPlan, CONFLICT_LETTER, dirName, groupChanges, hasCommittable, letterOf, newRequestId, sortChanges,
   type ChangeGroup, type ChangeNode, type ChangesSort, type ChangesView, type Letter,
 } from '../../../shared/gitUi';
-import { Badge, Button, Icon, IconButton, openMenuAt, Textarea } from '../ui';
+import { Button, Icon, IconButton, openMenuAt, Textarea } from '../ui';
 import { FileIcon } from './FileIcon';
 import { matchesShortcut, titleWithShortcut, useShortcutText } from '../shortcuts';
 import './gitPanel.css';
@@ -32,8 +32,6 @@ interface Props {
   editPath(file: GitFileChange): string | null;
   view: ChangesView;
   sort: ChangesSort;
-  /** The right end of the Changes header: the branch switcher (and the conflict count). */
-  branch?: ReactNode;
   /**
    * Shown in the place of the Commit button when given, e.g. a "Publish" action while there is nothing to commit and no remote.
    * The panel decides when; without it the Commit button (with its menu) is shown.
@@ -41,16 +39,15 @@ interface Props {
   commitSlot?: ReactNode;
   /** Push after a commit ("Commit and push" in the Commit button's menu); absent while the branch has nowhere to push. */
   onPush?(): Promise<void>;
-  /** The section is expanded; the panel keeps it, so the history can take the whole height while it is collapsed. */
+  /** The changes show; hidden, the history takes the whole height of the panel. */
   open: boolean;
-  onToggle(): void;
 }
 
 /** The message box grows with the text up to this many lines, then scrolls. */
 const MESSAGE_ROWS = 6;
 
-/** The Changes section: a Cursor-like pane with the commit box and the files grouped as conflicts, staged, changed and untracked. */
-export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, branch, commitSlot, onPush, open, onToggle }: Props) {
+/** The changes: the commit box, and the files as conflicts, what the commit takes, and what it does not. */
+export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, commitSlot, onPush, open }: Props) {
   const { tr } = useI18n();
   useShortcutText(); // the commit shortcut in the tooltips and the placeholder follows the settings
   const message = useCommitDraft(projectId, opts.worktree);
@@ -67,7 +64,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   const pathsOf = (files: GitFileChange[]) => files.flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]));
 
   /**
-   * The Commit button, its shortcut and the check mark of the header: commits what is staged; without a message it asks for one,
+   * The Commit button and its shortcut: commits what is staged; without a message it asks for one,
    * without staged files it offers to add everything first, never while conflicts are left. `andPush` pushes afterwards (with the
    * usual confirmation).
    */
@@ -93,15 +90,16 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   ]);
 
   const letterOfGroup = (id: ChangeGroup, file: GitFileChange): Letter => (id === 'conflict' ? CONFLICT_LETTER : id === 'staged' ? letterOf(file.x) : letterOf(file.untracked ? '?' : file.y));
+  const sourceOf = (id: ChangeGroup, file: GitFileChange): Source => (id === 'staged' ? 'staged' : file.untracked ? 'untracked' : 'working');
 
   const group = (id: ChangeGroup, title: string, files: GitFileChange[]) => {
     if (!files.length) return null;
-    const source: Source = id === 'staged' ? 'staged' : id === 'untracked' ? 'untracked' : 'working';
     const letterFor = (file: GitFileChange): string => letterOfGroup(id, file).letter;
     const stageLabel = id === 'staged' ? tr('Usuń z commita') : tr('Dodaj do commita');
     const stageIcon = id === 'staged' ? 'minus' as const : 'plus' as const;
     const fileRow = (file: GitFileChange, depth: number, tree: boolean) => {
       const letter = letterOfGroup(id, file);
+      const source = sourceOf(id, file);
       const folder = file.path.endsWith('/');
       const editable = editPath(file);
       return (
@@ -112,7 +110,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
           role="button"
           tabIndex={0}
-          style={tree ? { paddingLeft: 24 + depth * 12 } : undefined}
+          style={tree ? { paddingLeft: 20 + depth * 12 } : undefined}
           title={file.origPath ? `${file.origPath} → ${file.path}` : file.path}
           onClick={(e) => onOpen(file, source, e.detail >= 2)}
           onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(file, source); }}
@@ -139,7 +137,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       const open = !closed.has(key);
       return (
         <div key={key}>
-          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 8 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
+          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 4 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
             <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
             <span className="git-file-name">{node.name}</span>
           </div>
@@ -161,7 +159,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
               <IconButton size="sm" icon={stageIcon} label={bulk.label} disabled={busy} onClick={(e) => { e.stopPropagation(); bulk.onClick(); }} />
             </span>
           )}
-          <Badge tone={id === 'conflict' ? 'danger' : 'neutral'} className="git-count">{files.length}</Badge>
+          <span className={id === 'conflict' ? 'git-count is-danger' : 'git-count'}>{files.length}</span>
         </div>
         {!shut && (view === 'tree' ? renderNodes(buildChangeTree(files), 0) : sortChanges(files, sort, letterFor).map((file) => fileRow(file, 0, false)))}
       </div>
@@ -174,15 +172,14 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     <div data-testid="git-changes-body" className="git-changes-body">
       {group('conflict', tr('Konflikty'), groups.conflict)}
       {group('staged', tr('Do zatwierdzenia'), groups.staged)}
-      {group('unstaged', tr('Niedodane'), groups.unstaged)}
-      {group('untracked', tr('Nieśledzone'), groups.untracked)}
+      {group('changed', tr('Zmiany'), groups.changed)}
       {status.truncated && <p className="git-note">{tr('Pokazano pierwsze {count} zmian.', { count: status.files.length })}</p>}
     </div>
   ), [groups, status.truncated, status.files.length, view, sort, closed, folded, busy, writable, tr, onOpen, onMenu, editPath, run, projectId, opts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commitButton = (
     <div className="git-split">
-      <Button variant="primary" icon="check" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>{tr('Commit')}</Button>
+      <Button variant="primary" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(tr('Zatwierdź dodane pliki'), 'git.commit')}>{tr('Commit')}</Button>
       {onPush && (
         <Button variant="primary" icon="chevron-down" className="git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu" />
       )}
@@ -191,16 +188,6 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   return (
     <section data-testid="git-changes" data-state={open ? 'open' : 'collapsed'} className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
-      <div data-testid="git-changes-head" className="git-pane-head with-branch is-toggle" onClick={onToggle}>
-        <Button variant="ghost" size="sm" icon={open ? 'chevron-down' : 'chevron-right'} className="git-pane-toggle" aria-expanded={open}>{tr('Zmiany')}</Button>
-        <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>
-          {/* Only with the section open: the message it commits (or asks for) is in the box below. */}
-          {open && writable && committable && (
-            <IconButton size="sm" icon="check" className="git-hover-action" disabled={busy} onClick={() => void commitNow()} label={titleWithShortcut(tr('Zatwierdź zmiany (commit)'), 'git.commit')} />
-          )}
-          {branch}
-        </span>
-      </div>
       {open && writable && (
         <div data-testid="git-message-box" className="git-commit-box">
           <Textarea

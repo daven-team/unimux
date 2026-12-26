@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatAgo } from '../../../shared/i18n';
 import { GIT_LOG_PAGE, layoutGraph, type GitCommit, type GitCommitDetails, type GitRef, type GraphRow } from '../../../shared/git';
 import type { Language } from '../../../shared/languages';
@@ -18,15 +18,15 @@ const OVERSCAN = 12;
 
 /**
  * `historyKey` changes when HEAD or the branches moved (the list then starts again); `initial`: the repository has no commit yet;
- * `actions`: the repository buttons of the header (fetch, pull, push, refresh, more), kept there like Cursor's graph header.
+ * `all`: the commits of every branch, not only of the current one.
  */
 interface Props {
   projectId: string; historyKey: string; initial: boolean; opts: { worktree?: string }; nonce: number;
-  collapsed?: boolean; onToggle?(): void; height?: number | null; actions?: ReactNode;
+  all: boolean; collapsed?: boolean; onToggle?(): void; height?: number | null;
 }
 
-/** The History section: commits in pages of 50 (loaded while scrolling), a thin graph, filters, and the details of one commit. */
-export function GitHistory({ projectId, historyKey, initial, opts, nonce, collapsed = false, onToggle, height = null, actions }: Props) {
+/** The History section: commits in pages of 50 (loaded while scrolling), a thin graph, a search, and the details of one commit. */
+export function GitHistory({ projectId, historyKey, initial, opts, nonce, all, collapsed = false, onToggle, height = null }: Props) {
   const { tr, language, errorText } = useI18n();
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -35,7 +35,8 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
   /** The text of the search field, kept while a commit's details are shown (the field itself is HistorySearch). */
   const searchText = useRef('');
   const [query, setQuery] = useState('');
-  const [all, setAll] = useState(false);
+  const [isSearching, setSearching] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState<GitCommit | null>(null);
   const sequence = useRef(0);
   const loadingMore = useRef(false);
@@ -105,7 +106,9 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
   const sized = !collapsed && !!height;
   const sizeStyle = sized ? { flex: `0 1 ${height}px` } : undefined;
 
-  if (selected) return <GitCommitView projectId={projectId} commit={selected} opts={opts} actions={actions} sized={sized} style={sizeStyle} onBack={() => setSelected(null)} />;
+  const endSearch = () => { setSearching(false); searchText.current = ''; setQuery(''); };
+
+  if (selected) return <GitCommitView projectId={projectId} commit={selected} opts={opts} sized={sized} style={sizeStyle} onBack={() => setSelected(null)} />;
 
   return (
     <section data-testid="git-history" data-state={collapsed ? 'collapsed' : 'open'} className={`git-history ${collapsed ? 'collapsed' : sized ? 'sized' : ''}`} aria-label={tr('Historia')} style={sizeStyle}>
@@ -115,12 +118,11 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
           ? <Button variant="ghost" size="sm" icon={collapsed ? 'chevron-right' : 'chevron-down'} className="git-pane-toggle" aria-expanded={!collapsed} title={collapsed ? tr('Rozwiń historię') : tr('Zwiń historię')}>{tr('Historia')}</Button>
           : <span className="git-pane-title">{tr('Historia')}</span>}
         <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>
-          {!collapsed && <IconButton size="sm" icon="branch" pressed={all} label={tr('Pokaż commity wszystkich gałęzi')} onClick={() => setAll((v) => !v)} />}
-          {actions}
+          {!collapsed && <IconButton ref={searchButton} icon="search" size="sm" testId="git-search-open" label={tr('Szukaj w historii')} aria-expanded={isSearching} onClick={() => { if (isSearching) endSearch(); else setSearching(true); }} />}
         </span>
       </div>
       {!collapsed && <>
-      <HistorySearch initial={searchText.current} onText={(text) => { searchText.current = text; }} onQuery={setQuery} />
+      {isSearching && <HistorySearch initial={searchText.current} onText={(text) => { searchText.current = text; }} onQuery={setQuery} onClose={() => { endSearch(); searchButton.current?.focus(); }} />}
       <div
         ref={logRef}
         data-testid="git-log"
@@ -144,7 +146,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, collap
 }
 
 /** The search field: its text lives here, so typing re-renders only the field; the query follows 300 ms after the last key. */
-function HistorySearch({ initial, onText, onQuery }: { initial: string; onText(text: string): void; onQuery(query: string): void }) {
+function HistorySearch({ initial, onText, onQuery, onClose }: { initial: string; onText(text: string): void; onQuery(query: string): void; onClose(): void }) {
   const { tr } = useI18n();
   const [search, setSearch] = useState(initial);
   useEffect(() => {
@@ -154,7 +156,8 @@ function HistorySearch({ initial, onText, onQuery }: { initial: string; onText(t
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="git-search">
-      <SearchField data-testid="git-search" value={search} placeholder={tr('Szukaj w opisach commitów…')} aria-label={tr('Szukaj w opisach commitów…')} onChange={setSearch} />
+      <SearchField data-testid="git-search" autoFocus={!initial} value={search} placeholder={tr('Szukaj w historii')} aria-label={tr('Szukaj w historii')} onChange={setSearch}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }} />
     </div>
   );
 }
@@ -192,7 +195,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
           <span className="git-subject-text">{commit.subject}</span>
           <span className="git-chips">
             {shown.map((ref) => <RefChip key={`${ref.kind}:${ref.name}`} gitRef={ref} />)}
-            {more > 0 && <Badge title={tr('Pokaż commity wszystkich gałęzi')}>+{more}</Badge>}
+            {more > 0 && <Badge title={commit.refs.map((ref) => ref.name).join('\n')}>+{more}</Badge>}
           </span>
         </div>
       </div>
@@ -203,12 +206,12 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
 /** A branch or tag of a commit: local branches and tags show their name, remote ones only a cloud (the name is in the tooltip). */
 function RefChip({ gitRef }: { gitRef: GitRef }) {
   if (gitRef.kind === 'remote') return <Icon name="cloud" size={12} className="git-ref-remote" title={gitRef.name} />;
-  return <Chip tone={gitRef.current ? 'ok' : gitRef.kind === 'tag' ? 'warning' : 'neutral'} icon={gitRef.kind === 'tag' ? 'tag' : 'branch'} className="git-ref" title={gitRef.name}>{gitRef.name}</Chip>;
+  return <Chip tone={gitRef.current ? 'ok' : gitRef.kind === 'tag' ? 'warning' : 'neutral'} icon={gitRef.kind === 'tag' ? 'tag' : 'branch'} className={gitRef.current ? 'git-ref is-current' : 'git-ref'} title={gitRef.name}>{gitRef.name}</Chip>;
 }
 
-/** One commit: message, stats and its files (a click on a file opens the diff). The header keeps the repository buttons. */
-function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack }: {
-  projectId: string; commit: GitCommit; opts: { worktree?: string }; actions?: ReactNode; sized: boolean; style?: CSSProperties; onBack(): void;
+/** One commit: message, stats and its files (a click on a file opens the diff). */
+function GitCommitView({ projectId, commit, opts, sized, style, onBack }: {
+  projectId: string; commit: GitCommit; opts: { worktree?: string }; sized: boolean; style?: CSSProperties; onBack(): void;
 }) {
   const { tr, language, errorText } = useI18n();
   const [details, setDetails] = useState<GitCommitDetails | null>(null);
@@ -228,7 +231,6 @@ function GitCommitView({ projectId, commit, opts, actions, sized, style, onBack 
     <section data-testid="git-details" className={`git-history git-details${sized ? ' sized' : ''}`} aria-label={tr('Szczegóły commita')} style={style}>
       <div className="git-pane-head is-toggle" onClick={onBack}>
         <Button variant="ghost" size="sm" icon="chevron-left" className="git-pane-toggle">{tr('Historia')}</Button>
-        {actions && <span className="git-pane-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}
       </div>
       <div className="git-details-body">
         <div className="git-details-subject">{commit.subject}</div>

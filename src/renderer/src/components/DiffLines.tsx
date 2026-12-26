@@ -1,8 +1,9 @@
 // The lines of a unified diff (the Git diff and the save-conflict diff) with the find widget: Ctrl+F searches every line, the
-// removed and the added side alike, marks the matches and scrolls to the current one.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+// removed and the added side alike, marks the matches and scrolls to the current one. A head above them can go from change to change.
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { GIT_DIFF_LINES, parseUnifiedDiff, type DiffLine } from '../../../shared/git';
 import type { ItemMatch } from '../../../shared/findItems';
+import { changeStarts } from '../../../shared/gitUi';
 import { visibleText } from '../dashboard/scriptText';
 import { ItemText, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
@@ -21,7 +22,10 @@ export function useUnifiedDiff(text: string, first: number, whole = false) {
   return { shown, width, total: lines.length, more: shown.length < lines.length, cut, showMore: () => setLimit(limit + GIT_DIFF_LINES) };
 }
 
-export function DiffLines({ lines, width, label, finder, children }: { lines: readonly DiffLine[]; width: number; label: string; finder?: FileFinder; children?: ReactNode }) {
+/** Goes to the next (1) or the previous (-1) change and says which one it is, counted from 1. */
+export type ChangeStepper = RefObject<((way: 1 | -1) => number) | null>;
+
+export function DiffLines({ lines, width, label, finder, stepper, children }: { lines: readonly DiffLine[]; width: number; label: string; finder?: FileFinder; stepper?: ChangeStepper; children?: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
   const texts = useMemo(() => lines.map((line) => visibleText(line.text)), [lines]);
   const find = useItemFind(texts, {
@@ -46,6 +50,24 @@ export function DiffLines({ lines, width, label, finder, children }: { lines: re
     },
   });
   useFileFinder(finder, find.open);
+  useEffect(() => {
+    if (!stepper) return;
+    const starts = changeStarts(lines);
+    let at = -1;
+    stepper.current = (way) => {
+      const box = scroller.current;
+      if (!box || !starts.length) return 0;
+      const view = box.getBoundingClientRect();
+      const top = (i: number): number => box.querySelector(`[data-line="${starts[i]}"]`)!.getBoundingClientRect().top;
+      // From the change last gone to while it is still on screen, else from what is.
+      if (at >= 0 && top(at) >= view.top && top(at) <= view.bottom) at += way;
+      else { const next = starts.findIndex((_, i) => top(i) >= view.top); at = way === 1 ? (next < 0 ? starts.length : next) : (next < 0 ? starts.length : next) - 1; }
+      at = Math.min(starts.length - 1, Math.max(0, at));
+      box.querySelector(`[data-line="${starts[at]}"]`)!.scrollIntoView({ block: 'center' });
+      return at + 1;
+    };
+    return () => { stepper.current = null; };
+  }, [lines, stepper]);
   return (
     <div className="find-host" onKeyDown={find.onKeyDown}>
       <div ref={scroller} data-testid="git-diff" className="git-diff" role="table" tabIndex={0} aria-label={label} style={{ ['--ln' as string]: `${width}ch` }}>
