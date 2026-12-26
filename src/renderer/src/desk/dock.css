@@ -1,13 +1,77 @@
-#view { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); }
-.is-tucked #view { visibility: hidden; }
-.is-tucked #shape path { fill: var(--text-muted); stroke: none; }
-.seat, .tool { position: relative; flex: none; width: 40px; height: 40px; border-radius: var(--radius-lg); }
-.seat > .mark, .tool > .mark {
-  position: absolute; right: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1));
-  outline: 2px solid var(--surface-chrome); outline-offset: 0; border-radius: var(--radius-sm); background-color: var(--surface-chrome);
+/* The dock. Its sizes are in `unimux-app/src/desk/life.rs` too: 56 px wide, 48 px for a face, 12 px above the first and below
+   the last one (the free part it is pulled by), 12 px for the line, and the 16 px of the curves into the edge at both ends. */
+#panel { --slide: 150ms; position: fixed; inset: 0; transition: transform var(--slide) var(--ease-standard), clip-path var(--slide) var(--ease-standard); }
+#panel.is-still { transition: none; }
+#view {
+  position: absolute; right: 0; width: 56px; height: 100%; padding: 28px 0;
+  display: flex; flex-direction: column; align-items: center;
 }
-.seat > .count, .tool > .count { background-color: var(--text-secondary); }
+.is-left #view { right: auto; left: 0; }
+#view[hidden], #note[hidden] { display: none; }
+
+.seat, .tool, .line { position: relative; flex: none; width: 56px; height: 48px; }
+.picture { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); }
+.seat .picture::before {
+  content: ''; position: absolute; inset: -3px; border-radius: var(--radius-lg);
+}
+.seat:hover .picture::before { background: var(--surface-active); }
+.seat .face { position: relative; }
+.picture > .mark, .picture > .provider {
+  position: absolute; bottom: -2px; border-radius: 50%; background-color: var(--surface-chrome); box-shadow: 0 0 0 2px var(--surface-chrome);
+}
+.picture > .mark { right: -2px; }
+.picture > .count { border-radius: var(--radius-sm); background-color: var(--text-secondary); }
+.provider { left: -2px; width: 12px; height: 12px; }
+
 .tool { color: var(--text-secondary); font-weight: var(--weight-semibold); }
-.tool:hover { background: var(--surface-hover); color: var(--text-primary); }
-.tool:active, .seat:active { background: var(--surface-active); }
-.tool > svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tool:hover { color: var(--text-primary); }
+.tool:hover .picture { background: var(--surface-hover); }
+.tool:active .picture { background: var(--surface-active); }
+.picture > svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+.terminals .picture { width: 34px; height: 34px; background: var(--surface-field); }
+.terminals:hover .picture { background: var(--surface-track); }
+.terminals .mark { right: -5px; bottom: -5px; }
+
+.line { height: 12px; }
+.line .picture { display: none; }
+.line::after { content: ''; position: absolute; top: 5px; left: 16px; width: 24px; height: 1px; background: var(--border-subtle); }
+
+/* The free ends: what they are for shows when the pointer is there, and nothing makes room for it. */
+.grip, .menu { position: absolute; left: 8px; width: 40px; height: 16px; opacity: 0; }
+.grip { top: 16px; }
+.menu { bottom: 16px; }
+.menu .picture { width: 32px; height: 14px; border-radius: var(--radius-xs); }
+.menu .picture > svg { stroke-width: 2; }
+.grip .picture { display: none; }
+.grip::after { content: ''; position: absolute; top: 6px; left: 12px; width: 16px; height: 3px; border-radius: var(--radius-pill); background: var(--text-muted); }
+#view:hover .grip, #view:hover .menu { opacity: 1; }
+
+/* A face in the hand, and the others out of its way. */
+.is-pulled, .is-pulled button { cursor: grabbing; }
+.is-pulled .grip { opacity: 1; }
+.is-sorted .seat { transition: transform var(--dur-fast) var(--ease-standard); }
+.is-sorted .seat.is-held { z-index: 1; transition: none; }
+
+/* Behind the edge. The window is cut to a small grey handle, or to the face that looks out by 24 px; its mark is on the side one can see. */
+[data-mode='handle'] #view { visibility: hidden; }
+[data-mode='handle'] #shape path { fill: var(--text-muted); stroke: none; }
+[data-mode='peek'] #view { transform: translateX(24px); }
+.is-left[data-mode='peek'] #view { transform: translateX(-24px); }
+[data-mode='peek'] #view > :not([data-peeking]) { visibility: hidden; }
+body:not(.is-left)[data-mode='peek'] .mark { right: auto; left: -2px; }
+[data-mode='peek'] .provider { display: none; }
+
+#note {
+  position: absolute; top: calc(50% - 38px); right: 64px; width: 216px; height: 76px; padding: 0 var(--space-6);
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--space-2);
+}
+.is-left #note { right: auto; left: 64px; }
+#note.is-alone { right: 8px; }
+.is-left #note.is-alone { left: 8px; }
+.hide { color: var(--text-secondary); padding: var(--space-1) 0; }
+.hide:hover { color: var(--text-primary); }
+
+@media (prefers-reduced-motion: reduce) {
+  #panel, .is-sorted .seat { transition: none; }
+}

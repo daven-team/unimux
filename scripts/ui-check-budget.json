@@ -100,7 +100,7 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "components/ProviderIcons.tsx": {
+    "components/providerMarks.ts": {
       "color": 2,
       "fontSize": 0,
       "radius": 0,
@@ -458,6 +458,7 @@
     "catalog/AgentEditor.tsx",
     "components/notes.css",
     "components/ProviderIcons.tsx",
+    "components/providerMarks.ts",
     "library/LibraryEditor.tsx",
     "models/ModelPicker.tsx",
     "providers/SignInDialog.tsx",
@@ -492,7 +493,7 @@
       "reason": ".mc-caption and .mc-caption-tip: the native caption strip must stay above everything, including every --z-* layer, and the tooltip of its buttons just under it"
     },
     {
-      "file": "components/ProviderIcons.tsx",
+      "file": "components/providerMarks.ts",
       "counter": "color",
       "max": 2,
       "reason": "vendor logo marks keep their brand colours"

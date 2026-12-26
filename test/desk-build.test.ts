@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, resolveConfig } from 'vite';
+import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..');
@@ -54,6 +55,17 @@ describe('the built pages of the desktop', () => {
     }
     expect([...page('desk-chat').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual(['./mc-bridge.js', expect.stringMatching(/^\.\/assets\/desk-chat-/)]);
     expect(readdirSync(out)).toContain('mc-bridge.js');
+  });
+
+  it('the dock finds a picture of every provider that has a mark, in its own colours', () => {
+    const pictures = readdirSync(out).filter((file) => /^provider-.*\.svg$/.test(file));
+    expect(pictures.sort()).toEqual(BUILTIN_PROVIDER_IDS.map((id) => `provider-${id}.svg`).sort());
+    for (const file of pictures) {
+      const svg = readFileSync(join(out, file), 'utf8');
+      expect(svg, file).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+      expect(svg, file).toMatch(/fill="#[0-9a-f]{3,6}"/i);
+      expect(svg, file).not.toMatch(/var\(|style=/);
+    }
   });
 
   it('the main window is built without them, before them, and keeps its files', async () => {
