@@ -421,7 +421,7 @@ fn signals(facts: &Facts) -> Vec<Signal> {
         } else {
             (IslandKind::Failed, State::Failed, "Błąd")
         };
-        let text = run.text.as_deref().map(|text| mask(text)).unwrap_or_default();
+        let text = run.text.as_deref().map(mask).unwrap_or_default();
         Signal {
             key: format!("run:{}:{word}:{}", run.id, run.step),
             source: Source::Run(run.id.clone()),
@@ -908,7 +908,7 @@ impl Island {
                 None
             }
             None => {
-                let unread = self.items.iter().filter(|item| item.signal.kind == IslandKind::Ready && !item.is_seen).next_back();
+                let unread = self.items.iter().rfind(|item| item.signal.kind == IslandKind::Ready && !item.is_seen);
                 if let Some(item) = unread {
                     return Some(Deed::Open(item.signal.target.clone()));
                 }

@@ -176,10 +176,10 @@ fn every_other_question_is_answered_in_unimux() {
 fn an_answer_needs_the_same_request_and_its_option() {
     let asked = open(command("ls"));
     let decision = |id: &str| ApprovalDecision { option_id: id.into(), ..Default::default() };
-    assert!(still_waits(&[asked.clone()], &asked, &decision("allowOnce")));
-    assert!(still_waits(&[asked.clone()], &asked, &decision("deny")));
+    assert!(still_waits(std::slice::from_ref(&asked), &asked, &decision("allowOnce")));
+    assert!(still_waits(std::slice::from_ref(&asked), &asked, &decision("deny")));
     for id in ["allowSession", "nothing", ""] {
-        assert!(!still_waits(&[asked.clone()], &asked, &decision(id)), "{id}");
+        assert!(!still_waits(std::slice::from_ref(&asked), &asked, &decision(id)), "{id}");
     }
     assert!(!still_waits(&[], &asked, &decision("allowOnce")), "answered in the app");
     assert!(!still_waits(&[open(command("rm x"))], &asked, &decision("allowOnce")), "the same number, another command");

@@ -98,7 +98,8 @@ fn whoever_comes_to_unimux_needs_no_notification() {
 
 #[test]
 fn without_an_island_it_pops_up_as_ever() {
-    let cases: [(&str, fn(&mut Desk)); 3] = [
+    type Case = (&'static str, fn(&mut Desk));
+    let cases: [Case; 3] = [
         ("off, hidden, a full screen, a dead page", |desk| desk.scene.may_show = false),
         ("unimux is in front", |desk| desk.scene.is_in_front = true),
         ("its window does not come", |desk| desk.scene.is_shown = false),
