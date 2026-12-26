@@ -9,7 +9,8 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
-use super::{ActionDef, AppActions, AppCall, ConfirmText, Said};
+use super::registry::RECEIVER_MAY_MORE;
+use super::{ActionDef, AppActions, AppCall, ConfirmText, Gate, Said};
 use crate::automation::OpError;
 use crate::tools::BoxFuture;
 
@@ -37,6 +38,7 @@ pub struct FakeApp {
     thread_project: Arc<Mutex<Option<String>>>,
     held: Arc<Mutex<Option<Arc<Notify>>>>,
     owed: Arc<AtomicBool>,
+    may_more: Arc<Mutex<Vec<String>>>,
 }
 
 impl Default for FakeApp {
@@ -59,6 +61,7 @@ impl FakeApp {
             thread_project: Arc::default(),
             held: Arc::default(),
             owed: Arc::default(),
+            may_more: Arc::default(),
         }
     }
     /// The next confirmations wait until the answer is let go.
@@ -80,6 +83,10 @@ impl FakeApp {
     /// The project of every Agent mode thread (`AppActions::thread_project`).
     pub fn threads_in(&self, project: &str) {
         *self.thread_project.lock() = Some(project.to_string());
+    }
+    /// These agents may do more than any other: a text for one is always asked about (`AppActions::about_receiver`).
+    pub fn may_more(&self, agents: &[&str]) {
+        *self.may_more.lock() = agents.iter().map(|agent| agent.to_string()).collect();
     }
     /// What the user answers to every confirmation.
     pub fn allow(&self, yes: bool) {
@@ -145,6 +152,17 @@ impl AppActions for FakeApp {
     }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {
         self.book.lock().records.push((cell.into(), group.into(), action.into(), target.into(), outcome.into()));
+    }
+    fn about_receiver(&self, _from: &str, to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
+        let may_more = self.may_more.lock().iter().any(|agent| agent == to);
+        let answer = match may_more {
+            true => (Gate::AlwaysConfirm, {
+                let target = question.target.clone();
+                question.note(RECEIVER_MAY_MORE, [("target", target)])
+            }),
+            false => (Gate::Confirm, question),
+        };
+        Box::pin(async move { answer })
     }
     /// Knows the thread `t1`, of the project `p`.
     fn thread_info(&self, thread: &str) -> BoxFuture<'static, Option<Value>> {

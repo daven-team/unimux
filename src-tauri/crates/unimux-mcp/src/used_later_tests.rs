@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::approval::APPROVAL_TOOL;
+use crate::apptools::more::TEAM_TOOLS;
 use crate::apptools::{APP_ACTIONS, Gate, asks};
 
 /// Who asks about the call at the time it is made. Codex asks about nothing but [`Now::Cli`], and Claude has its card for what is
@@ -94,6 +95,16 @@ const FOLLOWED: Use =
     ("agents start", AtMaking, "unimux-app/src/mcp_app/skills.rs", "update_in_the_own_project_asks_unless_the_questions_are_off");
 const STARTED: Use =
     ("agents start", AtMaking, "unimux-app/src/mcp_app/agents_tests.rs", "create_with_mcp_servers_asks_with_a_diff");
+
+/// What the yes to agents with prompts brings beside them: whoever asked leads them, and tells them what comes next. The
+/// question says so ([`crate::apptools::registry::TEAM_LEAD`]); a text for one that may do more than its lead is asked about.
+const LED: &str = "unimux-mcp/src/service/lead_tests.rs";
+const LED_TASK: Use =
+    ("unimux_more create_task", AtMaking, LED, "one_yes_makes_the_asking_cell_the_lead_and_the_new_ones_its_agents");
+const LED_MESSAGE: Use =
+    ("unimux_more send_message", AtMaking, LED, "a_text_for_an_agent_that_may_do_more_is_asked_about_with_the_whole_text");
+const LED_MOVE: Use = ("unimux_more update_task", AtMaking, LED, "a_lead_does_unasked_only_what_the_question_said");
+const LED_RESTART: Use = ("unimux_more update_agent", Shown, LED, "a_lead_starts_an_agent_again_only_after_a_question");
 
 static TABLE: &[Row] = &[
     row("projects", &["list", "get", "open"], NOTHING, Passes, &[]),
@@ -226,6 +237,11 @@ static TABLE: &[Row] = &[
     row("help", &[], NOTHING, Passes, &[]),
     row("get_context", &[], NOTHING, Passes, &[]),
     row(MORE_TOOL, &[], NOTHING, Passes, &[]),
+    // The team tools of a lead whose list has none. No CLI asks: the hints of `unimux_more` are quiet.
+    row(MORE_TOOL, &["wait_for", "get_tasks", "list_agents", "read_inbox"], NOTHING, Passes, &[]),
+    row(MORE_TOOL, &["create_task", "send_message"], "a text for an agent of the lead", Sometimes, &[]),
+    row(MORE_TOOL, &["update_task"], "another agent of the lead for its task", Sometimes, &[]),
+    row(MORE_TOOL, &["update_agent"], "a name, or an agent of the lead that starts again", Sometimes, &[]),
     row(APPROVAL_TOOL, &[], "is itself the question", Passes, &[]),
     row(ROUTINE_NO_UPDATE_TOOL, &[], NOTHING, Passes, &[]),
     row(
@@ -251,7 +267,15 @@ static TABLE: &[Row] = &[
     row("deliver_task", &[], "tells an agent of its task", Passes, &[]),
     row("deliver_message", &[], "tells an agent of its message", Passes, &[]),
     row("update_agent", &[], "the profile and the model of a cell", Cli, &[]),
-    row("create_grid", &[], "agents with prompts", Cli, &[RESTORED]),
+    // Unimux asks about every agent that is told something, whatever the settings say, unless the CLI does: that of a worker and
+    // of the user's coordinator. Cells without a word to do pass, as `ssh open`, `grids open` and `git createWorktree` do.
+    row(
+        "create_grid",
+        &[],
+        "agents with prompts, and their lead",
+        Sometimes,
+        &[RESTORED, LED_TASK, LED_MESSAGE, LED_MOVE, LED_RESTART],
+    ),
     row("add_agents", &[], "agents with prompts", Sometimes, &[RESTORED]),
     row("close_grid", &[], "an archived grid with the prompts that wait in it", Cli, &[RESTORED]),
     row(
@@ -316,7 +340,8 @@ fn every_tool() -> BTreeSet<String> {
     let snippets = self::listed().filter(|tool| tool["name"] == "snippets");
     let snippets = snippets.flat_map(|tool| tool["inputSchema"]["properties"]["action"]["enum"].as_array().unwrap());
     let snippets = snippets.map(|action| format!("snippets {}", action.as_str().unwrap()));
-    groups.chain(tools).chain(snippets).collect()
+    let of_a_lead = TEAM_TOOLS.iter().map(|tool| format!("{MORE_TOOL} {tool}"));
+    groups.chain(tools).chain(snippets).chain(of_a_lead).collect()
 }
 
 /// Fails for a tool or an action that nobody read with this question in mind.

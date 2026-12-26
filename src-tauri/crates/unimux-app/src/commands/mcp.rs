@@ -1,8 +1,8 @@
 //! Commands of the `mcp` domain: M1-M4: MCP server info and automation (mcp:*, automation:*).
 //!
 //! M1: the MCP server of the app (unimux-mcp `McpServer`), `mcp:info` (incl. `starting` and the listen error) and
-//! `mcp:retry`, the `mcp:info` push (250 ms debounce, as 1.1.4's pushLater), the start with two background retries
-//! (main.rs setup calls [`start`]) and [`stop`] for the quit path. P3 / M4 issue and revoke cell tokens through [`server`].
+//! `mcp:retry`, the `mcp:info` push (250 ms debounce, as 1.1.4's pushLater), the start that repairs itself
+//! ([`RETRY_PAUSES`], main.rs setup calls [`start`]) and [`stop`] for the quit path. P3 / M4 issue and revoke cell tokens through [`server`].
 //!
 //! M2: the tool layer is unimux-mcp's `McpTools` (the 1.1.4 tool lists, instructions, argument checks, elicitations)
 //! over the automation service (M3, [`crate::commands::automation`]), the elicitation texts in the app language. The
@@ -11,7 +11,8 @@
 //! `MC_MCP_FAKE_AUTOMATION=1`: then they run over unimux-mcp's stand-in automation (`fake-automation`, test bridge
 //! `mcp-automation`), which scripts/verify-mcp-cli.mjs drives. Its `automation:execute` always reaches the real service.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -25,6 +26,10 @@ use unimux_state::StateController;
 
 use crate::context::AppContext;
 
+/// How long a failed listen (security software, a busy port range) waits before the next try, in seconds: three minutes in all.
+/// Then the server has failed for good and waits for the user.
+const RETRY_PAUSES: [u64; 8] = [1, 2, 4, 8, 15, 30, 60, 60];
+
 /// The MCP server of this run and the app-side status around it (index.ts `mcpStarting`, `mcpError`).
 pub struct McpService {
     pub server: Arc<McpServer>,
@@ -36,6 +41,15 @@ pub struct McpService {
     starting: AtomicBool,
     /// The message of the last failed start (`McpInfo.error`), cleared by a successful one.
     error: Mutex<Option<String>>,
+    /// The retries ended without a server (`McpInfo.failedForGood`).
+    failed_for_good: AtomicBool,
+    /// Counts the calls of [`Self::start`] and the stop: the retries of an earlier one end when it moved on.
+    starts: AtomicU64,
+    /// The start whose retries run now; 0 for none.
+    repairing: AtomicU64,
+    /// The running agent cells that got no tools, because the server did not run when they started. They have none until they
+    /// start again (`McpInfo.startedWithoutTools`).
+    without_tools: Mutex<BTreeSet<String>>,
     /// An `mcp:info` push is scheduled (pushLater).
     push_pending: AtomicBool,
     /// The check build's stand-in automation (test bridge `mcp-automation`).
@@ -163,13 +177,18 @@ impl McpService {
             bridge,
             starting: AtomicBool::new(true),
             error: Mutex::new(None),
+            failed_for_good: AtomicBool::new(false),
+            starts: AtomicU64::new(0),
+            repairing: AtomicU64::new(0),
+            without_tools: Mutex::default(),
             push_pending: AtomicBool::new(false),
             #[cfg(feature = "test-bridge")]
             fake,
         })
     }
 
-    /// index.ts mcpInfo: the server's info, then `error`, then `starting` while the first start has not ended.
+    /// index.ts mcpInfo: the server's info, then `error`, then `starting` while the first start has not ended, then
+    /// `failedForGood` once nothing tries any more, or `startedWithoutTools` once a restart of these agents gives them the tools.
     pub fn info(&self) -> Value {
         let mut info = self.server.info();
         let running = info["running"] == json!(true);
@@ -180,8 +199,25 @@ impl McpService {
             if self.starting.load(Ordering::SeqCst) && !running {
                 map.insert("starting".into(), json!(true));
             }
+            if self.failed_for_good.load(Ordering::SeqCst) && !running {
+                map.insert("failedForGood".into(), json!(true));
+            }
+            let without_tools = self.without_tools.lock();
+            if running && !without_tools.is_empty() {
+                map.insert("startedWithoutTools".into(), json!(*without_tools));
+            }
         }
         info
+    }
+
+    /// [`note_tools`].
+    fn note_tools(&self, cell: &str, are_missing: bool) {
+        let mut without_tools = self.without_tools.lock();
+        if are_missing {
+            without_tools.insert(cell.to_string());
+        } else {
+            without_tools.remove(cell);
+        }
     }
 
     fn push(ctx: &Arc<AppContext>, service: &Arc<Self>) {
@@ -201,27 +237,72 @@ impl McpService {
         });
     }
 
-    /// index.ts startMcp: a failed listen (security software, a busy port range) is retried in the background, 1 s apart.
-    fn start(ctx: Arc<AppContext>, service: Arc<Self>, retries: u32) -> futures::future::BoxFuture<'static, ()> {
-        Box::pin(async move {
-            match service.server.start().await {
-                Ok(()) => *service.error.lock() = None,
-                Err(e) => {
-                    let message = e.to_string();
-                    ctx.crash.warn(&format!("MCP server did not start: {message}"));
-                    *service.error.lock() = Some(message);
-                    if retries > 0 {
-                        let (ctx, service) = (ctx.clone(), service.clone());
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(Duration::from_secs(1)).await;
-                            Self::start(ctx, service, retries - 1).await;
-                        });
-                    }
-                }
+    /// index.ts startMcp: starts the server. After a failure the tries go on in the background with growing pauses
+    /// ([`RETRY_PAUSES`]); another start or the stop ends them.
+    async fn start(ctx: Arc<AppContext>, service: Arc<Self>) {
+        let this = service.starts.fetch_add(1, Ordering::SeqCst) + 1;
+        service.failed_for_good.store(false, Ordering::SeqCst);
+        if !Self::try_start(&ctx, &service).await {
+            tauri::async_runtime::spawn(Self::keep_trying(ctx, service, this));
+        }
+    }
+
+    /// `mcp:retry`: one try now. The tries that go on in the background stay as they are, or a window that asks again and again
+    /// would hold them at their first pauses for ever; without them they begin anew.
+    async fn retry(ctx: Arc<AppContext>, service: Arc<Self>) {
+        if service.server.url().is_some() {
+            return;
+        }
+        let repairing = service.repairing.load(Ordering::SeqCst);
+        if repairing != 0 && repairing == service.starts.load(Ordering::SeqCst) {
+            Self::try_start(&ctx, &service).await;
+        } else {
+            Self::start(ctx, service).await;
+        }
+    }
+
+    /// The tries after a failed one of the start `this`.
+    async fn keep_trying(ctx: Arc<AppContext>, service: Arc<Self>, this: u64) {
+        let moved_on = || service.starts.load(Ordering::SeqCst) != this;
+        if moved_on() {
+            return;
+        }
+        service.repairing.store(this, Ordering::SeqCst);
+        let end = || service.repairing.compare_exchange(this, 0, Ordering::SeqCst, Ordering::SeqCst);
+        for pause in RETRY_PAUSES {
+            tokio::time::sleep(Duration::from_secs(pause)).await;
+            // A try of the user may have started it meanwhile.
+            if moved_on() || service.server.url().is_some() || Self::try_start(&ctx, &service).await {
+                let _ = end();
+                return;
             }
-            service.starting.store(false, Ordering::SeqCst);
+        }
+        let _ = end();
+        if !moved_on() {
+            service.failed_for_good.store(true, Ordering::SeqCst);
             Self::push(&ctx, &service);
-        })
+        }
+    }
+
+    /// One try, and the `mcp:info` about it. Whether the server runs.
+    async fn try_start(ctx: &Arc<AppContext>, service: &Arc<Self>) -> bool {
+        let started = service.server.start().await;
+        let error = started.err().map(|e| e.to_string());
+        if let Some(message) = &error {
+            ctx.crash.warn(&format!("MCP server did not start: {message}"));
+        }
+        let runs = error.is_none();
+        *service.error.lock() = error;
+        service.starting.store(false, Ordering::SeqCst);
+        Self::push(ctx, service);
+        runs
+    }
+}
+
+/// An agent cell starts with the tools, or without them because the server does not run; its end takes it from the list.
+pub(crate) fn note_tools(cell: &str, are_missing: bool) {
+    if let Some(service) = SERVICE.get() {
+        service.note_tools(cell, are_missing);
     }
 }
 
@@ -245,15 +326,16 @@ fn service(ctx: &Arc<AppContext>) -> Arc<McpService> {
 pub fn start(ctx: &Arc<AppContext>) -> futures::future::BoxFuture<'static, ()> {
     let (ctx, service) = (ctx.clone(), service(ctx));
     Box::pin(async move {
-        McpService::start(ctx.clone(), service, 2).await;
+        McpService::start(ctx.clone(), service).await;
         ctx.mark("mcp-started");
     })
 }
 
 /// The quit path: every token, session, task and connection ends.
 pub fn stop() {
-    if let Some(server) = server() {
-        server.stop();
+    if let Some(service) = SERVICE.get() {
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.stop();
     }
 }
 
@@ -273,9 +355,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("mcp:retry", move |_| {
         let (c, s) = (c.clone(), s.clone());
         async move {
-            if s.server.url().is_none() {
-                McpService::start(c, s.clone(), 0).await;
-            }
+            McpService::retry(c, s.clone()).await;
             Ok(s.info())
         }
     });
@@ -355,13 +435,13 @@ mod tests {
         );
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         service.server.fail_next_listen("listen EACCES: permission denied 127.0.0.1");
-        rt.block_on(McpService::start(ctx.clone(), service.clone(), 0));
+        assert!(!rt.block_on(McpService::try_start(&ctx, &service)));
         assert_eq!(
             service.info(),
             json!({ "running": false, "configuredCellIds": [], "connectedCellIds": [],
                 "error": "listen EACCES: permission denied 127.0.0.1" })
         );
-        rt.block_on(McpService::start(ctx.clone(), service.clone(), 0));
+        assert!(rt.block_on(McpService::try_start(&ctx, &service)));
         let info = service.info();
         assert_eq!(info["running"], true);
         assert!(info["url"].as_str().unwrap().starts_with("http://127.0.0.1:"));
@@ -373,6 +453,108 @@ mod tests {
         assert!(
             std::fs::read_to_string(dir.path().join("crash.log")).unwrap().contains("MCP server did not start: listen EACCES")
         );
+    }
+
+    /// The seconds from the first failure to the end of the tries, or to the server.
+    async fn repair(ctx: &Arc<AppContext>, service: &Arc<McpService>) -> u64 {
+        let (this, begun) = (service.starts.load(Ordering::SeqCst), tokio::time::Instant::now());
+        McpService::keep_trying(ctx.clone(), service.clone(), this).await;
+        begun.elapsed().as_secs()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_did_not_start_tries_again_with_growing_pauses_and_then_waits_for_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        service.server.fail_next_listens("busy", RETRY_PAUSES.len() as u32);
+        assert_eq!(repair(&ctx, &service).await, RETRY_PAUSES.iter().sum::<u64>());
+        let info = service.info();
+        assert_eq!((&info["failedForGood"], &info["error"], &info["running"]), (&json!(true), &json!("busy"), &json!(false)));
+        assert!(RETRY_PAUSES.is_sorted() && RETRY_PAUSES.iter().all(|pause| *pause <= 60));
+
+        // The user tries again: it is no longer given up, and it comes back by itself.
+        service.server.fail_next_listens("busy", 3);
+        McpService::start(ctx.clone(), service.clone()).await;
+        let info = service.info();
+        assert!(info.get("failedForGood").is_none() && info["error"] == "busy", "{info}");
+        assert_eq!(repair(&ctx, &service).await, RETRY_PAUSES[..3].iter().sum::<u64>());
+        let info = service.info();
+        assert!(info["running"] == true && info.get("failedForGood").is_none() && info.get("error").is_none(), "{info}");
+        // The tries that the start itself left in the background end.
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.stop();
+        ctx.saver.stop();
+    }
+
+    /// The windows ask for a new try every minute while the server is down.
+    #[tokio::test(start_paused = true)]
+    async fn a_window_that_keeps_asking_does_not_put_off_the_end_of_the_tries() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        service.starts.store(1, Ordering::SeqCst);
+        service.server.fail_next_listens("busy", 100);
+        let asking = async {
+            for _ in 0..2 {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                McpService::retry(ctx.clone(), service.clone()).await;
+            }
+        };
+        let (seconds, ()) = tokio::join!(repair(&ctx, &service), asking);
+        assert_eq!((seconds, &service.info()["failedForGood"]), (RETRY_PAUSES.iter().sum::<u64>(), &json!(true)));
+        // Given up, the next try of the user begins them anew.
+        McpService::retry(ctx.clone(), service.clone()).await;
+        assert!(service.info().get("failedForGood").is_none());
+        // A try that works ends those in the background.
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.fail_next_listens("busy", 100);
+        let asking = async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            service.server.fail_next_listens("busy", 0);
+            McpService::retry(ctx.clone(), service.clone()).await;
+        };
+        let (seconds, ()) = tokio::join!(repair(&ctx, &service), asking);
+        assert!(seconds <= 30 && service.info()["running"] == true, "{seconds}: {}", service.info());
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        service.server.stop();
+        ctx.saver.stop();
+    }
+
+    /// The server came back, but the agents that started without it do not know its tools.
+    #[tokio::test]
+    async fn the_agents_that_started_without_the_server_are_named_once_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        for cell in ["a", "b", "c"] {
+            service.note_tools(cell, true);
+        }
+        assert!(service.info().get("startedWithoutTools").is_none(), "a restart would not help yet");
+        assert!(McpService::try_start(&ctx, &service).await);
+        // One ended, or started again.
+        service.note_tools("b", false);
+        assert_eq!(service.info()["startedWithoutTools"], json!(["a", "c"]));
+        for cell in ["a", "c"] {
+            service.note_tools(cell, false);
+        }
+        assert!(service.info().get("startedWithoutTools").is_none());
+        service.server.stop();
+        ctx.saver.stop();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_start_and_the_end_of_the_app_stop_the_tries_of_an_earlier_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let service = McpService::new(&ctx);
+        service.server.fail_next_listens("busy", 1);
+        let earlier = McpService::keep_trying(ctx.clone(), service.clone(), service.starts.load(Ordering::SeqCst));
+        service.starts.fetch_add(1, Ordering::SeqCst);
+        earlier.await;
+        let info = service.info();
+        assert!(info["running"] == false && info.get("error").is_none() && info.get("failedForGood").is_none(), "{info}");
+        ctx.saver.stop();
     }
 
     #[test]

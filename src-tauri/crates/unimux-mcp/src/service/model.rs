@@ -149,6 +149,53 @@ pub fn is_held_back(state: &Value, cell: &str) -> bool {
     locate(state, cell).is_some_and(|(p, t, c)| state["projects"][p]["tabs"][t]["cells"][c][HELD_BACK] == json!(true))
 }
 
+/// `Cell.team` (1.3.0): the ID of the cell whose agent started this one with something to do; the leading cell of a team
+/// holds its own.
+pub const TEAM: &str = "team";
+
+/// The team of a cell that belongs to one. Its own ID counts only while it leads: 1.2.8 changes the role and leaves the team.
+pub fn team_of(cell: &Value) -> Option<&str> {
+    let leads = text(cell, "role") == Some("coordinator");
+    text(cell, TEAM).filter(|team| !team.is_empty() && (leads || *team != id(cell)))
+}
+
+/// What the agent of a cell may be to the agents it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    /// The user made it the coordinator of the project.
+    Coordinator,
+    /// It leads the agents it started, because the user said yes to them. Beside that it may do what a [`Stand::Free`] one may.
+    Lead,
+    /// A cell of the user. It may become a [`Stand::Lead`].
+    Free,
+    /// The user made it a worker.
+    Worker,
+    /// An agent started it with something to do. It never leads: else a text in a repository could start teams of teams.
+    Started,
+}
+
+pub fn stand_of(cell: &Value) -> Stand {
+    let role = text(cell, "role").filter(|role| !role.is_empty());
+    match (role, team_of(cell).is_some()) {
+        (Some("coordinator"), false) => Stand::Coordinator,
+        (Some("coordinator"), true) => Stand::Lead,
+        (_, true) => Stand::Started,
+        (Some(_), false) => Stand::Worker,
+        (None, false) => Stand::Free,
+    }
+}
+
+/// [`stand_of`] the open cell with this ID; None for a thread and a cell that is gone.
+pub fn stand_in(state: &Value, cell: &str) -> Option<Stand> {
+    let (p, t, c) = locate(state, cell)?;
+    Some(stand_of(&state["projects"][p]["tabs"][t]["cells"][c]))
+}
+
+/// Whether the cell leads agents because the user said yes to them.
+pub fn is_lead_by_consent(state: &Value, cell: &str) -> bool {
+    stand_in(state, cell) == Some(Stand::Lead)
+}
+
 /// findCell as owned values (project, tab, cell).
 pub fn find(state: &Value, cell: &str) -> Option<(Value, Value, Value)> {
     let (pi, ti, ci) = locate(state, cell)?;
@@ -160,6 +207,13 @@ pub fn find(state: &Value, cell: &str) -> Option<(Value, Value, Value)> {
 /// getProfile(...).cli of a profile id (the shell profile, else the first, for an unknown one).
 pub fn profile_cli(state: &Value, profile: Option<&Value>) -> Option<String> {
     crate::automation::profile(state, profile).and_then(|p| text(p, "cli")).map(str::to_string)
+}
+
+/// The conversation a running agent can restart on: one of its CLI that the user confirmed.
+pub fn confirmed_session<'a>(state: &Value, cell: &'a Value) -> Option<&'a Value> {
+    let cli = profile_cli(state, cell.get("profileId"))?;
+    let session = cell.get("session").filter(|session| session.is_object())?;
+    (text(session, "cli") == Some(cli.as_str()) && truthy(session.get("confirmed"))).then_some(session)
 }
 
 /// The cell is an agent MCP may name: no SSH cell, no shell profile.
@@ -200,7 +254,7 @@ fn new_cell(spec: &Value, color: Option<String>) -> Value {
     if truthy(own.as_ref()) {
         cell.insert("color".into(), own.unwrap());
     }
-    for key in ["model", "role"] {
+    for key in ["model", "role", TEAM] {
         if truthy(spec.get(key)) {
             cell.insert(key.into(), spec[key].clone());
         }
@@ -618,6 +672,15 @@ mod tests {
         let project = json!({ "tabs": [{ "name": "Grid 1" }, { "name": "Siatka 2" }, { "name": "Grid x" }], "archive": [{ "name": "Raster 3" }] });
         assert_eq!(next_tab_name(&project, Some("pl")), "Siatka 4", "the old names stay and their numbers are taken");
         assert_eq!(next_tab_name(&json!({ "tabs": [] }), None), "Grid 1");
+    }
+
+    /// 1.2.8 takes a role away and leaves the team, which it does not know.
+    #[test]
+    fn a_cell_that_no_longer_leads_belongs_to_no_team_of_its_own() {
+        let stand = |role: Value, team: &str| stand_of(&json!({ "id": "c", "role": role, "team": team }));
+        assert_eq!(stand(json!("coordinator"), "c"), Stand::Lead);
+        assert_eq!((stand(Value::Null, "c"), stand(json!("worker"), "c")), (Stand::Free, Stand::Worker));
+        assert_eq!((stand(Value::Null, "d"), stand(json!("worker"), "d")), (Stand::Started, Stand::Started));
     }
 
     #[test]

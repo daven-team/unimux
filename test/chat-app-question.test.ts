@@ -75,7 +75,7 @@ describe('a question of unimux in a chat', () => {
     });
     expect(start.title).toBe('Start the agent reviewer in the project Shop (Codex, Ask)?');
     expect([start.body!.startsWith('Unimux asks because of this: another provider.'), start.body!.split('THE END<U+202E>').length]).toEqual([true, 2]);
-    expect(start.text('.chat-request__label')).toEqual(['Prompt for the agent']);
+    expect(start.text('.chat-request__label')).toEqual(['Task for the agent']);
 
     const host = await draw({ titleKey: 'usunąć host SSH {target}', params: { target: 'web' }, input: { action: 'x', hostId: 'h', args: ['-y', '\u200B'], text: 'b'.repeat(5000) } });
     expect(host.text('.input-field dt')).toEqual(['hostId', 'args', 'text']);
@@ -149,7 +149,7 @@ describe('a question of unimux in a chat', () => {
       files: [{ path: 'n.js', text: 'x', bytes: 1, truncated: false, binary: false }], input: { note: long },
     });
     const blocks = () => [...mounted!.container.querySelectorAll('pre[tabindex], .chat-request__body div[tabindex]')].map((el) => el.getAttribute('aria-label'));
-    expect(blocks()).toEqual(['Command', 'Prompt for the agent', 'n.js', 'note']);
+    expect(blocks()).toEqual(['Command', 'Task for the agent', 'n.js', 'note']);
     for (const [kind, details, label] of [
       ['command', { command: 'ls' }, 'Command'], ['fileChange', { paths: ['a.ts'] }, 'Files'], ['tool', { input: { a: { b: 1 } } }, 'Input from the agent'],
       ['plan', 'Do it', 'Plan'], ['permissions', { access: { network: true } }, 'Permissions'],

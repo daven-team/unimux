@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use super::fake::FakeApp;
 use super::registry::{
-    APP_ACTIONS, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS, confirm_keys,
+    APP_ACTIONS, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS, RECEIVER_MAY_MORE, TEAM_LEAD,
+    TELL_TAKEN_FROM, confirm_keys,
 };
 use super::{AppActions, Gate, NO_ANSWER, SECRETS, asks, call_of, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
@@ -142,6 +143,9 @@ fn every_confirm_key_has_a_translation() {
         assert!(key.contains("{target}"), "{key}");
         assert_ne!(unimux_core::i18n::translate("en", key, &[]), key, "no row in src/shared/mcpAppMessages.ts: {key}");
     }
+    for note in [TEAM_LEAD, TELL_TAKEN_FROM, RECEIVER_MAY_MORE] {
+        assert_ne!(unimux_core::i18n::translate("en", note, &[]), note, "no row in src/shared/mcpAppMessages.ts: {note}");
+    }
 }
 
 #[tokio::test]
@@ -222,7 +226,8 @@ async fn more_search_describe_and_call() {
     let all = more(json!({ "action": "search" })).await.unwrap();
     let all = all["tools"].as_array().unwrap().clone();
     let hidden = "ssh databases git files threads skills mcpServers agents dashboard routines workflows waits";
-    assert_eq!(names(&all).join(" "), hidden);
+    // For a cell without a role what it does with a team, too.
+    assert_eq!(names(&all).join(" "), format!("{hidden} {}", crate::apptools::more::TEAM_TOOLS.join(" ")));
     assert!(all.iter().all(|t| t["summary"].as_str().unwrap().chars().count() <= 143), "{all:?}");
     let ssh = more(json!({ "action": "describe", "name": "ssh" })).await.unwrap();
     assert_eq!(ssh["help"], json!(schema::help("ssh")));

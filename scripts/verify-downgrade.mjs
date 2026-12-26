@@ -1,8 +1,8 @@
 // Downgrade check (Windows): 1.2.8 starts on a data folder this version wrote, saves it, and this version starts on it again.
 //   A  this version: the 1.2.8 seed of the tests plus something of everything 1.3.0 saves (every new setting, a grid of a new
-//      provider, a chat with the fake Claude, an agent, a channel, a routine, a workflow, a dashboard, two secrets, a post-quantum SSH key);
+//      provider, a team that an agent started, a chat with the fake Claude, an agent, a channel, a routine, a workflow, a dashboard, two secrets, a post-quantum SSH key);
 //   B  1.2.8: it starts, holds every project, grid, snippet, note and host, opens the grid of the provider it does not know
-//      as a plain shell, and saves the state after an edit. state.json keeps what 1.2.8 does not know, and no file beside it
+//      as a plain shell and the agent that leads a team as its coordinator, and saves the state after an edit. state.json keeps what 1.2.8 does not know, and no file beside it
 //      is gone or changed but the ones 1.2.8 writes itself;
 //   C  this version: nothing of A is missing or different, the note 1.2.8 made is there, and every store still opens.
 // Everything lies in a scratch folder. No program of the user is on the PATH, requests leave through a closed proxy, and no
@@ -33,6 +33,9 @@ const PROJECT = '00000000-0000-4000-8000-000000000101';
 const SECRET = 'downgrade-check-value';
 const TAB = 'qa-tab';
 const CELL = 'qa-cell';
+/** The team an agent started: the cell that leads it and one it started, by the role 1.2.8 has for each. */
+const TEAM_TAB = 'qa-team';
+const TEAM = { 'qa-lead': 'coordinator', 'qa-started': 'worker' };
 const NEW_NOTE = 'qa-note-of-1-2-8';
 const LISTS = ['projects', 'tabs', 'cells', 'projectFolders', 'profiles', 'presets', 'snippets', 'notes', 'sshHosts', 'sshIdentities', 'dbConnections'];
 
@@ -93,15 +96,19 @@ const NEW_SETTINGS = {
 /** As Settings saves them: the Library key also under the name 1.2.8 has for it, the mode key also as `modeToggleKey`. */
 const NEW_KEYS = { 'library.toggle': 'Ctrl+Shift+X', 'snippets.toggle': 'Ctrl+Shift+X', 'mode.toggle': 'Ctrl+Shift+J' };
 
-/** The state of A: the seed as the app loaded it with a tagged prompt, a grid of a new provider in front, and the new settings. */
+/** The state of A: the seed as the app loaded it with a tagged prompt, a team, a grid of a new provider in front, and the new settings. */
 function editedState(base) {
   const cell = { id: CELL, profileId: 'qa-opencode', name: 'QA', agentRef: 'unimux:qa-agent', session: { cli: 'opencode', id: 'ses_qa', confirmed: true } };
   const tab = { id: TAB, name: 'QA', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [cell] };
+  const team = {
+    id: TEAM_TAB, name: 'QA team', layout: { cols: 2, rows: 1, areas: [0, 1].map((col) => ({ col, row: 0, colSpan: 1, rowSpan: 1 })) },
+    cells: Object.entries(TEAM).map(([id, role]) => ({ id, profileId: 'claude', name: id, role, team: 'qa-lead' })),
+  };
   return {
     ...base,
     snippets: [...base.snippets, { id: 'qa-tagged', name: 'QA prompt', text: 'echo qa', autoSend: false, tags: ['qa'], pinned: true, updatedAt: Date.now() }],
     profiles: [...base.profiles, { id: 'qa-opencode', name: 'OpenCode', cli: 'opencode', args: '', color: '#7a7a7a' }],
-    projects: base.projects.map((p) => (p.id === PROJECT ? { ...p, tabs: [...p.tabs, tab], activeTabId: TAB } : p)),
+    projects: base.projects.map((p) => (p.id === PROJECT ? { ...p, tabs: [...p.tabs, team, tab], activeTabId: TAB } : p)),
     settings: { ...base.settings, ...NEW_SETTINGS, shortcuts: { ...base.settings.shortcuts, ...NEW_KEYS } },
   };
 }
@@ -290,6 +297,8 @@ class Check {
     for (const [key, combo] of Object.entries(NEW_KEYS)) this.expect('A', this.state.settings.shortcuts?.[key] === combo, `the key of ${key} was not saved`);
     const without = NEW_STORES.filter((store) => ![...this.files.keys()].some((file) => (store.endsWith('/') ? file.startsWith(store) : file === store)));
     this.expect('A', without.length === 0, `no file of ${without.join(', ')}`);
+    const team = this.state.projects.flatMap((p) => p.tabs).find((t) => t.id === TEAM_TAB)?.cells ?? [];
+    this.expect('A', team.length === 2 && team.every((cell) => cell.team === 'qa-lead'), `the team was not saved as given: ${js(team)}`);
   }
 
   /** Writes THREAD_FIELDS into the thread, while no app runs. */
@@ -306,6 +315,10 @@ class Check {
     const now = await page.evaluate(SNAPSHOT);
     const missing = missingAfter(this.inventory, inventory(now), { only: LISTS });
     this.expect('B', missing.length === 0, `missing in 1.2.8: ${some(missing)}`);
+    // Its own team tools take the two for a coordinator and a worker.
+    const agents = await page.evaluate(`window.mc.automation('list_agents', { projectId: ${js(PROJECT)} })`);
+    const roles = Object.fromEntries(agents.filter((agent) => agent.cellId in TEAM).map((agent) => [agent.cellId, agent.role]));
+    this.expect('B', js(roles) === js(TEAM), `the team in 1.2.8: ${js(roles)}`);
     // 1.2.8 does not know the post-quantum key: it uses the other one and never writes the file (compared below).
     const vault = await page.evaluate('window.mc.ssh.vaultInfo()');
     this.expect('B', vault.readOnly === true && js(vault.keys.map((k) => k.label)) === '["ed25519"]', `the SSH vault in 1.2.8: ${js(vault)}`);

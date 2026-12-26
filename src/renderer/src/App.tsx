@@ -15,6 +15,7 @@ import { initWaitTracking, revealCell } from './waiting';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
 import { initNotices, showNotices } from './notices';
+import { tellOfToolless } from './toolless';
 import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
 import { initBackgroundLoader } from './backgroundLoader';
@@ -327,7 +328,7 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     // Not while the window is hidden, and the store is only touched when the answer differs (every cell reads mcpInfo).
-    const apply = (mcpInfo: McpInfo) => { if (JSON.stringify(mcpInfo) !== JSON.stringify(getUi().mcpInfo)) setUi({ mcpInfo }); };
+    const apply = (mcpInfo: McpInfo) => { tellOfToolless(mcpInfo); if (JSON.stringify(mcpInfo) !== JSON.stringify(getUi().mcpInfo)) setUi({ mcpInfo }); };
     const refresh = () => {
       if (!isWindowShown()) return;
       void window.mc.getMcpInfo().then(apply).catch(() => {});

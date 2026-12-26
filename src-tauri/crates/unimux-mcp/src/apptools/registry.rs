@@ -243,6 +243,19 @@ pub const CONFIRM_WAIT_FOLLOWED: &str =
 pub const CONFIRM_PROJECT_REMOVE_WORKING: &str =
     "usunąć projekt {target} z unimux (pliki zostają na dysku) i zatrzymać to, co w nim działa: {names}";
 
+/// Beside [`CONFIRM_TEAM_CELLS`] when the asking agent leads the new ones afterwards: what the yes brings.
+pub const TEAM_LEAD: &str = "Ten agent będzie prowadził pracę i sam rozdzielał kolejne zadania.";
+/// A text of a lead for one of its agents that may do more than the lead itself.
+pub const CONFIRM_TELL_AGENT: &str = "przekazać agentowi {target} zadanie";
+/// Beside [`CONFIRM_TELL_AGENT`] when the task is another agent's so far.
+pub const TELL_TAKEN_FROM: &str = "Zadanie „{task}” miał dotąd agent {from}.";
+/// Beside a text for an agent that asks less than the one it comes from.
+pub const RECEIVER_MAY_MORE: &str = "{target} może więcej niż agent, który o to prosi.";
+/// A lead starts an agent of its own again that ended ...
+pub const CONFIRM_AGENT_START: &str = "uruchomić ponownie agenta {target}";
+/// ... or one that runs.
+pub const CONFIRM_AGENT_RESTART: &str = "przerwać agentowi {target} to, co robi, i uruchomić go ponownie";
+
 /// Every confirmation key (the static ones of [`APP_ACTIONS`] and the dynamic ones above): each needs a row in
 /// src/shared/mcpAppMessages.ts.
 pub fn confirm_keys() -> Vec<&'static str> {
@@ -254,6 +267,9 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_INIT_NONEMPTY,
         CONFIRM_GIT_TRUST,
         CONFIRM_TEAM_CELLS,
+        CONFIRM_TELL_AGENT,
+        CONFIRM_AGENT_START,
+        CONFIRM_AGENT_RESTART,
         CONFIRM_PRESET_PROMPTS,
         CONFIRM_CLOSE_RUNNING,
         CONFIRM_SNIPPET_REMOVE,
