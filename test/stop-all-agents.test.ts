@@ -40,16 +40,6 @@ describe('stop all agents', () => {
     expect(toasts.toastRows().map((t) => [t.tone, t.text])).toEqual([['danger', expect.stringContaining('gone')]]);
   });
 
-  it('starts to be busy only after a yes', async () => {
-    setBridge(async () => 1);
-    const onStop = vi.fn();
-    const stop = stopAllAgents as (confirm: () => Promise<boolean>, onStop: () => void) => Promise<number | null>;
-    await stop(async () => { expect(onStop).not.toHaveBeenCalled(); return false; }, onStop);
-    expect(onStop).not.toHaveBeenCalled();
-    await stop(async () => true, onStop);
-    expect(onStop).toHaveBeenCalledTimes(1);
-  });
-
   it('goes over chat:stopAll', async () => {
     const calls: unknown[][] = [];
     const api = createMcApi({ invoke: async (...args: unknown[]) => { calls.push(args); return 2; }, send: () => {}, on: () => () => {} } as never);

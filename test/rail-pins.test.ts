@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
+import { railLayout } from '../src/shared/railLayout';
 import { RAIL_PAGES, normalizeRailPins, pinnedPages, railHome, railPagesFor, resolvePinned, withRailPin, type PanelContext } from '../src/shared/sidebarPanels';
 import { defaultState, normalizeState } from '../src/shared/state';
 
@@ -25,8 +26,9 @@ describe('rail pins', () => {
     expect(normalizeRailPins({ cli: { monitor: true, waiting: true, files: false } }, { waiting: true })).toEqual({ cli: { files: false, waiting: true } });
   });
   it('resolves choice before default and never unpins a home', () => {
-    expect(resolvePinned(page('threads'), 'agent', undefined)).toBe(true);
-    expect(resolvePinned(page('threads'), 'agent', { agent: { threads: false } })).toBe(false);
+    expect(resolvePinned(page('dashboard'), 'agent', undefined)).toBe(true);
+    expect(resolvePinned(page('dashboard'), 'agent', { agent: { dashboard: false } })).toBe(false);
+    expect(resolvePinned(page('usage'), 'agent', { agent: { usage: true } })).toBe(true);
     expect(resolvePinned(page('projects'), 'cli', { cli: { projects: false } })).toBe(true);
     expect(resolvePinned(page('monitor'), 'agent', { agent: { monitor: true } })).toBe(false);
     expect(railHome('cli')).toBe('projects');
@@ -34,7 +36,7 @@ describe('rail pins', () => {
   });
   it('lists the home first and hides pages whose feature is off', () => {
     expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
-    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'threads', 'dashboard']);
+    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'db', 'dashboard', 'schedule', 'workflows', 'skills']);
     expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
     expect(railPagesFor('agent', all)[0].id).toBe('agents');
     expect(railPagesFor('agent', all).map((p) => p.id)).not.toContain('monitor');
@@ -51,6 +53,13 @@ describe('rail pins', () => {
     expect(withRailPin({}, 'cli', 'monitor', true)).toEqual({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } });
     expect(withRailPin({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } }, 'cli', 'monitor', false)).toEqual({ railPins: undefined, sidePanels: undefined });
     expect(withRailPin({}, 'agent', 'dashboard', false)).toEqual({ railPins: { agent: { dashboard: false } }, sidePanels: undefined });
+  });
+  it('reads a saved pin of a page that is gone, and has room for the pins of Agent mode in the smallest window', () => {
+    expect(normalizeRailPins({ agent: { threads: true } }, undefined)).toEqual({ agent: { threads: true } });
+    const pinned = pinnedPages('agent', undefined, all).slice(1);
+    const tools = pinned.filter((p) => p.group === 'tools').length;
+    // 800x500 leaves about 466 px between the bars; home, "..." and a ring are there too.
+    expect(railLayout({ height: 466, pinned: pinned.length, tools, rings: 1 })).toEqual({ tiles: pinned.length, ringSlots: 1 });
   });
   it('the Rust page table mirrors RAIL_PAGES', () => {
     const rust = readFileSync('src-tauri/crates/unimux-state/src/normalize/shell.rs', 'utf8');

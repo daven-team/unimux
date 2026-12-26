@@ -1,8 +1,8 @@
-/** The workflow runs that wait for a decision of the user, for the threads board and the tile of the Workflows page. */
+/** The workflow runs that wait for a decision of the user, for the group of those who need the user and the tile of the Workflows page. */
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
+import type { WaitingRun } from '../../../shared/chatList';
 import type { WorkflowRunState } from '../../../shared/workflows';
-import type { WaitingRun } from '../agent/boardSections';
 import { useStore } from '../store';
 
 const useWaiting = create<{ runs: readonly WaitingRun[] }>(() => ({ runs: [] }));

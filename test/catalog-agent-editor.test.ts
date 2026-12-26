@@ -110,12 +110,21 @@ beforeEach(async () => {
 afterEach(async () => { await mounted.unmount(); });
 
 describe('agents with files in the list', () => {
+  /** An agent from outside of unimux is in the list once it has a chat. */
+  let spoken: string[] = [];
+  const chat = async (...agentRefs: string[]) => {
+    spoken = agentRefs;
+    await act(async () => { for (const cb of listeners['chat:threads'] ?? []) cb({ upserts: agentRefs.map((agentRef) => ({ id: agentRef, agentRef, projectId: 'p', cwd: 'C:/p', title: agentRef, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false })), removed: [] }); });
+  };
+  afterEach(async () => { await act(async () => { for (const cb of listeners['chat:threads'] ?? []) cb({ upserts: [], removed: spoken.splice(0) }); }); });
+
   it('shows their face, name and job, and the place only to tell namesakes apart', async () => {
     files = [entry('unimux:reviewer', {}, { description: 'Reads diffs. Use it often.', unimux: fields({ provider: 'codex' }) }), entry('project:p:reviewer'), entry('user:tester', {}, { unimux: fields({ displayName: 'QA friend', title: 'Runs tests', icon: 'chart' }) })];
     await changed();
+    await chat('project:p:reviewer', 'user:tester');
     const row = (slug: string) => q(`agent-item-${slug}`);
     expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['owl', 'frog']);
-    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).textContent)).toEqual(['reviewerunimuxReads diffs', 'reviewerProjectAbout reviewer', 'QA friendRuns tests']);
+    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('.list-row__name')!.textContent)).toEqual(['reviewer unimux', 'reviewer Project', 'QA friend']);
     expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('QA friend\ntester\nRuns tests\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
@@ -123,15 +132,16 @@ describe('agents with files in the list', () => {
   it('starts a chat with the permission level of the file', async () => {
     files = [entry('unimux:wide', {}, { unimux: fields({ permission: 'auto' }) }), entry('project:p:full', {}, { unimux: fields({ permission: 'full' }) }), entry('user:open')];
     await changed();
-    const level = async (slug: string) => { await click(q(`agent-item-${slug}`)); return ui.permissionOfDraft(ui.useAgentUi.getState().draft); };
-    expect([await level('unimux-wide'), await level('project-p-full'), await level('user-open')]).toEqual(['auto', 'ask', 'ask']);
+    const level = async (agentRef: string) => { await act(async () => { ui.openDraft(agentRef); }); return ui.permissionOfDraft(ui.useAgentUi.getState().draft); };
+    expect([await level('unimux:wide'), await level('project:p:full'), await level('user:open')]).toEqual(['auto', 'ask', 'ask']);
   });
 
   it('starts nothing from a broken file and says why', async () => {
     files = [entry('user:bad', { editable: false, problems: [{ code: 'invalidFrontmatter', field: null, detail: 'line 2' }] }, { description: '' })];
+    files[0] = { ...files[0]!, agentRef: 'unimux:bad', scope: 'unimux' };
     await changed();
-    const row = q('agent-item-user-bad');
-    expect(row.querySelector('.agent-mark')?.getAttribute('aria-label')).toBe('The agent file cannot be used');
+    const row = q('agent-item-unimux-bad');
+    expect(row.querySelector('.list-row__line')!.textContent).toBe('The agent file cannot be used');
     await click(row);
     await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
     expect(ui.useAgentUi.getState().draft).toBeNull();
@@ -144,21 +154,12 @@ describe('agents with files in the list', () => {
   it('offers what can be done with each kind', async () => {
     files.push(entry('project:p:deploy'), entry('user:bad', { editable: false }));
     await changed();
+    await chat('builtin:claude', 'project:p:deploy', 'user:bad');
     const of = async (slug: string) => { await menu(`agent-item-${slug}`); return menuItems(); };
-    expect(await of('builtin-claude')).toEqual(['open', 'cell', 'duplicate']);
-    expect(await of('unimux-reviewer')).toEqual(['open', 'cell', 'duplicate', 'save-project', 'save-user', 'remove']);
-    expect(await of('project-p-deploy')).toEqual(['open', 'cell', 'duplicate', 'save-user', 'remove']);
+    expect(await of('builtin-claude')).toEqual(['new-chat', 'open', 'cell', 'duplicate']);
+    expect(await of('unimux-reviewer')).toEqual(['new-chat', 'open', 'cell', 'duplicate', 'remove']);
+    expect(await of('project-p-deploy')).toEqual(['new-chat', 'open', 'cell', 'duplicate', 'remove']);
     expect(await of('user-bad')).toEqual(['open']);
-  });
-
-  it('copies an agent into the project after the note about Claude Code', async () => {
-    duplicate.mockResolvedValue({ ok: true, entry: entry('project:p:reviewer') });
-    await menu('agent-item-unimux-reviewer');
-    await click(q('agent-menu-save-project'));
-    expect(q('dialog-confirm').textContent).toContain('Claude Code will load this agent in every session in this project.');
-    expect(duplicate).not.toHaveBeenCalled();
-    await click(q('confirm-ok'));
-    expect(duplicate).toHaveBeenCalledWith('unimux:reviewer', 'reviewer', 'project', 'p');
   });
 
   it('removes the file as it is now, once asked', async () => {
@@ -373,7 +374,7 @@ describe('agents with files in the list', () => {
       await click(q('agent-menu-leave'));
       await settle();
       expect([archivedNow(), q('dialog-confirm'), row()]).toEqual([['Login'], null, null]);
-      expect(document.activeElement?.getAttribute('data-testid')).toBe('agent-item-builtin-codex');
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('agent-item-project-p-deploy');
       expect(document.body.textContent).toContain('The chats with reviewer are in the archive.');
 
       archive.mockClear();
@@ -438,7 +439,7 @@ describe('agents with files in the list', () => {
 
 describe('agent editor', () => {
   it('makes a new agent in the unimux folder', async () => {
-    await click(q('agent-new'));
+    await act(async () => { host.openAgentEditor({ projectId: 'p' }); });
     await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
     expect(await axeViolations(q('agent-editor'))).toEqual([]);
     await click(q('agent-editor-save'));
@@ -613,7 +614,10 @@ describe('agent editor', () => {
     await click(q('agent-editor-menu'));
     await click(q('agent-menu-save-project'));
     expect(save.mock.calls[0][1].description).toBe('mine');
+    expect(q('dialog-confirm').textContent).toContain('Claude Code will load this agent in every session in this project.');
+    expect(duplicate).not.toHaveBeenCalled();
     await click(q('confirm-ok'));
+    expect(duplicate).toHaveBeenCalledWith('unimux:reviewer', 'reviewer', 'project', 'p');
     await vi.waitFor(async () => { await settle(); expect(q('agent-editor')?.textContent).toContain('C:\\project\\reviewer.md'); });
   });
 });

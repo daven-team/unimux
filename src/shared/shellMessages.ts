@@ -21,7 +21,6 @@ export const shellMessages = {
   'Tryb Agent': ['Agent mode', 'Agentenmodus', 'Modo Agente', 'Mode Agent', 'Modo Agente'],
   // SH-2.1: the rail pages, the "..." menu and the tile menu (plans 06 to 11 reuse the page names, never re-add them).
   'Biblioteka': ['Library', 'Bibliothek', 'Biblioteca', 'Bibliothèque', 'Biblioteca'],
-  'Wątki': ['Threads', 'Threads', 'Hilos', 'Fils', 'Threads'],
   'Pulpit': ['Dashboard', 'Dashboard', 'Panel', 'Tableau de bord', 'Painel'],
   'Użycie': ['Usage', 'Nutzung', 'Uso', 'Utilisation', 'Uso'],
   'Harmonogram': ['Schedule', 'Zeitplan', 'Programación', 'Planification', 'Agendamento'],

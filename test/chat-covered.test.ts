@@ -223,7 +223,7 @@ describe('a prompt of the Library in Agent mode', () => {
   });
 
   it('brings the chat back from under a page', async () => {
-    await run(() => store.setUi({ railView: 'threads' }));
+    await run(() => store.setUi({ railView: 'dashboard' }));
     const library = await card({});
     expect(store.getUi().railView).toBeNull();
     await library.unmount();
@@ -231,14 +231,14 @@ describe('a prompt of the Library in Agent mode', () => {
 });
 
 describe('without a project', () => {
-  it('leads to the first one', async () => {
+  it('asks for a folder in the middle, and the list has nothing to do', async () => {
     await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [], activeProjectId: null } })));
     const { AgentList } = await load('agent/AgentList');
     const list = await mount(h(AgentList));
     pickFolder.mockClear();
     await run(() => get('agent-add-project')!.click());
-    await run(() => get('agent-list-add-project')!.click());
-    expect(pickFolder).toHaveBeenCalledTimes(2);
+    expect(pickFolder).toHaveBeenCalledTimes(1);
+    expect(get('agent-list')!.textContent).toBe('');
     await list.unmount();
   });
 });

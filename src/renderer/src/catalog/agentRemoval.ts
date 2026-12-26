@@ -61,7 +61,7 @@ async function chatNotes(threads: readonly ChatThread[]): Promise<string[]> {
   const working = threads.filter((t) => agentStatus([t]) === 'working');
   const asking = threads.filter((t) => agentStatus([t]) === 'needsYou' || t.openQuestions);
   const waiting = threads.filter((_, i) => queued[i]);
-  const about = (some: readonly ChatThread[]) => ({ count: some.length, names: namesList(some.map((t) => t.title || tr('Nowy wątek'))) });
+  const about = (some: readonly ChatThread[]) => ({ count: some.length, names: namesList(some.map((t) => t.title || tr('Nowy czat'))) });
   return [
     ...(elsewhere.length > 0 ? [tr('Dotyczy to też czatów w innych projektach: {names}.', { names: namesList(elsewhere) })] : []),
     ...(working.length > 0 ? [tr('Pracujące czaty ({count}): {names}. Zostaną zatrzymane.', about(working))] : []),

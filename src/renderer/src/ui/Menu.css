@@ -35,6 +35,9 @@
 
 .ui-menu__lead { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); color: var(--text-secondary); }
 .ui-menu__lead svg { width: var(--icon-md); height: var(--icon-md); }
+/* Pictures are bigger than icons; the labels of both still line up. */
+.ui-menu--media .ui-menu__lead { width: var(--space-7); height: var(--space-7); }
+.ui-menu--media .agent-face { width: var(--space-7); height: var(--space-7); }
 .ui-menu__item--danger .ui-menu__lead { color: inherit; }
 .ui-menu__label { flex: 1; min-width: 0; max-width: var(--menu-max-width); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu__description { display: block; padding-bottom: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); white-space: normal; }

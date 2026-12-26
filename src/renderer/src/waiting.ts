@@ -3,31 +3,16 @@
 // detached window's reports on to the main window; the main window therefore has the list of every window and decides "next /
 // previous waiting cell" (a detached window forwards the shortcut). Showing a cell goes through main, which brings up the
 // window that has it. A window that just took a grid (or reloaded) starts from the marks main kept, so the times stay.
-import { useEffect, useMemo, useState } from 'react';
-import { create } from 'zustand';
+import { useEffect, useState } from 'react';
 import { cellOwners, ownsCell } from '../../shared/detached';
-import { ATTENTION_KINDS, entriesFromKey, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingCount, waitingEntries, waitingKey, type WaitingEntry, type WaitMark } from '../../shared/waiting';
+import { ATTENTION_KINDS, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
 import { tr } from './i18n';
 import { getS, getUi, setUi, toast, useStore } from './store';
 import { detachedId } from './windowRole';
 import { isWindowShown, onWindowShown } from './windowShown';
-// The card flash lives with the panel's styles; every window (a detached one too) needs it.
+// The card flash: every window (a detached one too) needs it.
 import './components/waitingPanel.css';
-
-const HIDE_MUTED_KEY = 'unimux.waiting.hideMuted';
-
-function storedHideMuted(): boolean {
-  try { return localStorage.getItem(HIDE_MUTED_KEY) === '1'; } catch { return false; }
-}
-
-/** The panel's own choice: cells with muted alerts are left out of the list (and of the next / previous step). */
-export const useWaitingPrefs = create<{ hideMuted: boolean }>(() => ({ hideMuted: storedHideMuted() }));
-
-export function setHideMuted(hideMuted: boolean): void {
-  useWaitingPrefs.setState({ hideMuted });
-  try { localStorage.setItem(HIDE_MUTED_KEY, hideMuted ? '1' : '0'); } catch { /* not stored */ }
-}
 
 // ── tracking ─────────────────────────────────────────────────────────────────
 
@@ -164,24 +149,9 @@ export function initWaitTracking(): void {
 
 // ── the list ─────────────────────────────────────────────────────────────────
 
-/** The list as a key: re-renders only when a row changes (a status flip that leaves the list as it was changes nothing). */
-function useWaitingKey(): string {
-  const hideMuted = useWaitingPrefs((st) => st.hideMuted);
-  return useStore((st) => waitingKey(waitingEntries(st.s.projects, st.ui.waits, { hideMuted })));
-}
-
-export function useWaitingEntries(): WaitingEntry[] {
-  const key = useWaitingKey();
-  return useMemo(() => entriesFromKey(key), [key]);
-}
-
-/** The badge: cells that need the user, muted ones left out. */
-export function useWaitingCount(): number {
-  return useStore((st) => waitingCount(waitingEntries(st.s.projects, st.ui.waits)));
-}
-
+/** The cells that wait, the longest wait first. */
 export function currentWaiting(): WaitingEntry[] {
-  return waitingEntries(getS().projects, getUi().waits, { hideMuted: useWaitingPrefs.getState().hideMuted });
+  return waitingEntries(getS().projects, getUi().waits);
 }
 
 /** "Now" for the "3 min" texts: refreshed every 30 s while mounted and the window is shown, never otherwise. */

@@ -1,5 +1,6 @@
 /** Alerts of chat threads (1.3.0): which events of the stream alert like a CLI cell does, and what the settings let through. */
 import { decideEvent, type AlertDecision, type AlertEventId, type AlertSettings } from './alerts';
+import type { ChatThread } from './chat';
 import type { FailKind, ThreadEvent } from './chatEvents';
 
 export type ChatAlert = {
@@ -34,6 +35,9 @@ export function chatAlertOf(e: ThreadEvent): ChatAlert | null {
     case 'interrupted': return null;
   }
 }
+
+/** Whether the end of a turn is news: in a chat the user writes in, and of the lead of a group. What agents and routines started tells only when it needs the user or fails. */
+export const tellsDone = ({ automation, spawn, userWrote }: Pick<ChatThread, 'automation' | 'spawn' | 'userWrote'>): boolean => userWrote === true || !automation && !spawn;
 
 export interface ChatAlertContext {
   event: AlertEventId;

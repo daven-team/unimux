@@ -9,9 +9,6 @@ import { SIGN_IN_KEY, type ThreadModel } from './threadModel';
 /** `again`: the agent did nothing yet, so its message goes out once more. `goOn`: what it did stands, and it goes on from there. */
 export type NextStep = 'again' | 'goOn';
 
-/** What the board of all chats says of such a turn. */
-export const CUT_OFF: MessageKey = 'Praca została przerwana, gdy unimux się zamknął';
-
 /** The place of the end of the last turn; -1 while a turn runs or starts, or when a message to others came after it. */
 function lastEnd(m: ThreadModel): number {
   if (m.working || m.starting || m.hasNewer) return -1;

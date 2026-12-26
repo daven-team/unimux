@@ -2,6 +2,7 @@
 // first time it shows (in CLI mode) the intro card points at it.
 import { useState, type MouseEvent } from 'react';
 import type { AppMode } from '../../../shared/appMode';
+import { useNeeds } from '../agent/needsFeed';
 import { useI18n } from '../i18n';
 import { useFeature } from '../features';
 import { titleWithShortcut, useShortcutText } from '../shortcuts';
@@ -20,6 +21,9 @@ function ModeSwitchOn() {
   const { tr } = useI18n();
   useShortcutText(); // the tooltip follows a rebound mode.toggle
   const mode = useAppMode();
+  // Of the mode on the screen the tile of its panel has the number.
+  const { counts } = useNeeds();
+  const waits = { agent: mode === 'cli' && counts.chats + counts.runs > 0, cli: mode === 'agent' && counts.cells > 0 };
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   // The control says nothing about a click on what is chosen already; over a page that click asks for the work of the mode.
   function onClick(e: MouseEvent): void {
@@ -33,8 +37,8 @@ function ModeSwitchOn() {
         ariaLabel={tr('Tryb pracy')}
         value={mode}
         options={[
-          { value: 'agent', label: tr('Agent'), testId: 'mode-switch-agent' },
-          { value: 'cli', label: tr('CLI'), testId: 'mode-switch-cli' },
+          { value: 'agent', label: tr('Agent'), testId: 'mode-switch-agent', news: waits.agent ? tr('Ktoś czeka na Ciebie') : undefined },
+          { value: 'cli', label: tr('CLI'), testId: 'mode-switch-cli', news: waits.cli ? tr('Ktoś czeka na Ciebie') : undefined },
         ]}
         onChange={chooseAppMode}
       />

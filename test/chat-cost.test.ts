@@ -204,14 +204,14 @@ describe('cost of a thread', () => {
 });
 
 describe('cost of an agent today', () => {
-  const tip = () => q('agent-today-builtin-claude')?.title;
+  const tip = () => q('agent-item-builtin-claude')?.querySelector<HTMLElement>('.list-row__name')?.title;
   const show = async () => { mounted = await mount(React.createElement(List)); };
 
   it('is in the tooltip of the agent, and follows its threads in every project', async () => {
     report.mockResolvedValue(today(1.5));
     await emit('chat:threads', { upserts: [thread('main', { projectId: 'q' }), thread('other', { agentRef: 'builtin:gone' })], removed: [] });
     await show();
-    expect(tip()).toBe('claude (built-in)\nToday: $1.50');
+    expect(tip()).toBe('Today: $1.50');
     // An agent without threads has spent nothing: nobody asks.
     expect(report.mock.calls).toEqual([[{ days: 7, agentRef: 'builtin:claude' }]]);
 
@@ -222,7 +222,7 @@ describe('cost of an agent today', () => {
     expect(tip()).toContain('$2.00');
     report.mockResolvedValue(today(null));
     await ledgerChanged(); // a reset
-    expect(tip()).toBeUndefined();
+    expect(tip()).toBe('');
   });
   it('is read with the first thread of the agent, and keeps the newest answer', async () => {
     await show();
@@ -243,6 +243,6 @@ describe('cost of an agent today', () => {
     expect(tip()).toContain('$1.50');
     report.mockResolvedValue(today(null));
     await act(async () => { await vi.advanceTimersByTimeAsync(62_000); });
-    expect(tip()).toBeUndefined();
+    expect(tip()).toBe('');
   });
 });

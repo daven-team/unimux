@@ -13,13 +13,15 @@ export interface AlertItem {
   cellId: string;
   /** 1.3.0: the chat thread the alert is about. */
   threadId?: string;
-  /** The cell's own label (see cellLabel). */
+  /** The cell's own label (see cellLabel), of a chat the name of its agent. */
   label: string;
   projectId: string;
   projectName: string;
   tabId: string;
   tabName: string;
   errorCode?: string;
+  /** Of a chat: what its agent asks, or how its answer begins. */
+  text?: string;
   /** How long the finished turn took (ms), when known. */
   took?: number;
 }
@@ -37,6 +39,13 @@ export function alertBody(t: Translate, event: AlertEventId, name: string, error
   if (took === undefined) return t('{name} skończył pracę', { name });
   const time = turnDuration(took);
   return t('{name} skończył pracę po {time}', { name, time: t(time.key, time.params) });
+}
+
+/** A notification of one chat speaks like its row in the list: who and where, then what it asks or said. */
+function chatNotice(t: Translate, { event, label, projectName, text, errorCode }: AlertItem): Pick<AlertNotice, 'title' | 'body'> {
+  const title = projectName ? `${label} · ${projectName}` : label;
+  if (event === 'error') return { title, body: t(errorPhrase(errorCode)) };
+  return { title, body: text || t(event === 'attention' ? 'Agent czeka na Twoją odpowiedź' : 'Gotowe') };
 }
 
 const sourceOf = ({ cellId, threadId }: AlertItem): string => (threadId === undefined ? cellId : `thread:${threadId}`);
@@ -71,6 +80,7 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   const title = oneTab && first.tabName ? `${first.projectName} · ${first.tabName}` : (oneProject && first.projectName) || 'unimux';
   const cellId = group.find((item) => item.cellId)?.cellId ?? '';
   const opens = cellId || first.threadId === undefined ? { cellId } : { cellId, threadId: first.threadId };
+  if (group.length === 1 && first.threadId !== undefined) return { ...chatNotice(t, first), ...opens };
   if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens };
   const keys = COMBINED[first.event];
   const params = { project: first.projectName, count: group.length, names: namesList(group.map((item) => item.label)) };

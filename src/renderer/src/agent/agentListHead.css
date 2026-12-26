@@ -1,0 +1,3 @@
+/* The project in the title of the list of agents (AgentListHead.tsx): a title that opens a menu, not a second button beside it. */
+.ui-button.agent-list-title { max-width: 100%; margin-left: calc(-1 * var(--space-3)); padding: 0 var(--space-3); color: var(--text-primary); font: inherit; }
+.agent-list-title .ui-button__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

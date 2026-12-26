@@ -91,7 +91,7 @@ export function ChannelDialog({ projectId, channel, onClose }: ChannelDialogProp
     <Dialog
       open
       onClose={onClose}
-      title={tr(channel ? 'Edytuj kanał' : 'Nowy kanał')}
+      title={tr(channel ? 'Edytuj grupę' : 'Nowa grupa')}
       testId="dialog-channel"
       onKeyDown={(e) => e.stopPropagation()}
       footer={(

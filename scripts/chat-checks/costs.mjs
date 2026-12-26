@@ -112,7 +112,7 @@ export async function checkCosts(page, { home }) {
     await page.send('Emulation.clearDeviceMetricsOverride');
 
     // `ledger:changed` comes at most once in 15 s.
-    await waitFor(page, `/\\d/.test(${element(tid(`agent-today-builtin-${provider}`))}?.title ?? '')`, 40000, `the cost of ${provider} today`);
+    await waitFor(page, `/\\d/.test(${element(`${tid(`agent-item-builtin-${provider}`)} .list-row__name`)}?.title ?? '')`, 40000, `the cost of ${provider} today`);
   }
 
   await setProviders({ ...providers, opencode: { ...providers?.opencode, enabled: true } });

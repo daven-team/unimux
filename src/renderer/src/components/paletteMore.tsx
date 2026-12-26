@@ -82,8 +82,8 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
     const name = agent ? agentLabel(agent, agents, tr) : nameOfAgent(thread.agentRef);
     const entry: PaletteEntry = {
       id: `thread:${thread.id}`,
-      kind: tr(needsYou ? 'Czeka na Ciebie' : 'Wątek'),
-      title: thread.title || tr('Nowy wątek'),
+      kind: tr(needsYou ? 'Czeka na Ciebie' : 'Czat'),
+      title: thread.title || tr('Nowy czat'),
       icon: needsYou ? 'bell' : <AgentAvatar agent={shown} mood={moodOf([thread], shown)} size="xs" />,
       desc: `${name} · ${project.name}`,
       run: () => inChat((ui) => ui.openThread(thread.id)),
@@ -100,7 +100,7 @@ function newThreadEntries(agents: readonly AgentSummary[], projectId: string | n
   return agents.filter((a) => a.ready && !a.broken).map((agent) => ({
     id: `draft:${agent.agentRef}`,
     kind: tr('Akcja'),
-    title: tr('Nowy wątek: {agent}', { agent: agentLabel(agent, agents, tr) }),
+    title: tr('Nowy czat z: {agent}', { agent: agentLabel(agent, agents, tr) }),
     icon: <AgentAvatar agent={agent} size="xs" />,
     run: () => inChat((ui) => ui.openDraft(agent.agentRef, projectId)),
   }));

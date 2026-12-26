@@ -6,7 +6,7 @@ import './Panel.css';
 type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style' | 'children' | 'title' | 'role'>;
 
 export type PanelHeaderProps = CommonProps & NativeDivProps & {
-  title: string;
+  title: ReactNode;
   /** A muted line under the title (a path, a count, a state). */
   subtitle?: ReactNode;
   /** Icon buttons on the right. */

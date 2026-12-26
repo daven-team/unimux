@@ -1,0 +1,175 @@
+/** The rows of single chats: with the face of their agent and what is going on, or as one line under their agent. */
+import { useRef, useState, type MouseEvent } from 'react';
+import type { ChatThread } from '../../../shared/chat';
+import { hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
+import { markOf } from '../../../shared/stateMarks';
+import { useAgentLooks } from '../catalog/agentLooks';
+import { StatusMark, type StatusKind } from '../components/StatusMark';
+import { useI18n } from '../i18n';
+import { chooseAppMode } from '../shell/appModeActions';
+import { openMenu } from '../ui/ContextMenu';
+import { cx } from '../ui/cx';
+import { Item } from '../ui/Item';
+import { AgentAvatar, AgentAvatarPair } from './AgentAvatar';
+import { moodOf, nameOfAgent } from './agentDirectory';
+import { openThread, renameThread, useAgent, useAgentUi } from './agentUi';
+import { ListRow, RowState } from './ListRow';
+import { useInProject } from './NeedsGroup';
+import { RenameField } from './RenameField';
+import { useThreadTitle } from './threadMarks';
+import { archiveItem } from './threadMenu';
+
+/** What a chat says in one line. `threads`: all of them, for the helpers it started; `question`: what its agent asks in a dialog. */
+export function useSaid(): (thread: ChatThread, threads: readonly ChatThread[], question?: string) => ListLine & { words: string } | null {
+  const { tr, language } = useI18n();
+  return (thread, threads, question) => {
+    const line = lineOf(thread, {
+      question, helpers: workingHelpers(thread.id, threads), timeOf: (at) => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }),
+    });
+    if (!line) return null;
+    const text = 'key' in line ? tr(line.key, line.params) : line.text;
+    return { ...line, words: line.isMine ? tr('Ty: {text}', { text }) : text };
+  };
+}
+
+/** The mark on the face: only of what the user should know. Work and answers have theirs at the right of the row. */
+export function faceMark(line: ListLine | null): StatusKind | undefined {
+  const mark = line && markOf(line.state, 'chat');
+  return mark === 'ask' || mark === 'error' || mark === 'limit' ? mark : undefined;
+}
+
+/** Opens a chat from a list, also from a page and from the terminals. */
+export function goToThread(id: string): void {
+  chooseAppMode('agent');
+  openThread(id);
+}
+
+export function chatMenu(e: MouseEvent, thread: ChatThread): void {
+  e.preventDefault();
+  openMenu(e.clientX, e.clientY, [archiveItem(thread)]);
+}
+
+interface ChatRowProps {
+  thread: ChatThread;
+  threads: readonly ChatThread[];
+  question?: string;
+  now: number;
+}
+
+/** A chat by itself: the one of an unread answer. */
+export function ChatRow({ thread, threads, question, now }: ChatRowProps) {
+  const agent = useAgent(thread.agentRef, thread.provider);
+  const title = useThreadTitle()(thread);
+  const line = useSaid()(thread, threads, question);
+  const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
+  return (
+    <ListRow
+      testId={`thread-item-${thread.id}`}
+      aria-level={1}
+      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="md" mark={faceMark(line)} />}
+      name={agent.name}
+      about={title}
+      line={line && { text: line.words, tone: line.tone }}
+      at={saidAt(thread)}
+      now={now}
+      asks={line?.tone === 'attention'}
+      unread={thread.unread}
+      isWorking={line?.state === 'working'}
+      selected={isSelected}
+      onClick={() => goToThread(thread.id)}
+      onContextMenu={(e) => chatMenu(e, thread)}
+    />
+  );
+}
+
+/** A chat that needs the user: its own row, or that of the one that started it or of its group, with who asks. */
+export function NeedChatRow({ row, threads, questions, now }: {
+  row: Extract<NeedRow, { kind: 'chat' }>; threads: readonly ChatThread[]; questions: ReadonlyMap<string, string>; now: number;
+}) {
+  const { host, channel, opens, projectId, at } = row;
+  const { tr } = useI18n();
+  const shown = host ?? opens;
+  const agent = useAgent(shown.agentRef, shown.provider);
+  const lead = useAgent(channel?.leadAgentRef ?? shown.agentRef);
+  const member = useAgent(channel?.memberAgentRefs.find((ref) => ref !== channel.leadAgentRef) ?? opens.agentRef);
+  const title = useThreadTitle()(shown);
+  const line = useSaid()(opens, threads, questions.get(opens.id));
+  const inProject = useInProject();
+  const isSelected = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
+  useAgentLooks([shown, opens]);
+  const words = line?.words ?? tr('Agent czeka na Twoją odpowiedź');
+  const said = opens === host ? words : `${nameOfAgent(opens.agentRef)}: ${words}`;
+  const asking: StatusKind = faceMark(line) ?? 'ask';
+  return (
+    <ListRow
+      testId={channel ? `channel-item-${channel.id}` : `thread-item-${shown.id}`}
+      aria-level={1}
+      media={channel
+        ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="md" /><StatusMark kind={asking} className="list-row__state" /></span>
+        : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="md" mark={asking} />}
+      name={channel?.name ?? agent.name}
+      about={title}
+      line={{ text: inProject(projectId, said), tone: line?.tone }}
+      at={at}
+      now={now}
+      asks
+      selected={isSelected}
+      onClick={() => goToThread(opens.id)}
+      onContextMenu={channel ? undefined : (e) => chatMenu(e, shown)}
+    />
+  );
+}
+
+/** One chat of an agent that has several, or of those behind a click. */
+export function SubChatRow({ thread, now, level = 2 }: { thread: ChatThread; now: number; level?: 2 | 3 }) {
+  const { tr, language } = useI18n();
+  const title = useThreadTitle()(thread);
+  const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
+  const line = useSaid()(thread, []);
+  const row = useRef<HTMLDivElement>(null);
+  const [isRenaming, setRenaming] = useState(false);
+  const mark = faceMark(line);
+  const at = saidAt(thread);
+  const isWorking = line?.state === 'working';
+  const label = [title, ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
+  return (
+    <Item
+      ref={row}
+      className={cx('list-sub', hasNews(thread) && 'is-news')}
+      aria-level={level}
+      aria-label={isRenaming ? undefined : label}
+      testId={`thread-item-${thread.id}`}
+      title={isRenaming
+        ? (
+          // A click into the field does not open the thread, and its menu is the one for text.
+          <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+            <RenameField
+              className="agent-list__rename"
+              title={title}
+              testId="thread-rename-field"
+              onDone={(next, isByKey) => {
+                setRenaming(false);
+                if (next !== null) void renameThread(thread.id, next);
+                if (isByKey) row.current?.focus();
+              }}
+            />
+          </span>
+        )
+        : <span title={title}>{title}</span>}
+      meta={isRenaming ? undefined
+        : mark ? <StatusMark kind={mark} />
+          : thread.unread > 0 || isWorking ? <RowState unread={thread.unread} isWorking={isWorking} />
+            : <span>{timeLabel(at, now, language, tr)}</span>}
+      selected={isSelected}
+      onClick={() => goToThread(thread.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'thread-menu-rename', onSelect: () => setRenaming(true) },
+          archiveItem(thread),
+        ]);
+      }}
+    />
+  );
+}
+

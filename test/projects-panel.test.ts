@@ -115,7 +115,8 @@ describe('ProjectsPanel', () => {
     expect(mark('project-grid-g1')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe']);
     expect(get('project-grid-g1')!.querySelector<HTMLElement>('.smark')!.dataset.state).toBe('ask');
     expect(mark('project-grid-g2')).toEqual(['badge-working Pracuje']);
-    expect(mark('project-item-p')).toEqual(['badge-needsYou Czeka na Ciebie, Gotowe, Pracuje']);
+    // Its grids are listed and say it themselves.
+    expect(mark('project-item-p')).toEqual([]);
     expect(mark('project-folder-f')).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
     // The number of the cells must not read as the number of an error.
@@ -130,12 +131,19 @@ describe('ProjectsPanel', () => {
     expect(container.querySelector('[data-testid^="badge-"]')).toBeNull();
   });
 
-  it('shows an EmptyState with the first step when there is no project', async () => {
+  it('has a mark on a project only for the grids that are not listed', async () => {
+    const tabs = ['g1', 'g2', 'g3', 'g4'].map((id) => ({ ...grid(id, id), cells: [{ id: `c-${id}`, profileId: 'claude' }] }));
+    act(() => store.setUi({ statuses: { 'c-g1': 'working', 'c-g4': 'exited' }, waits: { 'c-g4': { kind: 'failed', code: 3, since: 2 } } }));
+    await show({ projects: [project('p'), project('q', tabs)], activeProjectId: 'p' });
+    const marks = () => [...get('project-item-q')!.querySelectorAll<HTMLElement>('[data-testid^="badge-"]')].map((el) => el.dataset.testid);
+    expect([get('project-grid-g1'), !!get('project-grid-g4'), marks()]).toEqual([null, true, ['badge-working']]);
+    await act(async () => store.update((s: any) => ({ ...s, activeProjectId: 'q' })));
+    expect([!!get('project-grid-g1'), marks()]).toEqual([true, []]);
+  });
+
+  it('is empty without a project: the middle asks for one', async () => {
     const { container } = await show({ projects: [] });
-    const empty = container.querySelector('.ui-empty-state')!;
-    expect(empty.classList.contains('panel-empty')).toBe(true);
-    expect(empty.querySelector('.ui-empty-state__title')!.textContent).toBe('Nie masz jeszcze projektów.');
-    expect(empty.querySelector('.ui-button--primary')!.textContent).toBe('Nowy projekt');
+    expect(container.querySelector('.projects-scroll')!.textContent).toBe('');
     expect(await axeViolations(container)).toEqual([]);
   });
 });

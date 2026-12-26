@@ -52,13 +52,10 @@ export function GeneralSection() {
         </Select>
       </SettingRow>
     </SettingsGroup>
-    {/* 1.0.9: optional tiles of the left rail, off by default; 1.3.0: the CLI rail pins of Monitor and Waiting. */}
+    {/* An optional tile of the left rail of CLI mode, off by default. */}
     <SettingsGroup title={tr('Panele po lewej')}>
       <SettingRow rowId="panel-monitor" title={tr('Panel „Monitor”')} htmlFor="settings-panel-monitor" hint={tr('Co obciąża komputer: procesor i pamięć agentów, terminali i aplikacji. Dodaje kafelek na lewym pasku.')}>
         <Switch id="settings-panel-monitor" label={tr('Panel „Monitor”')} checked={resolvePinned(railPage('monitor'), 'cli', settings.railPins)} onChange={(on) => setRailPinned('cli', 'monitor', on)} />
-      </SettingRow>
-      <SettingRow rowId="panel-waiting" title={tr('Panel „Czeka na Ciebie”')} htmlFor="settings-panel-waiting" hint={tr('Lista komórek, które czekają na Ciebie, ze wszystkich siatek i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.')}>
-        <Switch id="settings-panel-waiting" label={tr('Panel „Czeka na Ciebie”')} checked={resolvePinned(railPage('waiting'), 'cli', settings.railPins)} onChange={(on) => setRailPinned('cli', 'waiting', on)} />
       </SettingRow>
     </SettingsGroup>
     <SettingsGroup title={tr('Aktualizacje')}>

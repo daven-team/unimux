@@ -1,0 +1,39 @@
+/* The rows of agents, chats, cells and runs (ListRow.tsx), and the group of those who need the user (NeedsGroup.tsx). */
+.ui-item.list-row { flex: none; height: 48px; padding: 0 var(--space-4); container: list-row / inline-size; --avatar-ground: var(--surface-sidebar); }
+.list-row > .ui-item-row { gap: var(--space-4); }
+.list-row .ui-item-text { gap: 0; }
+.list-row .ui-item-title, .list-row .ui-item-description { display: flex; align-items: center; gap: var(--space-3); }
+.list-row .ui-item-title { font-weight: var(--weight-semibold); }
+.list-row__name, .list-row__line { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row__mark { color: var(--text-secondary); font-weight: var(--weight-regular); }
+.list-row__time { flex: none; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+.list-row__line.is-attention { color: var(--status-waiting); }
+.list-row__line.is-danger { color: var(--status-danger); }
+.list-row .ui-item-description > .smark { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+
+/* A cell or a run in the place of a face. */
+.list-row__tile {
+  position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm);
+  background: var(--surface-field); color: var(--text-secondary);
+}
+.list-row__pair { position: relative; display: inline-flex; }
+.smark.list-row__state { position: absolute; right: -2px; bottom: -2px; border-radius: 50%; background: var(--avatar-ground); box-shadow: 0 0 0 var(--space-1) var(--avatar-ground); }
+
+/* Under the pointer the time gives way to the plus. */
+.list-row > .ui-item-actions { position: absolute; top: var(--space-1); right: var(--space-3); pointer-events: none; }
+.list-row.has-plus:hover > .ui-item-actions, .list-row.has-plus:focus-visible > .ui-item-actions { pointer-events: auto; }
+.list-row.has-plus:not(:hover, :focus-visible) > .ui-item-actions { opacity: 0; }
+.list-row.has-plus:is(:hover, :focus-visible) .list-row__time { visibility: hidden; }
+/* A panel of 210 px and less, without its padding. */
+@container list-row (max-width: 201px) { .list-row__time { display: none; } }
+
+/* One line under a row: another chat of an agent, a name behind a click. */
+.ui-item.list-sub { flex: none; height: 26px; padding: 0 var(--space-4) 0 calc(var(--space-4) + 32px + var(--space-4)); font-size: var(--text-sm); }
+.list-sub .ui-item-title { color: var(--text-secondary); }
+.list-sub:is(.is-selected, .is-news) .ui-item-title { color: var(--text-primary); }
+.list-sub .ui-item-meta { font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.list-sub .smark { width: var(--icon-sm); height: var(--icon-sm); }
+
+.needs-group { display: flex; flex: none; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-4); }
+.needs-group__head { display: flex; align-items: center; gap: var(--space-3); height: 26px; padding: 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.needs-group__more { align-self: flex-start; }

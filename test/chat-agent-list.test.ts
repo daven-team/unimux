@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  agentRefSlug, agentStatus, builtinAgents, closeThreadTab, openThreadTab, searchAgents, setCatalogAgents, threadGroups,
+  agentRefSlug, agentStatus, builtinAgents, closeThreadTab, openThreadTab, setCatalogAgents,
 } from '../src/renderer/src/agent/agentDirectory';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const t = (id: string, o: Partial<Record<string, unknown>> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o }) as any;
-const agent = (name: string, o: object = {}) => ({ agentRef: `project:p:${name.toLowerCase()}`, name, provider: 'claude', color: '#dda68c', face: 'cat' as const, builtin: false, ready: true, ...o });
+const agent = (name: string, o: object = {}) => ({ agentRef: `project:p:${name.toLowerCase()}`, name, provider: 'claude', color: '#dda68c', face: 'cat' as const, builtin: false, ready: true, scope: 'unimux' as const, ...o });
 
 describe('agent directory', () => {
   it('lists one built-in agent per enabled provider with an agent transport', () => {
@@ -27,31 +27,11 @@ describe('agent directory', () => {
     expect(agentStatus([t('a', { status: 'stopped', unseenFailure: 'process-exited' })])).toBe('error');
     expect(agentStatus([])).toBe('idle');
   });
-  it('splits the main thread, side threads and archived ones', () => {
-    const g = threadGroups([t('side', { createdAt: 5, parentThreadId: 'm' }), t('m', { createdAt: 2 }), t('old', { archived: true })], 'builtin:claude', 'p');
-    expect([g.main?.id, g.side.map((x) => x.id), g.archived.map((x) => x.id)]).toEqual(['m', ['side'], ['old']]);
-  });
-  it('keeps the threads of other agents and projects out, and side threads newest first', () => {
-    const g = threadGroups([t('m'), t('a', { createdAt: 2 }), t('b', { createdAt: 3 }), t('x', { projectId: 'q' }), t('y', { agentRef: 'builtin:codex' })], 'builtin:claude', 'p');
-    expect([g.main?.id, g.side.map((x) => x.id)]).toEqual(['m', ['b', 'a']]);
-  });
   it('keeps at most 20 tabs and never drops the active one', () => {
     const open = Array.from({ length: 20 }, (_, i) => `t${i}`);
     expect(openThreadTab(open, 'new', 't0')).toEqual(['t0', ...open.slice(2), 'new']);
     expect(openThreadTab(open, 't5', null)).toEqual(open);
     expect(closeThreadTab(['a', 'b'], 'a')).toEqual(['b']);
-  });
-  it('finds agents by name with all their threads, and by title only the matching ones', () => {
-    const rows = [
-      { agent: agent('Źródła'), main: t('Alpha'), side: [t('Beta')], archived: [] },
-      { agent: agent('Codex'), main: t('Gamma'), side: [], archived: [t('Alpine')] },
-    ];
-    expect(searchAgents(rows, '  ')).toBe(rows);
-    expect(searchAgents(rows, 'zrodl')).toEqual([rows[0]]);
-    expect(searchAgents(rows, 'alp').map((r) => [r.main?.id, r.side.length, r.archived.length])).toEqual([['Alpha', 0, 0], [undefined, 0, 1]]);
-    expect(searchAgents(rows, 'nothing')).toEqual([]);
-    const named = { agent: { ...agent('Recenzent'), agentRef: 'unimux:code-reviewer', job: 'Finds bugs' }, main: t('Alpha'), side: [], archived: [] };
-    for (const text of ['recenz', 'code-rev', 'bugs']) expect(searchAgents([named, rows[1]], text)).toEqual([named]);
   });
 });
 
@@ -123,23 +103,22 @@ const known: string[] = [];
 const have = async (...threads: any[]) => { known.push(...threads.map((x) => x.id)); await upsert(...threads); };
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const items = (prefix: string) => [...document.querySelectorAll(`[data-testid^="${prefix}"]`)].map((el) => el.getAttribute('data-testid')!).filter((id) => !id.endsWith('-plus')).map((id) => id.slice(prefix.length));
 const labels = (el: Element) => [...el.querySelectorAll('[role="img"]')].map((x) => [x.getAttribute('aria-label'), x.getAttribute('title')]);
 const openTabs = () => store.getS().settings.agentMode?.openThreads ?? [];
 
 describe('agent list', () => {
-  it('shows the face and the name of every agent, the job of an own one and nothing more while it is idle', async () => {
-    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', face: 'owl', job: 'Reads changes' })]));
-    const rows = ['builtin-claude', 'builtin-codex', 'project-p-reviewer'].map((slug) => q(`agent-item-${slug}`));
-    expect(rows.map((r) => r.textContent)).toEqual(['Claude', 'Codex', 'ReviewerReads changes']);
-    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['cat', 'robot', 'owl']);
-    // One that cannot work sleeps. The mark of the provider needs a larger face.
-    expect(rows.map((r) => r.querySelector('[data-agent-icon]')?.getAttribute('data-mood'))).toEqual(['idle', 'asleep', 'idle']);
+  it('shows the face, the name and the job of the agents of the user, and of the others only those with a chat', async () => {
+    await act(async () => setCatalogAgents([agent('Reviewer', { provider: 'codex', face: 'owl', job: 'Reads changes' }), agent('Theirs', { scope: 'project' })]));
+    expect(items('agent-item-')).toEqual(['project-p-reviewer']);
+    const row = q('agent-item-project-p-reviewer');
+    expect([row.textContent, row.getAttribute('aria-label')]).toEqual(['ReviewerReads changes', 'Reviewer, Reads changes']);
+    expect(row.querySelector('[data-agent-icon]')).toMatchObject({ dataset: { agentIcon: 'owl', mood: 'idle' } });
+    // The mark of the provider needs a larger face.
     expect(q('agent-list').querySelector('[data-provider-icon]')).toBeNull();
-    expect(labels(rows[0])).toEqual([]);
-    expect(labels(rows[1])).toEqual([['Provider not ready', 'Provider not ready']]);
-    expect(rows[1].querySelector('.agent-mark--notReady')).not.toBeNull();
-    expect(rows[0].querySelector('[title]')?.getAttribute('title')).toBe('Claude (built-in)');
-    expect(rows[2].querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nreviewer\nReads changes\nOwn agent, runs on Codex');
+    expect(row.querySelector('[title]')?.getAttribute('title')).toBe('Reviewer\nreviewer\nReads changes\nOwn agent, runs on Codex\nSaved in unimux');
+    await have(t('a', { agentRef: 'builtin:codex', provider: 'codex' }), t('b', { agentRef: 'project:p:theirs', createdAt: 2, updatedAt: 2 }));
+    expect(items('agent-item-')).toEqual(['project-p-theirs', 'builtin-codex', 'project-p-reviewer']);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
@@ -165,7 +144,7 @@ describe('agent list', () => {
     expect(q('chat-welcome').textContent).toBe('Plain');
     await click(q('agent-item-project-p-small'));
     expect(q('chat-welcome').textContent).toContain('Pi has no unimux tools. It shows files by naming them');
-    await click(q('agent-item-builtin-claude'));
+    await act(async () => { ui.openDraft('builtin:claude'); });
     expect(q('chat-welcome').textContent).toBe('ClaudeFor any task in the project');
   });
 
@@ -202,14 +181,13 @@ describe('agent list', () => {
 
   it('tells agents of one name apart by their files, also from a built-in one', async () => {
     await act(async () => setCatalogAgents([
-      agent('Reviewer', { agentRef: 'unimux:rev-fast', scope: 'unimux' }), agent('Reviewer', { agentRef: 'unimux:rev-slow', scope: 'unimux' }),
+      agent('Reviewer', { agentRef: 'unimux:rev-fast' }), agent('Reviewer', { agentRef: 'unimux:rev-slow' }),
       agent('claude', { agentRef: 'user:mine', scope: 'user' }), agent('Tester', { agentRef: 'user:tester', scope: 'user' }),
     ]));
-    const marks = (slug: string) => labels(q(`agent-item-${slug}`)).map(([label]) => label);
-    expect(['unimux-rev-fast', 'unimux-rev-slow', 'user-mine', 'user-tester', 'builtin-claude'].map(marks)).toEqual([
-      ['rev-fast, Saved in unimux'], ['rev-slow, Saved in unimux'], ['mine, Saved for me, read by Claude Code'], [], [],
-    ]);
-    expect(q('agent-item-unimux-rev-fast').textContent).toContain('rev-fast, unimux');
+    await have(t('a', { agentRef: 'user:mine' }), t('b', { agentRef: 'user:tester' }));
+    const marks = (slug: string) => q(`agent-item-${slug}`).querySelector('.list-row__mark')?.textContent;
+    expect(['unimux-rev-fast', 'unimux-rev-slow', 'user-mine', 'user-tester'].map(marks)).toEqual([' rev-fast, unimux', ' rev-slow, unimux', ' mine, For me', undefined]);
+    expect(q('agent-item-unimux-rev-fast').getAttribute('aria-label')).toBe('Reviewer, rev-fast, unimux');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
@@ -225,25 +203,13 @@ describe('agent list', () => {
     expect(rules).not.toMatch(/--status-(working|warning)/);
   });
 
-  it('explains every dot and badge, and counts unread messages on threads only', async () => {
-    await have(t('main', { needsYou: true }), t('side', { createdAt: 2, unread: 3 }), t('busy', { createdAt: 3, status: 'working' }), t('bad', { createdAt: 4, status: 'error' }));
-    await click(q('agent-item-builtin-claude'));
-    expect(labels(q('agent-item-builtin-claude'))).toEqual([['Needs you', 'Needs you']]);
-    expect(labels(q('thread-item-main'))).toEqual([['Needs you', 'Needs you']]);
-    expect(labels(q('thread-item-side'))).toEqual([['Unread: 3', 'Unread: 3']]);
-    expect(labels(q('thread-item-busy'))).toEqual([['Working', 'Working']]);
-    expect(['main', 'side', 'busy', 'bad'].map((id) => q(`thread-item-${id}`).querySelector('[data-state]')?.getAttribute('data-state'))).toEqual(['ask', undefined, 'working', 'error']);
-    expect(labels(q('thread-item-bad'))).toEqual([['Error', 'Error']]);
-    expect(await axeViolations(q('agent-list'))).toEqual([]);
-  });
-
-  it('says which thread is the main one, that stands before the newer ones', async () => {
-    await have(t('m'));
+  it('has one mark on the rows under an agent, and says it in words', async () => {
+    await have(t('quiet'), t('side', { updatedAt: 2, unread: 3, lastMessage: { from: 'agent', text: 'Ready', at: 2 } }), t('busy', { updatedAt: 3, status: 'working' }), t('bad', { updatedAt: 4, status: 'error', unseenFailure: 'process-exited' }));
     await press(q('agent-item-builtin-claude'), 'ArrowRight');
-    expect(q('thread-item-m').textContent).toBe('m');
-    await have(t('a', { createdAt: 2 }), t('b', { createdAt: 3 }));
-    expect([...document.querySelectorAll('[data-testid^="thread-item-"]')].map((row) => row.textContent)).toEqual(['mmain', 'b', 'a']);
-    expect(q('thread-item-m').querySelector('.ui-badge')!.getAttribute('title')).toBe('Main thread: a click on the agent opens it.');
+    const states = (id: string) => [...q(`thread-item-${id}`).querySelectorAll('[data-state]')].map((x) => x.getAttribute('data-state'));
+    expect(['quiet', 'side', 'busy', 'bad'].map(states)).toEqual([[], [], ['working'], ['error']]);
+    expect(q('thread-item-side').getAttribute('aria-label')).toMatch(/^side, Unread: 3, /);
+    expect(q('thread-item-busy').getAttribute('aria-label')).toMatch(/^busy, Working, /);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
@@ -269,33 +235,34 @@ describe('agent list', () => {
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
   });
 
-  it('opens the main thread of an agent, or a draft that starts nothing', async () => {
-    await have(t('m'), t('s', { createdAt: 2 }));
+  it('opens the last chat of an agent, or an empty one that starts nothing', async () => {
+    await act(async () => setCatalogAgents([agent('Tester')]));
+    await have(t('m'), t('s', { updatedAt: 2 }));
     await click(q('agent-item-builtin-claude'));
-    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'm', draft: null, selectedAgentRef: 'builtin:claude' });
-    expect(visible).toHaveBeenLastCalledWith('m');
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 's', draft: null, selectedAgentRef: 'builtin:claude' });
+    expect(visible).toHaveBeenLastCalledWith('s');
     expect(document.activeElement).toBe(q('chat-composer'));
-    await click(q('agent-item-builtin-codex'));
-    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:codex', projectId: 'p', model: null, permission: null } });
-    expect(q('agent-item-builtin-codex').getAttribute('aria-selected')).toBe('true');
+    await click(q('agent-item-project-p-tester'));
+    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'project:p:tester', projectId: 'p', model: null, permission: null } });
+    expect(q('agent-item-project-p-tester').getAttribute('aria-selected')).toBe('true');
     expect(visible).toHaveBeenLastCalledWith(null);
     expect(start).not.toHaveBeenCalled();
-    await click(q('thread-item-s'));
-    await click(q('thread-new'));
+    // The plus of the row is the chat after the first one.
+    await click(q('agent-item-builtin-claude-plus'));
     expect(ui.useAgentUi.getState().draft.agentRef).toBe('builtin:claude');
   });
 
-  it('folds threads with the keyboard and the archived ones apart', async () => {
-    await have(t('m'), t('old', { archived: true }));
+  it('folds chats with the keyboard and the archived ones apart', async () => {
+    await have(t('m'), t('n', { updatedAt: 2 }), t('old', { archived: true }));
     const row = q('agent-item-builtin-claude');
     expect(row.getAttribute('aria-expanded')).toBe('false');
     await press(row, 'ArrowRight');
-    expect([row.getAttribute('aria-expanded'), !!q('thread-item-m'), !!q('thread-item-old')]).toEqual(['true', true, false]);
-    expect(q('thread-archived-toggle').textContent).toBe('Archived (1)');
+    expect([row.getAttribute('aria-expanded'), items('thread-item-')]).toEqual(['true', ['n', 'm']]);
+    expect(q('thread-archived-toggle').textContent).toBe('Archive (1)');
     await click(q('thread-archived-toggle'));
-    expect(q('thread-item-old')).not.toBeNull();
+    expect(items('thread-item-')).toEqual(['n', 'm', 'old']);
     await press(row, 'ArrowLeft');
-    expect(q('thread-item-m')).toBeNull();
+    expect(items('thread-item-')).toEqual([]);
   });
 
   it('searches names and titles', async () => {
@@ -306,30 +273,16 @@ describe('agent list', () => {
     expect(q('agent-list').textContent).toContain('No results');
   });
 
-  it('opens the real main thread and keeps the status of the agent while a search hides that thread', async () => {
-    await have(t('Prices', { needsYou: true }), t('Docs', { createdAt: 2 }));
-    await typeInto(q('agent-search').querySelector('input')!, 'docs');
-    const row = q('agent-item-builtin-claude');
-    expect([!!q('thread-item-Prices'), !!q('thread-item-Docs')]).toEqual([false, true]);
-    expect(labels(row)).toEqual([['Needs you', 'Needs you']]);
-    await click(row);
-    expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Prices', draft: null });
-    expect(row.getAttribute('aria-selected')).toBe('true');
-    await click(q('thread-item-Docs'));
-    expect(row.getAttribute('aria-selected')).toBe('false');
-  });
-
   it('keeps the chats of an agent that is gone, and starts nothing with it', async () => {
     const ref = 'unimux:reviewer';
-    await have(t('Login', { agentRef: ref, status: 'working' }), t('Prices', { agentRef: ref, createdAt: 2 }), t('Pi', { agentRef: 'builtin:pi', provider: 'pi', archived: true }));
-    const { setCatalogAgents: read } = await import(/* @vite-ignore */ `${src}agent/agentDirectory`);
+    await have(t('Login', { agentRef: ref, status: 'working', updatedAt: 3 }), t('Prices', { agentRef: ref, updatedAt: 2 }), t('Pi', { agentRef: 'builtin:pi', provider: 'pi', archived: true }));
     // Until the files were read, it may still come.
-    await act(async () => read([], false));
+    await act(async () => setCatalogAgents([], false));
     expect(q('agent-item-unimux-reviewer')).toBeNull();
-    await act(async () => read([]));
+    await act(async () => setCatalogAgents([]));
     const row = q('agent-item-unimux-reviewer');
-    expect(row.textContent).toBe('reviewerThis agent is gone');
-    expect(labels(row)).toEqual([['Working', 'Working']]);
+    expect(row.querySelector('.list-row__line')!.textContent).toBe('This agent is gone');
+    expect(q('agent-item-unimux-reviewer-plus')).toBeNull();
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['agent-menu-leave']);
     await press(document.querySelector('[role="menu"]')!, 'Escape');
@@ -343,22 +296,9 @@ describe('agent list', () => {
     // What is archived is only searched for.
     expect(q('agent-item-builtin-pi')).toBeNull();
     await typeInto(q('agent-search').querySelector('input')!, 'pi');
-    expect([q('agent-item-builtin-pi').textContent, !!q('thread-item-Pi')]).toEqual(['PiProvider turned off', true]);
+    expect([q('agent-item-builtin-pi').querySelector('.list-row__line')!.textContent, !!q('thread-item-Pi')]).toEqual(['Provider turned off', true]);
     await click(q('agent-item-builtin-pi'));
     expect(ui.useAgentUi.getState().draft).toBeNull();
-  });
-
-  it('offers a new agent', () => expect(q('agent-new').textContent).toBe('+ New agent'));
-
-  it('leads to the gallery, with a line about it until there is an agent of the user', async () => {
-    await click(q('agent-gallery'));
-    expect(store.getUi().railView).toBe('gallery');
-    store.setUi({ railView: null });
-    await click(q('agent-first-gallery'));
-    expect(store.getUi().railView).toBe('gallery');
-    store.setUi({ railView: null });
-    await act(async () => setCatalogAgents([agent('Reviewer')]));
-    expect(q('agent-list-first')).toBeNull();
   });
 });
 
@@ -463,7 +403,7 @@ describe('chat view', () => {
     expect(start).toHaveBeenCalledWith({ threadId: expect.any(String), agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
     expect(openTabs()).toEqual(['fresh']);
-    expect(q('thread-tab-fresh').textContent).toBe('New thread');
+    expect(q('thread-tab-fresh').textContent).toBe('New chat');
     expect(document.activeElement).toBe(q('chat-composer'));
   });
 

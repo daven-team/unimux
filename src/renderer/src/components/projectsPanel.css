@@ -8,6 +8,7 @@
 .projects-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
 /* The panel scrolls as a whole: the space under the last row takes drops too. Rows start under the panel title. */
 .ui-panel-list.projects-list { flex: none; gap: var(--space-3); padding: 0 var(--space-4) var(--space-4); overflow: visible; }
+.ui-panel-list.projects-needs { flex: none; padding: 0 var(--space-4) var(--space-2); overflow: visible; }
 .projects-list .ui-item-meta:empty { display: none; }
 
 /* A project with its grids; a folder's head row is a group of its own. */

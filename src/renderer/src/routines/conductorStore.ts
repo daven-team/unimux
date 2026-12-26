@@ -1,6 +1,5 @@
 /** The conductor channels as the window knows them, and what the user does with them. */
 import { useEffect, useMemo, useState } from 'react';
-import { create } from 'zustand';
 import { agentLabel } from '../../../shared/agentNames';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
 import { agentName, threadIdOf, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
@@ -9,32 +8,11 @@ import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agen
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
+import { setChannels, useAllChannels } from '../agent/channelIndex';
 import { withFolderTrust } from '../agent/folderTrust';
 import { initThreadIndex, listThreads, noteThread, useThreads } from '../agent/threadIndex';
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
-
-const useStored = create<{ channels: readonly ConductorChannel[] }>(() => ({ channels: [] }));
-
-/** Counts reads and changes: the answer of a read that something overtook is old. */
-let version = 0;
-
-function setChannels(change: (channels: readonly ConductorChannel[]) => readonly ConductorChannel[]): void {
-  version++;
-  useStored.setState(({ channels }) => ({ channels: change(channels) }));
-}
-
-async function loadChannels(): Promise<void> {
-  const mine = ++version;
-  const channels = await window.mc.chat.channels.list();
-  if (mine === version) useStored.setState({ channels });
-}
-
-/** Every channel; whoever shows channels reads them again. */
-function useAllChannels(): readonly ConductorChannel[] {
-  useEffect(() => { loadChannels().catch(() => undefined); }, []);
-  return useStored((st) => st.channels);
-}
 
 export function useChannels(projectId: string): readonly ConductorChannel[] {
   const all = useAllChannels();

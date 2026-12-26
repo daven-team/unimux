@@ -262,7 +262,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
   // An answer that comes after the chat went to another draft must not change that one.
   const change = (part: Partial<DraftThread>) => useAgentUi.setState((ui) => (ui.draft && draftKey(ui.draft) === draftKey(draft) ? { draft: { ...ui.draft, ...part } } : ui));
   return (
-    <Head agentRef={draft.agentRef} title={<h2 className="chat-head__title">{tr('Nowy wątek')}</h2>}>
+    <Head agentRef={draft.agentRef} title={<h2 className="chat-head__title">{tr('Nowy czat')}</h2>}>
       <ModelPicker provider={provider} model={draft.model} disabled={starting} onChange={(model) => change({ model })} />
       {permission && <PermissionPicker provider={provider} level={permission} disabled={starting} onChange={(level) => change({ permission: level })} />}
     </Head>

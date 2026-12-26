@@ -68,7 +68,6 @@ export const agentDefMessages = {
   'Nie udało się otworzyć edytora agenta.': ['The agent editor could not be opened.', 'Der Agenten-Editor konnte nicht geöffnet werden.', 'No se pudo abrir el editor del agente.', 'Impossible d\'ouvrir l\'éditeur d\'agent.', 'Não foi possível abrir o editor do agente.'],
 
   // An agent in a CLI cell.
-  'Uruchom w komórce': ['Start in a cell', 'In einer Zelle starten', 'Iniciar en una celda', 'Lancer dans une cellule', 'Iniciar numa célula'],
   'Uruchom agenta w tej komórce': ['Start an agent in this cell', 'Einen Agenten in dieser Zelle starten', 'Iniciar un agente en esta celda', 'Lancer un agent dans cette cellule', 'Iniciar um agente nesta célula'],
   'Dostawca {name} nie ma trybu CLI albo jest wyłączony.': ['The provider {name} has no CLI mode or is turned off.', 'Der Anbieter {name} hat keinen CLI-Modus oder ist ausgeschaltet.', 'El proveedor {name} no tiene modo CLI o está desactivado.', 'Le fournisseur {name} n\'a pas de mode CLI ou est désactivé.', 'O fornecedor {name} não tem modo CLI ou está desativado.'],
   'Nie można uruchomić agenta {name}: jego pliku nie ma albo jest nieprawidłowy.': ['The agent {name} cannot start: its file is missing or not valid.', 'Der Agent {name} kann nicht starten: Seine Datei fehlt oder ist ungültig.', 'El agente {name} no puede iniciarse: falta su archivo o no es válido.', 'L\'agent {name} ne peut pas démarrer : son fichier est absent ou non valide.', 'O agente {name} não pode iniciar: o ficheiro não existe ou não é válido.'],

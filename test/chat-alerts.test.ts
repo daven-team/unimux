@@ -4,7 +4,7 @@ import { alertNotice, groupAlerts } from '../src/shared/alertBurst';
 import { defaultAlerts, type AlertDecision, type AlertSettings } from '../src/shared/alerts';
 import type { ChatThread, ChatWireBatch, ThreadsChange } from '../src/shared/chat';
 import type { ThreadEvent } from '../src/shared/chatEvents';
-import { chatAlertOf, decideChatAlert } from '../src/shared/chatAlerts';
+import { chatAlertOf, decideChatAlert, tellsDone } from '../src/shared/chatAlerts';
 import { translate } from '../src/shared/i18n';
 
 const now = new Date('2026-12-21T12:00:00');
@@ -59,12 +59,29 @@ describe('notifications of chat threads', () => {
     expect(alertNotice(say, [item('a'), cell, { ...cell, cellId: 'c2' }]).cellId).toBe('c1');
     expect(alertNotice(say, [item('a'), item('b')]).cellId).toBe('');
   });
-  it('has the project alone as its title and the thread to open', () => {
+  it('has the agent and the project as its title, then its question or the start of its answer', () => {
     const say = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate('en', key, params);
-    expect(alertNotice(say, [item('a')])).toEqual({ title: 'Project X', body: 'a has finished', cellId: '', threadId: 'a' });
+    expect(alertNotice(say, [item('a')])).toEqual({ title: 'a · Project X', body: 'Done', cellId: '', threadId: 'a' });
+    const body = (extra: Partial<AlertItem>) => alertNotice(say, [item('a', extra)]).body;
+    expect(body({ text: 'All 42 tests pass' })).toBe('All 42 tests pass');
+    expect(body({ event: 'attention', text: 'Delete the old migrations?' })).toBe('Delete the old migrations?');
+    expect(body({ event: 'attention' })).toBe('The agent waits for your answer');
+    // What it said before it failed is not why.
+    expect(body({ event: 'error', errorCode: 'rate_limit', text: 'All 42 tests pass' })).not.toContain('42');
     expect(alertNotice(say, [item('a'), item('b')])).toMatchObject({ cellId: '', threadId: 'a' });
     expect(alertNotice(say, [item('a'), cell])).not.toHaveProperty('threadId');
   });
+});
+
+describe('who tells that an answer is ready', () => {
+  it.each<[string, Partial<ChatThread>, boolean]>([
+    ['a chat of the user', {}, true],
+    ['the lead of a group', { channelId: 'c' }, true],
+    ['a member of a group', { channelId: 'c', automation: true } as never, false],
+    ['a helper', { spawn: { by: 'x' } } as never, false],
+    ['a routine', { automation: true } as never, false],
+    ['a helper the user wrote to', { spawn: { by: 'x' }, userWrote: true } as never, true],
+  ])('%s: %#', (_, thread, tells) => expect(tellsDone(thread)).toBe(tells));
 });
 
 describe('the alerts of the chat stream', () => {
@@ -75,8 +92,10 @@ describe('the alerts of the chat stream', () => {
   const refreshed = vi.fn<(projectId: string, worktree?: string) => void>();
   const port: { onmessage?: (e: { data: ChatWireBatch }) => void } = {};
   const app = { focused: false, chatInFront: true, visibleThreadId: 'a' as string | null, alerts: defaultAlerts() as AlertSettings };
-  const thread = (id: string, title = id) => ({ id, title, projectId: 'p1' }) as ChatThread;
-  const list = vi.fn(async () => [thread('a', 'Fix the build')]);
+  const thread = (id: string, more: Partial<ChatThread> = {}) => ({
+    id, title: id, projectId: 'p1', agentRef: 'unimux:tester', status: 'idle', asks: { kind: 'question', text: 'Which branch?', since: 1 }, lastMessage: { from: 'agent', text: 'All green', at: 1 }, ...more,
+  }) as ChatThread;
+  const list = vi.fn(async () => [thread('a'), thread('helper', { spawn: { by: 'a' } as never })]);
   const done = (turnId: string): ThreadEvent => ({ type: 'turnEnded', turnId, status: { status: 'completed' }, durationMs: 4000 });
   let seq = 0;
   const stream = (threadId: string, ...events: ThreadEvent[]) => port.onmessage?.({ data: { seq: ++seq, threads: [{ threadId, events }] } });
@@ -86,6 +105,7 @@ describe('the alerts of the chat stream', () => {
     vi.stubGlobal('window', { mc: { on: (_event: string, _fn: (change: ThreadsChange) => void) => () => {}, chat: { list } } });
     // No frame is ever drawn, as in a minimized window.
     vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
     vi.doMock('../src/renderer/src/alerts', () => ({ raiseAgentAlert: raised }));
     vi.doMock('../src/renderer/src/agent/chatPort', () => ({ takeChatPort: async () => port }));
     vi.doMock('../src/renderer/src/agent/agentUi', () => ({
@@ -111,8 +131,8 @@ describe('the alerts of the chat stream', () => {
     stream('a', done('a:1'));
     expect(raised.mock.calls).toEqual([[
       {
-        event: 'done', cellId: '', threadId: 'a', label: 'Fix the build', projectId: 'p1', projectName: 'Project X', tabId: '', tabName: '',
-        errorCode: undefined, took: 4000,
+        event: 'done', cellId: '', threadId: 'a', label: 'tester', projectId: 'p1', projectName: 'Project X', tabId: '', tabName: '',
+        errorCode: undefined, took: 4000, text: 'All green',
       },
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
@@ -120,7 +140,7 @@ describe('the alerts of the chat stream', () => {
   it('tells of a question the agent leaves open, but not again of one whose request ran out', () => {
     const question = { type: 'itemStarted', item: { id: 'q', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } } as never;
     stream('a', question);
-    expect(raised.mock.calls.map(([item]) => item.event)).toEqual(['attention']);
+    expect(raised.mock.calls.map(([item]) => [item.event, item.text])).toEqual([['attention', 'Which branch?']]);
     raised.mockClear();
     stream('a', { type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'timeout' } } as never, question);
     expect(raised).not.toHaveBeenCalled();
@@ -195,10 +215,20 @@ describe('the alerts of the chat stream', () => {
     expect(notified()).toBe(true);
   });
   it('asks for a thread the index does not know yet', async () => {
-    list.mockResolvedValueOnce([thread('new', '')]);
+    const fresh = [thread('new', { asks: undefined, lastMessage: undefined })];
+    // The folder of the thread asks for it too.
+    list.mockResolvedValueOnce(fresh).mockResolvedValueOnce(fresh);
     stream('new', done('new:1'));
-    await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1));
-    expect(raised.mock.calls[0][0]).toMatchObject({ threadId: 'new', label: 'Nowy wątek' });
+    // The words of its answer may still come: it does not wait for them long.
+    await vi.waitFor(() => expect(raised).toHaveBeenCalledTimes(1), 2000);
+    expect(raised.mock.calls[0][0]).toMatchObject({ threadId: 'new', label: 'tester', text: undefined });
+  });
+  it('says nothing of the answer of a helper, but of its question and its failure', () => {
+    stream('helper', done('h:1'));
+    expect(raised).not.toHaveBeenCalled();
+    stream('helper', approval('command'));
+    stream('helper', ended('h:2', { status: 'failed', kind: 'limit', message: 'x' }));
+    expect(raised.mock.calls.map(([item]) => item.event)).toEqual(['attention', 'error']);
   });
   it('has the folder of the thread read again when its agent stops, also when nothing alerts', async () => {
     app.focused = true;

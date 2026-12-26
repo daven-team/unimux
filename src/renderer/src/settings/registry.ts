@@ -99,7 +99,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       { id: 'links-opened-without-asking', titleKey: 'Linki otwierane bez pytania', descriptionKey: 'Linki z tych adresów otwierają się z terminala od razu. Usuń adres, aby znów pytać.' },
       { id: 'strip-scope', titleKey: 'Karty na górnym pasku', descriptionKey: 'Pasek pokazuje otwarte siatki i pliki wszystkich projektów naraz.' },
       { id: 'panel-monitor', titleKey: 'Panel „Monitor”', descriptionKey: 'Co obciąża komputer: procesor i pamięć agentów, terminali i aplikacji. Dodaje kafelek na lewym pasku.' },
-      { id: 'panel-waiting', titleKey: 'Panel „Czeka na Ciebie”', descriptionKey: 'Lista komórek, które czekają na Ciebie, ze wszystkich siatek i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.' },
       { id: 'updates', titleKey: 'Sposób instalowania aktualizacji', descriptionKey: 'Aplikacja startuje od razu. Aktualizacje pobierają się w tle, a przycisk w stopce zainstaluje je, gdy zechcesz.', keywords: ['Aktualizacje'] },
       { id: 'data-folder', titleKey: 'Folder danych', descriptionKey: 'Projekty, ustawienia i rozmowy trybu Agent są zapisane w tym folderze. Tu trafiają też kopie uszkodzonych plików.' },
     ],

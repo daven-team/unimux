@@ -443,7 +443,6 @@
     "components/UpdateBadge.tsx",
     "components/updater.css",
     "components/waitingPanel.css",
-    "components/WaitingPanel.tsx",
     "settings/registry.ts",
     "settings/sections/AgentsSection.tsx",
     "settings/sections/AppearanceSection.tsx",
@@ -628,10 +627,6 @@
       "reason": "an element xterm builds itself (its VS Code scrollbar), styled under .term-host"
     },
     {
-      "class": "agent-list__level-3",
-      "reason": "the depth of a row in the agent list (AgentList.tsx: agent-list__level-${level})"
-    },
-    {
       "class": "agent-avatar--*",
       "reason": "the size of the face of an agent (AgentAvatar.tsx)"
     },
@@ -650,14 +645,6 @@
     {
       "class": "chat-plan__step--*",
       "reason": "the status of a plan step (PlanCard.tsx)"
-    },
-    {
-      "class": "board-section--needsYou",
-      "reason": "a section of the threads board (ThreadsBoard.tsx: board-section--${section})"
-    },
-    {
-      "class": "board-entry__reason--*",
-      "reason": "the tone of the reason of a board entry (ThreadsBoard.tsx)"
     },
     {
       "class": "st-ready",
@@ -773,7 +760,7 @@
     },
     {
       "class": "is-attention",
-      "reason": "the tone of a waiting entry (WaitingPanel.tsx: is-${tone})"
+      "reason": "the tone of the second line of a row (ListRow.tsx: is-${tone})"
     },
     {
       "class": "drop-before",

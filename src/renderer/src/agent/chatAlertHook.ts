@@ -2,13 +2,13 @@
 import type { AlertItem } from '../../../shared/alertBurst';
 import { createAlertSoundThrottle, createTurnDedupe, type AlertDecision } from '../../../shared/alerts';
 import type { ChatThread } from '../../../shared/chat';
-import { chatAlertOf, decideChatAlert, type ChatAlert } from '../../../shared/chatAlerts';
+import { chatAlertOf, decideChatAlert, tellsDone, type ChatAlert } from '../../../shared/chatAlerts';
 import { raiseAgentAlert } from '../alerts';
-import { tr } from '../i18n';
 import { getS } from '../store';
 import { noteThreadTurnEnd } from '../turnRefresh';
+import { nameOfAgent } from './agentDirectory';
 import { isThreadInFront } from './agentUi';
-import { getThread, initThreadIndex } from './threadIndex';
+import { getThread, initThreadIndex, whenThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
@@ -34,17 +34,35 @@ async function findThread(threadId: string): Promise<ChatThread | undefined> {
   return threads.find((t) => t.id === threadId);
 }
 
-function itemOf({ id, title, projectId }: ChatThread, { event, errorCode, tookMs }: ChatAlert): AlertItem {
+/** The list hears of a question or of an answer a moment after the stream; a notification does not wait longer for the words. */
+const WORDS_WAIT_MS = 500;
+
+/** Whether the list has the words of `event` already. */
+function hasWords(t: ChatThread | undefined, event: ChatAlert['event']): t is ChatThread {
+  if (!t || event === 'error') return t !== undefined;
+  return event === 'attention' ? t.asks !== undefined : t.status !== 'working' && t.lastMessage?.from === 'agent';
+}
+
+/** The thread once the list has the words, or as it is after a while. */
+async function threadWith(threadId: string, event: ChatAlert['event']): Promise<ChatThread | undefined> {
+  const isLate = new Promise<void>((resolve) => { setTimeout(resolve, WORDS_WAIT_MS); });
+  await Promise.race([whenThread(threadId, (t) => hasWords(t, event)), isLate]);
+  return getThread(threadId) ?? await findThread(threadId);
+}
+
+function itemOf(thread: ChatThread, { event, errorCode, tookMs }: ChatAlert): AlertItem {
+  const { id, agentRef, projectId, asks, lastMessage } = thread;
   const projectName = getS().projects.find((p) => p.id === projectId)?.name ?? '';
   return {
-    event, cellId: '', threadId: id, label: title || tr('Nowy wątek'), projectId, projectName, tabId: '', tabName: '',
-    errorCode, took: tookMs,
+    event, cellId: '', threadId: id, label: nameOfAgent(agentRef), projectId, projectName, tabId: '', tabName: '',
+    errorCode, took: tookMs, text: event === 'attention' ? asks?.text : lastMessage?.from === 'agent' ? lastMessage.text : undefined,
   };
 }
 
 async function raise(threadId: string, alert: ChatAlert, decision: AlertDecision): Promise<void> {
-  const thread = getThread(threadId) ?? await findThread(threadId);
-  if (thread) raiseAgentAlert(itemOf(thread, alert), decision);
+  const known = getThread(threadId);
+  const thread = hasWords(known, alert.event) ? known : await threadWith(threadId, alert.event);
+  if (thread && (alert.event !== 'done' || tellsDone(thread))) raiseAgentAlert(itemOf(thread, alert), decision);
 }
 
 /** Alerts as the settings say; whether the user gets to see or hear it. */

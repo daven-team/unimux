@@ -72,12 +72,4 @@ export const settingsMessages = {
     'Ce qui charge l’ordinateur : processeur et mémoire des agents, des terminaux et de l’application. Ajoute une tuile à la barre de gauche.',
     'O que carrega o computador: processador e memória dos agentes, terminais e da aplicação. Adiciona um ícone à barra da esquerda.',
   ],
-  'Panel „Czeka na Ciebie”': ['The “Waiting for you” panel', 'Bereich „Wartet auf dich“', 'Panel «Esperándote»', 'Panneau « Vous attend »', 'Painel “À sua espera”'],
-  'Lista komórek, które czekają na Ciebie, ze wszystkich siatek i okien, z licznikiem na kafelku. Skróty do następnej i poprzedniej czekającej komórki działają także bez niego.': [
-    'A list of the cells waiting for you, from every grid and window, with a count on its tile. The shortcuts to the next and previous waiting cell work without it too.',
-    'Eine Liste der Zellen, die auf dich warten, aus allen Rastern und Fenstern, mit einer Zahl auf der Kachel. Die Tastenkürzel zur nächsten und vorigen wartenden Zelle funktionieren auch ohne ihn.',
-    'Una lista de las celdas que te esperan, de todas las cuadrículas y ventanas, con un contador en su icono. Los atajos a la celda siguiente y anterior que espera funcionan también sin él.',
-    'Une liste des cellules qui vous attendent, de toutes les grilles et fenêtres, avec un compteur sur sa tuile. Les raccourcis vers la cellule suivante et précédente qui attend fonctionnent aussi sans lui.',
-    'Uma lista das células à sua espera, de todas as grelhas e janelas, com um contador no ícone. Os atalhos para a célula seguinte e anterior à espera funcionam também sem ele.',
-  ],
 } as const;

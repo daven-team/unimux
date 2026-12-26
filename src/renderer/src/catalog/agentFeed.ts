@@ -3,10 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
 import type { ProviderView } from '../../../shared/providers';
-import { setCatalogAgents, setNewAgentHandler, type AgentSummary } from '../agent/agentDirectory';
+import { setCatalogAgents, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useStore } from '../store';
-import { openAgentEditor } from './agentEditorHost';
 import { agentName, formFromEntry, hexColor, isReadable, shownName } from './agentForm';
 
 /** Every agent with a file; the built-in ones come with the providers. */
@@ -34,7 +33,7 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
   });
 }
 
-/** Keeps the list in step with the agent files of the active project, and lets it make new ones. */
+/** Keeps the list in step with the agent files of the active project. */
 export function useCatalogFeed(views: readonly ProviderView[]): void {
   const projectId = useStore((st) => st.s.activeProjectId);
   const permission = useStore((st) => agentModeSettingsOf(st.s.settings).defaultPermission);
@@ -51,11 +50,9 @@ export function useCatalogFeed(views: readonly ProviderView[]): void {
     };
     refresh();
     const off = window.mc.on('catalog:changed', refresh);
-    setNewAgentHandler(() => openAgentEditor({ projectId }));
     return () => {
       lastRead++;
       off();
-      setNewAgentHandler(null);
     };
   }, [projectId]);
 

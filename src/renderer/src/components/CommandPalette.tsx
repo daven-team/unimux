@@ -35,7 +35,7 @@ import { noteExcerpt } from '../../../shared/noteTools';
 import { cellOwners } from '../../../shared/detached';
 import { waitAge, waitText } from '../../../shared/waiting';
 import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
-import { waitingRowInfo } from './WaitingPanel';
+import { waitingRowInfo } from './waitingRow';
 import { featureOn } from '../features';
 import { effectiveAppMode } from '../../../shared/appMode';
 import { toggleAppMode, useAppMode } from '../shell/appModeActions';
@@ -47,6 +47,8 @@ import { switchToBest } from '../shell/usageActions';
 import { claudeLoginActions } from '../../../shared/usage';
 import { Dialog, EmptyState, Icon, Item, Kbd, PanelList, SearchField, type IconName } from '../ui';
 import type { PaletteSources } from './paletteMore';
+import { stopAllAgents } from '../routines/StopAllAgents';
+import { requestConfirm } from '../ui/ConfirmDialog';
 import { pageEntries } from './palettePages';
 import './commandPalette.css';
 
@@ -165,7 +167,7 @@ function PaletteInner() {
       listedWaiting.add(entry.cellId);
       const what = waitText(entry);
       const age = waitAge(entry.since, waitingNow);
-      out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.place}`, run: () => revealWaiting(entry.cellId) });
+      out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.tab} · ${info.project}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
     out.push({ kind: tr('Akcja'), title: tr("Nowy projekt") + '…', icon: 'plus', run: () => void createProject() });
@@ -231,7 +233,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj prawy panel'), icon: 'panel-right', combo: keys('rightPanel.toggle') || undefined, run: () => toggleRightPanel() });
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
     // 1.3.0: the panel opens whether or not its tile is pinned (in Agent mode it goes back to CLI, where the panel lives).
-    out.push({ kind: tr('Akcja'), title: tr('Czeka na Ciebie: pokaż listę'), icon: 'bell', run: () => { openSidebarPanel('waiting'); } });
+    if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });
     out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
     out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
     out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => setUi({ modal: { kind: 'dbConnection', dbKind: 'postgres' } }) });

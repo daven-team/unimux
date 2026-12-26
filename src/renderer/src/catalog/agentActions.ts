@@ -77,7 +77,8 @@ export interface AgentMenuActions {
   /** Left out where the agent cannot run in a cell. */
   startInCell?: () => void;
   duplicate: () => void;
-  copyTo: (scope: CopyScope) => void;
+  /** Left out in the list: the settings of the agent offer it. */
+  copyTo?: (scope: CopyScope) => void;
   remove: () => void;
 }
 
@@ -85,15 +86,13 @@ export interface AgentMenuActions {
 export function agentMenu({ scope, broken }: { scope: AgentScope; broken: boolean }, act: AgentMenuActions): MenuItem[] {
   const isOwn = scope !== 'builtin';
   const canEdit = isOwn && !broken;
-  const copyItem = (to: CopyScope): MenuItem[] => (scope === to ? [] : [{ id: to, label: tr(COPY[to].label), testId: `agent-menu-save-${to}`, onSelect: () => act.copyTo(to) }]);
+  const copyItem = (to: CopyScope): MenuItem[] => (scope === to || !act.copyTo ? [] : [{ id: to, label: tr(COPY[to].label), testId: `agent-menu-save-${to}`, onSelect: () => act.copyTo?.(to) }]);
   return [
     ...(act.open ? [{ id: 'open', label: canEdit ? tr('Edytuj') : tr('Szczegóły'), icon: canEdit ? 'edit' : 'info', testId: 'agent-menu-open', onSelect: act.open } satisfies MenuItem] : []),
-    ...(act.startInCell && !broken ? [{ id: 'cell', label: tr('Uruchom w komórce'), icon: 'terminal', testId: 'agent-menu-cell', onSelect: act.startInCell } satisfies MenuItem] : []),
+    ...(act.startInCell && !broken ? [{ id: 'cell', label: tr('Uruchom w terminalu'), icon: 'terminal', testId: 'agent-menu-cell', onSelect: act.startInCell } satisfies MenuItem] : []),
     ...(broken ? [] : [{ id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'agent-menu-duplicate', onSelect: act.duplicate } satisfies MenuItem]),
     ...(canEdit ? [
-      { separator: true } satisfies MenuItem,
-      ...copyItem('project'),
-      ...copyItem('user'),
+      ...(act.copyTo ? [{ separator: true } satisfies MenuItem, ...copyItem('project'), ...copyItem('user')] : []),
       { separator: true } satisfies MenuItem,
       { id: 'remove', label: tr('Usuń'), icon: 'trash', shortcut: act.open && deleteKey(), danger: true, testId: 'agent-menu-remove', onSelect: act.remove } satisfies MenuItem,
     ] : []),

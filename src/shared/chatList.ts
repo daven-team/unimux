@@ -1,0 +1,457 @@
+/**
+ * What the lists of agents and chats show: who needs the user, which chats stand in the list, in what order, and what a row
+ * says. The list, the Projects panel and every count read it from here. It is in the main bundle of the page: no React, no store.
+ * Who needs the user is decided by one rule in two languages: `unimux_chat::attention` is the other one, and both pass
+ * `test/golden/attention.jsonl`.
+ */
+import type { ChatThread } from './chat';
+import type { FailKind } from './chatEvents';
+import { agentName, type ConductorChannel } from './conductor';
+import type { MessageKey, MessageParams } from './i18n';
+import { foldText } from './noteTools';
+import { wordOf, type AppState } from './stateMarks';
+import type { CellStatus } from './status';
+import { ATTENTION_KINDS, type WaitKind } from './waiting';
+
+// ── who needs the user ───────────────────────────────────────────────────────
+
+/** `needsYou` is the group on top; the others say in which state a row in its own place is. */
+export type Section = 'needsYou' | 'working' | 'waiting' | 'unread' | 'done';
+
+/** How the user sees it now. `shown`: a window with the focus has it open. `inGroup`: its row stood in the group. `overFor`: for how many ms it has needed nobody. */
+export interface Seen { shown?: boolean; inGroup?: boolean; overFor?: number }
+
+export interface Attention {
+  /** Null: it stands in no list. */
+  section: Section | null;
+  counts: boolean;
+}
+
+/** What the rule needs to know of a thing: whether only the user can go on with it, and where its row stands otherwise. */
+export interface Facts { needs: boolean; rest: Section | null; muted?: boolean }
+
+/** A row stays in the group for so long after the answer: nothing hops away from under the pointer. */
+export const STAYS_MS = 2000;
+
+/** The codes of a cell that only a sign-in or a payment ends. */
+const SIGN_IN_CODES: ReadonlySet<string> = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'billing_error', 'cloud_credential_error']);
+
+export function placed({ needs, rest, muted = false }: Facts, { shown = false, inGroup = false, overFor }: Seen = {}): Attention {
+  // One that is read stays where it is: it neither comes into the group nor counts.
+  const stays = inGroup && (needs || (overFor !== undefined && overFor < STAYS_MS));
+  return { section: needs && !shown || stays ? 'needsYou' : rest, counts: needs && !shown && !muted };
+}
+
+export type ThreadFacts = Pick<ChatThread, 'status'> & Partial<Pick<ChatThread, 'archived' | 'needsYou' | 'asks' | 'missed' | 'unread' | 'standstill' | 'unseenFailure' | 'resumeAt'>>;
+
+const isWorking = ({ status }: Pick<ChatThread, 'status'>): boolean => status === 'working' || status === 'starting' || status === 'resuming';
+const isAsking = ({ needsYou, status, asks }: ThreadFacts): boolean => needsYou === true || status === 'needsYou' || asks !== undefined;
+/** Only the user can clear it. */
+const isBlocked = ({ unseenFailure }: ThreadFacts): boolean => unseenFailure === 'auth' || unseenFailure === 'version';
+
+export function factsOfThread(t: ThreadFacts): Facts {
+  if (t.archived) return { needs: false, rest: null };
+  const stands = t.standstill === 'queue' || t.standstill === 'cut-off';
+  const needs = isAsking(t) || !isWorking(t) && (t.missed !== undefined || isBlocked(t) || stands);
+  if (isWorking(t) || t.status === 'needsYou') return { needs, rest: 'working' };
+  // A limit passes by itself.
+  if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return { needs, rest: 'waiting' };
+  return { needs, rest: (t.unread ?? 0) > 0 || t.unseenFailure !== undefined ? 'unread' : 'done' };
+}
+
+export interface CellFacts {
+  /** False for a shell or an SSH session: such a cell is in no list. */
+  agent: boolean;
+  status?: CellStatus;
+  wait?: WaitKind;
+  /** The code of a turn that ended with an error. */
+  error?: string;
+  /** The user looked at it since. */
+  seen?: boolean;
+  /** Prompts in its queue. */
+  queued?: number;
+  muted?: boolean;
+}
+
+export function factsOfCell({ agent, status, wait, error, seen = false, queued = 0, muted }: CellFacts): Facts {
+  if (!agent) return { needs: false, rest: null };
+  const asks = wait !== undefined && ATTENTION_KINDS.has(wait);
+  // The queue of an agent that ended waits for nothing.
+  const hasQueue = queued > 0 && status !== 'exited';
+  // An error holds the queue until the user lets it go, also one they saw.
+  const needs = asks || (wait === 'error' || wait === 'failed') && (hasQueue || !seen && error !== undefined && SIGN_IN_CODES.has(error));
+  if (status === 'working' || asks) return { needs, rest: 'working', muted };
+  if (wait === 'limit') return { needs, rest: 'waiting', muted };
+  if (wait !== undefined && !seen) return { needs, rest: 'unread', muted };
+  return { needs, rest: hasQueue ? 'waiting' : 'done', muted };
+}
+
+/** A run stands in the group only: its own place is its page. */
+export const factsOfRun = ({ status }: { status: string }): Facts => ({ needs: status === 'waitingApproval', rest: null });
+
+/** A workflow run that waits for a decision of the user. */
+export interface WaitingRun {
+  runId: string;
+  workflowId: string;
+  projectId: string;
+  /** The name of the workflow. */
+  title: string;
+  question: string;
+  /** Since when it waits. */
+  at: number;
+}
+
+// ── the group ────────────────────────────────────────────────────────────────
+
+export interface ListedCell { cellId: string; projectId: string; tabId: string; facts: CellFacts; at: number }
+
+export const threadKey = (id: string): string => `thread:${id}`;
+export const cellKey = (id: string): string => `cell:${id}`;
+export const runKey = (id: string): string => `run:${id}`;
+const CUT_OFF_ROW = 'cut-off';
+
+/** What stands in the group: null while it needs the user, else since when it does not. */
+export type Places = ReadonlyMap<string, number | null>;
+
+export type NeedRow =
+  /**
+   * A chat: its row, and the chat with the question, which may be one of its helpers or of the members of its group. `host` is
+   * null for a group whose lead has no chat.
+   */
+  | { kind: 'chat'; id: string; projectId: string; host: ChatThread | null; channel?: ConductorChannel; opens: ChatThread; at: number }
+  | { kind: 'cell'; id: string; projectId: string; cell: ListedCell; at: number }
+  | { kind: 'run'; id: string; projectId: string; run: WaitingRun; at: number }
+  /** Several chats that the end of unimux cut off. */
+  | { kind: 'cutOff'; id: string; threads: readonly ChatThread[]; at: number };
+
+export interface NeedsInput {
+  threads: readonly ChatThread[];
+  cells: readonly ListedCell[];
+  runs: readonly WaitingRun[];
+  channels: readonly ConductorChannel[];
+  /** By the key of a chat or cell: a window with the focus has it open. */
+  isShown: (key: string) => boolean;
+  places: Places;
+  now: number;
+  /** The pointer or a key is in the list: nothing comes into the group and nothing leaves it. */
+  isStill?: boolean;
+}
+
+type Counted = 'chats' | 'cells' | 'runs';
+
+export interface NeedsGroup {
+  /** The longest wait first. */
+  rows: NeedRow[];
+  /** The chats, cells and runs that need the user and that they do not look at; `counts` has them one by one. */
+  count: number;
+  counts: Readonly<Record<Counted, number>>;
+  /** The same count of each project. */
+  byProject: ReadonlyMap<string, number>;
+  places: Places;
+  /** When a row leaves that was answered; null when none is about to. */
+  nextAt: number | null;
+}
+
+/** Since when a chat waits. While it does nothing else changes it. */
+const waitsSince = (t: ChatThread): number => t.missed?.at ?? t.updatedAt;
+
+/** The end of unimux cut it off, and nothing else is in the way. */
+const isOnlyCutOff = (t: ChatThread): boolean => t.standstill === 'cut-off' && !isAsking(t) && !t.missed && !isBlocked(t);
+
+type Channels = ReadonlyMap<string, ConductorChannel>;
+type Threads = ReadonlyMap<string, ChatThread>;
+const byId = <T extends { id: string }>(all: readonly T[]): ReadonlyMap<string, T> => new Map(all.map((one) => [one.id, one]));
+
+const leadOf = (channel: ConductorChannel, threads: Iterable<ChatThread>): ChatThread | null =>
+  [...threads].find((t) => t.channelId === channel.id && t.agentRef === channel.leadAgentRef && !t.archived) ?? null;
+
+/** Where a chat stands in the lists: a member in its group, a helper that the user never wrote to with the chat that started it. */
+function hostOf(thread: ChatThread, threads: Threads, channels: Channels): { host: ChatThread | null; channel?: ConductorChannel } {
+  let host = thread;
+  for (const seen = new Set([host.id]); ;) {
+    const channel = host.channelId === undefined ? undefined : channels.get(host.channelId);
+    if (channel) return { host: leadOf(channel, threads.values()), channel };
+    const parent = host.userWrote ? undefined : threads.get(host.spawn?.byThreadId ?? '');
+    if (!parent || parent.archived || seen.has(parent.id)) return { host };
+    seen.add(parent.id);
+    host = parent;
+  }
+}
+
+/** The group on top of the lists, over every project. `threads`: the archived ones may be among them. */
+export function needsGroup({ threads, cells, runs, channels, isShown, places, now, isStill = false }: NeedsInput): NeedsGroup {
+  const next = new Map<string, number | null>();
+  const counted = { chats: 0, cells: 0, runs: 0 };
+  const byProject = new Map<string, number>();
+  let nextAt: number | null = null;
+  function isIn(kind: Counted, key: string, projectId: string, facts: Facts): boolean {
+    const inGroup = places.has(key);
+    const over = facts.needs || !inGroup ? null : places.get(key) ?? now;
+    const { section, counts } = placed(facts, { shown: isShown(key), inGroup, overFor: over === null ? undefined : now - over });
+    if (counts) {
+      counted[kind]++;
+      byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
+    }
+    if (isStill ? !inGroup || facts.rest === null && !facts.needs : section !== 'needsYou') return false;
+    next.set(key, over);
+    if (over !== null) nextAt = Math.min(nextAt ?? Infinity, over + STAYS_MS);
+    return true;
+  }
+
+  const [threadsById, channelsById] = [byId(threads), byId(channels)];
+  const waiting = threads.filter((t) => isIn('chats', threadKey(t.id), t.projectId, factsOfThread(t))).sort((a, b) => waitsSince(a) - waitsSince(b));
+  const cutOff = waiting.filter(isOnlyCutOff);
+  const isOneRow = cutOff.length > 1;
+  const rows = new Map<string, NeedRow>();
+  for (const thread of waiting) {
+    if (isOneRow && cutOff.includes(thread)) continue;
+    const { host, channel } = hostOf(thread, threadsById, channelsById);
+    const id = channel ? `channel:${channel.id}` : threadKey(host!.id);
+    // Two helpers of one chat are one row, with the longer wait.
+    if (!rows.has(id)) rows.set(id, { kind: 'chat', id, projectId: thread.projectId, host, channel, opens: thread, at: waitsSince(thread) });
+  }
+  if (isOneRow) rows.set(CUT_OFF_ROW, { kind: 'cutOff', id: CUT_OFF_ROW, threads: cutOff, at: waitsSince(cutOff[0]) });
+  for (const cell of cells) {
+    const id = cellKey(cell.cellId);
+    if (isIn('cells', id, cell.projectId, factsOfCell(cell.facts))) rows.set(id, { kind: 'cell', id, projectId: cell.projectId, cell, at: cell.at });
+  }
+  for (const run of runs) {
+    const id = runKey(run.runId);
+    if (isIn('runs', id, run.projectId, factsOfRun({ status: 'waitingApproval' }))) rows.set(id, { kind: 'run', id, projectId: run.projectId, run, at: run.at });
+  }
+  const count = counted.chats + counted.cells + counted.runs;
+  return { rows: [...rows.values()].sort((a, b) => a.at - b.at), count, counts: counted, byProject, places: next, nextAt };
+}
+
+// ── who is in the list ───────────────────────────────────────────────────────
+
+/** Whether a chat stands in the list by itself. One that a machine started has a home elsewhere until the user writes in it; without that home it shows what nobody else would tell. */
+export function isListed(t: ChatThread, hasHome = false): boolean {
+  if (t.archived) return false;
+  if (t.userWrote) return true;
+  if (!t.automation && !t.spawn && !t.channelId) return true;
+  return !hasHome && (factsOfThread(t).needs || t.unseenFailure !== undefined);
+}
+
+/** When something was last said in it; what a program noted in it is no reason to move its row. */
+export const saidAt = (t: ChatThread): number => t.lastMessage?.at ?? t.updatedAt;
+const bySaid = (a: ChatThread, b: ChatThread): number => saidAt(b) - saidAt(a) || (a.id < b.id ? -1 : 1);
+
+/** The most urgent first: what a row speaks for when it stands for several chats. */
+function urgency(t: ChatThread): number {
+  if (isAsking(t)) return 0;
+  if (t.unseenFailure && t.unseenFailure !== 'limit') return 1;
+  if (isWorking(t)) return 2;
+  if (t.missed || t.standstill) return 3;
+  return t.unread > 0 ? 4 : 5;
+}
+export const hasNews = (t: ChatThread): boolean => urgency(t) < 5;
+const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
+export const spokenFor = (chats: readonly ChatThread[]): ChatThread | null => [...chats].sort(byUrgency)[0] ?? null;
+
+/** The chat a click on an agent opens: the longest wait, else the newest unread answer, else the one shown last (`shown`, the latest first), else the last used. */
+export function chatToOpen(chats: readonly ChatThread[], shown: readonly string[] = []): ChatThread | null {
+  const open = chats.filter((t) => !t.archived);
+  const waiting = open.filter((t) => factsOfThread(t).needs).sort((a, b) => waitsSince(a) - waitsSince(b));
+  const newest = [...open].sort(bySaid);
+  const last = shown.flatMap((id) => open.find((t) => t.id === id) ?? []);
+  return waiting[0] ?? newest.find((t) => t.unread > 0) ?? last[0] ?? newest[0] ?? null;
+}
+
+/** An agent as the list needs it (`AgentSummary`). */
+export interface ListedAgent {
+  agentRef: string;
+  name: string;
+  builtin: boolean;
+  ready: boolean;
+  scope?: 'unimux' | 'user' | 'project';
+  broken?: boolean;
+  gone?: boolean;
+}
+
+export type ListRow<A extends ListedAgent = ListedAgent> =
+  /** `chats`: those to list, the last said first. */
+  | { kind: 'agent'; id: string; agent: A; chats: readonly ChatThread[]; at: number }
+  /** `chats`: of the lead and of the members. */
+  | { kind: 'group'; id: string; channel: ConductorChannel; chats: readonly ChatThread[]; at: number };
+
+export interface RowsInput<A extends ListedAgent> {
+  projectId: string;
+  /** Those of the project, and those that are gone with their chats. */
+  agents: readonly A[];
+  threads: readonly ChatThread[];
+  channels: readonly ConductorChannel[];
+  /** The rows of the group: what stands there does not stand below. */
+  needs: readonly NeedRow[];
+  /** The agent of the empty chat on the screen. */
+  draftRef?: string | null;
+  /** The rows as they stood when the pointer came into the list: they keep their order. */
+  order?: readonly string[] | null;
+}
+
+/** The chats of a project that stand in the list. */
+export function listedChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[]): ChatThread[] {
+  const [threadsById, channelsById] = [byId(threads), byId(channels)];
+  return threads.filter((t) => {
+    if (t.projectId !== projectId || t.archived || t.channelId !== undefined && channelsById.has(t.channelId)) return false;
+    return isListed(t, hostOf(t, threadsById, channelsById).host !== t);
+  }).sort(bySaid);
+}
+
+/** The chats of an agent in a project that were put away, the last said first. */
+export const archivedChats = (projectId: string, agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
+  threads.filter((t) => t.archived && t.projectId === projectId && t.agentRef === agentRef && isListed({ ...t, archived: false }, true)).sort(bySaid);
+
+/** The chats of a project with an answer nobody read, also those of its groups. `kept`: read since the tab was opened, they stay. */
+export function unreadChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[], kept: ReadonlySet<string> = new Set()): ChatThread[] {
+  const leads = channels.flatMap((channel) => (channel.projectId === projectId ? leadOf(channel, threads) ?? [] : []));
+  return [...listedChats(projectId, threads, channels), ...leads].filter((t) => t.unread > 0 || kept.has(t.id)).sort(bySaid);
+}
+
+/** The agents and the groups of a project, the last message first; those without one follow by name. */
+export function listRows<A extends ListedAgent>({ projectId, agents, threads, channels, needs, draftRef = null, order = null }: RowsInput<A>): ListRow<A>[] {
+  const above = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.host && !row.channel ? [row.host.id] : row.kind === 'cutOff' ? row.threads.map((t) => t.id) : [])));
+  const groupsAbove = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.channel ? [row.channel.id] : [])));
+  const all = listedChats(projectId, threads, channels);
+  const rows: ListRow<A>[] = agents.flatMap((agent): ListRow<A>[] => {
+    const own = all.filter((t) => t.agentRef === agent.agentRef);
+    const chats = own.filter((t) => !above.has(t.id));
+    const isOpen = agent.agentRef === draftRef;
+    if (chats.length === 0 && !isOpen && (own.length > 0 || agent.scope !== 'unimux')) return [];
+    return [{ kind: 'agent', id: agent.agentRef, agent, chats, at: chats[0] ? saidAt(chats[0]) : 0 }];
+  });
+  for (const channel of channels) {
+    if (channel.projectId !== projectId || groupsAbove.has(channel.id)) continue;
+    const chats = threads.filter((t) => t.channelId === channel.id && !t.archived).sort(bySaid);
+    rows.push({ kind: 'group', id: `channel:${channel.id}`, channel, chats, at: chats[0] ? saidAt(chats[0]) : 0 });
+  }
+  // A new user finds one to begin with.
+  if (rows.length === 0 && !needs.some((row) => row.kind === 'chat' && row.projectId === projectId)) {
+    const first = agents.find((agent) => agent.builtin && agent.ready);
+    if (first) rows.push({ kind: 'agent', id: first.agentRef, agent: first, chats: [], at: 0 });
+  }
+  const nameOf = (row: ListRow<A>): string => (row.kind === 'agent' ? row.agent.name : row.channel.name);
+  rows.sort((a, b) => b.at - a.at || nameOf(a).localeCompare(nameOf(b)));
+  if (order === null) return rows;
+  const placeOf = (row: ListRow<A>): number => (order.includes(row.id) ? order.indexOf(row.id) : order.length);
+  return rows.sort((a, b) => placeOf(a) - placeOf(b));
+}
+
+/** What a search finds: the agents and groups by name, file and job, and the chats by title and last message, also those that are put away. `chats` are those to list. */
+export function searchRows<A extends ListedAgent & { job?: string }>(
+  { projectId, agents, threads, channels }: Pick<RowsInput<A>, 'projectId' | 'agents' | 'threads' | 'channels'>, query: string,
+): ListRow<A>[] {
+  const wanted = foldText(query.trim());
+  const matches = (text: string | undefined): boolean => text !== undefined && foldText(text).includes(wanted);
+  const own = threads.filter((t) => t.projectId === projectId).sort((a, b) => Number(a.archived) - Number(b.archived) || bySaid(a, b));
+  const rows = agents.flatMap((agent): ListRow<A>[] => {
+    const mine = own.filter((t) => t.agentRef === agent.agentRef);
+    const found = mine.filter((t) => matches(t.title) || matches(t.lastMessage?.text));
+    if (found.length === 0 && ![agent.name, agent.job, agentName(agent.agentRef)].some(matches)) return [];
+    const chats = found.length > 0 ? found : mine.slice(0, LAST_CHATS);
+    return [{ kind: 'agent', id: agent.agentRef, agent, chats, at: 0 }];
+  });
+  const groups = channels.filter((c) => c.projectId === projectId && matches(c.name)).map((channel): ListRow<A> => (
+    { kind: 'group', id: `channel:${channel.id}`, channel, chats: own.filter((t) => t.channelId === channel.id && !t.archived), at: 0 }
+  ));
+  return [...rows, ...groups];
+}
+
+/** At most so many finished chats show under an open agent; the others are one row. */
+export const LAST_CHATS = 3;
+
+/** The chats under an open agent: those with something to say, the last ones and always the one on the screen. One chat needs no row: its agent is the row. */
+export function chatsUnder(chats: readonly ChatThread[], visibleId: string | null): { shown: ChatThread[]; older: ChatThread[] } {
+  if (chats.length < 2) return { shown: [], older: [] };
+  const news = chats.filter(hasNews).sort(byUrgency);
+  const quiet = chats.filter((t) => !hasNews(t));
+  const isShown = (t: ChatThread, i: number): boolean => i < LAST_CHATS || t.id === visibleId;
+  return { shown: [...news, ...quiet.filter(isShown)], older: quiet.filter((t, i) => !isShown(t, i)) };
+}
+
+/** At most so many agents stand in the menu of a new chat. */
+export const MAX_NEW_CHATS = 8;
+
+/** Whom a new chat can be with: the last used first, then the others that can start, last those that need a sign-in. */
+export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], projectId: string): { rows: A[]; hasMore: boolean } {
+  const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.projectId === projectId && t.agentRef === agent.agentRef && !t.automation && !t.spawn).map(saidAt));
+  const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
+  const usable = agents.filter((agent) => !agent.broken && !agent.gone)
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)! || Number(a.builtin) - Number(b.builtin));
+  return { rows: usable.slice(0, MAX_NEW_CHATS), hasMore: usable.length > MAX_NEW_CHATS };
+}
+
+// ── what a row says ──────────────────────────────────────────────────────────
+
+const FAIL_TEXTS: Record<FailKind, MessageKey> = {
+  'process-exited': 'Proces dostawcy zakończył się w trakcie tury',
+  limit: 'Osiągnięto limit użycia',
+  auth: 'Wymagane logowanie u dostawcy',
+  version: 'Ta wersja dostawcy nie działa w trybie Agent',
+  protocol: 'Błąd protokołu dostawcy',
+  provider: 'Błąd dostawcy',
+};
+
+/** Why a turn failed; a kind of a newer version reads as a plain provider error. */
+export const failText = (kind: FailKind): MessageKey => FAIL_TEXTS[kind] ?? FAIL_TEXTS.provider;
+
+/** The second line of a row, as a text of the app or as words that were said; `isMine`: the user said them. */
+export type ListLine = { state: AppState; tone?: 'attention' | 'danger'; isMine?: true } & ({ key: MessageKey; params?: MessageParams } | { text: string });
+
+/** `question`: what its agent asks in a dialog of the window. `helpers`: how many of the agents it started work now. `timeOf` puts a time in words. */
+export interface LineContext { question?: string; helpers?: number; timeOf: (at: number) => string }
+
+/** What a chat says in one line, the first that is true; null before the first message. */
+export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineContext): ListLine | null {
+  const word = (state: AppState, about?: { what?: string; time?: string }) => ({ state, ...wordOf(state, about)! });
+  if (question) return { state: 'question', tone: 'attention', text: question };
+  if (isAsking(t)) {
+    const state = t.asks?.kind ?? (t.openQuestions || t.status !== 'needsYou' ? 'question' : 'permission');
+    if (t.asks?.text) return { state, tone: 'attention', text: t.asks.text };
+    return { tone: 'attention', ...(t.asks || t.openQuestions ? word(state) : { state, key: 'Agent czeka na Twoją odpowiedź' as const }) };
+  }
+  if (isWorking(t)) return helpers > 0 ? helpersLine(helpers) : word('working');
+  if (t.missed) return { tone: 'attention', ...word('missed', { what: t.missed.text || undefined }) };
+  if (t.unseenFailure && t.unseenFailure !== 'limit') return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
+  if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt) });
+  if (t.standstill === 'cut-off') return { tone: 'attention', ...word('cutOff') };
+  if (t.standstill === 'queue') return { state: 'cutOff', tone: 'attention', key: 'Kolejka czeka na Ciebie' };
+  if (helpers > 0) return helpersLine(helpers);
+  if (!t.lastMessage) return null;
+  const { from, text, kind } = t.lastMessage;
+  const state = t.unread > 0 ? 'done' : 'rest';
+  if (!text && kind) return { state, key: kind === 'picture' ? 'Obraz' : 'Plik' };
+  return { state, text, ...(from === 'user' && { isMine: true as const }) };
+}
+
+const helpersLine = (count: number): ListLine => ({ state: 'working', ...(count === 1 ? { key: 'Pracuje z 1 agentem' } : { key: 'Pracuje z {n} agentami', params: { n: count } }) });
+
+/** How many of the agents a chat started work now. */
+export const workingHelpers = (threadId: string, threads: readonly ChatThread[]): number =>
+  threads.filter((t) => t.spawn?.byThreadId === threadId && !t.archived && (isWorking(t) || t.status === 'needsYou')).length;
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+/** When something was said, short: "teraz", "5 min", "12:40", "wczoraj", "pon.", "12 gru". */
+export function timeLabel(at: number, now: number, language: string, tr: (key: MessageKey, params?: MessageParams) => string): string {
+  const minutes = Math.floor(Math.max(0, now - at) / MINUTE);
+  if (minutes < 1) return tr('teraz');
+  if (minutes < 60) return tr('{n} min', { n: minutes });
+  const date = new Date(at);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
+  if (days <= 0) return date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(-1, 'day');
+  if (days < 7) return date.toLocaleDateString(language, { weekday: 'short' });
+  return date.toLocaleDateString(language, { day: 'numeric', month: 'short', ...(date.getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) });
+}
+
+/** The same as a screen reader says it: "2 minuty temu". */
+export function timeWords(at: number, now: number, language: string, tr: (key: MessageKey) => string): string {
+  const minutes = Math.floor(Math.max(0, now - at) / MINUTE);
+  if (minutes < 1) return tr('teraz');
+  const ago = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  if (minutes < 60) return ago.format(-minutes, 'minute');
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? ago.format(-hours, 'hour') : ago.format(-Math.floor(hours / 24), 'day');
+}

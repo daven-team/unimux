@@ -103,8 +103,6 @@ export const galleryMessages = {
   'Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie': ['Always work in the project folder, even while another run is open there', 'Immer im Projektordner arbeiten, auch wenn dort eine andere Ausführung offen ist', 'Trabajar siempre en la carpeta del proyecto, aunque haya otra ejecución abierta en ella', 'Toujours travailler dans le dossier du projet, même si une autre exécution y est ouverte', 'Trabalhar sempre na pasta do projeto, mesmo com outra execução aberta nela'],
 
   // The ways to it.
-  'Nie masz jeszcze własnych agentów.': ['You have no agents of your own yet.', 'Du hast noch keine eigenen Agenten.', 'Todavía no tienes agentes propios.', 'Vous n\'avez pas encore d\'agents à vous.', 'Ainda não tem agentes seus.'],
-  'Wybierz gotowego z galerii': ['Choose a ready one from the gallery', 'Einen fertigen aus der Galerie wählen', 'Elegir uno listo de la galería', 'En choisir un prêt dans la galerie', 'Escolher um pronto da galeria'],
   'Zobacz gotowe w galerii': ['See ready ones in the gallery', 'Fertige in der Galerie ansehen', 'Ver las opciones listas en la galería', 'Voir ceux de la galerie', 'Ver os prontos na galeria'],
   'Prompty z galerii': ['Prompts from the gallery', 'Prompts aus der Galerie', 'Prompts de la galería', 'Prompts de la galerie', 'Prompts da galeria'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

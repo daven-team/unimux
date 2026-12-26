@@ -66,8 +66,8 @@ export function AgentMain() {
       ) : hasProject
         ? <EmptyState icon="chat" title={tr('Wybierz agenta albo zacznij nowy wątek')} />
         : (
-          <EmptyState icon="chat" title={tr('Najpierw dodaj projekt')} testId="agent-no-project"
-            actions={<Button variant="primary" icon="plus" testId="agent-add-project" onClick={() => void createProject()}>{tr('Nowy projekt')}</Button>} />
+          <EmptyState icon="chat" title={tr('Wybierz folder, w którym mają pracować agenci')} testId="agent-no-project"
+            actions={<Button variant="primary" testId="agent-add-project" onClick={() => void createProject()}>{tr('Otwórz folder')}</Button>} />
         )}
     </div>
   );

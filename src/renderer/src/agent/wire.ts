@@ -9,6 +9,7 @@
 import type { ChatResult, ChatWireBatch, ThreadPage } from '../../../shared/chat';
 import type { ThreadEvent } from '../../../shared/chatEvents';
 import { takeChatPort } from './chatPort';
+import { noteSeenThread } from './threadIndex';
 import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, withReadFailure, type ThreadModel } from './threadModel';
 
 /** One thread model as an external store. */
@@ -277,7 +278,10 @@ export function chatWire(): WireDispatcher {
   wire ??= createWireDispatcher({
     raf: nextFrame,
     read: (threadId, cursor) => window.mc.chat.read(threadId, cursor),
-    visible: (threadId) => window.mc.chat.visible(threadId),
+    visible: (threadId) => {
+      noteSeenThread(threadId);
+      window.mc.chat.visible(threadId);
+    },
   });
   return wire;
 }
