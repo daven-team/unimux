@@ -12,6 +12,7 @@ import {
   type Blocker, type UpdateText, type UpdateWaitState, type UpdateWork,
 } from '../../shared/updateWait';
 import type { UpdateState } from '../../shared/types';
+import { ownAgentName } from './cellNames';
 import { activeTransferCount, databaseCounts, detachedWork } from './closeGuard';
 import { flushDrafts, isFileDirty, useFileStore } from './files';
 import { tr } from './i18n';
@@ -41,7 +42,7 @@ export async function currentUpdateWork(): Promise<UpdateWork> {
   // A form with unsaved edits holds a waiting update like a file being written: nothing keeps them over the restart.
   const forms = useUnsavedForms.getState().forms.filter((form) => form.isDirty && !form.label).length;
   return collectUpdateWork({
-    state: s, statuses: ui.statuses, sessionTitles: ui.sessionTitles, waits: ui.waits,
+    state: s, statuses: ui.statuses, sessionTitles: ui.sessionTitles, nameOfAgent: ownAgentName, waits: ui.waits,
     unsaved: docs.filter(isFileDirty).map((d) => d.name), saving: docs.filter((d) => d.saving).length + forms,
     typed: unsavedTexts(), away, local: databaseCounts(), transfers: activeTransferCount(), swap: busy.swap, login: busy.login, chat: busy.chat,
   });

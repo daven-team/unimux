@@ -2,15 +2,14 @@
 // name, with the provider whose mark the card shows. Conversations are read only while a card belongs to one, to a routine or to an
 // agent, and routines only while it belongs to one.
 import { useEffect, useState } from 'react';
-import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
 import { ROUTINE_OWNER, type OwnerKind } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import type { Routine } from '../../../shared/routines';
 import { findCell, getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
+import { cellTitle } from '../cellNames';
 import { useAgentNames } from '../catalog/useAgentNames';
 
 export interface CardOwner {
@@ -43,7 +42,7 @@ export function cardOwner(
     if (!cell) return { label: tr('Zamknięta komórka'), provider: null };
     const profile = getProfile(s, cell.profileId);
     return {
-      label: cellLabel(cell, sessionTitles, shownProfileName(profile, cellShell(cell, s.settings.shell), tr)),
+      label: cellTitle(cell, s, sessionTitles, tr),
       provider: profile.cli === 'shell' ? cell.session?.cli ?? null : profile.cli,
     };
   }

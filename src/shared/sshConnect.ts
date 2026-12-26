@@ -188,11 +188,9 @@ export interface ConnectStepView {
 export interface ConnectCardView {
   kind: ConnectCardKind;
   steps: ConnectStepView[];
-  /** After the shell was open: the session's own row, ended cleanly or with an error, and how long it lasted. */
-  session?: { state: 'done' | 'failed'; label: Localized; ms?: number };
   /** A red card: the connect failed or the open session ended with an error. */
   failed: boolean;
-  /** The attempt is over: "Połącz ponownie" and "Zamknij komórkę" instead of "Anuluj". */
+  /** The attempt is over: "Połącz" instead of "Anuluj". */
   ended: boolean;
   status: Localized;
   error?: Localized;
@@ -227,14 +225,11 @@ export function connectCardView(attempt: ConnectAttempt | undefined, session: Pi
   const kind = connectCardKind(attempt, session, prompt);
   const last = CONNECT_STEPS.length - 1;
   if (kind === 'disconnected') {
-    // The shell was open: every phase of the connect is done; the session row says how it ended and how long it lasted.
+    // The shell was open: every phase of the connect is done.
     const failed = session?.phase === 'error';
     const error: Localized | undefined = failed ? sshErrorText(session?.error ?? 'unknown', ctx)
       : session?.exitCode !== undefined ? { key: 'Sesja zakończona (kod {code})', params: { code: session.exitCode } } : undefined;
-    const ms = attempt?.shellAt !== undefined && attempt.endedAt !== undefined ? Math.max(0, attempt.endedAt - attempt.shellAt) : undefined;
-    const label: Localized = ms !== undefined ? { key: 'Sesja trwała {duration}', params: { duration: formatDuration(ms) } } : { key: 'Sesja zakończona' };
-    const row: NonNullable<ConnectCardView['session']> = { state: failed ? 'failed' : 'done', label, ...(ms !== undefined ? { ms } : {}) };
-    return { kind, steps: stepsAt(last + 1, 'done', attempt, ctx), session: row, failed, ended: true, status: { key: 'Rozłączono' }, ...(error ? { error } : {}) };
+    return { kind, steps: stepsAt(last + 1, 'done', attempt, ctx), failed, ended: true, status: { key: 'Rozłączono' }, ...(error ? { error } : {}) };
   }
   const reached = Math.max(attempt?.step ?? 0, session && isConnectingPhase(session.phase) ? stepOfPhase(session.phase) : 0, prompt ? (prompt.kind === 'hostKey' ? 1 : 2) : 0);
   if (kind === 'cancelled') {

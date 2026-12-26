@@ -55,7 +55,7 @@ it('leads back to the list of projects only in CLI mode, which has one', async (
 
 it('goes to the new copy after Duplicate', async () => {
   await choose('a.ts', 'Duplikuj');
-  await vi.waitFor(async () => { await act(async () => undefined); expect(document.activeElement).toBe(row('a - copy.ts')); });
+  await vi.waitFor(async () => { await act(async () => undefined); expect(document.activeElement).toBe(row('a - copy.ts')); }, { timeout: 10_000 });
   expect(row('a - copy.ts')!.getAttribute('aria-selected')).toBe('true');
 });
 

@@ -216,8 +216,9 @@ describe('the menu of a cell', () => {
     expect(agents.map((a: any) => [a.agentRef, a.name, a.place])).toEqual([
       ['project:p:deploy', 'deploy', undefined], ['unimux:reviewer', 'reviewer', 'unimux'], ['user:reviewer', 'reviewer', 'Dla mnie'],
     ]);
-    const [item] = cells.agentCellItems({ id: 'cell', agentRef: 'user:reviewer' }, 'p', agents);
-    expect(item.submenu.filter((i: any) => i.checked).map((i: any) => i.id)).toEqual(['user:reviewer']);
+    const { start: rows, drop } = cells.agentChoices({ id: 'cell', agentRef: 'user:reviewer' }, 'p', agents);
+    expect(drop.testId).toBe('cell-agent-none');
+    expect(rows.filter((i: any) => i.checked).map((i: any) => i.id)).toEqual(['user:reviewer']);
     // Without an answer the ones last read stay.
     list.mockRejectedValue(new Error('gone'));
     expect(await cells.cellAgents('p')).toEqual(agents);
@@ -237,11 +238,11 @@ describe('the menu of a cell', () => {
   });
 
   it('is not there without agents, and lets a cell drop one whose file is gone', async () => {
-    expect(cells.agentCellItems({ id: 'cell' }, 'p', [])).toEqual([]);
+    expect(cells.agentChoices({ id: 'cell' }, 'p', [])).toEqual({ start: [], drop: null });
     seed({ agentRef: 'unimux:gone', session: { cli: 'claude', id: 'old' } });
-    const [item] = cells.agentCellItems(grid()[0], 'p', []);
-    expect(item.submenu.map((i: any) => i.testId)).toEqual(['cell-agent-none']);
-    await act(async () => { item.submenu[0].onSelect(); });
+    const { start: rows, drop } = cells.agentChoices(grid()[0], 'p', []);
+    expect([rows, drop.testId]).toEqual([[], 'cell-agent-none']);
+    await act(async () => { drop.onSelect(); });
     expect(grid()[0].agentRef).toBeUndefined();
     expect(spawnCell.mock.calls[0][0]).toMatchObject({ mode: 'resume', sessionId: 'old', agentRef: undefined });
   });

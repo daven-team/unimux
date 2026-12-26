@@ -3,7 +3,6 @@
 export const waitingMessages = {
   'Czeka na Ciebie': ['Waiting for you', 'Wartet auf dich', 'Esperándote', 'Vous attend', 'À sua espera'],
   'Czeka na Ciebie: {n}': ['Waiting for you: {n}', 'Wartet auf dich: {n}', 'Esperándote: {n}', 'Vous attend : {n}', 'À sua espera: {n}'],
-  'skończył, nieprzeczytane': ['finished, not seen yet', 'fertig, noch nicht gesehen', 'terminó, sin ver', 'terminé, pas encore vu', 'terminou, ainda não visto'],
   'teraz': ['now', 'jetzt', 'ahora', 'maintenant', 'agora'],
   '{n} min': ['{n} min', '{n} Min.', '{n} min', '{n} min', '{n} min'],
   '{n} godz.': ['{n} h', '{n} Std.', '{n} h', '{n} h', '{n} h'],

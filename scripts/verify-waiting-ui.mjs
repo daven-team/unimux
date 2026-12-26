@@ -160,9 +160,9 @@ try {
   console.log(list);
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
   check(await main.evaluate(`document.querySelector(${js(`${tid('rail-tile-waiting')} ${tid('rail-badge')}`)})?.textContent`) === '4', 'the rail badge counts 4 (muted cell left out)');
-  check(byCell[ids.perm]?.what === 'czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
-  check(byCell[ids.ask]?.what === 'pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
-  check(byCell[ids.done]?.what === 'skończył, nieprzeczytane', 'a finished turn not seen yet', byCell[ids.done]?.what);
+  check(byCell[ids.perm]?.what === 'Czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
+  check(byCell[ids.ask]?.what === 'Ma pytanie', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
+  check(byCell[ids.done]?.what === 'Gotowe', 'a finished turn not seen yet', byCell[ids.done]?.what);
   check(/limit/i.test(byCell[ids.fail]?.what ?? ''), 'a rate limit', byCell[ids.fail]?.what);
   check(byCell[ids.quiet]?.muted === true, 'the muted cell is listed and marked');
   check(byCell[ids.fail]?.place === 'Recenzja · Atlas' && byCell[ids.perm]?.place === 'Agenci · Atlas', 'grid and project of each row', `${byCell[ids.fail]?.place} / ${byCell[ids.perm]?.place}`);
@@ -209,7 +209,7 @@ try {
   // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
-  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return r?.what === 'czeka na zgodę: Edit'; })()`, 'the detached permission reaches the main list', 20000)
+  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return r?.what === 'Czeka na zgodę: Edit'; })()`, 'the detached permission reaches the main list', 20000)
     && check(true, 'a permission asked in the detached window shows in the main list');
   // The keyboard steps above may have read both cells of this grid (a failed turn and a finished one leave the list once seen);
   // the permission just asked keeps one listed for sure.

@@ -6,8 +6,8 @@ import { activeProject, activeTab, getProfile, setTabLayout } from '../../../sha
 import { createProject, quickTab, swapCellSlots } from '../actions';
 import { playCellMotion } from '../gridMotion';
 import { setUi, update, useStore } from '../store';
+import { programName } from '../cellNames';
 import { profileOptionLabel } from '../cliUi';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName } from '../../../shared/ssh';
 import { useCellDrag, type DragContext } from './useCellDrag';
 import { CellView } from './CellView';
@@ -63,7 +63,7 @@ export const GridView = memo(function GridView() {
     const moving = drag && activeTab(activeProject(st.s))?.cells.find((c) => c.id === drag.id);
     if (!moving) return undefined;
     if (moving.ssh) return sshHeaderName(moving.name) || st.s.sshHosts.find((h) => h.id === moving.ssh!.hostId)?.label;
-    return shownProfileName(getProfile(st.s, moving.profileId), cellShell(moving, st.s.settings.shell), tr);
+    return programName(moving, st.s.profiles, st.s.settings.shell, tr);
   });
   const dragTitle = useStore((st) => {
     const moving = drag && activeTab(activeProject(st.s))?.cells.find((c) => c.id === drag.id);

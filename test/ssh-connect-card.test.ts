@@ -222,19 +222,17 @@ describe('SSH connecting card: phases and status', () => {
     expect(v.error).toBeUndefined();
   });
 
-  it('a dropped session says Rozłączono with the reason and how long it lasted; a clean end shows the exit code', () => {
+  it('a dropped session says Rozłączono with the reason; a clean end shows the exit code', () => {
     const dropped = run([{ kind: 'session', at: 100, state: state('connected'), ctx }, { kind: 'session', at: 100 + 8_040_000, state: state('error', { error: 'reset' }), ctx }], started);
     const v = connectCardView(dropped, state('error', { error: 'reset' }), undefined, ctx);
     expect(states(v)).toEqual(['done', 'done', 'done', 'done']);
     expect(v).toMatchObject({ kind: 'disconnected', failed: true, ended: true, status: { key: 'Rozłączono' }, error: { key: 'Połączenie zostało przerwane' } });
-    expect(v.session).toEqual({ state: 'failed', label: { key: 'Sesja trwała {duration}', params: { duration: '2 h 14 min' } }, ms: 8_040_000 });
     expect(v.since).toBeUndefined(); // the attempt's clock is gone once the shell was open
     const exited = run([session('connected'), session('closed', { exitCode: 0 })], started);
     const e = connectCardView(exited, state('closed', { exitCode: 0 }), undefined, ctx);
-    expect(e).toMatchObject({ failed: false, ended: true, session: { state: 'done' }, error: { key: 'Sesja zakończona (kod {code})', params: { code: 0 } } });
+    expect(e).toMatchObject({ failed: false, ended: true, error: { key: 'Sesja zakończona (kod {code})', params: { code: 0 } } });
     const reloaded = connectCardView(undefined, state('closed'), undefined, ctx);
     expect(reloaded.error).toBeUndefined();
-    expect(reloaded.session).toEqual({ state: 'done', label: { key: 'Sesja zakończona' } });
     // The Pty Host restarting under an open session ends it like a drop.
     const crashed = connectCardView(run([session('connected'), session('error', { error: 'ptyHostCrashed' })], started), state('error', { error: 'ptyHostCrashed' }), undefined, ctx);
     expect(crashed).toMatchObject({ kind: 'disconnected', failed: true, ended: true, error: { key: 'Proces terminali został uruchomiony ponownie' } });
@@ -245,7 +243,6 @@ describe('SSH connecting card: phases and status', () => {
     const again = run([{ kind: 'start', at: 500, ctx }], dropped);
     const v = connectCardView(again, state('connecting'), undefined, ctx);
     expect(v).toMatchObject({ kind: 'connecting', ended: false, since: 500 });
-    expect(v.session).toBeUndefined();
   });
 });
 

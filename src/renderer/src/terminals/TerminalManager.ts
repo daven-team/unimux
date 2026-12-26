@@ -71,6 +71,8 @@ interface Entry {
   /** 1.3.0: the window does not know yet what the CLI does (see awaitSignals); its hooks are held meanwhile. */
   unknown?: boolean;
   held?: Array<{ event: HookEvent; info?: HookInfo }>;
+  /** 1.3.0: the listeners of `onDetail` heard that its CLI is gone. */
+  saidGone?: boolean;
   /** 1.3.0: the backend was told that a text without Enter was typed (see CellSignals.draft). */
   draft?: boolean;
   term: Terminal;
@@ -1789,7 +1791,7 @@ class TerminalManager {
     return () => this.statusListeners.delete(l);
   }
 
-  /** The short reason of a cell's status changed (tool, permission, exit code...; see StatusDetail), with or without a status change. */
+  /** The short reason of a cell's status changed (tool, permission, exit code...; see StatusDetail) or whether its CLI is gone (`cliEnded`), with or without a status change. */
   onDetail(l: (cellId: string, detail: StatusDetail | undefined) => void): () => void {
     this.detailListeners.add(l);
     return () => this.detailListeners.delete(l);
@@ -1875,7 +1877,9 @@ class TerminalManager {
     const { status, lastCause, lastReason, lastError } = e.tracker;
     // Any change (or keystroke, or a new Codex approval) makes an open notification's Allow / Deny stale (see permissionToken).
     if (status !== prev || !sameDetail(prevDetail, e.tracker.detail) || result === 'renotify' || trigger === 'input' || trigger === 'osc9' || trigger === 'restore' || trigger === 'exit') e.askEpoch++;
-    if (!sameDetail(prevDetail, e.tracker.detail)) {
+    // A new start after a command in the shell of a CLI that ended has no other detail, and yet the CLI is not gone any more.
+    if (!sameDetail(prevDetail, e.tracker.detail) || e.tracker.cliGone !== (e.saidGone ?? false)) {
+      e.saidGone = e.tracker.cliGone;
       const detail = e.tracker.detail;
       this.detailListeners.forEach((l) => l(e.id, detail));
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alertEventOf, createTurnDedupe, decideAlert, defaultAlerts, errorPhrase, failureLabel, LIMIT_ERRORS, type AlertEventId,
+  alertEventOf, createTurnDedupe, decideAlert, defaultAlerts, errorPhrase, LIMIT_ERRORS, type AlertEventId,
 } from '../src/shared/alerts';
 import { FailureScanner } from '../src/shared/outputFailure';
 import { automationStatusFor } from '../src/shared/runtimeStatus';
@@ -333,7 +333,6 @@ describe('turn failures (usage limit)', () => {
     expect(c.t.lastReason).toBe('error');
     expect(c.t.lastError).toBe('usage-limit');
     expect(c.alerts).toEqual(['done', 'error']);
-    expect(failureLabel(c.t.lastError)).toBe('limit osiągnięty');
   });
 
   it('works on the first turn too (before any notify)', () => {
@@ -401,10 +400,6 @@ describe('turn failures (usage limit)', () => {
     expect(t.status).toBe('waiting');
     expect(t.lastReason).toBe('error');
     expect(t.lastError).toBe('rate_limit');
-    expect(failureLabel('rate_limit')).toBe('limit osiągnięty');
-    expect(failureLabel('server_error')).toBe('błąd');
-    expect(failureLabel('billing_error')).toBe('błąd');
-    expect(failureLabel(undefined)).toBe('błąd');
     expect(alertEventOf('hook', 'error')).toBe('error');
     t.hook('prompt', 5000);
     t.hook('stop', 6000);

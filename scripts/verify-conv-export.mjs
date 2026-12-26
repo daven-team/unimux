@@ -105,7 +105,9 @@ const openCellExport = async () => {
   await app.evaluate(`(() => { const b = document.querySelector(${js(tidStart('cell-menu-'))}); if (!b) throw new Error('no more button'); b.click(); return true; })()`);
   // The menu waits a moment for the agents of the project (1.3.0).
   await app.until(`!!document.querySelector(${js(tid('context-menu-item'))})`, 'the menu of the cell');
-  await app.click(tid('context-menu-item'), 'Eksportuj rozmowę do Markdown');
+  await app.click(tid('cell-more'));
+  await app.until(`[...document.querySelectorAll(${js(tid('context-menu-item'))})].some((e) => e.textContent.includes('Eksportuj rozmowę'))`, 'the rest of the menu');
+  await app.click(tid('context-menu-item'), 'Eksportuj rozmowę');
   await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Ty')`, 'export preview');
 };
 

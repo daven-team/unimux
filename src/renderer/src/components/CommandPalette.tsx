@@ -5,7 +5,6 @@ import { strictFieldMerge } from '../../../shared/fuzzy';
 import type { MessageKey } from '../../../shared/i18n';
 import { describeLayout } from '../../../shared/layout';
 import { activeProject, activeTab, findCell, getProfile } from '../../../shared/state';
-import { cellLabel } from '../../../shared/agentWork';
 import { openQueue, queueCapable } from '../promptQueue';
 import { openAgentPrompt } from '../agentPrompt';
 import { agentTargets } from '../../../shared/agentPrompt';
@@ -26,6 +25,7 @@ import { openRedisTab, viewLabel } from '../redis/redisClient';
 import { initDb, revealConnection } from '../db/dbClient';
 import { dbEndpoint, dbKindLabel, isSqlKind } from '../../../shared/db';
 import { getS, getUi, setUi, toast, useStore } from '../store';
+import { cellTitle, useAgentFileNames } from '../cellNames';
 import { profileOptionLabel } from '../cliUi';
 import { statusLog, terminals } from '../terminals/TerminalManager';
 import { captureSelectionToNote, createNote, openNoteInPanel, openNoteTab } from '../notesUi';
@@ -135,6 +135,7 @@ function PaletteInner() {
   const s = useStore((st) => st.s);
   const cliStatus = useStore((st) => st.ui.cliStatus);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
+  const agentFiles = useAgentFileNames();
   const { providers: usageCards } = useUsage();
   const mode = useAppMode();
   const [q, setQ] = useState('');
@@ -274,7 +275,7 @@ function PaletteInner() {
           if (c.ssh || listedWaiting.has(c.id)) continue;
           const profile = getProfile(s, c.profileId);
           if (profile.cli === 'shell') continue;
-          const title = cellLabel(c, sessionTitles, profile.name);
+          const title = cellTitle(c, s, sessionTitles, tr);
           const conversation = c.session ? sessionTitles[c.session.id]?.trim() : undefined;
           const where = `${p.name} · ${t.name}`;
           out.push({ id: `cell:${c.id}`, kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
@@ -296,7 +297,7 @@ function PaletteInner() {
         out.push({ kind: x.cli, title: x.title, desc: tr("wznów w nowej zakładce · Shift: w nowej komórce"), run: (shift) => resumeSession(x, shift ? 'newCell' : 'newTab') });
     }
     return out;
-  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, mode]);
+  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, mode, agentFiles]);
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.

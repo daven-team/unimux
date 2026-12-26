@@ -1,11 +1,10 @@
 // Raises the alerts (OS notification and sound) for agent status changes. The decision itself is pure (shared/alerts).
 import { ALERT_EVENTS, alertEventOf, createAlertSoundThrottle, createTurnDedupe, decideAlert, type AlertDecision, type AlertEventId } from '../../shared/alerts';
 import { alertBody as bodyOf, alertNotice, createAlertBurst, groupAlerts, type AlertItem } from '../../shared/alertBurst';
-import { cellLabel } from '../../shared/agentWork';
 import { activeProject, activeTab, findCell, getProfile } from '../../shared/state';
 import { shouldNotify, type CellStatus, type HookInfo, type StatusCause, type StatusReason } from '../../shared/status';
 import { playAlertSound } from './alertSound';
-import { profileName } from './cliUi';
+import { cellTitle } from './cellNames';
 import { tr } from './i18n';
 import { getS, getUi } from './store';
 import { freshTurnTook } from './turnTimer';
@@ -68,7 +67,7 @@ export function alertForStatus(
   if (!decision.notify && !decision.sound) return;
   statusLog.markAlert(cellId);
   raiseAgentAlert({
-    event: decision.event, cellId, label: cellLabel(found.cell, getUi().sessionTitles, profileName(profile, tr)), errorCode: info?.error,
+    event: decision.event, cellId, label: cellTitle(found.cell, s, getUi().sessionTitles, tr), errorCode: info?.error,
     took: decision.event === 'done' ? freshTurnTook(cellId) : undefined,
     projectId: found.project.id, projectName: found.project.name, tabId: found.tab.id, tabName: found.tab.name,
   }, decision);

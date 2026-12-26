@@ -17,8 +17,8 @@ const CELL_BUFFERS = `(() => { const s = window.__mc.useStore.getState().s; cons
 const hasLine = (index, line) => `${CELL_BUFFERS}[${index}].split('\\n').some((l) => l.trim() === ${JSON.stringify(line)})`;
 /** UI texts the checks click on or wait for, per language of SSH_CHECK_LANGUAGE (only the `cell` part is language-aware). */
 const TEXT = {
-  pl: { connect: 'Połącz', trust: 'Zaufaj i zapisz', disconnect: 'Rozłącz', reconnect: 'Połącz ponownie', crashed: 'Proces terminali został uruchomiony ponownie', crashedShort: 'Proces terminali', restartToast: 'Proces terminali się zrestartował', resumeToast: 'wznawiam rozmowy' },
-  en: { connect: 'Connect', trust: 'Trust and save', disconnect: 'Disconnect', reconnect: 'Reconnect', crashed: 'The terminal process was restarted', crashedShort: 'The terminal process', restartToast: 'The terminal process restarted', resumeToast: 'resuming conversations' },
+  pl: { connect: 'Połącz', trust: 'Zaufaj i zapisz', disconnect: 'Rozłącz', reconnect: 'Połącz', crashed: 'Proces terminali został uruchomiony ponownie', crashedShort: 'Proces terminali', restartToast: 'Proces terminali się zrestartował', resumeToast: 'wznawiam rozmowy' },
+  en: { connect: 'Connect', trust: 'Trust and save', disconnect: 'Disconnect', reconnect: 'Connect', crashed: 'The terminal process was restarted', crashedShort: 'The terminal process', restartToast: 'The terminal process restarted', resumeToast: 'resuming conversations' },
 }[LANGUAGE];
 if (!TEXT) throw new Error(`SSH_CHECK_LANGUAGE=${LANGUAGE} has no TEXT entry`);
 /** Host cards work like Termius: a click only picks a card, its pencil opens the host editor in the details pane. */
@@ -56,7 +56,7 @@ const PARTS = {
         const term = `(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); const t = p.tabs.find((x) => x.id === p.activeTabId); return window.__mc.terminals.entries.get(t.cells[0].id).term; })()`;
         await app.evaluate(`(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); const t = p.tabs.find((x) => x.id === p.activeTabId); window.__mc.terminals.post({ t: 'write', id: t.cells[0].id, data: 'echo \x1b[?1049h\x1b[?1000h\x1b[?1h' }); return true; })()`);
         await app.until(`${term}.buffer.active.type === 'alternate' && ${term}.modes.mouseTrackingMode !== 'none'`, 'remote TUI modes on');
-        // R11 (1.0.5): after "Rozłącz" the card says Rozłączono with Połącz ponownie and Zamknij komórkę.
+        // R11 (1.0.5): after "Rozłącz" the card says Rozłączono with Połącz.
         await app.click('[data-testid^="cell-head-"] [data-testid="ssh-host"]');
         await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', TEXT.disconnect);
         await app.until(`document.querySelector('[data-testid="ssh-card"][data-state~="disconnected"] [data-testid="ssh-card-reconnect"]')?.textContent === ${JSON.stringify(TEXT.reconnect)}`, 'disconnected card');
@@ -69,7 +69,7 @@ const PARTS = {
         await connected(app, 1);
         await app.until(`(() => { const t = ${CELL_BUFFERS}[0]; return t.split('\\n').filter((l) => l.trim() === 'unimux test server').length === 1 && !t.includes('[SSH') && !t.includes('echo'); })()`, 'reconnect on a clean terminal');
         await app.screenshot('ssh-cell-reconnected.png');
-        // D5 after a Pty Host crash: the cell ends in the error bar and never connects by itself; "Połącz ponownie" works.
+        // D5 after a Pty Host crash: the card says why and the cell never connects by itself; "Połącz" works.
         // The pty engine runs inside the app process (no Pty Host child to kill): the check build's test bridge makes its
         // supervised actor crash, which restarts it like 1.1.4's utility process.
         await app.bridge('pty', { action: 'panic', message: 'verify-ssh-ui pty host crash' });
@@ -78,7 +78,7 @@ const PARTS = {
         await app.until(`[...document.querySelectorAll('[data-testid="toast"]')].some((t) => t.textContent === ${JSON.stringify(TEXT.restartToast)})`, 'restart toast without resuming');
         if (await app.evaluate(`[...document.querySelectorAll('[data-testid="toast"]')].some((t) => t.textContent.includes(${JSON.stringify(TEXT.resumeToast)}))`)) throw new Error('the crash toast promises resumed conversations');
         await sleep(3000);
-        const after = await app.evaluate(`[!!document.querySelector('[data-testid="ssh-card"][data-state~="failed"]'), !!document.querySelector('[data-testid="ssh-card"]:not([data-kind="connect"])'), document.querySelector('[data-testid="status-ssh"]')?.textContent ?? '']`);
+        const after = await app.evaluate(`[!!document.querySelector('[data-testid="ssh-card"][data-state~="failed"]'), !!document.querySelector('[data-testid="ssh-card"]:not([data-kind="connect"])'), document.querySelector('[data-testid="status-ssh"]')?.title ?? '']`);
         if (!after[0] || after[1] || !after[2].includes(TEXT.crashedShort)) throw new Error(`unexpected state after the crash: ${JSON.stringify(after)}`);
         await app.screenshot('ssh-cell-after-crash.png');
         await app.click('[data-testid="ssh-card-reconnect"]', TEXT.reconnect);
@@ -673,9 +673,8 @@ const PARTS = {
         await app.screenshot('091-grid-add-menu.png');
         await clickExact('web-1');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 2 && document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid^="cell-head-"] [data-testid="ssh-host"]').length === 1`, 'an SSH cell joined the grid');
-        await app.evaluate(`(() => { const head = document.querySelector('[data-testid^="cell-"][data-cell-id] [data-testid^="cell-head-"]'); head.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 60 })); return true; })()`);
-        await app.until(menuHas('Dodaj komórkę SSH'), 'SSH section in the cell menu');
-        await app.screenshot('091-grid-add-cell-menu.png');
+        await app.click('[data-testid="workspace-tabs-add"]');
+        await app.until(menuHas('pi'), 'the hosts in the Dodaj menu again');
         await clickExact('pi');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 3 && document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid^="cell-head-"] [data-testid="ssh-host"]').length === 2`, 'a second SSH cell');
         await app.screenshot('091-grid-add-cells.png');
@@ -954,8 +953,8 @@ const PARTS = {
         // The password is kept in memory for the session: a reconnect does not ask again.
         await app.click('[data-testid^="cell-head-"] [data-testid="ssh-host"]');
         await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Rozłącz');
-        await app.until(`document.querySelector('[data-testid="ssh-card"][data-state~="ended"] [data-testid="ssh-card-reconnect"]')?.textContent === 'Połącz ponownie'`, 'disconnected card');
-        await app.click('[data-testid="ssh-card-reconnect"]', 'Połącz ponownie');
+        await app.until(`document.querySelector('[data-testid="ssh-card"][data-state~="ended"] [data-testid="ssh-card-reconnect"]')?.textContent === 'Połącz'`, 'disconnected card');
+        await app.click('[data-testid="ssh-card-reconnect"]', 'Połącz');
         await connected(app, 1);
         await sleep(2500); // state.json is written debounced
       } finally { await app.close(); }

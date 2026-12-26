@@ -150,27 +150,29 @@ try {
   };
   const cell = `document.querySelector(${js(tid(`cell-${cellId}`))})`;
   const bar = `(${cell}?.querySelector(${js(tid('queue-bar'))})?.textContent ?? '')`;
-  const pill = `(${cell}?.querySelector(${js(tidStart('status-'))})?.textContent ?? '')`;
+  const pill = `(${cell}?.querySelector(${js(tidStart('cell-head-'))})?.dataset.state ?? '')`;
   const click = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('missing ' + ${JSON.stringify(selector)}); el.click(); return true; })()`);
   const focusTerm = () => evaluate(`${cell}.querySelector('.xterm-helper-textarea').focus(), true`);
   const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); };
   const items = () => evaluate(`[...document.querySelectorAll(${js(QUEUE_TEXT)})].map((el) => el.textContent)`);
 
   await until(`!!${cell}?.querySelector('.xterm-helper-textarea')`);
-  check(await until(`/Kolejka 4/.test(${bar}) && /wstrzymana po ponownym uruchomieniu/.test(${bar})`, 10000), 'after the launch the saved queue is shown paused', await evaluate(bar));
+  check(await until(`/4 w kolejce/.test(${bar}) && /wstrzymana/.test(${bar})`, 10000), 'after the launch the saved queue is shown paused', await evaluate(bar));
   await sleep(10000); // Claude starts and sits at its prompt
   await shot('1-paused-after-restart');
   check(received.length === 0, 'nothing was sent while paused', received.join(','));
 
-  // Resume: no turn has ended in this run yet, so nothing goes by itself; "send next now" starts the chain.
+  // Resume: no turn has ended in this run yet, so nothing goes by itself; "send now" of a prompt starts the chain.
   await click(`${tid(`cell-${cellId}`)} ${tid('queue-bar')} [aria-label="Wznów kolejkę"]`);
-  check(await until(`/czeka na koniec tury/.test(${bar})`, 3000), 'resumed queue waits for a turn end', await evaluate(bar));
-  await click(`${tid(`cell-${cellId}`)} ${tid('queue-bar')} [aria-label="Wyślij następny teraz"]`);
-  check(await until(`/Kolejka 3/.test(${bar})`, 3000), 'send now takes the first prompt off the queue', await evaluate(bar));
+  check(await until(`!!${cell}.querySelector('[aria-label="Wstrzymaj kolejkę"]') && !/wstrzymana/.test(${bar})`, 3000), 'resumed queue waits for a turn end', await evaluate(bar));
+  await click(`${tid(`cell-${cellId}`)} ${tid('queue-open')}`);
+  await until(`!!document.querySelector(${js(`${QUEUE_ITEM} [aria-label="Wyślij teraz"]`)})`, 3000);
+  await click(`${QUEUE_ITEM} [aria-label="Wyślij teraz"]`);
+  check(await until(`/3 w kolejce/.test(${bar})`, 3000), 'send now takes the first prompt off the queue', await evaluate(bar));
   const sawCountdown = await until(`/wysyłanie za/.test(${bar})`, 30000);
   check(sawCountdown, 'after the turn ends the next prompt counts down', await evaluate(bar));
   if (sawCountdown) await shot('2-countdown');
-  check(await until(`/Kolejka 1/.test(${bar}) && /agent czeka na zgodę/.test(${bar})`, 45000), 'the permission prompt pauses the queue', `${await evaluate(bar)} | pill ${await evaluate(pill)}`);
+  check(await until(`/1 w kolejce/.test(${bar}) && /wstrzymana/.test(${bar})`, 45000), 'the permission prompt pauses the queue', `${await evaluate(bar)} | pill ${await evaluate(pill)}`);
   await shot('3-paused-permission');
   check(JSON.stringify(received) === JSON.stringify(['QUEUE_ONE', 'QUEUE_TWO', 'QUEUE_THREE']), 'prompts arrived one per turn, in order', received.join(','));
   check(prompts.get('QUEUE_TWO')?.includes(MULTI), 'the multi-line prompt arrived intact', JSON.stringify(prompts.get('QUEUE_TWO')?.slice(0, 200)));
@@ -182,7 +184,7 @@ try {
   await focusTerm();
   await sleep(700);
   await enter();
-  check(await until(`/czeka na Ciebie/.test(${pill})`, 20000), 'turn done after the permission', await evaluate(pill));
+  check(await until(`/^(done|rest)$/.test(${pill})`, 20000), 'turn done after the permission', await evaluate(pill));
   await sleep(4000);
   check(!received.includes('QUEUE_FOUR'), 'a paused queue sends nothing after the turn end');
 
@@ -217,7 +219,7 @@ try {
   await until(`false`, 3000);
   check(JSON.stringify(received.slice(3)) === JSON.stringify(['QUEUE_FIVE', 'QUEUE_FOUR']), 'the reordered prompts arrived in the new order', received.join(','));
   check(prompts.get('QUEUE_FIVE')?.includes('QUEUE_FIVE edited in the panel'), 'the edited text was sent', JSON.stringify(prompts.get('QUEUE_FIVE')?.slice(0, 120)));
-  check(await until(`/czeka na Ciebie/.test(${pill})`, 20000), 'the last turn ended', await evaluate(pill));
+  check(await until(`/^(done|rest)$/.test(${pill})`, 20000), 'the last turn ended', await evaluate(pill));
 
   // Typing into the prompt line after a turn end: a prompt added now must not be sent over the user's text.
   await focusTerm();
@@ -232,7 +234,7 @@ try {
   }
   await cdp('Input.insertText', { text: 'QUEUE_SIX must wait' });
   await enter();
-  check(await until(`/wpisujesz coś w terminalu/.test(${bar})`, 3000), 'typing in the terminal pauses the queue', await evaluate(bar));
+  check(await until(`/wstrzymana/.test(${bar})`, 3000), 'typing in the terminal pauses the queue', await evaluate(bar));
   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
   await sleep(400);
   await shot('5-paused-typing');

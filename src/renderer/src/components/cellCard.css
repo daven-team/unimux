@@ -1,0 +1,32 @@
+/* A card over the terminal of a cell (CellCard.tsx). It lies on the colour of the cell and grows into the room it has: a small
+   cell drops the picture first, then the text. */
+.cell-card {
+  position: absolute; inset: var(--cell-body-top, var(--cell-head-height)) 0 0 0; z-index: 1; overflow: auto;
+  background: var(--surface-card); container: cell-card / size;
+}
+.cell-card__column {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4);
+  box-sizing: border-box; width: 100%; max-width: calc(var(--dialog-w-sm) + var(--space-8) * 2); min-height: 100%; margin: 0 auto; padding: var(--space-5);
+  text-align: center;
+}
+.cell-card__media { display: grid; place-items: center; flex: none; }
+.cell-card__title {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-4); max-width: 100%; min-width: 0;
+  color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.35; overflow-wrap: anywhere;
+}
+.cell-card__text {
+  display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.45;
+  overflow-wrap: anywhere; user-select: text; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+.cell-card__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); max-width: 100%; }
+
+@container cell-card (max-height: 170px) or (max-width: 220px) {
+  .cell-card__media { display: none; }
+  .cell-card__column { gap: var(--space-3); padding: var(--space-3); }
+  .cell-card__title { flex-direction: column; gap: var(--space-3); font-size: var(--text-md); }
+  .cell-card__text { font-size: var(--text-sm); }
+}
+@container cell-card (max-height: 110px) {
+  .cell-card__text { display: none; }
+  .cell-card__column { gap: var(--space-2); padding: var(--space-2); }
+}

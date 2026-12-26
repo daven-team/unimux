@@ -1,12 +1,12 @@
 /** What the threads board lists, for the page and for the count on its tile. It sits in the main bundle: no models of threads here. */
 import { useMemo } from 'react';
-import { cellLabel } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
 import { threadIdOf } from '../../../shared/conductor';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
 import type { AppState } from '../../../shared/types';
 import type { WaitMark } from '../../../shared/waiting';
+import { cellTitle, useAgentFileNames } from '../cellNames';
 import { useI18n } from '../i18n';
 import { questionText, useMcpDialogs } from '../mcpDialogs';
 import { useWaitingRuns } from '../routines/approvals';
@@ -22,7 +22,10 @@ export interface ShownCell extends BoardCell {
 
 function useBoardCells(): ShownCell[] {
   const projects = useStore((st) => st.s.projects);
+  const { tr } = useI18n();
+  useAgentFileNames();
   const profiles = useStore((st) => st.s.profiles);
+  const settings = useStore((st) => st.s.settings);
   const statuses = useStore((st) => st.ui.statuses);
   const waits = useStore((st) => st.ui.waits);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
@@ -33,7 +36,7 @@ function useBoardCells(): ShownCell[] {
       cellId: cell.id,
       projectId: project.id,
       tabId: tab.id,
-      title: cellLabel(cell, sessionTitles, profile.name),
+      title: cellTitle(cell, { profiles, settings }, sessionTitles, tr),
       agent: !cell.ssh && profile.cli !== 'shell',
       status: statuses[cell.id],
       wait,

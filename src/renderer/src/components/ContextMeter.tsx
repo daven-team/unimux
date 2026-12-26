@@ -8,8 +8,8 @@ import { Meter } from '../ui/Meter';
 import type { Tone } from '../ui/types';
 import './contextMeter.css';
 
-/** The bar's tone for a context level: warning above 70 %, danger above 90 %. */
-const LEVEL_TONE: Record<ContextLevel, Tone> = { ok: 'neutral', warn: 'warning', high: 'danger' };
+/** The bar's tone for a context level: only one that is nearly full (above 90 %) has a colour. */
+const LEVEL_TONE: Record<ContextLevel, Tone> = { ok: 'neutral', warn: 'neutral', high: 'danger' };
 
 export function ContextMeter({ cell }: { cell: Cell }) {
   const { tr } = useI18n();

@@ -5,12 +5,11 @@
 // left and right arrows.
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { create } from 'zustand';
-import { cellLabel } from '../../../shared/agentWork';
 import { formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorCell, type MonitorRow, type MonitorSample } from '../../../shared/monitor';
-import { findCell, getProfile } from '../../../shared/state';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
+import { findCell } from '../../../shared/state';
 import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
+import { cellTitle, useAgentFileNames } from '../cellNames';
 import { askChoice, toast, useStore } from '../store';
 import { useSidePanelFolded } from '../shell/railView';
 import { openMenu } from '../ui/ContextMenu';
@@ -97,6 +96,7 @@ function foldProps(id: string, folded: boolean) {
 
 export function MonitorPanel() {
   const { tr } = useI18n();
+  useAgentFileNames();
   const { sample, failed, refresh } = useMonitorSample();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
@@ -119,7 +119,7 @@ export function MonitorPanel() {
     const found = findCell(s, cellId);
     if (!found) return null;
     // The grid and the cell's number tell apart cells with the same name (three "Wiersz polecenia" cells of one project).
-    const name = cellLabel(found.cell, sessionTitles, shownProfileName(getProfile(s, found.cell.profileId), cellShell(found.cell, s.settings.shell), tr));
+    const name = cellTitle(found.cell, s, sessionTitles, tr);
     const index = found.tab.cells.findIndex((c) => c.id === cellId) + 1;
     // 1.0.7: the grid first: in a narrow panel the project name (the same for most rows) is what gets cut off.
     return { label: `${index}. ${name}`, project: `${found.tab.name} · ${found.project.name}`, session: !!found.cell.session };

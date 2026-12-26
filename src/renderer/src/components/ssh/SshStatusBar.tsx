@@ -1,13 +1,13 @@
-// The status bar under a connected SSH terminal (1.0.7): the server's system and name, CPU with a sparkline, memory, network,
-// uptime, the user and the root disk, read over the cell's own connection (shared/sshBar.ts, renderer/sshBar.ts). Runs only
-// while the bar is on screen and the window is shown. Hovering the CPU, the user and the disk opens a small card with the
-// details; the right-click menu hides the bar here, everywhere, or single items. A narrow cell first shortens the values,
-// then drops the sparkline, then the least important items (fitBar).
+// The status bar under a connected SSH terminal (1.0.7): the server's system and name, CPU with a sparkline, memory and a root
+// disk that runs out of room; network, uptime and the users only for those who chose them. Read over the cell's own connection
+// (shared/sshBar.ts, renderer/sshBar.ts). Runs only while the bar is on screen and the window is shown. Hovering the CPU, the
+// user and the disk opens a small card with the details; the right-click menu hides the bar here, everywhere, or single items.
+// A narrow cell first shortens the values, then drops the sparkline, then the least important items (fitBar).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptimeLong, formatUptimeShort, memoryPercent, rootDisk, shownBarItems,
-  sparklinePoints, splitWho, SSH_BAR_INTERVAL_MS, SSH_BAR_ITEMS, type BarItemWidths, type BarStage, type SshBarItem, type WhoEntry,
+  barBoxes, diskLevel, fitBar, formatBytes, formatMemory, formatRate, formatUptimeLong, formatUptimeShort, memoryPercent, rootDisk, shownBarItems,
+  sparklinePoints, splitWho, SSH_BAR_INTERVAL_MS, type BarBox, type BarItemWidths, type BarStage, type SshBarItem, type WhoEntry, withBarItem,
 } from '../../../../shared/sshBar';
 import { kexText } from '../../../../shared/ssh';
 import { updateCell, updateSettings } from '../../../../shared/state';
@@ -27,7 +27,7 @@ import './sshBar.css';
 /** Width the host name keeps at least before other items go. */
 const HOST_MIN = 90;
 
-export const BAR_ITEM_LABELS: Record<SshBarItem, MessageKey> = {
+const BAR_ITEM_LABELS: Record<SshBarItem, MessageKey> = {
   host: 'Host i system', cpu: 'Procesor', mem: 'Pamięć', net: 'Sieć', uptime: 'Czas działania', user: 'Użytkownicy', disk: 'Dysk',
 };
 
@@ -40,13 +40,11 @@ export function showBarEverywhere(): void {
   });
 }
 
-export function setBarItem(item: SshBarItem, on: boolean): void {
-  update((st) => {
-    const items = { ...(st.settings.sshStatusBarItems ?? {}) };
-    if (on) delete items[item]; else items[item] = false;
-    return updateSettings(st, { sshStatusBarItems: Object.keys(items).length ? items : undefined });
-  });
+export function clickBarBox({ item, next }: BarBox): void {
+  update((st) => updateSettings(st, { sshStatusBarItems: withBarItem(st.settings.sshStatusBarItems, item, next) }));
 }
+
+export const barBoxLabel = ({ item, choice }: BarBox): MessageKey => (choice === 'low' ? 'Dysk, gdy brakuje miejsca' : BAR_ITEM_LABELS[item]);
 
 export function SshStatusBar({ cell }: { cell: Cell }) {
   const session = useSshStore((st) => st.sessions[cell.id]);
@@ -103,11 +101,11 @@ function Bar({ cell }: { cell: Cell }) {
 
   const track = entry?.track ?? null;
   const sample = track?.sample;
-  const items = new Set(shownBarItems(toggles));
   const name = sample?.host ?? host?.address ?? '';
   const os = track?.os;
   const icon = os && os.id !== 'unknown' ? OS_ICONS[os.id] : null;
   const disk = sample ? rootDisk(sample.disks) : undefined;
+  const items = shownBarItems(toggles, disk?.percent);
   const cpu = track?.cpuPercent;
   const mem = sample?.mem;
   const uptime = sample?.uptime;
@@ -118,7 +116,7 @@ function Bar({ cell }: { cell: Cell }) {
   const has: Record<SshBarItem, boolean> = {
     host: true, cpu: cpu !== undefined, mem: !!mem, net: rx !== undefined && tx !== undefined, uptime: uptime !== undefined, user: !!sample?.user, disk: !!disk,
   };
-  const present = track ? SSH_BAR_ITEMS.filter((item) => items.has(item) && has[item]) : [];
+  const present = track ? items.filter((item) => has[item]) : [];
 
   useLayoutEffect(() => {
     const bar = ref.current;
@@ -145,23 +143,24 @@ function Bar({ cell }: { cell: Cell }) {
   const run = entry?.run;
   const hostTitle = [
     os?.name, sample?.kernel, kex && tr(kex.key, kex.params),
+    // What has no place in the bar of those who did not ask for it.
+    !items.includes('uptime') && uptime !== undefined ? tr('Czas działania serwera: {time}', { time: formatUptimeLong(uptime, language) }) : null,
+    !items.includes('net') && has.net ? tr('Sieć (wszystkie interfejsy poza lo): odbiór {rx}, wysyłanie {tx}', { rx: formatRate(rx!, language), tx: formatRate(tx!, language) }) : null,
+    !items.includes('user') && sample?.user ? `${tr('Użytkownicy')}: ${[...new Set([sample.user, ...who.others.map((w) => w.user)])].join(', ')}` : null,
     run ? tr('Odczyt co {seconds} s: {ms} ms, {size}', { seconds: SSH_BAR_INTERVAL_MS / 1000, ms: run.ms, size: formatBytes(run.bytes, language) }) : null,
   ].filter(Boolean).join('\n');
 
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const shownItems = shownBarItems(toggles);
     const entries: MenuItem[] = [
       { id: 'hide-here', label: tr('Ukryj pasek w tej komórce'), icon: 'eye-off', onSelect: () => { update((st) => updateCell(st, cell.id, { sshBarHidden: true })); toast(tr('Pasek ukryty w tej komórce. Przywrócisz go w Ustawienia > SSH.')); } },
       { id: 'hide-all', label: tr('Ukryj pasek we wszystkich komórkach SSH'), icon: 'eye-off', onSelect: () => update((st) => updateSettings(st, { sshStatusBar: false })) },
       { separator: true },
       { header: tr('Elementy paska') },
-      ...SSH_BAR_ITEMS.map((item) => {
-        const on = items.has(item);
-        // The last item shown stays: hiding the whole bar has its own entries.
-        return { id: `item-${item}`, label: tr(BAR_ITEM_LABELS[item]), icon: on ? 'check' as const : undefined, disabled: on && shownItems.length === 1, onSelect: () => setBarItem(item, !on) };
-      }),
+      ...barBoxes(toggles).map((box) => ({
+        id: `item-${box.id}`, label: tr(barBoxLabel(box)), icon: box.isOn ? 'check' as const : undefined, disabled: !box.canChange, onSelect: () => clickBarBox(box),
+      })),
     ];
     openMenu(e.clientX, e.clientY, entries);
   };

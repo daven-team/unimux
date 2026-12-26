@@ -1,11 +1,12 @@
 // Actions on every agent of one grid (the grid tab's menu and the palette): interrupt the working ones, restart and resume
 // them all, mute or unmute their alerts. Agents are the Claude and Codex cells; shell and SSH cells are never touched.
-import { namesList, workingAgents } from '../../shared/agentWork';
+import { namesList } from '../../shared/agentWork';
 import { getProfile, updateCell } from '../../shared/state';
 import type { Cell } from '../../shared/types';
 import { isStarted, restartAgentWithTasks, spawnCell } from './actions';
 import { tr } from './i18n';
-import { askChoice, getS, getUi, toast, update } from './store';
+import { workingCells } from './cellNames';
+import { askChoice, getS, toast, update } from './store';
 import { terminals } from './terminals/TerminalManager';
 import { cellShownHere } from './windowRole';
 
@@ -32,9 +33,8 @@ export interface GridAgentSummary {
 export function gridAgentSummary(projectId: string, tabId: string): GridAgentSummary {
   const agents = gridAgents(projectId, tabId);
   const here = agents.filter(runningHere);
-  const ui = getUi();
   return {
-    working: workingAgents(getS(), here.map((c) => c.id), ui.statuses, ui.sessionTitles).length,
+    working: workingCells(here.map((c) => c.id)).length,
     running: here.length,
     muted: agents.filter((c) => c.muted).length,
     unmuted: agents.filter((c) => !c.muted).length,
@@ -43,10 +43,9 @@ export function gridAgentSummary(projectId: string, tabId: string): GridAgentSum
 
 /** Esc to every agent of the grid that is working, as if the user pressed it in each terminal. */
 export function interruptGridAgents(projectId: string, tabId: string): void {
-  const ui = getUi();
   const ids = gridAgents(projectId, tabId).filter(runningHere).map((c) => c.id);
   let sent = 0;
-  for (const { cellId } of workingAgents(getS(), ids, ui.statuses, ui.sessionTitles)) {
+  for (const { cellId } of workingCells(ids)) {
     const term = terminals.xterm(cellId);
     if (!term) continue;
     // Typed input: the status tracker sees the Esc as an interrupt, the same as a key press in the cell.
@@ -58,10 +57,9 @@ export function interruptGridAgents(projectId: string, tabId: string): void {
 
 /** Restarts every agent of the grid this window runs, resuming its conversation (a new one without any); asks first while some work. */
 export async function restartGridAgents(projectId: string, tabId: string): Promise<void> {
-  const ui = getUi();
   const ids = gridAgents(projectId, tabId).filter(runningHere).map((c) => c.id);
   if (!ids.length) return;
-  const working = workingAgents(getS(), ids, ui.statuses, ui.sessionTitles);
+  const working = workingCells(ids);
   if (working.length) {
     const body = tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', {
       count: working.length, names: namesList(working.map((w) => w.label)),

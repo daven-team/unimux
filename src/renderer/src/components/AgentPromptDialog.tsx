@@ -6,15 +6,13 @@ import {
   agentTargets, initialSelection, planCounts, quickSelect, summarizeOutcomes, targetAction, TARGET_STATE_LABEL,
   type AgentPromptOutcome, type QuickSelection, type TargetState,
 } from '../../../shared/agentPrompt';
-import { cellLabel } from '../../../shared/agentWork';
 import { cellOwners } from '../../../shared/detached';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { hasSnippetVars } from '../../../shared/snippetVars';
-import { getProfile } from '../../../shared/state';
 import { pushHistory } from '../../../shared/ssh';
 import type { AppState } from '../../../shared/types';
 import { requestAgentPrompt } from '../agentPrompt';
 import { useI18n } from '../i18n';
+import { cellTitle, useAgentFileNames } from '../cellNames';
 import { fillSnippetForCells } from '../snippetSend';
 import { closeModal, getS, getUi, toast, useStore } from '../store';
 import { ProviderIcon } from './ProviderIcons';
@@ -41,6 +39,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
   const settings = useStore((st) => st.s.settings);
   const detachedWindows = useStore((st) => st.s.detachedWindows);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
+  useAgentFileNames();
   const targets = useMemo(() => agentTargets({ projects, profiles }), [projects, profiles]);
   const owners = useMemo(() => cellOwners({ projects, detachedWindows }), [projects, detachedWindows]);
   const [checked, setChecked] = useState<Set<string>>(() => initialSelection(agentTargets(getS()), tabId));
@@ -82,7 +81,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
   const labelOf = (cellId: string): string => {
     const s = getS();
     for (const p of s.projects) for (const t of p.tabs) for (const c of t.cells) {
-      if (c.id === cellId) return cellLabel(c, getUi().sessionTitles, shownProfileName(getProfile(s, c.profileId), cellShell(c, s.settings.shell), tr));
+      if (c.id === cellId) return cellTitle(c, s, getUi().sessionTitles, tr);
     }
     return cellId;
   };
@@ -156,7 +155,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
             const state = stateOf(t.cellId);
             const action = targetAction(state, queueBusy);
             const on = checked.has(t.cellId);
-            const label = cellLabel(cell, sessionTitles, shownProfileName(getProfile({ profiles } as AppState, cell.profileId), cellShell(cell, settings.shell), tr));
+            const label = cellTitle(cell, { profiles, settings }, sessionTitles, tr);
             return (
               <li key={t.cellId} data-testid={`agent-prompt-row-${t.cellId}`} data-state={on ? `will-${action}` : 'off'} className="agent-prompt-row">
                 <Checkbox testId="agent-prompt-check" className="agent-prompt-check" checked={on} onChange={(next) => toggle(t.cellId, next)} label={<>

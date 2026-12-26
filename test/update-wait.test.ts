@@ -29,7 +29,7 @@ function state(): AppState {
   return s;
 }
 
-const facts = (patch: Partial<WorkFacts> = {}): WorkFacts => ({ state: state(), statuses: {}, sessionTitles: {}, waits: {}, ...patch });
+const facts = (patch: Partial<WorkFacts> = {}): WorkFacts => ({ state: state(), statuses: {}, sessionTitles: {}, nameOfAgent: (agentRef) => agentRef, waits: {}, ...patch });
 const ask = (since: number): WaitMark => ({ kind: 'permission', since });
 
 describe('what an update would interrupt', () => {

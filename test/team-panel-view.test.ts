@@ -7,7 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const focusCell = vi.fn();
-vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined, detail: () => undefined, onDetail: () => () => undefined } }));
+let exit: object | undefined;
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined, detail: (id: string) => (id === 'api' ? exit : undefined), onDetail: () => () => undefined } }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
 vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks: vi.fn() }));
 
@@ -217,7 +218,7 @@ describe('AutomationPanel', () => {
         await click(get('team-tab-agents')!);
         return [read(get('team-run-api')), tag];
       };
-      expect(await said()).toEqual([['ask', 'Wymaga uwagi'], ['ask', 'Czeka na Ciebie']]);
+      expect(await said()).toEqual([['ask', 'Ma pytanie'], ['ask', 'Czeka na Ciebie']]);
       expect(await said({ kind: 'done' })).toEqual([['done', 'Gotowe'], null]);
       for (const kind of ['done', 'interrupted']) expect(await said({ kind, seenAt: 2 }), kind).toEqual([[null, ''], null]);
       expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na Ciebie']]);
@@ -230,6 +231,27 @@ describe('AutomationPanel', () => {
       await click(get('team-task-a')!);
       expect(get('team-stuck-callout')!.textContent).toContain('błąd serwera');
     } finally { runtime('ready'); act(() => store.setUi({ waits: {} })); }
+  });
+
+  it('shows an agent that ended on its own wish with the ring of its cell, and only an exit code as an error', async () => {
+    automation.mockImplementation(async (operation) => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'exited' }] : {}));
+    const shown = async () => {
+      await click(get('team-tab-agents')!);
+      const el = get('team-run-api')!;
+      return [el.querySelector<HTMLElement>('.smark')?.dataset.state, el.textContent, el.classList.contains('is-ended')];
+    };
+    try {
+      await show({ tasks: [task('a', 'in_progress')] });
+      expect(await shown()).toEqual(['exited', '', false]);
+      expect(get('team-run-api')!.title).toBe('CLI agenta zakończył działanie, więc nikt nie pracuje nad zadaniem.');
+      await mounted!.unmount();
+      exit = { kind: 'cli-exited', code: 1 };
+      await show({ tasks: [task('a', 'in_progress')] });
+      expect(await shown()).toEqual(['error', 'Błąd', true]);
+    } finally {
+      exit = undefined;
+      automation.mockImplementation(async (operation) => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {}));
+    }
   });
 
   it('ends a long agent name with an ellipsis and keeps it whole in the tooltip', async () => {

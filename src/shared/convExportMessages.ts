@@ -1,7 +1,6 @@
 // Texts of the Markdown export of a conversation and of Ctrl+Tab between recently used tabs (1.1.1). Each row: English,
 // German, Spanish, French, Portuguese.
 export const convExportMessages = {
-  'Eksportuj rozmowę do Markdown…': ['Export conversation to Markdown…', 'Gespräch als Markdown exportieren…', 'Exportar la conversación a Markdown…', 'Exporter la conversation en Markdown…', 'Exportar a conversa para Markdown…'],
   'Eksportuj rozmowę do Markdown': ['Export conversation to Markdown', 'Gespräch als Markdown exportieren', 'Exportar la conversación a Markdown', 'Exporter la conversation en Markdown', 'Exportar a conversa para Markdown'],
   'Komórka: eksportuj rozmowę do Markdown…': ['Cell: export conversation to Markdown…', 'Zelle: Gespräch als Markdown exportieren…', 'Celda: exportar la conversación a Markdown…', 'Cellule : exporter la conversation en Markdown…', 'Célula: exportar a conversa para Markdown…'],
   'Eksportuj do Markdown…': ['Export to Markdown…', 'Als Markdown exportieren…', 'Exportar a Markdown…', 'Exporter en Markdown…', 'Exportar para Markdown…'],

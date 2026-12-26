@@ -380,9 +380,9 @@ export function advanceBar(prev: BarTrack | null, sample: BarSample, at: number)
 /** The disk the bar shows: the root filesystem, else the first one. */
 export const rootDisk = (disks: DiskInfo[]): DiskInfo | undefined => disks.find((d) => d.mount === '/') ?? disks[0];
 
-export type DiskLevel = 'ok' | 'warn' | 'full';
-/** Amber above 80 %, red above 90 %. */
-export const diskLevel = (percent: number): DiskLevel => (percent > 90 ? 'full' : percent > 80 ? 'warn' : 'ok');
+export type DiskLevel = 'ok' | 'full';
+/** A disk that runs out of room, from 85 %. */
+export const diskLevel = (percent: number): DiskLevel => (percent >= 85 ? 'full' : 'ok');
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 /** Bytes in binary units with two decimals under 10, one under 100 ("0,23 GB", "12,4 GB", "931 GB"); `unit` forces one. */
@@ -488,7 +488,9 @@ function fitIn(present: readonly SshBarItem[], widths: Partial<Record<SshBarItem
   // The most important item present always stays (the host name shrinks).
   const keep = new Set<SshBarItem>();
   let used = 0;
-  for (const item of SSH_BAR_PRIORITY) {
+  // A disk that runs out of room stands second in the bar, and matters as much.
+  const order = present[1] === 'disk' ? [present[0], ...SSH_BAR_PRIORITY.filter((item) => item !== present[0]).sort((a, b) => Number(b === 'disk') - Number(a === 'disk'))] : SSH_BAR_PRIORITY;
+  for (const item of order) {
     if (!present.includes(item)) continue;
     const need = itemWidth(item, widths[item], true, false, hostMin) + (keep.size ? gap : 0);
     if (!keep.size || used + need <= room) { keep.add(item); used += need; }
@@ -519,15 +521,68 @@ export function sparklinePoints(history: number[], width: number, height: number
   return history.map((v, i) => `${(start + i * step).toFixed(1)},${(height - (Math.max(0, Math.min(100, v)) / 100) * (height - 1) - 0.5).toFixed(1)}`).join(' ');
 }
 
-/** The items switched on: every one unless Settings turned it off. */
-export function shownBarItems(toggles: Partial<Record<SshBarItem, boolean>> | undefined): SshBarItem[] {
-  return SSH_BAR_ITEMS.filter((item) => toggles?.[item] !== false);
+/** What the user chose for the items. Up to 1.2.8 only what was switched off was kept; since then everything is, once a thing was. */
+export type BarToggles = Partial<Record<SshBarItem, boolean>>;
+/** `low`: only while it says that room runs out. */
+export type BarChoice = 'on' | 'off' | 'low';
+
+const DEFAULT_CHOICE: Readonly<Record<SshBarItem, BarChoice>> = { host: 'on', cpu: 'on', mem: 'on', net: 'off', uptime: 'off', user: 'off', disk: 'low' };
+
+/** Whether an item shows: those who never chose have the host, the processor, the memory and a disk that runs out of room. */
+export function barChoice(toggles: BarToggles | undefined, item: SshBarItem): BarChoice {
+  if (!toggles) return DEFAULT_CHOICE[item];
+  if (toggles[item] === false) return 'off';
+  const isWhole = Object.values(toggles).includes(true);
+  return toggles[item] === undefined && isWhole ? DEFAULT_CHOICE[item] : 'on';
 }
 
-/** A saved toggles object as it may be trusted (unknown keys and non-false values dropped). */
-export function normalizeBarItems(raw: unknown): Partial<Record<SshBarItem, boolean>> | undefined {
+/** The items of the bar from left to right, with the root disk this full. */
+export function shownBarItems(toggles: BarToggles | undefined, diskPercent = 0): SshBarItem[] {
+  const isFull = diskLevel(diskPercent) === 'full';
+  const items = SSH_BAR_ITEMS.filter((item) => {
+    const choice = barChoice(toggles, item);
+    return choice === 'on' || (choice === 'low' && isFull);
+  });
+  if (!isFull || !items.includes('disk')) return items;
+  const [first, ...rest] = items.filter((item) => item !== 'disk');
+  return first === undefined ? ['disk'] : [first, 'disk', ...rest];
+}
+
+/** The choices after `item` got `choice`; `undefined` when they are the default again. */
+export function withBarItem(toggles: BarToggles | undefined, item: SshBarItem, choice: BarChoice): BarToggles | undefined {
+  const next: BarToggles = {};
+  let isDefault = true;
+  for (const each of SSH_BAR_ITEMS) {
+    const its = each === item ? choice : barChoice(toggles, each);
+    if (its !== 'low') next[each] = its === 'on';
+    if (its !== DEFAULT_CHOICE[each]) isDefault = false;
+  }
+  return isDefault ? undefined : next;
+}
+
+/** One box to tick: the disk has two, always there or only when it runs out of room, of which one at most is ticked. */
+export interface BarBox { id: string; item: SshBarItem; choice: BarChoice; isOn: boolean; /** What a click on it chooses. */ next: BarChoice; canChange: boolean }
+
+/**
+ * The boxes of the bar, in the settings and in its menu. One item always stays: hiding the whole bar is a choice of its own, and
+ * a disk that shows only at times is no bar (nor would its choice be kept: `barChoice` reads it from the others).
+ */
+export function barBoxes(toggles: BarToggles | undefined): BarBox[] {
+  return SSH_BAR_ITEMS.flatMap((item) => (item === 'disk' ? ['on', 'low'] as const : ['on'] as const).map((choice): BarBox => {
+    const isOn = barChoice(toggles, item) === choice;
+    const next = isOn ? 'off' : choice;
+    const canChange = next === 'on' || SSH_BAR_ITEMS.some((each) => each !== item && barChoice(toggles, each) === 'on');
+    return { id: choice === 'low' ? `${item}-low` : item, item, choice, isOn, next, canChange };
+  }));
+}
+
+/** A saved toggles object as it may be trusted (unknown keys and other values dropped). */
+export function normalizeBarItems(raw: unknown): BarToggles | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const out: Partial<Record<SshBarItem, boolean>> = {};
-  for (const item of SSH_BAR_ITEMS) if ((raw as Record<string, unknown>)[item] === false) out[item] = false;
+  const out: BarToggles = {};
+  for (const item of SSH_BAR_ITEMS) {
+    const value = (raw as Record<string, unknown>)[item];
+    if (typeof value === 'boolean') out[item] = value;
+  }
   return Object.keys(out).length ? out : undefined;
 }

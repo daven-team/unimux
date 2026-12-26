@@ -345,11 +345,6 @@ export const ERROR_PHRASES: Record<string, MessageKey> = {
 /** Error codes that mean "a limit was reached": the cell header says so instead of a generic error. */
 export const LIMIT_ERRORS: ReadonlySet<string> = new Set(['rate_limit', 'usage-limit']);
 
-/** Header label of a cell whose last turn failed: "limit reached" for limits, a plain "error" otherwise. */
-export function failureLabel(code: string | undefined): MessageKey {
-  return code && LIMIT_ERRORS.has(code) ? 'limit osiągnięty' : 'błąd';
-}
-
 export function errorPhrase(code: string | undefined): MessageKey {
   return (code && Object.hasOwn(ERROR_PHRASES, code) ? ERROR_PHRASES[code] : ERROR_PHRASES.unknown);
 }

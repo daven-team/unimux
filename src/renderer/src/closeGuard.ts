@@ -2,7 +2,7 @@
 // idle cells do not count. "Do not ask again" turns the setting off (Settings > App settings turns it back on).
 // 1.3.0: quitting asks about the threads of Agent mode and the runs of workflows and routines too, which only main knows.
 // Quitting also asks while SFTP transfers run (always: the shutdown would cancel them), before the agents question.
-import { allCellIds, namesList, NO_CHAT_WORK, shouldConfirmClose, splitChatWork, workingAgents, type ChatWork } from '../../shared/agentWork';
+import { allCellIds, namesList, NO_CHAT_WORK, shouldConfirmClose, splitChatWork, type ChatWork } from '../../shared/agentWork';
 import { isActive } from '../../shared/sftp';
 import { NO_WORK, sumWork, type DetachedWork } from '../../shared/detached';
 import { updateSettings } from '../../shared/state';
@@ -10,6 +10,7 @@ import { ATTENTION_KINDS } from '../../shared/waiting';
 import { tr } from './i18n';
 import { useSftpStore } from './sftpStore';
 import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from './shell/unsavedEdits';
+import { workingCells } from './cellNames';
 import { askChoice, askChoiceChecked, getS, getUi, update, useStore } from './store';
 
 export type CloseKind = 'tab' | 'cell' | 'app';
@@ -25,7 +26,7 @@ const TITLES = {
 export async function confirmCloseWorking(cellIds: Iterable<string>, kind: CloseKind, chat: ChatWork = NO_CHAT_WORK): Promise<boolean> {
   const s = getS();
   const ui = getUi();
-  const working = workingAgents(s, cellIds, ui.statuses, ui.sessionTitles);
+  const working = workingCells(cellIds);
   const waiting = Object.keys(ui.waits).filter((id) => ATTENTION_KINDS.has(ui.waits[id].kind));
   working.push(...splitChatWork(chat, [...working.map((w) => w.cellId), ...waiting]).working);
   if (!shouldConfirmClose(s, working)) return true;
@@ -106,8 +107,8 @@ export const detachedWork = (): DetachedWork => (awayWork.size ? sumWork(awayWor
  */
 export function initQuitGuard(): void {
   const agentsWork = (): boolean => {
-    const { s, ui } = useStore.getState();
-    return shouldConfirmClose(s, workingAgents(s, allCellIds(s), ui.statuses, ui.sessionTitles));
+    const s = getS();
+    return shouldConfirmClose(s, workingCells(allCellIds(s)));
   };
   // Each part is recomputed only when its own store changes (transfer progress arrives several times a second).
   let agents = agentsWork();

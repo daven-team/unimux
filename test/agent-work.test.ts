@@ -69,15 +69,25 @@ describe('cell labels', () => {
 });
 
 describe('working agents', () => {
+  const nameOf = (agentRef: string) => `the agent ${agentRef}`;
+
   it('counts only Claude and Codex cells whose status is working', () => {
     const s = stateWithCells();
     const statuses = { a: 'working', b: 'working', c: 'waiting', d: 'working' } as const;
-    expect(workingAgents(s, allCellIds(s), statuses, { 's-b': 'Refactor' })).toEqual([
+    expect(workingAgents(s, allCellIds(s), statuses, { 's-b': 'Refactor' }, nameOf)).toEqual([
       { cellId: 'a', label: 'Reviewer' }, { cellId: 'b', label: 'Refactor' },
     ]);
     // Only the cells asked about.
-    expect(workingAgents(s, ['b', 'c'], statuses, {}).map((w) => w.cellId)).toEqual(['b']);
-    expect(workingAgents(s, allCellIds(s), { a: 'idle', c: 'exited' }, {})).toEqual([]);
+    expect(workingAgents(s, ['b', 'c'], statuses, {}, nameOf).map((w) => w.cellId)).toEqual(['b']);
+    expect(workingAgents(s, allCellIds(s), { a: 'idle', c: 'exited' }, {}, nameOf)).toEqual([]);
+  });
+
+  it('calls an own agent by its name, not by the profile it runs on', () => {
+    const s = stateWithCells();
+    const cells = s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells));
+    const cell = cells.find((c) => c.id === 'a')!;
+    Object.assign(cell, { name: undefined, agentRef: 'unimux:reviewer' });
+    expect(workingAgents(s, ['a'], { a: 'working' }, {}, nameOf)).toEqual([{ cellId: 'a', label: 'the agent unimux:reviewer' }]);
   });
 
   it('asks only while the setting is on and someone works', () => {

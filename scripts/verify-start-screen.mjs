@@ -1,8 +1,8 @@
 // Real-app check (npm run build:check first) of the start card of agent cells (1.1.5, shared/startScreen.ts, CellStartCard.tsx):
-// - while an agent starts its cell shows the card (provider mark, "Uruchamianie Claude…"), never the long launch line;
+// - while an agent starts its cell shows the card (provider mark, "Uruchamiam Claude…"), never the long launch line;
 // - once the CLI drew its screen the card goes and neither the screen nor the scrollback holds the launch line;
-// - a CLI that exits 1 at its start with an error line turns the card into an error card (the code, the error, the output,
-//   Uruchom ponownie / Pokaż terminal / Kopiuj błąd); Pokaż terminal shows the terminal with the error;
+// - a CLI that exits 1 at its start with an error line turns the card into an error card (the error, Uruchom ponownie / Pokaż terminal,
+//   the folded output with Kopiuj błąd); Pokaż terminal shows the terminal with the error;
 // - a restart shows the card again, a click on the card gives the keyboard to the terminal, a detached window shows it too.
 // Scratch data dir and home; stand-ins for `claude` and `codex` (Node behind .cmd files) that draw a banner after a delay and
 // stay running, or (profile args --fail-now) print an error and exit 1. Screenshots: D:\Projekty\_shots\115-start-*.png.
@@ -117,16 +117,15 @@ try {
   const starting = await main.evaluate(`(() => { const c = ${card('ok')}; if (!c) return null; const r = c.getBoundingClientRect(); const body = c.closest(${js(CELL)}).querySelector(${js(tidStart('cell-body-'))}).getBoundingClientRect();
     return { text: c.innerText, ring: !!c.querySelector(${js(tid('busy-ring'))}), mark: !!c.querySelector(${js(tid('provider-icon'))}), covers: r.top <= body.top + 1 && r.bottom >= body.bottom - 1 && r.left <= body.left + 1 && r.right >= body.right - 1,
       codex: ${card('cx')}?.innerText ?? '' }; })()`);
-  check(!!starting && starting.text.includes('Uruchamianie Claude') && starting.ring && starting.mark, `the Claude cell shows the start card with its mark and spinner: ${JSON.stringify(starting?.text)}`);
+  check(!!starting && starting.text.includes('Uruchamiam Claude') && starting.ring && starting.mark, `the Claude cell shows the start card with its mark and spinner: ${JSON.stringify(starting?.text)}`);
   check(!!starting?.covers, 'the card covers the whole terminal of the cell');
-  check(!!starting && starting.codex.includes('Uruchamianie Codex'), `the Codex cell shows "Uruchamianie Codex…": ${JSON.stringify(starting?.codex)}`);
+  check(!!starting && starting.codex.includes('Uruchamiam Codex'), `the Codex cell shows "Uruchamiam Codex…": ${JSON.stringify(starting?.codex)}`);
   await main.shot(`115-start-starting${tag}.png`);
 
   // ── 2. failed start: an error card with the CLI's error, the code and the output ──
   const failText = await main.until(`${card('fail')}?.classList.contains('failed') && ${card('fail')}.innerText`, 'the error card of the failing cell', 20000);
   check(failText.includes('Nie udało się uruchomić Claude') && failText.includes('MCP config file not found'), `the error card names the failure and shows the error line: ${JSON.stringify(failText)}`);
-  check(SHELL === 'cmd' ? failText.includes('CLI zakończył działanie') : failText.includes('kod wyjścia 1'), 'the error card shows how the CLI ended (its exit code where the shell reports one)');
-  check(['Uruchom ponownie', 'Pokaż terminal', 'Kopiuj błąd', 'Ostatnie polecenia / wyjście'].every((t) => failText.includes(t)), 'the error card offers Uruchom ponownie, Pokaż terminal, Kopiuj błąd and the recent output');
+  check(['Uruchom ponownie', 'Pokaż terminal', 'Szczegóły'].every((t) => failText.includes(t)) && !failText.includes('Kopiuj błąd'), 'the error card offers Uruchom ponownie, Pokaż terminal and the folded output');
   check(!LAUNCH.test(failText), 'the error card holds no part of the launch line');
 
   // ── 3. up: the cards of the running agents go, their screens show the CLI and no launch line ──
@@ -138,7 +137,8 @@ try {
   await main.evaluate(`document.querySelector(${js(`${tid('cell-fail')} ${tid('cell-start-toggle')}`)})?.click()`);
   await sleep(300);
   const tail = await main.evaluate(`document.querySelector(${js(`${tid('cell-fail')} ${tid('cell-start-tail')}`)})?.innerText ?? ''`);
-  check(tail.includes('Invalid MCP configuration') && !LAUNCH.test(tail), `the recent output opens with the CLI's lines: ${JSON.stringify(tail)}`);
+  check(SHELL === 'cmd' ? tail.includes('CLI zakończył działanie') : tail.includes('kod 1'), 'the output opens with how the CLI ended (its exit code where the shell reports one)');
+  check(tail.includes('Invalid MCP configuration') && !LAUNCH.test(tail), `the output has the CLI's lines: ${JSON.stringify(tail)}`);
   await main.shot(`115-start-up-and-failed${tag}.png`);
 
   // ── 4. Pokaż terminal: the raw terminal with the error ──
@@ -162,10 +162,8 @@ try {
   check(okAfter.includes('unimux-fake-claude-ready') && !LAUNCH.test(okAfter), 'after the restart the terminal shows the agent only');
   // The error card's own restart (a role cell: the restart that carries its tasks) starts it again: it fails again.
   const before = readdirSync(starts).length;
-  await main.evaluate(`document.querySelector(${js(tid('cell-restart-fail'))}).click()`);
+  await main.evaluate(`window.__mc.actions.restartCell('fail', 'new')`);
   await sleep(200);
-  const menu = await main.evaluate(`(() => { const i = [...document.querySelectorAll(${js(tid('context-menu-item'))})].find((e) => /Nowa rozmowa|Uruchom ponownie/.test(e.textContent)); i?.click(); return !!i; })()`);
-  if (!menu) console.log('(restart ran without a menu)');
   await main.until(`${card('fail')}?.classList.contains('failed')`, 'the error card after the restart of the failing cell', 20000);
   await main.evaluate(`[...document.querySelectorAll(${js(`${tid('cell-fail')} ${tid('cell-start')} button`)})].find((b) => b.textContent === 'Uruchom ponownie').click()`);
   await sleep(500);
@@ -180,7 +178,7 @@ try {
   await sleep(1500);
   await win.evaluate(`window.__mc.actions.restartCell('ok', 'new')`);
   const detachedCard = await win.until(`${card('ok')}?.innerText`, 'the start card in the detached window', 5000, 30);
-  check(detachedCard.includes('Uruchamianie Claude'), `the detached window shows the start card: ${JSON.stringify(detachedCard)}`);
+  check(detachedCard.includes('Uruchamiam Claude'), `the detached window shows the start card: ${JSON.stringify(detachedCard)}`);
   await win.shot(`115-start-detached${tag}.png`);
   await win.until(`!${card('ok')}`, 'the card going in the detached window', 20000);
   const detachedText = await win.evaluate(bufferText('ok', false));

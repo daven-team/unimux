@@ -3,15 +3,14 @@
 // not seen yet) and for how long. A click or Enter shows the cell (its grid, its window, the focus in its terminal); the arrows
 // move along the list. The "3 min" texts follow a 30 s clock that only runs while the panel is mounted and the window shown.
 import type { KeyboardEvent } from 'react';
-import { cellLabel } from '../../../shared/agentWork';
 import { cellOwners } from '../../../shared/detached';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { sshHeaderName } from '../../../shared/ssh';
 import { getProfile } from '../../../shared/state';
 import { markOf } from '../../../shared/stateMarks';
 import { waitAge, waitState, waitText, waitTone, type WaitingEntry } from '../../../shared/waiting';
 import type { AppState, CliKind } from '../../../shared/types';
 import { useI18n } from '../i18n';
+import { cellTitle, useAgentFileNames } from '../cellNames';
 import { useStore } from '../store';
 import { revealWaiting, setHideMuted, useWaitClock, useWaitingCount, useWaitingEntries, useWaitingPrefs } from '../waiting';
 import { Badge } from '../ui/Badge';
@@ -37,7 +36,7 @@ export function waitingRowInfo(s: Pick<AppState, 'projects' | 'profiles' | 'sett
   const host = cell.ssh ? s.sshHosts.find((h) => h.id === cell.ssh!.hostId) : undefined;
   const label = cell.ssh
     ? sshHeaderName(cell.name) || host?.label || tr('Host usunięty')
-    : cellLabel(cell, sessionTitles, shownProfileName(profile, cellShell(cell, s.settings.shell), tr));
+    : cellTitle(cell, s, sessionTitles, tr);
   const agent = cell.ssh ? 'ssh' : profile.cli;
   return { label, place: `${tab.name} · ${project.name}`, agent, detached: owners.has(cell.id) };
 }
@@ -57,6 +56,7 @@ export function WaitingBadge() {
 
 export function WaitingPanel() {
   const { tr, language } = useI18n();
+  useAgentFileNames();
   const entries = useWaitingEntries();
   const hideMuted = useWaitingPrefs((st) => st.hideMuted);
   const projects = useStore((st) => st.s.projects);

@@ -261,7 +261,7 @@ export interface Settings {
   sshRestoreSessions?: boolean;
   /** 1.0.7: the status bar under connected SSH terminals (sshBar.ts); only `false` turns it off. */
   sshStatusBar?: boolean;
-  /** 1.0.7: items of the SSH status bar switched off (`false`); absent = shown. */
+  /** 1.0.7: the items of the SSH status bar the user chose (sshBar.ts, `barChoice`); absent: the default ones. */
   sshStatusBarItems?: Partial<Record<SshBarItem, boolean>>;
   /** The top strip shows the tabs of every project ('all', 1.0.0) or only of the active project (shared/workspaceOrder.ts). */
   stripScope: StripScope;

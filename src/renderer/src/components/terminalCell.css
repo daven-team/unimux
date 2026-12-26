@@ -1,6 +1,6 @@
 /* A grid cell is a card (1.0.7; 1.3.0 plan 02 CL-2.3): --surface-card with an 11 px radius, --cell-gap of the page ground
-   around it (CELL_GAP in shared/cellBox.ts, placed by GridDividers.areaStyle). Inside: the header (the provider avatar with the
-   status mark, the name, muted details, the status badge, the actions), the body with the terminal on the card's own colour
+   around it (CELL_GAP in shared/cellBox.ts, placed by GridDividers.areaStyle). Inside: the header (the avatar with the mark of
+   its state, the name, muted details, a word when there is one, the actions of the cell in use), the body with the terminal on the card's own colour
    (xterm draws on CARD_BG, theme/tokens.ts) and the footer slot (CellFoot.tsx).
 
    The frame is one 1 px ring all around the card: the border of .cell-frame, an overlay with the card's radius that paints
@@ -26,49 +26,42 @@
 .terminal-cell.drop > .cell-frame { border-color: var(--accent); }
 
 /* ── header ─────────────────────────────────────────────────────────────── */
-/* Its height is --cell-head-height (CELL_HEAD_HEIGHT in shared/cellBox.ts), the bottom border included. */
+/* Its height is --cell-head-height (CELL_HEAD_HEIGHT in shared/cellBox.ts), the bottom border included. The container is as
+   wide as the cell without its 14 px of padding: the queries below are 14 px under the width of the cell they mean. */
 .terminal-cell > .cell-head {
-  height: var(--cell-head-height); flex: none; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
+  position: relative; height: var(--cell-head-height); flex: none; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
   padding: 0 var(--space-3) 0 var(--space-4); overflow: hidden;
   border-bottom: 1px solid var(--border-subtle); background: var(--surface-card);
-  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-xs); line-height: 1.5;
-  user-select: none; cursor: default; container-type: inline-size;
+  color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.5;
+  user-select: none; cursor: default; container: cell-head / inline-size;
 }
 .terminal-cell > .cell-head.draggable { cursor: grab; }
 .terminal-cell > .cell-head.draggable button { cursor: pointer; }
 
-/* The heading is as tall as the header, so the status mark on the avatar's corner fits in its box (it clips its content). */
+/* The heading is as tall as the header, so the mark on the avatar's corner fits in its box (it clips its content). */
 .terminal-cell .cell-heading {
   align-self: stretch; display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; overflow: hidden;
 }
 
-/* The avatar button: the 16 px provider avatar (or the SSH host's initials) with the status mark on its lower right corner;
-   it opens the profile or host menu. */
-.terminal-cell .cell-avatar-button { position: relative; flex: none; width: var(--control-h-sm); padding: 0; }
+/* The avatar: what runs in the cell on a soft tile of the user's colour (or of the SSH host), the mark of the state on its corner. */
+.terminal-cell .cell-avatar-button { position: relative; flex: none; width: calc(var(--control-h-sm) + var(--space-2)); height: calc(var(--control-h-sm) + var(--space-2)); padding: 0; }
 .terminal-cell .cell-avatar {
-  display: inline-grid; place-items: center; width: var(--icon-lg); height: var(--icon-lg); overflow: hidden;
-  border-radius: var(--radius-xs); background: var(--surface-field); color: var(--cell-provider, var(--text-secondary));
-  vertical-align: middle;
+  display: grid; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm);
+  border-radius: var(--radius-xs); color: var(--text-secondary);
 }
-.terminal-cell .cell-avatar.is-host {
-  color: var(--text-primary); font-size: calc(var(--text-xs) - var(--space-1)); font-weight: var(--weight-semibold);
-  line-height: 1;
-}
-.terminal-cell .cell-avatar.is-host.is-uncolored { background: var(--surface-track); color: var(--text-secondary); }
-/* The status mark, cut out of the avatar by a ring of the header's colour. */
-.terminal-cell .cell-avatar-button .cell-dot {
-  position: absolute; right: 0; bottom: 0; width: calc(var(--icon-sm) - var(--space-1)); height: calc(var(--icon-sm) - var(--space-1));
+.terminal-cell.colored .cell-avatar { background: color-mix(in srgb, var(--cc) 28%, transparent); color: var(--text-primary); }
+.terminal-cell .cell-initials { font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1; }
+/* The mark is cut out of the avatar by a ring of the header's colour. */
+.terminal-cell .cell-avatar-button .cell-mark {
+  position: absolute; right: 0; bottom: 0; width: var(--icon-sm); height: var(--icon-sm);
   border-radius: 50%; background: var(--surface-card); box-shadow: 0 0 0 var(--space-1) var(--surface-card);
 }
-
-.terminal-cell .cell-head .cell-index {
-  flex: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums;
+/* The number for Ctrl+1 to 9 while the key is held (cellNumbers.ts). */
+.terminal-cell .cell-number {
+  position: absolute; inset: 0; display: none; place-items: center; border-radius: var(--radius-xs);
+  background: var(--accent); color: var(--text-on-accent); font-size: var(--text-md); font-weight: var(--weight-semibold);
 }
-
-/* The colour the user gave the cell (or its SSH host's colour): a small swatch before the name. */
-.terminal-cell .cell-swatch {
-  flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: var(--radius-pill); background: var(--cc);
-}
+html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
 
 /* The name keeps its width (the details after it give way first) and truncates only when it alone is too long. */
 .terminal-cell .cell-head .cell-name {
@@ -78,9 +71,8 @@
 }
 .terminal-cell .cell-name-input { flex: 1; min-width: calc(var(--control-h-sm) * 2.5); max-width: calc(var(--menu-min-width) + var(--space-7)); }
 
-/* Muted details after the name; they give way first when the header is short. 1.0.7: they get only the room the name
-   leaves (flex-basis 0); a detail that does not fit whole wraps onto a hidden second line, the first one ellipsizes, and
-   all of them go when that room is too small for a readable piece (the container query below), never a lone letter. */
+/* Muted details after the name: they get only the room the name leaves (flex-basis 0). One that does not fit whole wraps onto a
+   hidden second line, and all of them go when that room is too small for a readable piece. */
 .terminal-cell .cell-meta {
   display: flex; flex-wrap: wrap; align-items: center; flex: 1 1 0; min-width: 0; height: var(--control-h-sm); overflow: hidden;
   color: var(--text-muted); white-space: nowrap; container: cell-meta / inline-size;
@@ -92,68 +84,63 @@
   .terminal-cell .cell-head .cell-meta > .cell-meta-item { display: none; }
 }
 .terminal-cell .cell-meta-item + .cell-meta-item::before { content: '·'; margin: 0 var(--space-3); color: var(--text-muted); }
-.terminal-cell .cell-meta-item.is-branch {
-  display: inline-flex; align-items: center; gap: var(--space-2); color: var(--accent-text); font-family: var(--font-mono);
-}
+.terminal-cell .cell-meta-item.is-branch { display: inline-flex; align-items: center; gap: var(--space-2); font-family: var(--font-mono); }
 .terminal-cell .cell-meta-item.is-branch > svg { flex: none; }
 .terminal-cell .cell-meta-item.is-branch > span { overflow: hidden; text-overflow: ellipsis; }
 .terminal-cell .cell-meta-item.is-endpoint { font-family: var(--font-mono); }
-
 .terminal-cell .cell-head .cell-muted { flex: none; display: inline-flex; color: var(--text-secondary); }
 
-/* The status badge beside the actions (needs you: --status-waiting, done: ok, an error: danger, else neutral). 1.0.7: it
-   comes before the details and the name (they shrink first), up to about half of the header; only a longer reason
-   ellipsizes (its full text is the title). */
-.terminal-cell .cell-head .cell-status { flex: 0 1 auto; max-width: 52%; min-width: 0; }
-.terminal-cell .cell-head .ui-badge[data-status-tone='waiting'] { --ui-tone: var(--status-waiting); --ui-tone-bg: var(--status-info-soft); }
-/* The running time of the turn ("pracuje 3:12"): a narrow card drops it (below). */
-.terminal-cell .cell-head .cell-turn-time { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
+/* The state in words, plain text: only a question and a failure have a colour. The details and the name shrink first; a longer
+   one ends with an ellipsis (its full text is the title). */
+.terminal-cell .cell-head .cell-state,
+.terminal-cell .cell-head .cell-restart { flex: 0 1 auto; max-width: 52%; min-width: 0; }
+.terminal-cell .cell-head .cell-state,
+.terminal-cell .cell-head .cell-turn-time { margin-right: var(--space-2); }
+.terminal-cell .cell-head .cell-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-cell .cell-head .cell-state[data-state='question'],
+.terminal-cell .cell-head .cell-state[data-state='permission'] { color: var(--status-waiting); }
+.terminal-cell .cell-head .cell-state[data-state='failed'] { color: var(--status-danger); }
+.terminal-cell .cell-head .cell-turn-time { flex: none; font-variant-numeric: tabular-nums; }
 
-/* Compact icon actions on the right: dim until the card is hovered or focused. */
+/* The actions: there for the keyboard, seen and with room of their own only in the cell in use. */
 .terminal-cell .cell-head .cell-actions {
-  flex: none; display: flex; align-items: center; gap: var(--space-1); opacity: .5;
-  transition: opacity var(--dur-fast) var(--ease-standard);
+  position: absolute; right: var(--space-3); display: flex; flex: none; align-items: center; gap: var(--space-1);
+  opacity: 0; pointer-events: none;
 }
+/* Their room is kept beside "Uruchom ponownie": it must not step aside as the pointer comes, with closing where it was. */
+.terminal-cell .cell-head[data-restart] .cell-actions { position: static; }
 .terminal-cell:hover .cell-head .cell-actions,
 .terminal-cell.focused .cell-head .cell-actions,
-.terminal-cell .cell-head .cell-actions:focus-within { opacity: 1; }
+.terminal-cell:focus-within .cell-head .cell-actions { position: static; opacity: 1; pointer-events: auto; }
 
-/* The role / MCP button of an agent cell with its connection light (on: the agent's MCP server answers). */
-.terminal-cell .cell-mcp { position: relative; display: inline-flex; flex: none; }
-.terminal-cell .cell-mcp[data-role='none'] { opacity: .5; }
-.terminal-cell .cell-mcp-indicator {
-  position: absolute; right: var(--space-1); bottom: var(--space-1); width: var(--space-2); height: var(--space-2);
-  border-radius: 50%; background: var(--text-muted); box-shadow: 0 0 0 var(--space-1) var(--surface-card); pointer-events: none;
+/* What the header has by its room. From 520 px every detail, from 300 px the branch of a separate copy and a context that runs
+   low; under 300 px the size and closing are in the menu ("..."; NARROW_PX in CellView.tsx). */
+@container cell-head (max-width: 505.9px) {
+  .terminal-cell .cell-head .cell-meta > .cell-meta-item:not(.is-branch, .context-meter) { display: none; }
+  .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter[data-state='ok'] { display: none; }
 }
-.terminal-cell .cell-mcp[data-mcp='connected'] .cell-mcp-indicator { background: var(--status-ok); }
-.terminal-cell .cell-mcp[data-role='none'] .cell-mcp-indicator { display: none; }
-
-/* A narrow card: the actions that are also in the "more" menu go first, then the index and the details, then the status
-   badge (the mark on the avatar still shows the status). */
-@container (max-width: 400px) {
-  .terminal-cell .cell-head .cell-restart { display: none; }
+/* Up to 400 px the way back is its icon: the name needs the room. */
+@container cell-head (max-width: 385.9px) {
+  .terminal-cell .cell-head .cell-restart > .ui-button__label { display: none; }
 }
-@container (max-width: 300px) {
-  .terminal-cell .cell-head .cell-turn-time,
+@container cell-head (max-width: 285.9px) {
+  .terminal-cell .cell-head .cell-meta > .cell-meta-item.is-branch,
   .terminal-cell .cell-head .cell-maximize,
-  .terminal-cell .cell-head .cell-mcp,
-  .terminal-cell .cell-head .cell-index { display: none; }
+  .terminal-cell .cell-head .cell-close { display: none; }
 }
-@container (max-width: 260px) {
-  .terminal-cell .cell-head .cell-status { max-width: 44%; }
-}
-@container (max-width: 200px) {
+/* No room for a word: the mark and the colour of the name say that somebody waits. */
+@container cell-head (max-width: 200px) {
   .terminal-cell .cell-head .cell-meta,
-  .terminal-cell .cell-head .cell-status { display: none; }
+  .terminal-cell .cell-head .cell-state { display: none; }
+  .terminal-cell .cell-head[data-state='question'] .cell-name,
+  .terminal-cell .cell-head[data-state='permission'] .cell-name { color: var(--status-waiting); }
 }
-/* Narrower than a cell may be dragged (MIN_CELL_WIDTH, a small window): the avatar with its status mark and the "more" menu,
-   which holds every action of the cell. */
-@container (max-width: 120px) {
+/* Narrower than a cell may be dragged (MIN_CELL_WIDTH, a small window): the avatar with its mark and the menu. */
+@container cell-head (max-width: 120px) {
   .terminal-cell .cell-head .cell-name,
   .terminal-cell .cell-head .cell-name-input,
-  .terminal-cell .cell-head .cell-swatch,
-  .terminal-cell .cell-head .cell-muted,
-  .terminal-cell .cell-head .cell-close { display: none; }
+  .terminal-cell .cell-head .cell-turn-time,
+  .terminal-cell .cell-head .cell-muted { display: none; }
 }
 
 /* ── body ───────────────────────────────────────────────────────────────── */
@@ -173,40 +160,6 @@
   background: var(--term-bg, transparent);
 }
 
-/* A cell whose agent CLI is not installed (CliMissingCard.tsx): it degrades with the cell size, explanation first, then the
-   secondary buttons, finally just the title. */
-.terminal-cell .cli-missing {
-  position: absolute; inset: var(--cell-body-top, var(--cell-head-height)) 0 0 0; z-index: 1;
-  display: flex; align-items: center; justify-content: center; padding: var(--space-4); overflow: hidden;
-  background: var(--surface-card); container-type: size;
-}
-.terminal-cell .cli-missing-inner {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-3);
-  max-width: var(--dialog-w-sm); min-width: 0; max-height: 100%; text-align: center;
-}
-.terminal-cell .cli-missing-title {
-  max-width: 100%; overflow: hidden; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold);
-  text-overflow: ellipsis; white-space: nowrap;
-}
-.terminal-cell .cli-missing-text { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.35; }
-.terminal-cell .cli-missing-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-2); }
-@container (max-height: 170px) { .terminal-cell .cli-missing-text { display: none; } }
-@container (max-height: 112px) {
-  .terminal-cell .cli-missing-actions .cli-btn-docs, .terminal-cell .cli-missing-actions .cli-btn-force, .terminal-cell .cli-missing-actions .cli-btn-profile { display: none; }
-  .terminal-cell .cli-missing-inner { gap: var(--space-2); }
-}
-@container (max-height: 74px) {
-  .terminal-cell .cli-missing-actions .cli-btn-check { display: none; }
-  .terminal-cell .cli-missing { padding: var(--space-2); }
-  .terminal-cell .cli-missing-title { font-size: var(--text-sm); }
-}
-@container (max-height: 50px) { .terminal-cell .cli-missing-actions { display: none; } }
-@container (max-width: 230px) {
-  .terminal-cell .cli-missing-actions .cli-btn-docs, .terminal-cell .cli-missing-actions .cli-btn-force { display: none; }
-  .terminal-cell .cli-missing-title { font-size: var(--text-sm); }
-}
-@container (max-width: 150px) { .terminal-cell .cli-missing-actions .cli-btn-profile { display: none; } }
-
 /* The mouse flood hint, a notice and a failed start, at the bottom of the body. A long text scrolls inside its box (never
    above the header) and keeps at least one line; the button stays visible beside it. In a narrow box the button stands under
    the text, which then has the full width. A low body (a grid of 4 rows) has no height for that: the box takes nearly all of
@@ -221,7 +174,7 @@
   padding: var(--space-4) var(--space-5); border: 1px solid var(--status-danger); border-radius: var(--radius-sm);
   background: var(--surface-popover); color: var(--text-primary); font-size: var(--text-sm);
 }
-.terminal-cell .cell-hint { padding: var(--space-3) var(--space-5); border-color: var(--status-warning); }
+.terminal-cell .cell-hint { padding: var(--space-3) var(--space-5); border-color: var(--border-subtle); }
 .terminal-cell .cell-error > button, .terminal-cell .cell-hint > button { align-self: center; }
 .terminal-cell .cell-note-text { min-height: 1lh; overflow-y: auto; overflow-wrap: break-word; }
 @container cell-notes (max-height: 110px) {
@@ -259,6 +212,5 @@
 html[data-window-shown='false'] .terminal-cell .cell-path-drop,
 html[data-window-shown='false'] .terminal-cell .cell-snippet-drop { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .terminal-cell .cell-head .cell-actions { transition: none; }
   .terminal-cell .cell-path-drop, .terminal-cell .cell-snippet-drop { animation: none; }
 }

@@ -271,6 +271,20 @@ it('types nothing into the shell of an ended agent after the user ran commands t
   expect([page.toastRows().at(-1)?.text, pasted]).toEqual(['The cell is not running', []]);
 });
 
+it('keeps that the CLI of a cell ended while its shell is used, until the next start', async () => {
+  const mark = async (text: string) => { page.terminals.entries.get('cl').term.write(text); await run(50); };
+  signals = { cl: { ended: true } };
+  await boot({ cl: { items: [] } });
+  await run(50);
+  expect(page.getUi().endedClis).toEqual({ cl: true });
+  await mark('\x1b]133;C\x07');
+  await mark('out\r\n\x1b]133;D;0\x07\x1b]133;A\x07PS C:\\p> ');
+  expect([page.getUi().statusDetails.cl, page.getUi().endedClis]).toEqual([undefined, { cl: true }]);
+  // Nothing else of the cell changes with the new start.
+  page.terminals.prepareSpawn('cl');
+  expect([page.getUi().statusDetails.cl, page.getUi().endedClis]).toEqual([undefined, {}]);
+});
+
 it('sends "send now" to a CLI that the user started by hand after the first one ended, and nothing by itself', async () => {
   signals = { cl: { ended: true } };
   await boot({ cl: { items: [MINE] } });

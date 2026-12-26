@@ -318,9 +318,14 @@ fn flags(v: Option<&Value>, names: &[&str], keep: bool) -> Option<Value> {
     (!out.is_empty()).then_some(Value::Object(out))
 }
 
-/// `normalizeBarItems`: only `false` toggles of known items; undefined when none.
+/// `normalizeBarItems`: the yes and no of known items; undefined when none.
 pub fn normalize_bar_items(v: Option<&Value>) -> Option<Value> {
-    flags(v, &SSH_BAR_ITEMS, false)
+    let raw = v?.as_object()?;
+    let out: Map<String, Value> = SSH_BAR_ITEMS
+        .iter()
+        .filter_map(|&item| raw.get(item).filter(|value| value.is_boolean()).map(|value| (item.to_owned(), value.clone())))
+        .collect();
+    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 /// `normalizeSidePanels`: only `true` switches of known optional panels; undefined when none.

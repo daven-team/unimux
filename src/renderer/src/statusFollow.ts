@@ -22,6 +22,12 @@ function bindCodexSession(cellId: string): void {
   void window.mc.bindCodexSession(cellId, cellCwd(found.project, found.cell));
 }
 
+/** `record` with the entry of a cell, or without it. */
+function withEntry<T>(record: Record<string, T>, cellId: string, value: T | undefined): Record<string, T> {
+  const { [cellId]: _old, ...rest } = record;
+  return value === undefined ? rest : { ...rest, [cellId]: value };
+}
+
 let following = false;
 
 /** `waits`: a cell of this window began to wait. */
@@ -50,12 +56,11 @@ export function followCells(waits: (cellId: string) => void = () => undefined): 
     if (isAuxPtyId(cellId)) return;
     // 1.1.4: a CLI that ended right after starting leaves the status idle (no status change to report): main hears the end here.
     if (detail?.kind === 'cli-exited') window.mc.reportCellStatus(cellId, terminals.status(cellId), undefined, false, true, detail.code);
-    setUi((ui) => {
-      if (detail) return { statusDetails: { ...ui.statusDetails, [cellId]: detail } };
-      if (!(cellId in ui.statusDetails)) return {};
-      const { [cellId]: _d, ...statusDetails } = ui.statusDetails;
-      return { statusDetails };
-    });
+    const hasEnded = terminals.cliEnded(cellId);
+    setUi((ui) => ({
+      ...(detail || cellId in ui.statusDetails ? { statusDetails: withEntry(ui.statusDetails, cellId, detail) } : {}),
+      ...(hasEnded !== cellId in ui.endedClis ? { endedClis: withEntry(ui.endedClis, cellId, hasEnded || undefined) } : {}),
+    }));
   });
   terminals.onExit((cellId) => {
     if (isAuxPtyId(cellId)) return;

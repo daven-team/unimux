@@ -1,22 +1,25 @@
-// The agents of a grid as the user knows them: the label of a cell (its name, the conversation title or the profile name), which
+// The agents of a grid as the user knows them: the label of a cell (its name, the conversation title or what runs in it), which
 // Claude or Codex cells are in the middle of a turn (closing them would cut the turn), and the text listing them.
 import { getProfile } from './state';
 import type { CellStatus } from './status';
 import type { AppState, Cell } from './types';
 
-/** The label a cell header shows: the name the user gave it, else the conversation title, else the profile name. */
-export function cellLabel(cell: Pick<Cell, 'name' | 'session'>, sessionTitles: Readonly<Record<string, string>>, profileName: string): string {
+/** The label a cell header shows: the name the user gave it, else the conversation title, else `program`, what runs in it. */
+export function cellLabel(cell: Pick<Cell, 'name' | 'session'>, sessionTitles: Readonly<Record<string, string>>, program: string): string {
   const name = cell.name?.trim();
   if (name) return name;
   const title = cell.session ? sessionTitles[cell.session.id]?.trim() : undefined;
-  return title || profileName;
+  return title || program;
 }
 
 export interface WorkingAgent { cellId: string; label: string }
 
+/** What to call an own agent by its reference. */
+export type AgentNamer = (agentRef: string) => string;
+
 /** Claude and Codex cells among `cellIds` that are working right now (waiting for you, idle or exited cells do not count). */
 export function workingAgents(
-  s: AppState, cellIds: Iterable<string>, statuses: Readonly<Record<string, CellStatus>>, sessionTitles: Readonly<Record<string, string>>,
+  s: AppState, cellIds: Iterable<string>, statuses: Readonly<Record<string, CellStatus>>, sessionTitles: Readonly<Record<string, string>>, nameOfAgent: AgentNamer,
 ): WorkingAgent[] {
   const wanted = new Set(cellIds);
   const out: WorkingAgent[] = [];
@@ -24,7 +27,7 @@ export function workingAgents(
     if (!wanted.has(c.id) || statuses[c.id] !== 'working' || c.ssh) continue;
     const profile = getProfile(s, c.profileId);
     if (profile.cli === 'shell') continue;
-    out.push({ cellId: c.id, label: cellLabel(c, sessionTitles, profile.name) });
+    out.push({ cellId: c.id, label: cellLabel(c, sessionTitles, c.agentRef ? nameOfAgent(c.agentRef) : profile.name) });
   }
   return out;
 }
