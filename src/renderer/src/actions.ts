@@ -935,6 +935,7 @@ export interface TabSpecCell {
 export async function openTab(projectId: string, layout: GridLayout, cells: TabSpecCell[], name?: string): Promise<string[]> {
   const project = getS().projects.find((p) => p.id === projectId);
   if (!project) return [];
+  const isShell = (spec: TabSpecCell): boolean => getProfile(getS(), spec.profileId).cli === 'shell';
   // SSH cells, resumed sessions and own agents take the direct path; MCP's create_grid never sees hosts (R2).
   if (!cells.some((cell) => cell.session || cell.sshHostId || cell.agentRef)) {
     try {
@@ -942,8 +943,8 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
         projectId, name: name?.trim() || nextTabName(project, getS().settings.language), layout,
         cells: layout.areas.map((_, i) => {
           const spec = cells[i] ?? cells[cells.length - 1] ?? { profileId: getS().settings.lastProfileId, worktree: false };
-          return { profileId: spec.profileId, model: spec.model, color: spec.color, role: getProfile(getS(), spec.profileId).cli === 'shell' ? undefined : spec.role, name: spec.name?.trim() || undefined,
-            worktree: spec.worktree, prompt: getProfile(getS(), spec.profileId).cli === 'shell' ? undefined : spec.prompt?.trim() || undefined,
+          return { profileId: spec.profileId, model: spec.model, color: spec.color, role: isShell(spec) ? undefined : spec.role, name: spec.name?.trim() || undefined,
+            worktree: spec.worktree, prompt: isShell(spec) ? undefined : spec.prompt?.trim() || undefined,
             ...(spec.dir && !spec.worktree ? { dir: spec.dir } : {}), ...(spec.muted ? { muted: true as const } : {}) };
         }),
       }) as { gridId: string; cellIds: string[] };
@@ -959,18 +960,23 @@ export async function openTab(projectId: string, layout: GridLayout, cells: TabS
   let sshProfileId: string | undefined;
   if (cells.some((cell) => cell.sshHostId)) update((s) => { const r = ensureShellProfile(s); sshProfileId = r.profileId; return r.s; });
   const specs: Array<{ model?: string; color?: string; profileId: string; role?: import('../../shared/automation').AgentRole; name?: string; startupPrompt?: string; worktree?: Worktree; session?: CellSession; ssh?: { hostId: string }; dir?: string; muted?: true; agentRef?: string }> = [];
+  const copies: Worktree[] = [];
   for (let i = 0; i < layout.areas.length; i++) {
     const spec = cells[i] ?? cells[cells.length - 1] ?? { profileId: getS().settings.lastProfileId, worktree: false };
     let worktree: Worktree | undefined = spec.sshHostId ? undefined : spec.existingWorktree;
     if (!worktree && spec.worktree && !spec.sshHostId) {
       try {
         worktree = await window.mc.createWorktree(project.path, `${tabName ?? 'grid'}-${i + 1}`);
+        copies.push(worktree);
       } catch (e) {
-        toast(tr('Worktree nie powstał (komórka {number}): {error}', { number: i + 1, error: (e as Error).message }), 'error');
+        // Like `create_grid`: an agent that was to have a copy of its own never starts in the folder of the project.
+        for (const copy of copies.reverse()) await window.mc.removeWorktree(project.path, copy, true).catch(() => undefined);
+        toast(tr('Nie udało się utworzyć siatki: {error}', { error: errorText((e as Error).message) }), 'error');
+        return [];
       }
     }
     const host = spec.sshHostId ? getS().sshHosts.find((h) => h.id === spec.sshHostId) : undefined;
-    specs.push({ profileId: host && sshProfileId ? sshProfileId : spec.profileId, model: spec.model, color: spec.color, role: host ? undefined : spec.role, name: sshSpecName(spec.name, host), startupPrompt: host ? undefined : spec.prompt, worktree, session: spec.session, ...(host ? { ssh: { hostId: host.id } } : {}),
+    specs.push({ profileId: host && sshProfileId ? sshProfileId : spec.profileId, model: spec.model, color: spec.color, role: host || isShell(spec) ? undefined : spec.role, name: sshSpecName(spec.name, host), startupPrompt: host || isShell(spec) ? undefined : spec.prompt, worktree, session: spec.session, ...(host ? { ssh: { hostId: host.id } } : {}),
       ...(spec.dir && !host ? { dir: spec.dir } : {}), ...(spec.muted ? { muted: true as const } : {}), ...(spec.agentRef && !host ? { agentRef: spec.agentRef } : {}) });
   }
   update((s) => setActiveProject(addTab(s, projectId, { name: tabName, layout, cells: specs }), projectId));
@@ -1000,7 +1006,9 @@ export async function addAgent(profileId: string, worktree = false): Promise<voi
     try {
       wt = await window.mc.createWorktree(p.path, `${tab.name}-${tab.cells.length + 1}`);
     } catch (e) {
+      // Never in the folder of the project instead.
       toast(tr('Worktree nie powstał: {error}', { error: (e as Error).message }), 'error');
+      return;
     }
   }
   update((s) => updateSettings(addCell(s, p.id, tab.id, profileId, { worktree: wt }), { lastProfileId: profileId }));
