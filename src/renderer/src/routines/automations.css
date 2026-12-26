@@ -12,17 +12,9 @@
 @media (prefers-reduced-motion: reduce) { .automation-art { animation: none; } }
 html[data-window-shown='false'] .automation-art { animation-play-state: paused; }
 
-.automation-ask { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-.automation-ask__field { position: relative; }
-.automation-ask__field .ui-textarea { padding: var(--space-5) calc(var(--control-h-lg) + var(--space-6)) var(--space-5) var(--space-5); border-radius: var(--radius-lg); font-size: var(--text-lg); }
-.automation-ask__send.ui-button { position: absolute; right: var(--space-4); bottom: var(--space-4); width: var(--control-h-lg); padding: 0; justify-content: center; }
-
 .automation-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); color: var(--text-secondary); }
 
-.automation-requests, .automation-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.automation-request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); min-width: 0; padding: var(--space-3) var(--space-5); }
-.automation-request__text { display: flex; flex: 1 1 220px; flex-direction: column; min-width: 0; }
-.automation-request__words { overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.automation-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 
 .automation-group { min-width: 0; }
 .automation-group__title { margin: var(--space-4) 0 var(--space-3); padding: 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; overflow-wrap: anywhere; }

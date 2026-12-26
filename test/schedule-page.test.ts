@@ -97,7 +97,7 @@ const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
 
 const emit = async (channel: string, value?: unknown) => { await act(async () => { for (const cb of listeners.get(channel) ?? []) cb(value); }); await settle(); };
-const requests = () => [...document.querySelectorAll<HTMLElement>('.automation-request')].map((el) => el.querySelector('.automation-request__words')!.textContent);
+const requests = () => [...document.querySelectorAll<HTMLElement>('.page-request')].map((el) => el.querySelector('.page-request__words')!.textContent);
 const said = () => $('automations-status')!.textContent;
 const setPaused = (paused: boolean) => act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })); });
 
@@ -377,7 +377,7 @@ describe('requests to an agent', () => {
     await show([], {});
     field('automation-ask').focus();
     await ask('Third', 't3');
-    expect(document.activeElement).toBe(document.querySelector('.automation-request'));
+    expect(document.activeElement).toBe(document.querySelector('.page-request'));
     expect(said()).toContain('is putting the automation together...');
     expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
     await emit('chat:threads', { upserts: [{ ...chat('t3'), status: 'idle' }], removed: [] });
