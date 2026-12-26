@@ -6,7 +6,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { isClosedTask, taskPrompt, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationInput, type AutomationOperation, type TaskStatus } from '../../../shared/automation';
 import { taskReason, threadIdOf } from '../../../shared/conductor';
-import { cellShell, shownProfileName } from '../../../shared/profiles';
 import type { ProviderId } from '../../../shared/providers';
 import { getProfile } from '../../../shared/state';
 import {
@@ -23,6 +22,7 @@ import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
 import { changeAgentRole } from '../agentRoles';
+import { programName, useAgentFileNames } from '../cellNames';
 import { useAgentNames } from '../catalog/useAgentNames';
 import { useI18n } from '../i18n';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits } from '../teamHealth';
@@ -136,6 +136,7 @@ export function AutomationPanel() {
   const activeProjectId = useStore((s) => s.s.activeProjectId);
   const profiles = useStore((s) => s.s.profiles);
   const shell = useStore((s) => s.s.settings.shell);
+  const agentFiles = useAgentFileNames();
   const info = useStore((s) => s.ui.mcpInfo);
   const waits = useStore((s) => s.ui.waits);
   const project = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -160,18 +161,18 @@ export function AutomationPanel() {
     return project?.tabs.flatMap((grid) => grid.cells.flatMap((cell) => {
       const profile = getProfile(s, cell.profileId);
       if (!isCliId(profile.cli) || cell.ssh) return [];
-      return [{ cell, grid, cli: profile.cli, name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr) }];
+      return [{ cell, grid, cli: profile.cli, name: cell.name ?? programName(cell, profiles, shell, tr) }];
     })) ?? [];
-  }, [project, profiles, shell, tr]);
+  }, [project, profiles, shell, tr, agentFiles]);
   const agentOf = useMemo(() => new Map(agents.map((a) => [a.cell.id, a])), [agents]);
   /** 1.1.4: agents of closed grids (the project's history) keep their name on their tasks. */
   const archived = useMemo(() => {
     const s = { profiles } as AppState;
     return new Map(project?.archive.flatMap((grid) => grid.cells.flatMap((cell) => {
       const profile = getProfile(s, cell.profileId);
-      return !isCliId(profile.cli) ? [] : [[cell.id, { name: cell.name ?? shownProfileName(profile, cellShell(cell, shell), tr), cli: profile.cli }] as const];
+      return !isCliId(profile.cli) ? [] : [[cell.id, { name: cell.name ?? programName(cell, profiles, shell, tr), cli: profile.cli }] as const];
     })) ?? []);
-  }, [project, profiles, shell, tr]);
+  }, [project, profiles, shell, tr, agentFiles]);
   const filterId = filter && agentOf.has(filter) ? filter : null;
   const tasks = useMemo(() => automation.tasks.filter((t) => t.projectId === project?.id), [automation.tasks, project?.id]);
   const messages = useMemo(() => automation.messages.filter((m) => m.projectId === project?.id), [automation.messages, project?.id]);
@@ -680,11 +681,13 @@ function AgentsView({ ctx, info, runtime, waits, tasks, projectId, exits }: { ct
         const stuck = agentStuck(cell.id, tasks, ctx.stuck);
         const code = exits.get(cell.id)?.code ?? (stuck?.kind === 'ended' ? stuck.code : undefined);
         const ended = stuck?.kind === 'ended' || (status === 'exited' && !!code);
+        // Only an exit code is an error: one that ended on /exit has the ring of its cell.
+        const hasFailed = ended && !!code;
         const never = stuck?.kind === 'never-started';
         const what = waits[cell.id]?.tool;
-        const state = ended ? 'failed' : stoppedState(status, waits[cell.id]) ?? runtimeStates[status];
+        const state = hasFailed ? 'failed' : ended ? 'rest' : stoppedState(status, waits[cell.id]) ?? runtimeStates[status];
         const word = wordOf(state, { what });
-        const runKind = never ? 'idle' : markOf(state, 'cell') ?? (status === 'exited' ? 'exited' : null);
+        const runKind = never ? 'idle' : markOf(state, 'cell') ?? (ended || status === 'exited' ? 'exited' : null);
         const runText = never ? tr('Nie wystartował') : word && tr(word.key, word.params);
         const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : status === 'exited' ? tr('CLI zakończył działanie') : undefined;
         const mcp = connected ? 'ok' : configured ? 'warning' : 'danger';
@@ -698,7 +701,7 @@ function AgentsView({ ctx, info, runtime, waits, tasks, projectId, exits }: { ct
           // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
           meta={<>
             <CellCost cell={cell} compact />
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} label={runText ? undefined : runTitle} />}{runText && what ? <Name>{runText}</Name> : runText}</> : '…'}</span>
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', hasFailed && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} label={runText ? undefined : runTitle} />}{runText && what ? <Name>{runText}</Name> : runText}</> : '…'}</span>
             <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
           </>}
           actions={<>
