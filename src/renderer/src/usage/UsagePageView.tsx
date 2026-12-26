@@ -29,6 +29,8 @@ export interface UsagePageViewProps {
   limits?: ReactNode;
   /** `null` while the first report loads. */
   report: UsageReport | null;
+  /** The report is still the one of the choice before: its numbers are not shown, only their place is held. */
+  isWaiting?: boolean;
   /** The report could not be read; the page then offers to try again. */
   onRetry?: () => void;
   status: LedgerStatus;
@@ -67,7 +69,7 @@ function UsageFilter({ dim, label, all, options, value, onChange }: { dim: Usage
   );
 }
 
-export function UsagePageView({ limits, report, onRetry, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource, onChoosePlan }: UsagePageViewProps) {
+export function UsagePageView({ limits, report, isWaiting = false, onRetry, status, query, metric, onQuery, onMetric, filterOptions, providerName = builtinName, rowLabel, onOpenSource, onChoosePlan }: UsagePageViewProps) {
   const tr = useUiText();
   const [isData, setData] = useState(false);
   const [hasMore, setMore] = useState(false);
@@ -141,9 +143,12 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
             <UsageFilter dim="agent" label={tr('Agent')} all={tr('Wszyscy agenci')} options={filterOptions.agents} value={query.agentRef ?? ''} onChange={filter('agent')} />
           </div>
         ) : null}
-        {body()}
+        <div className="usage-figures" data-testid="usage-figures" aria-busy={isWaiting || undefined} data-waiting={isWaiting ? '' : undefined}>
+          {body()}
+          {isWaiting ? <div className="usage-wait"><Skeleton height={64} width={220} radius="lg" testId="usage-waiting" /></div> : null}
+        </div>
       </section>
-      {isAbout && report ? <UsageAbout report={report} historyFrom={historyFrom} providerName={providerName} onOpenSource={onOpenSource} onClose={() => setAbout(false)} /> : null}
+      {isAbout && report && !isWaiting ? <UsageAbout report={report} historyFrom={historyFrom} providerName={providerName} onOpenSource={onOpenSource} onClose={() => setAbout(false)} /> : null}
     </PageFrame>
   );
 }

@@ -1,6 +1,7 @@
 // The Usage page (rail page `usage`, a lazy chunk): what is left on the accounts, and what was used. It reads the ledger and
-// hands the report to UsagePageView. It reads on opening, on a changed choice and once per `ledger:changed`; only while the
-// history is still being read does it also ask for the progress. Nothing runs once the page is closed (RailViewHost unmounts it).
+// hands the report to UsagePageView. It reads on opening, on a changed choice and after a `ledger:changed`, one read at a time;
+// only while the history is still being read does it also ask for the progress. Nothing runs once the page is closed
+// (RailViewHost unmounts it).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
@@ -9,12 +10,16 @@ import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { useUiText } from '../ui/text';
 import { LimitsSection } from './LimitsSection';
+import { readAgain, type Reader } from './readAgain';
 import { UsagePageView } from './UsagePageView';
 
 /** How often the progress of the history is read, and only while it is being read. */
 const PROGRESS_MS = 2000;
 const NO_STATUS: LedgerStatus = { historyFrom: null, backfill: { running: false, filesDone: 0, filesTotal: 0 }, readOnly: false };
 const NO_OPTIONS: UsageFilterOptions = { providers: [], projects: [], agents: [] };
+
+/** `unfiltered` is the report of the same period without filters: it names what can be chosen. */
+interface Answer { query: ReportQuery; report: UsageReport; unfiltered: UsageReport }
 
 const openSource = (url: string) => { void window.mc.openExternal(url); };
 
@@ -24,35 +29,31 @@ export default function UsagePage() {
   const projects = useStore((st) => st.s.projects);
   const [query, setQuery] = useState<ReportQuery>({ days: 30 });
   const [metric, setMetric] = useState<UsageMetric>('cost');
-  /** The report of the chosen filters, and the one of the same period without filters that names what can be chosen. */
-  const [loaded, setLoaded] = useState<{ report: UsageReport; unfiltered: UsageReport } | null>(null);
+  /** The last answer with the query it belongs to: under another one its numbers are not shown. */
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [status, setStatus] = useState<LedgerStatus>(NO_STATUS);
-  const [failed, setFailed] = useState(false);
-  /** The number of the last read: an older answer that comes late is dropped. */
-  const lastRead = useRef(0);
-
-  const load = useCallback(async () => {
-    const read = ++lastRead.current;
-    try {
-      const wanted = window.mc.ledger.report(query);
-      const [report, unfiltered, now] = await Promise.all([wanted, hasUsageFilter(query) ? window.mc.ledger.report({ days: query.days }) : wanted, window.mc.ledger.status()]);
-      if (read !== lastRead.current) return;
-      setLoaded({ report, unfiltered });
-      setStatus(now);
-      setFailed(false);
-    } catch {
-      if (read !== lastRead.current) return;
-      // The old numbers would stand under the new choices: say that they could not be read instead.
-      setLoaded(null);
-      setFailed(true);
-    }
-  }, [query]);
+  /** The query whose last read failed. */
+  const [failed, setFailed] = useState<ReportQuery | null>(null);
+  const reader = useRef<Reader | null>(null);
 
   useEffect(() => {
-    void load();
-    const off = window.mc.on('ledger:changed', () => { void load(); });
-    return () => { lastRead.current++; off(); };
-  }, [load]);
+    const read = async () => {
+      const wanted = window.mc.ledger.report(query);
+      const [report, unfiltered, now] = await Promise.all([wanted, hasUsageFilter(query) ? window.mc.ledger.report({ days: query.days }) : wanted, window.mc.ledger.status()]);
+      return { answer: { query, report, unfiltered }, now };
+    };
+    const current = readAgain(read, ({ answer: next, now }) => {
+      setAnswer(next);
+      setStatus(now);
+      setFailed(null);
+    }, () => setFailed(query));
+    reader.current = current;
+    const off = window.mc.on('ledger:changed', () => current.again());
+    return () => { current.stop(); off(); };
+  }, [query]);
+
+  const isCurrent = answer?.query === query;
+  const hasFailed = failed === query && !isCurrent;
 
   // The end of the history does not always change a record, so no event tells about it: follow the progress until then.
   useEffect(() => {
@@ -63,19 +64,19 @@ export default function UsagePage() {
         (now) => {
           if (closed) return;
           setStatus(now);
-          if (!now.backfill.running) void load();
+          if (!now.backfill.running) reader.current?.again();
         },
         () => { if (!closed) setStatus((s) => ({ ...s })); },
       );
     }, PROGRESS_MS);
     return () => { closed = true; clearTimeout(timer); };
-  }, [status, load]);
+  }, [status]);
 
   const providerName = useCallback((id: string) => providerDisplayName(id, settings), [settings]);
 
   // The report knows accounts only by their keys. Their names come from the signed-in accounts.
   const [accounts, setAccounts] = useState<ReadonlyMap<string, { provider: string; email: string }>>(new Map());
-  const accountKeys = loaded?.report.byAccount.map((row) => row.key).join(' ') ?? '';
+  const accountKeys = answer?.report.byAccount.map((row) => row.key).join(' ') ?? '';
   useEffect(() => {
     if (!accountKeys) return;
     let closed = false;
@@ -99,20 +100,21 @@ export default function UsagePage() {
     return account ? `${providerName(account.provider)} \u00b7 ${account.email}` : null;
   }, [projects, accounts, providerName, tr]);
   const filterOptions = useMemo(() => {
-    if (!loaded) return NO_OPTIONS;
+    if (!answer) return NO_OPTIONS;
     const label = (dim: UsageFilterDim, key: string): string | null => {
       if (dim === 'provider') return providerName(key);
       if (dim === 'project') return projects.find((p) => p.id === key)?.name ?? null;
-      return loaded.unfiltered.byAgent.find((row) => row.key === key)?.label ?? key;
+      return answer.unfiltered.byAgent.find((row) => row.key === key)?.label ?? key;
     };
-    return usageFilterOptions(loaded.unfiltered, query, label);
-  }, [loaded, query, projects, providerName]);
+    return usageFilterOptions(answer.unfiltered, query, label);
+  }, [answer, query, projects, providerName]);
 
   return (
     <UsagePageView
       limits={<LimitsSection />}
-      report={loaded?.report ?? null}
-      onRetry={failed && !loaded ? () => { void load(); } : undefined}
+      report={hasFailed ? null : answer?.report ?? null}
+      isWaiting={answer !== null && !isCurrent && !hasFailed}
+      onRetry={hasFailed ? () => reader.current?.again() : undefined}
       status={status}
       query={query}
       metric={metric}
