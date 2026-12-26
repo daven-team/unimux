@@ -76,13 +76,13 @@ export function ListRow({ testId, media, name, mark, about, line, at = 0, now, a
       media={media}
       title={(
         <>
-          <span className="list-row__name" title={about}>{name}{mark && <span className="list-row__mark"> {mark}</span>}</span>
-          {hasTime && <span className="list-row__time" title={new Date(at).toLocaleString(language)}>{timeLabel(at, now, language, tr)}</span>}
+          <span data-testid="list-row-name" className="list-row__name" title={about}>{name}{mark && <span className="list-row__mark"> {mark}</span>}</span>
+          {hasTime && <span data-testid="list-row-time" className="list-row__time" title={new Date(at).toLocaleString(language)}>{timeLabel(at, now, language, tr)}</span>}
         </>
       )}
       description={line || action || unread > 0 || isWorking ? (
         <>
-          <span className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
+          <span data-testid="list-row-line" className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
           <RowState unread={unread} isWorking={isWorking} />
         </>
       ) : undefined}
@@ -96,7 +96,7 @@ export function ListRow({ testId, media, name, mark, about, line, at = 0, now, a
 
 /** The one mark at the right of a row; the label of the row says it to screen readers. */
 export function RowState({ unread, isWorking }: { unread: number; isWorking: boolean }) {
-  if (unread > 0) return <span aria-hidden="true"><Badge className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
+  if (unread > 0) return <span aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
   return isWorking ? <StatusMark kind="working" /> : null;
 }
 

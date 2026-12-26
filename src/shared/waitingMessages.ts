@@ -1,4 +1,4 @@
-// "Czeka na Ciebie" (1.0.9): the list of cells that need the user (shared/waiting.ts, WaitingPanel.tsx).
+// "Czeka na Ciebie" (1.0.9): what a cell that needs the user waits for (shared/waiting.ts).
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const waitingMessages = {
   'Czeka na Ciebie': ['Waiting for you', 'Wartet auf dich', 'Esperándote', 'Vous attend', 'À sua espera'],

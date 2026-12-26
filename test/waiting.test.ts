@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  entriesFromKey, needsYou, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitAge, waitingCount, waitingEntries, waitingKey,
-  waitKindOf, waitText, waitTone, type WaitMark,
+  needsYou, nextMark, normalizeWaitMark, seeMark, stepWaiting, waitAge, waitingEntries, waitKindOf, waitText, type WaitMark,
 } from '../src/shared/waiting';
 import { DETACHED_FILE_SHORTCUTS, DETACHED_GRID_SHORTCUTS } from '../src/shared/detached';
 import { resolveShortcuts, SHORTCUT_DEFS } from '../src/shared/shortcuts';
@@ -109,21 +108,8 @@ describe('the list across grids', () => {
     expect(list[2]).toMatchObject({ projectId: 'p2', tabId: 't3', kind: 'limit' });
   });
 
-  it('hides muted cells on request and never counts them in the badge', () => {
-    expect(waitingEntries(projects, marks, { hideMuted: true }).map((e) => e.cellId)).toEqual(['c', 'e', 'a']);
-    expect(waitingCount(waitingEntries(projects, marks))).toBe(3);
-  });
-
   it('ignores marks of cells that are gone', () => {
     expect(waitingEntries([], marks)).toEqual([]);
-  });
-
-  it('round-trips through its key, which changes only with the rows', () => {
-    const list = waitingEntries(projects, marks);
-    expect(entriesFromKey(waitingKey(list))).toEqual(list);
-    expect(waitingKey(waitingEntries(projects, { ...marks }))).toBe(waitingKey(list));
-    expect(waitingKey(waitingEntries(projects, { ...marks, c: { kind: 'question', since: 201 } }))).not.toBe(waitingKey(list));
-    expect(entriesFromKey('not json')).toEqual([]);
   });
 
   it('steps to the next and previous waiting cell, wrapping around', () => {
@@ -176,13 +162,6 @@ describe('texts of the list', () => {
     expect(translate('en', '{n} min', { n: 3 })).toBe('3 min');
   });
 
-  it('gives each kind a tone', () => {
-    expect(waitTone('permission')).toBe('attention');
-    expect(waitTone('error')).toBe('error');
-    expect(waitTone('failed')).toBe('error');
-    expect(waitTone('limit')).toBe('limit');
-    expect(waitTone('done')).toBe('done');
-  });
 });
 
 describe('shortcuts of the list', () => {

@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatThread } from '../src/shared/chat';
 import {
-  cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, lineOf, listRows, needsGroup, newChatRows, placed, STAYS_MS, threadKey, timeLabel, timeWords,
-  workingHelpers, type Facts, type ListedAgent, type ListedCell, type NeedsGroup, type NeedsInput,
+  archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, lineOf, listRows, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, timeLabel, timeWords,
+  unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type NeedsGroup, type NeedsInput,
 } from '../src/shared/chatList';
 import type { ConductorChannel } from '../src/shared/conductor';
 import { translate } from '../src/shared/i18n';
@@ -169,6 +169,32 @@ describe('who is in the list', () => {
     expect([found.rows.map((a) => a.agentRef), found.hasMore]).toEqual([['unimux:writer', 'builtin:claude', 'builtin:codex'], false]);
     const many = newChatRows(Array.from({ length: 9 }, (_, i) => own(`a${i}`)), [], 'p');
     expect([many.rows.length, many.hasMore]).toEqual([8, true]);
+  });
+
+  it('finds agents by name, file and job with all their chats, and by title only the matching ones', () => {
+    const agents = [agent('unimux:code-reviewer', { name: 'Źródła', scope: 'unimux', job: 'Finds bugs' } as object), own('tester')];
+    const mine = { agentRef: 'unimux:code-reviewer' };
+    const threads = [thread('Alpha', mine), thread('Beta', { ...mine, archived: true }), thread('Alpine', { agentRef: 'unimux:tester' }), thread('Other', { ...mine, projectId: 'q' })];
+    const found = (query: string) => searchRows({ projectId: 'p', agents, threads, channels: [channel] }, query)
+      .map((row) => (row.kind === 'agent' ? [row.agent.name, ...row.chats.map((t) => t.id).sort()] : [row.channel.name]));
+    for (const query of ['zrodl', 'code-rev', 'BUGS']) expect(found(query), query).toEqual([['Źródła', 'Alpha', 'Beta']]);
+    expect(found('alp').sort()).toEqual([['tester', 'Alpine'], ['Źródła', 'Alpha']].sort());
+    expect(found('sklep')).toEqual([['Sklep 2.4']]);
+    expect(found('nothing')).toEqual([]);
+  });
+
+  it('has the unread chats of one project that stand in the list, the newest first, and one just read while it is kept', () => {
+    const news = (id: string, at: number, over: Partial<ChatThread> = {}) => thread(id, { unread: 1, ...said(at), ...over });
+    const threads = [news('a', 1), news('b', 2), news('away', 3, { projectId: 'q' }), news('put', 4, { archived: true }), news('helper', 5, { spawn: { byThreadId: 'a', depth: 1, at: 1 } }), thread('read', said(6))];
+    expect(unreadChats('p', threads, []).map((t) => t.id)).toEqual(['b', 'a']);
+    expect(unreadChats('p', threads, [], new Set(['read'])).map((t) => t.id)).toEqual(['read', 'b', 'a']);
+    expect(archivedChats('p', 'builtin:claude', threads).map((t) => t.id)).toEqual(['put']);
+  });
+
+  it('counts who waits in each project', () => {
+    const { byProject, counts } = group({ threads: [thread('a', asking), thread('b', { ...asking, projectId: 'q' })], cells: [cell('c'), cell('m', { muted: true })] });
+    expect([...byProject]).toEqual([['p', 1], ['q', 2]]);
+    expect(counts).toEqual({ chats: 2, cells: 1, runs: 0 });
   });
 });
 
