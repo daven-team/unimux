@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { flushSync } from 'react-dom';
 import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
 import { readLegacyOrders } from '../workspaceStrip';
-import type { Project } from '../../../shared/types';
+import type { Project, Tab } from '../../../shared/types';
 import { describeLayout } from '../../../shared/layout';
 import { activeProject, renameTab, updateSettings } from '../../../shared/state';
 import { closeTab, selectTab } from '../actions';
@@ -154,12 +154,17 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // The colour of a project tells its grids apart, so with one project there is none.
   const hasSeveralProjects = useMemo(() => new Set(shown.filter((key) => !awayGrids.has(key.slice(5))).flatMap((key) => ownerOf(key) ?? [])).size > 1, [shown, ownerOf, awayGrids]);
   const projectColor = (owner: Project | undefined): string | null => (hasSeveralProjects ? stripTabColor({ project: owner }) : null);
-  // Without anything to choose from there is no strip: a chat alone, or no project yet.
-  const isDrawn = mode === 'agent'
-    ? forms.open.length > 0 || settingsTabOpen || shown.some((key) => key.startsWith('file:'))
-    : project !== null || settingsTabOpen || forms.open.length > 0 || shown.length > 0;
   const tabLabels = useMemo(() => gridTabLabels(projects), [projects]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  /** The tabs in their own window that have a chip here; it is the way to them and back. */
+  const away = useMemo(() => detachedList({ detachedWindows }).flatMap(({ id, target }): { id: string; name: string; grid?: Tab }[] => {
+    if (target.kind !== 'grid') return [{ id, name: target.name }];
+    const grid = projectById.get(target.projectId)?.tabs.find((t) => t.id === target.tabId);
+    return grid && visible.has(targetKey(target)) ? [{ id, name: grid.name, grid }] : [];
+  }), [detachedWindows, projectById, visible]);
+  // Without anything to choose from there is no strip: a chat alone, or no project yet.
+  const isDrawn = forms.open.length > 0 || settingsTabOpen || away.length > 0
+    || (mode === 'agent' ? shown.some((key) => key.startsWith('file:')) : project !== null || shown.length > 0);
   const endDrag = () => { setDrag(null); setDrop(null); };
   const dragProps = (id: string) => ({
     draggable: editing !== id.slice(5),
@@ -206,6 +211,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // that slid under the pointer because the first click closed a tab before it.
   const firstClick = useRef<string | null>(null);
   const [edges, setEdges] = useState({ canLeft: false, canRight: false });
+  const hasMore = edges.canLeft || edges.canRight;
   const measure = () => {
     const el = stripRef.current;
     if (!el) return;
@@ -254,7 +260,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     if (!tab) return;
     const next = revealScroll({ scrollLeft: el.scrollLeft, width: el.clientWidth, scrollWidth: el.scrollWidth }, { left: tab.offsetLeft, width: tab.offsetWidth });
     if (next !== el.scrollLeft) el.scrollLeft = next;
-  }, [activeKey, shown.length, isDrawn]);
+    // The buttons that come when the tabs do not fit take room from the strip.
+  }, [activeKey, shown.length, isDrawn, hasMore]);
   useEffect(() => { anchor.current = activeKey; });
   const scrollStrip = (direction: -1 | 1) => {
     const el = stripRef.current;
@@ -359,7 +366,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   );
 
   if (!isDrawn) return null;
-  const hasMore = edges.canLeft || edges.canRight;
   return <div data-testid="workspace-tabs" className={cx('workspace-tabs', fileDrop && 'is-file-drop')} aria-label={tr('Siatki i pliki')}
     onContextMenu={(e) => { if (!(e.target as HTMLElement).closest('.workspace-tab')) { e.preventDefault(); stripMenu(e.clientX, e.clientY); } }}
     onDragOver={(e) => { if (!drag && isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!fileDrop) setFileDrop(true); } }}
@@ -526,19 +532,16 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
             );
           })}
           {/* 1.0.6: the tabs in their own window, dimmed at the end of the strip: a click brings the window up. */}
-          {detachedList({ detachedWindows }).map((w, i) => {
-            const grid = w.target.kind === 'grid' ? projectById.get(w.target.projectId)?.tabs.find((t) => w.target.kind === 'grid' && t.id === w.target.tabId) : undefined;
-            const name = w.target.kind === 'grid' ? grid?.name : w.target.name;
-            if (!name || (w.target.kind === 'grid' && !visible.has(targetKey(w.target)))) return null;
-            const show = () => window.mc.detach.focus(w.id);
+          {away.map(({ id, name, grid }, i) => {
+            const show = () => window.mc.detach.focus(id);
             return (
-              <div key={`detached:${w.id}`} data-testid={`workspace-tab-detached-${w.id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
+              <div key={`detached:${id}`} data-testid={`workspace-tab-detached-${id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
                 title={tr('{name} - w osobnym oknie. Kliknij, aby je pokazać.', { name })}
                 onClick={show}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [
                   { header: name },
                   { id: 'show', label: tr('Pokaż okno'), onSelect: show },
-                  { id: 'attach', label: tr('Przypnij z powrotem'), onSelect: () => requestAttach(w.id) },
+                  { id: 'attach', label: tr('Przypnij z powrotem'), onSelect: () => requestAttach(id) },
                 ]); }}>
                 <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="pop-out" size={14} /></span>
                 <span data-testid="tab-label" className="workspace-tab-label">{name}</span>
@@ -549,7 +552,7 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
     </div>
     {hasMore && <IconButton icon="chevron-right" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canRight} label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)} />}
     {project && mode !== 'agent' && (
-      <IconButton icon="plus" size="sm" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" label={titleWithShortcut(tr('Dodaj'), 'agent.add')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
+      <IconButton icon="plus" size="sm" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
     )}
     {hasMore && <IconButton icon="chevron-down" size="sm" testId="workspace-tabs-all" className="workspace-tabs-all no-drag" label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)} />}
   </div>;

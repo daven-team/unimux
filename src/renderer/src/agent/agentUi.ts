@@ -39,10 +39,10 @@ export const useAgentUi = create<AgentUi>(() => ({
   visibleThreadId: null, draft: null, selectedAgentRef: null, isChatWanted: false, composerSeed: null, leavingAgents: [],
 }));
 
-function changeTabs(change: (open: readonly string[]) => string[]): void {
+function changeTabs(change: (open: readonly string[], shown: readonly string[]) => string[]): void {
   update((st) => {
     const agentMode = agentModeSettingsOf(st.settings);
-    const openThreads = change(agentMode.openThreads);
+    const openThreads = change(agentMode.openThreads, shownThreadsOf(agentMode));
     if (openThreads.length === agentMode.openThreads.length && openThreads.every((id, i) => id === agentMode.openThreads[i])) return st;
     return updateSettings(st, { agentMode: { ...agentMode, openThreads } });
   });
@@ -66,7 +66,7 @@ export function openThread(id: string): void {
   const thread = getThread(id);
   if (thread && thread.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === thread.projectId)) switchProject(thread.projectId);
   else showTerminalTabs();
-  changeTabs((open) => openThreadTab(open, id, useAgentUi.getState().visibleThreadId));
+  changeTabs((open, shown) => openThreadTab(open, id, useAgentUi.getState().visibleThreadId, shown));
   show(id);
   useAgentUi.setState({ isChatWanted: true });
 }
@@ -149,7 +149,7 @@ export async function startFromDraft(
     if (isOpen) return;
     isOpen = true;
     const now = useAgentUi.getState();
-    changeTabs((tabs) => openThreadTab(tabs, id, now.visibleThreadId));
+    changeTabs((tabs, shown) => openThreadTab(tabs, id, now.visibleThreadId, shown));
     if (!isInBackground && now.draft && draftKey(now.draft) === draftKey(draft)) {
       left = now.draft;
       show(id);

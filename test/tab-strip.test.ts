@@ -2,7 +2,7 @@
 // The strip of the workspace (components/TitleBar.tsx): what a tab shows, when there is a strip at all, and its menus.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount, type Mounted } from './helpers/dom';
+import { mount, press, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
@@ -114,8 +114,8 @@ describe('the strip', () => {
     await run(() => files.useFileStore.setState({ documents: [file('note')], activeFileId: 'note' }));
     const tabs = [...document.querySelectorAll<HTMLElement>('.workspace-tab')].map((el) => el.dataset.kind);
     expect([tabs[0], tabs.length, get('workspace-tab-a'), get('workspace-tabs-add')]).toEqual(['chat', 2, null, null]);
-    await run(() => get('workspace-tab-chat')!.click());
-    expect([files.useFileStore.getState().activeFileId, get('workspace-tab-chat')!.getAttribute('aria-selected')]).toEqual([null, 'true']);
+    await press(get('workspace-tab-chat')!, 'Enter');
+    expect([files.useFileStore.getState().activeFileId, get('workspace-tab-chat')!.getAttribute('aria-current')]).toEqual([null, 'page']);
     await run(() => files.useFileStore.setState({ documents: [] }));
     expect(get('workspace-tabs')).toBeNull();
     // The form of a new thing is a tab too.
@@ -129,6 +129,48 @@ describe('the strip', () => {
   it('is not there without a project', async () => {
     await show([]);
     expect(get('workspace-tabs')).toBeNull();
+  });
+
+  it('keeps the way back to a tab in its own window, whatever else is open', async () => {
+    const away = (...targets: object[]) => run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, detachedWindows: targets.map((target, i) => ({ id: `w${i}`, target })) } })));
+    const table = { kind: 'file', fileId: 'f', name: 'orders', projectId: '' };
+    await show([project('p', 'Shop', '#3b82f6', [grid('a')])], { mode: 'agent' });
+    await away(table);
+    expect(get('workspace-tab-detached-w0')?.textContent).toBe('orders');
+    // The grids have no chip in Agent mode.
+    await away({ kind: 'grid', projectId: 'p', tabId: 'a' });
+    expect(get('workspace-tabs')).toBeNull();
+    await mounted!.unmount();
+    await show([]);
+    await away(table);
+    expect(get('workspace-tab-detached-w0')?.textContent).toBe('orders');
+  });
+
+  it('shows the whole tab in front when the buttons for many tabs came with it', async () => {
+    const TAB = 150;
+    const names = ['offsetLeft', 'offsetWidth', 'clientWidth', 'scrollWidth'] as const;
+    const before = names.map((name) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name));
+    const tabs = () => document.querySelectorAll('.workspace-tab').length;
+    // Three buttons of 26 px beside a strip of 500 px.
+    const room = () => 500 - (get('workspace-tabs-all') ? 78 : 0);
+    const values = [function (this: HTMLElement) { return [...this.parentElement!.children].indexOf(this) * TAB; }, () => TAB, room, () => Math.max(room(), tabs() * TAB)];
+    names.forEach((name, i) => Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: values[i] }));
+    try {
+      const open = (ids: string[]) => ({ ...project('p', 'Shop', '#3b82f6', ids.map((id) => grid(id))), activeTabId: ids.at(-1) });
+      await show([open(['a', 'b', 'c'])]);
+      expect(get('workspace-tabs-all')).toBeNull();
+      await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [open(['a', 'b', 'c', 'd'])] } })));
+      expect(get('workspace-tabs-all')).not.toBeNull();
+      const strip = get('workspace-tab-d')!.parentElement!;
+      expect(strip.scrollLeft + room()).toBeGreaterThanOrEqual(4 * TAB);
+    } finally {
+      names.forEach((name, i) => (before[i] ? Object.defineProperty(HTMLElement.prototype, name, before[i]) : delete (HTMLElement.prototype as any)[name]));
+    }
+  });
+
+  it('has a plus that names no key: the key starts an agent and opens no menu', async () => {
+    await show([project('p', 'Shop', '#3b82f6', [grid('a')])]);
+    expect(get('workspace-tabs-add')!.getAttribute('aria-label')).toBe('Dodaj');
   });
 
   it('keeps the stored order of the grids while Agent mode hides them', async () => {

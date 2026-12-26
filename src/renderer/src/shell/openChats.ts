@@ -21,10 +21,12 @@ interface OpenChats {
   chats: readonly OpenChat[];
   /** The one in the chat: a new one without messages too. */
   front: string | null;
+  /** Its title and its agent. */
+  frontName: string | null;
   parts: ChatParts | null;
   open(key: string): void;
 }
 
-export const useOpenChats = create<OpenChats>(() => ({ chats: [], front: null, parts: null, open: () => {} }));
+export const useOpenChats = create<OpenChats>(() => ({ chats: [], front: null, frontName: null, parts: null, open: () => {} }));
 
 export const isChatKey = (key: string): boolean => key.startsWith('chat:');

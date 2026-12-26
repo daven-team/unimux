@@ -62,6 +62,8 @@ export function ChatTabs(): null {
   const activeProjectId = useStore((st) => st.s.activeProjectId);
   const threads = useThreads();
   const front = useAgentUi(frontOf);
+  const { thread, agent } = useChat(front ?? DRAFT);
+  const frontName = front === null ? null : [thread?.title, agent.name].filter(Boolean).join(', ');
 
   const chats = useMemo((): OpenChat[] => {
     const agentMode = agentModeSettingsOf(settings);
@@ -76,6 +78,7 @@ export function ChatTabs(): null {
   }, [settings, projects, activeProjectId, threads, front]);
 
   useEffect(() => { useOpenChats.setState({ chats, parts, open }); }, [chats]);
+  useEffect(() => { useOpenChats.setState({ frontName }); }, [frontName]);
   // At once: the order of use must not see the chat before while another one opens over a file.
   useEffect(() => {
     const follow = () => { if (useOpenChats.getState().front !== frontOf(useAgentUi.getState())) useOpenChats.setState({ front: frontOf(useAgentUi.getState()) }); };

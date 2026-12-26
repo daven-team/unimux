@@ -8,14 +8,17 @@ import { useFrame } from './rightPanelStore';
 
 export function ChatTab() {
   const { tr } = useI18n();
-  const { front, parts } = useOpenChats();
+  const { front, frontName, parts } = useOpenChats();
   const isInFront = useFrame((frame) => frame.surface === 'agent');
   return (
-    <div data-testid="workspace-tab-chat" data-kind="chat" aria-selected={isInFront} className={cx('workspace-tab', isInFront && 'is-active')} onClick={showTerminalTabs}>
+    <div data-testid="workspace-tab-chat" data-kind="chat" role="button" tabIndex={0} aria-current={isInFront ? 'page' : undefined} title={frontName ?? undefined}
+      className={cx('workspace-tab', isInFront && 'is-active')} onClick={showTerminalTabs}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTerminalTabs(); } }}>
       <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true">
         {front !== null && parts ? <parts.Face chatKey={front} /> : <Icon name="chat" size={14} />}
       </span>
       <span data-testid="tab-label" className="workspace-tab-label">{tr('Czat')}</span>
+      {frontName !== null && <span className="sr-only">{frontName}</span>}
       {front !== null && parts && !isInFront && <parts.Mark chatKey={front} />}
     </div>
   );

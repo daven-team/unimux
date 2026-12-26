@@ -39,6 +39,10 @@ describe('agent directory', () => {
     const open = Array.from({ length: 20 }, (_, i) => `t${i}`);
     expect(openThreadTab(open, 'new', 't0')).toEqual(['t0', ...open.slice(2), 'new']);
     expect(openThreadTab(open, 't5', null)).toEqual(open);
+    // The one left longest ago goes, not the one opened first; before it one that was never looked at.
+    const shown = ['t0', ...open.slice(3).reverse(), 't2', 't1'];
+    expect(openThreadTab(open, 'new', 't0', shown)).toEqual([...open.filter((t) => t !== 't1'), 'new']);
+    expect(openThreadTab(open, 'new', 't0', shown.filter((t) => t !== 't9'))).not.toContain('t9');
     expect(closeThreadTab(['a', 'b'], 'a')).toEqual(['b']);
   });
   it('finds agents by name with all their threads, and by title only the matching ones', () => {
@@ -393,12 +397,13 @@ describe('the chats without tabs', () => {
     await have(t('a'), t('b', { agentRef: 'project:p:reviewer', createdAt: 2, status: 'working' }));
     await act(async () => { ui.openThread('a'); });
     await act(async () => { ui.openThread('b'); });
-    expect([tab().textContent, tab().getAttribute('aria-selected'), labels(tab())]).toEqual(['Chat', 'true', []]);
+    expect([tab().textContent, tab().getAttribute('aria-current'), labels(tab())]).toEqual(['Chatb, Reviewer', 'page', []]);
+    expect([tab().title, tab().getAttribute('role'), tab().tabIndex]).toEqual(['b, Reviewer', 'button', 0]);
     expect(tab().querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
     await act(async () => { files.useFileStore.setState({ documents: [{ id: 'f', projectId: 'p' }], activeFileId: 'f' }); });
-    expect([tab().getAttribute('aria-selected'), labels(tab()).length]).toEqual(['false', 1]);
+    expect([tab().getAttribute('aria-current'), labels(tab()).length]).toEqual([null, 1]);
     await click(tab());
-    expect([tab().getAttribute('aria-selected'), ui.useAgentUi.getState().visibleThreadId]).toEqual(['true', 'b']);
+    expect([tab().getAttribute('aria-current'), ui.useAgentUi.getState().visibleThreadId]).toEqual(['page', 'b']);
     await act(async () => { files.useFileStore.setState({ documents: [], activeFileId: null }); });
   });
 
@@ -450,6 +455,14 @@ describe('the chats without tabs', () => {
     // Saved before the app remembered it: the tab that changed last.
     store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { openThreads: ['b', 'a', 'c'], shownThreads: 'x' } } }));
     expect(await restart()).toBe('c');
+  });
+
+  it('keep the ones in use when there are more than fit, however long ago they were opened', async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    await have(...[...ids, 'new1', 'new2'].map((id) => t(id)));
+    for (const id of [...ids, 'c0', 'new1', 'new2']) await act(async () => { ui.openThread(id); });
+    expect(openTabs()).toEqual(expect.arrayContaining(['c0', 'new1', 'new2']));
+    expect([openTabs().includes('c1'), openTabs().includes('c2')]).toEqual([false, false]);
   });
 
   it('follow the project: a thread of another one switches to it, and back to the last tab', async () => {
@@ -596,10 +609,10 @@ describe('chat view', () => {
       split.useSplitStore.setState({ on: true, recent: { p: ['f'] } });
     });
     await act(async () => { ui.openThread('a'); });
-    expect(q('workspace-tab-chat').getAttribute('aria-selected')).toBe('true');
+    expect(q('workspace-tab-chat').getAttribute('aria-current')).toBe('page');
     expect(visible).toHaveBeenLastCalledWith('a');
     await act(async () => { files.useFileStore.setState({ activeFileId: 'f' }); });
-    expect(q('workspace-tab-chat').getAttribute('aria-selected')).toBe('false');
+    expect(q('workspace-tab-chat').getAttribute('aria-current')).toBeNull();
     await act(async () => {
       files.useFileStore.setState({ documents: [], activeFileId: null });
       split.useSplitStore.setState({ on: false, recent: {} });

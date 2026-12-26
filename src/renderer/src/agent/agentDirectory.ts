@@ -211,10 +211,12 @@ export function searchAgents(rows: readonly AgentThreads[], query: string): read
 
 const MAX_TABS = 20;
 
-/** Adds a tab at the end; past the limit the oldest one goes, never the `active` one. */
-export function openThreadTab(open: readonly string[], id: string, active: string | null): string[] {
+/** Adds a tab at the end; past the limit the one left longest ago (`shown`: the last one first) goes, never the `active` one. */
+export function openThreadTab(open: readonly string[], id: string, active: string | null, shown: readonly string[] = []): string[] {
   if (open.includes(id)) return [...open];
-  const oldest = open.length >= MAX_TABS ? open.find((t) => t !== active) : undefined;
+  if (open.length < MAX_TABS) return [...open, id];
+  const others = open.filter((t) => t !== active);
+  const oldest = others.find((t) => !shown.includes(t)) ?? [...shown].reverse().find((t) => others.includes(t));
   return [...open.filter((t) => t !== oldest), id];
 }
 
