@@ -497,6 +497,26 @@ async fn the_question_about_a_task_says_who_had_it_and_what_it_waits_for() {
     assert_eq!(s.question().input, Value::Null);
 }
 
+/// A pause stops what an agent gives others to do, so nothing slips past the question then. A word about a task still goes.
+#[tokio::test]
+async fn no_task_moves_to_another_agent_while_the_user_has_paused_them() {
+    let s = setup();
+    let agents = s.split().await;
+    let state = s.get();
+    let page = model::tasks(&state).iter().find(|task| task["cellId"] == json!(agents[0])).unwrap()["id"].clone();
+    s.app.may_more(&[&agents[1]]);
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+    let asked = s.asked();
+    let there = json!({ "taskId": page, "cellId": agents[1] });
+    assert!(s.refused(MEMBER, "update_task", there.clone()).await.contains(crate::service::PAUSED));
+    // Also straight at the service, where no question can be asked.
+    let e = s.service.execute("update_task", there, MEMBER, None).await.unwrap_err();
+    assert_eq!((e.describe().as_str(), s.asked()), (crate::service::PAUSED, asked));
+    let state = s.get();
+    assert_eq!(model::tasks(&state).iter().find(|task| task["id"] == page).unwrap()["cellId"], json!(agents[0]));
+    s.told(MEMBER, "update_task", json!({ "taskId": page, "status": "cancelled" })).await;
+}
+
 #[tokio::test]
 async fn the_question_about_agents_names_what_its_text_does_not_say() {
     let s = setup_with(|st| {

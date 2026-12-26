@@ -1289,6 +1289,10 @@ impl AutomationService {
             leads_in(&state, self.members(), actor, &task_cell, Some(&task))?;
         }
         if let Some(cell) = a.get("cellId").and_then(Value::as_str) {
+            // Another agent gets the task: that waits like a new one, unlike a word about its state.
+            if actor.is_some() && model::paused(&state) {
+                return fail(PAUSED);
+            }
             return self.reassign(&task, cell, actor).await;
         }
         let Some(status) = a.get("status").and_then(Value::as_str).map(str::to_string) else {

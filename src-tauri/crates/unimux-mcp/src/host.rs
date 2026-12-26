@@ -539,8 +539,12 @@ impl<A: Automation> Run<'_, A> {
         let Some(to) = to.and_then(Value::as_str).filter(|to| *to != self.actor()) else { return Ok(None) };
         let in_team = matches!(stand_in(&state, self.actor()), Some(Stand::Lead | Stand::Started));
         // Whom it cannot reach the service refuses.
-        if !in_team || stand_in(&state, to) != Some(Stand::Started) || crate::service::model::paused(&state) {
+        if !in_team || stand_in(&state, to) != Some(Stand::Started) {
             return Ok(None);
+        }
+        // Not left to the service: the user may let the agents go on before it looks.
+        if crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
         }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let target = self.name_of(to).unwrap_or_else(|| to.to_string());
