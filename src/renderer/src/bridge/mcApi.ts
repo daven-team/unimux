@@ -205,6 +205,7 @@ export function createMcApi(t: McTransport): McApi {
       signOut: (id) => t.invoke('providers:signOut', id),
       diagnostics: (id) => t.invoke('providers:diagnostics', id),
       blocklist: () => t.invoke('providers:blocklist'),
+      onDisk: () => t.invoke('providers:onDisk'),
       setSecret: (id, name, value) => t.invoke('providers:secret:set', id, name, value),
       secretNames: (id) => t.invoke('providers:secret:names', id),
     },

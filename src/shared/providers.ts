@@ -94,6 +94,8 @@ export interface ProvidersApi {
   secretNames(id: ProviderId): Promise<string[]>;
   diagnostics(id: ProviderId): Promise<string>;
   blocklist(): Promise<BlockEntry[]>;
+  /** The built-in providers whose program lies on this disk, on or off; nothing is started to find out. */
+  onDisk(): Promise<ProviderId[]>;
 }
 
 // ── ids and names ────────────────────────────────────────────────────────────
@@ -388,22 +390,6 @@ export function defaultProfileId(state: DefaultProfileSource): string {
 
 // ── the Providers page ───────────────────────────────────────────────────────
 
-/** The colour role of a status badge (a part of the design system's `Tone`). */
-export type ProviderStatusTone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger';
-
-const STATUS_TONES: Readonly<Record<ProviderStatusKind, ProviderStatusTone>> = {
-  connected: 'ok',
-  connecting: 'neutral',
-  signInNeeded: 'warning',
-  notInstalled: 'neutral',
-  updateAvailable: 'accent',
-  updateRequired: 'danger',
-  disabled: 'neutral',
-  error: 'danger',
-};
-
-export const statusTone = (kind: ProviderStatusKind): ProviderStatusTone => STATUS_TONES[kind];
-
 /** The status names the page shows (Polish keys of providerMessages and the shared tables). */
 export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>> = {
   connected: 'Połączony',
@@ -416,28 +402,25 @@ export const STATUS_LABEL_KEYS: Readonly<Record<ProviderStatusKind, MessageKey>>
   error: 'Błąd',
 };
 
-/** What the badge of a provider says: its status, but "connected" only when nothing is left to sign in to or somebody did. */
-export function statusBadge(view: ProviderView, customs?: readonly CustomProvider[]): { tone: ProviderStatusTone; label: MessageKey } {
-  if (view.status === 'connected' && view.signedIn === null && providerSignInMethods(view.id, customs).length > 0) return { tone: 'neutral', label: 'Zainstalowany' };
-  return { tone: statusTone(view.status), label: STATUS_LABEL_KEYS[view.status] };
+/** The secret that holds the API key of a provider: only where its program takes one; null for Codex, which has its key in its own sign-in. */
+export function apiKeyName(id: ProviderId, endpoints?: readonly EndpointProvider[]): string | null {
+  if (id === 'claude') return 'ANTHROPIC_API_KEY';
+  if (isBuiltinProviderId(id)) return PROVIDER_SIGN_IN[id].find((method) => method.kind === 'apiKey')?.keyEnv ?? null;
+  return endpoints?.find((endpoint) => endpoint.id === id)?.secretEnv[0] ?? null;
 }
-
-/** The statuses of the upper list: enabled providers whose program is there. */
-const CONNECTED_KINDS: ReadonlySet<ProviderStatusKind> = new Set<ProviderStatusKind>(['connected', 'connecting', 'updateAvailable', 'updateRequired', 'signInNeeded']);
 
 /** An update waits: a newer version, or one the app needs (the installed one is blocked). */
 export const hasUpdate = (view: ProviderView): boolean => view.status === 'updateAvailable' || view.status === 'updateRequired';
 
-/** The two lists of the page, each in the order of `views`; `query` keeps the rows whose name or id contains it. */
-export function groupProviders(views: readonly ProviderView[], query: string): { connected: ProviderView[]; others: ProviderView[] } {
+/**
+ * The two parts of the page, each in the order of `views`: the providers in use (also one whose program is gone), and those that
+ * can be added, the ones already on this disk (`onDisk`) and the user's own first. `query` keeps those to add whose name or id has it.
+ */
+export function groupProviders(views: readonly ProviderView[], onDisk: readonly ProviderId[] = [], query = ''): { inUse: ProviderView[]; toAdd: ProviderView[] } {
   const wanted = query.trim().toLowerCase();
-  const connected: ProviderView[] = [];
-  const others: ProviderView[] = [];
-  for (const view of views) {
-    if (wanted && !view.displayName.toLowerCase().includes(wanted) && !view.id.toLowerCase().includes(wanted)) continue;
-    (view.enabled && CONNECTED_KINDS.has(view.status) ? connected : others).push(view);
-  }
-  return { connected, others };
+  const isHere = ({ id }: ProviderView) => onDisk.includes(id) || isCustomOrEndpointKey(id);
+  const toAdd = views.filter((view) => !view.enabled && (view.displayName.toLowerCase().includes(wanted) || view.id.includes(wanted)));
+  return { inUse: views.filter((view) => view.enabled), toAdd: [...toAdd.filter(isHere), ...toAdd.filter((view) => !isHere(view))] };
 }
 
 /**

@@ -5,7 +5,8 @@
 //! never echoed and never put in an error message.
 //!
 //! PR-3c: `providers:list` (the rows of the Providers page), `providers:diagnostics(id)` (the redacted text for an issue) and
-//! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`].
+//! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`]; `providers:onDisk` names the providers
+//! whose program lies on this disk, on or off, without starting one.
 //!
 //! PR-4b: `providers:latest(id?, force?)` (the newest published versions), `providers:update(id)` and `providers:updateAll`.
 //!
@@ -145,6 +146,14 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let id: String = call.arg_as(0)?;
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.diagnostics(&id, &os_name(&ctx)).map(Value::String).ok_or_else(|| call.fail("unknown provider"))
+        }
+    });
+    let c = Arc::downgrade(ctx);
+    r.invoke("providers:onDisk", move |call| {
+        let c = c.clone();
+        async move {
+            let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
+            Ok(json!(crate::commands::agents::cli_detector(&ctx).on_disk().await))
         }
     });
     let service = ProviderService::get(ctx);

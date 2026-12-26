@@ -933,6 +933,42 @@ impl CliDetector {
         CliStatus::new(id.clone(), CliState::Missing, Some(reason), checked_at)
     }
 
+    /// The providers of the registry whose program lies on this disk: a look into the folders of the search, without a program
+    /// or a shell being started, so one that only the user's shell knows is missing here. Also those that are turned off.
+    pub async fn on_disk(self: &Arc<Self>) -> Vec<String> {
+        let os = self.os();
+        let env = self.deps.env();
+        let home = self.deps.home();
+        let lookup = |name: &str| get_env(&env, name, os).map(str::to_string);
+        let mut dirs = self.known_dirs(&env).await;
+        dirs.extend(self.path_entries(&env).await.0);
+        let mut seen = std::collections::HashSet::new();
+        dirs.retain(|dir| seen.insert(dir.clone()));
+        let mut found = Vec::new();
+        for d in &registry().providers {
+            let Some(id) = ProviderId::new(&d.id) else { continue };
+            // The user named the file: no other one counts.
+            if let Some(path) = self.override_for(&id) {
+                if self.deps.is_file(path).await {
+                    found.push(d.id.clone());
+                }
+                continue;
+            }
+            let names = executable_names_for(&d.binary, os, get_env(&env, "PATHEXT", os));
+            // A trap is another program of that name: only the folders of the vendor tell.
+            let shared: &[String] = if is_trap(d, &d.binary) { &[] } else { &dirs };
+            let own = if os.is_windows() { &d.windows_fallbacks } else { &d.mac_fallbacks };
+            let own = own.iter().filter_map(|dir| expand_placeholders(dir, &home, &lookup));
+            for dir in shared.iter().cloned().chain(own) {
+                if self.in_dir(&dir, &names).await.is_some() {
+                    found.push(d.id.clone());
+                    break;
+                }
+            }
+        }
+        found
+    }
+
     async fn known_dirs(&self, env: &Env) -> Vec<String> {
         let os = self.os();
         let home = self.deps.home();
