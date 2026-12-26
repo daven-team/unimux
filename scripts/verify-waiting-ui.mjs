@@ -1,11 +1,11 @@
-// Real-app check of "Czeka na Ciebie" (1.0.9; npm run build:check first). A scratch data dir and home, MC_OFFSCREEN=1 and
-// MC_DEBUG_PORT (default 9418). Scripted stand-ins for `claude` (no model, no network) post the status hooks a real Claude Code
-// would: in the grid "Agenci" one cell asks for a Bash permission, one asks a question (AskUserQuestion), one finishes its turn;
-// in the grid "Recenzja" one turn fails on a rate limit and a muted cell finishes. The checks: the list (order, texts, the
-// badge without the muted cell), "w osobnym oknie" after "Recenzja" moves to its own window, a new permission in that window
-// reaching the main window's list, the one mark of each tab and project with its numbers, a click on a finished turn (it is read,
-// leaves the list and counts no more), the next / previous shortcut (also into the detached window), the palette and "Ukryj
-// wyciszone". Screenshots go to argv[2] (default: a temp dir).
+// Real-app check of who needs the user over the projects in CLI mode (npm run build:check first). A scratch data dir and home,
+// MC_OFFSCREEN=1 and MC_DEBUG_PORT (default 9418). Scripted stand-ins for `claude` (no model, no network) post the status hooks a
+// real Claude Code would: in the grid "Agenci" of the project Atlas one cell asks for a Bash permission, one asks a question
+// (AskUserQuestion), one finishes its turn; in its grid "Recenzja" one turn fails on a rate limit and a muted cell finishes. The
+// checks: the one mark of each grid with its numbers, no group while the cells that ask are in front, the group with its count
+// once another project is, a click on a row (the cell in front keeps its place and is not counted), the next / previous shortcut
+// (also into the detached window), a permission asked in the detached window, and the palette. Screenshots go to argv[2]
+// (default: a temp dir).
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,17 +16,17 @@ import { isMainPage, requireBuild, spawnApp } from './real-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
-const ROW = tidStart('waiting-item-');
+const ROW = tidStart('need-cell-');
 const CELL = `${tidStart('cell-')}[data-cell-id]`;
-const rowOf = (cellId) => tid(`waiting-item-${cellId}`);
+const rowOf = (cellId) => tid(`need-cell-${cellId}`);
 
 const checkout = process.cwd();
 requireBuild(checkout);
 const port = Number(process.env.MC_DEBUG_PORT ?? 9418);
 const root = mkdtempSync(join(tmpdir(), 'unimux-waiting-'));
 const shots = resolve(process.argv[2] ?? join(root, 'shots'));
-const home = join(root, 'home'), data = join(root, 'data'), project = join(root, 'atlas'), bin = join(home, '.local', 'bin');
-for (const dir of [data, project, bin, shots, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(dir, { recursive: true });
+const home = join(root, 'home'), data = join(root, 'data'), project = join(root, 'atlas'), other = join(root, 'blog'), bin = join(home, '.local', 'bin');
+for (const dir of [data, project, other, bin, shots, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(dir, { recursive: true });
 
 // ── scripted claude ──────────────────────────────────────────────────────────
 const ids = { perm: 'w-perm', ask: 'w-ask', done: 'w-done', shell: 'w-shell', fail: 'w-fail', quiet: 'w-quiet' };
@@ -79,8 +79,10 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
       cells: [claudeCell('perm', 'Porządki'), claudeCell('ask', 'Testy'), claudeCell('done', 'Katalog'), { id: ids.shell, profileId: 'shell', name: 'Konsola' }] },
     { id: tabB, name: 'Recenzja', layout: { cols: 2, rows: 1, areas: [area(0, 0), area(1, 0)] },
       cells: [claudeCell('fail', 'Recenzent'), claudeCell('quiet', 'Dokumentacja', { muted: true })] },
+  ] }, { id: 'p-blog', name: 'Blog', path: other, color: '#22c55e', archive: [], activeTabId: 'tab-blog', tabs: [
+    { id: 'tab-blog', name: 'Notatki', layout: { cols: 1, rows: 1, areas: [area(0, 0)] }, cells: [{ id: 'b-shell', profileId: 'shell', name: 'Konsola' }] },
   ] }],
-  settings: { language: 'pl', agentModeIntroDismissed: true, shell: process.platform === 'win32' ? 'cmd' : 'bash', backgroundLoad: 'all', lastProfileId: 'claude', alerts: { enabled: false }, sidePanels: { waiting: true } },
+  settings: { language: 'pl', agentModeIntroDismissed: true, shell: process.platform === 'win32' ? 'cmd' : 'bash', backgroundLoad: 'all', lastProfileId: 'claude', alerts: { enabled: false } },
 }));
 
 const env = { ...process.env, MC_DATA_DIR: data, MC_OFFSCREEN: '1', MC_DEBUG_PORT: String(port), USERPROFILE: home, HOME: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') };
@@ -132,7 +134,9 @@ async function connect(match) {
 }
 
 const store = 'window.__mc.useStore.getState()';
-const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ cell: r.dataset.cell, name: r.querySelector(${js(tid('waiting-name'))})?.textContent, what: r.querySelector(${js(tid('waiting-what'))})?.textContent, place: r.querySelector(${js(tid('waiting-place'))})?.textContent, age: r.querySelector(${js(tid('waiting-age'))})?.textContent, muted: r.dataset.state === 'muted' }))`;
+const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ cell: r.dataset.testid.slice('need-cell-'.length), name: r.querySelector(${js(tid('list-row-name'))})?.textContent, where: r.querySelector(${js(tid('list-row-name'))})?.title, what: r.querySelector(${js(tid('list-row-line'))})?.textContent, age: r.querySelector(${js(tid('list-row-time'))})?.textContent }))`;
+/** Every cell the shortcuts and the palette go through, the longest wait first: also the ones that only finished. */
+const waiting = `((st) => st.s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.flatMap((c) => { const w = st.ui.waits[c.id]; return w && (w.seenAt === undefined || ['permission', 'question', 'elicitation', 'input'].includes(w.kind)) ? [{ id: c.id, since: w.since }] : []; }))).sort((a, b) => a.since - b.since).map((w) => w.id))(${store})`;
 const pressStep = (app, dir) => (async () => {
   const k = dir > 0 ? { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 } : { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 };
   const modifiers = process.platform === 'darwin' ? 1 | 4 : 1 | 2; // Alt + Ctrl (Cmd on macOS)
@@ -151,40 +155,47 @@ try {
   const expectMark = async (testId, wanted, label) => { const got = await markIn(testId); check(got === wanted, label, got); };
   await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię (komórki: 2), Gotowe', 'a tab with a permission, a question and a finished turn shows that it needs you');
   await expectMark(`workspace-tab-${tabB}`, 'badge-limit Osiągnięto limit użycia, Gotowe', 'a tab with a limit and a finished turn shows the limit');
-  await expectMark('project-item-p-atlas', 'badge-needsYou Potrzebują Cię (komórki: 2), Osiągnięto limit użycia, Gotowe (komórki: 2)', 'the project adds up its grids');
+  await expectMark('project-item-p-atlas', '', 'the project whose grids are listed has no marks of its own');
 
-  // The panel from the rail; the badge counts four (the muted cell is not counted).
-  await main.evaluate(`document.querySelector('#waiting-view').click()`);
-  await main.until(`document.querySelectorAll(${js(ROW)}).length === 5`, 'five rows');
+  // Whatever asks in the grid in front is on screen already: no group and no count for it.
+  const badge = `document.querySelector(${js(`${tid('rail-tile-projects')} ${tid('rail-badge')}`)})?.textContent ?? null`;
+  check(await main.evaluate(`!document.querySelector(${js(tid('needs-group'))}) && ${badge} === null`), 'cells in front are not repeated above the projects');
+
+  // Another project in front: the two that ask are above the projects, those that only finished are not.
+  await main.evaluate(`window.__mc.actions.switchProject('p-blog')`);
+  await main.until(`document.querySelectorAll(${js(ROW)}).length === 2`, 'two rows');
   const list = await main.evaluate(rows);
   console.log(list);
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
-  check(await main.evaluate(`document.querySelector(${js(`${tid('rail-tile-waiting')} ${tid('rail-badge')}`)})?.textContent`) === '4', 'the rail badge counts 4 (muted cell left out)');
-  check(byCell[ids.perm]?.what === 'czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
-  check(byCell[ids.ask]?.what === 'pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
-  check(byCell[ids.done]?.what === 'skończył, nieprzeczytane', 'a finished turn not seen yet', byCell[ids.done]?.what);
-  check(/limit/i.test(byCell[ids.fail]?.what ?? ''), 'a rate limit', byCell[ids.fail]?.what);
-  check(byCell[ids.quiet]?.muted === true, 'the muted cell is listed and marked');
-  check(byCell[ids.fail]?.place === 'Recenzja · Atlas' && byCell[ids.perm]?.place === 'Agenci · Atlas', 'grid and project of each row', `${byCell[ids.fail]?.place} / ${byCell[ids.perm]?.place}`);
-  check(list.every((r) => r.age === 'teraz'), 'fresh waits say "teraz"');
-  const sinces = await main.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => ${store}.ui.waits[r.dataset.cell].since)`);
+  check(await main.evaluate(badge) === '2', 'the tile of the projects counts 2');
+  check(await main.evaluate(`document.querySelector(${js(tid('needs-count'))})?.textContent`) === '2', 'the group counts the same');
+  check(byCell[ids.perm]?.what === 'Atlas · czeka na zgodę: Bash', 'permission with its project and tool', byCell[ids.perm]?.what);
+  check(byCell[ids.ask]?.what === 'Atlas · pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
+  check(byCell[ids.perm]?.where === 'Agenci · Atlas', 'grid and project of a row', byCell[ids.perm]?.where);
+  check(list.every((r) => r.age === 'teraz' || /^[1-9] min$/.test(r.age)), 'fresh waits say how long');
+  const sinces = await main.evaluate(`${rows}.map((r) => ${store}.ui.waits[r.cell].since)`);
   check(sinces.every((t, i) => i === 0 || sinces[i - 1] <= t), 'longest waiting first', JSON.stringify(sinces));
-  await main.shot('01-waiting-panel');
+  await main.shot('01-needs-you');
 
-  // A click on the finished turn shows the cell and reads it: it leaves the list.
-  const cells = async (app = main) => (await app.evaluate(rows)).map((r) => r.cell);
+  // A click on the question shows its cell; the row keeps its place, and nothing in front is counted.
+  const cells = (app = main) => app.evaluate(waiting);
   /** What "next" / "previous" from `from` must reach: the following (preceding) cell of `order` that is listed in `now`. */
   const neighbour = (order, now, from, dir) => {
     const k = order.indexOf(from);
     for (let j = k + dir; j >= 0 && j < order.length; j += dir) if (now.includes(order[j])) return order[j];
     return dir > 0 ? now[0] : now[now.length - 1];
   };
-  const beforeClick = await cells();
-  await main.evaluate(`document.querySelector(${js(rowOf(ids.done))}).click()`);
-  await main.until(`${store}.ui.focusedCellId === '${ids.done}' && !document.querySelector(${js(rowOf(ids.done))})`, 'the read turn leaves the list');
-  check(await main.evaluate(`!!document.querySelector(${js(`${tid(`cell-${ids.done}`)}[data-flash="wait"]`)})`), 'the card flashes');
-  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię (komórki: 2)', 'a turn that was read counts no more');
+  await main.evaluate(`document.querySelector(${js(rowOf(ids.ask))}).click()`);
+  await main.until(`${store}.ui.focusedCellId === '${ids.ask}' && ${store}.s.activeProjectId === 'p-atlas'`, 'the cell of the question');
+  check(await main.evaluate(`!!document.querySelector(${js(`${tid(`cell-${ids.ask}`)}[data-flash="wait"]`)})`), 'the card flashes');
+  await main.until(`!!document.querySelector(${js(rowOf(ids.ask))}) && ${badge} === null`, 'the row stays, the count is gone') && check(true, 'an opened cell keeps its row and is not counted');
   await main.shot('02-after-click');
+
+  // A finished turn is read when its cell gets the focus: it needs nobody any more.
+  const beforeClick = await cells();
+  await main.evaluate(`window.__mc.actions.focusCell('${ids.done}')`);
+  await main.until(`!${waiting}.includes('${ids.done}')`, 'the read turn is over');
+  await expectMark(`workspace-tab-${tabA}`, 'badge-needsYou Potrzebują Cię (komórki: 2)', 'a turn that was read counts no more');
 
   // Next / previous from the keyboard: the read cell left the list but keeps its place, so "next" goes on from there.
   const first = neighbour(beforeClick, await cells(), ids.done, 1);
@@ -201,7 +212,7 @@ try {
   await pressStep(main, -1);
   await main.until(`${store}.ui.focusedCellId === '${ids.perm}'`, 'previous goes back', 5000) && check(true, 'previous waiting cell goes back');
 
-  // "Recenzja" moves to its own window: its rows stay and say so.
+  // "Recenzja" moves to its own window.
   await main.evaluate(`window.__mc.detach.detachKey('grid:${tabB}', 'menu')`);
   side = await connect((url) => url.includes('detached='));
   await side.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
@@ -209,13 +220,8 @@ try {
   // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
-  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return r?.what === 'czeka na zgodę: Edit'; })()`, 'the detached permission reaches the main list', 20000)
-    && check(true, 'a permission asked in the detached window shows in the main list');
-  // The keyboard steps above may have read both cells of this grid (a failed turn and a finished one leave the list once seen);
-  // the permission just asked keeps one listed for sure.
-  const marked = await main.until(`(() => { const r = ${rows}.filter((x) => x.place?.startsWith('Recenzja')); return r.length > 0 && r.every((x) => x.place.includes('w osobnym oknie')); })()`, 'detached rows marked "w osobnym oknie"');
-  if (marked) check(true, 'rows of the detached grid are kept and marked "w osobnym oknie"');
-  else console.log(await main.evaluate(rows));
+  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return !!r?.what.endsWith('czeka na zgodę: Edit'); })()`, 'the detached permission reaches the main list', 20000)
+    && check(true, 'a permission asked in the detached window shows above the projects');
   await main.shot('03-detached-rows');
   await side.shot('04-detached-window');
 
@@ -242,11 +248,6 @@ try {
   check(palette[0]?.startsWith('Czeka na Ciebie|'), 'the palette starts with the waiting cells', JSON.stringify(palette));
   await main.shot('05-palette');
   await main.evaluate(`${store}.setUi({ palette: false })`);
-
-  // "Ukryj wyciszone": the muted cell goes from the list.
-  await main.evaluate(`document.querySelector(${js(tid('waiting-filter'))}).click()`);
-  await main.until(`!document.querySelector(${js(rowOf(ids.quiet))})`, 'muted row hidden') && check(true, '"Ukryj wyciszone" hides the muted cell');
-  await main.shot('06-hide-muted');
 } catch (error) {
   check(false, String(error?.stack ?? error));
 } finally {

@@ -1,6 +1,6 @@
 // Restart check of the shell settings (scripts/verify-restart-existing-data.mjs, plan 03 SH-2.2): a 1.2.8 seed loads in CLI
 // mode, and the Monitor tile follows the seed's `settings.sidePanels.monitor` (1.2.8 writes it; railPins never overrides it).
-// The edit changes one pin through the rail's "..." menu: Waiting is pinned when the seed has it off, otherwise (the rich
+// The edit changes one pin through the rail's "..." menu: Usage is pinned when the seed has Waiting off, otherwise (the rich
 // seed has `sidePanels: { monitor: true, waiting: true }`) Database, pinned by default, is unpinned. After a quit and a
 // restart the changed pin holds, on screen and in the saved `settings.railPins`.
 import { waitFor } from '../tauri-app.mjs';
@@ -10,8 +10,8 @@ const js = JSON.stringify;
 const fail = (message) => { throw new Error(message); };
 const saved = (page) => page.evaluate('window.mc.loadState().then((s) => s.settings)');
 const tile = (page, id) => page.evaluate(`!!document.querySelector(${js(tid(`rail-tile-${id}`))})`);
-/** The pin the edit changes for this seed: pin Waiting, or unpin Database when the seed already has Waiting on. */
-const editFor = (page) => (page.seed?.settings?.sidePanels?.waiting === true ? { id: 'db', pinned: false } : { id: 'waiting', pinned: true });
+/** The pin the edit changes for this seed: pin Usage, or unpin Database when the seed has Waiting on (a pin of 1.2.8 without a page now). */
+const editFor = (page) => (page.seed?.settings?.sidePanels?.waiting === true ? { id: 'db', pinned: false } : { id: 'usage', pinned: true });
 
 export async function check(page, phase) {
   await waitFor(page, `!!document.querySelector(${js(tid('rail-more'))})`, 15000, 'the rail');

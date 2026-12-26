@@ -1,18 +1,18 @@
 // Real-app check of the agent definitions (1.3.0, AD-1.4, AD-1.5) on the `check` build with Agent mode switched on: a scratch data
 // dir and home, and one project in a folder with a space and Polish letters; the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
-//   1. "+ New agent" writes <data>/agents/reviewer.md and the agent shows in the list;
-//   2. a copy of the built-in Claude agent gets a file of its own;
-//   3. "Save in the project" and "Save for me" copy it to the two Claude folders after the note;
-//   4. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
+//   1. a copy of the built-in Claude agent gets a file of its own; "+", "New agent" writes <data>/agents/reviewer.md and the
+//      agent shows in the list;
+//   2. the menu of its editor copies it to the two Claude folders after the note;
+//   3. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
 //      and the next save keeps the keys unimux does not know, inside the unimux block too;
-//   5. a broken file is marked in the list, opens without a form and stays as it is;
-//   6. "Delete" removes the file once confirmed;
-//   7. "Start in a cell" and the menu of a cell start a stand-in `claude` with the agent's instructions (one line, and several
+//   4. a broken file is marked in the list, opens without a form and stays as it is;
+//   5. "Delete" removes the file once confirmed;
+//   6. "Start in the terminal" and the menu of a cell start a stand-in `claude` with the agent's instructions (one line, and several
 //      lines with quotes, which go through the shell);
-//   8. an agent creates an agent with an MCP server and changes the instructions of one over MCP: the window asks with the
+//   7. an agent creates an agent with an MCP server and changes the instructions of one over MCP: the window asks with the
 //      diff, Allow writes the file, Deny leaves it as it is;
-//   9. nothing new in the real profile.
+//   8. nothing new in the real profile.
 // Screenshots: agent-editor.png, agent-list.png, agent-cell.png.
 //
 //   npm run build:check && node scripts/verify-agent-defs.mjs        (--keep leaves the scratch dir for inspection)
@@ -134,8 +134,15 @@ try {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await until(isShown('agent-list'), 'the agent list', 60000);
 
-  // 1. A new agent.
-  await click('agent-new');
+  // 1. A new agent, and a copy of a built-in one: while there is no agent of one's own the list has a built-in agent to start with.
+  await menuOf('agent-item-builtin-claude');
+  await click('agent-menu-duplicate');
+  await fill('agent-editor-name', 'my-claude');
+  await click('agent-editor-save');
+  await closed();
+  assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
+  await click('list-new');
+  await click('list-new-agent');
   await fill('agent-editor-name', 'reviewer');
   await fill('agent-editor-description', 'Reviews diffs before merge.');
   const instructions = `${tid('agent-editor')} .cm-content`;
@@ -150,31 +157,26 @@ try {
   await until(isShown('agent-item-unimux-reviewer'), 'the new agent in the list');
   ok('the new agent shows in the list');
 
-  // 2. A copy of a built-in agent.
-  await menuOf('agent-item-builtin-claude');
-  await click('agent-menu-duplicate');
-  await fill('agent-editor-name', 'my-claude');
-  await click('agent-editor-save');
-  await closed();
-  assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
-
-  // 3. Copies Claude Code reads.
-  for (const [where, dir, note] of [['project', IN_PROJECT, 'in every session in this project'], ['user', FOR_ME, 'in all your sessions']]) {
+  // 2. Copies Claude Code reads, made in the editor of the agent.
+  for (const [where, dir, note] of [['user', FOR_ME, 'in all your sessions'], ['project', IN_PROJECT, 'in every session in this project']]) {
     await menuOf('agent-item-unimux-reviewer');
+    await click('agent-menu-open');
+    await click('agent-editor-menu');
     await click(`agent-menu-save-${where}`);
     await until(isShown('confirm-ok'), 'the note about Claude Code');
     assert((await textOf('dialog-confirm')).includes(note), `the note says who loads the copy (${where})`);
     await click('confirm-ok');
-    await until(isShown(where === 'project' ? 'agent-item-project-p-reviewer' : 'agent-item-user-reviewer'), `the copy (${where})`);
+    await until(`document.querySelector(${js(tid('agent-editor'))})?.textContent.includes('.claude')`, `the copy in the editor (${where})`);
     assert(read(join(dir, 'reviewer.md')) === own, `the copy is the same file (${where})`);
+    if (where === 'user') {
+      await click('agent-editor-cancel');
+      await closed();
+    }
   }
-  await shot('agent-list');
 
-  // 4. An edit outside unimux.
+  // 3. An edit outside unimux: the editor shows the copy in the project.
   const file = join(IN_PROJECT, 'reviewer.md');
   const outside = '---\nname: reviewer\ndescription: Edited outside.\nmaxTurns: 5\nunimux:\n  permission: ask\n  budget:\n    usd: 5\n---\nOther text.\n';
-  await menuOf('agent-item-project-p-reviewer');
-  await click('agent-menu-open');
   await fill('agent-editor-description', 'Edited in unimux.');
   writeFileSync(file, outside);
   await click('agent-editor-save');
@@ -187,9 +189,10 @@ try {
   await click('agent-editor-save');
   await closed();
   const saved = read(file);
+  await shot('agent-list');
   assert(saved.includes('description: Edited in unimux.') && saved.includes('maxTurns: 5') && /\n {2}budget:\n {4}usd: 5\n/.test(saved), 'a save keeps the keys unimux does not know', saved);
 
-  // 5. A broken file.
+  // 4. A broken file.
   const broken = join(OWN, 'broken.md');
   writeFileSync(broken, 'no frontmatter\n');
   await sleep(2100); // The folders are looked at again at most every 2 s.
@@ -201,14 +204,14 @@ try {
   await click('agent-editor-close');
   await closed();
 
-  // 6. Removing.
+  // 5. Removing.
   await menuOf('agent-item-unimux-my-claude');
   await click('agent-menu-remove');
   await click('confirm-ok');
   await until(`!(${isShown('agent-item-unimux-my-claude')})`, 'the removed agent to leave the list');
   assert(!existsSync(join(OWN, 'my-claude.md')), 'a removed agent has no file');
 
-  // 7. An agent in a CLI cell.
+  // 6. An agent in a CLI cell.
   await menuOf('agent-item-unimux-reviewer');
   await click('agent-menu-cell');
   const first = await nextStart(1);
@@ -226,7 +229,7 @@ try {
   assert(second.cell === first.cell && second.instructions === lines, 'instructions of several lines arrive whole', js(second));
   await shot('agent-cell');
 
-  // 8. The `agents` tool, with the token of that cell (it has no role).
+  // 7. The `agents` tool, with the token of that cell (it has no role).
   await until('window.mc.getMcpInfo().then((info) => info.running)', 'the MCP server');
   const { url } = await page.evaluate('window.mc.getMcpInfo()');
   const { Authorization } = JSON.parse(read(join(dataDir, 'mcp', `${first.cell}.json`))).mcpServers.unimux.headers;

@@ -161,14 +161,21 @@ function uiOf(page) {
       await ui.see(toAgent, 'the mode switch', 60000);
       if (!(await page.evaluate(`document.querySelector(${js(toAgent)}).getAttribute('aria-checked') === 'true'`))) await ui.click(toAgent);
       await ui.see(tid('agent-main'), 'the Agent workspace', 30000);
-      await ui.see(tid('agent-item-builtin-claude'), 'Claude in the list of agents', 30000);
+      await ui.see(tid('list-new'), 'the list of agents', 30000);
     },
-    /** Shows a thread of Claude from the list. */
-    async openThread(thread) {
-      await ui.click(tid('agent-item-builtin-claude'));
-      await ui.see(tid(`thread-item-${thread}`), 'the thread in the list');
-      await ui.click(tid(`thread-item-${thread}`));
+    /** Shows a thread of an agent from the list: it has a row of its own while it needs the user or is one of several, else the row of the agent opens it. */
+    async openThread(thread, agent = 'builtin-claude') {
+      const own = tid(`thread-item-${thread}`);
+      await ui.see(`${own}, ${tid(`agent-item-${agent}`)}`, 'the agent in the list');
+      if (!(await ui.has(own))) await ui.click(tid(`agent-item-${agent}`));
+      if (await ui.has(own)) await ui.click(own);
       await ui.shown(thread);
+    },
+    /** Chooses an agent under "+" on top of the list; `agent` is the end of the test id. */
+    async newFrom(agent = 'chat-builtin-claude') {
+      await ui.click(tid('list-new'));
+      await ui.see(tid(`list-new-${agent}`), `${agent} under "+"`);
+      await ui.click(tid(`list-new-${agent}`));
     },
     /** Waits until the tab of `thread` (without one: of any thread) is the active one, and gives the id of the thread. */
     shown: (thread = null, timeoutMs = 15000) => waitFor(page, `(() => {
@@ -177,8 +184,7 @@ function uiOf(page) {
     })()`, timeoutMs, 'the tab of the thread'),
     /** Starts a new thread of Claude with its first message, and gives its id. */
     async newThread(text) {
-      await ui.click(tid('agent-item-builtin-claude'));
-      await ui.click(tid('thread-new'));
+      await ui.newFrom();
       await ui.gone('[data-kind="thread"][aria-selected="true"]', 'active thread tab');
       await ui.say(text);
       return ui.shown();

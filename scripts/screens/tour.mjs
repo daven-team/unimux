@@ -347,17 +347,19 @@ export const SCREENS = [
     close: backToProjects,
   },
   {
+    // Two agents of the project that is not in front ask: they are above the projects.
     name: 'waiting', mode: 'cli',
     async open(app) {
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: true }, railPins: { ...st.settings.railPins, cli: { ...st.settings.railPins?.cli, waiting: true } } } })`);
-      await app.until(has(tid('rail-tile-waiting')), 'waiting tile');
-      await openPanel(app, 'waiting');
-      await app.until(has(tid('waiting-panel')), 'waiting panel');
+      await openPanel(app, 'projects');
+      await app.evaluate(`(window.__mc.actions.switchProject('api'), true)`);
+      await sleep(500);
+      const ask = (id, wait) => app.evaluate(`(${STORE}.setUi((ui) => ({ waits: { ...ui.waits, ${JSON.stringify(id)}: { ...${JSON.stringify(wait)}, since: Date.now() - 6 * 60000 } } })), true)`);
+      await ask('readme-claude-coordinator', { kind: 'question' });
+      await ask('readme-claude-frontend', { kind: 'permission', tool: 'Bash' });
+      await app.until(`${has(tid('needs-group'))} && ${has(tid('need-cell-readme-claude-frontend'))}`, 'who needs the user');
+      await app.parkMouse();
     },
-    async close(app) {
-      await backToProjects(app);
-      await updateState(app, `(st) => ({ ...st, settings: { ...st.settings, sidePanels: { ...st.settings.sidePanels, waiting: false }, railPins: { ...st.settings.railPins, cli: { ...st.settings.railPins?.cli, waiting: false } } } })`);
-    },
+    close: (app) => app.evaluate(`(window.__mc.actions.switchProject('atlas'), true)`),
   },
   {
     name: 'rail-more', mode: 'cli',

@@ -877,9 +877,9 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.6: "Czeka na Ciebie" with one row per tone (a permission, a limit, a finished turn that is muted), the filter and the
-    // count on the rail tile. The waits exist only in this window's copy of the state; they go in last, after the tracking of
-    // waiting.ts has seen the change of the projects (it would drop marks of cells that do not wait).
+    // Who needs the user above the projects (1.3.0): three agents in a grid that was never opened (so no CLI starts) ask, the group shows
+    // them with its count, which the tile of the rail has too. The waits exist only in this window's copy of the state; they go in last, after
+    // the tracking of waiting.ts has seen the change of the projects (it would drop marks of cells that do not wait).
     id: 'waiting',
     root: tid('sidebar'),
     allow: ['mask'],
@@ -887,25 +887,23 @@ export const SURFACES = [
       await openApp(page);
       await page.evaluate(`(() => {
         const store = window.__mc.useStore;
-        store.setState((st) => ({ s: {
-          ...st.s, sidebarCollapsed: false,
-          settings: { ...st.s.settings, railPins: { ...st.s.settings.railPins, cli: { ...st.s.settings.railPins?.cli, waiting: true } } },
-          projects: st.s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: t.cells.map((c) => (c.id === ${js(SEED_CELLS[2])} ? { ...c, muted: true } : c)) })) })),
-        } }));
-        store.getState().setUi({ sidebarView: 'waiting' });
+        const areas = [0, 1, 2].map((col) => ({ col, row: 0, colSpan: 1, rowSpan: 1 }));
+        const asks = { id: 'look-asks', name: 'Agents', layout: { cols: 3, rows: 1, areas }, cells: ['Cleanup', 'Tests', 'Docs'].map((name, i) => ({ id: 'look-ask-' + i, name, profileId: 'look-claude' })) };
+        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false, projects: st.s.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs, asks] } : p)) } }));
+        store.getState().setUi({ sidebarView: 'projects' });
         return true;
       })()`);
       await settle(page);
       await page.evaluate(`(() => {
         const at = (minutes) => Date.now() - minutes * 60000;
         window.__mc.useStore.getState().setUi({ waits: {
-          ${js(SEED_CELLS[0])}: { kind: 'permission', tool: 'Bash', since: at(130) },
-          ${js(SEED_CELLS[1])}: { kind: 'error', error: 'server_error', since: at(12) },
-          ${js(SEED_CELLS[2])}: { kind: 'done', since: at(3) },
+          'look-ask-0': { kind: 'permission', tool: 'Bash', since: at(130) },
+          'look-ask-1': { kind: 'question', since: at(12) },
+          'look-ask-2': { kind: 'input', since: at(3) },
         } });
         return true;
       })()`);
-      await waitFor(page, `document.querySelectorAll(${js(tidStart('waiting-item-'))}).length === 3 && !!document.querySelector(${js(tid('rail-badge'))})`, 10000, 'three waiting rows and the count');
+      await waitFor(page, `document.querySelectorAll(${js(tidStart('need-cell-'))}).length === 3 && !!document.querySelector(${js(tid('rail-badge'))})`, 10000, 'three rows and the count');
       await settle(page);
       await sleep(200); // The row colours have a short transition.
     },
@@ -914,17 +912,16 @@ export const SURFACES = [
         ${TOKEN_PROBE}
         ${CUT_OFF}
         const out = [];
-        const colours = [...document.querySelectorAll(${js(tid('waiting-what'))})].map((el) => getComputedStyle(el).color);
-        ['--status-waiting', '--status-danger', '--status-ok'].forEach((name, i) => { if (colours[i] !== token(name)) out.push('row ' + (i + 1) + ' is ' + colours[i] + ', not ' + name); });
-        for (const row of document.querySelectorAll(${js(tidStart('waiting-item-'))})) {
+        for (const row of document.querySelectorAll(${js(tidStart('need-cell-'))})) {
+          const line = getComputedStyle(row.querySelector(${js(tid('list-row-line'))})).color;
+          if (line !== token('--status-waiting')) out.push(row.dataset.testid + ' is ' + line + ', not --status-waiting');
           if (row.scrollWidth > row.clientWidth + 1) out.push(row.dataset.testid + ' is wider than the panel');
         }
-        if (!document.querySelector(${js(tid('waiting-filter'))})) out.push('the filter of the muted cells is missing');
         const badge = document.querySelector(${js(tid('rail-badge'))});
-        if (badge.textContent !== '2') out.push('the rail badge says ' + badge.textContent + ', not 2');
+        if (badge.textContent !== '3') out.push('the rail badge says ' + badge.textContent + ', not 3');
         const b = badge.getBoundingClientRect(), tile = badge.closest(${js(tidStart('rail-tile-'))}).getBoundingClientRect();
         if (b.right > tile.right + 0.5 || b.top < tile.top - 0.5) out.push('the rail badge leaves its tile');
-        out.push(...cutOff(document.querySelector(${js(tid('waiting-panel'))})));
+        out.push(...cutOff(document.querySelector(${js(tid('needs-group'))})));
         return out;
       })()`);
     },

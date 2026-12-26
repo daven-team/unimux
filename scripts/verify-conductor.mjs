@@ -80,8 +80,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
 
   // 1. the channel
   await ui.openAgentMode();
-  await ui.see(tid('conductor-channels'), 'the section of the channels');
-  await ui.click(tid('conductor-new'));
+  await ui.newFrom('group');
   await ui.see(tid('dialog-channel'), 'the dialog of the channel');
   await page.evaluate(`(document.querySelector(${js(tid('channel-name'))}).focus(), true)`);
   await page.send('Input.insertText', { text: 'Reviews' });

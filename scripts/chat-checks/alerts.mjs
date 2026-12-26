@@ -28,11 +28,11 @@ export async function checkAlerts(page) {
     const alerts = (${change})(s.settings.alerts);
     return { ...s, settings: { ...s.settings, alerts } };
   }), true)`);
-  /** The one notification since the last look, or none when `body` is null. */
+  /** The one notification since the last look, or none when `body` is null. Its title says who and where. */
   const expectNotice = async (what, body) => {
     await sleep(BURST_MS);
     const notices = (await main.recorded('notify')).map(({ args }) => args[0]);
-    const isRight = body === null ? notices.length === 0 : notices.length === 1 && notices[0].cellId === '' && notices[0].body.includes(body);
+    const isRight = body === null ? notices.length === 0 : notices.length === 1 && notices[0].cellId === '' && /^.+ · .+$/.test(notices[0].title) && notices[0].body.startsWith(body);
     if (!isRight) throw new Error(`${what}: the notifications are ${js(notices)}`);
   };
 
@@ -46,8 +46,8 @@ export async function checkAlerts(page) {
   await main.recorded('notify');
 
   await click('mode-switch-agent');
-  await click('agent-item-builtin-claude');
-  await click('thread-new'); // the agent may have a thread already, which its row opens
+  await click('list-new');
+  await click('list-new-chat-builtin-claude');
   await waitFor(page, `!!${element('chat-composer')}`, 15000, 'the composer');
   await page.evaluate(`(() => {
     const field = ${element('chat-composer')};
@@ -66,11 +66,11 @@ export async function checkAlerts(page) {
   const send = (text) => chat('send', id, { text, attachments: [] }, 'queue');
 
   await turnsEnded(1);
-  await expectNotice('a finished turn in CLI mode', TITLE);
+  await expectNotice('a finished turn in CLI mode', 'The report goes on');
 
   await send('/scenario approval');
   const request = await until(`(events) => events.find((e) => e.type === 'approval')?.request`, 'the approval request');
-  await expectNotice('an approval request in CLI mode', TITLE);
+  await expectNotice('an approval request in CLI mode', '');
 
   await changeAlerts('(alerts) => ({ ...alerts, events: { ...alerts.events, done: { ...alerts.events.done, notify: false } } })');
   // The open request holds the queue: it is answered first.

@@ -256,7 +256,7 @@ export async function toAgent(app) {
   await app.until(has(tid('agent-main')), 'the workspace of Agent mode');
   // The tile, not the list: the list is loaded later, and a click on the open panel's tile closes it.
   if (!(await app.evaluate(`${q(tile)}.getAttribute('aria-selected') === 'true'`))) await app.click(tile);
-  await app.until(`${has(tid('agent-main'))} && ${has(tid('agent-item-builtin-claude'))}`, 'Agent mode');
+  await app.until(`${has(tid('agent-main'))} && ${has(tid('list-new'))}`, 'Agent mode');
 }
 
 export const chat = async (app, method, ...args) => {
@@ -297,12 +297,22 @@ async function openApproval(app, n) {
   await openThread(app, live.approvals.id);
 }
 
+/** A new chat with an agent from "+" on top of the list. */
+async function newChat(app, agent = 'builtin-claude') {
+  await toAgent(app);
+  await app.click(tid('list-new'));
+  await app.until(has(tid(`list-new-chat-${agent}`)), 'the agent under "+"');
+  await app.click(tid(`list-new-chat-${agent}`));
+}
+
 export async function openThread(app, id, agent = 'builtin-claude') {
   await toAgent(app);
+  // It has a row of its own while it needs the user or is one of several, else the row of the agent opens it.
   const row = tid(`thread-item-${id}`);
-  if (!(await app.evaluate(has(row)))) await app.click(tid(`agent-item-${agent}`));
-  await app.until(has(row), 'the thread in the list');
-  await app.click(row);
+  const agentRow = tid(`agent-item-${agent}`);
+  await app.until(has(`${row}, ${agentRow}`), 'the agent in the list');
+  if (!(await app.evaluate(has(row)))) await app.click(agentRow);
+  if (await app.evaluate(has(row))) await app.click(row);
   await app.until(`${has(tidStart(`chat-row-${id}`))}`, 'the messages');
   await app.parkMouse();
   await sleep(700);
@@ -371,9 +381,7 @@ const restoreChat = (app) => app.evaluate('(Object.assign(window.mc.chat, window
 /** The question about a folder, asked for the first message of a thread. */
 async function askTrust(app, folder) {
   await fakeChat(app, 'start', { ok: false, code: 'folderUntrusted', folder });
-  await toAgent(app);
-  await app.click(tid('agent-item-builtin-claude'));
-  await app.click(tid('thread-new'));
+  await newChat(app);
   await app.setValue(tid('chat-composer'), 'Sprawdź, dlaczego testy nie przechodzą.');
   await app.click(tid('chat-send'));
   await app.until(has(tid('folder-trust-path')), 'the question about the folder');
@@ -437,14 +445,12 @@ export const AGENT_SCREENS = [
   screen('list', async (app) => {
     await toAgent(app);
     await app.click(tid('agent-item-builtin-gemini'));
-    await app.until(has(tid(`thread-item-${thread(7)}`)), 'the thread of Gemini');
+    await app.until(`${has(tidStart(`chat-row-${thread(7)}`))}`, 'the thread of Gemini');
     await app.parkMouse();
     await sleep(500);
   }),
   screen('draft', async (app) => {
-    await toAgent(app);
-    await app.click(tid('agent-item-builtin-claude'));
-    await app.click(tid('thread-new'));
+    await newChat(app);
     await app.parkMouse();
     await sleep(500);
   }),
@@ -474,20 +480,17 @@ export const AGENT_SCREENS = [
   screen('menu-header', async (app) => { await openThread(app, CART); await app.click(tid('chat-header-menu')); await sleep(200); }, closeMenu),
   screen('details', async (app) => { await openThread(app, CART); await openRight(app, 'agent'); await sleep(400); }, closeRight),
   screen('cost', async (app) => { await openThread(app, CART); await app.hover(tid('chat-cost')); await sleep(900); }, (app) => app.parkMouse()),
-  screen('board', async (app) => {
+  screen('needs-you', async (app) => {
     await startLive(app);
     // What a hook of a CLI cell reports: one agent asks, one is done, one waits for its limit.
     const at = Date.now();
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-coordinator', { kind: 'question', since: at - 6 * MIN }] });
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-codex-review', { kind: 'done', since: at - 25 * MIN }] });
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-frontend', { kind: 'limit', error: 'usage-limit', since: at - 30 * MIN }] });
-    await openPage(app, 'threads', tid('threads-board'));
-  }),
-  screen('board-done', async (app) => {
-    await startLive(app);
-    await openPage(app, 'threads', tid('threads-board'));
-    if (!(await app.evaluate(`${q(tid('board-done-toggle'))}.getAttribute('aria-expanded') === 'true'`))) await app.click(tid('board-done-toggle'));
-    await sleep(400);
+    await toAgent(app);
+    await app.until(`${has(tid('needs-group'))} && ${has(tid('need-cell-readme-claude-coordinator'))}`, 'who needs the user');
+    await app.parkMouse();
+    await sleep(500);
   }),
   screen('editor', async (app) => {
     await toAgent(app);
@@ -526,9 +529,7 @@ export const AGENT_SCREENS = [
       'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/.claude/settings.json', 'C:/Projekty/klienci/pracownia-ceramiki-i-szkla-artystycznego/.mcp.json'],
   }), endTrust),
   screen('refused', async (app) => {
-    await toAgent(app);
-    await app.click(tid('agent-item-project-atlas-tester'));
-    await app.click(tid('thread-new'));
+    await newChat(app, 'project-atlas-tester');
     await app.setValue(tid('chat-composer'), 'Uruchom testy koszyka.');
     await app.click(tid('chat-send'));
     await sleep(1500);

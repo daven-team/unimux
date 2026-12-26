@@ -110,7 +110,7 @@ const saved = (page, ready, label) => waitFor(page, `window.mc.loadSnapshot().th
 async function lazy(run) {
   const { page, ui } = await run.start();
   const loaded = () => page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name)
-    .filter((name) => /assets\\/(AgentMain|AgentStripTabs|AssistantMarkdown|ThreadsBoard)-/.test(name))`);
+    .filter((name) => /assets\\/(AgentMain|AgentStripTabs|AssistantMarkdown|AgentList)-/.test(name))`);
   await sleep(5000);
   const early = await loaded();
   assert(early.length === 0, `CLI mode loaded ${early.join(', ')}`);
@@ -323,8 +323,7 @@ async function folderTrust(run) {
   writeFileSync(join(seed.project, '.mcp.json'), '{}');
   const { chat, ui } = await run.start({}, seed);
   await ui.openAgentMode();
-  await ui.click(tid('agent-item-builtin-claude'));
-  await ui.click(tid('thread-new'));
+  await ui.newFrom();
   await ui.say('hello');
   await ui.see(tid('folder-trust-path'), 'the question about the folder');
   assert((await ui.text(tid('folder-trust-files'))) === '.mcp.json', 'the question names the files of the folder');

@@ -73,8 +73,9 @@ export async function checkCosts(page, { home }) {
   /** The menus of the answers, the details, the head with its card and the tooltip of the agent. */
   async function checkShown(id, provider, turns, counted) {
     await click(`agent-item-builtin-${provider}`);
-    await click(`thread-item-${id}`);
-    await waitFor(page, `${element(tid(`thread-item-${id}`))}?.getAttribute('aria-selected') === 'true'`, 15000, 'the thread in front');
+    // An agent with several chats has a row for each.
+    if (await page.evaluate(`!!${element(tid(`thread-item-${id}`))}`)) await click(`thread-item-${id}`);
+    await waitFor(page, `document.querySelector('[data-kind="thread"][aria-selected="true"]')?.dataset.testid === ${js(`thread-tab-${id}`)}`, 15000, 'the thread in front');
     const menus = `[data-row-kind="assistant"] ${tidStart('chat-row-menu-')}`;
     await waitFor(page, `document.querySelectorAll(${js(menus)}).length >= ${turns.length}`, 15000, 'the answers');
     // The first line of the menu of the last answer of each turn; what the agent said on the way has none.
@@ -112,7 +113,7 @@ export async function checkCosts(page, { home }) {
     await page.send('Emulation.clearDeviceMetricsOverride');
 
     // `ledger:changed` comes at most once in 15 s.
-    await waitFor(page, `/\\d/.test(${element(`${tid(`agent-item-builtin-${provider}`)} .list-row__name`)}?.title ?? '')`, 40000, `the cost of ${provider} today`);
+    await waitFor(page, `/\\d/.test(${element(`${tid(`agent-item-builtin-${provider}`)} ${tid('list-row-name')}`)}?.title ?? '')`, 40000, `the cost of ${provider} today`);
   }
 
   await setProviders({ ...providers, opencode: { ...providers?.opencode, enabled: true } });

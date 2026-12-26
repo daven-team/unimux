@@ -2,7 +2,7 @@
 // spec 3.2) on the `check` build: a scratch data dir and home, one git project with a 2x2 grid of plain shells and a made-up
 // Claude login whose limits come from a local server. The window stays off screen. It checks that:
 //   1. after Settings, Files, Git, the Library and the card of a limit ring were opened, no script the page loaded holds a test
-//      id of the chat, the threads board, the Dashboard or the Usage page;
+//      id of the chat, the list of agents, the Dashboard or the Usage page;
 //   2. the app made no `chat` and no `dashboard` folder in the data dir;
 //   3. Agent mode loads a script with the chat (so the search of step 1 finds what it looks for).
 //
@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 const CELLS = ['cli-1', 'cli-2', 'cli-3', 'cli-4'];
 const CHAT = 'chat-view';
 /** Test ids that only the lazy code has. */
-const LAZY_IDS = [CHAT, 'chat-composer', 'threads-board', 'dashboard-view', 'usage-page', 'usage-chart'];
+const LAZY_IDS = [CHAT, 'chat-composer', 'agent-list', 'dashboard-view', 'usage-page', 'usage-chart'];
 
 requireBuild();
 
