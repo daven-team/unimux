@@ -2,10 +2,8 @@
 import { useEffect, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import type { SkillEntry, SkillScope } from '../../../shared/skills';
-import type { Workflow } from '../../../shared/workflows';
+import type { SkillEntry } from '../../../shared/skills';
 import { agentName } from '../catalog/agentForm';
-import { withSkillName } from '../catalog/skillsView';
 import { STARTER_SKILLS } from './content/skills';
 import type { StarterSkill } from './types';
 
@@ -16,10 +14,22 @@ export interface OwnItems {
   skills: readonly SkillEntry[];
   /** Those that may be a skill of the gallery, with their text. */
   skillTexts: readonly OwnSkill[];
-  workflows: readonly Workflow[];
 }
 
-const maybeOurs = (entry: SkillEntry): boolean => STARTER_SKILLS.some((item) => item.id === entry.name || item.description === entry.description);
+const maybeOurs = (entry: SkillEntry): boolean => STARTER_SKILLS.some((item) => item.id === entry.name);
+
+/** For the same thing, whatever its name, or one of the user under the name of the ready one, whatever they changed in it. */
+const isMadeOf = (item: StarterSkill, { scope, name, description }: SkillEntry): boolean => description === item.description || (scope === 'user' && name === item.id);
+
+/** The ready skills the user does not have yet, on or off. No agent is told about one that a link leads out of its project. */
+export const readySkills = (skills: readonly SkillEntry[]): StarterSkill[] => {
+  const own = skills.filter(({ problems }) => problems.every(({ code }) => code !== 'leadsOutside'));
+  return STARTER_SKILLS.filter((item) => !own.some((entry) => isMadeOf(item, entry)));
+};
+
+/** The ready skill this one still is by its name and its description, which are for the agent and in English. */
+export const starterOf = (entry: SkillEntry): StarterSkill | undefined =>
+  STARTER_SKILLS.find((item) => item.id === entry.name && item.description === entry.description);
 
 async function readSkills(projectId: string | null): Promise<Pick<OwnItems, 'skills' | 'skillTexts'>> {
   const skills = await window.mc.skills.list(projectId ?? undefined);
@@ -46,30 +56,16 @@ export function useOwnItems(projectId: string | null): OwnItems | null {
     };
     const agents = reader(async () => ({ agents: await window.mc.catalog.list(projectId ?? undefined) }), { agents: [] });
     const skills = reader(() => readSkills(projectId), { skills: [], skillTexts: [] });
-    const workflows = reader(async () => ({ workflows: projectId ? await window.mc.workflows.list(projectId) : [] }), { workflows: [] });
-    for (const read of [agents, skills, workflows]) read();
-    const offs = [window.mc.on('catalog:changed', agents), window.mc.on('skills:changed', skills), window.mc.on('routines:changed', workflows)];
+    for (const read of [agents, skills]) read();
+    const offs = [window.mc.on('catalog:changed', agents), window.mc.on('skills:changed', skills)];
     return () => {
       isLive = false;
       for (const off of offs) off();
     };
   }, [projectId]);
-  const { agents, skills, skillTexts, workflows } = state.projectId === projectId ? state.own : {};
-  return agents && skills && skillTexts && workflows ? { agents, skills, skillTexts, workflows } : null;
+  const { agents, skills, skillTexts } = state.projectId === projectId ? state.own : {};
+  return agents && skills && skillTexts ? { agents, skills, skillTexts } : null;
 }
-
-const isSkillOf = (item: StarterSkill) => ({ entry, text }: OwnSkill): boolean => text.trim() === withSkillName(item.text, entry.name).trim();
-
-/** The agents are told about it: it is turned on, and no link leads it out of its project. */
-const isUsable = ({ enabled, problems }: SkillEntry): boolean => enabled && problems.every(({ code }) => code !== 'leadsOutside');
-
-/** The skill with the same text that the agents can use, whatever its name; `scope`: only one of that place. */
-export const addedSkill = (item: StarterSkill, own: OwnItems, scope?: SkillScope): SkillEntry | undefined =>
-  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => isUsable(entry) && (scope === undefined || entry.scope === scope))?.entry;
-
-/** The same skill in that place, turned off. */
-export const disabledSkill = (item: StarterSkill, own: OwnItems, scope: SkillScope): SkillEntry | undefined =>
-  own.skillTexts.filter(isSkillOf(item)).find(({ entry }) => !entry.enabled && entry.scope === scope)?.entry;
 
 /** What an agent of the gallery finds under the name of a skill it needs. */
 export type NeededSkill = 'new' | 'same' | 'own' | 'disabled';

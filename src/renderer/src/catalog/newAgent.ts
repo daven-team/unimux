@@ -104,10 +104,15 @@ const LETTERS: Readonly<Record<string, string>> = { ł: 'l', đ: 'd', ð: 'd', �
 const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)$/;
 const MAX_FILE_NAME = 64;
 
-/** The name of the file for the name people read, one no agent has yet: `Łódź: przegląd!` is `lodz-przeglad`. */
-export function fileNameOf(name: string, taken: readonly string[]): string {
+/** A name people read as small letters, digits and hyphens: `Łódź: przegląd!` is `lodz-przeglad`. Empty when it has none of them. */
+export function plainName(name: string): string {
   const plain = name.toLowerCase().replace(/[łđðøßæœþı]/g, (letter) => LETTERS[letter]).normalize('NFD').replace(/\p{M}/gu, '');
-  const words = plain.replace(/[^a-z0-9]+/g, '-').slice(0, MAX_FILE_NAME).replace(/^-+|-+$/g, '') || 'agent';
+  return plain.replace(/[^a-z0-9]+/g, '-').slice(0, MAX_FILE_NAME).replace(/^-+|-+$/g, '');
+}
+
+/** The name of the file for the name people read, one no agent has yet. */
+export function fileNameOf(name: string, taken: readonly string[]): string {
+  const words = plainName(name) || 'agent';
   const file = DEVICE.test(words) ? `agent-${words}` : words;
   return taken.includes(file) ? copyName(file, taken) : file;
 }

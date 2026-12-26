@@ -94,8 +94,8 @@ export async function edit(page) {
 
   // A new prompt with a name typed over the default one (the seed's language is Polish).
   await click(page, tid('library-new'));
-  const item = `[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((el) => el.textContent.trim() === 'Nowy prompt')`;
-  await until(page, `!!${item}`, 'the menu item "Nowy prompt"');
+  const item = `[...document.querySelectorAll(${js(tid('context-menu-item'))})].find((el) => el.textContent.trim() === 'Prompt')`;
+  await until(page, `!!${item}`, 'the menu item "Prompt"');
   await page.evaluate(`${item}.click()`);
   const name = `${EDITOR}[data-kind="prompt"] input[aria-label="Nazwa"]`;
   await until(page, present(name), 'the name field of the new prompt');

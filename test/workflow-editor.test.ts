@@ -563,9 +563,10 @@ describe('Workflows page', () => {
     await show([]);
     expect($('workflows-empty')).not.toBeNull();
     for (const link of ['workflows-gallery', 'workflows-empty-gallery']) {
-      store.setUi({ railView: 'workflows' });
       await click(link);
-      expect(store.getUi().railView).toBe('gallery');
+      await vi.waitFor(async () => { await settle(); expect($('shelf')).not.toBeNull(); }, 20000);
+      expect(store.getUi().railView).toBe('workflows');
+      await click('shelf-close');
     }
     await click('workflow-new');
     expect($('workflow-editor')).not.toBeNull();

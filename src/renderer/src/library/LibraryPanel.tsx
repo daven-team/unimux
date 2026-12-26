@@ -1,13 +1,13 @@
 // The Library (1.3.0): notes and prompts in one list, a tab of the right panel, behind the `library` switch until
-// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and the order beside it, the chips (kind, pinned, this project), the
-// order, the tag chips and the cards; the item open in the column shows its editor in place of the list. A prompt card sends
+// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and "..." (the order) beside it, the kind, the most used
+// tags and the cards; the item open in the column shows its editor in place of the list. A prompt card sends
 // itself to the active cell, in Agent mode to the chat (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
 // the list moves it among the items of its own kind (only in the user's own order); .md and .txt files dropped on the panel
 // become notes.
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   findLibraryItem, libraryItems, libraryTagCounts, moveLibraryItem, parseLibraryQuery, toggleLibraryPin, visibleLibrary,
-  type LibraryFields, type LibraryFilter, type LibraryItem, type LibraryKind,
+  type LibraryFields, type LibraryItem, type LibraryKind,
 } from '../../../shared/library';
 import type { NoteSort } from '../../../shared/noteTools';
 import type { DropEdge } from '../../../shared/state';
@@ -16,6 +16,7 @@ import { shortcutText, useShortcutText } from '../shortcuts';
 import { useFeature } from '../features';
 import { closeRight } from '../shell/rightPanelStore';
 import { openGallery } from '../starterGallery/openGallery';
+import { ShelfHost } from '../starterGallery/ShelfHost';
 import { getS, update, useStore } from '../store';
 import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
 import { SNIPPET_MIME } from '../components/CellView';
@@ -26,6 +27,7 @@ import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
+import { MoreButton } from '../ui/MoreButton';
 import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -42,10 +44,11 @@ import './library.css';
 
 /** A card dragged within the list carries its id under this type (a cell takes the SNIPPET_MIME text instead). */
 const LIBRARY_MIME = 'application/x-mc-library-item';
-/** The list draws at most this many cards (a search or a chip narrows it). */
+/** The list draws at most this many cards (a search or a kind narrows it). */
 export const LIBRARY_SHOWN_MAX = 500;
-/** Tag chips above the list. */
-const TAGS_SHOWN = 14;
+/** Tag chips above the list, the most used ones; a single tag has nothing to tell apart. */
+const TAGS_SHOWN = 5;
+const TAGS_FROM = 2;
 /** The relative times of the cards follow the clock at this pace. */
 const CLOCK_MS = 60_000;
 
@@ -92,9 +95,7 @@ export function LibraryPanel() {
   const notes = useStore((st) => st.s.notes);
   const snippets = useStore((st) => st.s.snippets);
   const projectId = useStore((st) => st.s.activeProjectId);
-  const { openId, rename, fresh, cursor, seq, query, filter: chosenFilter, sort } = useLibraryUi();
-  // "Ten projekt" exists only with an active project; without one the list shows everything.
-  const filter: LibraryFilter = chosenFilter === 'project' && !projectId ? 'all' : chosenFilter;
+  const { openId, rename, fresh, cursor, seq, query, filter, sort } = useLibraryUi();
   const [drag, setDrag] = useState<DragState | null>(null);
   const [over, setOver] = useState<OverState | null>(null);
   const [fileDrop, setFileDrop] = useState(false);
@@ -118,7 +119,7 @@ export function LibraryPanel() {
     return map;
   }, [items]);
   const parsed = useMemo(() => parseLibraryQuery(query), [query]);
-  // Everything this project sees (for the empty state and the tag chips), then the list as the search and the chip narrow it.
+  // Everything this project sees (for the empty state and the tag chips), then the list as the search and the kind narrow it.
   const scoped = useMemo(
     () => visibleLibrary(items, { query: '', filter: 'all', sort: 'manual', projectId, locale: language, max: Number.POSITIVE_INFINITY }),
     [items, projectId, language],
@@ -128,7 +129,10 @@ export function LibraryPanel() {
     [items, query, filter, sort, projectId, language],
   );
   const shown = useMemo(() => matching.slice(0, LIBRARY_SHOWN_MAX), [matching]);
-  const tags = useMemo(() => libraryTagCounts(scoped).slice(0, TAGS_SHOWN), [scoped]);
+  const tags = useMemo(() => {
+    const counts = libraryTagCounts(scoped);
+    return counts.length >= TAGS_FROM ? counts.slice(0, TAGS_SHOWN) : [];
+  }, [scoped]);
   const canReorder = sort === 'manual';
   // The open item, while it is still there and belongs to this project (another project's item or a deleted one closes it).
   const opened = useMemo(() => {
@@ -241,20 +245,16 @@ export function LibraryPanel() {
 
   const hasGallery = useFeature('agentMode');
   const newItems = (): MenuItem[] => [
-    { id: 'note', label: tr('Nowa notatka'), icon: 'note-blank', onSelect: () => createNote() },
-    { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
-    { id: 'meeting', label: tr('Spotkanie'), icon: 'people', onSelect: () => createNote('meeting') },
-    { id: 'checklist', label: tr('Lista zadań'), icon: 'checklist', onSelect: () => createNote('checklist') },
-    { id: 'prompt', label: tr('Nowy prompt'), icon: 'snippet', onSelect: () => { createPrompt(); } },
-    ...(hasGallery ? [{ id: 'gallery', label: tr('Prompty z galerii'), icon: 'layout' as const, testId: 'library-new-gallery', onSelect: () => openGallery('prompts') }] : []),
-    ...(projectId ? [
-      { separator: true } as const,
-      { id: 'note-project', label: tr('Nowa notatka tylko w tym projekcie'), icon: 'note' as const, onSelect: () => createNote(null, projectId) },
-      { id: 'prompt-project', label: tr('Nowy prompt tylko w tym projekcie'), icon: 'snippet' as const, onSelect: () => { createPrompt(projectId); } },
-    ] : []),
-    { separator: true },
+    { id: 'note', label: tr('Notatka'), icon: 'note-blank', onSelect: () => createNote() },
+    { id: 'prompt', label: tr('Prompt'), icon: 'snippet', onSelect: () => { createPrompt(); } },
     { id: 'capture', label: tr('Z zaznaczonego tekstu'), icon: 'capture', shortcut: shortcutText('notes.capture') || undefined, onSelect: captureSelectionToNote },
-    { id: 'import', label: tr('Importuj pliki .md…'), icon: 'import', onSelect: pickNoteFiles },
+    ...(hasGallery ? [{ id: 'gallery', label: tr('Gotowe prompty'), icon: 'layout' as const, testId: 'library-new-gallery', onSelect: () => openGallery('prompts') }] : []),
+    { id: 'more', label: tr('Więcej'), testId: 'library-new-more', submenu: [
+      { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
+      { id: 'meeting', label: tr('Spotkanie'), icon: 'people', onSelect: () => createNote('meeting') },
+      { id: 'checklist', label: tr('Lista zadań'), icon: 'checklist', onSelect: () => createNote('checklist') },
+      { id: 'import', label: tr('Importuj pliki .md…'), icon: 'import', onSelect: pickNoteFiles },
+    ] },
   ];
   const sortItems = (): MenuItem[] => [
     { header: tr('Kolejność') },
@@ -287,13 +287,8 @@ export function LibraryPanel() {
     { value: 'all' as const, label: tr('Wszystko'), testId: 'library-filter-all' },
     { value: 'notes' as const, label: tr('Notatki'), testId: 'library-filter-notes' },
     { value: 'prompts' as const, label: tr('Prompty'), testId: 'library-filter-prompts' },
-    { value: 'pinned' as const, label: tr('Przypięte'), testId: 'library-filter-pinned' },
-    ...(projectId ? [{ value: 'project' as const, label: tr('Ten projekt'), testId: 'library-filter-project' }] : []),
   ];
-  const pinnedCount = shown.filter((f) => f.pinned).length;
   const clearFilters = () => { setLibraryQuery(''); setLibraryFilter('all'); search.current?.focus(); };
-
-  const addButton = <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')} onClick={(e) => openMenuAt(e.currentTarget, newItems())} />;
 
   let body;
   if (opened) {
@@ -301,12 +296,11 @@ export function LibraryPanel() {
     body = <LibraryEditor key={id} item={opened} variant="panel" rename={rename} fresh={fresh} cursor={cursor} focusSeq={seq} onBack={closeLibraryItem} />;
   } else if (!scoped.length) {
     body = (
-      <EmptyState testId="library-empty" className="lib-empty" icon="library" title={tr('Biblioteka jest pusta')}
-        description={tr('Notatki i prompty, zawsze pod ręką, obok terminali.')}
+      <EmptyState testId="library-empty" className="lib-empty" icon="library" title={tr('Miejsce na notatki i prompty')}
+        description={tr('Kliknij prompt, a trafi do rozmowy.')}
         actions={<>
-          <Button testId="library-empty-note" size="sm" icon="note-blank" onClick={() => createNote()}>{tr('Nowa notatka')}</Button>
-          <Button testId="library-empty-prompt" size="sm" icon="snippet" onClick={() => { createPrompt(); }}>{tr('Nowy prompt')}</Button>
-          {hasGallery && <Button testId="library-empty-gallery" size="sm" icon="layout" onClick={() => openGallery('prompts')}>{tr('Prompty z galerii')}</Button>}
+          <Button testId="library-empty-note" variant="primary" onClick={() => createNote()}>{tr('Nowa notatka')}</Button>
+          {hasGallery && <Button testId="library-empty-gallery" variant="link" onClick={() => openGallery('prompts')}>{tr('Gotowe prompty')}</Button>}
         </>} />
     );
   } else {
@@ -314,10 +308,9 @@ export function LibraryPanel() {
       <>
         <PanelToolbar className="lib-toolbar">
           <SearchField ref={search} testId="library-search" className="lib-search" aria-label={tr('Szukaj w bibliotece')}
-            placeholder={tr('Szukaj, #tag albo typ:prompt')} value={query} onChange={setLibraryQuery} />
-          {addButton}
-          <IconButton testId="library-sort" icon="sort" size="sm" label={tr('Kolejność')} pressed={sort !== 'manual'}
-            onClick={(e) => openMenuAt(e.currentTarget, sortItems())} />
+            placeholder={tr('Szukaj')} value={query} onChange={setLibraryQuery} />
+          <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, newItems())} />
+          <MoreButton testId="library-sort" size="sm" items={sortItems()} />
         </PanelToolbar>
         <div className="lib-filters">
           <SegmentedControl testId="library-filter" size="sm" ariaLabel={tr('Biblioteka')} value={filter} options={filterOptions} onChange={setLibraryFilter} />
@@ -354,22 +347,16 @@ export function LibraryPanel() {
             endDrag();
           }}
         >
-          {shown.map((f, i) => {
+          {shown.map((f) => {
             const key = itemKey(f);
             const item = itemOf.get(key);
             if (!item) return null;
             const h = handlersFor(f);
-            const section = pinnedCount > 0 && (i === 0 || (i === pinnedCount && pinnedCount < shown.length))
-              ? <div className="lib-section">{i === 0 ? <><Icon name="pin" size={12} />{tr('Przypięte')}</> : tr('Pozostałe')}</div>
-              : null;
             const dragging = drag?.id === f.id && drag.kind === f.kind;
             return (
-              <Fragment key={key}>
-                {section}
-                <LibraryCard item={item} fields={f} terms={parsed.terms} activeTags={parsed.tags} now={now}
-                  dragging={dragging} drop={over?.key === key && !dragging ? over.edge : null}
-                  onActivate={h.onActivate} onEdit={h.onEdit} onTogglePin={h.onTogglePin} onTag={h.onTag} onMenu={h.onMenu} drag={h.drag} />
-              </Fragment>
+              <LibraryCard key={key} item={item} fields={f} terms={parsed.terms} activeTags={parsed.tags} now={now}
+                dragging={dragging} drop={over?.key === key && !dragging ? over.edge : null}
+                onActivate={h.onActivate} onEdit={h.onEdit} onTogglePin={h.onTogglePin} onTag={h.onTag} onMenu={h.onMenu} drag={h.drag} />
             );
           })}
           {shown.length > 0 && <div className={cx('lib-list-end', over?.key === null && 'is-drop')} aria-hidden="true" />}
@@ -379,22 +366,23 @@ export function LibraryPanel() {
             </div>
           )}
         </PanelList>
-        {hasGallery && filter === 'prompts' && (
-          <div className="lib-gallery"><Button variant="link" size="sm" testId="library-gallery" onClick={() => openGallery('prompts')}>{tr('Prompty z galerii')}</Button></div>
-        )}
       </>
     );
   }
 
   return (
-    <div data-testid="library-panel" className={cx('lib-panel', fileDrop && 'is-file-drop')} onContextMenu={backgroundMenu} {...fileDropProps}>
-      {body}
-      {fileDrop && (
-        <div className="lib-drop-hint" aria-hidden="true">
-          <Icon name="import" size={20} />
-          <span>{tr('Upuść pliki .md lub .txt, aby dodać je jako notatki')}</span>
-        </div>
-      )}
-    </div>
+    <>
+      <div data-testid="library-panel" className={cx('lib-panel', fileDrop && 'is-file-drop')} onContextMenu={backgroundMenu} {...fileDropProps}>
+        {body}
+        {fileDrop && (
+          <div className="lib-drop-hint" aria-hidden="true">
+            <Icon name="import" size={20} />
+            <span>{tr('Upuść pliki .md lub .txt, aby dodać je jako notatki')}</span>
+          </div>
+        )}
+      </div>
+      {/* Beside the panel, whose menu and drop zone would take what happens in the dialog. */}
+      <ShelfHost kind="prompts" />
+    </>
   );
 }

@@ -193,7 +193,7 @@ try {
   }
 
   // 3. The chips.
-  for (const [filter, want] of [['notes', 3], ['prompts', 3], ['pinned', 1], ['project', 1], ['all', 6]]) {
+  for (const [filter, want] of [['notes', 3], ['prompts', 3], ['all', 6]]) {
     if (!(await click(tid(`library-filter-${filter}`)))) throw new Error(`library-filter-${filter} is missing`);
     await until(`document.querySelectorAll(${js(CARDS)}).length === ${want}`, `filter ${filter} shows ${want} cards`).catch(async () => {
       throw new Error(`filter ${filter} shows ${await count(CARDS)} cards, expected ${want}`);
@@ -296,8 +296,7 @@ try {
   await until(`!!document.querySelector(${js(tid('titlebar-right-panel'))})`, 'the title bar', 60000);
   await openRight(page, 'library');
   await until(`!!document.querySelector(${js(tid('library-empty'))})`, 'library-empty');
-  expect('library-empty offers a new note and a new prompt',
-    (await count(`${tid('library-empty')} ${tid('library-empty-note')}`)) === 1 && (await count(`${tid('library-empty')} ${tid('library-empty-prompt')}`)) === 1);
+  expect('library-empty offers a new note first', (await ev(`document.querySelector(${js(`${tid('library-empty')} button`)})?.dataset.testid`)) === 'library-empty-note');
   await shot('library-empty');
   await quit();
 

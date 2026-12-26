@@ -1,28 +1,18 @@
 /** What the skills page shows of the skills, and how the text of one is made. */
+import type { CatalogProblem } from '../../../shared/catalog';
 import type { ProviderId } from '../../../shared/providers';
 import { settingsSearchMatches } from '../../../shared/settingsSearch';
 import { parseSkillRef, type MirrorState, type SkillEntry, type SkillScope } from '../../../shared/skills';
 
 const SCOPES: readonly SkillScope[] = ['project', 'user'];
 
-/** The skills of the project, then those of the user; a scope without a match is left out. */
-export function groupSkills(entries: SkillEntry[], query: string): { scope: SkillScope; items: SkillEntry[] }[] {
-  const found = entries.filter((entry) => settingsSearchMatches(`${entry.name} ${entry.description}`, query));
-  return SCOPES.map((scope) => ({ scope, items: found.filter((entry) => entry.scope === scope) })).filter((group) => group.items.length > 0);
-}
+/** What the page calls a skill, and what it says about it. */
+export interface SkillWords { title: string; about: string }
 
-export interface SkillBadge { provider: ProviderId; state: 'reads' | 'modified' | 'kept' | 'missing' }
-
-/** The providers that load the skill, then those that should but do not. An unchanged old copy still counts as read. */
-export function badgesOf(entry: SkillEntry): SkillBadge[] {
-  const stateOf = (provider: ProviderId, isRead: boolean): SkillBadge['state'] => {
-    const status = entry.mirrors.find((mirror) => mirror.provider === provider)?.status;
-    if (status === 'modifiedLocally') return 'modified';
-    if (status === 'kept') return 'kept';
-    return isRead ? 'reads' : 'missing';
-  };
-  const others = entry.mirrors.map((mirror) => mirror.provider).filter((provider) => !entry.readBy.includes(provider));
-  return [...entry.readBy.map((provider) => ({ provider, state: stateOf(provider, true) })), ...others.map((provider) => ({ provider, state: stateOf(provider, false) }))];
+/** The skills of the project, then those of the user. `wordsOf`: what the user reads there, so that is found too. */
+export function shownSkills(entries: readonly SkillEntry[], query: string, wordsOf: (entry: SkillEntry) => SkillWords): SkillEntry[] {
+  const isFound = (entry: SkillEntry) => settingsSearchMatches(Object.values(wordsOf(entry)).concat(entry.name, entry.description).join(' '), query);
+  return SCOPES.flatMap((scope) => entries.filter((entry) => entry.scope === scope && isFound(entry)));
 }
 
 /** A copy that differs from the skill, with every provider that reads it. */
@@ -40,6 +30,12 @@ export function copiesOf(entry: SkillEntry): SkillCopy[] {
   return copies;
 }
 
+/** The copies somebody changed: only a person can say which version counts. */
+export const changedCopies = (entry: SkillEntry): SkillCopy[] => copiesOf(entry).filter((copy) => copy.status === 'modifiedLocally');
+
+/** What keeps a skill from working. That a provider gets a path to it instead is only a fact. */
+export const realProblems = (entry: SkillEntry): CatalogProblem[] => entry.problems.filter(({ code }) => code !== 'notReadByProvider');
+
 /** Whether a ref leads to the skill; one in a folder with a wrong name can only be shown. */
 export const isReachable = (entry: SkillEntry): boolean => parseSkillRef(entry.skillRef) !== null;
 
@@ -48,6 +44,20 @@ export const editableSkill = (entry: SkillEntry): boolean => isReachable(entry) 
 
 /** Whether `name` may be the name of a skill. */
 export const isSkillName = (name: string): boolean => parseSkillRef(`user:${name}`) !== null;
+
+const MAX_DESCRIPTION = 1024;
+
+/** By what an agent tells when it needs the skill: the first paragraph of the instructions, a heading only when there is nothing else. */
+export function descriptionFrom(body: string): string {
+  const plain = body.split(/\n\s*\n/).flatMap((part) => {
+    const lines = part.split('\n').map((line) => line.trim()).filter(Boolean);
+    const words = lines.filter((line) => !line.startsWith('#'));
+    return (words.length > 0 ? [{ isHeading: false, lines: words }] : lines.length > 0 ? [{ isHeading: true, lines }] : []);
+  });
+  const first = plain.find(({ isHeading }) => !isHeading) ?? plain[0];
+  const text = (first?.lines ?? []).map((line) => line.replace(/^(?:#+|[-*]|\d+[.)])\s+/, '')).join(' ');
+  return [...text].slice(0, MAX_DESCRIPTION).join('').trim();
+}
 
 /** A whole `SKILL.md`. A text in JSON quotes is YAML too, whatever is in it. */
 export const newSkillText = (name: string, description: string, body: string): string =>

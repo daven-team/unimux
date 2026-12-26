@@ -1,4 +1,4 @@
-// The gallery: ready agents, skills, prompts and workflows. Their long texts are content (starterGallery/content), not here.
+// The ready things: agents, skills, prompts and workflows. Their long texts are content (starterGallery/content), not here.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const galleryMessages = {
   // Titles and lines of the agents.
@@ -51,15 +51,12 @@ export const galleryMessages = {
   'Notatki wydania z historii git': ['Release notes from the git history', 'Versionshinweise aus dem Git-Verlauf', 'Notas de versión del historial de git', 'Notes de version tirées de l\'historique git', 'Notas de versão do histórico do git'],
   'Agent zbiera zmiany od ostatniego wydania i pisze notatki, a Ty je zatwierdzasz.': ['An agent collects the changes since the last release and writes the notes, and you approve them.', 'Ein Agent sammelt die Änderungen seit dem letzten Release und schreibt die Hinweise, und du gibst sie frei.', 'Un agente reúne los cambios desde la última versión y escribe las notas, y tú las apruebas.', 'Un agent rassemble les changements depuis la dernière version et écrit les notes, et vous les approuvez.', 'Um agente reúne as alterações desde a última versão e escreve as notas, e o utilizador aprova-as.'],
 
-  // The page.
-  'Galeria': ['Gallery', 'Galerie', 'Galería', 'Galerie', 'Galeria'],
-  'Szukaj w galerii': ['Search the gallery', 'Galerie durchsuchen', 'Buscar en la galería', 'Rechercher dans la galerie', 'Pesquisar na galeria'],
+  // A row of a list.
   'Zobacz': ['View', 'Ansehen', 'Ver', 'Voir', 'Ver'],
   'Już dodane': ['Already added', 'Schon hinzugefügt', 'Ya añadido', 'Déjà ajouté', 'Já adicionado'],
 
   // The preview of an item.
   'unimux zapisze też kopie wszystkich Twoich umiejętności dla {providers}, także w folderach projektów, które mają własne umiejętności.': ['unimux also writes copies of all your skills for {providers}, in the folders of projects with skills of their own too.', 'unimux schreibt auch Kopien aller deiner Skills für {providers}, auch in die Ordner von Projekten mit eigenen Skills.', 'unimux también guarda copias de todas tus habilidades para {providers}, también en las carpetas de los proyectos con habilidades propias.', 'unimux enregistre aussi des copies de toutes vos compétences pour {providers}, y compris dans les dossiers des projets qui ont les leurs.', 'O unimux também guarda cópias de todas as suas habilidades para {providers}, incluindo nas pastas dos projetos com habilidades próprias.'],
-  'Masz już tę umiejętność, ale jest wyłączona. Włącz ją na stronie Umiejętności albo dodaj drugą.': ['You have this skill already, but it is turned off. Enable it on the Skills page or add a second one.', 'Du hast diesen Skill schon, aber er ist ausgeschaltet. Schalte ihn auf der Seite Skills ein oder füge einen zweiten hinzu.', 'Ya tienes esta habilidad, pero está desactivada. Actívala en la página Habilidades o añade una segunda.', 'Vous avez déjà cette compétence, mais elle est désactivée. Activez-la sur la page Compétences ou ajoutez-en une deuxième.', 'Já tem esta habilidade, mas está desativada. Ative-a na página Habilidades ou adicione uma segunda.'],
   'Zawsze folder projektu, bo sprawdza zmiany, których nie ma w commicie.': ['Always the project folder, because it checks changes that are not committed.', 'Immer der Projektordner, weil er Änderungen prüft, die nicht im Commit sind.', 'Siempre la carpeta del proyecto, porque revisa cambios que no están en un commit.', 'Toujours le dossier du projet, car il vérifie des changements qui ne sont pas dans un commit.', 'Sempre a pasta do projeto, porque verifica alterações que não estão num commit.'],
   'co agent ma zrobić i po czym poznasz, że jest gotowe': ['what the agent has to do and how you will know that it is done', 'was der Agent tun soll und woran du erkennst, dass es fertig ist', 'qué debe hacer el agente y cómo sabrás que está terminado', 'ce que l\'agent doit faire et comment vous saurez que c\'est terminé', 'o que o agente deve fazer e como vai saber que está pronto'],
   'tag albo commit, od którego zacząć; puste = od ostatniego tagu': ['the tag or commit to begin at; empty = the latest tag', 'der Tag oder Commit, bei dem es beginnt; leer = ab dem letzten Tag', 'la etiqueta o el commit desde donde empezar; vacío = la última etiqueta', 'le tag ou le commit où commencer ; vide = le dernier tag', 'a etiqueta ou o commit onde começar; vazio = a última etiqueta'],
@@ -73,8 +70,4 @@ export const galleryMessages = {
 
   // The editor of a workflow.
   'Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie': ['Always work in the project folder, even while another run is open there', 'Immer im Projektordner arbeiten, auch wenn dort eine andere Ausführung offen ist', 'Trabajar siempre en la carpeta del proyecto, aunque haya otra ejecución abierta en ella', 'Toujours travailler dans le dossier du projet, même si une autre exécution y est ouverte', 'Trabalhar sempre na pasta do projeto, mesmo com outra execução aberta nela'],
-
-  // The ways to it.
-  'Zobacz gotowe w galerii': ['See ready ones in the gallery', 'Fertige in der Galerie ansehen', 'Ver las opciones listas en la galería', 'Voir ceux de la galerie', 'Ver os prontos na galeria'],
-  'Prompty z galerii': ['Prompts from the gallery', 'Prompts aus der Galerie', 'Prompts de la galería', 'Prompts de la galerie', 'Prompts da galeria'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -106,10 +106,10 @@ describe('the palette in 1.3.0', () => {
     await press(input(), 'Enter');
     expect([store.getUi().railView, mode(), store.getUi().palette]).toEqual(['schedule', 'cli', false]);
     await act(async () => { store.setUi({ palette: true }); });
-    await search('galeria');
-    expect(row('Galeria').textContent).toContain('W trybie Agent');
+    await search('umiejętności');
+    expect(row('Umiejętności').textContent).toContain('W trybie Agent');
     await press(input(), 'Enter');
-    expect([store.getUi().railView, mode()]).toEqual(['gallery', 'agent']);
+    expect([store.getUi().railView, mode()]).toEqual(['skills', 'agent']);
   });
 
   it('names the tools of the rail panels and the others pages, the panels first', async () => {
@@ -122,7 +122,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Galeria', 'Serwery MCP']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Harmonogram', 'Przepływy pracy', 'Umiejętności', 'Serwery MCP']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 
@@ -326,9 +326,9 @@ describe('the palette in 1.3.0', () => {
     flags.on = {};
     const asked = [chatList, providers, catalog].map((f) => f.mock.calls.length);
     await open();
-    for (const query of ['harmonogram', 'pulpit', 'wątki', 'galeria', 'użycie', 'napraw', 'nowy czat', 'umiejętności', 'tryb agent']) {
+    for (const query of ['harmonogram', 'pulpit', 'wątki', 'użycie', 'napraw', 'nowy czat', 'umiejętności', 'tryb agent']) {
       await search(query);
-      expect(titles().filter((t) => /^(Harmonogram|Pulpit|Galeria|Użycie|Napraw|Nowy czat|Umiejętności|Tryb Agent)/.test(t!)), query).toEqual([]);
+      expect(titles().filter((t) => /^(Harmonogram|Pulpit|Użycie|Napraw|Nowy czat|Umiejętności|Tryb Agent)/.test(t!)), query).toEqual([]);
     }
     expect([chatList, providers, catalog].map((f) => f.mock.calls.length)).toEqual(asked);
     await search('serwery mcp');

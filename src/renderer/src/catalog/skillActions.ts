@@ -1,14 +1,13 @@
 /** The list of skills, and what the page and the editor do with one. */
 import { useCallback, useEffect, useState } from 'react';
-import type { CatalogErrorCode, CatalogProblem } from '../../../shared/catalog';
+import type { CatalogErrorCode, CatalogProblem, CatalogResult } from '../../../shared/catalog';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry } from '../../../shared/skills';
-
 import { tr } from '../i18n';
 import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
-import { moveToBin } from './agentActions';
+import { moveToBin, request } from './agentActions';
 import { ERRORS, problemText } from './problemText';
 import { readAgentNames } from './useAgentNames';
 
@@ -59,12 +58,20 @@ export function useSkills(projectId: string | null): { skills: SkillEntry[] | nu
   return { skills, failed: state.failed, reload };
 }
 
-/** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. */
-export async function removeSkill(skill: SkillEntry, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
+/** Runs a change; one that worked shows through `skills:changed`. */
+export async function applyToSkill<T>(call: () => Promise<CatalogResult<T>>): Promise<({ ok: true } & T) | null> {
+  const result = await request(call);
+  if (result.ok) return result;
+  saySkillError(result.code);
+  return null;
+}
+
+/** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. `name`: what the user knows it by. */
+export async function removeSkill(skill: SkillEntry, name: string, confirm: (options: ConfirmOptions) => Promise<boolean>): Promise<boolean> {
   const folder = skill.path.replace(/[\\/][^\\/]*$/, '');
   const agents = await readAgentNames(skill.usedBy);
   const isWanted = await confirm({
-    title: tr('Usunąć umiejętność {name}?', { name: skill.name }),
+    title: tr('Usunąć umiejętność {name}?', { name }),
     message: [
       tr('Folder {path} trafi do kosza ze wszystkimi plikami.', { path: folder }),
       ...(agents.length > 0 ? [tr('Korzystają z niej agenci: {agents}.', { agents: [...new Set(agents)].join(', ') })] : []),

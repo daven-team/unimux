@@ -1,19 +1,10 @@
-/* The gallery: the page of cards, and the preview of one item. */
-.starter-gallery {
-  display: flex; flex: none; flex-direction: column; gap: var(--space-6); box-sizing: border-box; width: 100%; max-width: 960px; min-width: 0; margin: 0 auto;
-  padding: var(--space-7) var(--space-8); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
-}
-.starter-gallery__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
-.starter-gallery__title { flex: 1 0 auto; margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; }
-.starter-gallery__search { flex: 0 1 260px; }
-.starter-gallery__tabs { flex: none; }
-.starter-gallery__panel { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; }
-.starter-gallery__items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
-.starter-gallery__items > li { display: flex; min-width: 0; }
-.starter-gallery__card { flex: 1; }
-.starter-gallery__card > .ui-card__body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-5); padding-top: var(--space-2); }
-.starter-gallery__name { margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; }
-.starter-gallery__about { flex: 1; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+/* The ready things: the rows of a list, and the preview of one. */
+.starter-list.ui-panel-list { flex: none; padding: 0; overflow: visible; }
+.starter-row { min-height: var(--row-h-2); }
+.starter-row > .ui-item-actions { opacity: 1; }
+.starter-row .ui-item-title { font-weight: var(--weight-semibold); }
+.starter-shelf { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.starter-shelf__title { margin: 0; padding: 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; }
 
 .starter-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
 .starter-preview__body { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; line-height: 1.5; }

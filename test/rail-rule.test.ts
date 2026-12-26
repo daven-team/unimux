@@ -176,11 +176,12 @@ describe('a page takes the whole width', () => {
     expect(at()).toEqual([null, 'cli', 'files']);
     // Over other pages it is the mode of before the first one, and the panel comes back too.
     await click('rail-tile-ssh');
-    await run(() => { pins.openRailPage('usage'); pins.openRailPage('skills'); pins.openRailPage('gallery'); });
-    expect(at()).toEqual(['gallery', 'agent', null]);
+    await run(() => { pins.setRailPinned('agent', 'skills', false); pins.openRailPage('usage'); pins.openRailPage('workflows'); pins.openRailPage('skills'); });
+    expect(at()).toEqual(['skills', 'agent', null]);
     await click('rail-more');
-    await click('rail-more-gallery');
+    await click('rail-more-skills');
     expect(at()).toEqual([null, 'cli', 'ssh']);
+    await run(() => pins.setRailPinned('agent', 'skills', true));
     // The mode the user chooses on the page stays, also for the next page.
     await run(() => { pins.openRailPage('skills'); });
     await click('rail-tile-files');
@@ -198,7 +199,7 @@ describe('a page without a tile', () => {
 
   it.each(['cli', 'agent'])('is closed by its row under "...", which leaves a folded panel folded (%s)', async (mode) => {
     await run(() => modes.setAppMode(mode));
-    for (const id of ['usage', 'schedule', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills', 'gallery'] : [])]) {
+    for (const id of ['usage', 'schedule', 'workflows', 'mcpServers', ...(mode === 'agent' ? ['skills'] : [])]) {
       await click('rail-more');
       expect($(`rail-more-${id}`)!.textContent).not.toContain('Click again');
       await click(`rail-more-${id}`);
@@ -214,12 +215,12 @@ describe('a page without a tile', () => {
 
   it('has a row while it is in front in the other mode, where it cannot be pinned', async () => {
     await click('rail-more');
-    expect($('rail-more-gallery')).toBeNull();
+    expect($('rail-more-skills')).toBeNull();
     await click('rail-more');
-    await run(() => view.openRailView('gallery'));
+    await run(() => view.openRailView('skills'));
     await click('rail-more');
-    expect([!!$('rail-more-gallery'), $('rail-more-gallery-pin'), !!$('rail-more-usage-pin')]).toEqual([true, null, true]);
-    await click('rail-more-gallery');
+    expect([!!$('rail-more-skills'), $('rail-more-skills-pin'), !!$('rail-more-usage-pin')]).toEqual([true, null, true]);
+    await click('rail-more-skills');
     expect([page(), modes.getAppMode()]).toEqual([null, 'cli']);
   });
 

@@ -118,21 +118,42 @@ it('a head of the chat that keeps its buttons in a narrow view', () => {
   expect(at(440)).toMatch(/\.chat-head__agent,[^{]*\{ position: absolute; clip-path/);
 });
 
-it('leads to the prompts of the gallery from an empty library, its menu and the list of prompts', async () => {
+it('has the ready prompts one step from an empty library and in its plus, and its order under "..."', async () => {
   store.useStore.setState((st: any) => ({ s: { ...st.s, notes: [], snippets: [] } }));
   await open('library');
-  const follow = async (testId: string) => {
-    await run(() => store.setUi({ railView: null }));
-    await act(async () => { document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click(); });
-    return store.getUi().railView;
-  };
-  expect(await follow('library-empty-gallery')).toBe('gallery');
-  await act(async () => { store.update((s: any) => ({ ...s, snippets: [{ id: 's', name: 'Plan', text: 'x', autoSend: false }] })); });
-  await follow('library-new');
-  expect(await follow('library-new-gallery')).toBe('gallery');
-  expect(document.querySelector('[data-testid="library-gallery"]')).toBeNull();
-  await follow('library-filter-prompts');
-  expect(await follow('library-gallery')).toBe('gallery');
+  const loaded = () => vi.waitFor(async () => { await nextFrame(); expect(get('shelf')).not.toBeNull(); }, 20000);
+  expect([...get('library-empty')!.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Nowa notatka', 'Gotowe prompty']);
+  await click('library-empty-gallery');
+  await loaded();
+  await click('starter-add-plan-first');
+  expect(store.getS().snippets).toHaveLength(1);
+  expect(get('starter-add-plan-first')).toBeNull();
+  expect(get('starter-has-plan-first')).not.toBeNull();
+  expect(document.activeElement).toBe(get('starter-plan-first'));
+  await press(document.activeElement!, 'Escape');
+  expect(get('shelf')).toBeNull();
+  const items = () => [...document.querySelectorAll<HTMLElement>('.ui-menu [role^="menuitem"]')].map((el) => el.querySelector('.ui-menu-label')?.textContent ?? el.textContent);
+  await click('library-new');
+  expect(items()).toHaveLength(5);
+  await click('library-new-gallery');
+  await loaded();
+  expect(store.getUi().railView).toBeNull();
+  await press(get('starter-plan-first')!, 'Escape');
+  await click('library-sort');
+  await click('library-sort-name');
+  expect(document.querySelector('[data-testid="library-list"]')).not.toBeNull();
+}, 30000);
+
+it('shows at most five tags in the library, and none when there is one to choose', async () => {
+  const note = (id: string, tags: string[]) => ({ id, name: id, text: tags.map((tag) => `#${tag}`).join(' '), updatedAt: 1 });
+  store.useStore.setState((st: any) => ({ s: { ...st.s, snippets: [], notes: [note('a', ['one'])] } }));
+  await open('library');
+  const tags = () => document.querySelectorAll('[data-testid^="library-tag-"]').length;
+  expect(tags()).toBe(0);
+  await run(() => store.update((s: any) => ({ ...s, notes: [note('a', ['one', 'two'])] })));
+  expect(tags()).toBe(2);
+  await run(() => store.update((s: any) => ({ ...s, notes: [note('a', ['one', 'two', 'three', 'four', 'five', 'six'])] })));
+  expect(tags()).toBe(5);
 });
 
 it('names the branch and the folder of an agent that works in a worktree of its own', async () => {

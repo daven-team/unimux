@@ -3,7 +3,7 @@
 // answers `--version` (the newest one the skill folders are known for); the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
 //   1. "New skill" writes <project>/.claude/skills/deploy/SKILL.md and its copy where Codex reads skills;
-//   2. a copy edited on disk shows as changed locally, and "Keep" keeps it, also after the skill is saved again;
+//   2. a copy edited on disk shows in the row, and "Keep" keeps it, also after the skill is saved again;
 //   3. "Disable" moves the folder to .unimux-disabled-skills and "Enable" moves it back;
 //   4. "Delete" asks first, then removes the folder; the kept copy stays;
 //   5. a skill of the user is copied into the project under a name of its own;
@@ -133,28 +133,33 @@ try {
   await until(isShown('skills-page'), 'the skills page');
   await click('skill-new');
   await fill('skill-editor-name', 'deploy');
-  await fill('skill-editor-description', 'Use when: a release goes out.');
-  await write('Run the deploy script.');
+  await click('skill-editor-scope-project');
+  await fill('skill-editor-text', 'Use when: a release goes out.\n\nRun the deploy script.');
   await shot('skills-editor');
   await save();
   const first = read(join(SOURCE, 'SKILL.md'));
-  assert(first === '---\nname: deploy\ndescription: "Use when: a release goes out."\n---\n\nRun the deploy script.\n', 'a new skill is written to the project', first);
+  assert(first === '---\nname: deploy\ndescription: "Use when: a release goes out."\n---\n\nUse when: a release goes out.\n\nRun the deploy script.\n', 'a new skill is written to the project', first);
   assert(read(COPY) === first, 'Codex gets a copy where it reads skills', COPY);
-  await until(`${has(`skill-row-${ROW}`, 'Claude')} && ${has(`skill-row-${ROW}`, 'Codex')}`, 'the readers of the skill');
-  ok('the row says who reads the skill');
+  await until(isShown(`skill-row-${ROW}`), 'the row of the skill');
+  await click(`skill-row-${ROW}`);
+  await until(`${has('skill-editor-readers', 'Claude')} && ${has('skill-editor-readers', 'Codex')}`, 'the readers of the skill');
+  ok('the editor says who reads the skill');
+  await click('skill-editor-cancel');
 
   // 2. A copy edited outside.
   const edited = `${first}Only on Fridays.\n`;
   writeFileSync(COPY, edited);
   await sleep(2100); // The folders are looked at again at most every 2 s.
   await page.evaluate(`window.mc.skills.list('p').then(() => true)`);
-  await until(has(`skill-row-${ROW}`, 'changed locally'), 'the changed copy in the row');
-  ok('a copy edited on disk shows as changed locally');
+  await until(has(`skill-row-${ROW}`, 'Someone changed the copy for Codex.'), 'the changed copy in the row');
+  ok('a copy edited on disk shows in the row');
   await shot('skills-page');
+  await click(`skill-look-${ROW}`);
   await click(`skill-copy-keep-${ROW}-codex`);
-  await until(has(`skill-row-${ROW}`, 'kept as changed'), 'the kept copy in the row');
+  await until(`!(${isShown('skill-look')}) && !(${isShown(`skill-look-${ROW}`)})`, 'the row without a question');
   assert(read(COPY) === edited, '"Keep" leaves the copy as it is');
-  await click(`skill-edit-${ROW}`);
+  await click(`skill-row-${ROW}`);
+  await until(isShown(`skill-copy-replace-${ROW}`), 'the kept copy in the editor');
   await write('Tell the team.');
   await save();
   assert(read(join(SOURCE, 'SKILL.md')).includes('Tell the team.') && read(COPY) === edited, 'a later save leaves the kept copy alone');
@@ -179,9 +184,7 @@ try {
   // 5. A skill of the user in the project.
   await click('skill-new');
   await fill('skill-editor-name', 'lint');
-  await fill('skill-editor-description', 'Runs the linter.');
-  await click('skill-editor-scope-user');
-  await write('Run it.');
+  await fill('skill-editor-text', 'Runs the linter.');
   await save();
   assert(read(FOR_ME).startsWith('---\nname: lint\n'), 'a skill of the user is written to the Claude folder');
   await choose('user-lint', 'override');
