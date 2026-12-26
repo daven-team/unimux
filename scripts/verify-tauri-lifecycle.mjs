@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { connectPage, freePort, killTree, launchApp, readText, realProfileMarkers, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { tid } from './testids.mjs';
 
 const keep = process.argv.includes('--keep');
 const withHang = process.argv.includes('--hang');
@@ -61,6 +62,12 @@ const crashLines = () => (existsSync(crashLog) ? readText(crashLog).split('\n').
 const savedSetting = (key) => { try { return JSON.parse(readText(stateFile)).settings?.[key]; } catch { return undefined; } };
 const edit = (page, key, value) => page.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, settings: { ...s.settings, ${JSON.stringify(key)}: ${JSON.stringify(value)} } }))`);
 const setBusy = (page, busy) => page.evaluate(`(() => { const st = window.__mc.useStore.getState(); window.__mc.useStore.setState({ ui: { ...st.ui, statuses: { ...st.ui.statuses, 'cell-1': ${busy ? "'working'" : "'idle'"} } } }); })()`);
+/** Presses a button of the question on the screen, as the user does. The page may be gone before it answers. */
+async function press(page, testId) {
+  const button = `document.querySelector(${JSON.stringify(`${tid('dialog-confirm')} ${tid(testId)}`)})`;
+  await waitFor(page, `!!${button}`, 10000, testId);
+  await page.evaluate(`(${button}.click(), true)`).catch(() => undefined);
+}
 /** Waits until state.json is quiet (the renderer's own boot-time saves are done). */
 async function settle() {
   let before = readText(stateFile);
@@ -139,7 +146,7 @@ try {
     await sleep(4000);
     let lc = await bridge(page, 'lifecycle');
     check('the acknowledged question holds the quit past the 3 s ack', child.exitCode === null && lc.pending === true && lc.quitting === false);
-    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose(null, false)`);
+    await press(page, 'confirm-cancel');
     await sleep(3500);
     lc = await bridge(page, 'lifecycle');
     check('Cancel keeps the app running', child.exitCode === null && lc.pending === false && lc.quitting === false);
@@ -148,9 +155,10 @@ try {
     await bridge(page, 'close');
     await waitFor(page, `window.__mc.useStore.getState().ui.dialog?.kind === 'confirm'`, 10000, 'second question');
     const t0 = Date.now();
-    await page.evaluate(`window.__mc.useStore.getState().ui.dialog.onChoose('quit', false)`).catch(() => undefined);
+    await press(page, 'confirm-ok');
     const code = await waitExit(child, 25000);
     check('Quit winds down and exits 0', code === 0, `exit ${code} after ${Date.now() - t0} ms`);
+    if (code === null) throw new Error('the app still runs, so the next start would only be handed over to it');
     check('quit saves the last edit', savedSetting('fontSize') === 17);
     check('no save error in crash.log', !crashLines().some((l) => /could not be saved/.test(l)));
   }

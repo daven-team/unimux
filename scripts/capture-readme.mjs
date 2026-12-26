@@ -150,7 +150,7 @@ const libraryList = async () => { if (await evaluate(`!!document.querySelector($
 step('library', async () => {
   await evaluate(`${store}.update((st) => ({ ...st, ${LIBRARY_OPEN}, snippetsWidth: 360 }))`);
   await libraryList();
-  await until(`document.querySelectorAll(${js(`${tidStart('library-card-')}[data-kind="prompt"]`)}).length === 3 && !!document.querySelector(${js(tid('library-card-note-release'))})`, 'notes and prompts');
+  await until(`document.querySelectorAll(${js(`${tidStart('library-card-')}[data-kind="prompt"]`)}).length === 3 && !!document.querySelector(${js(tid('library-card-note-release'))})?.checkVisibility()`, 'notes and prompts');
   await parkMouse();
   await screenshot('library');
 });
