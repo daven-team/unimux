@@ -98,12 +98,13 @@ try {
   await app.click('[data-testid="dialog-db-connection-save"]');
   await app.until(`!!document.querySelector('[data-testid="db-connect-problem"]')`, 'the reason in the form', 30000);
   check(true, 'Połącz against an unreachable server says why in the form, which stays');
+  check(await ev(`!${rowByText('mysql unreachable')}`), 'a connection that never worked is not in the list');
+  // "Zapisz mimo to": the form goes, the connection stays; a click on it tries again and says so under it.
+  await app.click('[data-testid="db-save-anyway"]');
+  await app.until(`!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form closed');
   check((await readState(1)).dbConnections?.[0]?.kind === 'mysql', 'the connection is saved as kind mysql');
   await app.until(`!!${rowByText('mysql unreachable')}`, 'connection row');
   check(await ev(`!!${rowByText('mysql unreachable')}.querySelector('[data-testid="db-kind-icon"][data-kind="mysql"]')`), 'the tree shows the MySQL dolphin before any connect');
-  // The form goes, the connection stays; a click on it tries again and says so under it.
-  await ev(`document.querySelector('[data-testid="workspace-tabs"] [aria-selected="true"] [data-testid="tab-close"]').click()`);
-  await app.until(`!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form closed');
   await ev(`${rowByText('mysql unreachable')}.click()`);
   await app.until(`!!document.querySelector('[data-testid="db-node-status"] [data-state="error"]')`, 'connect error', 30000);
   check((await textOf('[data-testid="db-node-status"] [data-state="error"]')).startsWith('Nie udało się połączyć'), 'connecting to an unreachable server says so under the connection');

@@ -2,10 +2,10 @@
 // connection needs comes first, the rest waits under "Więcej". "Testuj" connects with the typed values; a login question of the
 // connection stands in the place of the fields until it is answered. A SQLite connection (1.0.6) is a file: its path (typed,
 // picked, or a new empty file). The password goes to the DB vault; the form only knows whether one is saved.
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DB_DEFAULT_PORT, DB_TLS_MODES, dbConnectionToDraft, dbTlsModeLabel, dbTlsWarning, fileBaseName, isSqlKind, validateDbDraft, type DbConnection, type DbConnectionDraft, type DbConnectionInput, type DbDraftField, type DbKind, type DbPasswordChange, type DbTestResult, type DbTlsMode } from '../../../../shared/db';
 import type { MessageKey } from '../../../../shared/i18n';
-import { withKind, type ConnectionEdit } from '../../db/connections';
+import { useConnectionForms, withKind, withTunnel, type ConnectionEdit } from '../../db/connections';
 import { dbErrorMessage, useDbStore } from '../../db/dbClient';
 import { useI18n } from '../../i18n';
 import { toast, useStore } from '../../store';
@@ -13,6 +13,7 @@ import { Button, Callout, Field, Icon, Input, Select, Switch } from '../../ui';
 import { DetailForm, FormMore, FormRow } from '../../ui/DetailForm';
 import { PictureChoice } from '../../ui/PictureChoice';
 import { Problem } from '../../ui/Problem';
+import type { Action } from '../../ui/types';
 import { DbKindIcon } from './DbKindIcon';
 import { DbLogin } from './DbLogin';
 import './dbForm.css';
@@ -36,7 +37,7 @@ const isSeldomUsed = (d: DbConnectionDraft): boolean => {
 };
 
 export interface DbConnectionFormProps {
-  /** The saved connection; absent until a new one is saved. */
+  /** The saved connection; absent for a new one. */
   connection?: DbConnection;
   edit: ConnectionEdit;
   onChange: (change: Partial<ConnectionEdit>) => void;
@@ -44,7 +45,7 @@ export interface DbConnectionFormProps {
   submitLabel: string;
   onSubmit: (value: DbConnectionInput, password: DbPasswordChange) => Promise<void>;
   /** What the press of the button ended with. */
-  problem?: string | null;
+  problem?: { text: string; action?: Action } | null;
 }
 
 export function DbConnectionForm({ connection, edit, onChange, isNew = false, submitLabel, onSubmit, problem }: DbConnectionFormProps) {
@@ -60,12 +61,18 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
   const [test, setTest] = useState<DbTestResult | null>(null);
   const { draft, password, clearPassword } = edit;
   const id = connection?.id;
+  const trying = useConnectionForms((st) => st.trying);
+  const opening = isNew ? trying : id;
+  // The first field has the focus when the form opens, not each time another kind brings its own fields.
+  const isFirstDrawn = useRef(true);
+  useEffect(() => { isFirstDrawn.current = false; }, []);
+  const autoFocus = isNew && isFirstDrawn.current;
   const isSaved = !!id && !!vault?.saved.includes(id) && !clearPassword;
   // The question of the connection that is tested, or that the button opens.
-  const asking = useDbStore((st) => (isTesting || isBusy ? Object.values(st.sessions).find((s) => st.prompts[s.id] && (isTesting ? s.test : !s.test && s.connectionId === id))?.id ?? null : null));
+  const asking = useDbStore((st) => (isTesting || isBusy ? Object.values(st.sessions).find((s) => st.prompts[s.id] && (isTesting ? s.test : !s.test && s.connectionId === opening))?.id ?? null : null));
   const set = (patch: Partial<DbConnectionDraft>): void => { onChange({ draft: { ...draft, ...patch } }); setTest(null); };
   const text = (field: 'host' | 'port' | 'sshDbHost' | 'sshDbPort' | 'user' | 'database' | 'dbIndex' | 'name' | 'group' | 'caPath' | 'statementTimeout' | 'path') => ({
-    testId: `db-field-${field}`, 'data-field': field, value: draft[field], onChange: (value: string) => set({ [field]: value }),
+    testId: `db-field-${field}`, 'data-field': field, value: draft[field], readOnly: isBusy, onChange: (value: string) => set({ [field]: value }),
   });
   const error = (field: DbDraftField): string | undefined => (errors[field] ? tr(errors[field]!) : undefined);
 
@@ -116,7 +123,7 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
           {dbErrorMessage(test.error, test.message, id, isFile ? 'sqlite' : undefined)}
         </Problem>}
     </div>
-  ) : problem ? <Problem testId="db-connect-problem">{problem}</Problem> : null;
+  ) : problem ? <Problem testId="db-connect-problem" action={problem.action}>{problem.text}</Problem> : null;
 
   let note: ReactNode = null;
   if (id && vault?.locked.includes(id)) note = tr('Nie można odczytać tego sekretu na tym komputerze. Usuń go i dodaj ponownie.');
@@ -137,22 +144,22 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
         problem={result}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.requestSubmit(); } }}
       >
-        {isNew && <DbKindChoice value={draft.kind} disabled={!!connection} onChange={(kind) => { onChange({ draft: withKind(draft, kind) }); setErrors({}); setTest(null); }} />}
+        {isNew && <DbKindChoice value={draft.kind} disabled={isBusy} onChange={(kind) => { onChange({ draft: withKind(draft, kind) }); setErrors({}); setTest(null); }} />}
         {isFile ? (
           <FormRow className="db-form-file">
-            <Field label={tr('Plik bazy')} error={error('path')}><Input {...text('path')} autoFocus={isNew} /></Field>
-            <Button data-action="sqlite-pick" onClick={() => void pickSqlite()}>{tr('Wybierz plik…')}</Button>
-            <Button variant="ghost" data-action="sqlite-new" onClick={() => void createSqlite(false)}>{tr('Nowy plik…')}</Button>
+            <Field label={tr('Plik bazy')} error={error('path')}><Input {...text('path')} autoFocus={autoFocus} /></Field>
+            <Button data-action="sqlite-pick" disabled={isBusy} onClick={() => void pickSqlite()}>{tr('Wybierz plik…')}</Button>
+            <Button variant="ghost" data-action="sqlite-new" disabled={isBusy} onClick={() => void createSqlite(false)}>{tr('Nowy plik…')}</Button>
           </FormRow>
         ) : <>
           <FormRow narrowLast className="db-form-address">
-            <Field label={tr('Host')} error={error(isTunnel ? 'sshDbHost' : 'host')}><Input {...text(isTunnel ? 'sshDbHost' : 'host')} autoFocus={isNew} /></Field>
+            <Field label={tr('Host')} hint={isTunnel ? tr('Adres widziany z serwera SSH') : undefined} error={error(isTunnel ? 'sshDbHost' : 'host')}><Input {...text(isTunnel ? 'sshDbHost' : 'host')} autoFocus={autoFocus} /></Field>
             <Field label={tr('Port')} error={error(isTunnel ? 'sshDbPort' : 'port')}><Input {...text(isTunnel ? 'sshDbPort' : 'port')} inputMode="numeric" placeholder={String(DB_DEFAULT_PORT[draft.kind])} /></Field>
           </FormRow>
           <FormRow>
             <Field label={tr('Użytkownik')} error={error('user')}><Input {...text('user')} placeholder={draft.kind === 'redis' ? 'default' : ''} /></Field>
             <Field label={tr('Hasło')}>
-              <Input type="password" testId="db-field-password" data-field="password" data-state={isSaved ? 'saved' : undefined} autoComplete="off" value={password} maxLength={4096}
+              <Input type="password" testId="db-field-password" data-field="password" data-state={isSaved ? 'saved' : undefined} autoComplete="off" readOnly={isBusy} value={password} maxLength={4096}
                 placeholder={isSaved ? '••••••••••' : ''} title={isSaved ? tr('Hasło zapisane') : undefined} onChange={(next) => { onChange({ password: next }); setTest(null); }} />
             </Field>
           </FormRow>
@@ -169,13 +176,13 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
           </Field>
           {!isFile && <>
             <Field label={tr('Przez SSH')} hint={hosts.length ? undefined : tr('Najpierw dodaj host w widoku SSH')}>
-              <Select testId="db-field-sshHost" value={draft.sshHostId ?? ''} onChange={(e) => set({ sshHostId: e.target.value || null })}>
+              <Select testId="db-field-sshHost" value={draft.sshHostId ?? ''} disabled={isBusy} onChange={(e) => set(withTunnel(draft, e.target.value || null))}>
                 <option value="">{tr('Nie')}</option>
                 {hosts.map((host) => <option key={host.id} value={host.id}>{`${host.label} (${host.username}@${host.address})`}</option>)}
               </Select>
             </Field>
             <Field label={tr('Szyfrowanie')} hint={tr(dbTlsModeLabel(draft.tls).detail.key)}>
-              <Select value={draft.tls} testId="db-field-tls" onChange={(e) => set({ tls: e.target.value as DbTlsMode })}>
+              <Select value={draft.tls} testId="db-field-tls" disabled={isBusy} onChange={(e) => set({ tls: e.target.value as DbTlsMode })}>
                 {DB_TLS_MODES.map((mode) => { const { label } = dbTlsModeLabel(mode); return <option key={mode} value={mode}>{tr(label.key, label.params)}</option>; })}
               </Select>
             </Field>
@@ -183,14 +190,14 @@ export function DbConnectionForm({ connection, edit, onChange, isNew = false, su
             {draft.tls === 'verify-full' && (
               <FormRow className="db-form-file">
                 <Field label={tr('Certyfikat CA')} error={error('caPath')}><Input {...text('caPath')} /></Field>
-                <Button onClick={() => void window.mc.dbPickCaFile().then((path) => { if (path) set({ caPath: path }); })}>{tr('Wybierz plik…')}</Button>
+                <Button disabled={isBusy} onClick={() => void window.mc.dbPickCaFile().then((path) => { if (path) set({ caPath: path }); })}>{tr('Wybierz plik…')}</Button>
               </FormRow>
             )}
             {isSqlKind(draft.kind) && (
               <Field label={tr('Limit czasu zapytania (s)')} error={error('statementTimeout')}><Input {...text('statementTimeout')} inputMode="decimal" placeholder={tr('serwera')} title={draft.kind === 'mysql' ? tr('MySQL ogranicza czas tylko zapytań SELECT; MariaDB wszystkich.') : undefined} /></Field>
             )}
           </>}
-          <div className="db-form-switch"><span>{tr('Tylko do odczytu')}</span><Switch testId="db-field-readOnly" data-field="readOnly" checked={draft.readOnly} label={tr('Tylko do odczytu')} onChange={(readOnly) => set({ readOnly })} /></div>
+          <div className="db-form-switch"><span>{tr('Tylko do odczytu')}</span><Switch testId="db-field-readOnly" data-field="readOnly" checked={draft.readOnly} disabled={isBusy} label={tr('Tylko do odczytu')} onChange={(readOnly) => set({ readOnly })} /></div>
         </FormMore>
       </DetailForm>
     </div>

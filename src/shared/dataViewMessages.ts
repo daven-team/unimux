@@ -17,6 +17,8 @@ export const dataViewMessages = {
   'Łączenie…': ['Connecting…', 'Verbindung wird hergestellt…', 'Conectando…', 'Connexion…', 'A ligar…'],
   'Informacje o połączeniu': ['Connection details', 'Verbindungsdetails', 'Detalles de la conexión', 'Détails de la connexion', 'Detalhes da ligação'],
   'Ostatni odczyt': ['Last read', 'Zuletzt gelesen', 'Última lectura', 'Dernière lecture', 'Última leitura'],
+  'Tylko odczyt po ponownym połączeniu': ['Read-only after reconnecting', 'Nach erneutem Verbinden schreibgeschützt', 'Solo lectura tras reconectar', 'Lecture seule après reconnexion', 'Só de leitura após voltar a ligar'],
+  'Adres widziany z serwera SSH': ['The address as the SSH server sees it', 'Adresse aus Sicht des SSH-Servers', 'La dirección vista desde el servidor SSH', 'Adresse vue depuis le serveur SSH', 'O endereço visto a partir do servidor SSH'],
   'Tylko odczyt': ['Read-only', 'Schreibgeschützt', 'Solo lectura', 'Lecture seule', 'Só de leitura'],
 
   // The rows of a table.
@@ -24,6 +26,9 @@ export const dataViewMessages = {
   'Filtr: {example}': ['Filter: {example}', 'Filter: {example}', 'Filtro: {example}', 'Filtre : {example}', 'Filtro: {example}'],
   'Wyczyść filtr': ['Clear filter', 'Filter löschen', 'Quitar el filtro', 'Effacer le filtre', 'Limpar filtro'],
   'Wiersz': ['Row', 'Zeile', 'Fila', 'Ligne', 'Linha'],
+  'Duplikuj wiersze': ['Duplicate rows', 'Zeilen duplizieren', 'Duplicar filas', 'Dupliquer les lignes', 'Duplicar linhas'],
+  'Usuń wiersz': ['Delete row', 'Zeile löschen', 'Eliminar fila', 'Supprimer la ligne', 'Eliminar linha'],
+  'Przywróć wiersz': ['Restore row', 'Zeile wiederherstellen', 'Restaurar fila', 'Restaurer la ligne', 'Restaurar linha'],
   'Tabela jest pusta': ['The table is empty', 'Die Tabelle ist leer', 'La tabla está vacía', 'La table est vide', 'A tabela está vazia'],
   'Eksportuj': ['Export', 'Exportieren', 'Exportar', 'Exporter', 'Exportar'],
   '{from}-{to} z {count}': ['{from}-{to} of {count}', '{from}-{to} von {count}', '{from}-{to} de {count}', '{from}-{to} sur {count}', '{from}-{to} de {count}'],

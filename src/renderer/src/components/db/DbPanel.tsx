@@ -13,13 +13,14 @@ import { quoteIdent } from '../../../../shared/dbSql';
 import { variableRowWindow } from '../../../../shared/virtualRows';
 import type { MessageKey } from '../../../../shared/i18n';
 import type { OpenMode } from '../../../../shared/previewTabs';
-import { editConnection, openNewConnection, useConnectionForms } from '../../db/connections';
+import { editConnection, isNewFormShown, openNewConnection, useConnectionForms } from '../../db/connections';
 import { connectionState, ensureShared, initDb, loadMoreRedisKeys, refreshLoads, runLoad, useDbStore } from '../../db/dbClient';
 import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab } from '../../db/tabs';
 import { useFileStore } from '../../files';
+import { useFrame } from '../../shell/rightPanelStore';
 import { useI18n } from '../../i18n';
 import { dropUntouchedForm } from '../../shell/formStore';
-import { getS, update, useStore } from '../../store';
+import { askChoice, getS, update, useStore } from '../../store';
 import { ROW_H as ROW } from '../../theme/tokens';
 import { openMenu } from '../../ui/ContextMenu';
 import type { MenuItem } from '../../ui/types';
@@ -52,13 +53,15 @@ const toggled = (open: ReadonlySet<string>, key: string): Set<string> => { const
 export const DbPanel = memo(function DbPanel() {
   const { tr } = useI18n();
   useEffect(() => { initDb(); initDbTabs(); }, []);
-  const connections = useStore((st) => st.s.dbConnections);
+  const all = useStore((st) => st.s.dbConnections);
+  const trying = useConnectionForms((st) => st.trying);
+  const connections = useMemo(() => (trying ? all.filter((c) => c.id !== trying) : all), [all, trying]);
   // Nothing to show yet: the work asks for the first connection, for as long as this panel is the chosen one.
   const isEmpty = !connections.length;
   useEffect(() => {
     if (!isEmpty) return;
     openNewConnection();
-    return () => { if (!getS().dbConnections.length && useStore.getState().ui.sidebarView !== 'db') dropUntouchedForm('dbConnection'); };
+    return () => { if (!getS().dbConnections.some((c) => c.id !== useConnectionForms.getState().trying) && useStore.getState().ui.sidebarView !== 'db') dropUntouchedForm('dbConnection'); };
   }, [isEmpty]);
   const groupColors = useStore((st) => st.s.dbGroupColors);
   const sshHosts = useStore((st) => st.s.sshHosts);
@@ -69,16 +72,21 @@ export const DbPanel = memo(function DbPanel() {
   const loads = useDbStore((st) => st.loads);
   const openList = useDbStore((st) => st.open);
   const filter = useDbStore((st) => st.filter);
-  const asked = useConnectionForms((st) => st.asked);
+  const isFormShown = useFrame(isNewFormShown);
+  const isWorkShown = useFrame(({ surface }) => surface === 'file' || surface === 'split');
   const front = useFileStore((st) => st.documents.find((d) => d.id === st.activeFileId));
   const shownObject = shownObjectOf(front?.db);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  /** Why a connection could not be opened; `of`: the values it was tried with (their `updatedAt`). */
+  const [errors, setErrors] = useState<Record<string, { text: string; of: number }>>({});
   /** The row the keys act on; drawn only while the tree is used with them. */
   const [cursor, setCursor] = useState<string | null>(null);
   const [isByKey, setByKey] = useState(false);
   const open = useMemo(() => new Set(openList), [openList]);
   const live = (connectionId: string) => connectionState({ sessions }, connectionId) === 'connected';
-  const { rows, needed } = useMemo(() => buildDbTree({ connections, open, loads, filter, live, failed: errors }), [connections, open, loads, filter, sessions, shared, errors]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once it is open, from here or from a tab, its failure is a thing of the past.
+  useEffect(() => { setErrors((now) => { const left = Object.entries(now).filter(([id]) => !live(id)); return left.length === Object.keys(now).length ? now : Object.fromEntries(left); }); }, [sessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const failed = useMemo(() => Object.fromEntries(connections.flatMap((c) => (errors[c.id]?.of === c.updatedAt ? [[c.id, errors[c.id].text]] : []))), [connections, errors]);
+  const { rows, needed } = useMemo(() => buildDbTree({ connections, open, loads, filter, live, failed }), [connections, open, loads, filter, sessions, shared, failed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { for (const req of needed) void runLoad(req); }, [needed]);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -103,7 +111,7 @@ export const DbPanel = memo(function DbPanel() {
     const key = nodeKey.connection(c.id);
     if (!open.has(key)) setOpen(new Set([...open, key]));
     const r = await ensureShared(c.id);
-    if (!r.ok) setErrors((e) => ({ ...e, [c.id]: r.error }));
+    if (!r.ok) setErrors((e) => ({ ...e, [c.id]: { text: r.error, of: c.updatedAt } }));
   };
   const toggle = (row: DbTreeRow) => {
     if (row.type === 'connection' && !live(row.connection.id)) void connect(row.connection);
@@ -136,7 +144,20 @@ export const DbPanel = memo(function DbPanel() {
       { id: 'remove', label: tr('Usuń połączenie'), danger: true, onSelect: () => void deleteConnection(c) },
     ]);
   };
+  /** What stands in a row that tells of a failure, in full; the reason is said where a pointer is not needed too. */
+  const failureOf = (row: Extract<DbTreeRow, { type: 'status' }>): { what: string; why: string } => {
+    const connection = connections.find((c) => nodeKey.connection(c.id) === row.retry);
+    return { what: connection ? tr('Nie udało się połączyć z {name}', { name: connection.name }) : tr('Nie udało się wczytać'), why: row.message ?? '' };
+  };
+  const showFailure = async (row: Extract<DbTreeRow, { type: 'status' }>) => {
+    const { what, why } = failureOf(row);
+    if (await askChoice(what, why, [{ label: tr('Spróbuj ponownie'), value: 'retry', primary: true }], { cancelLabel: tr('Zamknij') }) === 'retry') activate(row, 'preview');
+  };
   const rowMenu = (row: DbTreeRow, x: number, y: number) => {
+    if (row.type === 'status') {
+      if (row.status === 'error') openMenu(x, y, [{ id: 'retry', label: tr('Spróbuj ponownie'), onSelect: () => activate(row, 'preview') }, { id: 'details', label: tr('Szczegóły'), onSelect: () => void showFailure(row) }]);
+      return;
+    }
     if (row.type === 'connection') { connectionMenu(row.connection, x, y); return; }
     if (row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisKey') {
       const { connectionId, db } = row;
@@ -266,9 +287,9 @@ export const DbPanel = memo(function DbPanel() {
   const panelSessions = new Set(Object.values(shared));
   // 1.0.8: only this window's sessions (a tab in its own window asks there), and not the ones the tab in front asks about.
   const ownSessions = new Set([...panelSessions, ...Object.values(tabSessions)]);
-  const isAskedInFront = (s: DbSessionState): boolean => (front?.db?.kind === 'table' ? s.connectionId === front.db.connectionId : front?.db?.kind === 'sql' && tabSessions[front.id] === s.id);
-  const promptSessions = Object.values(sessions).filter((s) => !s.test && (s.kind !== 'redis' ? ownSessions.has(s.id) : panelSessions.has(s.id)) && prompts[s.id] && s.connectionId !== asked && !isAskedInFront(s));
-  const connName = (id: string) => connections.find((c) => c.id === id)?.name ?? '?';
+  const isAskedInFront = (s: DbSessionState): boolean => isWorkShown && (front?.db?.kind === 'table' ? s.connectionId === front.db.connectionId : front?.db?.kind === 'sql' && tabSessions[front.id] === s.id);
+  const promptSessions = Object.values(sessions).filter((s) => !s.test && (s.kind !== 'redis' ? ownSessions.has(s.id) : panelSessions.has(s.id)) && prompts[s.id] && !(isFormShown && s.connectionId === trying) && !isAskedInFront(s));
+  const connName = (id: string) => all.find((c) => c.id === id)?.name ?? '?';
 
   const parts = (row: DbTreeRow): { name: ReactNode; icon?: ReactNode; remark?: ReactNode; state?: ReactNode; actions?: ReactNode; title?: string; isSoft?: boolean; isDim?: boolean } => {
     switch (row.type) {
@@ -311,7 +332,7 @@ export const DbPanel = memo(function DbPanel() {
       case 'redisKey': return { name: row.name, icon: <Icon name="key" size={14} />, title: redisDataDisplay(row.info.key) };
       case 'redisMore': return { name: tr('Wczytaj więcej'), isSoft: true };
       case 'status': return {
-        name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.keys ? 'Brak kluczy' : 'Brak obiektów')
+        name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.unmatched ? 'Nic nie pasuje' : row.keys ? 'Brak kluczy' : 'Brak obiektów')
           : <>{tr(rows.some((r) => r.type === 'connection' && r.key === row.retry) ? 'Nie udało się połączyć' : 'Nie udało się wczytać')} · <span className="db-retry">{tr('Ponów')}</span></>,
         title: row.message, isSoft: true,
       };
@@ -321,6 +342,7 @@ export const DbPanel = memo(function DbPanel() {
   const renderRow = (row: DbTreeRow, index: number) => {
     const { title, isSoft, isDim, name, ...look } = parts(row);
     const opens = row.type === 'object' || row.type === 'redisKey';
+    const failure = row.type === 'status' && row.status === 'error' ? failureOf(row) : null;
     return (
       <TreeRow
         key={row.key} id={`db-tree-row-${index}`} data-key={row.key}
@@ -329,6 +351,7 @@ export const DbPanel = memo(function DbPanel() {
         {...look}
         name={<span data-testid="db-name" data-state={row.type === 'status' ? row.status : isDim ? 'dim' : undefined} title={title}>{name}</span>}
         depth={firstGroup >= 0 && index > firstGroup ? row.depth - 1 : row.depth} aria-level={row.depth + 1}
+        aria-label={failure ? `${failure.what}. ${failure.why}. ${tr('Ponów')}` : undefined}
         open={isFoldable(row) ? 'expanded' in row && row.expanded : undefined}
         onToggle={opens ? () => toggle(row) : undefined} toggleTestId="db-chev-hit"
         selected={row.key === shownObject} focused={isByKey && row.key === cursor} dimmed={isDim}
@@ -340,8 +363,11 @@ export const DbPanel = memo(function DbPanel() {
   };
 
   const cursorAt = rows.findIndex((r) => r.key === cursor);
+  // Read out once, when it comes: the row itself is only read when the keys reach it.
+  const news = useMemo(() => rows.flatMap((r) => { if (r.type !== 'status' || r.status !== 'error') return []; const { what, why } = failureOf(r); return [`${what}. ${why}`]; }), [rows, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div data-testid="db-panel" className="sidebar-content db-panel">
+      <div className="sr-only" role="status" data-testid="db-tree-news">{news.map((text) => <p key={text}>{text}</p>)}</div>
       {!isEmpty && (
         <div className="db-panel-search">
           <SearchField data-testid="db-filter" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={filter} onChange={(v) => useDbStore.setState({ filter: v })} />

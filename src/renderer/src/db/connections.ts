@@ -7,7 +7,7 @@ import { buildDbTree, nodeKey, type DbTreeRow } from '../../../shared/dbTree';
 import { ANY_WORK } from '../../../shared/rightPanel';
 import { tr } from '../i18n';
 import { openNewForm } from '../shell/formStore';
-import { closeDetail, raiseRight, showDetail } from '../shell/rightPanelStore';
+import { closeDetail, frameNow, raiseRight, showDetail, type FrameNow } from '../shell/rightPanelStore';
 import { markUnsaved } from '../shell/unsavedEdits';
 import { getS } from '../store';
 import { runLoad, useDbStore } from './dbClient';
@@ -22,8 +22,14 @@ export interface ConnectionEdit {
 
 interface OpenConnection extends ConnectionEdit { id: string; isChanged: boolean }
 
-/** `open`: the connection in the right panel. `asked`: the one whose login questions a form shows, so the tree does not. */
-export const useConnectionForms = create<{ open: OpenConnection | null; asked: string | null }>(() => ({ open: null, asked: null }));
+/**
+ * `open`: the connection in the right panel. `trying`: the one a new form is connecting. It is in the list only because a
+ * session needs a saved connection, so nothing shows it before it works, and its login questions stand in that form.
+ */
+export const useConnectionForms = create<{ open: OpenConnection | null; trying: string | null }>(() => ({ open: null, trying: null }));
+
+/** Whether the form of a new connection is what the user looks at. */
+export const isNewFormShown = ({ surface, workKey }: FrameNow): boolean => surface === 'form' && workKey === 'form:dbConnection';
 
 export const newEdit = (connection?: DbConnection, kind?: DbKind): ConnectionEdit => ({ draft: dbConnectionToDraft(connection, connection?.kind ?? kind ?? 'postgres'), password: '', clearPassword: false });
 
@@ -37,12 +43,31 @@ export function withKind(draft: DbConnectionDraft, kind: DbKind): DbConnectionDr
   return next;
 }
 
+/** Through an SSH host, or not any more: the address in the form stays the one that was typed. */
+export function withTunnel(draft: DbConnectionDraft, sshHostId: string | null): DbConnectionDraft {
+  const next = { ...draft, sshHostId };
+  if ((draft.sshHostId === null) === (sshHostId === null)) return next;
+  const usual = dbConnectionToDraft(undefined, draft.kind);
+  for (const [direct, tunnel] of [['host', 'sshDbHost'], ['port', 'sshDbPort']] as const) {
+    if (sshHostId !== null) { if (draft[tunnel] === usual[tunnel] && draft[direct] !== usual[direct]) next[tunnel] = draft[direct]; continue; }
+    if (draft[tunnel] !== usual[tunnel]) next[direct] = draft[tunnel];
+    next[tunnel] = usual[tunnel];
+  }
+  return next;
+}
+
 export const openNewConnection = (kind?: DbKind): void => openNewForm('dbConnection', kind);
 
 const UNSAVED = 'detail:dbConnection';
 
 /** The connection in the right panel, beside whatever is in the work. */
 export async function editConnection(id: string, isByKey = false): Promise<void> {
+  // A value of the table in front would lie over the form.
+  const { detail } = frameNow().view;
+  if (detail && detail.owner !== ANY_WORK) {
+    const isClosed = closeDetail(detail.owner);
+    if (isClosed !== true && !await isClosed) return;
+  }
   const connection = getS().dbConnections.find((c) => c.id === id);
   if (!connection) return;
   if (useConnectionForms.getState().open?.id !== id) {
