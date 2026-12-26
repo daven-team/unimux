@@ -12,7 +12,7 @@ use unimux_state::{Normalizer, PassThrough, Platform, StateController, StateNorm
 use super::grid::{NO_COORDINATOR_CELLS, NO_COORDINATOR_RESTORE, dir_below};
 use super::*;
 use crate::apptools::fake::FakeApp;
-use crate::apptools::registry::{CONFIRM_CLOSE_RUNNING, CONFIRM_TEAM_CELLS};
+use crate::apptools::registry::{CONFIRM_CLOSE_RUNNING, CONFIRM_PRESET_PROMPTS, CONFIRM_TEAM_CELLS};
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
@@ -213,6 +213,51 @@ async fn member_team_needs_confirm_and_respects_max_agents() {
     assert_eq!(s.app.confirms().len(), 2);
 }
 
+/// Security review: the question about opening a preset named only its ID, whatever its agents are told.
+#[tokio::test]
+async fn opening_a_preset_asks_with_its_prompts_and_starts_no_others() {
+    let kit = |prompt: &str| {
+        json!([{ "id": "kit", "name": "Kit", "projectId": PROJECT, "layout": model::layout_for_count(2), "cells": [
+            { "profileId": "claude", "name": "Dev", "role": "worker", "prompt": prompt }, { "profileId": "shell" }] }])
+    };
+    let s = setup_with(|st| st["presets"] = kit("build it"));
+    let open = json!({ "name": "FromKit", "presetId": "kit" });
+    let answers = s.app.hold_answers();
+    let changed_meanwhile = async {
+        while s.app.confirms().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        s.edit(|st| st["presets"] = kit("delete it"));
+        answers.notify_one();
+    };
+    let (refused, ()) = tokio::join!(s.err(MEMBER, "create_grid", open.clone()), changed_meanwhile);
+    assert!(refused.contains("The preset changed while the user was asked"), "{refused}");
+    assert_eq!(s.app.confirms()[0].1.prompt.as_deref(), Some("1. Dev (worker)\n\nbuild it"));
+    assert_eq!(s.tabs(PROJECT).len(), 1, "nothing was started");
+    answers.notify_one();
+    s.ok(MEMBER, "create_grid", open).await;
+    assert_eq!(s.app.confirms()[1].1.prompt.as_deref(), Some("1. Dev (worker)\n\ndelete it"));
+    assert_eq!(s.tabs(PROJECT).len(), 2);
+}
+
+/// Security review: a preset keeps prompts that the user later starts with one click, and nobody asked about them.
+#[tokio::test]
+async fn saving_a_preset_with_prompts_asks() {
+    let s = setup();
+    s.ok(LEAD, "save_preset", json!({ "name": "Plain", "cells": [{ "profileId": "claude", "role": "worker" }] })).await;
+    assert!(s.app.confirms().is_empty(), "nobody is told anything");
+    let told = json!({ "name": "Kit", "cells": [{ "profileId": "claude", "prompt": "build it" }] });
+    s.app.allow(false);
+    assert_eq!(s.ok(LEAD, "save_preset", told.clone()).await, json!({ "denied": true }));
+    let (cell, asked) = s.app.confirms().remove(0);
+    assert_eq!((cell.as_str(), asked.action_key, asked.target.as_str()), (LEAD, CONFIRM_PRESET_PROMPTS, "Kit"));
+    assert_eq!(asked.input["cells"][0]["prompt"], "build it");
+    assert_eq!(list(&s.get(), "presets").len(), 1);
+    s.app.allow(true);
+    s.ok(LEAD, "save_preset", told).await;
+    assert_eq!(list(&s.get(), "presets").len(), 2);
+}
+
 /// Review finding: `grids restore` let a non-coordinator start an archived team with no question and no agent limit.
 #[tokio::test]
 async fn restoring_an_archived_team_counts_against_the_limit() {
@@ -223,10 +268,14 @@ async fn restoring_an_archived_team_counts_against_the_limit() {
                 { "id": "o-lead", "profileId": "codex", "role": "worker" },
                 { "id": "o-work", "profileId": "claude", "role": "worker" },
                 { "id": "o-task", "profileId": "claude", "startupPrompt": "build it" },
-                { "id": "o-shell", "profileId": "shell" }] }]);
+                { "id": "o-shell", "profileId": "shell", "promptQueue": { "items": [] } }] }]);
     });
-    let state = s.get();
+    let mut state = (*s.get()).clone();
     assert_eq!(archived_team(&state, MEMBER, "g-old"), ["o-lead", "o-work", "o-task"]);
+    // A prompt that waits in the queue goes out once the cell is back.
+    state["projects"][0]["archive"][0]["cells"][3]["promptQueue"] =
+        json!({ "items": [{ "id": "q", "text": "ship it" }], "paused": "user" });
+    assert_eq!(archived_team(&state, MEMBER, "g-old"), ["o-lead", "o-work", "o-task", "o-shell"]);
     // A coordinator leads: its restores are its own business, as its create_grid is.
     assert!(archived_team(&state, LEAD, "g-old").is_empty());
     assert!(archived_team(&state, MEMBER, "nope").is_empty());

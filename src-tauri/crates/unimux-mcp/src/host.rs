@@ -288,16 +288,19 @@ fn with_ssh_profiles(state: &Value, cells: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
+/// The cells of the preset that `presetId` names.
+fn preset_cells(state: &Value, args: &Value) -> Option<Vec<Value>> {
+    let wanted = args.get("presetId")?;
+    let preset = state.get("presets")?.as_array()?.iter().find(|preset| js::strict_eq(preset.get("id"), Some(wanted)))?;
+    preset.get("cells")?.as_array().cloned()
+}
+
 /// The confirmation target of a non-coordinator's team: the grid's name and how many agents it starts.
 fn team_target(state: &Value, args: &Value) -> String {
     let team = |cells: &[Value]| cells.iter().filter(|c| truthy(c.get("role")) || truthy(c.get("prompt"))).count();
-    let preset = |id: &Value| {
-        state.get("presets").and_then(Value::as_array).and_then(|ps| ps.iter().find(|p| js::strict_eq(p.get("id"), Some(id))))
-    };
-    let cells: Vec<Value> = match (args.get("cells"), args.get("presetId")) {
-        (Some(Value::Array(c)), _) => c.clone(),
-        (_, Some(id)) => preset(id).and_then(|p| p.get("cells")).and_then(Value::as_array).cloned().unwrap_or_default(),
-        _ => Vec::new(),
+    let cells: Vec<Value> = match args.get("cells") {
+        Some(Value::Array(c)) => c.clone(),
+        _ => preset_cells(state, args).unwrap_or_default(),
     };
     let grid =
         args.get("gridId").and_then(|id| {
@@ -413,6 +416,9 @@ impl<A: Automation> Run<'_, A> {
             if name == "save_snippet" && role == Some(Role::Worker) {
                 return self.save_snippet(args).await.map(Some);
             }
+            if name == "apply_snippet" {
+                return self.apply_snippet(args).await.map(Some);
+            }
             return self.exec(name, args, true).await.map(Some);
         }
         if tool.is_some() {
@@ -475,7 +481,10 @@ impl<A: Automation> Run<'_, A> {
                 Ok(Obj::new().set("gridId", js::get(Some(&a), "gridId").cloned()).value())
             }
             "save_preset" => {
-                let p = self.exec("save_preset", a, false).await?;
+                let p = self.save_preset(a).await?;
+                if p.get("denied") == Some(&Value::Bool(true)) {
+                    return Ok(p);
+                }
                 Ok(Obj::new().set("id", p.get("id").cloned()).set("name", p.get("name").cloned()).value())
             }
             "deliver" => {
@@ -861,8 +870,11 @@ impl<A: Automation> Run<'_, A> {
             "remove" => self.remove_snippet(a).await,
             _ => {
                 let cell = self.resolve_cell_id(js::get(Some(a), "cellId")).await?;
-                let args = Obj::new().set("snippetId", g("snippetId")).set("cellId", cell).value();
-                Ok(created(&self.exec("apply_snippet", args, false).await?, None))
+                let t = self.apply_snippet(Obj::new().set("snippetId", g("snippetId")).set("cellId", cell).value()).await?;
+                if t.get("denied") == Some(&Value::Bool(true)) {
+                    return Ok(t);
+                }
+                Ok(created(&t, None))
             }
         }
     }
@@ -919,6 +931,57 @@ impl<A: Automation> Run<'_, A> {
         let result = self.exec("save_snippet", args, false).await;
         app.team_record(self.actor(), "snippets", "save", &target, &result);
         result
+    }
+
+    /// `apply_snippet`: the snippet becomes a task of an agent. Whoever wrote it may have been asked nothing about it, and the
+    /// caller names it by its ID only, so the user is asked with its text, and only that text goes out.
+    async fn apply_snippet(&self, args: Value) -> R<Value> {
+        let args = schemas::operation("apply_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
+        let get = || self.exec("get_snippet", json!({ "snippetId": args["snippetId"] }), false);
+        let snippet = get().await?;
+        let state = self.a.state();
+        if crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
+        }
+        let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        let cell = args["cellId"].as_str().unwrap_or_default();
+        let target = self.a.card(cell).and_then(|card| card.name).map_or_else(|| cell.to_string(), |name| js::to_string(&name));
+        let part = |key: &str| snippet[key].as_str().unwrap_or_default().to_string();
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_LIBRARY_SEND_OTHER, target.clone())
+            .with("item", part("name"))
+            .with_prompt(part("text"))
+            .with_input(args.clone());
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "snippets", "apply", text).await;
+        if let Err(denial) = asked {
+            return Ok(denial);
+        }
+        if get().await?.get("text") != snippet.get("text") {
+            return fail(
+                "The snippet changed while the user was asked, so nobody got it. Call it again: the user is then asked about the new text.",
+            );
+        }
+        self.exec("apply_snippet", args, false).await
+    }
+
+    /// `save_preset`: opening a preset starts its agents with one click and says nothing of their prompts, so the user is asked
+    /// about those when it is saved.
+    async fn save_preset(&self, args: Value) -> R<Value> {
+        let cells = args.get("cells").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        if !cells.iter().any(|cell| truthy(cell.get("prompt"))) {
+            return self.exec("save_preset", args, false).await;
+        }
+        let state = self.a.state();
+        if crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
+        }
+        let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
+        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_PRESET_PROMPTS, name).with_input(args.clone());
+        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", "save_preset", text).await;
+        match asked {
+            Ok(()) => self.exec("save_preset", args, false).await,
+            Err(denial) => Ok(denial),
+        }
     }
 
     /// `snippets remove`: the snippet must exist and be the caller's to remove (checked before the user is asked), then the
@@ -1015,10 +1078,20 @@ impl<A: Automation> Run<'_, A> {
         // A non-coordinator's team cells: the service checked everything else, now the user decides.
         let state = self.a.state();
         let target = team_target(&state, &args);
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target).with_input(args.clone());
+        let mut text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target).with_input(args.clone());
+        // The arguments name a preset by its ID only.
+        let preset = preset_cells(&state, &args);
+        if let Some(cells) = &preset {
+            text = text.with_prompt(crate::service::told_to(&state, cells));
+        }
         let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, "grids", op, text).await;
         if let Err(denial) = asked {
             return Ok(denial);
+        }
+        if preset_cells(&self.a.state(), &args) != preset {
+            return fail(
+                "The preset changed while the user was asked, so nothing was started. Call it again: the user is then asked about what is in it now.",
+            );
         }
         self.exec_app(op, args, AppScope::Confirmed).await
     }

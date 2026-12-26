@@ -132,6 +132,8 @@ pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego 
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w siatce {target}";
+/// `save_preset` of a preset whose agents get a prompt when it is opened.
+pub const CONFIRM_PRESET_PROMPTS: &str = "zapisać szablon {target} z poleceniami dla agentów";
 /// close_grid by a non-coordinator of a grid whose cells still run: agents, shells and SSH sessions alike.
 pub const CONFIRM_CLOSE_RUNNING: &str = "zamknąć siatkę {target} i zatrzymać to, co w niej działa (agenci, terminale, SSH)";
 pub const CONFIRM_SNIPPET_REMOVE: &str = "usunąć prompt {target}";
@@ -153,7 +155,7 @@ pub const CONFIRM_SSH_SAVED_LOGIN: &str = "wysyłać zapisane hasło logowania h
 pub const CONFIRM_DB_SAVED_PASSWORD: &str = "wysyłać zapisane hasło połączenia z bazą {target} do {address}";
 /// `databases update` that turns off the read-only protection the user set.
 pub const CONFIRM_DB_READ_WRITE: &str = "wyłączyć tryb tylko do odczytu połączenia z bazą {target}";
-/// `library send` to a cell or thread that is not the caller itself (`{item}`: the note or prompt).
+/// `library send` to a cell or thread, and `snippets apply` (`{item}`: the note or prompt).
 pub const CONFIRM_LIBRARY_SEND_OTHER: &str = "wysłać z Biblioteki {item} do {target}";
 /// `skills update` of a skill that an agent other than the caller names in its definition (asked with the diff).
 pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target}, której używają też inni agenci";
@@ -162,6 +164,10 @@ pub const CONFIRM_SKILL_UPDATE_SHARED: &str = "zmienić umiejętność {target},
 pub const CONFIRM_SKILL_CREATE_USER: &str = "utworzyć umiejętność {target} dla wszystkich projektów";
 pub const CONFIRM_SKILL_UPDATE_OUTSIDE: &str = "zmienić umiejętność {target} spoza projektu tego agenta";
 pub const CONFIRM_SKILL_ENABLE_OUTSIDE: &str = "włączyć umiejętność {target} spoza projektu tego agenta";
+/// The same in the project of the caller (asked with the diff, unless Settings > Agents turned the questions off).
+pub const CONFIRM_SKILL_CREATE: &str = "utworzyć umiejętność {target}";
+pub const CONFIRM_SKILL_UPDATE: &str = "zmienić umiejętność {target}";
+pub const CONFIRM_SKILL_ENABLE: &str = "włączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
 /// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
@@ -174,6 +180,10 @@ pub const CONFIRM_AGENT_PRIVILEGED: &str = "zapisać agenta {target} ze zmianą 
 /// `agents update` of the instructions only (asked with the diff, always).
 pub const CONFIRM_AGENT_INSTRUCTIONS: &str = "zmienić instrukcje agenta {target}";
 /// `agents update` of the name the user sees or of the first tasks, when nothing of the above changes (asked with the diff,
+/// `agents create` of an agent that may do no more than the caller (asked with the whole file).
+pub const CONFIRM_AGENT_CREATE: &str = "utworzyć agenta {target}";
+/// `agents update` that changes only the skills of the agent.
+pub const CONFIRM_AGENT_SKILLS: &str = "zmienić umiejętności agenta {target}";
 /// always): the user picks an agent by them.
 pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
@@ -223,6 +233,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_INIT_NONEMPTY,
         CONFIRM_GIT_TRUST,
         CONFIRM_TEAM_CELLS,
+        CONFIRM_PRESET_PROMPTS,
         CONFIRM_CLOSE_RUNNING,
         CONFIRM_SNIPPET_REMOVE,
         CONFIRM_SNIPPET_OVERWRITE,
@@ -238,11 +249,16 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_SKILL_CREATE_USER,
         CONFIRM_SKILL_UPDATE_OUTSIDE,
         CONFIRM_SKILL_ENABLE_OUTSIDE,
+        CONFIRM_SKILL_CREATE,
+        CONFIRM_SKILL_UPDATE,
+        CONFIRM_SKILL_ENABLE,
         CONFIRM_SKILL_DISABLE,
         CONFIRM_SKILL_DELETE,
         CONFIRM_MCP_SERVER_TOGGLE,
         CONFIRM_AGENT_PRIVILEGED,
         CONFIRM_AGENT_INSTRUCTIONS,
+        CONFIRM_AGENT_CREATE,
+        CONFIRM_AGENT_SKILLS,
         CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,

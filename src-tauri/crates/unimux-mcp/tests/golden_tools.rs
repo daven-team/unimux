@@ -242,12 +242,15 @@ impl Automation for Scripted {
     }
 }
 
+/// What a call answers when there is no app to ask the user.
+const CANNOT_ASK: &str = "unimux cannot ask the user to allow this right now.";
+
 #[tokio::test]
 async fn call_tool_over_a_scripted_service_matches_1_1_4() {
     let rows = rows("mcp-calls.jsonl");
     assert!(rows.len() >= 35, "{}", rows.len());
     let mut failures = Vec::new();
-    let mut steps = 0;
+    let (mut steps, mut applied) = (0, 0);
     for row in &rows {
         let scenario = row["scenario"].as_str().unwrap();
         let service = Arc::new(Scripted {
@@ -315,6 +318,16 @@ async fn call_tool_over_a_scripted_service_matches_1_1_4() {
             }
             got.insert("calls".into(), Value::Array(service.calls.lock().clone()));
             got.insert("elicits".into(), Value::Array(elicits.lock().clone()));
+            // Since 1.3.0 the user is asked about the text of the prompt first, and there is nobody to ask here: nothing is
+            // assigned, where 1.1.4 did it at once.
+            if tool == "apply_snippet" || (tool == "snippets" && step["args"]["action"] == "apply") {
+                let error = got.get("error").and_then(Value::as_str).unwrap_or_default();
+                assert!(error == CANNOT_ASK || step["error"] == error, "{got:?}");
+                let assigned = got["calls"].as_array().unwrap().iter().any(|call| call["op"] == "apply_snippet");
+                assert!(!assigned, "{got:?}");
+                applied += 1;
+                continue;
+            }
             let (got, want) = (stringify(&Value::Object(got)), stringify(step));
             if got != want && failures.len() < 20 {
                 failures.push(format!("{scenario} / {tool}\n  got  {got}\n  want {want}"));
@@ -322,5 +335,6 @@ async fn call_tool_over_a_scripted_service_matches_1_1_4() {
         }
     }
     assert!(steps > 150, "{steps}");
+    assert_eq!(applied, 4);
     assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
 }

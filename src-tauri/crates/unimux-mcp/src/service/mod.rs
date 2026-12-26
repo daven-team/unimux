@@ -42,7 +42,7 @@ use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
-pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal};
+pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal, told_to};
 use model::{TaskIndex, id, is_closed, list, text};
 pub use status::{Report, StatusMap};
 

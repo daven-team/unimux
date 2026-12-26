@@ -10,7 +10,8 @@ use unimux_state::{PassThrough, StateController};
 use super::*;
 use crate::apptools::fake::FakeApp;
 use crate::apptools::registry::{
-    CONFIRM_SNIPPET_AUTO, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SNIPPET_OVERWRITE_AUTO, CONFIRM_SNIPPET_REMOVE,
+    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_AUTO, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SNIPPET_OVERWRITE_AUTO,
+    CONFIRM_SNIPPET_REMOVE,
 };
 use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
@@ -134,6 +135,40 @@ async fn worker_may_list_snippets_but_not_apply() {
     );
     s.call("lead", json!({ "action": "apply", "snippetId": "own", "cellId": "dev" })).await.unwrap();
     assert_eq!(model::tasks(&s.state.get()).len(), 1);
+}
+
+/// Security review: a prompt that any agent saved without a question became the task of another one, and the user saw its ID.
+#[tokio::test]
+async fn applying_a_snippet_asks_with_its_text_and_assigns_no_other() {
+    let s = setup();
+    let legacy = json!({ "snippetId": "own", "cellId": "dev" });
+    let mut apply = legacy.clone();
+    apply["action"] = json!("apply");
+    s.app.allow(false);
+    assert_eq!(s.call("lead", apply.clone()).await, Ok(json!({ "denied": true })));
+    let old_name = s.tools.clone().call("apply_snippet".into(), Some(legacy), plain_ctx("lead", false)).await;
+    assert_eq!(old_name, Ok(json!({ "denied": true })), "the name of 1.1.4");
+    let confirms = s.app.confirms();
+    assert_eq!(confirms.len(), 2);
+    for (cell, asked) in confirms {
+        assert_eq!((cell.as_str(), asked.action_key, asked.target.as_str()), ("lead", CONFIRM_LIBRARY_SEND_OTHER, "dev"));
+        assert_eq!((asked.params, asked.prompt.as_deref()), (vec![("item", "Review".to_string())], Some("Review the diff")));
+    }
+    s.app.allow(true);
+    let answers = s.app.hold_answers();
+    let changed_meanwhile = async {
+        while s.app.confirms().len() < 3 {
+            tokio::task::yield_now().await;
+        }
+        s.change(|st| st["snippets"][0]["text"] = json!("Delete the diff"));
+        answers.notify_one();
+    };
+    let (refused, ()) = tokio::join!(s.call("lead", apply), changed_meanwhile);
+    assert!(
+        matches!(&refused, Err(CallError::Tool(e)) if e.contains("The snippet changed while the user was asked")),
+        "{refused:?}"
+    );
+    assert!(model::tasks(&s.state.get()).is_empty());
 }
 
 #[tokio::test]
