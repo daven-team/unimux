@@ -1,8 +1,7 @@
-// Texts of the SSH view (W3). Each row: English, German, Spanish, French, Portuguese. Polish is the key.
+// Texts of the SSH hosts and cells. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const sshViewMessages = {
   'Otwórz w nowej siatce': ['Open in a new grid', 'In neuem Raster öffnen', 'Abrir en una cuadrícula nueva', 'Ouvrir dans une nouvelle grille', 'Abrir numa grelha nova'],
   'Szczegóły': ['Details', 'Details', 'Detalles', 'Détails', 'Detalhes'],
-  'Zaznaczono {count}': ['{count} selected', '{count} ausgewählt', '{count} seleccionados', '{count} sélectionnés', '{count} selecionados'],
   'Wyczyść zaznaczenie': ['Clear selection', 'Auswahl aufheben', 'Borrar selección', 'Effacer la sélection', 'Limpar seleção'],
   'połączono': ['connected', 'verbunden', 'conectado', 'connecté', 'ligado'],
   'błąd połączenia': ['connection error', 'Verbindungsfehler', 'error de conexión', 'erreur de connexion', 'erro de ligação'],

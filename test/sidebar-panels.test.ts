@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PANEL, RAIL_PAGES, gitPanelReason, normalizeSidePanels, panelOpenable, railClick, railTileAction, railTileShown, railFocusTarget, resolvePanelId, sidePanelContent, sidePanelFolded, visiblePanels, type PanelContext, type PanelDef,
+  DEFAULT_PANEL, RAIL_PAGES, gitPanelReason, normalizeSidePanels, panelOpenable, railClick, railTileAction, railTileShown, railFocusTarget, resolvePanelId, sidePanelFolded, visiblePanels, type PanelContext, type PanelDef,
 } from '../src/shared/sidebarPanels';
 import { defaultState, normalizeState } from '../src/shared/state';
 
@@ -46,9 +46,9 @@ describe('sidebar panel registry helpers', () => {
 
   it('a tile that opens a view is never the panel shown on the left (R13)', () => {
     const ctx: PanelContext = { hasProject: true, platform: 'win32' };
-    const defs = [{ id: 'projects' }, { id: 'ssh', opensView: true }];
-    expect(resolvePanelId(defs, 'ssh', ctx)).toBe(DEFAULT_PANEL);
-    expect(visiblePanels(defs, ctx).map((d) => d.id)).toEqual(['projects', 'ssh']);
+    const defs = [{ id: 'projects' }, { id: 'usage', opensView: true }];
+    expect(resolvePanelId(defs, 'usage', ctx)).toBe(DEFAULT_PANEL);
+    expect(visiblePanels(defs, ctx).map((d) => d.id)).toEqual(['projects', 'usage']);
   });
 
   it('moves focus along the rail with wrapping and Home/End', () => {
@@ -102,7 +102,7 @@ describe('git and terminal tiles', () => {
     const ssh = entries.find((line) => line.includes("id: 'ssh'"))!;
     expect(ssh).toContain("label: 'SSH'");
     expect(ssh).not.toContain('unavailableReason');
-    expect(ssh).toContain('opensView: true');
+    expect(ssh).not.toContain('opensView');
     expect(entries.find((line) => line.includes("id: 'git'"))).toContain('unavailableReason: gitPanelReason');
   });
 
@@ -117,7 +117,7 @@ describe('git and terminal tiles', () => {
 
 describe('railTileShown (W3)', () => {
   const panel = { id: 'projects' };
-  const view = { id: 'ssh', opensView: true };
+  const view = { id: 'usage', opensView: true };
   const base = { collapsed: false, activeId: 'projects', activeView: null, settingsActive: false };
   it('marks the open panel, never the panel tile of a folded rail', () => {
     expect(railTileShown(panel, base)).toBe(true);
@@ -126,15 +126,15 @@ describe('railTileShown (W3)', () => {
   });
   it('marks a view tile only while its view is the workspace on screen (not behind Settings)', () => {
     expect(railTileShown(view, base)).toBe(false);
-    expect(railTileShown(view, { ...base, activeView: 'ssh' })).toBe(true);
-    expect(railTileShown(view, { ...base, activeView: 'ssh', collapsed: true })).toBe(true);
-    expect(railTileShown(view, { ...base, activeView: 'ssh', settingsActive: true })).toBe(false);
+    expect(railTileShown(view, { ...base, activeView: 'usage' })).toBe(true);
+    expect(railTileShown(view, { ...base, activeView: 'usage', collapsed: true })).toBe(true);
+    expect(railTileShown(view, { ...base, activeView: 'usage', settingsActive: true })).toBe(false);
   });
 });
 
-describe('SSH mode in the side panel (0.9.2)', () => {
-  const view = { id: 'ssh', opensView: true };
-  const base = { collapsed: false, activeId: 'projects', activeView: 'ssh', settingsActive: false };
+describe('a page and the side panel', () => {
+  const view = { id: 'usage', opensView: true };
+  const base = { collapsed: false, activeId: 'projects', activeView: 'usage', settingsActive: false };
   it('selects no panel tile while the view is in front, and the open panel again behind Settings', () => {
     expect(railTileShown({ id: 'projects' }, base)).toBe(false);
     expect(railTileShown(view, base)).toBe(true);
@@ -142,21 +142,14 @@ describe('SSH mode in the side panel (0.9.2)', () => {
     expect(railTileShown(view, { ...base, settingsActive: true })).toBe(false);
   });
 
-  it('shows the view navigation in the side panel in view mode, the panel otherwise, nothing when folded', () => {
-    expect(sidePanelContent({ collapsed: false, viewMode: true, panelId: 'projects' })).toEqual({ kind: 'view' });
-    expect(sidePanelContent({ collapsed: false, viewMode: false, panelId: 'files' })).toEqual({ kind: 'panel', id: 'files' });
-    expect(sidePanelContent({ collapsed: true, viewMode: true, panelId: 'projects' })).toBeNull();
-    expect(sidePanelContent({ collapsed: true, viewMode: false, panelId: 'projects' })).toBeNull();
-  });
-
-  const on = { activeView: 'ssh', settingsActive: false };
+  const on = { activeView: 'usage', settingsActive: false };
   const off = { activeView: null, settingsActive: false };
-  it('enters view mode from the view tile without touching the fold; the tile then folds and unfolds the side panel', () => {
+  it('opens a page from its tile without touching the fold; the tile then closes it', () => {
     expect(railTileAction({ collapsed: true, view: 'files', ...off }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
     expect(railTileAction({ collapsed: false, view: 'files', ...off }, view)).toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: true, view: 'files', activeView: 'ssh', settingsActive: true }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: false, view: 'files', ...on }, view)).toEqual({ collapsed: true, view: 'files', openView: false, leaveView: false });
-    expect(railTileAction({ collapsed: true, view: 'files', ...on }, view)).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: false });
+    expect(railTileAction({ collapsed: true, view: 'files', activeView: 'usage', settingsActive: true }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
+    expect(railTileAction({ collapsed: false, view: 'files', ...on }, view)).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: false, closePage: true });
+    expect(railTileAction({ collapsed: true, view: 'files', ...on }, view)).toEqual({ collapsed: true, view: 'files', openView: false, leaveView: false, closePage: true });
   });
 
   it('leaves view mode from a panel tile and shows that panel, also the one that was open before (never folds it)', () => {
@@ -166,7 +159,7 @@ describe('SSH mode in the side panel (0.9.2)', () => {
   });
 
   it('sends a view that waits behind Settings to the background when a panel is chosen', () => {
-    expect(railTileAction({ collapsed: false, view: 'projects', activeView: 'ssh', settingsActive: true }, { id: 'files' })).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
+    expect(railTileAction({ collapsed: false, view: 'projects', activeView: 'usage', settingsActive: true }, { id: 'files' })).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
   });
 });
 
@@ -209,8 +202,8 @@ describe('rail registry 1.3.0', () => {
   });
   it('a view tile looks selected only while its own view is in front', () => {
     const ctx = { collapsed: false, activeId: 'files', settingsActive: false };
-    expect(railTileShown({ id: 'ssh', opensView: true }, { ...ctx, activeView: 'ssh' })).toBe(true);
-    expect(railTileShown({ id: 'usage', opensView: true }, { ...ctx, activeView: 'ssh' })).toBe(false);
+    expect(railTileShown({ id: 'skills', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(true);
+    expect(railTileShown({ id: 'usage', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(false);
     expect(railTileShown({ id: 'files' }, { ...ctx, activeView: 'usage' })).toBe(false);
     expect(railTileShown({ id: 'files' }, { ...ctx, activeView: null })).toBe(true);
   });
@@ -218,7 +211,7 @@ describe('rail registry 1.3.0', () => {
     expect(resolvePanelId([{ id: 'agents' }, { id: 'files' }], 'projects', withProject, 'agents')).toBe('agents');
   });
   it('a view tile in front of another view opens its own view instead of folding the side panel', () => {
-    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'ssh', opensView: true }))
+    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'skills', opensView: true }))
       .toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
     expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'files' }))
       .toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
@@ -226,7 +219,7 @@ describe('rail registry 1.3.0', () => {
 });
 
 describe('one rule for the rail: tools beside the work, pages on the whole width (1.3.0)', () => {
-  const page = { id: 'usage', opensView: true, isPage: true };
+  const page = { id: 'usage', opensView: true };
   it('has every tool before every page, SSH among the tools, and no tile for the Library', () => {
     const of = (group: string | null) => RAIL_PAGES.filter((p) => p.group === group).map((p) => p.id);
     expect(of('tools')).toEqual(['projects', 'agents', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting']);

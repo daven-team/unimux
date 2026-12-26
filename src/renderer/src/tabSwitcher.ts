@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { mruOrder, stepIndex, switchHeld, touchMru, type HeldModifiers } from '../../shared/tabMru';
 import { useFileStore } from './files';
-import { useSshStore } from './sshStore';
+import { useSftpStore } from './sftpStore';
 import { useStore } from './store';
 import { useForms } from './shell/formStore';
 import { useOpenChats } from './shell/openChats';
@@ -46,7 +46,7 @@ export function startTabTracking(): () => void {
   if (tracking) return () => undefined;
   tracking = true;
   record();
-  const unsubs = [useStore.subscribe(record), useFileStore.subscribe(record), useSshStore.subscribe(record), useForms.subscribe(record), useOpenChats.subscribe(record)];
+  const unsubs = [useStore, useFileStore, useSftpStore, useForms, useOpenChats].map((store) => store.subscribe(record));
   return () => { tracking = false; unsubs.forEach((u) => u()); };
 }
 
@@ -83,7 +83,7 @@ export function stepTabSwitch(dir: 1 | -1, keys: { ctrlKey: boolean; altKey: boo
   }
   const { keys: walked, front } = walkedTabs();
   const order = mruOrder(mru, walked, front);
-  // With the SSH view in front no tab of the strip is: the first step goes to the most recent tab itself.
+  // With a page in front no tab of the strip is: the first step goes to the most recent tab itself.
   const base = front && order[0] === front ? 1 : 0;
   if (order.length <= base) return;
   const first = dir === 1 ? base % order.length : order.length - 1;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  storageLabel, readOnlyStoreNote, knownHostsLocked, knownHostsDescription, READ_ONLY_VAULT_HINT, addressProblem, applySshSnapshot, draftErrorKey, hostsUsingKey, labelFieldValue, newKeyProblem, broadcastTargets, enterSubmitsPrompt, isSshCell, promptNeedsToast, restoredPromptToasts, sshCellVisible, sshHeaderName, filterHosts, groupHosts, hostEndpoint, knownHostId, normalizeSshHosts, normalizeTags, parseFoldedGroups, sshGridName, toggleSelection,
+  storageLabel, readOnlyStoreNote, knownHostsLocked, knownHostsDescription, READ_ONLY_VAULT_HINT, addressProblem, applySshSnapshot, draftErrorKey, hostsUsingKey, newKeyProblem, broadcastTargets, enterSubmitsPrompt, isSshCell, promptNeedsToast, restoredPromptToasts, sshCellVisible, sshHeaderName, filterHosts, groupHosts, hostEndpoint, knownHostId, normalizeSshHosts, normalizeTags, parseFoldedGroups, sshGridName, toggleSelection,
   broadcastProblem, broadcastRowState, broadcastSend, ptyHostRestartToast, pushHistory, resumesConversation, sshCellsOfTab, cellSourcePatch, cellSourceValue, currentBroadcastResult, connectingBanner, existingSelection, parseCellSource, sanitizeServerText, sshCellStart, sshErrorText, sshModeReset, sshPhaseLabel, sshSpecName, sshSessionEnded, stampBroadcastResults, startupInput, startupProblem, userAtEndpoint, validateHostDraft,
   type SshHost, type SshSessionState,
 } from '../src/shared/ssh';
@@ -197,14 +197,10 @@ describe('key editors', () => {
     expect(draftErrorKey('readOnly')).toBe(READ_ONLY_VAULT_HINT);
     expect(READ_ONLY_VAULT_HINT).toMatch(/tylko do odczytu.*Ustawienia > SSH/);
     expect(READ_ONLY_VAULT_HINT).not.toMatch(/nowszej wersji/);
-    expect(newKeyProblem({ label: '', passphrase: '', repeat: '' })).toBe('Podaj etykietę');
+    expect(newKeyProblem({ label: '', passphrase: '', repeat: '' })).toBe('Podaj nazwę');
     expect(newKeyProblem({ label: 'k', passphrase: 'a', repeat: 'b' })).toBe('Hasła się różnią');
     expect(newKeyProblem({ label: 'k', passphrase: 'a', repeat: 'a' })).toBeNull();
     expect(hostsUsingKey([host(1, { keyId: 'k' }), host(2)], 'k').map((h) => h.id)).toEqual([ID(1)]);
-  });
-  it('follows the stored key label unless the user is typing in the field', () => {
-    expect(labelFieldValue({ field: 'old', stored: 'renamed', focused: false })).toBe('renamed');
-    expect(labelFieldValue({ field: 'typing', stored: 'renamed', focused: true })).toBe('typing');
   });
 });
 

@@ -1463,26 +1463,26 @@ Rows keep the exact case name (the counter matches them). Rust tests are named `
 | ssh-identity | keeps valid identities, trims fields and falls back to the user name as label | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (sshIdentities rows) | ported |
 | ssh-identity | drops junk, bad ids, bad user names and duplicates, and reads anything else as none | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (sshIdentities rows) | ported |
 | ssh-identity | keeps at most IDENTITY_LIMIT identities | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference | ported |
-| ssh-identity | needs a valid user name; the label falls back to it; only a uuid key is kept | validateIdentityDraft stays in the renderer (src/shared/sshIdentity.ts, IdentityEditor.tsx) | renderer-only |
-| ssh-identity | is dirty only when it would save something different, or a password is typed or marked for removal | identityFormDirty stays in the renderer (IdentityEditor.tsx) | renderer-only |
+| ssh-identity | needs a valid user name; the label falls back to it; only a uuid key is kept | validateIdentityDraft stays in the renderer (src/shared/sshIdentity.ts, IdentityForms.tsx) | renderer-only |
+| ssh-identity | is dirty only when it would save something different, or a password is typed or marked for removal | identityFormDirty stays in the renderer (IdentityForms.tsx) | renderer-only |
 | ssh-identity | signs in with the host itself without an identity | unimux-ssh session::tests::host_login_prefers_the_identity | ported |
 | ssh-identity | takes the user name, key and password of the identity, ignoring the host key | unimux-ssh session::tests::host_login_prefers_the_identity; unimux-ssh/tests/coordinator.rs::signs_in_with_the_identity_and_offers_its_password_to_sudo | ported |
 | ssh-identity | falls back to the host fields when its identity no longer exists | unimux-ssh session::tests::host_login_prefers_the_identity | ported |
 | ssh-identity | offers every identity by label for an empty query, else those whose label or user name contains it | matchIdentities stays in the renderer (CredentialFields.tsx) | renderer-only |
-| ssh-identity | describes what an identity carries; a key that is gone does not count | identityCredential stays in the renderer (CredentialFields.tsx, SshView.tsx) | renderer-only |
-| ssh-identity | adds and replaces identities and mirrors the user name into the hosts that use it | upsertSshIdentity is a renderer state edit (IdentityEditor.tsx) | renderer-only |
-| ssh-identity | detaches the hosts of a deleted identity: they keep the user name and take its key when they have none | removeSshIdentity is a renderer state edit (IdentityEditor.tsx) | renderer-only |
-| ssh-identity | lists the hosts of an identity and the hosts that sign in with a key, directly or through their identity | hostsUsingIdentity / hostsUsingKey stay in the renderer (IdentityEditor.tsx, KeyEditor.tsx) | renderer-only |
-| ssh-identity | counts the identities that carry a key in the question before deleting it, also when no host uses them | identitiesUsingKey / removeKeyQuestion stay in the renderer (KeyEditor.tsx) | renderer-only |
+| ssh-identity | describes what an identity carries; a key that is gone does not count | identityCredential stays in the renderer (CredentialFields.tsx, SshPanel.tsx) | renderer-only |
+| ssh-identity | adds and replaces identities and mirrors the user name into the hosts that use it | upsertSshIdentity is a renderer state edit (IdentityForms.tsx) | renderer-only |
+| ssh-identity | detaches the hosts of a deleted identity: they keep the user name and take its key when they have none | removeSshIdentity is a renderer state edit (IdentityForms.tsx) | renderer-only |
+| ssh-identity | lists the hosts of an identity and the hosts that sign in with a key, directly or through their identity | hostsUsingIdentity / hostsUsingKey stay in the renderer (IdentityForms.tsx, KeyDetail.tsx) | renderer-only |
+| ssh-identity | counts the identities that carry a key in the question before deleting it, also when no host uses them | identitiesUsingKey / removeKeyQuestion stay in the renderer (KeyDetail.tsx) | renderer-only |
 | ssh-identity | clears a deleted key from hosts and identities alike | unimux-ssh ipc::tests::clearing_key_refs_keeps_everything_else; unimux-ssh/tests/ipc.rs::imports_generates_exports_and_removes_keys_without_returning_private_material | ported |
 | ssh-identity | loads a state file from before identities with none, and keeps host identity references | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference | ported |
 | ssh-identity | normalizes identities edited in the renderer (R6) and keeps an unchanged list as it is | unimux-state/tests/golden.rs::edit_normalization_matches_the_ts_reference | ported |
 | ssh-identity | normalizes the identity reference of a host like its key reference | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (sshHosts identityId rows) | ported |
-| ssh-identity | stores the identity instead of the host key | validateHostDraft stays in the renderer (HostEditor.tsx) | renderer-only |
-| ssh-identity | counts attaching or detaching an identity and a saved password marked for removal as unsaved changes | hostFormDirty stays in the renderer (HostEditor.tsx) | renderer-only |
-| ssh-identity | picks one card with a plain click and starts a Ctrl+click selection from it | ctrlPick stays in the renderer (SshView.tsx) | renderer-only |
-| ssh-identity | never starts a selection from a hidden pick and drops the pick of a card Ctrl+clicked out of the selection | ctrlPick stays in the renderer (SshView.tsx) | renderer-only |
-| ssh-identity | shows "ssh, user, tags" under the label and connects on a plain Enter only | hostCardDetail / cardKeyConnects stay in the renderer (SshView.tsx) | renderer-only |
+| ssh-identity | stores the identity instead of the host key | validateHostDraft stays in the renderer (HostForms.tsx) | renderer-only |
+| ssh-identity | counts attaching or detaching an identity and a saved password marked for removal as unsaved changes | hostFormDirty stays in the renderer (HostForms.tsx) | renderer-only |
+| ssh-identity | picks one card with a plain click and starts a Ctrl+click selection from it | ctrlPick stays in the renderer (SshPanel.tsx) | renderer-only |
+| ssh-identity | never starts a selection from a hidden pick and drops the pick of a card Ctrl+clicked out of the selection | ctrlPick stays in the renderer (SshPanel.tsx) | renderer-only |
+| ssh-identity | shows "ssh, user, tags" under the label and connects on a plain Enter only | hostCardDetail / cardKeyConnects stay in the renderer (SshPanel.tsx) | renderer-only |
 | ssh-identity | keys, sections and forgets identity panes like key panes | detailKey / sectionForDetail / paneDetail / liveDetail stay in the renderer (src/shared/sshView.ts) | renderer-only |
 | ssh-themes | lists every id once, in the stored order, with a unique name | the theme registry stays in the renderer (src/shared/sshThemes.ts, SshThemePicker.tsx) | renderer-only |
 | ssh-themes | gives every theme the 16 ANSI colours and the base colours as valid hex (alpha only in the selection) | the theme registry stays in the renderer (src/shared/sshThemes.ts) | renderer-only |
@@ -1493,10 +1493,10 @@ Rows keep the exact case name (the counter matches them). Rust tests are named `
 | ssh-themes | reads an unknown saved id as the default and maps the host picker values | normalizeSshThemeId / hostThemeValue stay in the renderer (SshThemePicker.tsx); the saved form is in the normalize corpus | renderer-only |
 | ssh-themes | stores the global setting with a default and repairs an unknown one when loading and when the renderer edits it | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (settings.sshTheme rows, default-state.json); unimux-state/tests/golden.rs::edit_normalization_matches_the_ts_reference | ported |
 | ssh-themes | keeps a known host theme, drops an unknown one (the host follows the setting) | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (sshHosts theme rows) | ported |
-| ssh-themes | edits the host theme through the host form (follow the setting = no field) | hostToDraft / hostFormDirty / validateHostDraft / updateSshHost stay in the renderer (HostEditor.tsx) | renderer-only |
+| ssh-themes | edits the host theme through the host form (follow the setting = no field) | hostToDraft / hostFormDirty / validateHostDraft / updateSshHost stay in the renderer (HostForms.tsx) | renderer-only |
 | ssh-reconnect | loads as off when missing or invalid and keeps only true | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference (sshHosts reconnectOnStart rows) | ported |
 | ssh-reconnect | survives the state normalizer | unimux-state/tests/golden.rs::normalize_state_matches_the_ts_reference | ported |
-| ssh-reconnect | round-trips through the host form and counts as a change | hostToDraft / validateHostDraft / hostFormDirty stay in the renderer (HostEditor.tsx) | renderer-only |
+| ssh-reconnect | round-trips through the host form and counts as a change | hostToDraft / validateHostDraft / hostFormDirty stay in the renderer (HostForms.tsx) | renderer-only |
 | ssh-reconnect | connects at app start when the host asks for it and the cell view mounts | sshCellStart stays in the renderer (src/renderer/src/ssh.ts) | renderer-only |
 | ssh-reconnect | stays idle with the option off | sshCellStart stays in the renderer (src/renderer/src/ssh.ts) | renderer-only |
 | ssh-reconnect | stays idle after a renderer reload or a Pty Host restart (not an app start) | sshCellStart stays in the renderer (src/renderer/src/ssh.ts); the main-side claim is unimux-app commands::pty::tests::the_app_start_claim_answers_true_once_and_a_crash_before_it_spends_it | renderer-only |

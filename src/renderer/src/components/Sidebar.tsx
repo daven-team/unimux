@@ -4,10 +4,9 @@ import { railLayout } from '../../../shared/railLayout';
 import { activeProject } from '../../../shared/state';
 import { useGitProbe, useGitProbeSync } from '../git/gitProbe';
 import {
-  panelOpenable, pinnedPages, railFocusTarget, railHome, railPagesFor, railTileAction, railTileShown, resolvePanelId, sidePanelContent, visiblePanels,
+  panelOpenable, pinnedPages, railFocusTarget, railHome, railPagesFor, railTileAction, railTileShown, resolvePanelId, visiblePanels,
   type PanelContext, type RailPage, type RailTileDef,
 } from '../../../shared/sidebarPanels';
-import { sshModeActive } from '../../../shared/sshView';
 import { useFeatureFlags } from '../features';
 import { SIDEBAR_PANELS, type SidebarPanel } from '../panelRegistry';
 import { useAppMode } from '../shell/appModeActions';
@@ -17,14 +16,12 @@ import { isTabShown, setWorkTab, useFrame } from '../shell/rightPanelStore';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
-import { closeRailPage, leaveMainViews, openRailView, showSidePanel, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
-import { useSshStore } from '../sshStore';
+import { closeRailPage, NO_PAGE, openRailView, showSidePanel, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
 import { PanelHeader } from '../ui/Panel';
 import { PanelResizeHandle, type PanelResizeProps } from './PanelResizeHandle';
-import { SshNav } from './ssh/SshNav';
 import './sidebar.css';
 
 /** A tile of the rail: its rail page and its registered entry. */
@@ -41,8 +38,6 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * the mode is in the "..." menu, and a right click on a tile other than the home unpins it. Pinned tiles that do not fit the
  * rail's height (railLayout) are left out in rail order; the "..." menu still lists them, and the "..." tile is marked
  * `aria-current` while the open panel or view has no tile on screen.
- * SSH mode: while the SSH view is in front, the side panel shows the SSH navigation (Hosty, Klucze, Znane hosty, SFTP) instead;
- * a panel tile, a grid or a file tab ends it.
  * The limit rings (RailUsage) are at the bottom of the rail; railLayout keeps room for them.
  */
 export function Sidebar({ resize }: { resize: PanelResizeProps }) {
@@ -66,7 +61,6 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);
   const projectPath = useStore((st) => activeProject(st.s)?.path);
-  const sshActive = useSshStore((st) => st.viewActive);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   useGitProbeSync(projectId, projectPath);
   const git = useGitProbe(projectId);
@@ -94,10 +88,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const view = resolvePanelId(contentPanels, wanted, ctx, home);
   const active = contentPanels.find((panel) => panel.id === view) ?? contentPanels[0];
   const Content = active?.component ?? (() => null);
-  // The view in front of the main area by its page id: the SSH view, else a rail view (they never are in front together).
-  const activeView = sshActive ? 'ssh' : railView;
-  const sshMode = sshModeActive({ viewActive: sshActive, settingsActive });
-  const content = active ? sidePanelContent({ collapsed: folded && (!aside || sshMode), viewMode: sshMode, panelId: active.id }) : null;
+  const hasContent = active !== undefined && (!folded || aside);
   // While the edge is dragged the app re-renders with a new width on every move; the panel content and the limit
   // rings keep the same elements (the content reads the latest resize props through this stable object), so they are skipped.
   const latest = useRef(resize);
@@ -113,7 +104,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const ringSlots = fit?.ringSlots ?? null;
   const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
-  const tileDef = ({ page, entry }: RailTile): RailTileDef => ({ id: entry.id, opensView: page.kind === 'view', isPage: page.group === 'pages' });
+  const tileDef = ({ page, entry }: RailTile): RailTileDef => ({ id: entry.id, opensView: page.kind === 'view' });
   // When a chat opens while the left panel shows a tool that lives on the right, the agents come back and the tool is a tab there.
   // It is only chosen, not raised: where one panel fits the agents stay, and under a page it waits for the work. CLI gets its
   // own panel back, and then the right one is as the user left it in Agent mode.
@@ -144,15 +135,13 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const choose = (tile: RailTile, hasCount: boolean) => {
     const def = tileDef(tile);
     if (isOnTheRight(def.id)) { toggleTool(def.id); return; }
-    const next = railTileAction({ collapsed, view, activeView, settingsActive }, def);
+    const next = railTileAction({ collapsed, view, activeView: railView, settingsActive }, def);
     if (next.collapsed !== collapsed && next.collapsed) update((st) => ({ ...st, sidebarCollapsed: true }));
     else if (!next.collapsed && (!def.opensView || next.collapsed !== collapsed)) showSidePanel();
     if (next.closePage) closeRailPage();
-    if (next.openView) {
-      if (tile.entry.onActivate) tile.entry.onActivate();
-      else openRailView(def.id);
-    }
-    if (next.leaveView) leaveMainViews();
+    if (next.openView) openRailView(def.id);
+    // What was under the page comes back: a form, SFTP, a file, the grid or the chat.
+    if (next.leaveView) setUi(NO_PAGE);
     if (!def.opensView) setUi({ sidebarView: next.view, settingsActive: false });
     // Who waits is on top of the home panel. One that stepped aside for a page comes back as it was, also scrolled away from there.
     if (def.id === home && hasCount && !next.collapsed) requestAnimationFrame(() => panelBox.current?.querySelector('[data-panel-scroll]')?.scrollTo({ top: 0 }));
@@ -170,11 +159,11 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     else openMenu(e.clientX, e.clientY, items);
   };
   // One tile is the rail's tab stop: the selected one, else the open panel's, else the first.
-  const selected = (tile: RailTile) => (rightTab !== null && rightTab === tile.entry.id) || railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView, settingsActive });
+  const selected = (tile: RailTile) => (rightTab !== null && rightTab === tile.entry.id) || railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView: railView, settingsActive });
   const selectedTile = tiles.find((t) => t.entry.id !== rightTab && selected(t)) ?? tiles.find(selected);
   const tabStop = (selectedTile ?? tiles.find((t) => t.entry.id === active?.id) ?? tiles[0])?.entry.id;
   // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
-  const currentPage = activeView !== null && !settingsActive ? activeView : !collapsed && content?.kind === 'panel' ? active?.id ?? null : null;
+  const currentPage = railView !== null && !settingsActive ? railView : !collapsed && hasContent ? active.id : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
   // A panel that gives way to a page (or to the page's own width again) takes no focus with it: the tile of the page has it
   // then. After the effects of a closing dialog, which hands the focus back to where it was, maybe in that panel.
@@ -213,7 +202,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         className={`rail-tile ${shown ? 'on' : ''}`}
         aria-selected={isTab ? shown : undefined}
         aria-pressed={isTab ? undefined : shown}
-        aria-controls={isTab && shown && content && panel.id !== rightTab ? `sidebar-${panel.id}` : undefined}
+        aria-controls={isTab && shown && hasContent && panel.id !== rightTab ? `sidebar-${panel.id}` : undefined}
         aria-disabled={reason ? true : undefined}
         aria-label={label}
         aria-describedby={Badge && `${panel.id}-count`}
@@ -255,15 +244,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
         {usage}
       </div>
-      {content?.kind === 'view' && (
-        <div data-testid="side-panel-terminal" className="side-panel" id="sidebar-ssh" role="tabpanel"
-          aria-labelledby={hasTile('ssh') ? 'ssh-view' : undefined} aria-label={hasTile('ssh') ? undefined : tr('SSH')}>
-          <PanelResizeHandle {...resize} />
-          <PanelHeader title={tr('SSH')} />
-          <SshNav />
-        </div>
-      )}
-      {content?.kind === 'panel' && active && (
+      {hasContent && (
         <div ref={panelBox} data-testid={`side-panel-${active.id}`} data-state={aside ? 'aside' : undefined} className={`side-panel ${aside ? 'is-aside' : ''}`} inert={aside}
           id={`sidebar-${active.id}`} role="tabpanel"
           // An unpinned panel (opened from the "..." menu or the palette) has no tile to be labelled by.

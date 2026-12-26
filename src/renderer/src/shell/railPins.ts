@@ -16,8 +16,9 @@ export function setRailPinned(mode: AppMode, id: string, pinned: boolean): void 
 }
 
 /**
- * Opens a rail page whether or not it is pinned: a panel next to the rail (openSidebarPanel), a view in the main area (its
- * own `onActivate`, else openRailView). A page of the other mode only changes the mode first, and closing it (closeRailPage) changes it back. False when the page is unknown, has no registered entry or cannot open now.
+ * Opens a rail page whether or not it is pinned: a panel next to the rail (openSidebarPanel), a view in the main area
+ * (openRailView). A page of the other mode only changes the mode first, and closing it (closeRailPage) changes it back. False
+ * when the page is unknown, has no registered entry or cannot open now.
  */
 export function openRailPage(id: string): boolean {
   const page = RAIL_PAGES.find((p) => p.id === id);
@@ -25,7 +26,7 @@ export function openRailPage(id: string): boolean {
   if (page.kind === 'panel') return openSidebarPanel(id);
   const ctx = panelContext();
   const entry = visiblePanels(SIDEBAR_PANELS, ctx).find((p) => p.id === id);
-  if (!entry || (page.feature && ctx.features?.[page.feature] !== true)) return false;
+  if (!entry?.view || (page.feature && ctx.features?.[page.feature] !== true)) return false;
   if (!panelOpenable(entry, ctx)) {
     const reason = entry.unavailableReason?.(ctx);
     if (reason) toast(tr(reason), 'error');
@@ -33,9 +34,7 @@ export function openRailPage(id: string): boolean {
   }
   const before = getAppMode();
   if (page.mode !== 'both') setAppMode(page.mode);
-  if (entry.onActivate) entry.onActivate();
-  else if (entry.view) openRailView(id);
-  else return false;
+  openRailView(id);
   if (getAppMode() !== before && getUi().pageFromMode === null) setUi({ pageFromMode: before });
   return true;
 }

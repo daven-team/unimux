@@ -292,7 +292,7 @@ export const SCREENS = [
     name: 'ssh', mode: 'cli',
     async open(app) {
       await openSshList(app);
-      await app.until(has(tidStart('ssh-tile-')), 'host cards');
+      await app.until(has(tidStart('ssh-tile-')), 'the hosts');
       await app.parkMouse();
     },
   },
@@ -316,8 +316,6 @@ export const SCREENS = [
       await openSftp(app);
       const remoteList = `${tid('sftp-pane-remote')} ${tid('sftp-list')}`;
       if (!(await app.evaluate(has(remoteList)))) {
-        await app.until(has(`${tid('sftp-connect')} button`), 'SFTP connect');
-        await app.click(`${tid('sftp-connect')} button`);
         await app.until(`${count(tid('sftp-host-option'))} > 0`, 'host picker');
         await app.click(tid('sftp-host-option'), 'web-1', { partial: true });
       }
@@ -563,7 +561,7 @@ export const SCREENS = [
     name: 'ssh-host-editor', mode: 'cli',
     async open(app) {
       await openSshList(app);
-      await app.until(has(tid('ssh-host-edit')), 'host cards');
+      await app.until(has(tid('ssh-host-edit')), 'the hosts');
       await app.evaluate(`${q(tid('ssh-host-edit'))}.click(), true`);
       await app.until(has(`${tid('ssh-detail')} [data-field=label]`), 'host editor');
       await app.parkMouse();

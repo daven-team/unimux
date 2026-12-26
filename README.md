@@ -176,7 +176,7 @@ A script of a dashboard card, a routine or a workflow runs only after you saw it
 
 ### SSH and SFTP
 
-- **SSH view** in the left rail: saved hosts as colored cards in groups with tags, keys (generate Ed25519, ECDSA, RSA or post-quantum ones, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
+- **SSH** in the left rail: saved hosts by group beside your grids, keys (generate Ed25519, ECDSA, RSA or post-quantum ones, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
 - **Post-quantum key exchange** for cells, SFTP and database tunnels when the server knows it (OpenSSH 9.0 and newer), against traffic recorded today and decrypted later. Point at the server's name in the status bar to see which one a connection uses.
 - **SSH cells in any grid**, or a whole group opened as a grid. A cell connects behind a **connect card** with the steps, the host key and password questions and a log, with **Reconnect** when it fails.
 - **Status bar** under every connected SSH terminal: the server's system and name, CPU with a small graph, memory, network, uptime, logged-in users and the root disk (amber over 80%, red over 90%), with details on hover.
@@ -187,17 +187,17 @@ A script of a dashboard card, a routine or a workflow runs only after you saw it
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/ssh-session.png" alt="Two SSH cells: one connected with ls output, the status bar and its disk card, one showing the connect card that asks to trust a new host key" /></td>
-    <td width="50%"><img src="docs/screenshots/sftp.png" alt="SFTP view: local files on the left with a marquee selection, the server on the right with a typed path and folder suggestions, finished uploads below" /></td>
+    <td width="50%"><img src="docs/screenshots/sftp.png" alt="SFTP: local files on the left with a marquee selection, the server on the right with a typed path and folder suggestions, finished uploads below" /></td>
   </tr>
   <tr>
     <td align="center"><sub>SSH cells: status bar and the connect card</sub></td>
     <td align="center"><sub>SFTP: two panes, typed paths, marquee selection, transfers</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH view: colored host cards grouped by production, staging and no group, with the details of web-1" /></td>
+    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH: hosts grouped by production, staging and no group on the left, with the details of web-1 on the right" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>SSH view: hosts, keys, identities and known hosts</sub></td>
+    <td colspan="2" align="center"><sub>SSH: hosts, keys, identities and known hosts</sub></td>
   </tr>
 </table>
 

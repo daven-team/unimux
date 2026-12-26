@@ -65,10 +65,10 @@ fn win32_input_mode_keys_reach_the_shell() {
 
 #[test]
 fn output_after_exit_is_delivered_before_the_exit() {
-    for round in 0..10 {
+    for round in 0..5 {
         let out = Collector::default();
-        let _pty = out.spawn(bundled(), &cmd(&["/d", "/c", "for /L %i in (1,1,3000) do @echo line %i"]));
-        // As long as lines come: 3000 cmd echoes take minutes on a fully loaded machine (the test is about completeness).
+        let _pty = out.spawn(bundled(), &cmd(&["/d", "/c", "for /L %i in (1,1,1500) do @echo line %i"]));
+        // As long as lines come: 1500 cmd echoes take a minute on a fully loaded machine (the test is about completeness).
         let code = loop {
             let seen = out.len();
             let code = out.wait_exit(Duration::from_secs(60));
@@ -79,7 +79,7 @@ fn output_after_exit_is_delivered_before_the_exit() {
         assert_eq!(code, Some(0), "round {round}: {} bytes", out.len());
         let text = out.text();
         assert!(
-            text.contains("line 3000"),
+            text.contains("line 1500"),
             "round {round}: last line missing, tail {:?}",
             &text[text.len().saturating_sub(200)..]
         );

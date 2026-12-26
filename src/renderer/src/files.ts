@@ -3,7 +3,7 @@ import { detectLanguage, type Language } from '../../shared/languages';
 import { askChoice, getS, getUi, setUi, update } from './store';
 import { refreshGitBadges } from './git/gitBadges';
 import { tr } from './i18n';
-import { useSshStore } from './sshStore';
+import { useSftpStore } from './sftpStore';
 import { leaveMainViews } from './shell/railView';
 import { closeDetail, fileKey, hasUnsaved } from './shell/rightPanelStore';
 import type { GitDiffSource } from '../../shared/git';
@@ -611,13 +611,13 @@ export function watchFilesOnDisk(): void {
   soon(); // tabs restored with unsaved drafts get their conflict notice back right after a start
   setInterval(() => {
     const { activeFileId: active, documents } = useFileStore.getState();
-    // Only while the user looks at the editor: the window has focus and no settings, SSH or rail view covers the tab. Remote tabs are
+    // Only while the user looks at the editor: the window has focus and no settings, SFTP or rail view covers the tab. Remote tabs are
     // never polled (a check goes over the network): they are checked when they get focus.
-    if (active && !document.hidden && document.hasFocus() && !getUi().settingsActive && !useSshStore.getState().viewActive && getUi().railView === null
+    if (active && !document.hidden && document.hasFocus() && !getUi().settingsActive && !useSftpStore.getState().isFront && getUi().railView === null
       && !documents.some((d) => d.id === active && (isRemoteDoc(d) || d.db || d.redis || d.note || d.untitled))) void checkFileOnDisk(active);
   }, ACTIVE_CHECK_MS);
   initRemoteSessions();
-  // Hosts of remote tabs with unsaved changes keep their SFTP session while the SFTP view is closed.
+  // Hosts of remote tabs with unsaved changes keep their SFTP session while the SFTP tab is closed.
   const pins = () => pinHosts(useFileStore.getState().documents.flatMap((d) => (d.source?.kind === 'remote' && isFileDirty(d) ? [d.source.hostId] : [])));
   useFileStore.subscribe((st, prev) => { if (st.documents !== prev.documents) pins(); });
   pins();

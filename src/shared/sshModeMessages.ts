@@ -1,42 +1,16 @@
-// Texts of SSH mode (0.9.2): the SSH navigation in the side panel, group tiles, empty states, known hosts in the SSH view.
+// Texts of the SSH tool: empty states, known hosts, bulk send, the private key of a stored key.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const sshModeMessages = {
   'SFTP': ['SFTP', 'SFTP', 'SFTP', 'SFTP', 'SFTP'],
-  'Grupy': ['Groups', 'Gruppen', 'Grupos', 'Groupes', 'Grupos'],
   'Wszystkie': ['All', 'Alle', 'Todos', 'Tous', 'Todos'],
-  'Pokaż tylko grupę {name}': ['Show only the group {name}', 'Nur die Gruppe {name} anzeigen', 'Mostrar solo el grupo {name}', 'Afficher uniquement le groupe {name}', 'Mostrar apenas o grupo {name}'],
   'Nie masz jeszcze hostów': ['No hosts yet', 'Noch keine Hosts', 'Todavía no hay hosts', 'Aucun hôte pour l’instant', 'Ainda não há anfitriões'],
-  'Zapisz adres, użytkownika i sposób logowania, a potem łącz się jednym kliknięciem w dowolnej siatce.': [
-    'Save the address, user and sign-in method, then connect with one click in any grid.',
-    'Speichere Adresse, Benutzer und Anmeldeart und verbinde dich dann mit einem Klick in jedem Raster.',
-    'Guarda la dirección, el usuario y el método de inicio de sesión y conéctate con un clic en cualquier cuadrícula.',
-    'Enregistrez l’adresse, l’utilisateur et la méthode de connexion, puis connectez-vous en un clic dans n’importe quelle grille.',
-    'Guarde o endereço, o utilizador e o método de início de sessão e ligue-se com um clique em qualquer grelha.',
-  ],
   'Nie masz jeszcze kluczy': ['No keys yet', 'Noch keine Schlüssel', 'Todavía no hay claves', 'Aucune clé pour l’instant', 'Ainda não há chaves'],
-  'Wygeneruj nowy klucz albo dodaj istniejący z pliku lub jako wklejony tekst. Klucz publiczny skopiujesz potem do authorized_keys na serwerze.': [
-    'Generate a new key or add an existing one from a file or as pasted text. Then copy the public key to authorized_keys on the server.',
-    'Erzeuge einen neuen Schlüssel oder füge einen vorhandenen aus einer Datei oder als eingefügten Text hinzu. Kopiere dann den öffentlichen Schlüssel in authorized_keys auf dem Server.',
-    'Genera una clave nueva o añade una existente desde un archivo o como texto pegado. Después copia la clave pública en authorized_keys del servidor.',
-    'Générez une nouvelle clé ou ajoutez-en une existante depuis un fichier ou en collant son texte. Copiez ensuite la clé publique dans authorized_keys sur le serveur.',
-    'Gere uma chave nova ou adicione uma existente a partir de um ficheiro ou como texto colado. Depois copie a chave pública para authorized_keys no servidor.',
-  ],
-  'Klucz serwera trafia tutaj, gdy przy pierwszym połączeniu wybierzesz „Zaufaj i zapisz”.': [
-    'A server key is listed here once you choose “Trust and save” on the first connection.',
-    'Ein Serverschlüssel erscheint hier, sobald du bei der ersten Verbindung „Vertrauen und speichern“ wählst.',
-    'La clave de un servidor aparece aquí cuando eliges «Confiar y guardar» en la primera conexión.',
-    'La clé d’un serveur apparaît ici lorsque vous choisissez « Faire confiance et enregistrer » à la première connexion.',
-    'A chave de um servidor aparece aqui quando escolhe «Confiar e guardar» na primeira ligação.',
-  ],
   'Usuń {host}': ['Remove {host}', '{host} entfernen', 'Eliminar {host}', 'Supprimer {host}', 'Remover {host}'],
-  '{name}, hosty: {count}': ['{name}, hosts: {count}', '{name}, Hosts: {count}', '{name}, hosts: {count}', '{name}, hôtes : {count}', '{name}, anfitriões: {count}'],
   'Dodano {date}': ['Added {date}', 'Hinzugefügt am {date}', 'Añadido el {date}', 'Ajouté le {date}', 'Adicionado em {date}'],
-  // 0.9.2 polish: the details pane, bulk send, the private key of a stored key.
   'Zamknięcie aplikacji odrzuci zmiany w otwartym formularzu.': ['Quitting the app discards the changes in the open form.', 'Beim Beenden der App gehen die Änderungen im geöffneten Formular verloren.', 'Al salir de la aplicación se descartan los cambios del formulario abierto.', 'Quitter l’application abandonne les modifications du formulaire ouvert.', 'Sair da aplicação descarta as alterações do formulário aberto.'],
   'Odrzucić niezapisane zmiany?': ['Discard unsaved changes?', 'Nicht gespeicherte Änderungen verwerfen?', '¿Descartar los cambios sin guardar?', 'Abandonner les modifications non enregistrées ?', 'Descartar as alterações não guardadas?'],
   'Odrzuć zmiany': ['Discard changes', 'Änderungen verwerfen', 'Descartar cambios', 'Abandonner les modifications', 'Descartar alterações'],
   'Wysyłanie masowe': ['Bulk send', 'Massenversand', 'Envío masivo', 'Envoi groupé', 'Envio em massa'],
-  'Wysyłanie masowe ({count})': ['Bulk send ({count})', 'Massenversand ({count})', 'Envío masivo ({count})', 'Envoi groupé ({count})', 'Envio em massa ({count})'],
   'SSH: wysyłanie masowe': ['SSH: bulk send', 'SSH: Massenversand', 'SSH: envío masivo', 'SSH : envoi groupé', 'SSH: envio em massa'],
   'Połącz ponownie wszystkie SSH': ['Reconnect all SSH', 'Alle SSH erneut verbinden', 'Volver a conectar todos los SSH', 'Reconnecter tous les SSH', 'Voltar a ligar todos os SSH'],
   'SSH: połącz ponownie wszystkie': ['SSH: reconnect all', 'SSH: alle erneut verbinden', 'SSH: volver a conectar todos', 'SSH : tout reconnecter', 'SSH: voltar a ligar todos'],
@@ -77,13 +51,6 @@ export const sshModeMessages = {
   'Nowy klucz prywatny': ['New private key', 'Neuer privater Schlüssel', 'Nueva clave privada', 'Nouvelle clé privée', 'Nova chave privada'],
   'Hasło klucza (jeśli jest zaszyfrowany)': ['Key passphrase (if it is encrypted)', 'Passphrase des Schlüssels (falls verschlüsselt)', 'Frase de contraseña (si está cifrada)', 'Phrase secrète de la clé (si elle est chiffrée)', 'Frase-passe da chave (se estiver cifrada)'],
   'Zastąpić klucz prywatny {name}?': ['Replace the private key of {name}?', 'Den privaten Schlüssel von {name} ersetzen?', '¿Reemplazar la clave privada de {name}?', 'Remplacer la clé privée de {name} ?', 'Substituir a chave privada de {name}?'],
-  'Obecny klucz prywatny zostanie usunięty z sejfu. Etykieta i hosty, które go używają, zostają.': [
-    'The current private key is removed from the vault. The label and the hosts that use it stay.',
-    'Der aktuelle private Schlüssel wird aus dem Tresor entfernt. Die Bezeichnung und die Hosts, die ihn verwenden, bleiben.',
-    'La clave privada actual se elimina del almacén. La etiqueta y los hosts que la usan se mantienen.',
-    'La clé privée actuelle est retirée du coffre. Le libellé et les hôtes qui l’utilisent sont conservés.',
-    'A chave privada atual é removida do cofre. A etiqueta e os hosts que a usam mantêm-se.',
-  ],
   'Zastąp klucz': ['Replace key', 'Schlüssel ersetzen', 'Reemplazar clave', 'Remplacer la clé', 'Substituir chave'],
   'Zastąpiono klucz prywatny. Klucz publiczny się nie zmienił.': [
     'Private key replaced. The public key did not change.',

@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import type { NewFormKind } from '../../../shared/rightPanel';
 import { setUi } from '../store';
-import { leaveMainViews } from './railView';
+import { NO_PAGE } from './railView';
 import { askToDrop } from './askToDrop';
 import { markUnsaved } from './unsavedEdits';
 
@@ -26,8 +26,8 @@ export function setFormDirty(kind: NewFormKind, isDirty: boolean): void {
 
 /** Brings the form of a new thing to the front. An open one stays as it is, so nothing typed in it is lost. */
 export function openNewForm(kind: NewFormKind, initial?: unknown): void {
-  setUi({ settingsActive: false });
-  leaveMainViews();
+  // What is under the form (SFTP, a file, the grid) is back once it closes.
+  setUi({ settingsActive: false, ...NO_PAGE });
   useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? (initial === undefined ? open : open.map((f) => (f.kind === kind ? { kind, initial } : f))) : [...open, { kind, initial }], front: kind }));
 }
 

@@ -1,13 +1,12 @@
 // Where Files and Git open: each mode has one place for them (shared/rightPanel.ts `homeOf`).
 import { homeOf, type HomeTool } from '../../../shared/rightPanel';
 import { setUi } from '../store';
-import { leaveMainViews, showSidePanel } from './railView';
+import { NO_PAGE, showSidePanel } from './railView';
 import { closeRight, frameNow, isTabShown, openRight } from './rightPanelStore';
 
-/** Ends a page, Settings and the SSH view: the work comes back. */
+/** Ends a page and Settings: the work comes back, whatever it is (a form, SFTP, a file, the grid or the chat). */
 function showWork(): void {
-  setUi({ settingsActive: false });
-  leaveMainViews();
+  setUi({ settingsActive: false, ...NO_PAGE });
 }
 
 /** Whether the tool lives in the right panel now. */

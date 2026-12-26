@@ -1,9 +1,10 @@
-// Pure helpers of the SFTP view (0.9.8): sorting, filtering and selecting entries, back/forward history, local path math
+// Pure helpers of the SFTP tab: sorting, filtering and selecting entries, back/forward history, local path math
 // (Windows drives or POSIX), the drag payload between the panes, sizes and the remembered folders in the app state.
 // No DOM or Electron imports: tested in Node.
 import type { MessageKey, MessageParams } from './i18n';
+import { polishPlural } from './plural';
 import {
-  isFinished, planMove, posixNormalize, posixParent, symbolicMode, validRemotePath, type DeleteCount, type EntryKind, type TransferItem, type TransferRequest,
+  isFinished, planMove, posixBasename, posixNormalize, posixParent, symbolicMode, validRemotePath, type DeleteCount, type EntryKind, type TransferItem, type TransferRequest,
 } from './sftp';
 
 // ── entries ─────────────────────────────────────────────────────────────────
@@ -148,38 +149,35 @@ export function liveSelection(sel: Selection, order: readonly string[]): Selecti
   return { paths, anchor: sel.anchor && shown.has(sel.anchor) ? sel.anchor : null, focus: sel.focus && shown.has(sel.focus) ? sel.focus : null };
 }
 
-// ── host picker ─────────────────────────────────────────────────────────────
+// ── columns ─────────────────────────────────────────────────────────────────
 
-/** Where a host card sits on screen (its getBoundingClientRect). */
-export interface CardBox { left: number; top: number; width: number; height: number }
-export type CardKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+/** The columns a pane shows only when asked to ("Kolumny" of its "..."); the server has all three, this computer the first. */
+export type ExtraColumn = 'kind' | 'permissions' | 'owner';
+export const extraColumnsOf = (side: 'local' | 'remote'): readonly ExtraColumn[] => (side === 'remote' ? ['kind', 'permissions', 'owner'] : ['kind']);
+export const toggleColumn = (shown: readonly ExtraColumn[], column: ExtraColumn): ExtraColumn[] => (shown.includes(column) ? shown.filter((c) => c !== column) : [...shown, column]);
 
-/**
- * The arrow keys in the card grid of the host picker (cards in reading order, `from` -1 when the focus is elsewhere, e.g. in
- * the search): Left/Right go to the previous/next card, Up/Down to the nearest card of the row above/below (the rows of the next
- * group count as rows below). Down from elsewhere goes to the first card, Up from the top row back to the search (-1);
- * null when there is nothing that way (the key keeps its default, e.g. the caret in the search).
- */
-export function cardStep(cards: readonly CardBox[], from: number, key: CardKey): number | null {
-  if (!cards.length) return null;
-  if (from < 0 || from >= cards.length) return key === 'ArrowDown' ? 0 : null;
-  if (key === 'ArrowLeft') return from > 0 ? from - 1 : null;
-  if (key === 'ArrowRight') return from < cards.length - 1 ? from + 1 : null;
-  const at = cards[from];
-  const down = key === 'ArrowDown';
-  // Another row starts at least half a card away (cards of one row share their top, give or take a subpixel).
-  const half = at.height / 2;
-  const rows = cards.map((box, index) => ({ box, index })).filter(({ box }) => (down ? box.top >= at.top + half : box.top <= at.top - half));
-  if (!rows.length) return down ? null : -1;
-  const rowTop = down ? Math.min(...rows.map(({ box }) => box.top)) : Math.max(...rows.map(({ box }) => box.top));
-  const middle = (box: CardBox) => box.left + box.width / 2;
-  let best: { index: number; gap: number } | null = null;
-  for (const { box, index } of rows) {
-    if (Math.abs(box.top - rowTop) > half) continue;
-    const gap = Math.abs(middle(box) - middle(at));
-    if (!best || gap < best.gap) best = { index, gap };
+/** The stored choice of a pane (JSON); anything else is the default, no extra column. */
+export function parseColumns(raw: string | null, side: 'local' | 'remote'): ExtraColumn[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(value) ? extraColumnsOf(side).filter((c) => value.includes(c)) : [];
+  } catch { return []; }
+}
+
+const NAME_WIDTH = 140;
+const COLUMN_WIDTH: Record<Exclude<SortKey, 'name'>, number> = { mtime: 112, size: 68, kind: 96, permissions: 88, owner: 72 };
+/** What goes first where the names would have no room. */
+const NARROW_ORDER: readonly SortKey[] = ['owner', 'kind', 'permissions', 'mtime', 'size'];
+
+/** The columns that fit a pane `width` px wide (0: not measured yet) and the tracks of its grid; the name keeps the rest. */
+export function fitColumns(extra: readonly ExtraColumn[], width: number): { columns: SortKey[]; tracks: string } {
+  let columns: SortKey[] = ['name', 'mtime', 'size', ...(['kind', 'permissions', 'owner'] as const).filter((c) => extra.includes(c))];
+  const widthOf = (c: SortKey): number => (c === 'name' ? NAME_WIDTH : COLUMN_WIDTH[c]);
+  for (const least of NARROW_ORDER) {
+    if (!width || columns.reduce((sum, c) => sum + widthOf(c), 0) <= width) break;
+    columns = columns.filter((c) => c !== least);
   }
-  return best ? best.index : null;
+  return { columns, tracks: columns.map((c) => (c === 'name' ? 'minmax(0, 1fr)' : `${widthOf(c)}px`)).join(' ') };
 }
 
 // ── history ─────────────────────────────────────────────────────────────────
@@ -436,4 +434,58 @@ export function forgetRemotePlace(places: SftpPlaces, hostId: string): SftpPlace
   if (!(hostId in places.remotePaths)) return places;
   const { [hostId]: _gone, ...rest } = places.remotePaths;
   return { ...places, remotePaths: rest };
+}
+
+// ── the foot ────────────────────────────────────────────────────────────────
+
+type Text = { key: MessageKey; params: MessageParams };
+export const itemsText = (count: number): Text =>
+  ({ key: ({ one: '{count} element', few: '{count} elementy', many: '{count} elementów' } as const)[polishPlural(count)], params: { count } });
+export const selectedText = (count: number): Text =>
+  ({ key: ({ one: '{count} zaznaczony', few: '{count} zaznaczone', many: '{count} zaznaczonych' } as const)[polishPlural(count)], params: { count } });
+
+/**
+ * The transfers of the current run: what was queued since nothing was under way. A new one starts with the first item after a
+ * rest, so what an earlier run finished or failed no longer counts. While folders are still being walked (`isPreparing`) there is
+ * no rest. `isSnapshot`: a list after a reload tells nothing about when its items came, there only the batches under way are the run.
+ */
+export function transferRun(run: ReadonlySet<string>, before: readonly Pick<TransferItem, 'id' | 'state'>[], after: readonly Pick<TransferItem, 'id' | 'state' | 'batchId'>[], { isSnapshot = false, isPreparing = false } = {}): ReadonlySet<string> {
+  const known = new Set(before.map((i) => i.id));
+  const live = new Set(after.flatMap((i) => (isFinished(i.state) ? [] : [i.batchId])));
+  const joins = after.filter((i) => (isSnapshot ? live.has(i.batchId) : !known.has(i.id) || !isFinished(i.state)));
+  const isResting = !isSnapshot && !isPreparing && before.every((i) => isFinished(i.state));
+  if (!joins.length || (!isResting && joins.every((i) => run.has(i.id)))) return run;
+  return new Set([...(isResting ? [] : run), ...joins.map((i) => i.id)]);
+}
+
+/** The folder a transfer goes into: its name counts the folders inside the one that was sent. */
+function targetFolder(item: Pick<TransferItem, 'name' | 'target' | 'direction'>, flavor: PathFlavor): string {
+  return item.name.split('/').reduce((path) => (item.direction === 'upload' ? posixParent(path) : localParent(path, flavor) ?? path), item.target);
+}
+
+/**
+ * What the foot says about the transfers of the run: how far they are, what failed, or how many arrived and where; without a run
+ * only that there is a list of them, and null without any.
+ */
+export function transfersText(items: readonly Pick<TransferItem, 'id' | 'state' | 'direction' | 'name' | 'target' | 'skipped'>[], run: ReadonlySet<string>, preparing: number, flavor: PathFlavor): Text & { state: 'active' | 'failed' | 'done' } | null {
+  const own = items.filter((i) => run.has(i.id));
+  const active = own.filter((i) => !isFinished(i.state));
+  const only = (list: typeof own, direction: TransferItem['direction']): boolean => list.every((i) => i.direction === direction);
+  if (active.length) {
+    const key = only(active, 'upload') ? 'Wysyłam {done} z {files}' : only(active, 'download') ? 'Pobieram {done} z {files}' : 'Transfery: {done} z {files}';
+    return { key, params: { done: own.length - active.length, files: own.length }, state: 'active' };
+  }
+  if (preparing) return { key: 'Przygotowywanie transferu ({count})…', params: { count: preparing }, state: 'active' };
+  const failed = own.filter((i) => i.state === 'failed').length;
+  if (failed) return { key: 'Nieudane: {count}', params: { count: failed }, state: 'failed' };
+  const arrived = own.filter((i) => i.state === 'done' && !i.skipped);
+  const isUp = only(arrived, 'upload');
+  if (arrived.length && (isUp || only(arrived, 'download'))) {
+    const folders = new Set(arrived.map((i) => targetFolder(i, flavor)));
+    const [path] = folders;
+    const params = { count: arrived.length };
+    if (folders.size > 1) return { key: isUp ? 'Wysłano {count}' : 'Pobrano {count}', params, state: 'done' };
+    return { key: isUp ? 'Wysłano {count} do {folder}' : 'Pobrano {count} do {folder}', params: { ...params, folder: (isUp ? posixBasename(path) : localBasename(path, flavor)) || path }, state: 'done' };
+  }
+  return items.length ? { key: 'Transfery', params: {}, state: 'done' } : null;
 }

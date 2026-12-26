@@ -14,7 +14,7 @@ const remote = (patch: Partial<PaneMenuInput> = {}): PaneMenuInput => ({
 const local = (patch: Partial<PaneMenuInput> = {}): PaneMenuInput => remote({ side: 'local', hasSession: false, ...patch });
 
 describe('SFTP pane menus', () => {
-  it('offers the entry actions in Termius order on a right click on a remote file, Delete last', () => {
+  it('offers the entry actions in order on a right click on a remote file, Delete last', () => {
     expect(paneMenu(remote())).toEqual(['open', 'transfer', 'sep', 'rename', 'copyPath', 'sep', 'cut', 'sep', 'permissions', 'delete']);
   });
 
@@ -72,20 +72,19 @@ describe('SFTP pane menus', () => {
     expect(paneMenu(remote({ selection: [] }))).toEqual(['newFolder', 'sep', 'refresh']);
   });
 
-  it('lists everything in the toolbar menu: the selection, the folder, then the host', () => {
-    expect(paneMenu(remote({ place: 'toolbar' }))).toEqual([
-      'open', 'transfer', 'sep', 'rename', 'copyPath', 'sep', 'cut', 'sep', 'permissions', 'delete', 'sep', 'newFolder', 'refresh', 'sep', 'changeHost', 'disconnect',
-    ]);
-    expect(paneMenu(remote({ place: 'toolbar', selection: [] }))).toEqual(['newFolder', 'refresh', 'copyFolderPath', 'sep', 'changeHost', 'disconnect']);
-    expect(paneMenu(local({ place: 'toolbar', selection: [] }))).toEqual(['newFolder', 'refresh', 'copyFolderPath', 'revealFolder']);
+  it('lists the folder, the view and the host in "...", never what a selection offers', () => {
+    const want = ['newFolder', 'sep', 'refresh', 'filter', 'copyFolderPath', 'sep', 'home', 'sep', 'columns', 'sep', 'changeHost', 'disconnect'];
+    expect(paneMenu(remote({ place: 'toolbar', selection: [] }))).toEqual(want);
+    expect(paneMenu(remote({ place: 'toolbar' }))).toEqual(want);
+    expect(paneMenu(local({ place: 'toolbar', selection: [], hasDrives: true }))).toEqual(['newFolder', 'sep', 'refresh', 'filter', 'copyFolderPath', 'revealFolder', 'sep', 'home', 'drives', 'sep', 'columns']);
+    expect(paneMenu(local({ place: 'toolbar', selection: [] }))).not.toContain('drives');
   });
 
-  it('offers no folder path on the drive list (it has none to copy), only the drives themselves', () => {
-    expect(paneMenu(local({ place: 'toolbar', selection: [], writable: false }))).toEqual(['refresh']);
-    expect(paneMenu(local({ place: 'toolbar', selection: [dir], writable: false }))).toEqual(['open', 'transfer', 'sep', 'copyPath', 'sep', 'refresh']);
+  it('offers no folder path on the drive list (it has none to copy)', () => {
+    expect(paneMenu(local({ place: 'toolbar', selection: [], writable: false, hasDrives: true }))).toEqual(['refresh', 'filter', 'sep', 'home', 'drives', 'sep', 'columns']);
   });
 
-  it('pastes into the shown folder from the toolbar, like Ctrl+V, even with one folder selected', () => {
+  it('pastes into the shown folder from "...", like Ctrl+V, even with one folder selected', () => {
     for (const side of [remote, local]) {
       const menu = paneMenu(side({ place: 'toolbar', canPaste: true, selection: [dir] }));
       expect(menu).toContain('paste');
@@ -95,23 +94,13 @@ describe('SFTP pane menus', () => {
     expect(paneMenu(remote({ canPaste: true, selection: [dir] }))).toContain('pasteInto');
   });
 
-  it('never shows two items of the same name in the toolbar menu', () => {
-    const named = (menu: string[]) => menu.map((a) => (a === 'pasteInto' ? 'paste' : a === 'copyFolderPath' ? 'copyPath' : a === 'revealFolder' ? 'reveal' : a)).filter((a) => a !== 'sep');
-    for (const input of [remote({ place: 'toolbar', canPaste: true }), remote({ place: 'toolbar', canPaste: true, selection: [dir] }), local({ place: 'toolbar', canPaste: true })]) {
-      const names = named(paneMenu(input));
-      expect(new Set(names).size, names.join()).toBe(names.length);
-    }
-    // Without a selection the folder's own Paste is there.
-    expect(paneMenu(remote({ place: 'toolbar', selection: [], canPaste: true }))).toContain('paste');
-  });
-
-  it('keeps Change host in the toolbar menu of a remote pane without a session, Disconnect only with one', () => {
+  it('keeps Change host in "..." of a remote pane without a session, Disconnect only with one', () => {
     const menu = paneMenu(remote({ place: 'toolbar', selection: [], live: false, writable: false, hasFolder: false, hasSession: false }));
     expect(menu).toEqual(['changeHost']);
   });
 
   it('still offers the host actions when a session could not list its start folder', () => {
-    expect(paneMenu(remote({ place: 'toolbar', selection: [], writable: false, hasFolder: false }))).toEqual(['changeHost', 'disconnect']);
+    expect(paneMenu(remote({ place: 'toolbar', selection: [], writable: false, hasFolder: false }))).toEqual(['home', 'sep', 'changeHost', 'disconnect']);
     // The right-click menus never carry them.
     expect(paneMenu(remote({ place: 'empty', selection: [], writable: false, hasFolder: false }))).toEqual([]);
   });

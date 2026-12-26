@@ -23,7 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
-import { openSftp } from './demo-workspace.mjs';
+import { openSftp, openSshList } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sha256, sleep, waitExit, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -243,20 +243,23 @@ try {
   const memory = await page.evaluate(`(async () => { const t0 = performance.now(); const r = await window.mc.pathsForFiles([new File(['x'], 'mem.txt'), new File([], 'b')]); return { r, ms: performance.now() - t0 }; })()`);
   check('a File made by the page gets \'\' without waiting', JSON.stringify(memory.r) === '["",""]' && memory.ms < 500, JSON.stringify(memory));
 
-  // ── 3b. The SSH key editor (file mode): the dropped key file's path goes to ssh.draftFromFile ───────────────
+  // ── 3b. The form of a new SSH key (from a file): the dropped key file's path goes to ssh.draftFromFile ───────────────
   // The SSH backend comes with S1 / S2: draftFromFile is replaced by a recorder, the drop and its path are what W3 owns.
   await page.evaluate(`(() => {
     window.__w3.drafts = [];
     window.mc.ssh.draftFromFile = (path) => { window.__w3.drafts.push(path); return new Promise(() => {}); };
     return true;
   })()`);
-  await clickEl(page, tid('rail-tile-ssh'));
-  const keyMenu = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-view-head')} button`)})`, 15000, 'SSH view').then(() => true, () => false);
-  check('the SSH view opens', keyMenu);
-  await page.evaluate(`[...document.querySelectorAll(${js(`${tid('ssh-view-head')} button`)})].find((b) => b.textContent.includes('Nowy klucz'))?.click(), true`);
-  await waitFor(page, `!!document.querySelector(${js(`${tid('context-menu')} [role=menuitem]`)})`, 5000, 'new key menu').catch(() => undefined);
-  await page.evaluate(`[...document.querySelectorAll(${js(`${tid('context-menu')} [role=menuitem]`)})].find((b) => b.textContent.includes('Importuj z pliku'))?.click(), true`);
-  const dropZone = await waitFor(page, `!!document.querySelector(${js(`${tid('ssh-detail')} ${tid('ssh-drop')}`)})`, 10000, 'key drop zone').then(() => center(`${tid('ssh-detail')} ${tid('ssh-drop')}`), () => null);
+  await openSshList(page, 'keys');
+  await clickEl(page, tid('ssh-add'));
+  const item = `document.querySelector(${js(`${tid('context-menu')} [data-action="new-key"]`)})`;
+  await waitFor(page, `!!${item}`, 5000, 'the menu of the plus').catch(() => undefined);
+  await page.evaluate(`${item}?.click(), true`);
+  const words = `${tid('new-form-sshKey')} ${tid('ssh-segmented')} button`;
+  const hasForm = await waitFor(page, `!!document.querySelector(${js(words)})`, 15000, 'the form of a new key').then(() => true, () => false);
+  check('the form of a new key opens in the middle', hasForm);
+  await page.evaluate(`[...document.querySelectorAll(${js(words)})].find((b) => b.textContent.includes('Importuj z pliku'))?.click(), true`);
+  const dropZone = await waitFor(page, `!!document.querySelector(${js(`${tid('new-form-sshKey')} ${tid('ssh-drop')}`)})`, 10000, 'key drop zone').then(() => center(`${tid('new-form-sshKey')} ${tid('ssh-drop')}`), () => null);
   check('the key editor shows its drop zone', !!dropZone);
   if (dropZone) {
     const keyFile = join(dropDir, 'id_w3 ą');
@@ -267,7 +270,7 @@ try {
     await shot(page, 'key-editor-drop');
   }
 
-  // ── 3c. The SFTP view's local pane: dropped files are copied into the folder shown (local-copy transfer) ────
+  // ── 3c. The local pane of the SFTP tab: dropped files are copied into the folder shown (local-copy transfer) ────
   // The local listing and the transfer queue come with T1 / T2: recorders stand in for them; the pane's own drop rules run.
   const sftpLocal = join(scratch, 'sftp-local');
   mkdirSync(sftpLocal, { recursive: true });
@@ -282,7 +285,7 @@ try {
   await openSftp(page);
   const sftpReady = await waitFor(page, `document.querySelector(${js(`${LOCAL_PANE} ${tidStart('sftp-crumb-local-')}[aria-current="true"]`)}) !== null || document.querySelector(${js(`${LOCAL_PANE} ${tid('sftp-path-input')}`)})?.value === ${JSON.stringify(sftpLocal)} || [...document.querySelectorAll(${js(`${LOCAL_PANE} *`)})].some((e) => e.title === ${JSON.stringify(sftpLocal)})`, 15000, 'SFTP local pane').then(() => true, () => false);
   const localPane = await center(`${LOCAL_PANE} ${tid('sftp-list')}`) ?? await center(LOCAL_PANE);
-  check('the SFTP view shows its local pane on a folder', sftpReady && !!localPane);
+  check('the SFTP tab shows its local pane on a folder', sftpReady && !!localPane);
   if (localPane) {
     await osDrop(localPane, [dropFile, dropFolder]);
     const job = await waitFor(page, 'window.__w3.enqueued[0]', 5000, 'sftp enqueue').catch(() => null);

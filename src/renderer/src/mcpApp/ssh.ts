@@ -97,7 +97,7 @@ function withArgs(d: SshHostDraft, a: Args): SshHostDraft {
   return next;
 }
 
-/** HostEditor's save: a picked identity decides the user name the host mirrors; the rest is validateHostDraft. */
+/** The host form's save: a picked identity decides the user name the host mirrors; the rest is validateHostDraft. */
 function validated(draft: SshHostDraft, s: AppState) {
   const identity = draft.identityId ? (s.sshIdentities ?? []).find((i) => i.id === draft.identityId) : undefined;
   const r = validateHostDraft(identity ? { ...draft, username: identity.username } : { ...draft, identityId: undefined });
@@ -144,7 +144,7 @@ async function open(a: Args, ctx: McpAppContext) {
     const project = getS().projects.find((p) => p.id === ctx.projectId);
     if (!project) throw new Error('Your cell has no project here: pass gridId.');
     const before = new Set(project.tabs.map((t) => t.id));
-    // The SSH view's "Open in a new grid": openTab marks the cell to connect when it mounts and shows the grid.
+    // "Open in a new grid" of the SSH tool: openTab marks the cell to connect when it mounts and shows the grid.
     await openSshTab(project.id, [host.id], host.label);
     cellId = getS().projects.find((p) => p.id === project.id)?.tabs.find((t) => !before.has(t.id))?.cells[0]?.id;
     if (!cellId) throw new Error('unimux could not open the grid.');

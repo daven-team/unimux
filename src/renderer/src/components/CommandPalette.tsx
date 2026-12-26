@@ -20,7 +20,8 @@ import { openNewConnection } from '../db/connections';
 import { gridAgentActions } from '../gridActions';
 import { openTemplate, saveGridAsTemplate } from '../templates';
 import { templatesFor } from '../../../shared/gridTemplates';
-import { openSshView, reconnectAllSsh, reconnectAllTargetsOf } from '../ssh';
+import { openNewForm } from '../shell/formStore';
+import { openSshPanel, reconnectAllSsh, reconnectAllTargetsOf } from '../ssh';
 import { openSftp } from '../sftp';
 import { openRedisTab, viewLabel } from '../redis/redisClient';
 import { initDb, revealConnection } from '../db/dbClient';
@@ -175,9 +176,9 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Otwórz folder') + '…', icon: 'plus', run: () => void createProject() });
     // SSH editors need no project: after "Nowy terminal (zakładka)" with a project (L16), right here without one.
     const ssh: PaletteEntry[] = [
-      { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshView() },
-      { kind: tr('Akcja'), title: tr('SSH: nowy host'), icon: 'server', run: () => openSshView({ kind: 'host' }) },
-      { kind: tr('Akcja'), title: tr('SSH: nowy klucz'), icon: 'key', run: () => openSshView({ kind: 'newKey' }) },
+      { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshPanel() },
+      { kind: tr('Akcja'), title: tr('SSH: nowy host'), icon: 'server', run: () => openNewForm('sshHost') },
+      { kind: tr('Akcja'), title: tr('SSH: nowy klucz'), icon: 'key', run: () => openNewForm('sshKey') },
       { kind: tr('Akcja'), title: tr('SFTP: połącz z hostem…'), icon: 'upload', run: () => openSftp({ picker: true }) },
     ];
     if (!project) out.push(...ssh);

@@ -35,7 +35,7 @@ node scripts/capture-readme.mjs
 | `file-drop.png` | A file dragged from the Files panel over the grid, with the zone that opens it beside the grid |
 | `palette.png` | Command palette searching for "new" |
 | `ssh-session.png` | Two SSH cells: a connected one with the status bar and its disk card, and the connect card asking to trust a new host key |
-| `ssh.png` | SSH view: colored host cards by group and the details of web-1 |
+| `ssh.png` | SSH tool: the hosts by group on the left, the grid and the details of web-1 |
 | `sftp.png` | SFTP: a marquee selection on the local side, a typed remote path with folder suggestions, finished uploads |
 | `settings.png` | Settings, SSH section: themes and status bar items |
 | `git.png` | Git panel: staged, modified and untracked files, the history graph and a working-tree diff |

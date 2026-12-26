@@ -36,7 +36,7 @@ export const dbUiMessages = {
   'Kopiuj zaznaczenie jako JSON': ['Copy selection as JSON', 'Auswahl als JSON kopieren', 'Copiar selección como JSON', 'Copier la sélection en JSON', 'Copiar seleção como JSON'],
   'Limit czasu zapytania (s)': ['Statement timeout (s)', 'Zeitlimit für Anweisungen (s)', 'Tiempo límite de consulta (s)', 'Délai d\'exécution des requêtes (s)', 'Tempo limite da consulta (s)'],
   'Magazyn haseł baz danych jest tylko do odczytu': ['The database password store is read-only', 'Der Passwortspeicher der Datenbanken ist schreibgeschützt', 'El almacén de contraseñas de bases de datos es de solo lectura', 'Le coffre des mots de passe des bases est en lecture seule', 'O cofre de palavras-passe das bases é só de leitura'],
-  'Najpierw dodaj host w widoku SSH': ['Add a host in the SSH view first', 'Füge zuerst einen Host in der SSH-Ansicht hinzu', 'Primero añade un host en la vista SSH', 'Ajoutez d\'abord un hôte dans la vue SSH', 'Adicione primeiro um anfitrião na vista SSH'],
+  'Najpierw dodaj host w panelu SSH': ['Add a host in the SSH panel first', 'Füge zuerst einen Host im SSH-Panel hinzu', 'Primero añade un host en el panel SSH', 'Ajoutez d\'abord un hôte dans le panneau SSH', 'Adicione primeiro um anfitrião no painel SSH'],
   'Następna strona': ['Next page', 'Nächste Seite', 'Página siguiente', 'Page suivante', 'Página seguinte'],
   'Nowe połączenie': ['New connection', 'Neue Verbindung', 'Nueva conexión', 'Nouvelle connexion', 'Nova ligação'],
   'Nowy edytor SQL': ['New SQL editor', 'Neuer SQL-Editor', 'Nuevo editor SQL', 'Nouvel éditeur SQL', 'Novo editor SQL'],

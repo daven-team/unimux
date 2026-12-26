@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { openMenu } from '../../ui/ContextMenu';
 import { FolderIcon } from '../FileIcon';
-import { IconButton, Input } from '../../ui';
+import { Input } from '../../ui';
 
 /** What Enter in the field did: the folder is shown (and `select` names the file to select in it), or why it is not. */
 export type PathSubmit = { ok: true; select?: string } | { ok: false; error: string };
@@ -32,6 +32,8 @@ const SUGGEST_MAX = 50;
 interface PathBarProps {
   /** The pane the bar belongs to (its crumbs' test ids). */
   side: 'local' | 'remote';
+  /** Whose files these are. */
+  label: string;
   path: string | null;
   crumbs: Crumb[];
   /** The folder a drag is over (a crumb lights up as a drop target). */
@@ -66,7 +68,6 @@ export function PathBar(p: PathBarProps) {
   const editKey = useMemo(() => { const c = parseDefault('Mod+L', window.mc.platform); return c ? displayCombo(c, window.mc.platform) : 'Ctrl+L'; }, []);
   const copyable = shown !== '';
 
-  // The end of a long path (the current folder) stays in view.
   // The end of a long path stays in view; the cut start fades out instead of showing half a letter.
   useLayoutEffect(() => {
     const el = crumbBar.current;
@@ -203,19 +204,16 @@ export function PathBar(p: PathBarProps) {
     );
   }
   return (
-    <>
-      <nav ref={crumbBar} data-testid="sftp-crumbs" onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)} className="sftp-crumbs" aria-label={tr('Ścieżka')} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
-        onClick={(e) => { if (!(e.target as Element).closest('button')) p.onEditing(true); }}
-        onContextMenu={(e) => { e.preventDefault(); barMenu(e.clientX, e.clientY); }}>
-        {p.crumbs.map((c, i) => (
-          <span key={c.path} className="sftp-crumb">
-            {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
-            <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} data-state={p.over === c.path && c.path !== p.path ? 'drop' : undefined} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
-          </span>
-        ))}
-        <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
-      </nav>
-      <IconButton icon="copy" size="sm" testId="sftp-copy-path" label={tr('Kopiuj ścieżkę')} disabled={!copyable} onClick={copy} />
-    </>
+    <nav ref={crumbBar} data-testid="sftp-crumbs" onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)} className="sftp-crumbs" aria-label={`${tr('Ścieżka')}: ${p.label}`} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
+      onClick={(e) => { if (!(e.target as Element).closest('button')) p.onEditing(true); }}
+      onContextMenu={(e) => { e.preventDefault(); barMenu(e.clientX, e.clientY); }}>
+      {p.crumbs.map((c, i) => (
+        <span key={c.path} className="sftp-crumb">
+          {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
+          <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} data-state={p.over === c.path && c.path !== p.path ? 'drop' : undefined} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
+        </span>
+      ))}
+      <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
+    </nav>
   );
 }

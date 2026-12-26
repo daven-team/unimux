@@ -1,8 +1,6 @@
-// The SFTP view's session in the renderer (0.9.9 final review): a sudo session is never kept alive for editor tabs (they never
+// The session of the SFTP tab in the renderer (0.9.9 final review): a sudo session is never kept alive for editor tabs (they never
 // use it), main learns which session the open view shows, and an editor session (plain) is never adopted after a reload.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-
-vi.mock('../src/renderer/src/ssh', () => ({ openSshView: () => undefined, selectSshSection: () => undefined }));
 
 const renderer = (name: string) => `../src/renderer/src/${name}`;
 const SUDO_HOST = '00000000-0000-4000-8000-0000000000a1';
@@ -12,7 +10,6 @@ const EDITOR_SESSION = 'sftp:00000000-0000-4000-8000-0000000000e0';
 
 let sftp: any;
 let sftpStore: any;
-let sshStore: any;
 let remote: any;
 const listeners = new Map<string, Array<(...a: unknown[]) => void>>();
 const emit = (channel: string, ...args: unknown[]) => { for (const cb of listeners.get(channel) ?? []) cb(...args); };
@@ -48,7 +45,6 @@ beforeAll(async () => {
   ] } }));
   sftp = await import(/* @vite-ignore */ renderer('sftp'));
   sftpStore = (await import(/* @vite-ignore */ renderer('sftpStore'))).useSftpStore;
-  sshStore = (await import(/* @vite-ignore */ renderer('sshStore'))).useSshStore;
   remote = await import(/* @vite-ignore */ renderer('remoteSessions'));
   remote.initRemoteSessions();
   await sftp.initSftp();
@@ -57,17 +53,45 @@ beforeAll(async () => {
 const connected = (id: string, hostId: string, extra: Record<string, unknown> = {}) =>
   emit('sftp:session', { id, hostId, state: 'connected', phase: 'connected', since: 2, ...extra });
 
-describe('the SFTP view session', () => {
+describe('the session of the SFTP tab', () => {
   it('never adopts an editor session (plain) after a reload', () => {
     expect(sftpStore.getState().sessionId).toBeNull();
   });
 
   it('tells main which session the open view shows, again when it changes', async () => {
-    sshStore.setState({ viewOpen: true, viewActive: true, section: 'sftp' });
+    sftp.openSftp();
     expect(calls.at(-1)).toBe('viewOpened:null');
     expect(await sftp.connectSftp(SUDO_HOST)).toBe(true);
     const id = sftpStore.getState().sessionId;
     expect(calls).toContain(`viewOpened:${id}`);
+  });
+
+  it('stays in use at the back while the tab is open, but not through sudo, which connects again in front', async () => {
+    const { sessionId: root } = sftpStore.getState();
+    connected(root, SUDO_HOST, { sudo: true });
+    calls.length = 0;
+    sftpStore.setState({ isFront: false });
+    expect(calls).toEqual(['viewClosed']);
+    emit('sftp:session', { id: root, hostId: SUDO_HOST, state: 'closed', phase: 'closed', since: 3 });
+    expect(calls).toEqual(['viewClosed']);
+    sftp.openSftp();
+    await vi.waitFor(() => expect(calls).toContain(`connect:${SUDO_HOST}`));
+    await vi.waitFor(() => expect(sftpStore.getState().sessionId).not.toBe(root));
+
+    expect(await sftp.connectSftp(OTHER_HOST)).toBe(true);
+    const id = sftpStore.getState().sessionId;
+    connected(id, OTHER_HOST);
+    calls.length = 0;
+    sftpStore.setState({ isFront: false });
+    expect(calls).toEqual([]);
+    // One that the server ended waits for the user.
+    emit('sftp:session', { id, hostId: OTHER_HOST, state: 'closed', phase: 'closed', since: 3 });
+    sftp.openSftp();
+    expect(calls.filter((c) => c.startsWith('connect:'))).toEqual([]);
+    await sftp.closeSftp();
+    expect(calls).toContain('viewClosed');
+    sftp.openSftp();
+    expect(await sftp.connectSftp(SUDO_HOST)).toBe(true);
   });
 
   it('switching host from a sudo session disconnects it even when the host has unsaved editor tabs', async () => {

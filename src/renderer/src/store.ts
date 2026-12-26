@@ -111,7 +111,7 @@ export interface Ui {
   /** 1.3.0: like `pagePanel`, for the right panel. */
   pageRight: string | null;
   /** 1.3.0: what was in front when the first page opened, for the way back (shell/railView.ts `closeRailPage`); null: the grid, the file or the chat. */
-  pageFrom: 'ssh' | 'settings' | null;
+  pageFrom: 'settings' | null;
   /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), also for the way back; null: it did not. */
   pageFromMode: AppMode | null;
   /** 1.1.2: open Settings at a section and scroll to a row or a control, or open the page of a `provider` (settings/openSettings.ts; `seq` makes a repeated request count). */

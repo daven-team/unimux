@@ -1,20 +1,21 @@
 // SSH actions of the renderer: connect, reconnect and disconnect cells, open hosts in cells and tabs, follow session events.
 // Imports actions.ts for cell helpers, and actions.ts imports this module: a static cycle, safe because neither module uses
 // the other at load time (only inside functions).
-import { layoutForCount as layoutFor } from '../../shared/layout';
-import type { AppState } from '../../shared/types';
+import { layoutForCount as layoutFor, MAX_CELLS } from '../../shared/layout';
+import type { AppState, Project } from '../../shared/types';
 import { activeProject, activeTab, addCell, ensureShellProfile, findCell, removeSshHost } from '../../shared/state';
 import { hostEndpoint, promptNeedsToast, reconnectAllTargets, reconnectAtStartCells, restoredPromptToasts, restoresAtStart, sshCellStart, sshCellVisible, sshStartEffects, type SshStartDecision, sshGridName, sshSessionEnded, type SshPrompt, type SshSessionState } from '../../shared/ssh';
-import { menuHosts, sectionChange, sectionForDetail, type SshDetail } from '../../shared/sshView';
-import { createProject, ensureTerminal, focusCell, openTab } from './actions';
+import { MENU_HOSTS, menuHosts, type SshSection } from '../../shared/sshView';
+import { addProjectFolder, ensureTerminal, focusCell, openTab } from './actions';
 import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
-import { NO_PAGE } from './shell/railView';
-import { raiseRight } from './shell/rightPanelStore';
+import { openNewForm, useForms } from './shell/formStore';
+import { showTool } from './shell/homes';
 import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
-import { askChoice, getS, getUi, setUi, toast, update } from './store';
+import { askChoice, getS, getUi, toast, update } from './store';
+import { useSftpStore } from './sftpStore';
 import { createInitGate, useSshStore } from './sshStore';
 import { useSshConnectStore } from './sshConnectStore';
 import type { ConnectContext } from '../../shared/sshConnect';
@@ -78,7 +79,7 @@ const cellVisible = (cellId: string): boolean => {
   return sshCellVisible({
     cellId,
     inActiveTab: !!tab?.cells.some((c) => c.id === cellId),
-    covered: gridCovered(getUi().settingsActive, useSshStore.getState().viewActive || getUi().railView !== null || (detachedId === null && getAppMode() === 'agent')),
+    covered: gridCovered(getUi().settingsActive, useSftpStore.getState().isFront || useForms.getState().front !== null || getUi().railView !== null || (detachedId === null && getAppMode() === 'agent')),
     maximizedCellId: max && tab?.cells.some((c) => c.id === max) ? max : null,
   });
 };
@@ -196,46 +197,63 @@ export function disconnectCell(cellId: string): void {
   window.mc.killCell(cellId);
 }
 
-/** Opens one host in the active grid (a new cell) or in a new tab. No project yet: the usual "create project" flow (D4). */
-export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Promise<void> {
+/** The project the grids stand in; without one its folder is asked for first (D4), and null when none is picked. */
+async function projectForGrid(): Promise<Project | null> {
+  if (activeProject(getS()) === null && detachedId === null) {
+    const path = await window.mc.pickFolder();
+    if (path) addProjectFolder(path);
+  }
+  return activeProject(getS());
+}
+
+/**
+ * Opens one host in the active grid (a new cell) or in a new tab, also when the grid is full; a window of its own has no other
+ * grid to take. Whether a cell came up.
+ */
+export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Promise<boolean> {
   const host = getS().sshHosts.find((h) => h.id === hostId);
-  const project = activeProject(getS());
-  if (!host) return;
-  if (!project) return createProject();
+  const project = host ? await projectForGrid() : null;
+  if (!host || !project) return false;
   const tab = activeTab(project);
-  if (target === 'tab' || !tab) return openSshTab(project.id, [hostId], host.label);
-  if (tab.cells.length >= 20) return void toast(tr('Siatka ma już maksymalnie 20 komórek'), 'error');
+  const isFull = !!tab && tab.cells.length >= MAX_CELLS;
+  if (isFull && target === 'cell' && detachedId !== null) { toast(tr('Siatka ma już maksymalnie 20 komórek'), 'error'); return false; }
+  if (target === 'tab' || !tab || isFull) return openSshTab(project.id, [hostId], host.label);
   update((s) => { const r = ensureShellProfile(s); return addCell(r.s, project.id, tab.id, r.profileId, { ssh: { hostId } }); });
   const cell = activeTab(activeProject(getS()))?.cells.at(-1);
   // The cell view mounts in a later effect, so marking it here is in time.
-  if (cell?.ssh) { connectOnMount.add(cell.id); focusCell(cell.id); }
+  if (!cell?.ssh) return false;
+  connectOnMount.add(cell.id);
+  focusCell(cell.id);
+  return true;
 }
 
 /** Menu rows that add an SSH cell to the active grid, like choosing a profile (R14): at most 12 hosts, then "Wszystkie hosty…". */
 export function sshHostMenuItems(): MenuItem[] {
-  const { shown, more } = menuHosts(getS().sshHosts);
+  // The panel and the form of a new host are in the main window only: the menu of another one has every host.
+  const isMain = detachedId === null;
+  const { shown, more } = menuHosts(getS().sshHosts, isMain ? MENU_HOSTS : Infinity);
   // The host's colour (Hosty) as a swatch; once one host has a colour the others keep an empty one, so the names line up.
   const anyColor = shown.some((h) => h.color);
   return [
     ...(shown.length
       ? shown.map((h) => ({ id: `ssh-host-${h.id}`, label: h.label, shortcut: h.group, swatch: h.color ?? (anyColor ? 'transparent' : undefined), onSelect: () => void openHostInCell(h.id, 'cell') }))
-      : [{ id: 'ssh-add-host', label: tr('Dodaj host SSH…'), icon: 'plus' as const, onSelect: () => openSshView({ kind: 'host' }) }]),
-    ...(more ? [{ id: 'ssh-all-hosts', label: tr('Wszystkie hosty…'), icon: 'server' as const, onSelect: () => openSshView() }] : []),
+      : [{ id: 'ssh-add-host', label: tr('Dodaj host SSH…'), icon: 'plus' as const, disabled: !isMain, onSelect: () => openNewForm('sshHost') }]),
+    ...(more ? [{ id: 'ssh-all-hosts', label: tr('Wszystkie hosty…'), icon: 'server' as const, onSelect: () => openSshPanel('hosts') }] : []),
   ];
 }
 
-/** A new tab with one SSH cell per host; openTab marks the cells for connectOnMount before they render. */
-export async function openSshTab(projectId: string, hostIds: string[], name?: string): Promise<void> {
+/** A new tab with one SSH cell per host; openTab marks the cells for connectOnMount before they render. Whether they came up. */
+export async function openSshTab(projectId: string, hostIds: string[], name?: string): Promise<boolean> {
   let profileId = '';
   update((s) => { const r = ensureShellProfile(s); profileId = r.profileId; return r.s; });
-  await openTab(projectId, layoutFor(hostIds.length), hostIds.map((sshHostId) => ({ profileId, worktree: false, sshHostId })), name);
+  return (await openTab(projectId, layoutFor(hostIds.length), hostIds.map((sshHostId) => ({ profileId, worktree: false, sshHostId })), name)).length > 0;
 }
 
 /** A new tab with one connecting cell per host (at most 20), named after the shared group or by count. */
 export async function openHostsAsGrid(hostIds: string[]): Promise<void> {
-  const project = activeProject(getS());
-  if (!project) return createProject();
-  const hosts = hostIds.map((id) => getS().sshHosts.find((h) => h.id === id)).filter((h): h is NonNullable<typeof h> => !!h).slice(0, 20);
+  const project = await projectForGrid();
+  if (!project) return;
+  const hosts = hostIds.map((id) => getS().sshHosts.find((h) => h.id === id)).filter((h): h is NonNullable<typeof h> => !!h).slice(0, MAX_CELLS);
   if (!hosts.length) return;
   const name = sshGridName(hosts);
   await openSshTab(project.id, hosts.map((h) => h.id), 'group' in name ? name.group : tr('SSH ({count})', { count: name.count }));
@@ -251,33 +269,8 @@ export async function confirmRemoveSshHost(hostId: string): Promise<boolean> {
   return true;
 }
 
-// ── the SSH view (W3) ────────────────────────────────────────────────────────
-
-/**
- * Brings the SSH view to the front (entered from the rail, 1.0.4: no tab in the strip); with a detail, the pane shows that host
- * or key. Once opened it stays mounted in the background, so its sessions and SFTP connections and its place are kept.
- */
-export function openSshView(detail?: SshDetail): void {
-  useSshStore.setState((st) => (detail ? { viewOpen: true, viewActive: true, detail, section: sectionForDetail(detail) ?? st.section } : { viewOpen: true, viewActive: true }));
-  setUi({ settingsActive: false, ...NO_PAGE });
-  if (detail) raiseRight();
-}
-
-/**
- * SSH mode ends: the view goes to the background (it stays open, hidden) and the grid or file under it comes back, also
- * when Settings is in front of it (a panel chosen there is what the user wants to see next).
- */
-export function leaveSshMode(): void {
-  useSshStore.setState({ viewActive: false });
-}
-
-/** A click in the SSH mode navigation: a detail of another section and the host selection go (drafts are not kept, R12). */
-export function selectSshSection(clicked: string): void {
-  useSshStore.setState((st) => sectionChange(st, clicked));
-}
-
-/** Shows a host or key in the details pane, switching to its section (a new key from Hosty opens Klucze). */
-export function showSshDetail(detail: SshDetail | null): void {
-  useSshStore.setState((st) => ({ detail, section: sectionForDetail(detail) ?? st.section }));
-  if (detail) raiseRight();
+/** Shows the SSH panel on the left, on its hosts or its keys. */
+export function openSshPanel(section?: SshSection): void {
+  if (section) useSshStore.setState({ section });
+  showTool('ssh');
 }

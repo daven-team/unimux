@@ -4,11 +4,11 @@
 // arrive as events for that id (events that come before the answer are held and applied once the id is known).
 import { finishedMoves, isActive, isFinished, sftpErrorText, type ConflictChoice, type TransferRequest, type SftpPortMessage, type SftpSessionState, type TransferItem, applyPortMessage, failUnfinished, LOCAL_QUEUE_ID } from '../../shared/sftp';
 import type { SshPrompt } from '../../shared/ssh';
-import { canRetry, formatBytes, mergeSnapshot, reenqueueRequest, type PathFlavor } from '../../shared/sftpView';
+import { canRetry, formatBytes, mergeSnapshot, reenqueueRequest, transferRun, type PathFlavor } from '../../shared/sftpView';
 import { chosenLanguage, tr } from './i18n';
-import { askChoice, askChoiceChecked, getS, getUi, toast, useStore } from './store';
-import { openSshView, selectSshSection } from './ssh';
-import { useSshStore } from './sshStore';
+import { askChoice, askChoiceChecked, getS, getUi, setUi, toast, useStore } from './store';
+import { useForms } from './shell/formStore';
+import { leaveMainViews } from './shell/railView';
 import { useSftpStore } from './sftpStore';
 import { liveSession, pinnedHosts } from './remoteSessions';
 import { followMoves } from './files';
@@ -27,7 +27,10 @@ function onPortMessage(m: SftpPortMessage): void {
     return;
   }
   const moves = finishedMoves(useSftpStore.getState().transfers, m);
-  useSftpStore.setState((st) => ({ transfers: m.t === 'snapshot' ? mergeSnapshot(st.transfers, m.items) : applyPortMessage(st.transfers, m) }));
+  useSftpStore.setState((st) => {
+    const transfers = m.t === 'snapshot' ? mergeSnapshot(st.transfers, m.items) : applyPortMessage(st.transfers, m);
+    return { transfers, transferRun: transferRun(st.transferRun, st.transfers, transfers, { isSnapshot: m.t === 'snapshot', isPreparing: st.preparing.length > 0 }) };
+  });
   if (moves.length) followQueueMoves(moves);
 }
 
@@ -60,6 +63,8 @@ if (typeof window !== 'undefined') {
 /** The newest state and prompt of every session, also of ones whose id the view does not know yet (connect not answered). */
 const lastState = new Map<string, SftpSessionState>();
 const lastPrompt = new Map<string, SshPrompt | null>();
+/** A session through sudo that went for want of use while its tab was at the back: it connects again when the tab is in front. */
+let asleep: string | null = null;
 
 function adopt(sessionId: string, hostId: string): void {
   useSftpStore.setState((st) => ({
@@ -69,6 +74,8 @@ function adopt(sessionId: string, hostId: string): void {
 }
 
 function onSession(state: SftpSessionState): void {
+  const before = lastState.get(state.id);
+  if (state.state === 'closed' && !state.error && before?.state === 'connected' && before.sudo && useSftpStore.getState().sessionId === state.id && !sftpVisible()) asleep = state.id;
   lastState.set(state.id, state);
   useSftpStore.setState((st) => ({
     sessionHosts: st.sessionHosts[state.id] ? st.sessionHosts : { ...st.sessionHosts, [state.id]: state.hostId },
@@ -85,11 +92,9 @@ function onHostCrashed(): void {
   useSftpStore.setState((st) => ({ transfers: failUnfinished(st.transfers, Date.now()) }));
 }
 
-/** Whether the SFTP view is on screen: SSH view in front, its SFTP section chosen, Settings not over it. */
-export const sftpVisible = (): boolean => {
-  const ssh = useSshStore.getState();
-  return ssh.viewOpen && ssh.viewActive && ssh.section === 'sftp' && !getUi().settingsActive;
-};
+/** Whether SFTP is on screen: its tab in front, and no page or form over it. */
+export const sftpVisible = (): boolean =>
+  useSftpStore.getState().isFront && !getUi().settingsActive && getUi().railView === null && useForms.getState().front === null;
 
 let booted = false;
 /**
@@ -114,28 +119,34 @@ export async function initSftp(): Promise<void> {
   window.mc.on('sftp:session', onSession);
   window.mc.on('sftp:prompt', onPrompt);
   window.mc.on('sftp:hostCrashed', onHostCrashed);
-  // The idle disconnect of main needs to know when the view is on screen and which session it shows (every other one may go
-  // idle meanwhile).
-  let shown = false;
-  let shownSession: string | null = null;
+  // The idle disconnect of main needs to know which session is in use (every other one may go idle meanwhile): the one of the
+  // tab, also while the tab is at the back, because closing the tab ends it. Files through sudo are never kept open unseen.
+  let isVisible = false;
+  let isKept = false;
+  let keptSession: string | null = null;
   const follow = () => {
-    const now = sftpVisible();
-    const session = useSftpStore.getState().sessionId;
-    if (now === shown && (!now || session === shownSession)) return;
-    const opened = now && !shown;
-    shown = now;
-    shownSession = now ? session : null;
-    if (now) window.mc.sftp.viewOpened(session); else window.mc.sftp.viewClosed();
-    if (opened) void askNextConflict();
+    const { isOpen, sessionId, session, hostId } = useSftpStore.getState();
+    const wasVisible = isVisible;
+    isVisible = sftpVisible();
+    const keeps = isVisible || (isOpen && session !== null && session.state !== 'closed' && !session.sudo);
+    if (keeps !== isKept || (keeps && sessionId !== keptSession)) {
+      isKept = keeps;
+      keptSession = keeps ? sessionId : null;
+      if (keeps) window.mc.sftp.viewOpened(sessionId); else window.mc.sftp.viewClosed();
+    }
+    if (!isVisible || wasVisible) return;
+    if (asleep !== null && asleep === sessionId && hostId) void connectSftp(hostId);
+    asleep = null;
+    void askNextConflict();
   };
-  useSshStore.subscribe(follow);
+  useForms.subscribe(follow);
   useStore.subscribe((st, prev) => {
-    if (st.ui.settingsActive !== prev.ui.settingsActive) follow();
+    if (st.ui.settingsActive !== prev.ui.settingsActive || st.ui.railView !== prev.ui.railView) follow();
     // A conflict question waits for any open dialog to close (it never replaces one).
     if (prev.ui.dialog && !st.ui.dialog) void askNextConflict();
   });
   useSftpStore.subscribe((st, prev) => {
-    if (st.sessionId !== prev.sessionId) follow();
+    if (st.session !== prev.session || st.sessionId !== prev.sessionId || st.isFront !== prev.isFront || st.isOpen !== prev.isOpen) follow();
     if (st.transfers === prev.transfers) return;
     // An item that left the conflict state (answered, retried, removed) may be asked again when it meets a conflict later.
     if (asked.size) {
@@ -152,13 +163,16 @@ export async function initSftp(): Promise<void> {
     for (const p of snapshot.prompts) if (!lastPrompt.has(p.sessionId)) lastPrompt.set(p.sessionId, p.prompt);
     // Sessions of editor tabs (plain) are never adopted: the view would work without sudo and its "Rozłącz" would end them.
     const live = [...snapshot.sessions].reverse().find((s) => !s.plain && (s.state === 'connected' || s.state === 'connecting'));
-    if (live && !useSftpStore.getState().sessionId) adopt(live.id, live.hostId);
+    if (live && !useSftpStore.getState().sessionId) { adopt(live.id, live.hostId); useSftpStore.setState({ isOpen: true }); }
   } catch { /* no SFTP sessions to restore */ }
 }
 
 // ── connecting ──────────────────────────────────────────────────────────────
 
-const activeOf = (sessionId: string | null) => useSftpStore.getState().transfers.filter((i) => i.sessionId === sessionId && isActive(i.state));
+const activeOf = (sessionId: string) => useSftpStore.getState().transfers.filter((i) => i.sessionId === sessionId && isActive(i.state));
+/** Transfers whose folders are still being walked: they have no items yet. */
+const preparingOf = (sessionId: string) => useSftpStore.getState().preparing.filter((b) => b.queue === sessionId);
+const runningOf = (sessionId: string): number => activeOf(sessionId).length + preparingOf(sessionId).length;
 
 /** Bumped by every connect: an answer that arrives after a newer connect started is disconnected, never adopted. */
 let connectSeq = 0;
@@ -179,7 +193,7 @@ export async function connectSftp(hostId: string, initialPath?: string): Promise
     return true;
   }
   if (st.sessionId && live) {
-    const running = activeOf(st.sessionId).length;
+    const running = runningOf(st.sessionId);
     if (running) {
       const choice = await askChoice(tr('Przerwać transfery i zmienić host?'), tr('Transfery w toku: {count}. Zmiana hosta je anuluje.', { count: running }), [
         { label: tr('Zmień host'), value: 'yes', danger: true },
@@ -189,7 +203,11 @@ export async function connectSftp(hostId: string, initialPath?: string): Promise
     // Unsaved remote tabs of the old host keep using its session: the view only lets go of it (main keeps a pinned session).
     // A sudo session is never one the tabs use, so it always ends here.
     if (!tabsUse(st.sessionId, st.hostId)) void window.mc.sftp.disconnect(st.sessionId);
-    else if (running) void window.mc.sftp.cancel(st.sessionId, { itemIds: activeOf(st.sessionId).map((i) => i.id).slice(0, 1000) });
+    else if (running) {
+      const itemIds = activeOf(st.sessionId).map((i) => i.id).slice(0, 1000);
+      if (itemIds.length) void window.mc.sftp.cancel(st.sessionId, { itemIds });
+      for (const { batchId } of preparingOf(st.sessionId)) cancelBatch(st.sessionId, batchId);
+    }
   }
   const path = initialPath ?? getS().sftp?.remotePaths[hostId];
   useSftpStore.setState({ pickerOpen: false, remoteGoto: null, prompt: null });
@@ -207,26 +225,37 @@ export async function connectSftp(hostId: string, initialPath?: string): Promise
   return true;
 }
 
-/** Disconnect (remote pane Actions): running transfers of the session are asked about first. */
-export async function disconnectSftp(): Promise<void> {
-  const { sessionId, hostId } = useSftpStore.getState();
-  if (!sessionId) return;
+/** Asks before a session goes that something still uses. Whether it may go. */
+async function mayEnd(sessionId: string, hostId: string | null): Promise<boolean> {
   if (tabsUse(sessionId, hostId)) {
     // Editor tabs with unsaved changes use this connection: their next save would have to log in again.
     const choice = await askChoice(tr('Rozłączyć mimo niezapisanych plików?'), tr('Karty z niezapisanymi zmianami w plikach tego serwera korzystają z tego połączenia. Przy zapisie połączą się ponownie.'), [
       { label: tr('Rozłącz'), value: 'yes', danger: true },
     ]);
-    if (choice !== 'yes') return;
+    if (choice !== 'yes') return false;
   }
-  const running = activeOf(sessionId).length;
-  if (running) {
-    const choice = await askChoice(tr('Rozłączyć i przerwać transfery?'), tr('Transfery w toku: {count}.', { count: running }), [
-      { label: tr('Rozłącz'), value: 'yes', danger: true },
-    ]);
-    if (choice !== 'yes') return;
-  }
-  await window.mc.sftp.disconnect(sessionId);
-  useSftpStore.setState({ sessionId: null, session: null, prompt: null, remoteGoto: null });
+  const running = runningOf(sessionId);
+  if (!running) return true;
+  return await askChoice(tr('Rozłączyć i przerwać transfery?'), tr('Transfery w toku: {count}.', { count: running }), [
+    { label: tr('Rozłącz'), value: 'yes', danger: true },
+  ]) === 'yes';
+}
+
+/** Lets go of the session of the view, with `more` of its state, and ends it. A host asked for while the question stood stays. */
+async function endSession(more: Partial<ReturnType<typeof useSftpStore.getState>> = {}): Promise<void> {
+  const { sessionId, hostId } = useSftpStore.getState();
+  const seq = connectSeq;
+  if (sessionId && !await mayEnd(sessionId, hostId)) return;
+  if (seq !== connectSeq) return;
+  // An answer to a connect still on its way finds nobody. The view goes first: what is opened from now on is a session of its own.
+  connectSeq++;
+  useSftpStore.setState({ sessionId: null, session: null, prompt: null, remoteGoto: null, ...more });
+  if (sessionId) await window.mc.sftp.disconnect(sessionId);
+}
+
+/** Ends the connection; running transfers of the session are asked about first. */
+export async function disconnectSftp(): Promise<void> {
+  if (useSftpStore.getState().sessionId) await endSession();
 }
 
 /** "Zmień host": the picker over the remote pane (the session stays until another host is chosen). */
@@ -234,13 +263,29 @@ export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: tr
 
 // ── entry points ────────────────────────────────────────────────────────────
 
-/** Shows the SFTP view (SSH mode, SFTP section); with a host it connects, optionally in `path`; `picker` opens the host list. */
+/** Brings the SFTP tab to the front; with a host it connects, optionally in `path`; `picker` opens the list of hosts. */
 export function openSftp(opts: { hostId?: string; path?: string; picker?: boolean } = {}): void {
-  openSshView();
-  selectSshSection('sftp');
+  setUi({ settingsActive: false });
+  leaveMainViews();
+  useSftpStore.setState((st) => ({ isOpen: true, isFront: true, ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
   if (opts.hostId) void connectSftp(opts.hostId, opts.path);
   else if (opts.picker) openHostPicker();
 }
+
+/** Closes the SFTP tab with its connection; what would be lost with it is asked about, as when disconnecting. Copies on this computer go on. */
+export const closeSftp = (): Promise<void> => endSession({ isOpen: false, isFront: false, hostId: null, pickerOpen: false });
+
+const titleOf = (session: unknown, hostId: string | null, hosts: ReadonlyArray<{ id: string; label: string }>): string => {
+  const label = session ? hosts.find((h) => h.id === hostId)?.label : undefined;
+  return label ? `SFTP · ${label}` : 'SFTP';
+};
+/** The name of the tab: "SFTP · web-1", without a host "SFTP". */
+export function useSftpTitle(): string {
+  const session = useSftpStore((st) => st.session);
+  const hostId = useSftpStore((st) => st.hostId);
+  return titleOf(session, hostId, useStore((st) => st.s.sshHosts));
+}
+export const sftpTitle = (): string => { const { session, hostId } = useSftpStore.getState(); return titleOf(session, hostId, getS().sshHosts); };
 
 // ── transfers ───────────────────────────────────────────────────────────────
 
@@ -250,7 +295,11 @@ export function openSftp(opts: { hostId?: string; path?: string; picker?: boolea
  */
 export async function enqueueTransfer(queue: string | null, req: TransferRequest): Promise<boolean> {
   const batchId = crypto.randomUUID();
-  useSftpStore.setState((st) => ({ preparing: [...st.preparing, { batchId, queue, sources: req.sources.length }] }));
+  useSftpStore.setState((st) => ({
+    preparing: [...st.preparing, { batchId, queue, sources: req.sources.length }],
+    // Nothing is under way: the count of the foot starts again.
+    ...(!st.preparing.length && !st.transfers.some((i) => isActive(i.state)) && { transferRun: new Set<string>() }),
+  }));
   try {
     const r = await window.mc.sftp.enqueue(queue, { ...req, batchId });
     if (!r.ok && r.error !== 'cancelled') { const t = sftpErrorText(r.error); toast(tr(t.key, t.params), 'error'); }

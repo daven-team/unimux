@@ -2,6 +2,7 @@
 // hosts point to instead of keeping their own credentials. The identity lives in AppState next to the hosts (no secrets);
 // its password is a vault entry owned by main, and main resolves host -> identity -> login at connect time (hostLogin).
 // No Node or DOM imports: this file is compiled for both sides.
+import { polishPlural } from './plural';
 import type { MessageKey } from './i18n';
 import { isUuid, isValidUsername, SSH_LIMITS, type SshHost } from './ssh';
 import type { AppState } from './types';
@@ -116,13 +117,22 @@ export const hostsUsingIdentity = (hosts: readonly SshHost[], identityId: string
 /** Identities that sign in with the key: deleting the key leaves them (and every host attached later) with the user name only. */
 export const identitiesUsingKey = (identities: readonly SshIdentity[], keyId: string): SshIdentity[] => identities.filter((i) => i.keyId === keyId);
 
+type Question = { key: MessageKey; params: Record<string, string | number> };
+
 /** The question before a key is deleted: it counts the hosts and the identities that use it (an identity without hosts too). */
-export function removeKeyQuestion(name: string, hosts: number, identities: number): { key: MessageKey; params: Record<string, string | number> } {
-  if (hosts && identities) return { key: 'Klucz jest używany przez {hosts} hostów i {identities} tożsamości. Usunąć go?', params: { hosts, identities } };
-  if (identities) return { key: 'Klucz jest używany przez {count} tożsamości. Usunąć go?', params: { count: identities } };
-  if (hosts) return { key: 'Klucz jest używany przez {count} hostów. Usunąć go?', params: { count: hosts } };
+export function removeKeyQuestion(name: string, hosts: number, identities: number): Question {
+  if (hosts && identities) return { key: 'Klucz jest używany (hosty: {hosts}, tożsamości: {identities}). Usunąć go?', params: { hosts, identities } };
+  if (identities) return { key: identities === 1 ? 'Klucz jest używany przez {count} tożsamość. Usunąć go?' : 'Klucz jest używany przez {count} tożsamości. Usunąć go?', params: { count: identities } };
+  if (hosts) return { key: KEY_IN_USE[polishPlural(hosts)], params: { count: hosts } };
   return { key: 'Usunąć klucz {name}?', params: { name } };
 }
+
+/** The question before an identity is deleted, with the hosts that use it. */
+export const removeIdentityQuestion = (name: string, hosts: number): Question =>
+  hosts ? { key: IDENTITY_IN_USE[polishPlural(hosts)], params: { count: hosts } } : { key: 'Usunąć tożsamość {name}?', params: { name } };
+
+const KEY_IN_USE = { one: 'Klucz jest używany przez {count} host. Usunąć go?', few: 'Klucz jest używany przez {count} hosty. Usunąć go?', many: 'Klucz jest używany przez {count} hostów. Usunąć go?' } as const;
+const IDENTITY_IN_USE = { one: 'Tożsamość jest używana przez {count} host. Usunąć ją?', few: 'Tożsamość jest używana przez {count} hosty. Usunąć ją?', many: 'Tożsamość jest używana przez {count} hostów. Usunąć ją?' } as const;
 
 // ── state ────────────────────────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-// The trusted host keys and the store status (read-only, file paths), shared by Settings > SSH and the SSH view's Znane hosty.
+// The trusted host keys and the store status (read-only, file paths), shared by Settings > SSH and the SSH tool's Znane hosty.
 // Read and removed through mc.ssh; fetched when its screen mounts and again when it may have changed (see useKnownHosts).
 import { useCallback, useEffect, useState } from 'react';
 import { knownHostsLocked, type KnownHostInfo, type SshStorageStatus } from '../../../../shared/ssh';

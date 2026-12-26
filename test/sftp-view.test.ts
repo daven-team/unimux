@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99 } from '../src/shared/remoteCwd';
 import type { TransferItem } from '../src/shared/sftp';
 import {
-  canRetry, cardStep, clickSelect, deleteNames, DRIVES, dropRequest, EMPTY_HISTORY, EMPTY_SELECTION, filterEntries, forgetRemotePlace, formatBytes, goBack, goForward,
-  kindLabel, liveSelection, localBasename, localCrumbs, localJoin, localParent, MAX_REMOTE_PLACES, mergeSnapshot, moveSelect, normalizeSftpPlaces,
-  outsideFolder, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, sortEntries, toggleSort,
+  canRetry, clickSelect, deleteNames, DRIVES, dropRequest, EMPTY_HISTORY, EMPTY_SELECTION, filterEntries, fitColumns, forgetRemotePlace, formatBytes, goBack, goForward,
+  itemsText, kindLabel, liveSelection, localBasename, localCrumbs, localJoin, localParent, MAX_REMOTE_PLACES, mergeSnapshot, moveSelect, normalizeSftpPlaces,
+  outsideFolder, parseColumns, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, selectedText, sortEntries, toggleColumn, toggleSort, transferRun, transfersText,
   validLocalPath, type PaneEntry,
 } from '../src/shared/sftpView';
 import { addSshHost, defaultState, normalizeState, removeSshHost } from '../src/shared/state';
@@ -112,41 +112,80 @@ describe('selection', () => {
   });
 });
 
-describe('host picker cards', () => {
-  // Two groups: three cards in a row of a 3-column grid and one more below, then a group heading and two cards.
-  const box = (left: number, top: number) => ({ left, top, width: 200, height: 48 });
-  const cards = [box(0, 0), box(206, 0), box(412, 0), box(0, 54), box(0, 140), box(206, 140)];
-
-  it('goes by rows with Up and Down, to the nearest card of the next row (also of the next group)', () => {
-    expect(cardStep(cards, 1, 'ArrowDown')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowDown')).toBe(4);
-    expect(cardStep(cards, 2, 'ArrowDown')).toBe(3);
-    expect(cardStep(cards, 5, 'ArrowUp')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowUp')).toBe(0);
-    expect(cardStep(cards, 4, 'ArrowDown')).toBeNull();
+describe('columns', () => {
+  const names = (extra: Parameters<typeof fitColumns>[0], width: number) => fitColumns(extra, width).columns;
+  it('shows name, date and size, and the others only when chosen', () => {
+    expect(names([], 600)).toEqual(['name', 'mtime', 'size']);
+    expect(names(['owner', 'kind'], 600)).toEqual(['name', 'mtime', 'size', 'kind', 'owner']);
+    expect(fitColumns([], 600).tracks).toBe('minmax(0, 1fr) 112px 68px');
   });
-
-  it('goes by one card with Left and Right, stopping at the ends', () => {
-    expect(cardStep(cards, 0, 'ArrowRight')).toBe(1);
-    expect(cardStep(cards, 2, 'ArrowRight')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowLeft')).toBe(2);
-    expect(cardStep(cards, 0, 'ArrowLeft')).toBeNull();
-    expect(cardStep(cards, 5, 'ArrowRight')).toBeNull();
+  it('gives up the least important ones first where the names have no room, never the name', () => {
+    expect(names(['kind', 'permissions', 'owner'], 500)).toEqual(['name', 'mtime', 'size', 'permissions']);
+    expect(names(['kind', 'permissions', 'owner'], 330)).toEqual(['name', 'mtime', 'size']);
+    expect(names([], 250)).toEqual(['name', 'size']);
+    expect(names([], 100)).toEqual(['name']);
+    // Not measured yet: nothing is dropped.
+    expect(names(['owner'], 0)).toEqual(['name', 'mtime', 'size', 'owner']);
   });
-
-  it('enters the cards from the search with Down and goes back to it from the top row with Up', () => {
-    expect(cardStep(cards, -1, 'ArrowDown')).toBe(0);
-    expect(cardStep(cards, -1, 'ArrowUp')).toBeNull();
-    expect(cardStep(cards, -1, 'ArrowLeft')).toBeNull();
-    expect(cardStep(cards, 2, 'ArrowUp')).toBe(-1);
-    expect(cardStep([], -1, 'ArrowDown')).toBeNull();
+  it('reads the stored choice of a side, and nothing it does not have', () => {
+    expect(parseColumns('["owner","kind","junk"]', 'remote')).toEqual(['kind', 'owner']);
+    expect(parseColumns('["owner","kind"]', 'local')).toEqual(['kind']);
+    for (const raw of [null, '', '{', '7', '{"kind":true}']) expect(parseColumns(raw, 'remote')).toEqual([]);
+    expect(toggleColumn(['kind'], 'owner')).toEqual(['kind', 'owner']);
+    expect(toggleColumn(['kind', 'owner'], 'kind')).toEqual(['owner']);
   });
+});
 
-  it('treats a subpixel difference in the tops as one row', () => {
-    const uneven = [box(0, 0), box(206, 0.4), box(0, 54.3), box(206, 53.8)];
-    expect(cardStep(uneven, 1, 'ArrowDown')).toBe(3);
-    expect(cardStep(uneven, 0, 'ArrowUp')).toBe(-1);
-    expect(cardStep(uneven, 1, 'ArrowUp')).toBe(-1);
+describe('the foot', () => {
+  let count = 0;
+  const T = (state: TransferItem['state'], direction: TransferItem['direction'] = 'upload', patch: Partial<TransferItem> = {}) => {
+    const id = `t${++count}`;
+    return { id, batchId: id, state, direction, name: 'a.txt', target: direction === 'upload' ? '/var/www/a.txt' : 'C:\\dl\\a.txt', ...patch };
+  };
+  const text = (items: ReturnType<typeof T>[], preparing = 0) => transfersText(items, new Set(items.map((i) => i.id)), preparing, 'win32');
+  it('counts in words that fit the number', () => {
+    expect([1, 3, 7].map((n) => itemsText(n).key)).toEqual(['{count} element', '{count} elementy', '{count} elementów']);
+    expect([1, 2, 5].map((n) => selectedText(n).key)).toEqual(['{count} zaznaczony', '{count} zaznaczone', '{count} zaznaczonych']);
+  });
+  it('says how far the transfers are, which way they go, and what failed', () => {
+    expect(text([])).toBeNull();
+    expect(text([T('done'), T('done'), T('running'), T('queued'), T('conflict')])).toEqual({ key: 'Wysyłam {done} z {files}', params: { done: 2, files: 5 }, state: 'active' });
+    expect(text([T('done'), T('running', 'download')])?.key).toBe('Pobieram {done} z {files}');
+    expect(text([T('running'), T('queued', 'download')])?.key).toBe('Transfery: {done} z {files}');
+    expect(text([], 4)).toMatchObject({ params: { count: 4 }, state: 'active' });
+    expect(text([T('done'), T('failed')])).toEqual({ key: 'Nieudane: {count}', params: { count: 1 }, state: 'failed' });
+    expect(text([T('cancelled')])).toMatchObject({ key: 'Transfery', state: 'done' });
+  });
+  it('says at the end how much arrived, and in which folder', () => {
+    const inFolder = { name: 'site/css/a.css', target: '/var/www/site/css/a.css' };
+    expect(text([T('done'), T('done', 'upload', inFolder), T('cancelled')])).toEqual({ key: 'Wysłano {count} do {folder}', params: { count: 2, folder: 'www' }, state: 'done' });
+    expect(text([T('done', 'download')])).toMatchObject({ key: 'Pobrano {count} do {folder}', params: { count: 1, folder: 'dl' } });
+    expect(text([T('done', 'download', { name: 'x/a.txt', target: 'D:\\x\\a.txt' })])?.params.folder).toBe('D:');
+    expect(text([T('done'), T('done', 'upload', { target: '/srv/a.txt' })])?.key).toBe('Wysłano {count}');
+    expect(text([T('done'), T('done', 'download')])?.key).toBe('Transfery');
+  });
+  it('counts only what was queued since nothing was under way', () => {
+    const old = [...Array.from({ length: 5 }, () => T('done')), T('failed')];
+    const down = T('running', 'download');
+    const now = [...old, down];
+    const first = transferRun(new Set(old.map((i) => i.id)), old, now);
+    expect(transfersText(now, first, 0, 'win32')).toMatchObject({ key: 'Pobieram {done} z {files}', params: { done: 0, files: 1 } });
+    // More while it runs joins the run; its end leaves it.
+    const both = [...now, T('queued', 'download')];
+    const second = transferRun(first, now, both);
+    expect(second.size).toBe(2);
+    const ended = both.map((i) => (second.has(i.id) ? { ...i, state: 'done' as const } : i));
+    expect(transferRun(second, both, ended)).toBe(second);
+    expect(transfersText(ended, second, 0, 'win32')).toMatchObject({ key: 'Pobrano {count} do {folder}', params: { count: 2 } });
+    // While folders are walked the run goes on, and a failed item that is tried again starts one of its own.
+    const late = [...ended, T('queued')];
+    expect(transferRun(second, ended, late, { isPreparing: true }).size).toBe(3);
+    const retried = ended.map((i) => (i.state === 'failed' ? { ...i, state: 'queued' as const } : i));
+    expect([...transferRun(second, ended, retried)]).toEqual([old[5].id]);
+  });
+  it('after a reload takes the batches under way for the run', () => {
+    const list = [T('failed'), T('done', 'upload', { batchId: 'b' }), T('running', 'upload', { batchId: 'b' })];
+    expect([...transferRun(new Set(), [], list, { isSnapshot: true })]).toEqual([list[1].id, list[2].id]);
   });
 });
 

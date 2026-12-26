@@ -1,3 +1,44 @@
 // The hosts, the keys and SFTP.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const sshPanelMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const sshPanelMessages = {
+  // the panel and its forms
+  'Otwórz siatkę': ['Open grid', 'Raster öffnen', 'Abrir cuadrícula', 'Ouvrir la grille', 'Abrir grelha'],
+  'Otwórz grupę jako siatkę': ['Open a group as a grid', 'Gruppe als Raster öffnen', 'Abrir un grupo como cuadrícula', 'Ouvrir un groupe en grille', 'Abrir um grupo como grelha'],
+  'Tylko do zamknięcia aplikacji': ['Only until the app closes', 'Nur bis zum Beenden der App', 'Solo hasta cerrar la aplicación', 'Seulement jusqu’à la fermeture de l’application', 'Só até fechar a aplicação'],
+  'Niezapisane zmiany: {name}': ['Unsaved changes: {name}', 'Nicht gespeicherte Änderungen: {name}', 'Cambios sin guardar: {name}', 'Modifications non enregistrées : {name}', 'Alterações por guardar: {name}'],
+  'Obecny klucz prywatny zostanie usunięty z sejfu. Nazwa i hosty, które go używają, zostają.': [
+    'The current private key is removed from the vault. The name and the hosts that use it stay.',
+    'Der aktuelle private Schlüssel wird aus dem Tresor entfernt. Der Name und die Hosts, die ihn verwenden, bleiben.',
+    'La clave privada actual se elimina del almacén. El nombre y los hosts que la usan se mantienen.',
+    'La clé privée actuelle est retirée du coffre. Le nom et les hôtes qui l’utilisent sont conservés.',
+    'A chave privada atual é removida do cofre. O nome e os anfitriões que a usam mantêm-se.',
+  ],
+  'Dodaj certyfikat': ['Add certificate', 'Zertifikat hinzufügen', 'Añadir certificado', 'Ajouter le certificat', 'Adicionar certificado'],
+  'Usuń zapisane hasło klucza': ['Remove the saved passphrase', 'Gespeicherte Passphrase entfernen', 'Quitar la frase de contraseña guardada', 'Supprimer la phrase secrète enregistrée', 'Remover a frase-passe guardada'],
+  'Klucz jest używany przez {count} host. Usunąć go?': ['The key is used by {count} host. Delete it?', 'Der Schlüssel wird von {count} Host verwendet. Löschen?', 'La clave la usa {count} host. ¿Eliminarla?', 'La clé est utilisée par {count} hôte. La supprimer ?', 'A chave é usada por {count} anfitrião. Eliminá-la?'],
+  'Klucz jest używany przez {count} hosty. Usunąć go?': ['The key is used by {count} hosts. Delete it?', 'Der Schlüssel wird von {count} Hosts verwendet. Löschen?', 'La clave la usan {count} hosts. ¿Eliminarla?', 'La clé est utilisée par {count} hôtes. La supprimer ?', 'A chave é usada por {count} anfitriões. Eliminá-la?'],
+  'Klucz jest używany przez {count} tożsamość. Usunąć go?': ['The key is used by {count} identity. Delete it?', 'Der Schlüssel wird von {count} Identität verwendet. Löschen?', 'La clave la usa {count} identidad. ¿Eliminarla?', 'La clé est utilisée par {count} identité. La supprimer ?', 'A chave é usada por {count} identidade. Eliminá-la?'],
+  'Tożsamość jest używana przez {count} host. Usunąć ją?': ['{count} host uses this identity. Delete it?', '{count} Host verwendet diese Identität. Löschen?', '{count} host usa esta identidad. ¿Eliminarla?', '{count} hôte utilise cette identité. La supprimer ?', '{count} anfitrião usa esta identidade. Eliminá-la?'],
+  'Tożsamość jest używana przez {count} hosty. Usunąć ją?': ['{count} hosts use this identity. Delete it?', '{count} Hosts verwenden diese Identität. Löschen?', '{count} hosts usan esta identidad. ¿Eliminarla?', '{count} hôtes utilisent cette identité. La supprimer ?', '{count} anfitriões usam esta identidade. Eliminá-la?'],
+  'Dwuklik lub Enter: połącz': ['Double click or Enter: connect', 'Doppelklick oder Enter: verbinden', 'Doble clic o Intro: conectar', 'Double clic ou Entrée : se connecter', 'Duplo clique ou Enter: ligar'],
+  'Shift i klik: zaznacz kilka': ['Shift and click: select several', 'Umschalt und Klick: mehrere auswählen', 'Mayús y clic: seleccionar varios', 'Maj et clic : en sélectionner plusieurs', 'Shift e clique: selecionar vários'],
+  // SFTP
+  'Ten komputer': ['This computer', 'Dieser Computer', 'Este equipo', 'Cet ordinateur', 'Este computador'],
+  'Zmieniono': ['Modified', 'Geändert', 'Modificado', 'Modifié', 'Modificado'],
+  '{count} element': ['{count} item', '{count} Element', '{count} elemento', '{count} élément', '{count} item'],
+  '{count} elementy': ['{count} items', '{count} Elemente', '{count} elementos', '{count} éléments', '{count} itens'],
+  '{count} elementów': ['{count} items', '{count} Elemente', '{count} elementos', '{count} éléments', '{count} itens'],
+  '{count} zaznaczony': ['{count} selected', '{count} ausgewählt', '{count} seleccionado', '{count} sélectionné', '{count} selecionado'],
+  '{count} zaznaczone': ['{count} selected', '{count} ausgewählt', '{count} seleccionados', '{count} sélectionnés', '{count} selecionados'],
+  '{count} zaznaczonych': ['{count} selected', '{count} ausgewählt', '{count} seleccionados', '{count} sélectionnés', '{count} selecionados'],
+  'Wysyłam {done} z {files}': ['Uploading {done} of {files}', 'Lade {done} von {files} hoch', 'Subiendo {done} de {files}', 'Envoi {done} sur {files}', 'A enviar {done} de {files}'],
+  'Pobieram {done} z {files}': ['Downloading {done} of {files}', 'Lade {done} von {files} herunter', 'Descargando {done} de {files}', 'Téléchargement {done} sur {files}', 'A transferir {done} de {files}'],
+  'Transfery: {done} z {files}': ['Transfers: {done} of {files}', 'Übertragungen: {done} von {files}', 'Transferencias: {done} de {files}', 'Transferts : {done} sur {files}', 'Transferências: {done} de {files}'],
+  'Nieudane: {count}': ['Failed: {count}', 'Fehlgeschlagen: {count}', 'Con error: {count}', 'En échec : {count}', 'Com erro: {count}'],
+  'Wysłano {count} do {folder}': ['Uploaded {count} to {folder}', '{count} nach {folder} hochgeladen', '{count} subidos a {folder}', '{count} envoyés vers {folder}', '{count} enviados para {folder}'],
+  'Pobrano {count} do {folder}': ['Downloaded {count} to {folder}', '{count} nach {folder} heruntergeladen', '{count} descargados en {folder}', '{count} téléchargés vers {folder}', '{count} transferidos para {folder}'],
+  'Wysłano {count}': ['Uploaded {count}', '{count} hochgeladen', '{count} subidos', '{count} envoyés', '{count} enviados'],
+  'Pobrano {count}': ['Downloaded {count}', '{count} heruntergeladen', '{count} descargados', '{count} téléchargés', '{count} transferidos'],
+  'Wyślij do {folder}': ['Upload to {folder}', 'Nach {folder} hochladen', 'Subir a {folder}', 'Envoyer vers {folder}', 'Enviar para {folder}'],
+  'Pobierz do {folder}': ['Download to {folder}', 'Nach {folder} herunterladen', 'Descargar en {folder}', 'Télécharger vers {folder}', 'Transferir para {folder}'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

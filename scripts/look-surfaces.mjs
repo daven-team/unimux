@@ -17,7 +17,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
-import { openSshList } from './demo-workspace.mjs';
+import { openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
 
@@ -482,24 +482,24 @@ const lookSshHosts = (page, ctx) => (sshServers ??= (async () => {
   return { password: web.password };
 })());
 
-/** Shows one section of the SSH view: hosts, keys, knownHosts or sftp. */
-async function openSshSection(page, ctx, section) {
+/** Shows the hosts of the SSH panel. */
+async function openHosts(page, ctx) {
   await openApp(page);
-  const servers = await lookSshHosts(page, ctx);
-  await openSshList(page, section);
+  await lookSshHosts(page, ctx);
+  await openSshList(page);
   await settle(page);
-  return servers;
 }
 
 const REMOTE_ROW = `${tid('sftp-pane-remote')} ${tidStart('sftp-row-remote-')}`;
 
-/** The SFTP view with `web-1` connected (the first call signs in: the key once, the password of the test server). */
+/** The SFTP tab with `web-1` connected (the first call signs in: the key once, the password of the test server). */
 async function openSftp(page, ctx) {
-  const { password } = await openSshSection(page, ctx, 'sftp');
+  await openApp(page);
+  const { password } = await lookSshHosts(page, ctx);
+  await openSftpTab(page);
+  await settle(page);
   if (!(await page.evaluate(`!!document.querySelector(${js(REMOTE_ROW)})`))) {
     const pick = `document.querySelector(${js(`${tid('sftp-host-option')}[data-host-id="${SSH_HOSTS.web}"]`)})`;
-    await waitFor(page, `!!document.querySelector(${js(`${tid('sftp-connect')} button`)})`, 20000, 'the SFTP connect state');
-    await page.evaluate(`(document.querySelector(${js(`${tid('sftp-connect')} button`)}).click(), true)`);
     await waitFor(page, `!!${pick}`, 10000, 'the host picker');
     await page.evaluate(`(${pick}.click(), true)`);
     const once = `document.querySelector(${js(`${tid('sftp-prompt')} ${tid('ssh-hostkey-once')}`)})`;
@@ -1487,23 +1487,23 @@ export const SURFACES = [
   {
     // Plan 02 DS-6.5: the saved hosts with their groups. A host colour is the user's.
     id: 'ssh',
-    root: tid('ssh-view'),
+    root: tid('ssh-panel'),
     async open(page, ctx) {
-      await openSshSection(page, ctx, 'hosts');
-      await waitFor(page, `document.querySelectorAll(${js(tidStart('ssh-tile-'))}).length === 2`, 10000, 'the two host tiles');
+      await openHosts(page, ctx);
+      await waitFor(page, `document.querySelectorAll(${js(tidStart('ssh-tile-'))}).length === 2`, 10000, 'the two hosts');
       await settle(page);
     },
   },
   {
-    // Plan 02 DS-6.5: the host editor in the details pane. The colour swatch shows the user's colour.
+    // Plan 02 DS-6.5: the details of a host on the right. The colour swatch shows the user's colour.
     id: 'ssh-host-editor',
     root: tid('ssh-detail'),
     allow: ['.color-swatch'],
     async open(page, ctx) {
-      await openSshSection(page, ctx, 'hosts');
+      await openHosts(page, ctx);
       const tile = `document.querySelector(${js(tid(`ssh-tile-${SSH_HOSTS.web}`))})`;
-      await waitFor(page, `!!${tile}`, 10000, 'the tile of web-1');
-      await page.evaluate(`(${tile}.parentElement.querySelector(${js(tid('ssh-host-edit'))}).click(), true)`);
+      await waitFor(page, `!!${tile}`, 10000, 'the row of web-1');
+      await page.evaluate(`(${tile}.querySelector(${js(tid('ssh-host-edit'))}).click(), true)`);
       await waitFor(page, `document.querySelector(${js(`${tid('ssh-detail')} [data-field=label]`)})?.value === 'web-1'`, 10000, 'the host editor');
       await settle(page);
     },

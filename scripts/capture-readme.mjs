@@ -82,8 +82,8 @@ step('ssh', async () => {
   if (!key.ok) throw new Error(`key generation failed: ${JSON.stringify(key)}`);
   await evaluate(`${store}.update((st) => ({ ...st, sshHosts: st.sshHosts.map((h) => h.group === 'staging' ? { ...h, keyId: ${JSON.stringify(key.key.id)} } : h) }))`);
   await openSshList({ evaluate });
-  await until(`!!document.querySelector(${js(tidStart('ssh-tile-'))})`, 'host cards');
-  await evaluate(`(() => { const tile = [...document.querySelectorAll(${js(tidStart('ssh-tile-'))})].find(c => c.textContent.includes('web-1')); tile.parentElement.querySelector(${js(tid('ssh-host-edit'))}).click(); })()`);
+  await until(`!!document.querySelector(${js(tidStart('ssh-tile-'))})`, 'the hosts');
+  await evaluate(`(() => { const tile = [...document.querySelectorAll(${js(tidStart('ssh-tile-'))})].find(c => c.textContent.includes('web-1')); tile.querySelector(${js(tid('ssh-host-edit'))}).click(); })()`);
   await until(`document.querySelector(${js(tid('right-panel-title'))})?.textContent === 'web-1'`, 'web-1 details');
   await parkMouse();
   await screenshot('ssh');
@@ -111,7 +111,6 @@ step('ssh-session', async () => {
 step('sftp', async () => {
   await openSftp({ evaluate });
   if (!(await evaluate(`!!document.querySelector(${js(`${tid('sftp-pane-remote')} ${tid('sftp-list')}`)})`))) {
-    await click(`${tid('sftp-connect')} button`, undefined);
     await until(`document.querySelectorAll(${js(tid('sftp-host-option'))}).length > 0`, 'host picker');
     await click(tid('sftp-host-option'), 'web-1', { partial: true });
   }
@@ -404,7 +403,7 @@ step('detached', async () => {
 
 for (const [name, open] of Object.entries(README_SCREENS)) steps.push({ name, demo: true, run: async () => { await open(app); await screenshot(name); } });
 
-// The SSH view comes after the sessions, so its host cards show which hosts are connected.
+// The SSH panel comes after the sessions, so its rows show which hosts are connected.
 const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'library', 'monitor', 'limits', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached', 'agent-chat', 'threads', 'agent-editor', 'workflows', 'dashboard', 'usage', 'providers'];
 steps.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
 const runSteps = steps.filter(s => !only || only.includes(s.name));

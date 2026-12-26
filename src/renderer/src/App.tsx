@@ -39,13 +39,14 @@ import { adjacentGridCells } from '../../shared/webglPool';
 const loadAutomationPanel = () => import('./components/AutomationPanel').then((m) => ({ default: m.AutomationPanel }));
 const loadFileEditor = () => import('./components/FileEditor').then((m) => ({ default: m.FileEditor }));
 const loadRedisTab = () => import('./components/redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
-const loadSshView = () => import('./components/ssh/SshView').then((m) => ({ default: m.SshView }));
+const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
 const loadDbTab = () => import('./components/db/DbTabView').then((m) => ({ default: m.DbTabView }));
 const loadNoteTab = () => import('./components/NoteTabView').then((m) => ({ default: m.NoteTabView }));
 const loadSettingsPage = () => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 import { useFileStore, watchFilesOnDisk } from './files';
 import { cancelReconnectAtStart, initSsh, markReconnectAtStart } from './ssh';
 import { initSftp } from './sftp';
+import { useSftpStore } from './sftpStore';
 import { initRedis } from './redis/redisClient';
 import { initDbTabs } from './db/tabs';
 import { useSshStore } from './sshStore';
@@ -293,7 +294,7 @@ export function App() {
   const shownKind = useFileStore((st) => { const doc = st.documents.find((d) => d.id === shownFileId); return !doc ? null : doc.redis ? 'redis' : doc.db ? 'db' : doc.note ? 'note' : 'file'; });
   const splitRatio = useSplitStore((st) => st.ratio);
   const splitSwapped = useSplitStore((st) => st.swapped);
-  const sshViewOpen = useSshStore((st) => st.viewOpen);
+  const isSftpOpen = useSftpStore((st) => st.isOpen);
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
@@ -378,7 +379,7 @@ export function App() {
             {surface === 'split' && <SplitDivider />}
             {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
             {settingsTabOpen && <div data-testid="settings-workspace" className="settings-workspace" style={{ display: surface === 'settings' ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
-            {sshViewOpen && <div data-testid="ssh-workspace" className="ssh-workspace" style={{ display: surface === 'ssh' ? 'flex' : 'none' }}><LazyScreen load={loadSshView} /></div>}
+            {isSftpOpen && <div data-testid="sftp-workspace" className="settings-workspace" style={{ display: surface === 'sftp' ? 'flex' : 'none' }}><LazyScreen load={loadSftpView} /></div>}
             <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
             <FormHost active={surface === 'form'} />
             {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>

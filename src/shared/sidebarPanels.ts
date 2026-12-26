@@ -38,7 +38,7 @@ export interface PanelDef {
   available?: (ctx: PanelContext) => boolean;
   /** A reason (translation key) when the tile is shown but cannot be opened right now; null/absent: it can. */
   unavailableReason?: (ctx: PanelContext) => string | null;
-  /** The tile opens a view in the main area (the SSH view, a rail view) instead of a panel next to the rail. */
+  /** The tile opens a page in the main area (a rail view) instead of a panel next to the rail. */
   opensView?: boolean;
 }
 
@@ -72,15 +72,12 @@ export function railClick(state: RailState, clicked: string): RailState {
   return { collapsed: false, view: clicked };
 }
 
-/**
- * `activeView`: the view in front of the main area, by its rail page id (`'ssh'` while the SSH view is in front, else
- * `ui.railView`); null when none is. A view behind Settings still counts here, `settingsActive` tells it is not on screen.
- */
+/** `activeView`: the page in front of the main area (`ui.railView`), or null. One behind Settings still counts here, `settingsActive` tells it is not on screen. */
 export interface RailTileContext { collapsed: boolean; activeId: string; activeView: string | null; settingsActive: boolean }
 
 /**
- * Whether a tile looks selected: a panel tile while its panel is open, a view tile while its own view is on screen (not
- * behind Settings). While a view is on screen no panel tile is selected (for SSH the side panel shows the view's navigation).
+ * Whether a tile looks selected: a panel tile while its panel is open, a page tile while its own page is on screen (not
+ * behind Settings). While a page is on screen no panel tile is selected.
  */
 export function railTileShown(def: Pick<PanelDef, 'id' | 'opensView'>, ctx: RailTileContext): boolean {
   const viewMode = ctx.activeView !== null && !ctx.settingsActive;
@@ -88,29 +85,28 @@ export function railTileShown(def: Pick<PanelDef, 'id' | 'opensView'>, ctx: Rail
 }
 
 export interface RailAction extends RailState {
-  /** Bring the tile's view to the front (SSH mode starts). */
+  /** Bring the tile's page to the front. */
   openView: boolean;
-  /** Send the view to the background, so the normal side panel and the grid or file come back (SSH mode ends). */
+  /** Send the page away, so the side panel and the grid or file come back. */
   leaveView: boolean;
   /** Close the page in front: back to where the user was before it. */
   closePage?: true;
 }
 
-/** What a click needs to know about a tile; `isPage`: its view takes the whole width (every view but SSH). */
-export type RailTileDef = Pick<PanelDef, 'id' | 'opensView'> & { isPage?: boolean };
+/** What a click needs to know about a tile. */
+export type RailTileDef = Pick<PanelDef, 'id' | 'opensView'>;
 
 /**
- * A click on a tile, also in view mode (a view in front of the main area; for SSH its navigation in the side panel):
- * - a view tile opens its view and leaves the fold of the side panel as it is (like the palette); while its own view is
- *   on screen the SSH tile folds and unfolds the side panel like an open panel's tile, and the tile of a page closes it;
- * - a panel tile in view mode leaves the view and shows that panel (never folds it); otherwise railClick, and a view that
- *   waits behind Settings goes to the background too (choosing a panel ends view mode).
+ * A click on a tile, also while a page is in front of the main area:
+ * - a page tile opens its page and leaves the fold of the side panel as it is (like the palette); while its own page is on
+ *   screen it closes it;
+ * - a panel tile over a page leaves the page and shows that panel (never folds it); otherwise railClick, and a page that
+ *   waits behind Settings goes too.
  */
 export function railTileAction(state: RailState & { activeView: string | null; settingsActive: boolean }, def: RailTileDef): RailAction {
   const { collapsed, view, activeView, settingsActive } = state;
   const viewMode = activeView !== null && !settingsActive;
-  if (def.isPage && viewMode && activeView === def.id) return { collapsed, view, openView: false, leaveView: false, closePage: true };
-  if (def.opensView) return viewMode && activeView === def.id ? { collapsed: !collapsed, view, openView: false, leaveView: false } : { collapsed, view, openView: true, leaveView: false };
+  if (def.opensView) return viewMode && activeView === def.id ? { collapsed, view, openView: false, leaveView: false, closePage: true } : { collapsed, view, openView: true, leaveView: false };
   if (viewMode) return { collapsed: false, view: def.id, openView: false, leaveView: true };
   return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: activeView !== null };
 }
@@ -122,12 +118,6 @@ export function railTileAction(state: RailState & { activeView: string | null; s
  */
 export function sidePanelFolded(i: { collapsed: boolean; page: string | null; pagePanel: string | null }): boolean {
   return i.page === null ? i.collapsed : i.pagePanel !== i.page;
-}
-
-/** What the side panel next to the rail shows: nothing when folded, the view's navigation in view mode, otherwise the panel. */
-export function sidePanelContent(ctx: { collapsed: boolean; viewMode: boolean; panelId: string }): { kind: 'view' } | { kind: 'panel'; id: string } | null {
-  if (ctx.collapsed) return null;
-  return ctx.viewMode ? { kind: 'view' } : { kind: 'panel', id: ctx.panelId };
 }
 
 /** Roving focus along the rail: where the focus goes for an arrow / Home / End key (null: not a rail key). */
@@ -152,8 +142,7 @@ export type RailGroup = 'tools' | 'pages';
 export interface RailPage {
   id: string;
   /**
-   * What a click on its tile does, the same for the whole group: `tools` open beside the work, in the left panel (SSH has its
-   * list there), `pages` take the whole width. null: no tile. The Library is the column on the right with a button of its
+   * What a click on its tile does, the same for the whole group: `tools` open beside the work, in the left panel, `pages` take the whole width. null: no tile. The Library is the column on the right with a button of its
    * own in the title bar; it stays a known page because `railPins` of 1.3.0 test builds may hold it.
    */
   group: RailGroup | null;
@@ -172,7 +161,7 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'files', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
   { id: 'git', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
   { id: 'db', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: true } },
-  { id: 'ssh', group: 'tools', mode: 'both', kind: 'view', defaultPinned: { cli: true, agent: false } },
+  { id: 'ssh', group: 'tools', mode: 'both', kind: 'panel', defaultPinned: { cli: true, agent: false } },
   { id: 'monitor', group: 'tools', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },
   // `waiting` and `threads` have no page any more (the group on top of the lists has what they had); saved pins keep their ids.
   { id: 'waiting', group: 'tools', mode: 'cli', kind: 'panel', defaultPinned: { cli: false, agent: false } },

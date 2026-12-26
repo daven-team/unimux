@@ -7,7 +7,7 @@
 //   label            Polish translation key, shown as tile tooltip, accessible name and panel title
 //   icon             tile icon (20px, a name of ui/icons/registry.ts)
 //   component        the panel content; it fills the column to the right of the rail (absent for a tile that opens a view)
-//   opensView        optional: the tile opens a view in the main area instead of a panel; onActivate is what it does
+//   opensView        optional: the tile opens a view in the main area instead of a panel
 //   view             optional: a view page's main-area content (RailViewHost renders it; opened with openRailView)
 //   available        optional: false hides the tile altogether (platform)
 //   unavailableReason optional: the tile is shown but disabled, with this reason as its tooltip
@@ -22,8 +22,8 @@ import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
 import { DbPanelActions } from './components/db/DbPanelActions';
+import { SshPanelActions } from './components/ssh/SshPanelActions';
 import { ApprovalsBadge } from './routines/ApprovalsBadge';
-import { openSshView } from './ssh';
 import { Icon } from './ui/Icon';
 import './components/gitPanel.css';
 
@@ -36,6 +36,9 @@ function GitPanelLazy() { return <LazyScreen load={loadGitPanel} panel />; }
 // The database panel (1.0.0) loads when it is first opened.
 const loadDbPanel = () => import('./components/db/DbPanel').then((m) => ({ default: m.DbPanel }));
 function DbPanelLazy() { return <LazyScreen load={loadDbPanel} panel />; }
+// The hosts and the keys load when the panel is first opened.
+const loadSshPanel = () => import('./components/ssh/SshPanel').then((m) => ({ default: m.SshPanel }));
+function SshPanelLazy() { return <LazyScreen load={loadSshPanel} panel />; }
 // The Monitor panel (1.0.6) loads when it is first opened.
 const loadMonitorPanel = () => import('./components/MonitorPanel').then((m) => ({ default: m.MonitorPanel }));
 function MonitorPanelLazy() { return <LazyScreen load={loadMonitorPanel} panel />; }
@@ -77,8 +80,6 @@ export interface SidebarPanel extends Omit<PanelDef, 'unavailableReason'> {
   icon: () => ReactNode;
   /** The panel content next to the rail; absent for a tile that opens a view (`opensView`). */
   component?: ComponentType<PanelProps>;
-  /** What a view tile does when clicked (absent: it brings `view` to the front with openRailView). */
-  onActivate?: () => void;
   /** 1.3.0: a view page's content in the main area, rendered by RailViewHost while `ui.railView` names the page. */
   view?: ComponentType;
   unavailableReason?: (ctx: PanelContext) => MessageKey | null;
@@ -100,10 +101,10 @@ const TMonitor = () => <Icon name="monitor" size={20} />;
 export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions, badge: NeedsBadge },
   { id: 'files', label: 'Pliki', icon: TFiles, component: FilesPanel, unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
-  // Git needs a project that is a repository (the tile is disabled, with the reason as its tooltip, otherwise). SSH: opens the SSH view in the main area (W3).
+  // Git needs a project that is a repository (the tile is disabled, with the reason as its tooltip, otherwise).
   { id: 'git', label: 'Git', icon: TGit, component: GitPanelLazy, unavailableReason: gitPanelReason },
   { id: 'db', label: 'Bazy danych', icon: TDatabase, component: DbPanelLazy, actions: DbPanelActions },
-  { id: 'ssh', label: 'SSH', icon: TTerminal, opensView: true, onActivate: () => openSshView() },
+  { id: 'ssh', label: 'SSH', icon: TTerminal, component: SshPanelLazy, actions: SshPanelActions },
   // What loads the computer: samples only while it is open (1.0.6).
   { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy },
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy, title: AgentListTitle, actions: AgentListActions, badge: NeedsBadge },

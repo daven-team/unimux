@@ -18,7 +18,7 @@ export interface FormEntry {
 
 export const NEW_FORMS: Record<NewFormKind, FormEntry> = {
   dbConnection: { title: 'Nowe połączenie', load: () => import('../components/db/NewDbConnection'), isWhole: true },
-  sshHost: { title: 'Nowy host' },
-  sshKey: { title: 'Nowy klucz' },
-  sshIdentity: { title: 'Nowa tożsamość' },
+  sshHost: { title: 'Nowy host', load: () => import('../components/ssh/HostForms').then((m) => ({ default: m.NewHost })), isWhole: true },
+  sshKey: { title: 'Nowy klucz', load: () => import('../components/ssh/NewKey').then((m) => ({ default: m.NewKey })), isWhole: true },
+  sshIdentity: { title: 'Nowa tożsamość', load: () => import('../components/ssh/IdentityForms').then((m) => ({ default: m.NewIdentity })), isWhole: true },
 };

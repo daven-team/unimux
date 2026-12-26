@@ -7,6 +7,7 @@ import { NEW_FORMS } from '../shell/formRegistry';
 import { useOpenChats } from '../shell/openChats';
 import { useFileStore } from '../files';
 import { useI18n } from '../i18n';
+import { sftpTitle } from '../sftp';
 import { useStore } from '../store';
 import { cancelTabSwitch, commitTabSwitch, startTabTracking, useTabSwitcher } from '../tabSwitcher';
 import { FileIcon } from './FileIcon';
@@ -43,6 +44,7 @@ export function TabSwitcher() {
     if (chat && parts) return { icon: <parts.Face chatKey={key} />, name: <parts.Title chatKey={key} />, place: chat.place };
     const target = parseWorkspaceKey(key);
     if (target?.kind === 'settings') return { icon: <Icon name="settings" />, name: tr('Ustawienia') };
+    if (target?.kind === 'sftp') return { icon: <Icon name="server" />, name: sftpTitle() };
     if (target?.kind === 'form') return { icon: <Icon name="plus" />, name: tr(NEW_FORMS[target.id as NewFormKind].title) };
     if (target?.kind === 'grid') {
       const project = projects.find((p) => p.tabs.some((t) => t.id === target.id));

@@ -24,7 +24,7 @@ beforeAll(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
   vi.stubGlobal('document', { activeElement: null, querySelector: () => null });
-  vi.stubGlobal('window', {
+  vi.stubGlobal('window', { addEventListener: () => undefined,
     innerWidth: 1400,
     mc: {
       platform: 'linux',

@@ -11,7 +11,7 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+T` | New tab with a single terminal |
 | `Ctrl+Shift+G` | New grid or grid template |
 | `Ctrl+Shift+N` | Add an agent to the current grid |
-| `Ctrl+Shift+W` | Close the tab in front: a grid (it goes to History), a file, the SSH view or Settings |
+| `Ctrl+Shift+W` | Close the tab in front: a grid (it goes to History), a file, SFTP or Settings |
 | `Ctrl+Shift+H` | History of conversations and grids |
 | `Ctrl+Shift+M` | Maximize or restore the cell (or double click its header) |
 | `Ctrl+1` ... `Ctrl+9` | Focus cell 1 to 9 of the current grid |

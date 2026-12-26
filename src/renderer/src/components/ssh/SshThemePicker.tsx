@@ -79,9 +79,9 @@ export function SshThemeSelect({ value, onChange }: { value: string | undefined;
   const labelId = useId();
   const setting = useStore((st) => st.s.settings.sshTheme);
   return (
-    <div className="ssh-field">
-      <span id={labelId} className="ssh-field-label">{tr('Motyw terminala')}</span>
-      <div className="ssh-row ssh-theme-select">
+    <div className="ui-field">
+      <span id={labelId} className="ui-field__label">{tr('Motyw terminala')}</span>
+      <div className="ssh-theme-select">
         <Select className="grow" aria-labelledby={labelId} value={hostThemeValue(value)} onChange={(e) => onChange(hostThemeFromValue(e.target.value))}>
           <option value={FOLLOW_GLOBAL_THEME} title={tr('Motyw dla wszystkich hostów zmienisz w Ustawienia > SSH.')}>{tr('Jak w ustawieniach ({name})', { name: sshThemeById(setting).name })}</option>
           {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}

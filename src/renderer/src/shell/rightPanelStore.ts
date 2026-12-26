@@ -14,7 +14,7 @@ import { sidePanelFolded } from '../../../shared/sidebarPanels';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
-import { useSshStore } from '../sshStore';
+import { useSftpStore } from '../sftpStore';
 import { getS, setUi, update, useStore } from '../store';
 import { detachedId } from '../windowRole';
 import { getAppMode } from './appModeActions';
@@ -84,7 +84,7 @@ let seen: readonly unknown[] = [];
 const RAIL = detachedId === null ? RAIL_WIDTH : 0;
 
 /** What the frame depends on. Read when it is asked for: some of these modules import this one. */
-const stores = () => [useStore, useRightPanel, useSshStore, useFileStore, useSplitStore, useForms];
+const stores = () => [useStore, useRightPanel, useSftpStore, useFileStore, useSplitStore, useForms];
 
 /** The frame as it is now; the same object until something in it changes. */
 export function frameNow(): FrameNow {
@@ -97,10 +97,9 @@ export function frameNow(): FrameNow {
   const st = useRightPanel.getState();
   const mode = getAppMode();
   const fileId = getShownFileId();
-  const sshActive = useSshStore.getState().viewActive;
   const form = useForms.getState().front;
   const surface = mainSurface({
-    mode, settingsActive: ui.settingsActive, sshActive, railView: ui.railView, formOpen: form !== null, fileOpen: fileId !== null, split: useSplitStore.getState().on,
+    mode, settingsActive: ui.settingsActive, railView: ui.railView, formOpen: form !== null, sftpActive: useSftpStore.getState().isFront, fileOpen: fileId !== null, split: useSplitStore.getState().on,
   });
   const page = pageOnScreen();
   const work: RightWork = {
@@ -119,7 +118,7 @@ export function frameNow(): FrameNow {
     last: page === null ? st.last : st.pageLast,
     rail: RAIL,
     // A page often has a list of its own, SFTP has two sides, and the team panel under the work a list and a detail.
-    isDivided: surface === 'split' || page !== null || ui.automationOpen || (surface === 'ssh' && useSshStore.getState().section === 'sftp'),
+    isDivided: surface === 'split' || page !== null || ui.automationOpen || surface === 'sftp',
   });
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
   const next: FrameNow = { ...frame, surface, page, work, workKey, view };

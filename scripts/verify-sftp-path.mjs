@@ -137,7 +137,6 @@ try {
   const imported = await ev(`window.mc.ssh.draftFromText({ privateKey: ${JSON.stringify(pair.private)} }).then((d) => d.ok ? window.mc.ssh.commitDraft({ draftId: d.draftId, label: 'check-key', savePassphrase: false }) : d)`);
   if (!imported.ok) throw new Error(`key import failed: ${JSON.stringify(imported)}`);
   await ev(`(() => { window.__mc.useStore.getState().update((s) => ({ ...s, sshHosts: s.sshHosts.map((h) => h.id === ${JSON.stringify(host.id)} ? { ...h, keyId: ${JSON.stringify(imported.key.id)} } : h) })); return true; })()`);
-  await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
   await app.until(`document.querySelectorAll('[data-testid="sftp-picker"] [data-testid="sftp-host-option"]').length === 1`, 'host picker');
   await app.click('[data-testid="sftp-host-option"]', 'vps-key');
   await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] [data-testid="ssh-fingerprint"]')`, 'host key prompt');
@@ -148,21 +147,25 @@ try {
   // Breadcrumbs: a click on a segment goes there.
   await app.click('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"]', 'home');
   await app.until(`document.querySelector('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"][aria-current="true"]')?.textContent === 'home' && ${hasRow('remote', 'alice')}`, 'crumb click');
-  // The copy button and the bar's menu.
+  // The bar's menu copies the path and opens the field.
   await ev(`window.mc.clipboardWrite('')`);
-  await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-copy-path"]');
-  await sleep(200);
-  if (await ev(`window.mc.clipboardRead()`) !== '/home') throw new Error('copy button');
-  await ev(`(() => { const n = document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-crumbs"]'); const b = n.getBoundingClientRect(); n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.right - 20, clientY: b.top + 8 })); return true; })()`);
-  await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'bar menu');
+  const openBarMenu = async () => {
+    await ev(`(() => { const n = document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-crumbs"]'); const b = n.getBoundingClientRect(); n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.right - 20, clientY: b.top + 8 })); return true; })()`);
+    await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'bar menu');
+  };
+  await openBarMenu();
   const barMenu = await ev(`[...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].map((e) => e.textContent).join('|')`);
   if (!barMenu.includes('Edytuj ścieżkę') || !barMenu.includes('Kopiuj ścieżkę')) throw new Error(`bar menu: ${barMenu}`);
   await shot(app, 'bar-menu');
+  await ev(`(() => { [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => e.textContent.includes('Kopiuj ścieżkę')).click(); return true; })()`);
+  await sleep(200);
+  if (await ev(`window.mc.clipboardRead()`) !== '/home') throw new Error('copied path');
+  await openBarMenu();
   await ev(`(() => { [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => e.textContent.includes('Edytuj ścieżkę')).click(); return true; })()`);
   await app.until(`document.activeElement === document.querySelector('${field('remote')}')`, 'menu opens the field');
   st = await fieldState('remote');
   if (st.value !== '/home' || st.start !== 0 || st.end !== 5) throw new Error(`remote field: ${JSON.stringify(st)}`);
-  log('remote: crumbs, copy button, bar menu OK');
+  log('remote: crumbs, bar menu OK');
 
   // ~ and completion of an absolute path.
   await typeIn('remote', '~/si');

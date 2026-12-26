@@ -752,7 +752,7 @@ export const knownHostsDescription = (file: string | undefined): MessageKey =>
     : 'Klucze hostów zaakceptowane z opcją „Zaufaj i zapisz”. Gdy lista jest tylko do odczytu, zaakceptowany klucz obowiązuje tylko dla tego jednego połączenia. Gdy zapis do pliku znanych hostów nieoczekiwanie się nie uda (np. brak uprawnień albo miejsca na dysku), połączenie jest odrzucane z ogólnym błędem - sprawdź wtedy ten plik i spróbuj ponownie.';
 
 export function newKeyProblem(p: { label: string; passphrase: string; repeat: string }): MessageKey | null {
-  if (!p.label.trim()) return 'Podaj etykietę';
+  if (!p.label.trim()) return 'Podaj nazwę';
   if (p.passphrase !== p.repeat) return 'Hasła się różnią';
   return null;
 }
@@ -764,5 +764,3 @@ export const hostsUsingKey = (hosts: readonly SshHost[], keyId: string, identiti
     return (identity ? identity.keyId : h.keyId) === keyId;
   });
 
-/** The key label field follows the stored label (renamed elsewhere, late vault push) unless the user is typing in it. */
-export const labelFieldValue = (p: { field: string; stored: string; focused: boolean }): string => (p.focused ? p.field : p.stored);
