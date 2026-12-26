@@ -1,0 +1,206 @@
+// The dock with real chats in the real app (Windows), as the user meets it: when it comes, who sits on it, what it does behind a
+// window, its menus, and where it goes when it is pulled. The app runs on a Win32 desktop of its own (own-desktop.mjs), so
+// nothing shows up, clicks or takes the keyboard where somebody works. The windows themselves: verify-desk-base.mjs.
+//
+//   npm run build:check
+//   node scripts/verify-desk.mjs [dock]
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { seedThread } from './chat-seed.mjs';
+import { DeskRun, middle, shot, until } from './desk-app.mjs';
+import { sleep, waitFor } from './tauri-app.mjs';
+
+const js = JSON.stringify;
+const WM = { move: 0x200, down: 0x201, up: 0x202 };
+const problems = [];
+const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
+const seat = (n) => middle('[data-testid="desk-seat"]', n);
+
+/** Two agents the user has written with, and how the chat of the second one was left. */
+function seedChats(run, status) {
+  const { dataDir, projectId, project: cwd } = run.seed;
+  const at = Date.now() - 60000;
+  seedThread(dataDir, { threadId: 'chat-claude', projectId, cwd, items: 2, title: 'First', updatedAt: at });
+  seedThread(dataDir, { threadId: 'chat-codex', projectId, cwd, provider: 'codex', items: 2, title: 'Second', updatedAt: at + 1000 });
+  const file = join(dataDir, 'chat', 'threads.json');
+  const index = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(index.threads.find(({ id }) => id === 'chat-codex'), { status, unread: 1 });
+  writeFileSync(file, js(index));
+}
+
+const chosen = (run) => run.page.evaluate('window.mc.behaviour.get()');
+const seatsOf = (page) => page.evaluate(`[...document.querySelectorAll('[data-testid="desk-seat"]')].map((node) => node.title)`);
+const textOf = (page) => page.evaluate('document.body.innerText.trim()');
+const modeOf = (page) => page.evaluate('document.body.dataset.mode');
+
+/** Where a pointer finds the dock, along the middle of its height, in pixels from the edge of the screen. */
+async function depth(run, dock) {
+  const [x, y, width, height] = dock.rect;
+  for (let from = width; from > 0; from -= 2) if (await run.desktop.ask('hit', x + width - from, y + Math.round(height / 2)) === dock.window) return from;
+  return 0;
+}
+
+async function firstTime(run) {
+  seedChats(run, 'idle');
+  await run.start({ sees: null });
+  await sleep(9000);
+  expect(!(await run.desk({ look: true })).dock?.visible, 'the first time it does not come into the window the user works in');
+  await run.desktop.ask('come');
+  const { dock } = await run.look((l) => l.dock?.visible, 45000);
+  expect(dock?.visible, 'it comes when the user goes to another program');
+  const page = await run.pageOf('desk-dock.html');
+  await waitFor(page, `!!document.querySelector('[data-testid="desk-hide"]')`, 5000, 'the note beside the dock');
+  await shot(page, 'dock-first.png');
+  expect((await seatsOf(page)).length === 2, `with a seat for everybody the user wrote with (${js(await seatsOf(page))})`);
+  expect(await until(() => page.evaluate('document.getElementById("note").hidden'), Boolean, 9000) === true, 'the note goes by itself');
+  expect((await chosen(run)).dockNoticeSeen === true, 'and does not come again');
+  await shot(page, 'dock-rest.png');
+  return page;
+}
+
+async function behindAWindow(run, page) {
+  const { desktop } = run;
+  await desktop.ask('come', 'wide');
+  expect(await until(() => modeOf(page), (mode) => mode === 'handle', 6000) === 'handle', 'behind a window it is a handle');
+  await sleep(400);
+  let { dock } = await run.desk({ look: true });
+  const small = await depth(run, dock);
+  expect(small > 0 && small <= 6 * dock.scale, `that takes ${small} px of the window over it`);
+  await run.desk({ run: 'dock', script: `chrome.webview.postMessage({ what: 'hover', on: true })` });
+  expect(await until(() => modeOf(page), (mode) => mode === 'out', 3000) === 'out', 'a pointer that rests on it brings it back');
+  await sleep(1500);
+  expect(await modeOf(page) === 'out', 'and it stays while the pointer is there');
+  await run.desk({ run: 'dock', script: `chrome.webview.postMessage({ what: 'hover', on: false })` });
+  expect(await until(() => modeOf(page), (mode) => mode === 'handle', 4000) === 'handle', 'without it the dock goes back');
+  await desktop.ask('come');
+  expect(await until(() => modeOf(page), (mode) => mode === 'out', 6000) === 'out', 'with the window it comes back for good');
+  const front = await desktop.ask('front');
+  expect(front.hasFocus && front.lost === 0, `the program in front kept the keyboard (${js(front)})`);
+}
+
+async function menus(run, page) {
+  const { desktop } = run;
+  const { dock } = await run.desk({ look: true });
+  /** The rows of the menu that a click opens, and what picking one of them says. */
+  const pick = async (row, at, button = 'right') => {
+    await run.desk({ take: true });
+    await run.desk({ pick: row });
+    await desktop.ask('click', dock.window, ...at, button);
+    const rows = [];
+    await until(async () => { rows.push(...(await run.desk({ take: true })).menus); return rows; }, (all) => all.length > 0, 5000);
+    return rows[0] ?? [];
+  };
+  const rows = await pick(null, await page.evaluate(seat(0)));
+  expect(rows.length === 5 && rows[2] === null, `the right button on a face opens its menu (${js(rows)})`);
+  const plain = await pick(null, await page.evaluate(middle('[data-testid="desk-new"]')));
+  expect(plain.length === 2, `beside a face the one of the dock (${js(plain)})`);
+  expect(js(await pick(null, await page.evaluate(middle('[data-testid="desk-menu"]')), 'left')) === js(plain), 'and so do the three points');
+  await pick(3, await page.evaluate(seat(0)));
+  const pins = (await until(() => chosen(run), ({ dock: d }) => d?.pins !== undefined, 4000)).dock?.pins;
+  expect(js(pins) === js(['builtin:codex']), `an agent taken off leaves the other one (${js(pins)})`);
+  await run.page.evaluate(`window.mc.behaviour.set({ dock: { pins: ['builtin:claude', 'builtin:codex'] } })`);
+  await until(() => seatsOf(page), (all) => all.length === 2, 4000);
+
+  await pick(0, await page.evaluate(middle('[data-testid="desk-new"]')));
+  const bye = await until(() => textOf(page), (text) => text.endsWith('.'), 4000);
+  await shot(page, 'dock-goodbye.png');
+  const { dock: hidden } = await run.look((l) => !l.dock?.visible, 9000);
+  expect(!hidden?.visible && (await chosen(run)).dock.on === false, `hidden, it says where it is and goes (${js(bye)})`);
+  await run.page.evaluate('window.mc.behaviour.set({ dock: { on: null } })');
+  expect((await run.look((l) => l.dock?.visible, 20000)).dock?.visible, 'switched on in the app it is there again');
+}
+
+async function pulled(run, page) {
+  const { desktop } = run;
+  let { dock } = await run.desk({ look: true });
+  const [w, scale] = [dock.window, dock.scale];
+  const lparam = (x, y) => ((Math.round(y) & 0xffff) << 16) | (Math.round(x) & 0xffff);
+  const mouse = (kind, x, y) => desktop.ask('post', w, WM[kind], kind === 'up' ? 0 : 1, lparam(x, y));
+
+  const [x, y] = await page.evaluate(seat(0));
+  await mouse('down', x, y);
+  for (const dy of [10, 30, 50]) { await mouse('move', x, y + dy * scale); await sleep(60); }
+  await shot(page, 'dock-held.png');
+  await mouse('up', x, y + 50 * scale);
+  const pins = (await until(() => chosen(run), ({ dock: d }) => d?.pins?.[0] === 'builtin:codex', 4000)).dock.pins;
+  expect(js(pins) === js(['builtin:codex', 'builtin:claude']), `a face pulled down changes places (${js(pins)})`);
+
+  const [right, , width, height] = dock.rect;
+  const grip = [width - 28 * scale, 20 * scale];
+  await mouse('down', ...grip);
+  await mouse('move', grip[0], grip[1] + 12);
+  await sleep(400);
+  // Every point is told from where the window is by then.
+  await mouse('move', 40 - right, grip[1] + 12);
+  ({ dock } = await run.look((l) => l.dock.rect[0] < right - 200, 5000));
+  await mouse('up', 40 - dock.rect[0], grip[1] + 12);
+  const kept = (await until(() => chosen(run), ({ dock: d }) => d?.edge === 'left', 4000)).dock;
+  expect(kept.edge === 'left' && dock.rect[0] <= 0, `pulled by its free part it goes to the other edge and stays there (${js(kept)}, ${js(dock.rect)})`);
+  await sleep(300);
+  await shot(page, 'dock-left.png');
+  ({ dock } = await run.desk({ look: true }));
+  expect(await desktop.ask('hit', dock.rect[0] + 28 * scale, dock.rect[1] + Math.round(height / 2)) === w, 'where the pointer finds it');
+  await run.page.evaluate('window.mc.behaviour.set({ dock: { edge: null, offset: null, screen: null } })');
+}
+
+async function scales(run) {
+  for (const scale of [1, 1.5, 2]) {
+    await run.desk({ sky: { top: true, scale } });
+    const { dock } = await run.desk({ look: true });
+    await run.desktop.ask('post', dock.window, 0x2e0, 0, 0);
+    await run.look((l) => l.dock.scale === scale, 6000);
+    await sleep(500);
+    const page = await run.pageOf('desk-dock.html');
+    expect(await page.evaluate('devicePixelRatio') === scale, `it is sharp at ${scale * 100} percent`);
+    await shot(page, `dock-${scale * 100}.png`);
+    page.close();
+  }
+  await run.desk({ sky: { top: true } });
+}
+
+async function somebodyWaits(run) {
+  // The app was closed in the middle of an answer: that chat needs the user.
+  seedChats(run, 'working');
+  await run.start({ sees: 'wide' });
+  const page = await run.pageOf('desk-dock.html');
+  await until(() => modeOf(page), (mode) => mode === 'peek', 45000);
+  await sleep(400);
+  const { dock } = await run.desk({ look: true });
+  const name = await page.evaluate(`document.querySelector('[data-peeking]')?.title`);
+  expect(await modeOf(page) === 'peek' && /Codex/.test(name), `behind a window the agent that waits looks out (${js(name)})`);
+  await shot(page, 'dock-peek.png');
+  const at = await page.evaluate(middle('[data-peeking]'));
+  const [x, y] = dock.rect;
+  const point = [dock.rect[2] - 16 * dock.scale, at[1]];
+  expect(await run.desktop.ask('hit', x + point[0], y + point[1]) === dock.window, 'and the pointer finds it');
+  await run.desktop.ask('click', dock.window, ...point);
+  const shown = `window.__mc.useStore.getState().s.settings.agentMode?.shownThreads?.[0] ?? null`;
+  expect(await until(() => run.page.evaluate(shown), (id) => id === 'chat-codex', 8000) === 'chat-codex', 'a click opens its chat');
+  page.close();
+}
+
+const PARTS = {
+  async dock() {
+    const run = new DeskRun();
+    try {
+      const page = await firstTime(run);
+      await behindAWindow(run, page);
+      await menus(run, page);
+      await pulled(run, page);
+      await scales(run);
+      page.close();
+      await run.end();
+      await somebodyWaits(run);
+      const log = join(run.root, 'data', 'crash.log');
+      const errors = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => /^\S+ (error|fatal) /.test(line)) : [];
+      expect(errors.length === 0, `no error in crash.log (${errors.slice(0, 3).join(' | ')})`);
+    } finally {
+      await run.clean();
+    }
+  },
+};
+
+const asked = process.argv.slice(2).filter((name) => name in PARTS);
+for (const name of asked.length ? asked : Object.keys(PARTS)) await PARTS[name]();
+console.log(problems.length ? `${problems.length} problems` : 'the desktop: ok');
+process.exit(problems.length ? 1 : 0);
