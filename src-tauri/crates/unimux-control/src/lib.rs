@@ -21,4 +21,4 @@ mod win;
 pub use control::{Ask, Control, ControlOptions, Question, Said};
 pub use helper::{HELPER_FLAG, Scope, helper_arg, run_helper};
 pub use model::{About, Action, Actor, Area, ControlError, Direction, Outcome, Picture, Step, StepKind, Target, Why};
-pub use session::{ControlState, Ended, Phase};
+pub use session::{ControlState, Ended, Phase, Ticket};

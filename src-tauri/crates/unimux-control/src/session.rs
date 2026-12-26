@@ -1,7 +1,8 @@
 //! Who may use what, and who does right now. Pure: the clock comes from outside.
 //!
 //! Consents live here and nowhere else: nothing is written to the disk, so no file can allow anything. One belongs to one
-//! chat and one program. It ends with the chat, with a stop, with five idle minutes, with a locked computer and with unimux.
+//! chat and one program. It ends with the chat, with a stop, with a turn nobody watches, with five idle minutes, with a locked
+//! computer and with unimux.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -81,6 +82,16 @@ impl Holder {
     }
 }
 
+/// What a consent is for, each with everything before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Use {
+    Look,
+    /// To start it, and then to look: of a program that is only looked at.
+    Start,
+    /// Everything, also its start.
+    All,
+}
+
 /// What was true when a call began. A stop, a lock or a closed chat in between makes it void.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ticket {
@@ -90,8 +101,8 @@ pub struct Ticket {
 
 #[derive(Default)]
 pub struct Session {
-    /// Chat and key of the program, and whether the user was asked about more than looking.
-    consents: HashMap<(String, String), bool>,
+    /// Chat and key of the program, and what the user was asked about.
+    consents: HashMap<(String, String), Use>,
     /// When each chat with a consent did something last.
     used: HashMap<String, Instant>,
     /// What was refused in this turn: not asked again before the next one.
@@ -128,9 +139,9 @@ impl Session {
         self.consents.contains_key(&(actor.to_string(), key.to_string()))
     }
 
-    /// Whether the consent is enough: the one that was only about looking is none `to_use` the program.
-    pub fn is_enough(&self, actor: &str, key: &str, to_use: bool) -> bool {
-        self.consents.get(&(actor.to_string(), key.to_string())).is_some_and(|may_use| *may_use || !to_use)
+    /// Whether the consent is enough: the one that was only about looking starts and presses nothing.
+    pub fn is_enough(&self, actor: &str, key: &str, wanted: Use) -> bool {
+        self.consents.get(&(actor.to_string(), key.to_string())).is_some_and(|given| *given >= wanted)
     }
 
     pub fn is_refused(&self, actor: &str, key: &str) -> bool {
@@ -138,11 +149,12 @@ impl Session {
     }
 
     /// The user allowed the program for this chat; false when something ended the control since the question began.
-    /// `to_use` is what the question said: more than to look.
-    pub fn allow(&mut self, actor: &str, key: &str, to_use: bool, ticket: Ticket, now: Instant) -> bool {
+    /// `asked` is what the question said.
+    pub fn allow(&mut self, actor: &str, key: &str, asked: Use, ticket: Ticket, now: Instant) -> bool {
         let is_valid = self.why_void(actor, ticket).is_none();
         if is_valid {
-            *self.consents.entry((actor.to_string(), key.to_string())).or_default() |= to_use;
+            let given = self.consents.entry((actor.to_string(), key.to_string())).or_insert(asked);
+            *given = asked.max(*given);
             self.used.insert(actor.to_string(), now);
         }
         is_valid
@@ -278,6 +290,21 @@ impl Session {
         self.forget(actor, Ended::Stopped)
     }
 
+    /// The user stops whoever uses a program: who that is may change until the key arrives, so everybody who has a consent, the
+    /// control or an open question is stopped, and nothing that runs counts any more.
+    pub fn stop_all(&mut self) -> Option<ControlState> {
+        let holder = self.holder.iter().map(|holder| &holder.actor.id);
+        let all = self.consents.keys().map(|(actor, _)| actor).chain(self.questions.keys()).chain(holder);
+        let all: Vec<String> = all.cloned().collect();
+        self.stopped.extend(all);
+        self.end_all(Ended::Stopped)
+    }
+
+    /// Nobody is at `actor` any more: its consents and its control go. What was refused or stopped stays so.
+    pub fn withdraw(&mut self, actor: &str) -> Option<ControlState> {
+        self.forget(actor, Ended::Done)
+    }
+
     /// The chat is closed.
     pub fn close(&mut self, actor: &str) -> Option<ControlState> {
         let state = self.forget(actor, Ended::Closed);
@@ -342,7 +369,7 @@ mod tests {
 
     fn allowed(session: &mut Session, actor: &str, key: &str) {
         let ticket = session.ticket(actor);
-        assert!(session.allow(actor, key, true, ticket, Instant::now()));
+        assert!(session.allow(actor, key, Use::All, ticket, Instant::now()));
     }
 
     #[test]
@@ -380,7 +407,7 @@ mod tests {
         assert_eq!(s.stop("a").unwrap().ended, Some(Ended::Stopped));
         assert!(!s.is_allowed("a", "x") && s.is_stopped("a") && s.is_allowed("b", "x"));
         // A question that was open during the stop allows nothing any more.
-        assert!(!s.allow("a", "x", true, ticket, now) && !s.is_allowed("a", "x"));
+        assert!(!s.allow("a", "x", Use::All, ticket, now) && !s.is_allowed("a", "x"));
         s.new_turn("a");
         assert!(!s.is_stopped("a") && !s.is_allowed("a", "x"));
     }
@@ -412,11 +439,42 @@ mod tests {
     fn a_consent_to_look_is_none_to_use() {
         let (mut s, now) = (Session::default(), Instant::now());
         let ticket = s.ticket("a");
-        assert!(s.allow("a", "x", false, ticket, now));
-        assert!(s.is_enough("a", "x", false) && !s.is_enough("a", "x", true));
-        assert!(s.allow("a", "x", true, ticket, now) && s.is_enough("a", "x", true));
+        assert!(s.allow("a", "x", Use::Look, ticket, now));
+        assert!(s.is_enough("a", "x", Use::Look) && !s.is_enough("a", "x", Use::Start) && !s.is_enough("a", "x", Use::All));
+        assert!(s.allow("a", "x", Use::Start, ticket, now));
+        assert!(s.is_enough("a", "x", Use::Look) && s.is_enough("a", "x", Use::Start) && !s.is_enough("a", "x", Use::All));
+        assert!(s.allow("a", "x", Use::All, ticket, now) && s.is_enough("a", "x", Use::All));
         // A later question that is only about looking takes nothing away.
-        assert!(s.allow("a", "x", false, ticket, now) && s.is_enough("a", "x", true));
+        assert!(s.allow("a", "x", Use::Look, ticket, now) && s.is_enough("a", "x", Use::All));
+    }
+
+    #[test]
+    fn a_stop_is_for_everybody_who_may_use_something() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        allowed(&mut s, "a", "x");
+        allowed(&mut s, "b", "x");
+        s.enter(&actor("a"), "X", now, 0).unwrap();
+        s.asked("c");
+        let tickets = ["a", "b", "c", "d"].map(|who| (who, s.ticket(who)));
+        assert_eq!(s.stop_all().unwrap().ended, Some(Ended::Stopped));
+        for (who, ticket) in tickets {
+            assert_eq!(s.why_void(who, ticket), Some(Ended::Stopped), "{who}");
+            assert_eq!((s.is_allowed(who, "x"), s.is_stopped(who)), (false, who != "d"), "{who}");
+        }
+        assert!(s.state().is_none());
+    }
+
+    #[test]
+    fn a_withdrawn_consent_lifts_no_stop() {
+        let (mut s, now) = (Session::default(), Instant::now());
+        s.stop("a");
+        s.refuse("b", "y");
+        allowed(&mut s, "b", "x");
+        s.enter(&actor("b"), "X", now, 0).unwrap();
+        let ticket = s.ticket("b");
+        assert_eq!(s.withdraw("a"), None);
+        assert_eq!(s.withdraw("b").unwrap().ended, Some(Ended::Done));
+        assert!(s.is_stopped("a") && s.is_refused("b", "y") && !s.is_allowed("b", "x") && s.why_void("b", ticket).is_some());
     }
 
     #[test]
@@ -424,7 +482,7 @@ mod tests {
         let (mut s, now) = (Session::default(), Instant::now());
         for who in ["a", "b", "c"] {
             let ticket = s.ticket(who);
-            assert!(s.allow(who, "x", true, ticket, now));
+            assert!(s.allow(who, "x", Use::All, ticket, now));
         }
         s.enter(&actor("a"), "X", now, 0).unwrap();
         s.finish("a");
@@ -475,7 +533,7 @@ mod tests {
         allowed(&mut s, "a", "x");
         let (a, b) = (s.ticket("a"), s.ticket("b"));
         assert_eq!(s.end_turn("a"), None);
-        assert!(!s.allow("a", "y", true, a, now) && s.why_void("b", b).is_none());
+        assert!(!s.allow("a", "y", Use::All, a, now) && s.why_void("b", b).is_none());
         assert!(s.is_allowed("a", "x") && s.has_consents());
         s.enter(&actor("a"), "X", now, 0).unwrap();
         assert_eq!(s.end_turn("a").unwrap().ended, Some(Ended::Done));

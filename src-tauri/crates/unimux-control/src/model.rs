@@ -8,8 +8,10 @@ pub const MAX_ELEMENTS: usize = 1500;
 pub const MAX_TEXT: usize = 6000;
 /// Characters of the name of an element.
 pub const MAX_NAME: usize = 120;
-/// Characters of a name or a text in a question for the user.
+/// Characters of a name in a question for the user.
 pub const MAX_ASKED: usize = 600;
+/// Characters of all the texts of the question an element stands in, as the user reads them.
+pub const MAX_QUESTION: usize = 4000;
 /// Characters of the value of a field in the text of a window.
 pub const MAX_VALUE: usize = 300;
 /// Characters of a document in the text of a window.
@@ -181,19 +183,22 @@ pub enum Why {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct About {
-    /// The title of the window.
+    /// The title of the window; empty for an entry of the Start menu.
     pub window: String,
-    /// The hint of the element, or the name a programmer gave it, when it is not `button` already.
+    /// What stands in the question the element belongs to, or right beside it: everything, or [`Self::is_cut`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub question: Vec<String>,
+    /// The hint of the element, when neither `button` nor `why` says it already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     /// The line of a list it stands in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<String>,
     pub why: Why,
-    /// The whole text an agent wants to write.
+    /// The whole text an agent wants to write, with every character in it: the app makes the ones nobody sees visible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
-    /// Something here is longer than what is shown, so the question may not offer a yes.
+    /// Something here is longer than what is shown, or hidden as a secret, so the question may not offer a yes.
     pub is_cut: bool,
 }
 
@@ -235,11 +240,17 @@ pub struct Step {
     /// The whole text that was typed: this is what one wants to check later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Nobody can tell that the field takes no code or key, so the text is written down nowhere.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub may_be_secret: bool,
+    /// It was sent, and nobody knows whether it happened.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unsure: bool,
 }
 
 impl Step {
     pub fn new(kind: StepKind, program: Option<&str>) -> Self {
-        Self { kind, program: program.map(String::from), element: None, text: None }
+        Self { kind, program: program.map(String::from), element: None, text: None, may_be_secret: false, is_unsure: false }
     }
 }
 
@@ -331,8 +342,11 @@ pub enum ControlError {
     Stopped,
     Cancelled,
     /// The act was sent and nobody knows whether it happened: the helper broke, the program did not answer in time, or the
-    /// call was cancelled in the middle.
-    MayHaveHappened,
+    /// call ended in the middle. `why` is there when the agent has to know that too: the user stopped it.
+    MayHaveHappened {
+        step: Box<Step>,
+        why: Option<Box<ControlError>>,
+    },
     /// The helper broke.
     Failed,
 }
@@ -351,6 +365,20 @@ pub enum PictureProblem {
 }
 
 impl ControlError {
+    /// What an agent hears beside the reason when its last act was on its way already.
+    pub const WAS_SENT: &str = "The last act was already sent and may have happened: tell the user to check.";
+
+    /// The same with the step of the act nobody knows about; everything else stays as it is.
+    #[must_use]
+    pub fn of_step(self, step: &Step) -> Self {
+        match self {
+            Self::MayHaveHappened { why, .. } => {
+                Self::MayHaveHappened { step: Box::new(Step { is_unsure: true, ..step.clone() }), why }
+            }
+            why => why,
+        }
+    }
+
     /// The sentence for the agent.
     pub fn for_agent(&self) -> String {
         match self {
@@ -404,9 +432,10 @@ impl ControlError {
             .into(),
             Self::Stopped => "The user stopped the control. Do not use it again in this turn.".into(),
             Self::Cancelled => "Cancelled, nothing was done.".into(),
-            Self::MayHaveHappened => {
+            Self::MayHaveHappened { why: None, .. } => {
                 "It may have happened: look at the window before you try again. Do not repeat it without a look.".into()
             }
+            Self::MayHaveHappened { why: Some(why), .. } => format!("{} {}", why.for_agent(), Self::WAS_SENT),
             Self::Failed => "The control does not work right now. Try once more.".into(),
         }
     }

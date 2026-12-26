@@ -104,6 +104,32 @@ pub fn path_of_key(key: &str) -> &str {
     key.strip_prefix("package:").unwrap_or(key)
 }
 
+/// Where the program of a key lies: its file, or its package. It tells two programs of one name apart.
+pub fn place_of_key(key: &str) -> String {
+    plain_quotes(&one_line(path_of_key(key), 300))
+}
+
+/// The folder of a program as a question shows it; None where only an administrator installs, on the drive `system` is on.
+/// A file anywhere else may have any name and any words in it.
+pub fn strange_folder(path: &str, system: &str) -> Option<String> {
+    let clean = path.replace('/', "\\").to_lowercase();
+    let system = system.replace('/', "\\").to_lowercase();
+    let system = system.trim_end_matches('\\');
+    let drive = system.split('\\').next().unwrap_or("c:");
+    let is_in = |folder: &str| clean.strip_prefix(folder).is_some_and(|rest| rest.starts_with('\\'));
+    let is_open = ["temp", "tasks", "tracing", "debug"].iter().any(|folder| is_in(&format!("{system}\\{folder}")));
+    let is_usual =
+        is_in(system) || ["program files", "program files (x86)"].iter().any(|name| is_in(&format!("{drive}\\{name}")));
+    // An app of the Store has only a name here.
+    let is_told = !clean.contains('\\') || is_usual && !is_open && !clean.contains("\\..\\");
+    (!is_told).then(|| folder_of(path))
+}
+
+fn folder_of(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    plain_quotes(&one_line(path.rsplit_once('\\').map_or(path.as_str(), |(folder, _)| folder), 200))
+}
+
 /// Quotes of every kind as the plain one: a name inside of the quotes of a question cannot end them and go on in its words.
 pub fn plain_quotes(text: &str) -> String {
     let is_quote = |c: char| {
@@ -2102,9 +2128,244 @@ fn names_secret_id(id: &str) -> bool {
     names_secret(&words.join(" ")) || words.iter().any(|word| word == "pass" || SECRET_IDS.iter().any(|part| word.contains(part)))
 }
 
-/// Whether a field with this name or this id holds a password, also when the program shows what is in it.
+/// What only a field says of itself: elsewhere these words are about a card or an app, and not what is in it.
+const SECRET_FIELDS: &[&str] = &[
+    "authenticator",
+    "digit code",
+    "setup key",
+    "z aplikacji",
+    "klucz konfiguracji",
+    "card number",
+    "card no",
+    "credit card",
+    "debit card",
+    "numer karty",
+    "nr karty",
+    "kartennummer",
+    "kreditkartennummer",
+    "karten nr",
+    "numero de tarjeta",
+    "numero de la tarjeta",
+    "numero de carte",
+    "numero de la carte",
+    "numero de cartao",
+    "numero do cartao",
+];
+/// A code, bare or behind another word (`Bestätigungscode`).
+const CODES: &[&str] = &["code", "codes", "kod", "kody", "kodu", "codigo", "codigos", "passkey"];
+/// One box of a code that is typed sign by sign.
+const DIGITS: &[&str] = &["digit", "cyfra", "ziffer", "digito", "chiffre", "character", "znak"];
+/// Beside one of these a code is one everybody may know. `x*` is the beginning of a word.
+const OPEN_CODES: &[&str] = &[
+    "postal*",
+    "post",
+    "postcode",
+    "zip*",
+    "poczt*",
+    "postleit*",
+    "area",
+    "country",
+    "region*",
+    "kraj*",
+    "kierunkow*",
+    "land*",
+    "vorwahl*",
+    "pais",
+    "pays",
+    "promo*",
+    "rabat*",
+    "discount*",
+    "coupon*",
+    "kupon*",
+    "cupon*",
+    "cupom",
+    "descuento",
+    "desconto",
+    "reduction",
+    "remise",
+    "source",
+    "sourcecode",
+    "zrodlow*",
+    "quell*",
+    "fuente",
+    "fonte",
+    "editor*",
+    "edytor*",
+    "product*",
+    "produkt*",
+    "produit*",
+    "produto*",
+    "item",
+    "article",
+    "artikel*",
+    "bar",
+    "barcode*",
+    "kresk*",
+    "strich*",
+    "barras",
+    "barres",
+    "qr",
+    "color",
+    "colour",
+    "hex",
+    "koloru",
+    "farb*",
+    "language",
+    "jezyk*",
+    "currency",
+    "walut*",
+    "wahrung*",
+    "error",
+    "bledu",
+    "fehler*",
+    "airport",
+    "vscode",
+];
+
+fn is_word_of(list: &[&str], word: &str) -> bool {
+    list.iter().any(|entry| entry.strip_suffix('*').map_or(word == *entry, |start| word.starts_with(start)))
+}
+
+/// Whether one of these words is a code of any kind.
+fn has_code(words: &[String]) -> bool {
+    words.iter().any(|word| CODES.contains(&word.as_str()) || word.ends_with("code") || word.ends_with("codes"))
+}
+
+/// Whether a field with this name or this id holds a password, a code or the number of a card, also when the program shows
+/// what is in it. A bare `Code` is one, unless a word beside it says which other code it is.
 pub fn is_secret_field(name: &str, id: &str) -> bool {
-    names_secret(name) || names_secret_id(id)
+    let (said, id_said) = (words(name), words(&split_id(id)));
+    let both = || said.iter().chain(&id_said);
+    let is_open = both().any(|word| is_word_of(OPEN_CODES, word));
+    let is_digit = |words: &[String]| {
+        let is_number = |word: &String| word.chars().all(|c| c.is_ascii_digit());
+        words.windows(2).any(|pair| DIGITS.contains(&pair[0].as_str()) && is_number(&pair[1]))
+    };
+    names_secret(name)
+        || names_secret_id(id)
+        || SECRET_FIELDS.iter().any(|phrase| has_phrase(&said, phrase) || has_phrase(&id_said, phrase))
+        || [&said, &id_said].into_iter().any(|words| is_digit(words))
+        || !is_open && (has_code(&said) || has_code(&id_said))
+}
+
+/// Whether nobody can tell that a field takes no secret: it has no name these rules read, or it speaks of any code or key.
+/// What is typed there stands in no log.
+pub fn may_be_secret_field(name: &str, id: &str) -> bool {
+    const KEYS: &[&str] =
+        &["key", "keys", "klucz*", "schlussel*", "llave", "cle", "chave", "card", "kart*", "tarjeta", "carte", "cartao"];
+    let said = words(name);
+    let all: Vec<String> = said.iter().cloned().chain(words(&split_id(id))).collect();
+    !is_telling(name) || is_secret_field(name, id) || has_code(&all) || all.iter().any(|word| is_word_of(KEYS, word))
+}
+
+/// Endings of files that are programs, or that start one or change the system when they are opened.
+const RUNNABLE: &[&str] = &[
+    "exe",
+    "msi",
+    "msp",
+    "mst",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "psd1",
+    "vbs",
+    "vbe",
+    "vb",
+    "js",
+    "jse",
+    "mjs",
+    "wsf",
+    "wsh",
+    "wsc",
+    "hta",
+    "scr",
+    "pif",
+    "cpl",
+    "msc",
+    "lnk",
+    "url",
+    "reg",
+    "inf",
+    "jar",
+    "jnlp",
+    "appx",
+    "appxbundle",
+    "msix",
+    "msixbundle",
+    "appinstaller",
+    "application",
+    "appref-ms",
+    "gadget",
+    "chm",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "py",
+    "pyw",
+    "xll",
+    "msu",
+    "dll",
+    "settingcontent-ms",
+    "website",
+    "sh",
+];
+
+/// Whether a text names a file that runs when it is opened (`setup.exe`, `Faktura.pdf.scr (2 MB)`).
+pub fn names_runnable(text: &str) -> bool {
+    let seen: String = text.chars().filter(|c| !is_invisible(*c)).collect();
+    seen.split(|c: char| {
+        c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '?' | '&' | '/' | '\\')
+    })
+    .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric() && c != '.').trim_end_matches('.'))
+    .filter_map(|word| word.rsplit_once('.'))
+    .any(|(_, ending)| RUNNABLE.contains(&ending.to_lowercase().as_str()))
+}
+
+/// Whether a text speaks of something that was downloaded.
+pub fn names_download(text: &str) -> bool {
+    const STARTS: &[&str] =
+        &["download*", "pobran*", "pobier*", "herunter*", "descarg*", "telecharg*", "transferid*", "transferenc*"];
+    words(text).iter().any(|word| is_word_of(STARTS, word))
+}
+
+/// Whether a press opens or runs what it is about (`Open file`, `Run`).
+pub fn opens(name: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "open*",
+        "run",
+        "launch*",
+        "start",
+        "execute",
+        "install*",
+        "otworz*",
+        "otwieraj",
+        "uruchom*",
+        "zainstaluj",
+        "instaluj",
+        "offnen",
+        "ausfuhren",
+        "starten",
+        "installieren",
+        "abrir",
+        "ejecutar",
+        "iniciar",
+        "instalar",
+        "ouvrir",
+        "executer",
+        "lancer",
+        "installer",
+        "executar",
+    ];
+    words(name).iter().any(|word| is_word_of(WORDS, word))
+}
+
+/// Whether a press opens every file of a kind from then on (`Always open files of this type`).
+pub fn opens_always(name: &str) -> bool {
+    const ALWAYS: &[&str] =
+        &["always", "zawsze", "immer", "siempre", "toujours", "sempre", "automatically", "automatycznie", "automatisch"];
+    opens(name) && words(name).iter().any(|word| ALWAYS.contains(&word.as_str()))
 }
 
 /// Words of a press that shows or copies something. `x*` is the beginning of a word.
@@ -2869,6 +3130,86 @@ mod tests {
         }
         for id in ["model", "delta", "btn1", "Item 12", "panel2"] {
             assert!(!is_final_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_bare_code_is_a_secret_unless_a_word_says_which_other_one() {
+        for (name, id) in [
+            ("Code", ""),
+            ("Kod", ""),
+            ("Wpisz kod", ""),
+            ("Kod 6-cyfrowy", ""),
+            ("Kod z aplikacji", ""),
+            ("Kod z e-maila", ""),
+            ("Enter code", ""),
+            ("6-digit code", ""),
+            ("Authenticator", ""),
+            ("Code eingeben", ""),
+            ("Freischaltcode", ""),
+            ("C\u{f3}digo", ""),
+            ("Saisissez le code", ""),
+            ("Setup key", ""),
+            ("Card number", ""),
+            ("Numer karty", ""),
+            ("Kartennummer", ""),
+            ("N\u{fa}mero de tarjeta", ""),
+            ("Num\u{e9}ro de carte", ""),
+            ("N\u{fa}mero do cart\u{e3}o", ""),
+            ("Digit 1", ""),
+            ("Cyfra 3", ""),
+            ("", "txtCode"),
+            ("", "cardNumber"),
+        ] {
+            assert!(is_secret_field(name, id) && may_be_secret_field(name, id), "{name} {id}");
+        }
+        for (name, id) in [
+            ("Kod pocztowy", ""),
+            ("Postal code", ""),
+            ("ZIP code", ""),
+            ("Postcode", ""),
+            ("Kod kraju", ""),
+            ("Kod rabatowy", ""),
+            ("Gutscheincode Rabatt", ""),
+            ("Source code", ""),
+            ("Kod \u{17a}r\u{f3}d\u{142}owy", ""),
+            ("Kod produktu", ""),
+            ("Code postal", ""),
+            ("Barcode", ""),
+            ("Code", "zipCode"),
+        ] {
+            assert!(!is_secret_field(name, id), "{name} {id}");
+            // It stands in no log all the same: a program may call a field anything.
+            assert!(may_be_secret_field(name, id), "{name} {id}");
+        }
+        for (name, id) in [("Imi\u{119}", "name"), ("Szukaj", ""), ("Subject", "subject"), ("Search", "")] {
+            assert!(!may_be_secret_field(name, id), "{name} {id}");
+        }
+        for name in ["", "\u{e721}", "\u{41a}\u{43e}\u{434}", "Product key"] {
+            assert!(may_be_secret_field(name, ""), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_anybody_may_write_in_is_told() {
+        let of = |path: &str| strange_folder(path, r"C:\Windows");
+        for path in [
+            r"C:\Program Files\Word\word.exe",
+            r"c:\program files (x86)\x\x.exe",
+            r"C:\Windows\System32\notepad.exe",
+            r"C:\Program Files\WindowsApps\X_1\x.exe",
+            "Microsoft.Paint.exe",
+        ] {
+            assert_eq!(of(path), None, "{path}");
+        }
+        for (path, folder) in [
+            (r"C:\Users\a\Downloads\word.exe", r"C:\Users\a\Downloads"),
+            (r"D:\Program Files\Word\word.exe", r"D:\Program Files\Word"),
+            (r"C:\Program Files.x\word.exe", r"C:\Program Files.x"),
+            (r"C:\Windows\Temp\word.exe", r"C:\Windows\Temp"),
+            (r"C:\Program Files\..\Users\word.exe", r"C:\Program Files\..\Users"),
+        ] {
+            assert_eq!(of(path).as_deref(), Some(folder), "{path}");
         }
     }
 

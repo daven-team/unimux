@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_control::model::{Barred, PictureProblem};
 use unimux_control::{
     Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Ended, Outcome, Phase, Picture,
-    Question, Said, Scope, Target, Why,
+    Question, Said, Scope, Step, StepKind, Target, Why,
 };
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -276,7 +276,7 @@ impl Desk {
     }
 
     async fn run(&self, action: Action) -> Result<Outcome, ControlError> {
-        self.control.run(&agent("a"), action, &self.user, &self.cancel).await
+        self.control.run(&agent("a"), self.control.ticket("a"), action, &self.user, &self.cancel).await
     }
 
     /// Why the control ended, as the app heard it last.
@@ -372,7 +372,16 @@ async fn a_window_is_read_without_its_password() {
     assert_eq!(used.count("text 104"), 0, "the password field was asked for its text");
     assert_eq!(
         desk.user.asked.lock().unwrap().as_slice(),
-        [Question::Program { program: "Okienko".into(), only_look: false, is_browser: false, file: None, detail: None }]
+        [Question::Program {
+            program: "Okienko".into(),
+            only_look: false,
+            starts: false,
+            is_browser: false,
+            file: None,
+            // A copy in a folder where anybody may put one.
+            folder: Some(used.path.parent().unwrap().to_string_lossy().into_owned()),
+            detail: None
+        }]
     );
     // The consent holds, and the numbers of the elements stay.
     let again = desk.look().await;
@@ -558,6 +567,7 @@ async fn a_yes_is_not_taken_for_another_question() {
     let asked = desk.user.asked.lock().unwrap().last().cloned();
     let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
     assert_eq!((button.as_str(), about.why), ("OK", Why::Text("Usunąć całe konto na zawsze?".into())));
+    assert!(about.question.iter().any(|text| text == "Usunąć całe konto na zawsze?") && !about.is_cut);
 }
 
 async fn a_window_that_never_holds_still_gets_no_final_press() {
@@ -621,7 +631,7 @@ async fn a_question_gives_the_name_as_it_is_drawn() {
     desk.run(remove).await.unwrap();
     let asked = desk.user.asked.lock().unwrap().last().cloned();
     let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
-    assert_eq!((button.as_str(), about.hint.as_deref(), about.why), ("Удалить аккаунт", Some("117"), Why::Unknown));
+    assert_eq!((button.as_str(), about.hint.as_deref(), about.why), ("Удалить аккаунт", None, Why::Unknown));
 }
 
 async fn a_password_that_is_shown_stays_hidden() {
@@ -919,7 +929,10 @@ async fn nothing_happens_after_a_cancel() {
     let save = click(number(&desk.look().await, "\"Zapisz\""));
     let never = CancellationToken::new();
     never.cancel();
-    assert_eq!(desk.control.run(&agent("a"), save.clone(), &desk.user, &never).await, Err(ControlError::Cancelled));
+    assert_eq!(
+        desk.control.run(&agent("a"), desk.control.ticket("a"), save.clone(), &desk.user, &never).await,
+        Err(ControlError::Cancelled)
+    );
     // Dropped while the helper is still at the call before it: the press waits in its queue and is taken out of it.
     let wait = Action::Wait { window: 1, text: None, gone: false, seconds: 30 };
     let dropped = tokio::time::timeout(Duration::from_millis(400), desk.run(wait)).await;
@@ -983,6 +996,73 @@ async fn each_program_of_a_shared_host_asks_by_itself() {
     assert!(matches!(asked, Question::Program { detail: Some(title), .. } if title == "Okno do sprawdzania"));
 }
 
+async fn two_programs_with_one_name_are_never_guessed() {
+    let (used, other) = (Used::start("Okienko.exe"), Used::start("Okienko.exe"));
+    let desk = Desk::new(Scope::Only(vec![used.path.clone(), other.path.clone()]), Said::Yes);
+    let look = |program: String| Action::Look { target: Target::Program(program), find: None, page: None };
+    for action in [look("Okienko".into()), Action::Open { program: "Okienko".into() }] {
+        let which = desk.run(action).await;
+        let Err(ControlError::WhichProgram { names }) = which else { panic!("{which:?}") };
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert_eq!(desk.user.asked(), 0);
+    }
+    let list = desk.run(Action::Programs).await.unwrap().text;
+    for (count, path) in [(1, &used.path), (2, &other.path)] {
+        let name = format!("Okienko ({})", path.to_string_lossy().to_lowercase());
+        assert!(list.contains(&name), "{list}");
+        desk.run(look(name)).await.unwrap();
+        // Each is a program of its own, and the user reads which one it is.
+        assert_eq!(desk.user.asked(), count);
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        let wanted = path.parent().unwrap().to_string_lossy().into_owned();
+        assert!(matches!(asked, Some(Question::Program { folder: Some(ref folder), .. }) if *folder == wanted), "{asked:?}");
+    }
+}
+
+async fn a_consent_to_look_starts_nothing() {
+    let used = Used::start("Code.exe");
+    let desk = Desk::of(&used);
+    desk.run(Action::Look { target: Target::Program("Code".into()), find: None, page: None }).await.unwrap();
+    *desk.user.says.lock().unwrap() = Said::No;
+    let windows = order().len();
+    let refused = desk.run(Action::Open { program: "Code".into() }).await;
+    assert_eq!(refused, Err(ControlError::Refused { program: "Code".into() }));
+    assert_eq!(order().len(), windows);
+    let asked = desk.user.asked.lock().unwrap().clone();
+    let asked = asked.iter().map(|asked| match asked {
+        Question::Program { only_look, starts, .. } => (*only_look, *starts),
+        asked => panic!("{asked:?}"),
+    });
+    assert_eq!(asked.collect::<Vec<_>>(), [(true, false), (true, true)]);
+}
+
+async fn a_stop_is_for_every_agent() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let save = click(number(&desk.look().await, "\"Zapisz\""));
+    desk.run(Action::Done).await.unwrap();
+    let b = agent("b");
+    let of_b = |action| desk.control.run(&b, desk.control.ticket("b"), action, &desk.user, &desk.cancel);
+    of_b(look()).await.unwrap();
+    // The second one has the control, and the first one still its consent.
+    desk.control.stop();
+    assert_eq!(desk.run(save.clone()).await, Err(ControlError::Stopped));
+    assert_eq!(of_b(save.clone()).await, Err(ControlError::Stopped));
+    assert_eq!((desk.user.asked(), used.count("pressed 101")), (2, 0));
+}
+
+async fn an_old_ticket_does_nothing() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let save = click(number(&desk.look().await, "\"Zapisz\""));
+    let ticket = desk.control.ticket("a");
+    // The turn ended while the call was on its way.
+    desk.control.turn_ended("a");
+    let done = desk.control.run(&agent("a"), ticket, save, &desk.user, &desk.cancel).await;
+    assert_eq!((done, used.count("pressed 101")), (Err(ControlError::Cancelled), 0));
+    assert_eq!(desk.control.state(), None);
+}
+
 async fn an_entry_with_a_final_name_asks_every_time() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Usuń wszystko.exe");
@@ -992,7 +1072,7 @@ async fn an_entry_with_a_final_name_asks_every_time() {
     assert!(desk.run(open()).await.unwrap().text.starts_with("Started."));
     assert_eq!(desk.user.asked(), 2);
     let asked = desk.user.asked.lock().unwrap()[1].clone();
-    assert!(matches!(asked, Question::Final { button, about, .. } if button == "Usuń wszystko" && about.why == Why::Name));
+    assert!(matches!(asked, Question::Start { entry, about, .. } if entry == "Usuń wszystko" && about.why == Why::Name));
     // The consent for the program is none for this.
     *desk.user.says.lock().unwrap() = Said::No;
     let windows = order().len();
@@ -1065,7 +1145,7 @@ async fn a_consent_is_for_one_chat_and_one_agent_acts() {
     let desk = Desk::of(&used);
     let save = click(number(&desk.look().await, "\"Zapisz\""));
     let (b, no) = (agent("b"), User::who_says(Said::No));
-    let of_b = |action| desk.control.run(&b, action, &no, &desk.cancel);
+    let of_b = |action| desk.control.run(&b, desk.control.ticket("b"), action, &no, &desk.cancel);
     assert!(matches!(of_b(save.clone()).await, Err(ControlError::Busy { who, .. }) if who == "Agent a"));
     desk.run(Action::Done).await.unwrap();
     // Free now, but what the user allowed was for the other chat.
@@ -1087,9 +1167,15 @@ async fn nobody_there_means_no_control() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
     let routine = Actor { attended: false, ..agent("r") };
-    assert_eq!(desk.control.run(&routine, look(), &desk.user, &desk.cancel).await, Err(ControlError::Unattended));
+    assert_eq!(
+        desk.control.run(&routine, desk.control.ticket("r"), look(), &desk.user, &desk.cancel).await,
+        Err(ControlError::Unattended)
+    );
     let late = User::who_says(Said::Nothing);
-    assert_eq!(desk.control.run(&agent("a"), look(), &late, &desk.cancel).await, Err(ControlError::NoAnswer));
+    assert_eq!(
+        desk.control.run(&agent("a"), desk.control.ticket("a"), look(), &late, &desk.cancel).await,
+        Err(ControlError::NoAnswer)
+    );
     desk.control.set_on(false);
     assert_eq!(desk.run(look()).await, Err(ControlError::Off));
     desk.control.set_on(true);
@@ -1157,6 +1243,12 @@ async fn a_number_of_an_earlier_helper_means_nothing() {
     assert_eq!((used.count("pressed 101"), other.count("pressed 101")), (0, 0));
 }
 
+/// What a call says whose press nobody heard about.
+fn may_have_happened() -> ControlError {
+    let step = Step { is_unsure: true, ..Step::new(StepKind::Pressed, Some("Okienko")) };
+    ControlError::MayHaveHappened { step: Box::new(step), why: None }
+}
+
 async fn a_press_nobody_heard_about_may_have_happened() {
     let used = Used::start("Okienko.exe");
     let desk = Arc::new(Desk::of(&used));
@@ -1173,12 +1265,20 @@ async fn a_press_nobody_heard_about_may_have_happened() {
     let running = press(number(&desk.look().await, "\"Zapisz\""), 1);
     pressed(1).await;
     helpers().into_iter().map(Ends).for_each(drop);
-    assert_eq!(running.await.unwrap(), Err(ControlError::MayHaveHappened));
-    // The call is cancelled right after it.
+    assert_eq!(running.await.unwrap(), Err(may_have_happened()));
+    // The user stops it right after it: the agent hears both.
     let running = press(number(&desk.look().await, "\"Zapisz\""), 2);
     pressed(2).await;
+    desk.control.stop();
+    let Err(stopped) = running.await.unwrap() else { panic!("it went on") };
+    assert!(matches!(&stopped, ControlError::MayHaveHappened { why: Some(why), .. } if **why == ControlError::Stopped));
+    assert!(stopped.for_agent().contains("stopped the control") && stopped.for_agent().contains(ControlError::WAS_SENT));
+    desk.control.turn_began("a");
+    // The call is cancelled right after it.
+    let running = press(number(&desk.look().await, "\"Zapisz\""), 3);
+    pressed(3).await;
     desk.cancel.cancel();
-    assert_eq!(running.await.unwrap(), Err(ControlError::MayHaveHappened));
+    assert_eq!(running.await.unwrap(), Err(may_have_happened()));
 }
 
 async fn the_control_ends_also_without_its_helper() {
@@ -1354,6 +1454,10 @@ const CHECKS: &[Check] = checks![
     a_program_that_is_never_used_is_not_even_read,
     a_store_of_passwords_in_a_browser_is_not_read,
     each_program_of_a_shared_host_asks_by_itself,
+    two_programs_with_one_name_are_never_guessed,
+    a_consent_to_look_starts_nothing,
+    a_stop_is_for_every_agent,
+    an_old_ticket_does_nothing,
     an_entry_with_a_final_name_asks_every_time,
     the_helper_works_for_the_app_only,
     an_editor_is_only_read,

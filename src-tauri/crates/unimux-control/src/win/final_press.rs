@@ -20,6 +20,49 @@ pub struct Around<'a> {
 }
 
 impl Around<'_> {
+    /// The question the element on this way stands in: the outer one, when there are two.
+    fn question_of<'n>(&self, way: &[&'n Node]) -> Option<&'n Node> {
+        if self.is_dialog { way.first().copied() } else { way.iter().find(|node| node.is_dialog).copied() }
+    }
+
+    /// What the user reads before a yes: everything in the question the element stands in. Without one it is what stands in
+    /// the part of the window around it, or else the text right above it.
+    pub fn shown(&self, way: &[&Node], why: &Why) -> Vec<String> {
+        let mut out = Vec::new();
+        let Some(element) = way.last() else { return out };
+        let inside = texts_in(element);
+        let own = inside.iter().filter(|text| !policy::is_wordless(&element.name) && !element.name.contains(**text));
+        if let Some(question) = self.question_of(way) {
+            write_all(question, element.number, &mut out);
+        } else {
+            let holders = way.iter().rev().skip(1).take_while(|node| !matches!(node.kind, Kind::Document | Kind::Window));
+            let mut told = holders.map(|holder| {
+                let mut out = Vec::new();
+                write_told(holder, element.number, &mut out);
+                out
+            });
+            let around = told.find(|told| told.iter().any(|text| !policy::is_wordless(text)));
+            out.extend(around.unwrap_or_else(|| {
+                let mut above = None;
+                text_above(self.root, element.number, &mut above);
+                above.map(String::from).into_iter().collect()
+            }));
+            // One of them made it ask, and the others are about it just as well.
+            if matches!(why, Why::Text(_)) {
+                all_told(self.root, &policy::asks_final, &mut out);
+            }
+        }
+        out.extend(own.map(|text| (*text).to_string()));
+        if let Why::Text(text) = why
+            && !out.iter().any(|told| told.contains(text.as_str()))
+        {
+            out.push(text.clone());
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|text| !text.trim().is_empty() && seen.insert(text.clone()));
+        out
+    }
+
     /// The text in the window that tells `what`. What nobody could read may tell it as well.
     fn told(&self, what: &dyn Fn(&str) -> bool) -> Option<Why> {
         fn find(node: &Node, is_in_question: bool, what: &dyn Fn(&str) -> bool) -> Option<Why> {
@@ -52,6 +95,124 @@ impl Around<'_> {
         let texts = [first(inner), Some(self.title).filter(|title| !title.is_empty())];
         texts.into_iter().flatten().next().map_or(Why::Unknown, |text| Why::Text(text.into()))
     }
+}
+
+/// A line of a question as the user reads it: a box with its tick, a field with what is in it, a button in brackets.
+fn write_line(node: &Node, out: &mut Vec<String>) {
+    use Kind::*;
+    let name = node.name.trim();
+    let value = match &node.value {
+        _ if node.is_secret() => Some("***"),
+        Some(value) => Some(value.as_str()),
+        None => node.visible.as_deref(),
+    };
+    let line = match (node.kind, value.filter(|value| !value.trim().is_empty())) {
+        (CheckBox | Radio, _) => format!("[{}] {name}", if node.is_on == Some(true) || node.is_selected { "x" } else { " " }),
+        (Button | MenuItem | Tab, _) if !name.is_empty() => format!("[{name}]"),
+        (_, Some(value)) if name.is_empty() || value.contains(name) => value.into(),
+        (_, Some(value)) => format!("{name}: {value}"),
+        (_, None) if node.is_selected => format!("> {name}"),
+        (_, None) => name.into(),
+    };
+    if !policy::is_wordless(&line) {
+        out.push(line);
+    }
+}
+
+/// Everything that stands in a question but the element itself.
+fn write_all(node: &Node, element: u32, out: &mut Vec<String>) {
+    if matches!(node.kind, Kind::Scenery | Kind::Progress | Kind::TitleBar) {
+        return;
+    }
+    if node.number != element {
+        write_line(node, out);
+        node.children.iter().for_each(|child| write_all(child, element, out));
+    }
+}
+
+/// What a part of a window tells beside the element: no other buttons, and of its lists what is chosen.
+fn write_told(node: &Node, element: u32, out: &mut Vec<String>) {
+    let is_press = matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem);
+    if node.number == element || is_press {
+        return;
+    }
+    let is_filled = matches!(node.kind, Kind::Field | Kind::Slider) && node.value.as_ref().is_some_and(|value| !value.is_empty());
+    if is_filled || told(node, false).any(|text| !policy::is_wordless(text)) {
+        write_line(node, out);
+    }
+    node.children.iter().for_each(|child| write_told(child, element, out));
+}
+
+/// Every text of a window that tells `what`.
+fn all_told(node: &Node, what: &dyn Fn(&str) -> bool, out: &mut Vec<String>) {
+    out.extend(told(node, false).filter(|text| what(text)).map(String::from));
+    let is_press = matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem);
+    node.children.iter().filter(|_| !is_press).for_each(|child| all_told(child, what, out));
+}
+
+/// Whether a press may run a file, and which text says so: a name like `setup.exe` in the element or beside it, or a download
+/// that is opened. What only shows, copies or finds something runs nothing.
+fn runs_a_file(around: &Around, way: &[&Node], said: &str, parts: &[&Node]) -> Option<Why> {
+    fn any<'a>(node: &'a Node, own: u32, is: &dyn Fn(&str) -> bool) -> Option<&'a str> {
+        if node.number == own {
+            return None;
+        }
+        let is_name = is(&node.name).then_some(node.name.as_str());
+        is_name.or_else(|| node.children.iter().find_map(|child| any(child, own, is)))
+    }
+    let (element, holders) = way.split_last()?;
+    if policy::opens_always(said) {
+        return Some(Why::Name);
+    }
+    if only_looks(said) {
+        return None;
+    }
+    let text = |text: &str| Some(Why::Text(text.into()));
+    if policy::names_runnable(&element.name) {
+        return Some(Why::Name);
+    }
+    if policy::names_runnable(&element.help) {
+        return Some(Why::Hint(element.help.clone()));
+    }
+    if let Some(part) = parts.iter().find(|part| policy::names_runnable(&part.name)) {
+        return text(&part.name);
+    }
+    let opens = policy::opens(said);
+    let mut near = holders.iter().rev().take_while(|node| !matches!(node.kind, Kind::Document | Kind::Window));
+    let is_file = |told: &str| policy::names_runnable(told) || opens && policy::names_download(told);
+    // A line among others, and a button known to open nothing (`Save`), are about themselves.
+    if opens || !is_line(element.kind) && !is_known(said) {
+        let line = near.clone().find(|node| matches!(node.kind, Kind::Item | Kind::Row | Kind::TreeItem));
+        let found = line.and_then(|line| any(line, element.number, &is_file)).or_else(|| {
+            near.find_map(|holder| {
+                let mut told = Vec::new();
+                all_nodes(holder, element.number, &mut told);
+                (!told.is_empty()).then(|| told.into_iter().find(|text| is_file(text)))
+            })?
+        });
+        if let Some(found) = found {
+            return text(found);
+        }
+    }
+    if !opens {
+        return None;
+    }
+    // What `Open` opens is chosen elsewhere in the window.
+    if let Some(file) = any(around.root, element.number, &policy::names_runnable) {
+        return text(file);
+    }
+    let mut above = None;
+    text_above(around.root, element.number, &mut above);
+    [Some(around.title), above].into_iter().flatten().find(|text| is_file(text)).and_then(text)
+}
+
+/// The texts of a part of a window that are no press, without the element.
+fn all_nodes<'a>(node: &'a Node, element: u32, out: &mut Vec<&'a str>) {
+    if node.number == element || matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem) {
+        return;
+    }
+    out.extend(told(node, false).filter(|text| !policy::is_wordless(text)));
+    node.children.iter().for_each(|child| all_nodes(child, element, out));
 }
 
 /// A document nobody read to its end.
@@ -266,6 +427,9 @@ pub fn asks_first(around: &Around, number: u32, press: Press) -> Option<Why> {
         let ends = || ended_by_cancel(&way).filter(|_| !is_in_question && policy::is_cancel(said));
         return keeps().or_else(|| around.told(&|text| policy::asks_about(text, said))).or_else(leaves).or_else(ends);
     }
+    if let Some(why) = runs_a_file(around, &way, said, &parts) {
+        return Some(why);
+    }
     // A link, an entry of a menu and a line of a list may be about anything: only a final name asks, and a yes.
     if !is_in_question && (kind == Kind::Link || is_line(kind)) {
         return is_yes_to_it().or_else(|| policy::is_bare_yes(said).then_some(Why::Unknown));
@@ -443,8 +607,7 @@ pub fn digest(around: &Around, number: u32, act: &str) -> String {
     if let Some(element) = way.last() {
         all(&mut hash, element);
     }
-    let question = way.iter().find(|node| node.is_dialog && !around.is_dialog).copied();
-    all(&mut hash, question.unwrap_or(around.root));
+    all(&mut hash, around.question_of(&way).unwrap_or(around.root));
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -992,6 +1155,44 @@ mod tests {
         assert_eq!(of(&ask("12:03:59"), ""), of(&ask("12:04:00"), ""));
         let behind = |mail: &str| page(vec![text(4, mail), dialog("", vec![text(6, "Usun\u{105}\u{107}?"), button("OK")])]);
         assert_eq!(of(&behind("3 new"), ""), of(&behind("4 new"), ""));
+    }
+
+    #[test]
+    fn to_open_a_program_asks() {
+        let row =
+            |name: &str, kind, press: &str| page(vec![node(5, Kind::Row, "", vec![text(4, name), node(9, kind, press, vec![])])]);
+        for file in ["setup.exe", "Faktura.pdf.scr", "UPDATE.MSI", "x.cmd (2 KB)", "dysk.iso", "skr\u{f3}t.lnk", "a.p\u{200b}s1"]
+        {
+            for kind in [Kind::Button, Kind::Link, Kind::MenuItem] {
+                for press in ["Open", "Otw\u{f3}rz plik", "\u{d6}ffnen", "Abrir", "Ouvrir le fichier"] {
+                    assert!(asks(&row(file, kind, press)), "{kind:?} {press} {file}");
+                }
+                assert!(asks(&page(vec![node(9, kind, file, vec![])])), "{kind:?} {file}");
+            }
+            // The file is chosen in a list, and the button stands elsewhere.
+            let list = node(3, Kind::List, "", vec![node(4, Kind::Item, file, vec![])]);
+            assert!(asks(&page(vec![list, node(5, Kind::Toolbar, "", vec![button("Open")])])), "{file}");
+            assert!(asks_with(&page(vec![node(9, Kind::Item, file, vec![])]), Press::Invoke), "{file}");
+            // A link beside it is about it, and so is a button of any other name.
+            assert!(asks(&row(file, Kind::Link, "Pobrany plik")), "{file}");
+            // To find, to copy and to save it runs nothing, and neither does a refusal.
+            for press in ["Copy", "Szukaj", "Save", "Close"] {
+                assert!(!asks(&row(file, Kind::Button, press)), "{press} {file}");
+            }
+        }
+        for file in ["Faktura.pdf", "notatki.txt", "wersja 1.2", "example.com", "main.rs"] {
+            assert!(
+                !asks(&row(file, Kind::Button, "Open file")) && !asks(&page(vec![node(9, Kind::Link, file, vec![])])),
+                "{file}"
+            );
+        }
+        let group = |name: &str| page(vec![node(5, Kind::Group, "", vec![text(4, name), button("Open")])]);
+        assert!(asks(&group("Pobrano plik")) && asks(&group("Download complete")) && !asks(&group("Faktura")));
+        for kind in [Kind::Button, Kind::Link, Kind::MenuItem] {
+            for name in ["Always open files of this type", "Zawsze otwieraj pliki tego typu"] {
+                assert!(asks(&page(vec![node(9, kind, name, vec![])])), "{kind:?} {name}");
+            }
+        }
     }
 
     #[test]
