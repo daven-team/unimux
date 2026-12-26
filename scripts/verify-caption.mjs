@@ -141,8 +141,12 @@ async function settledProbe(page, percent, label = 'main') {
   return probe;
 }
 
-/** Every sampled pixel of 1.1.4's map against ours (any code: buttons, the top edge and its corners, the caption, client). */
-async function compareHitMap(wc, rect, percent, tag) {
+/**
+ * Every sampled pixel of 1.1.4's map against ours (any code: buttons, the top edge and its corners, the caption, client). Its first
+ * start had a bare title bar; ours has the controls of the page left of the buttons, and there a click belongs to the page.
+ */
+async function compareHitMap(wc, page, rect, percent, tag) {
+  const isControl = (x, y) => page.evaluate(`!!document.elementFromPoint(${x} / devicePixelRatio, ${y} / devicePixelRatio)?.closest('.titlebar button, .titlebar input, .titlebar .no-drag')`);
   const ref = manifest.scales[percent];
   const [cx, cy, cw] = rect.client;
   let mismatch = 0;
@@ -151,7 +155,7 @@ async function compareHitMap(wc, rect, percent, tag) {
     const y = Number(row);
     for (let i = 0; i < refRow.length; i++) {
       const code = (await hitAt(wc, cx + cw - 1 - i, cy + y)).code;
-      if (code !== refRow[i]) {
+      if (code !== refRow[i] && !(refRow[i] === L.HT.CAPTION && code === L.HT.CLIENT && await isControl(cw - 1 - i, y))) {
         mismatch++;
         const key = `${refRow[i]}->${code}`;
         codes[key] = (codes[key] ?? 0) + 1;
@@ -190,7 +194,7 @@ async function runScale(wc, percent) {
     check(`${tag} the page's button rects equal the native layout`, probe.pageMatches === true, JSON.stringify({ native: probe.area, page: probe.pageArea }));
 
     // ---- hit tests along the caption, against 1.1.4's map ----
-    await compareHitMap(wc, rect, percent, tag);
+    await compareHitMap(wc, page, rect, percent, tag);
     const [cx, cy, cw] = rect.client;
     const maxCentre = await hitAt(wc, cx + cw - Math.round(69 * scale), cy + Math.round(18 * scale));
     check(`${tag} maximize answers HTMAXBUTTON (Windows 11 snap layouts)`, maxCentre.code === L.HT.MAXBUTTON, `${maxCentre.class} ${maxCentre.code}`);
@@ -451,7 +455,7 @@ async function detachedCheck(wc, percent) {
     const d = L.diffForeground(cut(withoutLine(ours, scale, OUR_BG)), cut(withoutLine(refImg, scale, REF_BG)), OUR_BG, REF_BG, CHANNEL_TOLERANCE);
     L.writePng(join(shots, `detached-${percent}-idle.png`), ours);
     check(`${tag}: no title bar, buttons match 1.1.4, page agrees with the native layout`, probe.decorated === false && probe.visible && probe.pageMatches === true && d.ratio <= MAX_RATIO, `${(d.ratio * 100).toFixed(2)} % differing, area ${JSON.stringify(probe.area)}`);
-    await compareHitMap(wc, r, percent, tag);
+    await compareHitMap(wc, page, r, percent, tag);
     await bridge(page, 'detachedWindow', { id, action: 'close' }).catch(() => null);
   } finally {
     await killAppTreeAndWait(child);
