@@ -36,6 +36,26 @@ describe('thread model', () => {
     expect(rowsOf(m).map((r) => [r.kind, r.entryIds.join(',')])).toEqual([['steps', 'r1,k1,w1,c1,r2']]);
   });
 
+  it('shows an agent that a step made behind it, also when the steps are folded away', () => {
+    const call = (id: string, more: object = {}): ThreadEvent => ({ type: 'itemCompleted', item: {
+      id, turnId: turn, startedAt: 2, endedAt: 3, kind: 'toolCall', server: 'unimux', name: 'agents', inputSummary: '{"action":"create","name":"tester"}',
+      resultSummary: '{"agentRef":"unimux:tester","path":"C:/tes', isError: false, ...more,
+    } as never });
+    const kinds = (m: ReturnType<typeof createThreadModel>, folding?: Parameters<typeof rowsOf>[1]) => rowsOf(m, folding).map((r) => [r.kind, r.key]);
+    const start: ThreadEvent = { type: 'turnStarted', turnId: turn, origin: 'user' };
+    const user: ThreadEvent = { type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] };
+    let m = applyEvents(createThreadModel('t1'), [user, start, call('k0'), call('k1', { name: 'grids' })], vis);
+    expect(kinds(m)).toEqual([['user', 'u1'], ['steps', 'steps:k0'], ['madeAgent', 'made:k0'], ['steps', 'steps:k1']]);
+    m = applyEvents(m, [{ type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5 }], vis);
+    expect(kinds(m, { isOpenByDefault: false, chosen: new Map() }).filter(([kind]) => kind !== 'user' && kind !== 'work')).toEqual([['madeAgent', 'made:k0']]);
+    // A call the user refused, one that failed, one that only read, and one of another server made none.
+    const others = [{ resultSummary: '{"denied":true}' }, { isError: true }, { inputSummary: '{"action":"get","agentRef":"unimux:tester"}' }, { server: 'other' }, { resultSummary: null }];
+    for (const more of others) expect(kinds(applyEvents(createThreadModel('t1'), [start, call('k', more)], vis))).toEqual([['steps', 'steps:k']]);
+    // A program that has only a title for a call, with the answer quoted once more.
+    const titled = call('k', { server: null, name: 'unimux: agents', resultSummary: '[{"text":"{\\"agentRef\\":\\"project:p:qa\\"}"}]' });
+    expect(kinds(applyEvents(createThreadModel('t1'), [start, titled], vis)).at(-1)).toEqual(['madeAgent', 'made:k']);
+  });
+
   it('marks where the answer to each message of the user begins, and only there', () => {
     const user = (id: string): ThreadEvent => ({ type: 'userMessage', itemId: id, text: 'hi', attachments: [] });
     const step: ThreadEvent = { type: 'itemCompleted', item: { id: 'r1', turnId: turn, startedAt: 1, endedAt: 2, kind: 'reasoning', text: 'x' } };

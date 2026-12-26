@@ -9,7 +9,7 @@ import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 const openLocalFile = vi.fn();
 const confirmTerminalLink = vi.fn();
-vi.mock('../src/renderer/src/files', () => ({ openLocalFile, openFile: vi.fn() }));
+vi.mock('../src/renderer/src/files', () => ({ openLocalFile, openFile: vi.fn(), showTerminalTabs: vi.fn() }));
 vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink }));
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -22,7 +22,7 @@ const clipboardWrite = vi.fn();
 beforeAll(async () => {
   // The primitives follow the language of the document.
   document.documentElement.lang = 'en';
-  Object.assign(window, { mc: { platform: 'win32', chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite } });
+  Object.assign(window, { mc: { platform: 'win32', chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite, applyStateEdit: () => new Promise(() => undefined) } });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   React = await import('react');
@@ -91,6 +91,18 @@ describe('chat cards', () => {
     expect(markup).toContain('Running tests');
     expect(markup).toContain('error');
     expect(markup).not.toContain('npm test');
+  });
+
+  it('shows an agent made in the chat as a small card that opens its chat', async () => {
+    const [directory, ui, index] = [await import(/* @vite-ignore */ `${src}agent/agentDirectory`), await import(/* @vite-ignore */ `${src}agent/agentUi`), await import(/* @vite-ignore */ `${src}agent/threadIndex`)];
+    directory.setCatalogAgents([{ agentRef: 'unimux:tester', name: 'Tester', provider: 'claude', color: '#a9a4f0', face: 'owl', builtin: false, ready: true }]);
+    index.noteThread({ id: 'maker', agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'x', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false });
+    const made = item({ kind: 'toolCall', server: 'unimux', name: 'agents', inputSummary: '{"action":"create"}', resultSummary: '{"agentRef":"unimux:tester"}', isError: false });
+    mounted = await mount(React.createElement(cards.ChatRowViewForTest, { row: { key: 'made:m', kind: 'madeAgent', entryIds: ['m'], version: 1 }, entries: { m: made }, cwd: 'C:/p', threadId: 'maker' }));
+    expect([q('chat-made-agent').textContent, q('chat-made-agent').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')]).toEqual(['TesterOpen', 'owl']);
+    expect(await axeViolations(mounted.container)).toEqual([]);
+    await click(q('chat-made-agent-open'));
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'unimux:tester', projectId: 'p' });
   });
 
   it('names the agent only in a channel, where its answer begins', async () => {
