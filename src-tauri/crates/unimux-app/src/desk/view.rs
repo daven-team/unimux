@@ -69,6 +69,9 @@ pub struct Terminals {
 /// The seat of the terminals in [`DockView::peek`]; the ref of an agent always has a colon.
 pub const TERMINALS: &str = "terminals";
 
+/// The plus in [`DockView::open`].
+pub const NEW: &str = "new";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DockView {
     pub edge: Edge,
@@ -84,6 +87,9 @@ pub struct DockView {
     pub terminals: Option<Terminals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Note>,
+    /// The seat whose chat is open beside the dock: the key of an agent, or [`NEW`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
     pub labels: Labels,
     /// Those with a pin, also without a seat: their part of the dock never moves. Not for the page.
     #[serde(skip)]
@@ -106,6 +112,9 @@ pub struct Labels {
     pub more: Option<String>,
     /// The three dots at the end.
     pub menu: String,
+    /// What a screen reader says of the open seat, beside its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
 }
 
 /// A line beside the dock, for some seconds.
@@ -245,6 +254,9 @@ pub struct IslandView {
     pub menu: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<Stop>,
+    /// It has grown into a chat, which lies in it: there is nothing else to draw.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
 }
 
 /// The longest message of a page, in characters: a click has far less.

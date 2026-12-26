@@ -18,9 +18,10 @@ use super::cells::Cell;
 use super::island_card::{self, Drawn, Press, one_line};
 use super::island_faces as faces;
 use super::island_tickets::Tickets;
-use super::life::Spotted;
+use super::life::{Kind, Spotted};
 use super::limits;
 use super::service::{Deed, Facts};
+use super::small_chat::may_grow;
 use super::store::Behaviour;
 use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State, Stop};
 use crate::commands::os::NoticeTarget;
@@ -675,8 +676,27 @@ impl Island {
         view
     }
 
+    /// It has grown into the chat that is open in it: nothing else stands there until that is closed. While a program of the
+    /// computer is used only the chat with the question about it does, and it counts as the pill of the control.
+    fn grown(&mut self, facts: &Facts) -> Option<IslandView> {
+        let target = facts.chat_in(Kind::Island)?;
+        if !may_grow(facts.control.as_ref(), target) || facts.control.is_none() && !Self::waits(facts) {
+            return None;
+        }
+        self.says.clear();
+        self.close();
+        self.control_until = None;
+        // Then it is the pill again, also under a pointer that is there.
+        self.is_done = self.pointer.is_some();
+        let kind = if facts.control.is_some() { IslandKind::Control } else { IslandKind::Rest };
+        Some(IslandView { kind, chat: true, ..IslandView::default() })
+    }
+
     fn view_now(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
         let now = facts.now;
+        if let Some(view) = self.grown(facts) {
+            return Some(view);
+        }
         if let Some(pill) = &facts.control {
             // The news wait, and no card stays open below it.
             self.says.clear();

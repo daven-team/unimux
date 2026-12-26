@@ -33,8 +33,8 @@ const state = (more: Partial<DeskChatState> = {}): DeskChatState => ({
 
 const on: Record<string, ((...args: any[]) => void)[]> = {};
 const desk = {
-  chatState: vi.fn(async () => state()), chatTarget: vi.fn(async (): Promise<unknown> => ({ kind: 'thread', threadId: 'a' })), chatSays: vi.fn(async () => undefined),
-  closeChat: vi.fn(async () => undefined), dragChat: vi.fn(async () => undefined), pinAgent: vi.fn(async () => undefined), openInMain: vi.fn(async (_what: object) => true),
+  chatState: vi.fn(async () => state()), chatTarget: vi.fn(async (): Promise<unknown> => ({ target: { kind: 'thread', threadId: 'a' }, at: 'dock', pinned: false })), chatSays: vi.fn(async () => undefined),
+  closeChat: vi.fn(async () => undefined), pinAgent: vi.fn(async () => undefined), openInMain: vi.fn(async (_what: object) => true),
 };
 const resolveLink = vi.fn(async (): Promise<object> => ({ ok: false, code: 'failed', message: '' }));
 const chat = {
@@ -62,7 +62,7 @@ const emit = async (event: string, ...args: unknown[]): Promise<void> => {
   await act(async () => { for (const listener of on[event] ?? []) listener(...args); });
   await settle();
 };
-const open = async (target: object): Promise<void> => { await emit('window:shown', true); await emit('desk:chatOpen', target); };
+const open = async (target: object, at: 'dock' | 'island' = 'dock', pinned = false): Promise<void> => { await emit('window:shown', true); await emit('desk:chatOpen', target, at, pinned); };
 /** The same, a moment later, when the keys count again. */
 const openCalmly = async (target: object): Promise<void> => { await open(target); now += 1_000; };
 /** `now` is over before the main window answers. */
@@ -184,8 +184,9 @@ describe('the small chat', () => {
     await click('small-chat-pin');
     expect([by('small-chat-pin')!.getAttribute('aria-label'), by('small-chat-pin')!.getAttribute('aria-pressed')]).toEqual(['Nie zamykaj', 'true']);
     expect(lastSaid()).toMatchObject({ pinned: true });
+    // Out of sight with the dock it is still pinned; Rust says when it is not.
     await emit('window:shown', false);
-    expect(lastSaid()).toMatchObject({ pinned: false });
+    expect(lastSaid()).toMatchObject({ pinned: true });
     expect(chat.visible).toHaveBeenLastCalledWith(null);
   });
 
@@ -385,7 +386,7 @@ describe('the small chat', () => {
     await press(by('approval-card-early')!, 'Enter');
     await click('approval-option-yes');
     expect(chat.respond).not.toHaveBeenCalled();
-    await emit('desk:chatOpen', { kind: 'thread', threadId: 'q' });
+    await emit('desk:chatOpen', { kind: 'thread', threadId: 'q' }, 'dock', false);
     now += 1_000;
     await press(by('approval-card-early')!, 'Enter');
     expect(chat.respond).toHaveBeenCalledTimes(1);
@@ -468,20 +469,30 @@ describe('the small chat', () => {
     expect(desk.openInMain).toHaveBeenLastCalledWith({ kind: 'chats', agentRef: 'unimux:tester', at: { threadId: 'b' }, unsent: { text: 'nie wysłane', attachments: [] } });
   });
 
-  it('moves with its head and stays open then; a double click opens the main window', async () => {
-    await open({ kind: 'thread', threadId: 'a' });
-    const head = by('small-chat-head')!;
-    const at = (type: string, x: number) => act(async () => { head.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, screenX: x, screenY: 0 })); });
-    await at('pointerdown', 0);
-    await at('pointermove', 3);
-    expect(desk.dragChat).not.toHaveBeenCalled();
-    await at('pointermove', 9);
-    await at('pointermove', 20);
-    expect(desk.dragChat).toHaveBeenCalledTimes(1);
-    expect(lastSaid()).toMatchObject({ pinned: true });
-    await at('dblclick', 20);
+  it('has at the dock a pin and a menu, and on the island only the way to the main window', async () => {
+    const heads = () => [...by('small-chat-head')!.querySelectorAll('button')].map((node) => node.getAttribute('data-testid'));
+    await open({ kind: 'thread', threadId: 'a' }, 'island');
+    expect(heads()).toEqual(['small-chat-chats', 'small-chat-to-main', 'small-chat-close']);
+    expect(by('small-chat-to-main')!.getAttribute('aria-label')).toBe('Otwórz w głównym oknie');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click('small-chat-to-main');
+    await settle();
     expect(desk.openInMain).toHaveBeenLastCalledWith({ kind: 'thread', threadId: 'a' });
+    await open({ kind: 'thread', threadId: 'a' });
+    expect(heads()).toEqual(['small-chat-chats', 'small-chat-pin', 'small-chat-more', 'small-chat-close']);
+    await act(async () => { by('small-chat-head')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    await settle();
+    expect(desk.openInMain).toHaveBeenCalledTimes(2);
   });
+
+  it('is pinned as long as Rust says so', async () => {
+    const pinned = () => by('small-chat-pin')!.getAttribute('aria-pressed');
+    await open({ kind: 'thread', threadId: 'a' }, 'dock', true);
+    expect([pinned(), lastSaid()]).toEqual(['true', expect.objectContaining({ pinned: true })]);
+    await open({ kind: 'thread', threadId: 'a' }, 'dock', false);
+    expect([pinned(), lastSaid()]).toEqual(['false', expect.objectContaining({ pinned: false })]);
+  });
+
 
   // A page of this computer can do things at a click as well.
   it.each(['https://example.com/a', 'http://localhost:9000/delete-all?confirm=1'])('asks before %s opens', async (address) => {

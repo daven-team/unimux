@@ -37,7 +37,7 @@ import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
 import type { ControlApi } from '../../../shared/control';
-import type { Behaviour, BehaviourApi, DeskApi, DeskChatState, DeskChatTarget } from '../../../shared/desk';
+import type { Behaviour, BehaviourApi, DeskApi, DeskChatHost, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
 import type { ChatWork, CloseQuestion } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
@@ -536,7 +536,7 @@ export interface McApi {
   /** Only to the small chat, in place of `state:changed`. */
   on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
   /** The small chat is to show this now. */
-  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget) => void): () => void;
+  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean) => void): () => void;
   /** The chat the user has in front of them in the small window, or null; only the main window hears it. */
   on(channel: 'desk:watching', cb: (threadId: string | null) => void): () => void;
   /** Something waits for the main window (`desk.takeHandover`). */

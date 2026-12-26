@@ -2,7 +2,7 @@
  * The dock: one face for each agent, a mark on it when there is something to say, and the plus. Rust sends whole views; what is
  * there already stays the same element, so a face under the pointer keeps its tooltip and its click when another one changes.
  */
-import type { DeskDock, DeskSeat, DockWord } from '../../../shared/desk';
+import type { DeskDock, DeskPost, DeskSeat, DockWord } from '../../../shared/desk';
 import { button, el, face, listen, mark, say, watchPointer } from './surface';
 import './dock.css';
 
@@ -19,6 +19,7 @@ const tell = (word: DockWord): void => say(word);
 const panel = document.getElementById('panel')!;
 const root = document.getElementById('view')!;
 const note = document.getElementById('note')!;
+const outline = document.querySelector('#shape path')!;
 
 // ---- what stands on it ----
 
@@ -122,14 +123,45 @@ function arrange(all: readonly HTMLElement[]): void {
 type Mode = 'out' | 'leaving' | 'handle' | 'peek';
 let mode: Mode | null = null;
 
+/** The part of the window that is the dock: a chat beside it may reach higher and lower. */
+let strip = { top: 0, height: 0 };
+
+function layOut({ strip: next }: DeskPost<DeskDock>): void {
+  if (!next) return;
+  strip = next;
+  root.style.top = `${strip.top}px`;
+  root.style.height = `${strip.height}px`;
+  note.style.top = `${strip.top + strip.height / 2}px`;
+}
+
+let hadChat = false;
+
+/** The panel of a chat grows out of the dock and goes back into it. Every other change of the outline is there at once. */
+function grow({ path, from }: DeskPost<DeskDock>, view: DeskDock): void {
+  const { classList } = document.body;
+  const hasChat = view.open !== undefined;
+  if (hasChat === hadChat) {
+    if (outline.getAttribute('d') !== path) classList.remove('is-growing');
+    return;
+  }
+  hadChat = hasChat;
+  if (from && outline.getAttribute('d') !== from) {
+    // The dock was behind the edge, or another shape.
+    classList.remove('is-growing');
+    outline.setAttribute('d', from);
+    void getComputedStyle(outline).getPropertyValue('d');
+  }
+  classList.add('is-growing');
+}
+
 const modeOf = (view: DeskDock): Mode => (view.leaving ? 'leaving' : !view.tucked ? 'out' : view.peek ? 'peek' : 'handle');
 
 /** The panel moved behind the edge, and only so much of it left to see as the face that looks out has. */
 function moveTo(away: number, seatNode: HTMLElement | null): void {
   const inward = document.body.classList.contains('is-left') ? -away : away;
   panel.style.transform = away ? `translateX(${inward}px)` : '';
-  const top = seatNode ? seatNode.offsetTop - PEEK_SPACE_PX : 0;
-  const below = seatNode ? root.offsetHeight - seatNode.offsetTop - SEAT_PX - PEEK_SPACE_PX : 0;
+  const top = seatNode ? strip.top + seatNode.offsetTop - PEEK_SPACE_PX : 0;
+  const below = seatNode ? window.innerHeight - strip.top - seatNode.offsetTop - SEAT_PX - PEEK_SPACE_PX : 0;
   panel.style.clipPath = `inset(${top}px 0px ${below}px 0px)`;
 }
 
@@ -251,13 +283,21 @@ root.addEventListener('click', (event) => {
 
 // ---- a view ----
 
+/** The seat whose chat is open is lit. */
+function markOpen({ open }: DeskDock): void {
+  const own = nodes.get(open === 'new' ? 'desk-new' : `seat ${open}`)?.node;
+  for (const { node } of nodes.values()) node.toggleAttribute('data-open', node === own);
+}
+
 function draw(view: DeskDock): void {
   last = view;
   isLate = pull?.isMoving === true && pull.seat !== null;
   if (isLate) return;
   document.body.classList.toggle('is-left', view.edge === 'left');
   root.hidden = view.note?.alone === true;
+  document.body.classList.toggle('is-gone', root.hidden);
   if (!root.hidden) arrange(parts(view));
+  markOpen(view);
   const seatNode = nodes.get(view.peek === 'terminals' ? 'desk-terminals' : `seat ${view.peek}`)?.node ?? null;
   for (const { node } of nodes.values()) node.toggleAttribute('data-peeking', node === seatNode);
   slide(modeOf(view), seatNode);
@@ -265,7 +305,7 @@ function draw(view: DeskDock): void {
   drawNote(view.note);
 }
 
-listen<DeskDock>('desk:dock', draw);
+listen<DeskDock>('desk:dock', draw, (post, view) => { layOut(post); grow(post, view); });
 root.addEventListener('contextmenu', (event) => {
   if (!(event.target as Element).closest('.seat')) tell({ what: 'menu' });
 });

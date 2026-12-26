@@ -465,7 +465,6 @@ export function createMcApi(t: McTransport): McApi {
       chatTarget: () => t.invoke('desk:chatTarget'),
       chatSays: (says) => t.invoke('desk:chatSays', says),
       closeChat: () => t.invoke('desk:closeChat'),
-      dragChat: () => t.invoke('desk:dragChat'),
       pinAgent: (agentRef, on) => t.invoke('desk:pinAgent', agentRef, on),
       openInMain: (what) => t.invoke('desk:openInMain', what),
       takeHandover: () => t.invoke('desk:takeHandover'),

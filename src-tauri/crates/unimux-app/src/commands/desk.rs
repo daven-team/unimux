@@ -74,20 +74,13 @@ fn register_small_chat(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             async move { answer }
         });
     }
-    channel(r, ctx, "desk:chatTarget", |ctx, _| Ok(json!(ctx.desk.chat.target())));
+    channel(r, ctx, "desk:chatTarget", |ctx, _| Ok(ctx.desk.chat.told()));
     channel(r, ctx, "desk:chatSays", |ctx, call| {
         small_chat::says(ctx, call.arg_as(0)?);
         Ok(Value::Null)
     });
     channel(r, ctx, "desk:closeChat", |ctx, _| {
         small_chat::close(ctx, true);
-        Ok(Value::Null)
-    });
-    channel(r, ctx, "desk:dragChat", |ctx, _| {
-        #[cfg(windows)]
-        small_chat::drag(ctx);
-        #[cfg(not(windows))]
-        let _ = ctx;
         Ok(Value::Null)
     });
     channel(r, ctx, "desk:pinAgent", |ctx, call| {
@@ -155,7 +148,8 @@ mod tests {
         let shown = json!({ "kind": "thread", "threadId": "t" });
         let says = json!({ "shows": shown, "pinned": false, "busy": true });
         assert_eq!(ask(&router, "desk:chatSays", vec![says]).await, Ok(Value::Null));
-        assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(shown));
+        let told = json!({ "target": shown, "at": "dock", "pinned": false });
+        assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(told));
         assert_eq!(ask(&router, "desk:pinAgent", vec![json!("user:a"), json!(true)]).await, Ok(Value::Null));
         assert_eq!(ask(&router, "behaviour:get", vec![]).await, Ok(json!({ "dock": { "pins": ["user:a"] } })));
         assert_eq!(ask(&router, "desk:takeHandover", vec![]).await, Ok(json!([])));

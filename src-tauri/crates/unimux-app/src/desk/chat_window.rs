@@ -1,5 +1,6 @@
-//! The small chat: an ordinary Tauri window with a page of its own. The guard lets it use one conversation and nothing else
-//! (`unimux_ipc::guard::DESK_CHAT_COMMANDS`), and it is no app window: `state:changed` never reaches it.
+//! The small chat: an ordinary Tauri window with a page of its own, which lies in the shape of the dock or the island. The
+//! guard lets it use one conversation and nothing else (`unimux_ipc::guard::DESK_CHAT_COMMANDS`), and it is no app window:
+//! `state:changed` never reaches it.
 
 #[cfg(windows)]
 use std::sync::Arc;
@@ -40,11 +41,14 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<We
     if let Some(window) = app.get_webview_window(DESK_CHAT) {
         return Ok(window);
     }
-    let mut builder = WebviewWindowBuilder::new(app, DESK_CHAT, WebviewUrl::App(DESK_CHAT_PAGE.trim_start_matches('/').into()))
+    let builder = WebviewWindowBuilder::new(app, DESK_CHAT, WebviewUrl::App(DESK_CHAT_PAGE.trim_start_matches('/').into()))
         .title("unimux")
-        .inner_size(380.0, 560.0)
-        .min_inner_size(340.0, 420.0)
-        .background_color(crate::windows::WINDOW_BACKGROUND)
+        .inner_size(368.0, 548.0)
+        .resizable(false)
+        .decorations(false)
+        .shadow(false)
+        // The dock or the island draws the shape under it, so an empty page is the empty shape.
+        .transparent(true)
         .visible(false)
         .skip_taskbar(true)
         .maximizable(false)
@@ -60,7 +64,6 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<We
         .disable_drag_drop_handler()
         .additional_browser_args(&crate::windows::browser_args(ctx.overrides.debug_port))
         .data_directory(crate::windows::webview_dir(ctx));
-    builder = crate::windows::apply_chrome(builder, crate::mac_chrome::WindowKind::Detached);
     let window = builder.build()?;
     crate::windows::apply_webview_settings(&window);
     crate::windows::forget_on_destroy(&window, ctx.clone());

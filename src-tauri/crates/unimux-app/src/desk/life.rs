@@ -12,6 +12,7 @@
 use serde_json::{Value, json};
 use unimux_platform::screen::Monitor;
 
+use super::joined::{self, Stage};
 use super::outline::{self, Outline};
 use super::place::{self, Place, Seen};
 use super::store::{Behaviour, Edge};
@@ -73,15 +74,15 @@ const PEEK_PAD: f64 = 4.0;
 const NOTE: (f64, f64) = (216.0, 76.0);
 const NOTE_GAP: f64 = 8.0;
 const NOTE_CORNER: f64 = 16.0;
-/// The window of the island: the largest card and room below it. The rest of it is no part of the window for the mouse.
-const ISLAND: (f64, f64) = (440.0, 380.0);
+/// The window of the island: room for the largest card and for a chat. The rest of it is no part of the window for the mouse.
+const ISLAND: (f64, f64) = (440.0, 576.0);
 const ISLAND_TOP: f64 = 8.0;
 const PILL: (f64, f64) = (120.0, 32.0);
 const CARD: (f64, f64) = (400.0, 172.0);
 const CARD_CORNER: f64 = 20.0;
 
 /// The panel in its window: `x, y, width, height` in DIP.
-type Spot = [f64; 4];
+pub type Spot = [f64; 4];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
@@ -89,12 +90,12 @@ pub struct Shape {
     pub spot: Spot,
 }
 
-/// The window of the dock: a place for every seat, one for those without, one for the terminals and the plus. It has room for
-/// the note beside the panel all the time, so the picture in it never jumps to another side when one comes or goes.
+/// The dock: a place for every seat, one for those without, one for the terminals and the plus. Its window is as wide as with a
+/// chat beside it all the time ([`joined`]), so the picture in it never jumps when one comes or goes.
 fn dock_size(view: Option<&DockView>) -> (f64, f64) {
     let line = if view.is_some_and(|view| view.line().is_some()) { LINE } else { 0.0 };
     let height = 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * view.map_or(1, places) as f64 + line;
-    (DOCK_WIDTH + NOTE_GAP + NOTE.0, height)
+    (joined::STAGE, height)
 }
 
 /// The height of the pinned faces and the plus alone, by which the dock has its place.
@@ -142,7 +143,8 @@ fn seat_top(view: &DockView, at: usize) -> f64 {
     DOCK_EAR + DOCK_PAD + SEAT * at as f64 + line
 }
 
-fn dock_shape(view: &DockView) -> Shape {
+/// The shape of the dock alone, and whether all of it is out.
+fn dock_shape(view: &DockView) -> (Shape, bool) {
     let size = dock_size(Some(view));
     let (width, height) = size;
     let grown = |depth, ends| outline::dock(size, depth, ends, DOCK_CORNER, DOCK_EAR, view.edge);
@@ -156,11 +158,11 @@ fn dock_shape(view: &DockView) -> Shape {
             let top = seat_top(view, at) - PEEK_PAD;
             let tall = SEAT + 2.0 * PEEK_PAD;
             let outline = grown(PEEK, (top - DOCK_EAR, top + tall + DOCK_EAR));
-            return Shape { outline, spot: [at_edge(width, PEEK, view.edge), top, PEEK, tall] };
+            return (Shape { outline, spot: [at_edge(width, PEEK, view.edge), top, PEEK, tall] }, false);
         }
         // Beside the pinned faces, so it stays where it is when others come and go behind it.
         let spot = [at_edge(width, HANDLE.0, view.edge), (dock_base(Some(view)) - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
-        return Shape { outline: outline::boxed(size, spot, HANDLE.0 / 2.0), spot };
+        return (Shape { outline: outline::boxed(size, spot, HANDLE.0 / 2.0), spot }, false);
     }
     let beside = |from_edge: f64| {
         let x = if view.edge == Edge::Left { from_edge } else { width - from_edge - NOTE.0 };
@@ -171,11 +173,19 @@ fn dock_shape(view: &DockView) -> Shape {
     match &view.note {
         Some(note) if note.alone => {
             let spot = beside(NOTE_GAP);
-            Shape { outline: boxed(spot), spot }
+            (Shape { outline: boxed(spot), spot }, false)
         }
-        Some(_) => Shape { outline: whole().with(boxed(beside(DOCK_WIDTH + NOTE_GAP))), spot: dock_panel(size, view.edge) },
-        None => Shape { outline: whole(), spot: dock_panel(size, view.edge) },
+        Some(_) => {
+            let outline = whole().with(boxed(beside(DOCK_WIDTH + NOTE_GAP)));
+            (Shape { outline, spot: dock_panel(size, view.edge) }, true)
+        }
+        None => (Shape { outline: whole(), spot: dock_panel(size, view.edge) }, true),
     }
+}
+
+/// The island with a chat in it is as wide as a card, and as high as the panel of the dock.
+fn grown_island(place: &Place) -> (f64, f64) {
+    (CARD.0, joined::panel_height(place.work.height / place.scale))
 }
 
 fn island_shape((width, height): (f64, f64)) -> Shape {
@@ -233,8 +243,19 @@ pub struct Views {
 pub struct Sight {
     pub place: Place,
     pub shape: Shape,
+    /// The part of the window that is the dock itself, from its top on, in DIP; of the island all of it.
+    pub strip: (f64, f64),
+    /// The panel that a chat is open in.
+    pub chat: Option<Spot>,
     /// The message for the page (`DeskPost`).
     pub post: Value,
+}
+
+impl Sight {
+    /// Where the window of the chat lies on the screen, in pixels.
+    pub fn chat_place(&self) -> Option<[i32; 4]> {
+        self.chat.map(|spot| joined::inside(&self.place, spot))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -300,7 +321,8 @@ pub struct Life {
     gate: Gate,
     dock: Surface,
     island: Surface,
-    /// The part of the dock that never moves ([`dock_base`]), as it was shown last.
+    /// The height of the dock without a chat and of its part that never moves ([`dock_base`]), as it was shown last.
+    height: f64,
     base: f64,
     /// The island as it was sent last, its number and the size its page asked for.
     view: Option<IslandView>,
@@ -321,6 +343,7 @@ impl Default for Life {
             gate: Gate::Start { shown: None, booted: None },
             dock: Surface::new(),
             island: Surface::new(),
+            height: dock_size(None).1,
             base: dock_base(None),
             view: None,
             v: 0,
@@ -424,7 +447,7 @@ impl Life {
     /// The height of the dock that is on the screen and of its part that never moves, in DIP.
     #[cfg_attr(not(windows), allow(dead_code, reason = "read while the dock is dragged"))]
     pub fn dock_height(&self) -> Option<(f64, f64)> {
-        self.dock.shown.as_ref().map(|sight| (sight.shape.outline.height, self.base))
+        self.dock.shown.as_ref().map(|_| (self.height, self.base))
     }
 
     /// The user asks for the window of something that is switched on: a page that died too often gets another try.
@@ -434,6 +457,12 @@ impl Life {
         if surface.gave_up {
             *surface = Surface::new();
         }
+    }
+
+    /// The window a chat is open in now, and where on the screen the chat lies.
+    pub fn chat_place(&self) -> Option<(Kind, [i32; 4])> {
+        let of = |kind, surface: &Surface| Some((kind, surface.shown.as_ref()?.chat_place()?));
+        of(Kind::Dock, &self.dock).or_else(|| of(Kind::Island, &self.island))
     }
 
     pub fn is_shown(&self) -> bool {
@@ -477,9 +506,9 @@ impl Life {
     fn spotted(&mut self, kind: Kind, now: i64, sky: &Sky, behaviour: &Behaviour) -> (Option<Place>, Spotted) {
         let (place, spot) = match kind {
             Kind::Dock => {
-                let size =
-                    self.dock.shown.as_ref().map_or_else(|| dock_size(None), |s| (s.shape.outline.width, s.shape.outline.height));
-                let base = if self.dock.shown.is_some() { self.base } else { dock_base(None) };
+                let is_known = self.dock.shown.is_some();
+                let size = if is_known { (joined::STAGE, self.height) } else { dock_size(None) };
+                let base = if is_known { self.base } else { dock_base(None) };
                 (place::dock(&sky.monitors, &behaviour.dock, size, base), dock_panel(size, behaviour.dock.edge))
             }
             Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
@@ -516,14 +545,18 @@ impl Life {
         self.count_view(views.island, now);
         let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
             let view = fitted(view, dock_spot.room.max(1));
-            self.base = dock_base(Some(&view));
-            let place = place::dock(&sky.monitors, &behaviour.dock, dock_size(Some(&view)), self.base)?;
-            let shape = dock_shape(&view);
-            Some(sight(Kind::Dock, place, shape, json!(view)))
+            let size = dock_size(Some(&view));
+            (self.height, self.base) = (size.1, dock_base(Some(&view)));
+            let strip = place::dock(&sky.monitors, &behaviour.dock, size, self.base)?;
+            Some(dock_sight(&joined::stage(&strip, size.1, self.base), &view))
         });
         let island = self.view.as_ref().filter(|_| behaviour.island.on).zip(island_place).map(|(view, place)| {
-            let shape = island_shape(self.size.unwrap_or(if view.open { CARD } else { PILL }));
-            sight(Kind::Island, place, shape, json!(view))
+            let size = if view.chat { Some(grown_island(&place)) } else { self.size };
+            let shape = island_shape(size.unwrap_or(if view.open { CARD } else { PILL }));
+            let chat = view.chat.then_some(shape.spot);
+            let strip = (0.0, shape.outline.height);
+            let post = post(Kind::Island, &shape, json!(view));
+            Sight { place, shape, strip, chat, post }
         });
         let wanted = dock.is_some() || island.is_some() || views.waits;
         for (kind, on, sight) in [(Kind::Dock, behaviour.dock.on, dock), (Kind::Island, behaviour.island.on, island)] {
@@ -564,7 +597,7 @@ impl Life {
         if !std::mem::take(&mut self.is_blank) && self.view.as_ref() == Some(&view) {
             return;
         }
-        if self.view.as_ref().is_none_or(|old| (old.kind, old.open) != (view.kind, view.open)) {
+        if self.view.as_ref().is_none_or(|old| (old.kind, old.open, old.chat) != (view.kind, view.open, view.chat)) {
             self.size = None;
         }
         self.v += 1;
@@ -661,15 +694,27 @@ impl Life {
     }
 }
 
-fn sight(kind: Kind, place: Place, shape: Shape, view: Value) -> Sight {
+fn dock_sight(stage: &Stage, view: &DockView) -> Sight {
+    let (alone, is_whole) = dock_shape(view);
+    let is_open = is_whole && view.open.is_some();
+    let from = is_open.then(|| stage.widen(alone.clone(), true, false, view.edge).outline.svg());
+    let shape = stage.widen(alone, is_whole, is_open, view.edge);
+    let mut post = post(Kind::Dock, &shape, json!(view));
+    post["strip"] = json!({ "top": stage.strip.0, "height": stage.strip.1 });
+    if let Some(from) = from {
+        post["from"] = json!(from);
+    }
+    Sight { place: stage.place.clone(), shape, strip: stage.strip, chat: is_open.then(|| stage.chat(view.edge)), post }
+}
+
+fn post(kind: Kind, shape: &Shape, view: Value) -> Value {
     let [x, y, width, height] = shape.spot;
-    let post = json!({
+    json!({
         "event": kind.event(),
         "view": view,
         "path": shape.outline.svg(),
         "box": { "x": x, "y": y, "width": width, "height": height },
-    });
-    Sight { place, shape, post }
+    })
 }
 
 #[cfg(test)]

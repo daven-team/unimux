@@ -31,6 +31,8 @@ describe('the pages of the dock and the island', () => {
   const box = { x: 0, y: 0, width: 0, height: 0 };
   const dock = (view: unknown): DeskPost<DeskDock> => ({ event: 'desk:dock', view: view as DeskDock, path: 'M0 0H56V200Z', box });
   const island = (view: unknown): DeskPost<IslandView> => ({ event: 'desk:island', view: view as IslandView, path: 'M0 0H120V32Z', box });
+  const outline = () => document.querySelector('#shape path')!;
+  const isGrowing = () => document.body.classList.contains('is-growing');
   const click = (node: Element | null | undefined) => (node as HTMLElement).click();
 
   beforeEach(() => vi.unstubAllGlobals());
@@ -178,6 +180,75 @@ describe('the pages of the dock and the island', () => {
     expect([page.querySelector<HTMLElement>('#view')!.hidden, note.textContent, at('desk-hide')]).toEqual([true, 'Dok jest ukryty. Pokażesz go w menu Widok.', null]);
     post(dock(views.dock.agents));
     expect([page.querySelector<HTMLElement>('#view')!.hidden, note.hidden]).toEqual([false, true]);
+  });
+
+  const joined = { ...dock(views.dock.open), path: 'M0 9H440', from: 'M0 0H56V200Z', strip: { top: 160, height: 248 } };
+
+  it('grows the panel of a chat out of the dock and takes it back, and moves nothing else', async () => {
+    const page = await open('dock');
+    post(dock(views.dock.agents));
+    expect(isGrowing()).toBe(false);
+    post(joined);
+    expect([isGrowing(), outline().getAttribute('d')]).toEqual([true, 'M0 9H440']);
+    // The same shape with other faces goes on growing; another one is there at once.
+    post({ ...joined, view: { ...joined.view!, more: 2 } });
+    expect(isGrowing()).toBe(true);
+    post({ ...joined, path: 'M0 8H440' });
+    expect(isGrowing()).toBe(false);
+    post(dock(views.dock.agents));
+    expect([isGrowing(), outline().getAttribute('d')]).toEqual([true, 'M0 0H56V200Z']);
+    expect(page.querySelectorAll('[data-open]')).toHaveLength(0);
+  });
+
+  it('begins with the whole dock when a face that looked out is clicked', async () => {
+    await open('dock');
+    post({ ...dock(views.dock.peek), path: 'M9 9' });
+    const seen: string[] = [];
+    const set = outline().setAttribute.bind(outline());
+    outline().setAttribute = (name: string, value: string) => { seen.push(`${isGrowing()} ${value}`); set(name, value); };
+    post(joined);
+    expect(seen).toEqual(['false M0 0H56V200Z', 'true M0 9H440']);
+  });
+
+  it('lights the one face whose chat is open, or the plus', async () => {
+    const page = await open('dock');
+    post(joined);
+    const lit = () => [...page.querySelectorAll<HTMLElement>('[data-open]')].map((node) => node.dataset.key ?? node.dataset.testid);
+    expect(lit()).toEqual(['2']);
+    post(dock({ ...views.dock.open, open: '1' }));
+    expect(lit()).toEqual(['1']);
+    post(dock({ ...views.dock.open, open: 'new' }));
+    expect(lit()).toEqual(['desk-new']);
+    // The tooltip says what the face is for, not that it is open.
+    expect(page.querySelector<HTMLElement>('.seat')!.title).toBe(views.dock.open.seats[0].label);
+    post(dock(views.dock.agents));
+    expect(lit()).toEqual([]);
+  });
+
+  it('lies where Rust has it in a window with room for a chat, also the face that looks out', async () => {
+    const page = await open('dock');
+    const [view, panel, note] = ['view', 'panel', 'note'].map((id) => page.getElementById(id)!);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(568);
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(76);
+    post(joined);
+    expect([view.style.top, view.style.height, note.style.top]).toEqual(['160px', '248px', '284px']);
+    post({ ...dock({ ...views.dock.peek, leaving: true }), strip: joined.strip });
+    // Seat 48, 20 around it: from 216 to 304 of 568.
+    expect(panel.style.clipPath).toBe('inset(216px 0px 264px)');
+    post({ ...dock(views.dock.peek), strip: joined.strip });
+    expect(panel.style.clipPath).toBe('inset(0px)');
+    vi.restoreAllMocks();
+  });
+
+  it('is only the shape while a chat lies on the island, and says that this is on the screen', async () => {
+    const page = await open('island');
+    post(island(views.island.ask));
+    said = [];
+    post({ ...island(views.island.chat), path: 'M1 1', box: { x: 20, y: 8, width: 400, height: 560 } });
+    expect([page.querySelector('#view')!.childElementCount, outline().getAttribute('d')]).toEqual([0, 'M1 1']);
+    expect(said).toEqual([{ what: 'drawn', v: 11 }] satisfies IslandWord[]);
+    post(island({ ...views.island.rest, v: 12 }));
+    expect(by(page, 'desk-pill')).toHaveLength(1);
   });
 
   it('has the sizes Rust cuts the window by', () => {

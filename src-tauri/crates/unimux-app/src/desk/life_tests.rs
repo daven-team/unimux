@@ -175,7 +175,7 @@ fn the_island_takes_the_size_its_page_asks_for() {
     assert_eq!(sight.shape.spot, [54.0, 8.0, 332.0, 101.0]);
     assert!(lab.life.sized(v, (9_000.0, 9_000.0)));
     let Some(Order::Show(_, sight)) = lab.orders().pop() else { panic!() };
-    assert_eq!(sight.shape.spot, [8.0, 8.0, 424.0, 364.0], "never more than its window");
+    assert_eq!(sight.shape.spot, [8.0, 8.0, 424.0, 560.0], "never more than its window");
 }
 
 #[test]
@@ -330,13 +330,13 @@ fn another_scale_or_screen_shows_it_at_its_new_place() {
 
 #[test]
 fn the_dock_grows_with_its_seats_and_is_a_handle_behind_the_edge() {
-    let shape = dock_shape(&dock_view(4));
-    assert_eq!((shape.outline.width, shape.outline.height, shape.spot), (280.0, 152.0, [224.0, 16.0, 56.0, 120.0]));
-    let tucked = |edge| dock_shape(&DockView { tucked: true, edge, ..dock_view(4) }).spot;
-    assert_eq!((tucked(Edge::Right), tucked(Edge::Left)), ([276.0, 32.0, 4.0, 40.0], [0.0, 32.0, 4.0, 40.0]));
+    let shape = dock_shape(&dock_view(4)).0;
+    assert_eq!((shape.outline.width, shape.outline.height, shape.spot), (440.0, 152.0, [384.0, 16.0, 56.0, 120.0]));
+    let tucked = |edge| dock_shape(&DockView { tucked: true, edge, ..dock_view(4) }).0.spot;
+    assert_eq!((tucked(Edge::Right), tucked(Edge::Left)), ([436.0, 32.0, 4.0, 40.0], [0.0, 32.0, 4.0, 40.0]));
     // While it slides out its window is still the whole one.
     let leaving = DockView { tucked: true, leaving: true, ..dock_view(4) };
-    assert_eq!(dock_shape(&leaving), shape);
+    assert_eq!(dock_shape(&leaving), (shape, true));
 }
 
 #[test]
@@ -355,10 +355,11 @@ fn who_waits_looks_out_where_its_seat_is() {
         seats: vec![seat(1, true), seat(2, false), seat(3, false)],
         ..dock_view(0)
     };
-    let shape = dock_shape(&view);
+    let (shape, is_whole) = dock_shape(&view);
+    assert!(!is_whole);
     let top = seat_top(&view, 1);
-    assert_eq!((shape.spot, shape.outline.height), ([248.0, top - 4.0, 32.0, 56.0], dock_size(Some(&view)).1));
-    assert_eq!(dock_shape(&DockView { edge: Edge::Left, ..view }).spot, [0.0, top - 4.0, 32.0, 56.0]);
+    assert_eq!((shape.spot, shape.outline.height), ([408.0, top - 4.0, 32.0, 56.0], dock_size(Some(&view)).1));
+    assert_eq!(dock_shape(&DockView { edge: Edge::Left, ..view }).0.spot, [0.0, top - 4.0, 32.0, 56.0]);
 }
 
 /// Agents and terminals begin and end their work many times an hour: nobody is to aim at a face that moves away.
@@ -378,8 +379,9 @@ fn the_pinned_faces_stand_still_while_visitors_come_and_go() {
     let place = |lab: &mut Lab, visitors, tucked| {
         lab.views.dock = Some(of(visitors, tucked));
         let Some(Order::Show(_, sight)) = lab.orders().pop() else { panic!() };
-        let top = if tucked { sight.shape.spot[1] } else { seat_top(&of(visitors, false), 0) };
-        (f64::from(sight.place.y) + top, sight.place.y + sight.place.height)
+        let top = if tucked { sight.shape.spot[1] } else { sight.strip.0 + seat_top(&of(visitors, false), 0) };
+        let end = f64::from(sight.place.y) + sight.strip.0 + sight.strip.1;
+        (f64::from(sight.place.y) + top, end)
     };
     let (first, _) = place(&mut lab, 0, false);
     assert_eq!([1, 2, 0].map(|visitors| place(&mut lab, visitors, false).0), [first; 3]);
@@ -389,8 +391,8 @@ fn the_pinned_faces_stand_still_while_visitors_come_and_go() {
     // At the bottom of the screen there is only the way up.
     lab.behaviour.dock.offset = 1.0;
     let (low, end) = place(&mut lab, 0, false);
-    assert_eq!(end, 1032);
-    assert_eq!(place(&mut lab, 1, false), (low - 60.0, 1032));
+    assert_eq!(end, 1032.0);
+    assert_eq!(place(&mut lab, 1, false), (low - 60.0, 1032.0));
     // More pins than seats, and one of them gives its seat to somebody who waits: the part that stands still is as high.
     let crowd = |pinned: usize| DockView { seats: (0..8).map(|key| seat(key, key < pinned)).collect(), pins: 9, ..dock_view(2) };
     assert_eq!(dock_base(Some(&crowd(8))), dock_base(Some(&crowd(7))));
@@ -401,17 +403,17 @@ fn the_terminals_look_out_where_their_seat_is() {
     let terminals = Some(super::super::view::Terminals { waiting: 1, working: 0, label: String::new() });
     let peek = Some(TERMINALS.to_string());
     let view = DockView { tucked: true, peek, seats: vec![seat(1, true), seat(2, true)], terminals, ..dock_view(1) };
-    assert_eq!(dock_shape(&view).spot, [248.0, seat_top(&view, 3) - 4.0, 32.0, 56.0]);
+    assert_eq!(dock_shape(&view).0.spot, [408.0, seat_top(&view, 3) - 4.0, 32.0, 56.0]);
 }
 
 #[test]
 fn a_note_lies_beside_the_dock_and_later_in_its_place() {
     let note = |alone| Some(super::super::view::Note { text: "x".into(), hide: None, alone });
-    for (edge, panel, alone) in [(Edge::Right, 224.0, 56.0), (Edge::Left, 0.0, 8.0)] {
-        let shape = dock_shape(&DockView { note: note(false), edge, ..dock_view(4) });
-        assert_eq!((shape.outline.width, shape.spot[0], shape.spot[2]), (280.0, panel, 56.0));
+    for (edge, panel, alone) in [(Edge::Right, 384.0, 216.0), (Edge::Left, 0.0, 8.0)] {
+        let (shape, _) = dock_shape(&DockView { note: note(false), edge, ..dock_view(4) });
+        assert_eq!((shape.outline.width, shape.spot[0], shape.spot[2]), (440.0, panel, 56.0));
         assert!(shape.outline.also.is_some());
-        let shape = dock_shape(&DockView { note: note(true), edge, ..dock_view(4) });
+        let (shape, _) = dock_shape(&DockView { note: note(true), edge, ..dock_view(4) });
         assert_eq!((shape.spot, shape.outline.also), ([alone, 38.0, 216.0, 76.0], None));
     }
 }
@@ -479,6 +481,99 @@ fn nobody_is_at_a_locked_computer() {
     assert!(sky().is_alone(super::super::popups::IDLE_MS));
     assert!(Sky { away: true, locked: true, ..sky() }.is_alone(0));
     assert!(!Sky { away: true, ..sky() }.is_alone(0), "a film or a game");
+}
+
+// ── a chat in the dock and in the island ─────────────────────────────────────
+
+impl Lab {
+    /// A dock with two faces that is on the screen.
+    fn with_dock() -> Self {
+        let mut lab = Lab::open();
+        lab.views.dock = Some(DockView { seats: vec![seat(1, true), seat(2, true)], ..dock_view(0) });
+        lab.say();
+        lab.life.ready(Kind::Dock, lab.now);
+        lab
+    }
+    fn sight(&mut self) -> Sight {
+        match self.orders().pop() {
+            Some(Order::Show(_, sight)) => sight,
+            other => panic!("{other:?}"),
+        }
+    }
+    fn open_chat(&mut self) -> Sight {
+        self.views.dock.as_mut().unwrap().open = Some("1".into());
+        self.sight()
+    }
+}
+
+#[test]
+fn a_chat_grows_out_of_a_dock_that_stands_still() {
+    for edge in [Edge::Right, Edge::Left] {
+        let mut lab = Lab::with_dock();
+        lab.behaviour.dock.edge = edge;
+        lab.views.dock.as_mut().unwrap().edge = edge;
+        let closed = lab.sight();
+        assert_eq!((closed.chat, lab.life.chat_place(), closed.post.get("from")), (None, None, None));
+        let open = lab.open_chat();
+        assert_eq!((&open.place, open.strip, open.shape.spot), (&closed.place, closed.strip, closed.shape.spot));
+        assert_eq!(open.post["from"], closed.post["path"], "it grows out of what is there");
+        assert_ne!(open.post["path"], closed.post["path"]);
+        assert_eq!(open.post["strip"], json!({ "top": closed.strip.0, "height": closed.strip.1 }));
+        let Some((Kind::Dock, [x, y, width, height])) = lab.life.chat_place() else { panic!() };
+        let place = &open.place;
+        assert!(x > place.x && y > place.y && x + width < place.x + place.width && y + height < place.y + place.height);
+        lab.views.dock.as_mut().unwrap().open = None;
+        assert_eq!(lab.sight(), closed);
+        assert_eq!(lab.life.chat_place(), None);
+    }
+}
+
+#[test]
+fn a_dock_that_is_pulled_takes_its_chat_along() {
+    let mut lab = Lab::with_dock();
+    let before = lab.open_chat();
+    let height = lab.life.dock_height().unwrap();
+    assert_eq!(height.0, before.strip.1, "the dock alone, however high its window is");
+    let (_, [x, y, ..]) = lab.life.chat_place().unwrap();
+    lab.behaviour.dock.offset = 0.45;
+    let after = lab.sight();
+    let (_, [to_x, to_y, ..]) = lab.life.chat_place().unwrap();
+    let top = |sight: &Sight| f64::from(sight.place.y) + sight.strip.0;
+    assert!(top(&after) < top(&before));
+    assert_eq!((to_x, f64::from(to_y - y)), (x, top(&after) - top(&before)));
+}
+
+#[test]
+fn a_chat_is_out_of_sight_with_its_dock_and_comes_back_with_it() {
+    let mut lab = Lab::with_dock();
+    lab.open_chat();
+    let place = lab.life.chat_place();
+    lab.sky = over(sky(), EVERYWHERE, true);
+    assert_eq!((lab.say(), lab.life.chat_place()), (vec!["hide desk-dock".to_string()], None));
+    lab.sky = sky();
+    assert_eq!((lab.say(), lab.life.chat_place()), (vec!["show desk-dock".to_string()], place));
+    lab.life.died(Kind::Dock);
+    assert_eq!(lab.life.chat_place(), None);
+}
+
+/// As wide as a card, so what was asked grows down and does not jump.
+#[test]
+fn the_island_grows_into_the_chat_and_back() {
+    let mut lab = Lab::with_island();
+    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
+    let sight = lab.sight();
+    assert_eq!((sight.shape.spot, sight.chat), ([20.0, 8.0, 400.0, 560.0], Some([20.0, 8.0, 400.0, 560.0])));
+    let Some((Kind::Island, [_, y, width, height])) = lab.life.chat_place() else { panic!() };
+    assert_eq!((y, width, height), (sight.place.y + 14, 388, 548));
+    // The size of a view before counts for nothing, and neither does one its page says now.
+    lab.life.sized(lab.life.v, (200.0, 40.0));
+    assert!(lab.say().is_empty());
+    lab.views.island = Some(pill(IslandKind::Rest, ""));
+    assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([160.0, 8.0, 120.0, 32.0], None));
+    // A low screen.
+    lab.sky.monitors[0].work_area.height = 400.0;
+    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
+    assert_eq!(lab.sight().shape.spot[3], 384.0);
 }
 
 // ── the pill of the control ──────────────────────────────────────────────────

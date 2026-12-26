@@ -21,7 +21,9 @@ use unimux_platform::taskbar::TaskbarCounts;
 use super::cells::{Cell, Cells};
 use super::faces;
 use super::island_card::Press;
+use super::life::Kind;
 use super::popups::Offer;
+use super::small_chat::{Ask, OpenChat};
 use super::store::{Behaviour, DeskStore};
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
@@ -107,6 +109,21 @@ pub struct Facts {
     pub behaviour: Behaviour,
     /// An agent uses a program of this computer, or asks to.
     pub control: Option<Pill>,
+    /// The small chat, while it is open.
+    pub chat: Option<OpenChat>,
+}
+
+impl Facts {
+    /// What is open in this window.
+    pub fn chat_in(&self, host: Kind) -> Option<&NoticeTarget> {
+        self.chat.as_ref().filter(|chat| chat.host == host).map(|chat| &chat.target)
+    }
+
+    /// Whether the island can tell news: not while it says that a program is used, nor grown into a chat. They pop up then.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn has_room_for_news(&self) -> bool {
+        self.control.is_none() && self.chat_in(Kind::Island).is_none()
+    }
 }
 
 /// What a click on the desktop leads to.
@@ -114,6 +131,12 @@ pub struct Facts {
 #[allow(dead_code, reason = "made by the dock and the island")]
 pub enum Deed {
     Open(NoticeTarget),
+    /// A click on a seat of the dock, which may be the one whose chat is open.
+    Seat {
+        key: String,
+        is_open: bool,
+        target: NoticeTarget,
+    },
     /// In the main window, also when the small chat could show it.
     Main(NoticeTarget),
     Behave(Value),
@@ -159,8 +182,10 @@ enum Note {
     AskDock,
     /// The control of a program began, went on or ended.
     Control,
+    /// The small chat opened, closed, or shows something else.
+    Chat,
     #[cfg(windows)]
-    Told(super::life::Kind, super::window::Tale),
+    Told(Kind, super::window::Tale),
     #[cfg(all(windows, feature = "test-bridge"))]
     Held,
     Stop,
@@ -173,6 +198,7 @@ pub struct DeskService {
     bell: Condvar,
     runs: AtomicBool,
     is_dock_shown: AtomicBool,
+    is_island_shown: AtomicBool,
     /// Epoch ms: a run that failed before is no news.
     since: i64,
     /// What the terminals say.
@@ -194,6 +220,7 @@ impl DeskService {
             bell: Condvar::new(),
             runs: AtomicBool::new(false),
             is_dock_shown: AtomicBool::new(false),
+            is_island_shown: AtomicBool::new(false),
             since: unimux_core::time::now_ms(),
             cells: Cells::default(),
             offers: Mutex::default(),
@@ -234,6 +261,11 @@ impl DeskService {
         self.note(Note::Control);
     }
 
+    /// The small chat opened, closed, or shows something else.
+    pub fn chat_changed(&self) {
+        self.note(Note::Chat);
+    }
+
     /// The same about the agents.
     pub fn agents_changed(&self) {
         self.note(Note::Agents);
@@ -245,12 +277,15 @@ impl DeskService {
         self.is_dock_shown.load(Ordering::Acquire)
     }
 
-    /// The windows of the dock came or went.
+    pub fn is_island_shown(&self) -> bool {
+        self.is_island_shown.load(Ordering::Acquire)
+    }
+
+    /// One of the windows came or went.
     #[cfg_attr(not(windows), allow(dead_code))]
-    fn dock_is(&self, is_shown: Option<bool>) {
-        if let Some(is_shown) = is_shown {
-            self.is_dock_shown.store(is_shown, Ordering::Release);
-        }
+    fn window_is(&self, kind: Kind, is_shown: bool) {
+        let known = if kind == Kind::Dock { &self.is_dock_shown } else { &self.is_island_shown };
+        known.store(is_shown, Ordering::Release);
     }
 
     /// The user deleted this agent: its pin goes too. One that is only away keeps it.
@@ -372,6 +407,7 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
         behaviour,
         language,
         control: None,
+        chat: None,
     }
 }
 
@@ -485,6 +521,7 @@ fn refresh<'a>(
     facts.behaviour = behaviour.clone();
     facts.is_in_front = is_in_front;
     facts.is_quiet = crate::commands::os::is_quiet(&ctx.state.get(), facts.now);
+    facts.chat = ctx.desk.chat.now();
     facts
 }
 
@@ -598,9 +635,6 @@ fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
 }
 
 #[cfg(windows)]
-pub(super) use run::PARKED;
-
-#[cfg(windows)]
 mod run {
     use std::collections::HashMap;
     use std::sync::Weak;
@@ -610,7 +644,8 @@ mod run {
 
     use super::super::dock_model::Dock;
     use super::super::island_model::{self, Island};
-    use super::super::life::{Kind, LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
+    use super::super::lay::{Lay, Wish};
+    use super::super::life::{LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
     use super::super::native_win;
     use super::super::popups::{Popups, Scene};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
@@ -645,23 +680,38 @@ mod run {
         }
     }
 
-    /// Whether the dock is on the screen after `order`, if that changes it.
-    fn dock_after(order: &Order) -> Option<bool> {
+    /// The window that comes or goes with `order`, and whether it is on the screen then.
+    fn after(order: &Order) -> Option<(Kind, bool)> {
         match order {
-            Order::Show(Kind::Dock, _) => Some(true),
-            Order::Hide(Kind::Dock) | Order::Destroy(Kind::Dock) => Some(false),
+            Order::Show(kind, _) => Some((*kind, true)),
+            Order::Hide(kind) | Order::Destroy(kind) => Some((*kind, false)),
             _ => None,
         }
     }
 
-    /// The same after what a window told: nobody orders its end then.
-    pub(super) fn dock_after_tale(kind: Kind, tale: &Tale) -> Option<bool> {
-        let is_gone = matches!(tale, Tale::BrowserGone) || kind == Kind::Dock && matches!(tale, Tale::Died(_));
-        is_gone.then_some(false)
+    /// The windows that are gone after what one told: nobody orders their end then.
+    pub(super) fn gone_after(kind: Kind, tale: &Tale) -> Vec<Kind> {
+        match tale {
+            Tale::BrowserGone => Kind::ALL.to_vec(),
+            Tale::Died(_) => vec![kind],
+            _ => vec![],
+        }
+    }
+
+    /// The page draws the way to a smaller shape: a chat goes back into it, or a card of the island. The dock is there at once
+    /// when it only has fewer seats, and its window stands elsewhere then.
+    pub(super) fn shrinks(kind: Kind, old: &Shape, had_chat: bool, sight: &Sight) -> bool {
+        let ([_, _, width, height], now) = (old.spot, sight.shape.spot);
+        had_chat && sight.chat.is_none() || kind == Kind::Island && (width > now[2] || height > now[3])
     }
 
     /// The shape of a window in pixels, kept while neither the shape nor the scale changes: it takes some milliseconds.
-    type Region = (Shape, f64, Arc<Vec<[i32; 4]>>);
+    struct Region {
+        shape: Shape,
+        scale: f64,
+        has_chat: bool,
+        rects: Arc<Vec<[i32; 4]>>,
+    }
 
     struct Runner {
         app: AppHandle,
@@ -680,18 +730,19 @@ mod run {
         is_chat_state_due: bool,
         island: Island,
         popups: Popups,
-        cut: Option<Cut>,
+        cuts: HashMap<Kind, Cut>,
+        lay: Lay,
         hears_requests: bool,
     }
 
-    /// The island gets smaller: until `at` its window keeps the old shape, so that the page can be seen to do it.
+    /// A window gets smaller: until `at` its window keeps the old shape, so that the page can be seen to do it.
     struct Cut {
         at: Instant,
         from: Arc<Vec<[i32; 4]>>,
         to: Arc<Vec<[i32; 4]>>,
     }
 
-    /// As long as `island.css` takes to close the card, and a moment.
+    /// As long as the pages take to draw the way back, and a moment.
     const CLOSING: Duration = Duration::from_millis(200);
 
     impl Runner {
@@ -712,7 +763,8 @@ mod run {
                 is_chat_state_due: false,
                 island: Island::default(),
                 popups: Popups::default(),
-                cut: None,
+                cuts: HashMap::new(),
+                lay: Lay::default(),
                 hears_requests: false,
             }
         }
@@ -727,11 +779,15 @@ mod run {
             loop {
                 let wants_look = self.is_stale || self.is_chat_state_due;
                 let look = wants_look.then(|| self.looked.map_or_else(Instant::now, |at| at + PACE));
-                let cut = self.cut.as_ref().map(|cut| cut.at);
+                let cut = self.cuts.values().map(|cut| cut.at).min();
                 let notes = desk.wait(due.into_iter().chain(look).chain(cut).min());
                 let Some(ctx) = self.ctx.upgrade() else { return };
-                if let Some(cut) = self.cut.take_if(|cut| cut.at <= Instant::now()) {
-                    self.on_ui(move || window::cut(Kind::Island, &cut.to));
+                for kind in Kind::ALL {
+                    if self.cuts.get(&kind).is_some_and(|cut| cut.at <= Instant::now())
+                        && let Some(cut) = self.cuts.remove(&kind)
+                    {
+                        self.on_ui(move || window::cut(kind, &cut.to));
+                    }
                 }
                 let mut is_urgent = false;
                 for note in notes {
@@ -795,13 +851,20 @@ mod run {
                 #[cfg(all(windows, feature = "test-bridge"))]
                 Note::Held => {}
                 // The round after it asks who uses what.
-                Note::Control => {}
+                Note::Control | Note::Chat => {}
                 Note::Changed | Note::Agents | Note::ChatState | Note::Stop => {}
             }
         }
 
         fn told(&mut self, ctx: &Arc<AppContext>, kind: Kind, tale: Tale) {
-            ctx.desk.dock_is(dock_after_tale(kind, &tale));
+            let gone = gone_after(kind, &tale);
+            for kind in &gone {
+                ctx.desk.window_is(*kind, false);
+            }
+            // The chat went with the window it lay in; what was typed stays in its field.
+            if ctx.desk.chat.now().is_some_and(|chat| gone.contains(&chat.host)) {
+                super::super::small_chat::close(ctx, true);
+            }
             match tale {
                 Tale::Word(word) => {
                     #[cfg(all(windows, feature = "test-bridge"))]
@@ -829,6 +892,8 @@ mod run {
                     let deed = self.dock.picked(&facts, row);
                     self.facts = Some(facts);
                     self.run_deed(ctx, kind, deed);
+                    // The menu had the keyboard. Who left it for another program left the chat too.
+                    super::super::small_chat::look_again(ctx);
                 }
                 Tale::Screens => self.sky = None,
                 Tale::Woke => {
@@ -882,11 +947,13 @@ mod run {
             match deed {
                 // They ask the windows of the app, so not on this thread, which their events wait for.
                 Some(Deed::Open(target)) => {
+                    let (ctx, ask) = (ctx.clone(), if kind == Kind::Dock { Ask::Dock } else { Ask::Island });
+                    tauri::async_runtime::spawn_blocking(move || super::super::small_chat::ask(&ctx, &target, &ask));
+                }
+                Some(Deed::Seat { key, is_open, target }) => {
                     let ctx = ctx.clone();
-                    tauri::async_runtime::spawn_blocking(move || match kind {
-                        Kind::Dock => super::super::small_chat::click_face(&ctx, &target),
-                        Kind::Island => open_attention(&ctx, &target),
-                    });
+                    let ask = Ask::Seat { key, is_open };
+                    tauri::async_runtime::spawn_blocking(move || super::super::small_chat::ask(&ctx, &target, &ask));
                 }
                 Some(Deed::Main(target)) => {
                     let ctx = ctx.clone();
@@ -996,21 +1063,33 @@ mod run {
             behaviour.dock.on |= self.dock.says_goodbye(facts.now) && !is_control_only;
             let is_controlled = facts.control.is_some();
             // Whoever uses the computer is seen, whether the user wants an island or not. The models know only the choice.
-            let may_show_news = self.life.may_show_island(&behaviour, &sky) && !is_controlled;
+            let may_show_news = self.life.may_show_island(&behaviour, &sky) && facts.has_room_for_news();
             behaviour.island.on |= is_controlled;
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();
             #[cfg(all(windows, feature = "test-bridge"))]
             let since_input = ctx.desk.test.since_input().unwrap_or(since_input);
             let (dock, model) = (&mut self.dock, &mut self.island);
+            // Whether the window the chat is open in still has a place for it.
+            let host = facts.chat.as_ref().map(|chat| chat.host);
+            let mut has_place = true;
             let (orders, mut next) = self.life.round(now, now - since_input, &behaviour, &sky, |place, island| {
                 #[cfg(all(windows, feature = "test-bridge"))]
                 if let Some(held) = ctx.desk.test.held() {
                     return held;
                 }
                 let view = dock.view(facts, place);
-                Views { dock: view, island: model.view(facts, island), waits: dock.waits() || Island::waits(facts) }
+                let island = model.view(facts, island);
+                has_place = match host {
+                    Some(Kind::Dock) => view.as_ref().is_some_and(|view| view.open.is_some()),
+                    Some(Kind::Island) => island.as_ref().is_some_and(|view| view.chat),
+                    None => true,
+                };
+                Views { dock: view, island, waits: dock.waits() || Island::waits(facts) }
             });
+            if !has_place {
+                super::super::small_chat::close(ctx, true);
+            }
             let epoch = facts.now;
             let is_shown = self.life.is_island_shown();
             self.island.on_screen(is_shown, epoch);
@@ -1035,11 +1114,28 @@ mod run {
             for order in orders {
                 self.order(ctx, order);
             }
+            self.lay(ctx, now);
+            next = next.into_iter().chain(self.lay.due()).min();
             if let Some(control) = crate::control::of(ctx) {
                 control.pill_is(self.life.is_control_up(now));
             }
             let own = self.island.due(epoch).into_iter().chain(self.popups.due(epoch));
             next.into_iter().chain(own.map(|at| now + at - epoch)).min()
+        }
+
+        /// Shows, moves or hides the window of the chat after those of the dock and the island: it lies in front of them.
+        fn lay(&mut self, ctx: &Arc<AppContext>, now: i64) {
+            let chat = ctx.desk.chat.now();
+            let wish = Wish {
+                is_open: chat.is_some(),
+                asked: chat.as_ref().map_or(0, |chat| chat.asked),
+                is_built: self.app.get_webview_window(DESK_CHAT).is_some(),
+                place: self.life.chat_place().filter(|(kind, _)| chat.as_ref().is_some_and(|chat| chat.host == *kind)),
+            };
+            if let Some(step) = self.lay.round(now, wish) {
+                let ctx = ctx.clone();
+                self.on_ui(move || super::super::small_chat::run_step(&ctx, step));
+            }
         }
 
         fn on_ui(&self, f: impl FnOnce() + Send + 'static) {
@@ -1049,7 +1145,9 @@ mod run {
         fn order(&mut self, ctx: &Arc<AppContext>, order: Order) {
             #[cfg(all(windows, feature = "test-bridge"))]
             ctx.desk.test.ordered(&order);
-            ctx.desk.dock_is(dock_after(&order));
+            if let Some((kind, is_shown)) = after(&order) {
+                ctx.desk.window_is(kind, is_shown);
+            }
             match order {
                 Order::Build(kind, place) => match self.app.get_webview_window(crate::windows::MAIN) {
                     Some(main) => {
@@ -1058,19 +1156,16 @@ mod run {
                     None => ctx.desk.note(Note::Told(kind, Tale::Died("no main window".into()))),
                 },
                 Order::Show(kind, sight) => {
-                    let old = self.regions.get(&kind).map(|(shape, _, region)| (shape.spot, region.clone()));
+                    let old = self.regions.get(&kind).map(|old| (old.shape.clone(), old.has_chat, old.rects.clone()));
                     let mut region = self.region(kind, &sight);
-                    if kind == Kind::Island {
-                        let [_, _, width, height] = sight.shape.spot;
-                        let before = self.cut.take();
-                        if let Some((spot, old)) = old {
-                            let is_smaller = spot[2] > width || spot[3] > height;
-                            let at = if is_smaller { Some(Instant::now() + CLOSING) } else { before.as_ref().map(|cut| cut.at) };
-                            if let Some(at) = at.filter(|_| is_smaller || spot == sight.shape.spot) {
-                                let from = before.map_or(old, |cut| cut.from);
-                                self.cut = Some(Cut { at, from: from.clone(), to: region });
-                                region = from;
-                            }
+                    let before = self.cuts.remove(&kind);
+                    if let Some((shape, had_chat, old)) = old {
+                        let is_smaller = shrinks(kind, &shape, had_chat, &sight);
+                        let at = if is_smaller { Some(Instant::now() + CLOSING) } else { before.as_ref().map(|cut| cut.at) };
+                        if let Some(at) = at.filter(|_| is_smaller || shape.spot == sight.shape.spot && sight.chat.is_none()) {
+                            let from = before.map_or(old, |cut| cut.from);
+                            self.cuts.insert(kind, Cut { at, from: from.clone(), to: region });
+                            region = from;
                         }
                     }
                     self.on_ui(move || window::show(kind, &sight, &region));
@@ -1083,14 +1178,15 @@ mod run {
 
         fn region(&mut self, kind: Kind, sight: &Sight) -> Arc<Vec<[i32; 4]>> {
             let scale = sight.place.scale;
-            if let Some((shape, at, region)) = self.regions.get(&kind)
-                && *shape == sight.shape
-                && *at == scale
+            if let Some(old) = self.regions.get(&kind)
+                && old.shape == sight.shape
+                && old.scale == scale
             {
-                return region.clone();
+                return old.rects.clone();
             }
             let region = Arc::new(sight.shape.outline.region(scale).rects());
-            self.regions.insert(kind, (sight.shape.clone(), scale, region.clone()));
+            let kept = Region { shape: sight.shape.clone(), scale, has_chat: sight.chat.is_some(), rects: region.clone() };
+            self.regions.insert(kind, kept);
             region
         }
     }
@@ -1262,7 +1358,7 @@ mod tests {
         assert_eq!(toggle_dock(&ctx), Ok("shown"));
         assert_eq!(ctx.desk.store.chosen(), json!({}), "the line of its first time comes with it");
         assert!(ctx.desk.notes.lock().iter().any(|note| matches!(note, Note::AskDock)));
-        ctx.desk.dock_is(Some(true));
+        ctx.desk.window_is(Kind::Dock, true);
         assert_eq!(toggle_dock(&ctx), Ok("hidden"));
         assert!(!ctx.desk.store.behaviour().dock.on);
         // Its last words may still stand there.
@@ -1284,18 +1380,60 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_dock_that_died_is_not_on_the_screen() {
-        use super::super::life::Kind;
         use super::super::window::Tale;
         let (_dir, ctx) = context(DevOverrides::default());
         let dock_after = |kind: Kind, tale: Tale| {
-            ctx.desk.dock_is(Some(true));
-            ctx.desk.dock_is(run::dock_after_tale(kind, &tale));
+            ctx.desk.window_is(Kind::Dock, true);
+            for gone in run::gone_after(kind, &tale) {
+                ctx.desk.window_is(gone, false);
+            }
             crate::background::alive(&ctx).dock
         };
         assert!(!dock_after(Kind::Dock, Tale::Died("crashed".into())));
         assert!(!dock_after(Kind::Dock, Tale::BrowserGone));
         assert!(dock_after(Kind::Island, Tale::Died("crashed".into())), "the island is another window");
         assert!(dock_after(Kind::Dock, Tale::Screens));
+    }
+
+    /// Somebody else asks while a reply is half typed in the chat on the island: a notification says so at once.
+    #[test]
+    fn an_island_with_a_chat_in_it_tells_no_news() {
+        let chat = |host| {
+            let target = NoticeTarget::NewChat { agent_ref: None, project_id: None };
+            Facts { chat: Some(OpenChat { host, target, asked: 1 }), ..Facts::default() }
+        };
+        assert!(Facts::default().has_room_for_news() && chat(Kind::Dock).has_room_for_news());
+        assert!(!chat(Kind::Island).has_room_for_news());
+        assert!(!Facts { control: Some(Pill::Stopped { until: 1 }), ..Facts::default() }.has_room_for_news());
+    }
+
+    /// Cut at once, the window would show nothing of the panel on its way back.
+    #[cfg(windows)]
+    #[test]
+    fn a_window_that_gets_smaller_is_cut_when_the_way_back_is_drawn() {
+        use super::super::life::{Shape, Sight};
+        use super::super::{outline, place};
+        let bounds = unimux_platform::screen::Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        let screen = unimux_platform::screen::Monitor { name: "A".into(), bounds, work_area: bounds, scale: 1.0, primary: true };
+        let shape = |spot| Shape { outline: outline::boxed((440.0, 576.0), spot, 16.0), spot };
+        let sight = |spot, chat| Sight {
+            place: place::island(&[screen.clone()], (440.0, 576.0)).unwrap(),
+            shape: shape(spot),
+            strip: (0.0, 576.0),
+            chat,
+            post: Value::Null,
+        };
+        let (dock, card, pill) = ([384.0, 16.0, 56.0, 200.0], [20.0, 8.0, 400.0, 560.0], [160.0, 8.0, 120.0, 32.0]);
+        let of_dock = |old, had_chat, now| run::shrinks(Kind::Dock, &shape(old), had_chat, &now);
+        assert!(of_dock(dock, true, sight(dock, None)), "the dock itself is as large as before");
+        assert!(!of_dock(dock, false, sight(dock, Some(card))) && !of_dock(dock, true, sight(dock, Some(card))));
+        let fewer = [384.0, 16.0, 56.0, 152.0];
+        assert!(!of_dock(dock, false, sight(fewer, None)), "a face that goes is gone at once");
+        assert!(
+            run::shrinks(Kind::Island, &shape(card), true, &sight(pill, None))
+                && run::shrinks(Kind::Island, &shape(card), false, &sight(pill, None))
+        );
+        assert!(!run::shrinks(Kind::Island, &shape(pill), false, &sight(card, Some(card))));
     }
 
     #[test]

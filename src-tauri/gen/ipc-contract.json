@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 398,
-  "invokeMethods": 345,
+  "methods": 397,
+  "invokeMethods": 344,
   "sendMethods": 50,
   "syncMembers": 3,
-  "channels": 364,
-  "invokeChannels": 315,
+  "channels": 363,
+  "invokeChannels": 314,
   "sendChannels": 49,
   "events": 73
  },
@@ -1059,13 +1059,6 @@
    "domain": "desk",
    "methods": [
     "desk.closeChat"
-   ]
-  },
-  "desk:dragChat": {
-   "kind": "invoke",
-   "domain": "desk",
-   "methods": [
-    "desk.dragChat"
    ]
   },
   "desk:openAttention": {
@@ -3399,6 +3392,16 @@
     {
      "name": "target",
      "type": "DeskChatTarget",
+     "optional": false
+    },
+    {
+     "name": "at",
+     "type": "DeskChatHost",
+     "optional": false
+    },
+    {
+     "name": "pinned",
+     "type": "boolean",
      "optional": false
     }
    ]
@@ -9455,7 +9458,7 @@
    "channel": "desk:chatTarget",
    "domain": "desk",
    "params": [],
-   "returns": "Promise<DeskChatTarget | null>",
+   "returns": "Promise<DeskChatOpen | null>",
    "call": "t.invoke('desk:chatTarget')"
   },
   {
@@ -9481,15 +9484,6 @@
    "params": [],
    "returns": "Promise<void>",
    "call": "t.invoke('desk:closeChat')"
-  },
-  {
-   "path": "desk.dragChat",
-   "kind": "invoke",
-   "channel": "desk:dragChat",
-   "domain": "desk",
-   "params": [],
-   "returns": "Promise<void>",
-   "call": "t.invoke('desk:dragChat')"
   },
   {
    "path": "desk.pinAgent",

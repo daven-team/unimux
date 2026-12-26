@@ -903,3 +903,55 @@ fn a_stopped_control_says_so_for_a_moment() {
     lab.facts.now = until;
     assert_ne!(lab.round(true).map(|view| view.kind), Some(IslandKind::Control));
 }
+
+// ---- a chat in it ----
+
+fn talks(facts: &mut Facts, host: Kind, id: &str) {
+    let target = NoticeTarget::Thread { thread_id: id.into() };
+    facts.chat = Some(crate::desk::small_chat::OpenChat { host, target, asked: 1 });
+}
+
+#[test]
+fn shown_whole_it_grows_into_the_chat_and_is_a_pill_again() {
+    let mut lab = Lab::new();
+    lab.follow();
+    lab.hears(|facts| asking(facts, vec![ask("t", "r1", "npm test")]));
+    let view = lab.opened();
+    assert_eq!(lab.press(&view, "Pokaż"), Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() })));
+    let grown = lab.hears(|facts| talks(facts, Kind::Island, "t")).unwrap();
+    assert!(grown.chat && !grown.open && grown.card.is_none() && grown.title.is_empty(), "{grown:?}");
+    // Whatever happens elsewhere stays out of it.
+    let still = lab.hears(|facts| facts.asks.push(ask("u", "r2", "npm run build"))).unwrap();
+    assert!(still.chat);
+    // Closed, no card jumps open under the pointer.
+    let view = lab.hears(|facts| facts.chat = None).unwrap();
+    assert!(!view.chat && !view.open);
+    assert!(!lab.after(60_000).unwrap().open);
+    lab.hover(false);
+    lab.after(1_000);
+    assert!(lab.opened().open, "the next time it opens as ever");
+}
+
+#[test]
+fn a_chat_in_the_dock_changes_nothing_on_the_island() {
+    let mut lab = Lab::new();
+    lab.follow();
+    let view = lab.hears(|facts| talks(facts, Kind::Dock, "t")).unwrap();
+    assert!(!view.chat);
+    lab.facts.behaviour.island.on = false;
+    talks(&mut lab.facts, Kind::Island, "t");
+    assert!(lab.round(true).is_none_or(|view| !view.chat), "one that is switched off holds none");
+}
+
+/// The way to stop a program must be there: only the chat whose agent asks for the consent may lie on it.
+#[test]
+fn while_a_program_is_used_the_pill_of_it_comes_before_the_chat() {
+    let mut lab = Lab::new();
+    lab.follow();
+    let pill = |view: Option<IslandView>| view.map(|view| (view.kind, view.chat)).unwrap();
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    let asks = |id: &str| Pill::Asks { actor: unimux_mcp::approval::thread_key(id), name: "Claude".into() };
+    assert_eq!(pill(lab.hears(|facts| facts.control = Some(asks("t")))), (IslandKind::Control, true));
+    assert_eq!(pill(lab.hears(|facts| facts.control = Some(asks("u")))), (IslandKind::Control, false));
+    assert_eq!(pill(lab.hears(|facts| facts.control = Some(uses("Paint")))), (IslandKind::Control, false));
+}

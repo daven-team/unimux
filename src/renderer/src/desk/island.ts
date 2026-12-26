@@ -124,8 +124,18 @@ let hasMoved = false;
 /** The system says that the pointer comes when the panel appears under it: that soon after a change nobody moved it. */
 const SETTLED_MS = 500;
 
+/** Rust hears that `v` is on the screen: its buttons count from then on. */
+const isOnScreen = (v: number): void => { requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v }))); };
+
 listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
+  // The window of the chat lies on it: here is only the shape.
+  if (view.chat) {
+    [drawn, node] = [view.v, undefined];
+    root.replaceChildren();
+    isOnScreen(view.v);
+    return;
+  }
   // The same view on another outline: what lies under the pointer stays what it is.
   if (view.v !== drawn || !node) {
     drawn = view.v;
@@ -140,8 +150,7 @@ listen<IslandView>('desk:island', (view, { box }) => {
   const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
   // Its buttons count from the moment the user can see all of it.
-  const { v } = view;
-  if (size.width <= width && size.height <= height) requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v })));
+  if (size.width <= width && size.height <= height) isOnScreen(view.v);
 });
 root.addEventListener('contextmenu', () => tell({ what: 'menu' }));
 

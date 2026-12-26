@@ -60,9 +60,22 @@
       "terminals": null,
       "note": { "text": "Dok jest ukryty. Pokażesz go w menu Widok.", "alone": true },
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    },
+    "open": {
+      "edge": "right",
+      "tucked": false,
+      "seats": [
+        { "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
+        { "key": "2", "face": "owl", "color": "#dda68c", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie" }
+      ],
+      "more": 0,
+      "terminals": null,
+      "open": "2",
+      "labels": { "plus": "Nowy czat", "menu": "Więcej", "open": "Czat jest otwarty" }
     }
   },
   "island": {
+    "chat": { "v": 11, "lang": "pl", "kind": "rest", "faces": [], "more": 0, "title": "", "chat": true },
     "rest": { "v": 1, "lang": "pl", "kind": "rest", "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }], "more": 0, "title": "" },
     "touched": {
       "v": 8,

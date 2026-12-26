@@ -1,6 +1,9 @@
-/* The small chat: one solid surface; Windows rounds its corners and draws its shadow. */
-:root { --toast-lift: 72px; }
-html, body, #root { background: var(--surface-page); }
+/* The small chat lies in the shape that the dock or the island draws under its window, and has the colour of that shape. */
+:root { --toast-lift: 72px; --surface-page: var(--surface-chrome); }
+html, body, #root { background: transparent; }
+/* Its words come once the shape has grown, and are gone before it goes back. */
+#root { opacity: 1; transition: opacity 80ms linear var(--dur-base); }
+html[data-window-shown='false'] #root { opacity: 0; transition: none; }
 
 .small-chat { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--surface-page); color: var(--text-primary); }
 
@@ -39,3 +42,7 @@ html, body, #root { background: var(--surface-page); }
 .small-chat__agent-needs { flex: none; margin-left: auto; color: var(--text-secondary); font-size: var(--text-sm); }
 .small-chat__sign { display: grid; width: 32px; place-items: center; color: var(--text-secondary); }
 .small-chat__others { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
+
+@media (prefers-reduced-motion: reduce) {
+  #root { transition: none; }
+}

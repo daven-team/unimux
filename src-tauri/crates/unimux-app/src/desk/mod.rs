@@ -7,10 +7,11 @@
 //!   the same.
 //! - [`life`] decides from that when a window is built, shown, hidden and destroyed; [`place`] says where. Both are pure.
 //! - [`window`] is the window of the dock and the island: ours alone, without Tauri (ruling R1). [`outline`] is its shape,
+//!   [`joined`] the one it has with a chat beside the dock,
 //!   [`view`] what goes into its page and the words that come out, [`reader`] the same for a screen reader,
 //!   [`native_win`] what Windows says about the desktop.
-//! - [`chat_window`] is the small chat, an ordinary window; [`small_chat`] opens, places and closes it, `chat_state` is all it
-//!   knows of the app.
+//! - [`chat_window`] is the small chat, an ordinary window that lies in the shape of the dock or the island; [`small_chat`]
+//!   opens and closes it, [`lay`] shows and moves it with its host, `chat_state` is all it knows of the app.
 //! - [`store`] is `<data>/desk.json`.
 //!
 //! On macOS there are no such windows: the store and the commands work, the rest answers "not available".
@@ -30,6 +31,10 @@ mod island_faces;
 pub mod island_model;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod island_tickets;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod joined;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod lay;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod life;
 #[cfg_attr(not(windows), allow(dead_code))]

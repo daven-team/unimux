@@ -5,7 +5,7 @@ import { parseAgentRef } from '../../../shared/catalog';
 import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
 import { saidAt } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
-import type { DeskAgent, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
+import type { DeskAgent, DeskChatHost, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
 import { BUILTIN, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
@@ -27,10 +27,12 @@ import { toast, useStore } from '../store';
 interface SmallChat {
   state: DeskChatState | null;
   target: DeskChatTarget | null;
+  /** The window of the desktop it lies in. */
+  at: DeskChatHost;
   isPinned: boolean;
 }
 
-export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, isPinned: false }));
+export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, at: 'dock', isPinned: false }));
 
 export const setPinned = (isPinned: boolean): void => useSmallChat.setState({ isPinned });
 
