@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoSwitchStatus, autoSwitchText, deadMain, deadOfferMark, defaultAutoSwitch, emptyAutoSwitchMemory, enableAutoSwitch, normalizeAutoSwitch, offerKey,
+  autoSwitchText, deadMain, deadOfferMark, defaultAutoSwitch, emptyAutoSwitchMemory, enableAutoSwitch, normalizeAutoSwitch, offerKey,
   planAutoSwitch, rankCandidates, rememberSwitch, rememberTold, staleMain, staleOfferMark, strategyOf, switchOfferText, switchTrigger,
   type AutoSwitchSettings, type SwitchOffer,
 } from '../src/shared/autoSwitch';
@@ -55,8 +55,6 @@ describe('automatic account switch: 1.2.6 strategy and the at-limit escape', () 
     expect(ranked(providers, on({ strategy: 'weekly-first' }))).toEqual(['soon2@x.com', 'soon@x.com', 'late@x.com', 'tight@x.com']);
     const chosen = plan(providers, on({ strategy: 'weekly-first', target: { claude: 'late@x.com' } }));
     expect(chosen.kind === 'switch' && chosen.candidates.map((u) => u.email)).toEqual(['late@x.com']);
-    const tr = (key: string) => key;
-    expect(autoSwitchStatus(on({ strategy: 'weekly-first' }), 'claude', undefined, tr as never)).toContain('najbliższy reset tygodniowy');
   });
 
   it('escapes at the limit to the account with the most room when everyone is over the thresholds', () => {
@@ -138,11 +136,11 @@ describe('automatic account switch: 1.2.6 a dead main account and the escape not
 
   it('says what the escape and the dead main account switch did or offer', () => {
     const offer = (patch: Partial<SwitchOffer>): string => switchOfferText({ provider: 'claude', reason: 'limit', to: 'claude:b', toEmail: 'b@x.io', fromEmail: 'a@x.io', ...patch }, tr);
-    expect(offer({ reason: 'escape', room: 4, window: '5h', percent: 100 })).toBe('Wszystkie konta są ponad progiem - największy zapas ma b@x.io (4%). Przełączyć na b@x.io?');
+    expect(offer({ reason: 'escape', room: 4, window: '5h', percent: 100 })).toBe('Na wszystkich kontach kończy się limit. Najwięcej zostało na b@x.io: 4%. Przełączyć?');
     expect(offer({ reason: 'dead', lapsed: true })).toBe('Konto a@x.io nie działa (subskrypcja wygasła). Przełączyć na b@x.io?');
     expect(offer({ reason: 'dead' })).toBe('Konto a@x.io nie działa (odmowa dostępu). Przełączyć na b@x.io?');
-    expect(offer({ reason: 'limit', window: '5h', percent: 96 })).toBe('Limit 5 h konta a@x.io wykorzystany w 96%. Konto b@x.io ma zapas.');
-    expect(autoSwitchText({ kind: 'escaped', provider: 'claude', toEmail: 'b@x.io', room: 7 }, tr).body).toBe('Wszystkie konta są ponad progiem - przełączono na b@x.io: największy zapas (7%).');
+    expect(offer({ reason: 'limit', window: '5h', percent: 96 })).toBe('Na koncie a@x.io zostało 4% limitu 5 godzin. Przełączyć na b@x.io?');
+    expect(autoSwitchText({ kind: 'escaped', provider: 'claude', toEmail: 'b@x.io', room: 7 }, tr).body).toBe('Na wszystkich kontach kończy się limit. Przełączono na b@x.io, tam zostało najwięcej: 7%.');
     expect(autoSwitchText({ kind: 'deadSwitched', provider: 'claude', fromEmail: 'a@x.io', toEmail: 'b@x.io', dead: 'forbidden' }, tr).body).toBe('Konto a@x.io nie działa (odmowa dostępu) - przełączono na b@x.io.');
   });
 });

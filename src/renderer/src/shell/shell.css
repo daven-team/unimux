@@ -32,30 +32,45 @@
 .shell-usage-ring:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .shell-usage-attention { position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-2)); background: var(--surface-popover); }
 
-/* The hover card: one block per account, a meter row per limit window. */
-.ui-popover.shell-usage-hovercard { width: 320px; }
-.shell-usage-card, .shell-usage-provider, .shell-usage-account, .shell-usage-windows, .shell-usage-switcher { display: flex; flex-direction: column; min-width: 0; }
-.shell-usage-card { gap: var(--space-5); }
-.shell-usage-provider { gap: var(--space-5); }
-.shell-usage-account { gap: var(--space-3); }
-.shell-usage-windows { gap: var(--space-3); }
-.shell-usage-account[data-state="dormant"] .shell-usage-windows { opacity: .7; }
-.shell-usage-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--control-h-sm); }
+/* What is left on the accounts (usage/AccountLimits.tsx), in the hover card of a ring and on the Usage page. */
+.ui-popover.shell-usage-hovercard { width: 340px; }
+.shell-usage-card, .shell-usage-provider, .shell-usage-account, .shell-usage-names { display: flex; flex-direction: column; min-width: 0; }
+.shell-usage-card { gap: var(--space-6); }
+.shell-usage-card > .shell-usage-provider + .shell-usage-provider { padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.shell-usage-provider, .shell-usage-account { gap: var(--space-4); }
+.shell-usage-card .shell-usage-account + .shell-usage-account { padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
+.shell-usage-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; min-height: var(--control-h-sm); }
 .shell-usage-head > .provider-icon { flex: none; }
+.shell-usage-names { flex: 1; }
+.shell-usage-title { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.shell-usage-title > .ui-badge { flex: none; align-self: center; }
 .shell-usage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); }
-.shell-usage-org { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
-.ui-chip.shell-usage-chip { height: var(--badge-h); padding: 0 var(--space-3); font-size: var(--text-xs); }
-.shell-usage-menu, .shell-usage-swapping { flex: none; margin-left: auto; }
-.shell-usage-swapping { display: inline-flex; }
+.shell-usage-details { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
+.shell-usage-age { flex: none; color: var(--text-secondary); font-size: var(--text-sm); }
+.shell-usage-tools { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.shell-usage-tools > .ui-button + .ui-icon-button { margin-left: var(--space-2); }
+.shell-usage-swapping { display: inline-flex; padding: 0 var(--space-2); }
 .shell-usage-spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--spinner-stroke) solid currentColor; border-top-color: transparent; border-radius: 50%; }
-.shell-usage-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 36px; align-items: center; column-gap: var(--space-4); row-gap: var(--space-1); }
-.shell-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
-.shell-usage-percent { text-align: right; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.shell-usage-detail { grid-column: 2 / -1; color: var(--text-secondary); font-size: var(--text-xs); }
+/* Another account in one line: its name and the lowest number left on it. A click opens its limits. */
+.ui-button.shell-usage-other { flex: 1; justify-content: flex-start; min-width: 0; margin-left: calc(-1 * var(--space-3)); padding: 0 var(--space-3); color: var(--text-primary); font-weight: var(--weight-regular); }
+.shell-usage-other > .ui-button__label { display: flex; flex: 1; align-items: center; gap: var(--space-3); }
+.shell-usage-other .shell-usage-name { flex: 0 1 auto; font-weight: var(--weight-regular); }
+.shell-usage-other .ui-icon { flex: none; color: var(--text-muted); }
+.shell-usage-short { flex: none; margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.shell-usage-windows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4) var(--space-7); min-width: 0; }
+.shell-usage-account[data-state="dormant"] .shell-usage-windows { opacity: .7; }
+.shell-usage-row { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.shell-usage-words { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.shell-usage-left { flex: none; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.shell-usage-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
+.shell-usage-reset { flex: none; margin-left: auto; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+/* On the page the limits of an account stand beside its name, two in a row. */
+.shell-usage-provider[data-place="page"] { container-type: inline-size; }
+@container (min-width: 720px) {
+  .shell-usage-provider[data-place="page"] .shell-usage-account { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-8); }
+  .shell-usage-provider[data-place="page"] .shell-usage-windows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shell-usage-provider[data-place="page"] .shell-usage-account > .shell-usage-note { grid-column: 2; }
+}
 .shell-usage-line, .shell-usage-state { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; font-size: var(--text-sm); }
+.shell-usage-state > .ui-button { flex: none; }
 .shell-usage-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-.shell-usage-note.is-warning { color: var(--status-warning); }
-.shell-usage-signin, .shell-usage-switcher > .ui-button { align-self: flex-start; }
-.shell-usage-switcher { gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
-.shell-usage-foot { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
-.shell-usage-open { margin-left: auto; }

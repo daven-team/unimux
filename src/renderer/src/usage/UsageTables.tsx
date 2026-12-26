@@ -1,8 +1,8 @@
-// Where the usage went: one table per dimension (model, provider, project, agent, account, role, day) behind tabs.
+// Where the usage went: a name, an amount and its share, for one dimension at a time (model, project, agent; the rest on request).
 import { useState } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { UsageReport } from '../../../shared/usageLedger';
-import { formatDay, NONE, tableRows, USAGE_DIMS, usageShares, type UsageDim, type UsageMetric } from '../../../shared/usageView';
+import { formatDay, MAIN_USAGE_DIMS, NONE, tableRows, USAGE_DIMS, usageShares, type UsageDim, type UsageMetric } from '../../../shared/usageView';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { modelNameOf } from '../models/modelNames';
 import { Card } from '../ui/Card';
@@ -16,13 +16,15 @@ export interface UsageTablesProps {
   providerName: (id: string) => string;
   /** The name of a project, an agent or an account; `null` (or no function) shows its key. */
   rowLabel?: (dim: UsageDim, key: string) => string | null;
+  /** Also the provider, the account, the role and the day. */
+  hasMore: boolean;
 }
 
 const DIM_LABELS: Record<UsageDim, MessageKey> = { model: 'Model', provider: 'Dostawca', project: 'Projekt', agent: 'Agent', account: 'Konto', role: 'Rola', day: 'Dzień' };
 const NONE_LABELS: Partial<Record<UsageDim, MessageKey>> = { project: 'Bez projektu', agent: 'Bez agenta', role: 'Bez roli' };
 const ROLE_LABELS: Readonly<Record<string, MessageKey>> = { coordinator: 'Koordynator', worker: 'Wykonawca' };
 
-function UsageTable({ report, metric, dim, title, providerName, rowLabel }: UsageTablesProps & { dim: UsageDim; title: string }) {
+function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Omit<UsageTablesProps, 'hasMore'> & { dim: UsageDim; title: string }) {
   const tr = useUiText();
   const lang = uiLanguage();
   const label = (d: UsageDim, key: string): string => {
@@ -37,8 +39,6 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
   // Two versions of a model may have one name: then their ids tell them apart.
   const isTwice = (name: string): boolean => dim === 'model' && rows.filter((row) => row.label === name).length > 1;
   const shares = usageShares(report, dim, metric);
-  // The report has no cache rate per day, so that table has no such column.
-  const cache = dim !== 'day';
   const unknown = <span className="usage-unknown">{tr('nieznane')}</span>;
   if (rows.length === 0) return <p className="usage-remark">{tr('Brak danych o użyciu w tym okresie')}</p>;
   return (
@@ -46,10 +46,8 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
       <thead>
         <tr>
           <th scope="col">{title}</th>
-          <th scope="col">{tr('Koszt')}</th>
+          <th scope="col">{tr(metric === 'cost' ? 'Koszt' : 'Tokeny')}</th>
           <th scope="col">{tr('Udział')}</th>
-          <th scope="col">{tr('Tokeny')}</th>
-          {cache ? <th scope="col">{tr('Cache')}</th> : null}
         </tr>
       </thead>
       <tbody>
@@ -64,7 +62,7 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
                   {isTwice(row.label) && row.label !== row.key ? <span className="usage-unknown">{row.key}</span> : null}
                 </span>
               </th>
-              <td>{row.cost ?? unknown}</td>
+              <td>{(metric === 'cost' ? row.cost : row.tokens) ?? unknown}</td>
               <td>
                 {share === null ? unknown : (
                   <span className="usage-share">
@@ -73,8 +71,6 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
                   </span>
                 )}
               </td>
-              <td>{row.tokens}</td>
-              {cache ? <td>{row.cache ?? unknown}</td> : null}
             </tr>
           );
         })}
@@ -83,9 +79,12 @@ function UsageTable({ report, metric, dim, title, providerName, rowLabel }: Usag
   );
 }
 
-export function UsageTables(props: UsageTablesProps) {
+export function UsageTables({ hasMore, ...props }: UsageTablesProps) {
   const tr = useUiText();
-  const [dim, setDim] = useState<UsageDim>('model');
+  const [chosen, setDim] = useState<UsageDim>('model');
+  const dims = hasMore ? USAGE_DIMS : MAIN_USAGE_DIMS;
+  // A tab that is gone with the others was not taken away for good.
+  const dim = dims.includes(chosen) ? chosen : 'model';
   const title = (d: UsageDim) => tr(d === 'day' && props.report.bucket === 'week' ? 'Tydzień' : DIM_LABELS[d]);
   return (
     <Card padding="none" testId="usage-tables">
@@ -93,10 +92,10 @@ export function UsageTables(props: UsageTablesProps) {
         className="usage-breakdown-tabs"
         ariaLabel={tr('Użycie według')}
         value={dim}
-        tabs={USAGE_DIMS.map((d) => ({ id: d, label: title(d), testId: `usage-tab-${d}` }))}
-        onChange={(id) => { const next = USAGE_DIMS.find((d) => d === id); if (next) setDim(next); }}
+        tabs={dims.map((d) => ({ id: d, label: title(d), testId: `usage-tab-${d}` }))}
+        onChange={(id) => { const next = dims.find((d) => d === id); if (next) setDim(next); }}
       />
-      {USAGE_DIMS.map((d) => (
+      {dims.map((d) => (
         <div key={d} className="usage-scroll" role="tabpanel" aria-label={title(d)} tabIndex={0} hidden={d !== dim} data-testid={`usage-table-${d}`}>
           {d === dim ? (
             <>

@@ -131,6 +131,9 @@ export type UsageBand = 'low' | 'mid' | 'high';
 
 export const clampPercent = (value: number): number => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0);
 
+/** What every place shows of a limit: whole percents that are left. The app keeps and compares what is used, also in the saved thresholds. */
+export const percentLeft = (usedPercent: number): number => 100 - Math.round(clampPercent(usedPercent));
+
 /** A window that already reset counts as unused until fresh data arrives. */
 export function effectivePercent(window: UsageWindow, nowMs: number): number {
   return window.resetsAt > 0 && window.resetsAt * 1000 <= nowMs ? 0 : clampPercent(window.usedPercent);

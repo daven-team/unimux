@@ -1,67 +1,52 @@
-/* The Usage page: layout and the figures; the looks of the controls, cards and notes come from the primitives in ui/. */
-.usage-page {
-  display: flex; flex: none; flex-direction: column; gap: var(--space-5); box-sizing: border-box; min-width: 0;
-  padding: var(--space-7) var(--space-8); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
-  container-type: inline-size;
-}
+/* The Usage page: two parts, each with its heading, and the figures. The page itself is PageFrame, the rows of the limits are
+   in shell/shell.css (the card of a ring has them too), the controls, cards and notes come from the primitives in ui/. */
+.usage-page .ui-page__body { gap: var(--space-8); }
+.usage-part { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.usage-part-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); min-height: var(--control-h-md); }
+.usage-part-title { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
+.usage-accounts { display: flex; flex-direction: column; gap: var(--space-6); }
+.usage-filters { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.usage-filter { width: 200px; max-width: 100%; }
 
-.usage-page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-5) var(--space-6); }
-.usage-heading { min-width: 0; }
-.usage-page-title { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.3; }
-.usage-since { color: var(--text-secondary); font-size: var(--text-sm); }
-.usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
-.usage-filter { width: 160px; }
+.usage-sum { display: flex; flex-direction: column; gap: var(--space-1); }
+.usage-sum-main, .usage-sum-rest { margin: 0; }
+.usage-sum-number { font-size: calc(var(--text-2xl) * 1.6); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.usage-sum-words, .usage-sum-rest { color: var(--text-secondary); }
+.usage-sum-rest { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }
 
-.usage-hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) 0; margin: 0; padding: var(--space-6) 0; }
-.usage-figure { min-width: 0; padding: 0 var(--space-6); }
-.usage-figure-label { color: var(--text-secondary); font-size: var(--text-sm); }
-.usage-figure-value { margin: var(--space-2) 0 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1.4; overflow-wrap: anywhere; }
-.usage-figure-value.is-unknown { color: var(--text-secondary); font-size: var(--text-xl); font-weight: var(--weight-regular); line-height: 1.75; }
-
-.usage-about-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-6); border-radius: var(--radius-lg); list-style: none; cursor: pointer; }
-.usage-about-head::-webkit-details-marker { display: none; }
-.usage-about-head:hover { background: var(--surface-hover); }
-.usage-about-head:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.usage-about-chevron { display: inline-flex; color: var(--text-secondary); }
-.usage-about[open] .usage-about-chevron { transform: rotate(90deg); }
-.usage-about-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.usage-about-list { margin: 0; padding: 0 var(--space-6) var(--space-5) calc(var(--space-6) + var(--space-7)); color: var(--text-secondary); line-height: 1.5; }
-.usage-about-list li { margin-top: var(--space-2); break-inside: avoid; }
-
-/* The chart and the breakdown tables: under each other, side by side when there is room. */
-.usage-breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-.usage-daily-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-4) var(--space-3) var(--space-6); }
+.usage-daily-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); padding: var(--space-5) var(--space-6) var(--space-4); }
 .usage-daily-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.usage-daily-toggle { margin-left: auto; }
 .usage-daily-plot { padding: 0 var(--space-6) var(--space-5); }
 .usage-breakdown-tabs { padding: var(--space-3) var(--space-4) 0; }
 
-/* A long table scrolls under its head (the height of the plot beside it). */
-.usage-scroll { max-height: 272px; overflow: auto; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+/* A long table scrolls under its head. */
+.usage-scroll { max-height: 360px; overflow: auto; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .usage-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.usage-grid { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.usage-grid { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .usage-grid th, .usage-grid td { padding: var(--space-3) var(--space-5); text-align: right; white-space: nowrap; }
-.usage-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-weight: var(--weight-medium); }
-.usage-grid tbody th, .usage-grid tbody td { height: var(--control-h-sm); border-top: 1px solid var(--border-subtle); }
+.usage-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.usage-grid tbody th, .usage-grid tbody td { height: var(--control-h-md); border-top: 1px solid var(--border-subtle); }
 .usage-grid tbody th { font-weight: var(--weight-regular); white-space: normal; overflow-wrap: anywhere; }
 .usage-grid th:first-child { padding-left: var(--space-6); text-align: left; }
 .usage-grid tr > :last-child { padding-right: var(--space-6); }
 .usage-grid td.is-unknown, .usage-unknown { color: var(--text-secondary); }
 .usage-row-name { display: flex; align-items: center; gap: var(--space-4); }
 .usage-share { display: inline-flex; align-items: center; gap: var(--space-4); }
-.usage-share-bar { width: 48px; }
+.usage-share-bar { width: 72px; }
 .usage-share-text { min-width: 4ch; }
 .usage-remark { margin: 0; padding: var(--space-4) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
 
-@container (min-width: 560px) {
-  .usage-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-/* One row: a line between the figures. */
-@container (min-width: 960px) {
-  .usage-hero { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .usage-figure + .usage-figure { border-left: 1px solid var(--border-subtle); }
-  .usage-about-list { columns: 2; column-gap: var(--space-8); }
-}
-@container (min-width: 1080px) {
-  .usage-breakdown { grid-template-columns: minmax(0, 1fr) minmax(0, 520px); }
+/* Nothing was counted. */
+.usage-none { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-7) 0; color: var(--text-secondary); text-align: center; }
+.usage-none-title { margin: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.usage-none-text { margin: 0; }
+
+/* "O tych kwotach". */
+.usage-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-5); margin: 0 0 var(--space-6); }
+.usage-facts dt { color: var(--text-secondary); font-size: var(--text-sm); }
+.usage-facts dd { margin: var(--space-1) 0 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.usage-about-list { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding-left: var(--space-6); color: var(--text-secondary); line-height: 1.5; }
+
+@container (max-width: 480px) {
+  .usage-share-bar { display: none; }
 }

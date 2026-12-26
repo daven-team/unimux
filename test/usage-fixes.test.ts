@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diagnosticLabel, usageDiagnostics, type ProviderUsage } from '../src/shared/usage';
+import { limitsMessages } from '../src/shared/limitsMessages';
 import { usageErrorKey, usageMessages } from '../src/shared/usageMessages';
 
 const NOW = Date.parse('2026-10-11T12:00:00Z');
@@ -13,8 +14,9 @@ describe('provider-specific usage card wording', () => {
       expect(claude).toContain('Anthropic');
       expect(codex).toContain('OpenAI');
       expect(codex).not.toContain('Anthropic');
-      expect(usageMessages[codex]).toHaveLength(5);
-      for (const text of usageMessages[codex]) {
+      const row = { ...usageMessages, ...limitsMessages }[codex];
+      expect(row).toHaveLength(5);
+      for (const text of row) {
         expect(text).toContain('OpenAI');
         expect(text).not.toContain('Anthropic');
         expect(text).toContain('{name}');

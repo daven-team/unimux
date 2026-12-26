@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { SWAP_ERRORS } from '../src/shared/accounts';
 import { LANGUAGES } from '../src/shared/languages';
 import { translate } from '../src/shared/i18n';
+import { limitsMessages } from '../src/shared/limitsMessages';
 import { swapErrorKey, swapErrorText, swapMessages } from '../src/shared/swapMessages';
 
 describe('swap error messages', () => {
   it('maps every SwapError to a catalog message in all languages without leaking anything', () => {
     for (const error of SWAP_ERRORS) {
       const key = swapErrorKey(error);
-      expect(Object.keys(swapMessages)).toContain(key);
+      expect(Object.keys({ ...swapMessages, ...limitsMessages })).toContain(key);
+      // Words of this computer's own: no program of others, no "main" account.
+      expect(key).not.toMatch(/cswap|główn/i);
       for (const { code } of LANGUAGES) expect(translate(code, key).trim().length, `${code}: ${error}`).toBeGreaterThan(0);
     }
   });

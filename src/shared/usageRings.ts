@@ -5,7 +5,7 @@
  */
 import { PROVIDER_REGISTRY } from './providers.gen';
 import type { ProviderId } from './providers';
-import { cardState, clampPercent, effectivePercent, limitWindowsOf, WINDOW_MINUTES, windowUnknown, type LimitWindow, type ProviderUsage, type UsageState, type UsageWindowKind } from './usage';
+import { cardState, clampPercent, effectivePercent, limitWindowsOf, percentLeft, WINDOW_MINUTES, windowUnknown, type LimitWindow, type ProviderUsage, type UsageState, type UsageWindowKind } from './usage';
 
 /** Maps onto the Ring primitive's `Tone` (`provider` draws in the provider colour). */
 export type RingTone = 'provider' | 'warning' | 'danger';
@@ -98,6 +98,21 @@ function remainingOf(w: LimitWindow, card: ProviderUsage | null, nowMs: number):
   return 100 - effectivePercent(asWindow, nowMs);
 }
 
+/** The numbers of a ring: remaining percents of the shortest and the weekly window, and the lower of the two. */
+function readWindows(windows: readonly LimitWindow[], card: ProviderUsage | null, nowMs: number) {
+  const { outer, inner } = pickWindows(windows);
+  const outerLeft = outer ? remainingOf(outer, card, nowMs) : null;
+  const innerLeft = inner ? remainingOf(inner, card, nowMs) : null;
+  const known = [outerLeft, innerLeft].filter((v): v is number => v !== null);
+  return { outer, inner, outerLeft, innerLeft, critical: known.length ? Math.min(...known) : null };
+}
+
+/** The whole percent a ring or an account in one line names, from its lowest remaining percent; null = unknown. */
+export const shownLeft = (critical: number | null): number | null => (critical === null ? null : percentLeft(100 - critical));
+
+/** The lowest percent left on an account, the number its ring has; null = unknown. */
+export const accountLeft = (card: ProviderUsage, nowMs: number): number | null => shownLeft(readWindows(limitWindowsOf(card), card, nowMs).critical);
+
 const signedIn = (c: ProviderUsage): boolean => c.status !== 'signedOut' && c.status !== 'apiKey';
 
 /**
@@ -115,20 +130,16 @@ export function buildRings(i: { usage: UsageState; extra: Readonly<Record<string
     if (!hasCard && reported.length === 0) continue;
     const account = descriptor.limitsKind !== 'none' ? ringAccount(cards) : null;
     const windows = account ? limitWindowsOf(account) : reported;
-    const { outer, inner } = pickWindows(windows);
-    const outerRemaining = outer ? remainingOf(outer, account, i.nowMs) : null;
-    const innerRemaining = inner ? remainingOf(inner, account, i.nowMs) : null;
-    const known = [outerRemaining, innerRemaining].filter((v): v is number => v !== null);
-    const critical = known.length ? Math.min(...known) : null;
+    const { outer, inner, outerLeft, innerLeft, critical } = readWindows(windows, account, i.nowMs);
     rings.push({
       provider: id,
       accountId: account?.accountId ?? null,
-      outer: outerRemaining,
-      inner: innerRemaining,
+      outer: outerLeft,
+      inner: innerLeft,
       outerKind: outer?.kind ?? null,
       innerKind: inner?.kind ?? null,
       tone: ringTone(critical),
-      pace: outer && outerRemaining !== null ? paceRemaining(outer, i.nowMs) : null,
+      pace: outer && outerLeft !== null ? paceRemaining(outer, i.nowMs) : null,
       critical,
       notices: id === 'claude' ? (i.usage.notices?.length ?? 0) : 0,
     });

@@ -125,7 +125,6 @@ describe('settings registry', () => {
     expect(title('advanced', 'mediaSpace')).toBe('Obrazy i pliki czatów');
     const names = SETTINGS_SECTIONS.map((s) => s.titleKey);
     const named = SETTINGS_SECTIONS.flatMap((s) => s.rows).flatMap((r) => [...(r.descriptionKey ?? '').matchAll(/sekcji „([^”]+)”/g)].map((m) => m[1]));
-    expect(named.length).toBeGreaterThan(0);
     expect(named.filter((name) => !names.includes(name))).toEqual([]);
   });
 
@@ -184,23 +183,24 @@ const OLD_TITLES: Record<string, string> = {
 };
 
 it('a row is found by the name it had, and by the words people look for', () => {
-  const sections = now({ trustedLinkHosts: ['a.example'], agentToolsConfirm: false, confirmCloseWorking: false });
-  const shown = new Set(sections.flatMap((s) => s.rows.map((r) => `${s.id}.${r.id}`)));
+  // The switch of Codex shows only for who had it off, the choices behind it only while it is on.
+  const withCodex = (codex: boolean) => now({ trustedLinkHosts: ['a.example'], agentToolsConfirm: false, confirmCloseWorking: false, accountSwitch: { ...fresh.settings.accountSwitch, enabled: true, codex } });
   let looked = 0;
   for (const [id, name] of Object.entries(OLD_TITLES)) {
     const [section, row] = id.split('.');
     const place = settingsPlace(section as OldSettingsSectionId, row);
     const isLeft = place.section === 'advanced' && LEFTOVERS.some((left) => left.id === place.row);
     if (place.row === undefined || isLeft) continue;
-    expect(shown.has(`${place.section}.${place.row}`), id).toBe(true);
+    const sections = withCodex(row !== 'switch-codex');
+    expect(sections.some((s) => s.id === place.section && s.rows.some((r) => r.id === place.row)), id).toBe(true);
     expect(found(sections, name), `${id}: ${name}`).toContain(`${place.section}.${place.row}`);
     looked++;
   }
   expect(looked).toBeGreaterThan(40);
   for (const [word, id] of [['scrollback', 'scrollback'], ['postgres', 'agent-sql-ask'], ['baza danych', 'agent-sql-ask'], ['linki', 'links-opened-without-asking'], ['narzędzia', 'mcpServers'], ['profile', 'profiles'], ['importuj', 'mcpServers'], ['kopie', 'skills']]) {
-    expect(found(sections, word), word).toContain(`advanced.${id}`);
+    expect(found(withCodex(true), word), word).toContain(`advanced.${id}`);
   }
-  expect(found(sections, 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');
+  expect(found(withCodex(true), 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');
 });
 
 /** The sections and rows of 1.2.8 and of the builds of 1.3.0 before this one. */

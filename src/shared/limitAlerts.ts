@@ -4,7 +4,7 @@
  */
 import type { LimitAlertSettings } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
-import { cardState, clampPercent, type ProviderUsage, type UsageProvider, type UsageWindow } from './usage';
+import { cardState, clampPercent, percentLeft, type ProviderUsage, type UsageProvider, type UsageWindow } from './usage';
 
 /** One account window seen above nothing yet (`notified: false`) or already told about in its current reset period. */
 export interface LimitMark {
@@ -131,19 +131,20 @@ export function normalizeLimitMemory(value: unknown): LimitMemory {
 
 type Translate = (key: MessageKey, params?: MessageParams) => string;
 
+/** The limit a sentence speaks of: "Zostało 18% {limit}". */
+export const limitPhrase = (window: UsageWindow['id']): MessageKey => (window === '7d' ? 'limitu 7 dni' : 'limitu 5 godzin');
+
 /**
- * Title and body of a notice: "Konto support@example.com: limit 5 h wykorzystany w 82%, reset o 21:00" (a reset on another day
- * names the day too), or "Konto support@example.com: limit 5 h znowu dostępny".
+ * Title and body of a notice: "Zostało 18% limitu 5 godzin", "Konto support@example.com, reset o 21:00" (a reset on another day
+ * names the day too), or "Limit 5 godzin znowu dostępny", "Konto support@example.com".
  */
 export function limitNoticeText(notice: LimitNotice, tr: Translate, language: string, nowMs: number): { title: string; body: string } {
   const account = (notice.email || (notice.provider === 'claude' ? 'Claude' : 'Codex')).slice(0, 60);
-  const window = notice.window === '5h' ? '5 h' : tr('7 dni');
-  const title = tr('Konta i limity');
-  if (notice.kind === 'reset') return { title, body: tr('Konto {account}: limit {window} znowu dostępny', { account, window }) };
+  if (notice.kind === 'reset') return { title: tr(notice.window === '5h' ? 'Limit 5 godzin znowu dostępny' : 'Limit 7 dni znowu dostępny'), body: tr('Konto {account}', { account }) };
+  const title = tr('Zostało {percent}% {limit}', { percent: percentLeft(notice.percent ?? 0), limit: tr(limitPhrase(notice.window)) });
   const at = new Date(notice.resetsAt * 1000);
   const time = at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
-  const params = { account, window, percent: notice.percent ?? 0, time };
-  if (at.toDateString() === new Date(nowMs).toDateString()) return { title, body: tr('Konto {account}: limit {window} wykorzystany w {percent}%, reset o {time}', params) };
+  if (at.toDateString() === new Date(nowMs).toDateString()) return { title, body: tr('Konto {account}, reset o {time}', { account, time }) };
   const date = at.toLocaleDateString(language, { weekday: 'short', day: 'numeric', month: 'numeric' });
-  return { title, body: tr('Konto {account}: limit {window} wykorzystany w {percent}%, reset {date} o {time}', { ...params, date }) };
+  return { title, body: tr('Konto {account}, reset {date} o {time}', { account, date, time }) };
 }

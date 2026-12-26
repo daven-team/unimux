@@ -184,26 +184,39 @@ fn number(n: f64) -> String {
     crate::js::num(n).to_string()
 }
 
+/// `percentLeft`: every place shows what is left of a limit; the app counts, compares and saves what is used.
+fn left(used: Option<f64>) -> String {
+    number(100.0 - used.unwrap_or(0.0).clamp(0.0, 100.0).round())
+}
+
+/// `limitPhrase`: the limit a sentence speaks of.
+fn limit_phrase(window: WindowId) -> &'static str {
+    match window {
+        WindowId::SevenDay => "limitu 7 dni",
+        WindowId::FiveHour => "limitu 5 godzin",
+    }
+}
+
 /// `limitNoticeText`: title and body of a limit warning.
 pub fn limit_notice_text(notice: &LimitNotice, language: &str, now_ms: f64) -> (String, String) {
     let tr = |key: &str, params: &[(&str, &str)]| translate(language, key, params);
     let account = name_of(notice.email.as_deref(), notice.provider);
-    let window = if notice.window == WindowId::FiveHour { "5 h".to_string() } else { tr("7 dni", &[]) };
-    let title = tr(TITLE, &[]);
     if notice.reset {
-        return (title, tr("Konto {account}: limit {window} znowu dostępny", &[("account", &account), ("window", &window)]));
+        let title = match notice.window {
+            WindowId::SevenDay => "Limit 7 dni znowu dostępny",
+            WindowId::FiveHour => "Limit 5 godzin znowu dostępny",
+        };
+        return (tr(title, &[]), tr("Konto {account}", &[("account", &account)]));
     }
+    let limit = tr(limit_phrase(notice.window), &[]);
+    let title = tr("Zostało {percent}% {limit}", &[("percent", &left(notice.percent)), ("limit", &limit)]);
     let at = notice.resets_at * 1000.0;
     let time = locale_time(at, language);
-    let percent = number(notice.percent.unwrap_or(0.0));
-    let mut params =
-        vec![("account", account.as_str()), ("window", window.as_str()), ("percent", percent.as_str()), ("time", time.as_str())];
     if same_local_day(at, now_ms) {
-        return (title, tr("Konto {account}: limit {window} wykorzystany w {percent}%, reset o {time}", &params));
+        return (title, tr("Konto {account}, reset o {time}", &[("account", &account), ("time", &time)]));
     }
     let date = locale_short_date(at, language);
-    params.push(("date", date.as_str()));
-    (title, tr("Konto {account}: limit {window} wykorzystany w {percent}%, reset {date} o {time}", &params))
+    (title, tr("Konto {account}, reset {date} o {time}", &[("account", &account), ("date", &date), ("time", &time)]))
 }
 
 /// `resetClock`: "21:00", or "pt., 7.11 o 21:00"-like for another day.
@@ -223,14 +236,14 @@ pub fn auto_switch_text(event: &SwitchNotice, language: &str, now_ms: f64) -> (S
     let title = tr(TITLE, &[]);
     let to = name_of(event.to_email.as_deref(), event.provider);
     let from = name_of(event.from_email.as_deref(), event.provider);
-    let window = if event.window == Some(WindowId::SevenDay) { tr("7 dni", &[]) } else { "5 h".to_string() };
-    let percent = number(event.percent.unwrap_or(0.0));
-    let p = [("to", to.as_str()), ("from", from.as_str()), ("window", window.as_str()), ("percent", percent.as_str())];
+    let limit = tr(limit_phrase(event.window.unwrap_or(WindowId::FiveHour)), &[]);
+    let percent = left(event.percent);
+    let p = [("to", to.as_str()), ("from", from.as_str()), ("limit", limit.as_str()), ("percent", percent.as_str())];
     let body = match event.kind {
-        NoticeKind::Switched => tr("Przełączono na {to}: limit {window} konta {from} wykorzystany w {percent}%", &p),
+        NoticeKind::Switched => tr("Przełączono na {to}. Na koncie {from} zostało {percent}% {limit}.", &p),
         NoticeKind::Returned => tr("Wrócono na konto podstawowe {to}: jego limit znowu jest dostępny", &p),
-        NoticeKind::Offer => tr("Limit {window} konta {from} wykorzystany w {percent}%. Konto {to} ma zapas.", &p),
-        NoticeKind::ReturnOffer => tr("Konto podstawowe {to} znowu ma zapas.", &p),
+        NoticeKind::Offer => tr("Na koncie {from} zostało {percent}% {limit}. Przełączyć na {to}?", &p),
+        NoticeKind::ReturnOffer => tr("Limit konta podstawowego {to} znowu jest dostępny. Wrócić na nie?", &p),
         NoticeKind::Exhausted => {
             let when = match event.resets_at {
                 Some(r) if r != 0.0 => reset_clock(r, language, now_ms),
@@ -238,22 +251,20 @@ pub fn auto_switch_text(event: &SwitchNotice, language: &str, now_ms: f64) -> (S
             };
             let q = [("to", to.as_str()), ("time", when.as_str())];
             match (event.target_only, when.is_empty()) {
-                (true, false) => {
-                    tr("Wybrane konto {to} też przekroczyło próg, reset {time}. Konto główne zostaje bez zmian.", &q)
-                }
-                (true, true) => tr("Wybrane konto {to} nie może teraz przejąć pracy. Konto główne zostaje bez zmian.", &q),
-                (false, false) => tr("Wszystkie konta przekroczyły próg, najbliższy reset: {to} o {time}", &q),
-                (false, true) => tr("Wszystkie konta przekroczyły próg. Konto główne zostaje bez zmian.", &[]),
+                (true, false) => tr("Na wybranym koncie {to} też kończy się limit, reset {time}. Konto zostaje bez zmian.", &q),
+                (true, true) => tr("Wybrane konto {to} nie może teraz przejąć pracy. Konto zostaje bez zmian.", &q),
+                (false, false) => tr("Na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.", &q),
+                (false, true) => tr("Na wszystkich kontach kończy się limit. Konto zostaje bez zmian.", &[]),
             }
         }
-        NoticeKind::Failed => tr("Nie udało się przełączyć na {to}. Konto główne zostało bez zmian.", &p),
+        NoticeKind::Failed => tr("Nie udało się przełączyć na {to}. Konto zostaje bez zmian.", &p),
         NoticeKind::Escaped | NoticeKind::EscapeOffer => {
             let room = number(event.room.unwrap_or(0.0));
             let q = [("to", to.as_str()), ("room", room.as_str())];
             if event.kind == NoticeKind::Escaped {
-                tr("Wszystkie konta są ponad progiem - przełączono na {to}: największy zapas ({room}%).", &q)
+                tr("Na wszystkich kontach kończy się limit. Przełączono na {to}, tam zostało najwięcej: {room}%.", &q)
             } else {
-                tr("Wszystkie konta są ponad progiem - największy zapas ma {to} ({room}%). Przełączyć na {to}?", &q)
+                tr("Na wszystkich kontach kończy się limit. Najwięcej zostało na {to}: {room}%. Przełączyć?", &q)
             }
         }
         NoticeKind::DeadSwitched | NoticeKind::DeadOffer => {
@@ -461,39 +472,47 @@ mod tests {
         };
         assert_eq!(
             limit_notice_text(&n, "pl", now),
-            ("Konta i limity".into(), "Konto support@example.com: limit 5 h wykorzystany w 82%, reset o 21:00".into())
+            ("Zostało 18% limitu 5 godzin".into(), "Konto support@example.com, reset o 21:00".into())
         );
         let later = LimitNotice { resets_at: next_day, window: WindowId::SevenDay, email: None, ..n.clone() };
         assert_eq!(
-            limit_notice_text(&later, "pl", now).1,
-            "Konto Claude: limit 7 dni wykorzystany w 82%, reset sob., 7.11 o 21:00"
+            limit_notice_text(&later, "pl", now),
+            ("Zostało 18% limitu 7 dni".into(), "Konto Claude, reset sob., 7.11 o 21:00".into())
         );
         let reset = LimitNotice { reset: true, ..n };
-        assert_eq!(limit_notice_text(&reset, "pl", now).1, "Konto support@example.com: limit 5 h znowu dostępny");
+        assert_eq!(
+            limit_notice_text(&reset, "pl", now),
+            ("Limit 5 godzin znowu dostępny".into(), "Konto support@example.com".into())
+        );
+        // Whole percents, rounded like the ring's: 100 - Math.round(used).
+        assert_eq!([None, Some(0.4), Some(89.5), Some(99.6), Some(130.0)].map(left), ["100", "100", "10", "0", "0"]);
 
         let mut e = SwitchNotice::new(NoticeKind::Exhausted, Provider::Codex);
         e.to_email = Some("b@x.io".into());
         e.resets_at = Some(same_day);
-        assert_eq!(auto_switch_text(&e, "pl", now).1, "Wszystkie konta przekroczyły próg, najbliższy reset: b@x.io o 21:00");
+        assert_eq!(
+            auto_switch_text(&e, "pl", now).1,
+            "Na wszystkich kontach kończy się limit. Najbliższy reset: b@x.io o 21:00."
+        );
         e.resets_at = None;
-        assert_eq!(auto_switch_text(&e, "pl", now).1, "Wszystkie konta przekroczyły próg. Konto główne zostaje bez zmian.");
+        assert_eq!(auto_switch_text(&e, "pl", now).1, "Na wszystkich kontach kończy się limit. Konto zostaje bez zmian.");
         let mut s = SwitchNotice::new(NoticeKind::Switched, Provider::Claude);
         s.from_email = Some("a@x.io".into());
         s.window = Some(WindowId::FiveHour);
         s.percent = Some(95.0);
-        assert_eq!(auto_switch_text(&s, "pl", now).1, "Przełączono na Claude: limit 5 h konta a@x.io wykorzystany w 95%");
+        assert_eq!(auto_switch_text(&s, "pl", now).1, "Przełączono na Claude. Na koncie a@x.io zostało 5% limitu 5 godzin.");
         assert_eq!(switch_button_text(&s, "pl"), "Przełącz na Claude");
         let mut x = SwitchNotice::new(NoticeKind::EscapeOffer, Provider::Claude);
         x.to_email = Some("b@x.io".into());
         x.room = Some(4.0);
         assert_eq!(
             auto_switch_text(&x, "pl", now).1,
-            "Wszystkie konta są ponad progiem - największy zapas ma b@x.io (4%). Przełączyć na b@x.io?"
+            "Na wszystkich kontach kończy się limit. Najwięcej zostało na b@x.io: 4%. Przełączyć?"
         );
         x.kind = NoticeKind::Escaped;
         assert_eq!(
             auto_switch_text(&x, "en", now).1,
-            "Every account is over its threshold - switched to b@x.io: the most room (4%)."
+            "Every account is close to its limit. Switched to b@x.io, which has the most left: 4%."
         );
         let mut d = SwitchNotice::new(NoticeKind::DeadSwitched, Provider::Claude);
         d.from_email = Some("a@x.io".into());

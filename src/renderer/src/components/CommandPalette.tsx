@@ -220,7 +220,7 @@ function PaletteInner() {
     for (const provider of ['claude', 'codex'] as const) {
       const supported = provider === 'codex' || claudeLoginActions(window.mc.platform, true).managedAccounts;
       if (!supported || !usageCards.some((u) => u.provider === provider && u.active) || !usageCards.some((u) => u.provider === provider && u.managed && !u.active)) continue;
-      out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto z największym zapasem', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, run: () => void switchToBest(provider, tr) });
+      out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto, na którym zostało najwięcej', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, run: () => void switchToBest(provider, tr) });
     }
     // 1.3.0: the other workspace (Agent chat or CLI grid), only while Agent mode is switched on.
     if (featureOn('agentMode')) {

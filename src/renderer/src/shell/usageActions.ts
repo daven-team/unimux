@@ -1,6 +1,6 @@
-// What the user can do with the AI accounts of the limits (1.3.0, plan 03 SH-3; until then part of the limits panel): make an
-// account the main one, switch to the one with the most room, renew, sign in again and remove, each with its confirmation and
-// toast. The hover card of the limit rings and the command palette use it.
+// What the user can do with the AI accounts (1.3.0, plan 03 SH-3; until then part of the limits panel): use another
+// account, switch to the one with the most left, renew, sign in again and remove, each with its confirmation and
+// toast. The limits card, the Usage page, the page of a provider and the command palette use it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { LoginTarget } from '../../../shared/accounts';
@@ -13,24 +13,29 @@ import { useHoldBusy } from '../ui/Spinner';
 import { useUsage } from '../usage';
 import { openRailPage } from './railPins';
 
+type Tr = ReturnType<typeof useI18n>['tr'];
+
 export const ACCOUNT_NAMES: Record<UsageProvider, string> = { claude: 'Claude', codex: 'Codex' };
 export const ADOPT_LABEL = 'Odświeżaj tę kopię w unimuxie';
-const ADOPT_BODY = 'Od teraz unimux będzie sam odnawiał tę kopię logowania.\n\nTo bezpieczne, jeśli logowano się do tego konta w unimuxie. Jeśli kopia pochodzi z „Ustaw jako główne” w starszej wersji, cswap może stracić swój token dla tego konta - wtedy wystarczy raz zalogować się do niego ponownie w cswap.\n\n„Zaloguj ponownie” pozostaje dostępne dla logowań, które naprawdę wygasły.';
+const ADOPT_BODY = 'Od teraz unimux będzie sam odnawiać logowanie tego konta.\n\nJeśli tego samego logowania używa też inny program, może on poprosić o ponowne zalogowanie.';
 const ADOPT_FAILED = 'Nie udało się zmienić sposobu odnawiania tej kopii.';
 const ADOPT_LIVE = 'To konto jest teraz zalogowane w Claude Code - jego logowanie odnawia Claude Code, nie unimux.';
 const ADOPT_READ_ONLY = 'Nie można teraz zmieniać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły w panelu limitów).';
 const READ_ONLY_REMOVE = 'Nie można teraz usuwać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły w panelu limitów).';
-const LIVE_REMOVE = 'Konta głównego nie można usunąć. Najpierw ustaw jako główne inne konto.';
+const LIVE_REMOVE = 'Nie można usunąć konta, które jest w użyciu. Najpierw przełącz na inne.';
 /** The record id of a saved card (`claude:<id>` / `codex:<id>`). */
 export const recordId = (usage: ProviderUsage) => usage.accountId.replace(/^(claude|codex):/, '');
 
-/** 1.1.2: "make main" of a saved Codex card: a valid copy that is not the live login and not switched out elsewhere. */
+/** The program that signs in with these accounts. */
+const PROGRAMS: Record<UsageProvider, string> = { claude: 'Claude Code', codex: 'Codex' };
+
+/** 1.1.2: whether a saved Codex card can be switched to: a valid copy that is not the live login and not switched out elsewhere. */
 export function codexMakeMainOffered(usage: Pick<ProviderUsage, 'provider' | 'managed' | 'active' | 'heldBy' | 'status'>): boolean {
   return usage.provider === 'codex' && !!usage.managed && !usage.active && !usage.heldBy && usage.status !== 'expired' && usage.status !== 'elsewhere' && usage.status !== 'signedOut';
 }
 
 /** Removes a saved Claude account (or a set-aside copy of one); refusals are told in a toast. */
-async function removeSaved(id: string, tr: ReturnType<typeof useI18n>['tr'], provider: UsageProvider = 'claude'): Promise<void> {
+async function removeSaved(id: string, tr: Tr, provider: UsageProvider = 'claude'): Promise<void> {
   try {
     if (provider === 'codex') {
       const result = await window.mc.removeCodexAccount(id);
@@ -42,15 +47,19 @@ async function removeSaved(id: string, tr: ReturnType<typeof useI18n>['tr'], pro
   } catch { /* the next usage refresh shows the real state */ }
 }
 
-/** 1.1.2: "switch now to the account with the most room" (limits panel and palette); the outcome is told in a toast. */
-export async function switchToBest(provider: UsageProvider, tr: ReturnType<typeof useI18n>['tr']): Promise<void> {
+/** Which account the program uses from now on. */
+const toastSwitched = (provider: UsageProvider, email: string | undefined, tr: Tr): void =>
+  void toast(email ? tr('{program} używa teraz konta {email}', { program: PROGRAMS[provider], email }) : tr('{program} używa teraz tego konta', { program: PROGRAMS[provider] }));
+
+/** 1.1.2: "switch now to the account with the most left" (account menu and palette); the outcome is told in a toast. */
+export async function switchToBest(provider: UsageProvider, tr: Tr): Promise<void> {
   try {
     const result = await window.mc.switchToBest(provider);
-    if (result.ok) toast(tr('Konto główne: {email}', { email: result.email ?? ACCOUNT_NAMES[provider] }));
-    else if (result.error === 'noTarget') toast(tr('Żadne inne zapisane konto {provider} nie ma teraz więcej zapasu niż konto główne.', { provider: ACCOUNT_NAMES[provider] }));
+    if (result.ok) toastSwitched(provider, result.email, tr);
+    else if (result.error === 'noTarget') toast(tr('Na żadnym innym koncie {provider} nie zostało teraz więcej niż na tym w użyciu.', { provider: ACCOUNT_NAMES[provider] }));
     else { const text = swapErrorText({ error: result.error, email: result.email }); toast(tr(text.key, text.params), 'error'); }
   } catch {
-    toast(tr('Nie udało się zmienić konta głównego.'), 'error');
+    toast(tr('Nie udało się zmienić konta.'), 'error');
   }
 }
 
@@ -82,8 +91,8 @@ function setRemovedCards(removed: string[]): void {
 export const useCardRequest = create<{ seq: number; provider?: ProviderId }>(() => ({ seq: 0 }));
 
 /**
- * Shows the limits from outside the rail (a clicked limit warning): the hover card of a ring, as the Usage page has costs
- * but no limits. That page only when the rings are off. `provider` is the one the warning is about.
+ * Shows the limits from outside the rail (a clicked limit warning): the hover card of a ring. The Usage page
+ * only when the rings are off. `provider` is the one the warning is about.
  */
 export function showLimits(provider?: ProviderId): void {
   if (getS().settings.showAiUsage || !openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1, provider }));
@@ -157,44 +166,44 @@ export function useAccountActions(): AccountActions {
     if (swapping !== null) return;
     if (target.provider === 'codex') { await makeMainCodex(target); return; }
     const main = providers.find((usage) => usage.provider === 'claude' && usage.active);
-    const current = main?.email || tr('obecne konto główne');
+    const current = main?.email || tr('obecnego konta');
     const name = target.email || ACCOUNT_NAMES.claude;
     const exhausted = target.windows.some((window) => effectivePercent(window, Date.now()) >= 100);
     // The main sign-in expired or is gone: there is nothing to save, the swap simply puts the chosen account in its place.
     const noMainLogin = !main || main.status === 'expired' || main.status === 'signedOut';
     const body = (noMainLogin
-      ? tr('Obecne konto główne ({current}) nie ma ważnego logowania, więc nie ma czego zapisywać. Wybrane konto stanie się głównym logowaniem Claude Code. Otwarte sesje Claude zwykle przejmują nowe logowanie przy następnej wiadomości - sesję, która tego nie zrobi, wystarczy zrestartować lub wznowić.', { current })
-      : tr('Logowanie obecnego konta głównego ({current}) zostanie zapisane na jego karcie, a wybrane konto stanie się głównym logowaniem Claude Code. Na czas zamiany aplikacja blokuje pliki logowania tak samo jak Claude Code. Otwarte sesje Claude zwykle przejmują nowe logowanie przy następnej wiadomości - sesję, która tego nie zrobi, wystarczy zrestartować lub wznowić.', { current }))
-      + (exhausted ? `\n\n${tr('Limity tego konta są wyczerpane (100%), więc sesje mogą nie działać do czasu resetu.')}` : '');
-    const choice = await askChoice(tr('Ustawić {name} jako konto główne?', { name }), body, [{ label: tr('Ustaw jako główne'), value: 'yes', primary: true }]);
+      ? tr('Claude Code będzie używać tego konta. Logowanie {current} wygasło, więc nie zostanie zapisane.\n\nOtwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.', { current })
+      : tr('Claude Code będzie używać tego konta. Logowanie {current} zostanie zapisane.\n\nOtwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.', { current }))
+      + (exhausted ? `\n\n${tr('Na tym koncie nic nie zostało z limitu, więc sesje mogą nie działać do resetu.')}` : '');
+    const choice = await askChoice(tr('Przełączyć na {name}?', { name }), body, [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
     if (choice !== 'yes') return;
     setSwapping(target.accountId);
     try {
       const result = await window.mc.makeMainAccount(target.accountId.replace(/^claude:/, ''));
-      if (result.ok) toast(result.email ? tr('Konto główne: {email}', { email: result.email }) : tr('Zmieniono konto główne.'));
+      if (result.ok) toastSwitched(target.provider, result.email, tr);
       // The texts name the account: the main process' e-mail, else the card's.
       else { const text = swapErrorText({ error: result.error, email: result.email ?? target.email }); toast(tr(text.key, text.params), 'error'); }
     } catch {
-      toast(tr('Nie udało się zmienić konta głównego.'), 'error');
+      toast(tr('Nie udało się zmienić konta.'), 'error');
     } finally {
       if (alive.current) setSwapping(null);
     }
   };
   const makeMainCodex = async (target: ProviderUsage) => {
     const main = providers.find((usage) => usage.provider === 'codex' && usage.active);
-    const current = main?.email || tr('obecne konto główne');
+    const current = main?.email || tr('obecnego konta');
     const name = target.email || ACCOUNT_NAMES.codex;
-    const choice = await askChoice(tr('Ustawić {name} jako konto główne?', { name }),
-      tr('Logowanie obecnego konta głównego Codex ({current}) zostanie zapisane na jego karcie, a logowanie wybranego konta trafi do folderu Codex. Sesje, historia i ustawienia Codex zostają bez zmian. Otwarte sesje Codex mogą korzystać z poprzedniego konta, dopóki nie uruchomisz ich ponownie.', { current }),
-      [{ label: tr('Ustaw jako główne'), value: 'yes', primary: true }]);
+    const choice = await askChoice(tr('Przełączyć na {name}?', { name }),
+      tr('Codex będzie używać tego konta. Logowanie {current} zostanie zapisane.\n\nOtwarte sesje Codex zostają na poprzednim koncie, dopóki nie uruchomisz ich ponownie.', { current }),
+      [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
     if (choice !== 'yes') return;
     setSwapping(target.accountId);
     try {
       const result = await window.mc.makeMainCodexAccount(recordId(target));
-      if (result.ok) toast(result.email ? tr('Konto główne: {email}', { email: result.email }) : tr('Zmieniono konto główne.'));
+      if (result.ok) toastSwitched(target.provider, result.email, tr);
       else { const text = swapErrorText({ error: result.error, email: result.email ?? target.email }); toast(tr(text.key, text.params), 'error'); }
     } catch {
-      toast(tr('Nie udało się zmienić konta głównego.'), 'error');
+      toast(tr('Nie udało się zmienić konta.'), 'error');
     } finally {
       if (alive.current) setSwapping(null);
     }
@@ -210,10 +219,10 @@ export function useAccountActions(): AccountActions {
     setSwapping(switchOffer.to);
     try {
       const result = await window.mc.acceptSwitchOffer();
-      if (result.ok) toast(tr('Konto główne: {email}', { email: result.email ?? switchOffer.toEmail ?? ACCOUNT_NAMES[switchOffer.provider] }));
+      if (result.ok) toastSwitched(switchOffer.provider, result.email ?? switchOffer.toEmail, tr);
       else { const text = swapErrorText({ error: result.error, email: result.email ?? switchOffer.toEmail }); toast(tr(text.key, text.params), 'error'); }
     } catch {
-      toast(tr('Nie udało się zmienić konta głównego.'), 'error');
+      toast(tr('Nie udało się zmienić konta.'), 'error');
     } finally {
       if (alive.current) setSwapping(null);
     }

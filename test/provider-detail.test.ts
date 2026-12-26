@@ -34,6 +34,7 @@ const mc: Record<string, unknown> = {
   platform: 'win32',
   providers: { list, latest, onDisk, signOut, setSecret, secretNames, diagnostics },
   cliRecheck, cliOpenDocs, clipboardWrite, getUsage,
+  swapPending: () => Promise.resolve(false),
   features: () => Promise.resolve({ providers: true }),
   applyStateEdit: () => new Promise(() => undefined),
   on: (channel: string, cb: (arg: unknown) => void) => {
@@ -157,28 +158,13 @@ describe('provider detail page', () => {
     await unmount();
   });
 
-  it('offers the Codex account switch only while the switcher can switch Codex accounts', async () => {
-    const { container, unmount } = await openDetail('codex');
-    const toggle = () => find('provider-account-switch') as HTMLButtonElement;
-    const setSwitch = (patch: object) => act(async () => store.update((s: any) => updateSettings(s, { accountSwitch: { ...s.settings.accountSwitch, ...patch } })));
-    const shown = () => [toggle().disabled, toggle().getAttribute('aria-checked'), find('provider-accounts').textContent!.includes('Przełączaj na')];
-    const note = () => document.getElementById(toggle().getAttribute('aria-describedby') ?? '')?.textContent;
-    // The default: the switcher itself is off, also with a Codex choice saved earlier.
-    expect(toggle().getAttribute('aria-label')).toBe('Przełączaj konto Codex automatycznie');
-    expect(shown()).toEqual([true, 'false', false]);
-    expect(note()).toContain('Najpierw włącz automatyczne przełączanie konta na stronie dostawcy Claude Code.');
-    expect(await axeViolations(container)).toEqual([]);
-    await setSwitch({ codex: true });
-    expect(shown()).toEqual([true, 'false', false]);
-    await setSwitch({ enabled: true });
-    expect([shown(), note()]).toEqual([[false, 'true', true], undefined]);
-    await click('provider-account-switch');
-    expect(settings().accountSwitch).toMatchObject({ enabled: true, codex: false });
-    expect(shown()).toEqual([false, 'false', false]);
-    const { fiveHour, sevenDay } = settings().accountSwitch;
-    await setSwitch({ codex: true, fiveHour: { ...fiveHour, enabled: false }, sevenDay: { ...sevenDay, enabled: false } });
-    expect(shown()).toEqual([true, 'false', false]);
-    expect(note()).toContain('Najpierw włącz próg limitu');
+  it('leads to the switching of the accounts, which has one place in Settings', async () => {
+    const before = settings().accountSwitch;
+    const { unmount } = await openDetail('codex');
+    expect(all('provider-account-switch')).toEqual([]);
+    await click('provider-account-switching');
+    expect(store.getUi().settingsSection).toMatchObject({ section: 'providers', focus: 'settings-switch-enabled' });
+    expect(settings().accountSwitch).toEqual(before);
     await unmount();
   });
 
@@ -470,6 +456,27 @@ describe('provider detail page', () => {
     const gemini = await openDetail('gemini');
     expect(all('provider-accounts')).toEqual([]);
     await gemini.unmount();
+  });
+
+  it('says what is left on each account, which one is in use, and gives the others one button', async () => {
+    store.update((s: any) => updateSettings(s, { showAiUsage: true }));
+    const in2h = Math.floor(Date.now() / 1000) + 7200;
+    const account = (accountId: string, patch: object) => ({ accountId, provider: 'claude', status: 'ok', email: `${accountId.slice(7)}@example.com`, managed: true, windows: [], fetchedAt: Date.now(), source: 'live', ...patch });
+    getUsage.mockResolvedValue({ providers: [
+      account('claude:main', { active: true, managed: false, plan: 'Max', windows: [{ id: '5h', usedPercent: 82, resetsAt: in2h }, { id: '7d', usedPercent: 40, resetsAt: in2h }] }),
+      account('claude:other', { windows: [{ id: '5h', usedPercent: 5, resetsAt: in2h }] }),
+      account('claude:ended', { status: 'expired' }),
+    ] });
+    const { container, unmount } = await openDetail('claude');
+    const words = (id: string) => find(`provider-account-claude:${id}`).textContent;
+    expect([words('main'), words('other'), words('ended')]).toEqual(['main@example.comZostało 18% · Maxw użyciu', 'other@example.comZostało 95%Przełącz', 'ended@example.comLogowanie wygasłoZaloguj ponownie']);
+    expect(await axeViolations(container)).toEqual([]);
+    await click('provider-account-use-claude:other');
+    expect(store.getUi().dialog.title).toBe('Przełączyć na other@example.com?');
+    await act(async () => store.getUi().dialog.onChoose(null));
+    await click('provider-account-menu-claude:other');
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(['Skopiuj diagnostykę', 'Usuń konto']);
+    await unmount();
   });
 
   it('a newcomer signs in to the main account, not to a second one', async () => {

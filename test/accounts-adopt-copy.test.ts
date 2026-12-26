@@ -27,10 +27,8 @@ describe('cswapNoteText', () => {
       expect(key, status).toBeDefined();
       for (const { code } of LANGUAGES) expect(translate(code, key!), `${code} ${status}`).toContain(translate(code, 'Odświeżaj tę kopię w unimuxie'));
     }
-    // An access token that ran out: the text says so and does not promise that Make main account works.
     expect(cswapNoteText('elsewhere')).toContain('wygasł');
-    expect(cswapNoteText('elsewhere')).not.toContain('Ustawienie jako główne');
-    expect(cswapNoteText('ok')).toContain('Ustawienie jako główne');
+    expect(cswapNoteText('ok')).not.toContain('wygasł');
     expect(cswapNoteText('expired')).toBeUndefined();
   });
 });

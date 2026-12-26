@@ -1,10 +1,10 @@
-// The Usage page's view logic (1.3.0, plan 07): money, tokens and rates in the shown language, the hero figures, the banners
+// The Usage page's view logic (1.3.0, plan 07): money, tokens and rates in the shown language, the sums, the notes
 // and the filter lists.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  chartData, formatDay, formatRate, formatTokens, formatUsd, formatUsdTick, heroFigures, PRICE_SOURCES, tableRows, usageBanners, usageFilterOptions,
-  usageShares, withUsageFilter,
+  chartData, formatDay, formatRate, formatTokens, formatUsd, formatUsdTick, historyNote, PRICE_SOURCES, tableRows, usageFilterOptions,
+  usageGaps, usageShares, usageSums, withUsageFilter,
 } from '../src/shared/usageView';
 import type { LedgerStatus, UsageReport } from '../src/shared/usageLedger';
 
@@ -49,41 +49,25 @@ describe('usage view', () => {
     expect(formatDay('2026-12-15', 'pl', 'short')).toBe('15 gru');
   });
 
-  it('shows unknown figures as unknown, never as zero', () => {
-    const figs = heroFigures({ ...report, totals: { ...report.totals, apiUsd: null, paidUsd: null } }, 'en');
-    expect(figs.map((f) => f.id)).toEqual(['api', 'tokens', 'cache', 'paid', 'saved', 'value']);
-    expect(figs.find((f) => f.id === 'api')!.value).toBeNull();
-    expect(figs.find((f) => f.id === 'paid')!.value).toBeNull();
+  it('shows unknown sums as unknown, never as zero', () => {
+    const sums = usageSums({ ...report, totals: { ...report.totals, apiUsd: null, paidUsd: null } }, 'en');
+    expect([sums.api, sums.paid]).toEqual([null, null]);
+    expect(sums.tokens).not.toBeNull();
   });
-  it('shows a loss on the plans with a minus sign and the same label', () => {
-    const figs = heroFigures({ ...report, totals: { ...report.totals, paidUsd: 20, savedUsd: -12.5, valuePerDollar: 0.375 } }, 'en');
-    expect(figs.find((f) => f.id === 'saved')).toEqual({ id: 'saved', label: 'Oszczędność na planach', value: '-$12.50' });
-    expect(figs.find((f) => f.id === 'value')!.value).toBe('$0.38');
+  it('shows a loss on the plans with a minus sign', () => {
+    const sums = usageSums({ ...report, totals: { ...report.totals, paidUsd: 20, savedUsd: -12.5, valuePerDollar: 0.375 } }, 'en');
+    expect([sums.paid, sums.saved, sums.value]).toEqual(['$20.00', '-$12.50', '$0.38']);
   });
 
-  it('raises the missing-usage, unpriced, history and read-only banners', () => {
-    const r = { ...report, missingUsage: [{ provider: 'opencode', turns: 3 }], unpriced: [{ provider: 'claude', model: 'mystery', tokens: 5 }], historyFrom: '2026-10-01' };
-    const banners = usageBanners(r, { historyFrom: '2026-10-01', backfill: { running: true, filesDone: 2, filesTotal: 9 }, readOnly: true }, (id) => id.toUpperCase());
-    expect(banners.map((b) => b.key)).toEqual([
-      'Dziennik użycia zapisała nowsza wersja unimux; pokazuję go bez zmian.',
-      'Wczytywanie historii: {done} z {total} plików',
-      'Niektóre tury dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.',
-      'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.',
-      'Historia od {date}',
-    ]);
-    expect(banners.map((b) => b.params)).toEqual([{}, { done: '2', total: '9' }, { providers: 'OPENCODE' }, { models: 'mystery' }, { date: '2026-10-01' }]);
-    expect(banners.map((b) => b.tone)).toEqual(['info', 'info', 'warning', 'warning', 'info']);
+  it('says what the sums leave out: turns without tokens, models without a price and plans nobody knows the price of', () => {
+    const r = { ...report, missingUsage: [{ provider: 'opencode', turns: 3 }], unpriced: [{ provider: 'claude', model: 'mystery', tokens: 5 }], unknownPlans: ['codex'] };
+    expect(usageGaps(r, (id) => id.toUpperCase()).map(({ params }) => params)).toEqual([{ providers: 'OPENCODE' }, { models: 'mystery' }, { providers: 'CODEX' }]);
+    expect(usageGaps({ ...report, missingUsage: [], unpriced: [], unknownPlans: [] }, (id) => id)).toEqual([]);
   });
-  it('names the providers whose plan has no known price', () => {
-    const r = { ...report, missingUsage: [], unpriced: [], historyFrom: null, unknownPlans: ['codex'] };
-    const banners = usageBanners(r, { ...status, historyFrom: null }, (id) => id.toUpperCase());
-    expect(banners.map((b) => [b.tone, b.params])).toEqual([['warning', { providers: 'CODEX' }]]);
-    expect(banners[0].canChoosePlan).toBe(true);
-  });
-  it('raises nothing when there is nothing to say, and no file count before the files are listed', () => {
-    const quiet = { ...report, missingUsage: [], unpriced: [], historyFrom: null };
-    expect(usageBanners(quiet, { ...status, historyFrom: null }, (id) => id)).toEqual([]);
-    expect(usageBanners(quiet, { ...status, historyFrom: null, backfill: { running: true, filesDone: 0, filesTotal: 0 } }, (id) => id)).toEqual([]);
+  it('says that the history is being read, but gives no file count before the files are listed', () => {
+    const reading = (filesDone: number, filesTotal: number, running = true) => historyNote({ ...status, backfill: { running, filesDone, filesTotal } });
+    expect(reading(2, 9)?.params).toEqual({ done: '2', total: '9' });
+    expect([reading(0, 0), reading(9, 9, false)]).toEqual([null, null]);
   });
 
   it('lists the filters from the breakdowns, without the rows of no project or agent', () => {

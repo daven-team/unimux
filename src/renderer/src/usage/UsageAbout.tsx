@@ -1,49 +1,62 @@
-// "O tych szacunkach": what the amounts on the Usage page are, what they leave out and where the prices come from.
+// "O tych kwotach": what the amounts of the Usage page are and leave out, where the prices come from, and the numbers few look for.
 import { Fragment } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
-import { formatDay, PRICE_SOURCES } from '../../../shared/usageView';
+import type { UsageReport } from '../../../shared/usageLedger';
+import type { MessageKey } from '../../../shared/i18n';
+import { formatDay, PRICE_SOURCES, usageGaps, usageSums } from '../../../shared/usageView';
+import { modelNameOf } from '../models/modelNames';
 import { Button } from '../ui/Button';
-import { Card } from '../ui/Card';
-import { Icon } from '../ui/Icon';
+import { Dialog } from '../ui/Dialog';
 import { uiLanguage, useUiText } from '../ui/text';
 
 export interface UsageAboutProps {
-  /** The day of the oldest price check (`UsageReport.pricesVerifiedAt`); empty while it is not known. */
-  verifiedAt: string;
+  report: UsageReport;
+  /** The first day that was counted. */
+  historyFrom?: string | null;
+  providerName: (id: string) => string;
   /** Opens a price page in the browser; without it the sources are plain names. */
   onOpenSource?: (url: string) => void;
+  onClose: () => void;
 }
 
-export function UsageAbout({ verifiedAt, onOpenSource }: UsageAboutProps) {
+const FACTS = [['cache', 'Trafienia w cache'], ['saved', 'Oszczędność na planach'], ['value', 'Wartość za 1 $']] as const satisfies readonly (readonly [string, MessageKey])[];
+
+export function UsageAbout({ report, historyFrom, providerName, onOpenSource, onClose }: UsageAboutProps) {
   const tr = useUiText();
+  const lang = uiLanguage();
+  const sums = usageSums(report, lang);
+  const { pricesVerifiedAt } = report;
   return (
-    <Card padding="none">
-      <details className="usage-about" data-testid="usage-about">
-        <summary className="usage-about-head">
-          <span className="usage-about-chevron"><Icon name="chevron-right" size={14} /></span>
-          <h2 className="usage-about-title">{tr('O tych szacunkach')}</h2>
-        </summary>
-        <ul className="usage-about-list">
-          <li>{tr('Kwoty to wartość według cenników API dostawców, a nie rachunek.')}</li>
-          <li>{tr('Nie obejmują podatków, opłat za narzędzia i wyszukiwanie w sieci ani cen regionalnych.')}</li>
-          <li>{tr('Odczyty z cache są tańsze. Trafienia w cache to odczyty z cache podzielone przez całe wejście: odczyty, nowe tokeny i zapisy do cache.')}</li>
-          {verifiedAt ? (
-            <li>
-              {tr('Ceny sprawdzone {date}. Źródła:', { date: formatDay(verifiedAt, uiLanguage()) })}{' '}
-              {PRICE_SOURCES.map(({ provider, url }, i) => {
-                const name = providerDisplayName(provider, {});
-                return (
-                  <Fragment key={provider}>
-                    {i > 0 ? ', ' : null}
-                    {onOpenSource ? <Button variant="link" size="sm" title={url} testId={`usage-source-${provider}`} onClick={() => onOpenSource(url)}>{name}</Button> : name}
-                  </Fragment>
-                );
-              })}
-            </li>
-          ) : null}
-          <li>{tr('Modele bez ceny nie są wyceniane.')}</li>
-        </ul>
-      </details>
-    </Card>
+    <Dialog open title={tr('O tych kwotach')} onClose={onClose} testId="usage-about">
+      <dl className="usage-facts">
+        {FACTS.map(([id, label]) => (
+          <div key={id} data-testid={`usage-figure-${id}`}>
+            <dt>{tr(label)}</dt>
+            <dd>{sums[id] ?? tr('nieznane')}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="usage-about-list">
+        {historyFrom ? <li>{tr('Historia od {date}', { date: formatDay(historyFrom, lang) })}</li> : null}
+        {usageGaps(report, providerName, modelNameOf).map((note) => <li key={note.key}>{tr(note.key, note.params)}</li>)}
+        <li>{tr('Kwoty to wartość według cenników API dostawców, a nie rachunek.')}</li>
+        <li>{tr('Nie obejmują podatków, opłat za narzędzia i wyszukiwanie w sieci ani cen regionalnych.')}</li>
+        <li>{tr('Odczyty z cache są tańsze. Trafienia w cache to odczyty z cache podzielone przez całe wejście: odczyty, nowe tokeny i zapisy do cache.')}</li>
+        {pricesVerifiedAt ? (
+          <li>
+            {tr('Ceny sprawdzone {date}. Źródła:', { date: formatDay(pricesVerifiedAt, lang) })}{' '}
+            {PRICE_SOURCES.map(({ provider, url }, i) => {
+              const name = providerDisplayName(provider, {});
+              return (
+                <Fragment key={provider}>
+                  {i > 0 ? ', ' : null}
+                  {onOpenSource ? <Button variant="link" size="sm" title={url} testId={`usage-source-${provider}`} onClick={() => onOpenSource(url)}>{name}</Button> : name}
+                </Fragment>
+              );
+            })}
+          </li>
+        ) : null}
+      </ul>
+    </Dialog>
   );
 }
