@@ -183,6 +183,10 @@ fn has_only(input: &Value, known: &[&str]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "used_later_tests.rs"]
+mod used_later;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
