@@ -134,7 +134,9 @@ describe('the channels of a project', () => {
     await click(q('channel-item-c'));
     expect(chat.start).not.toHaveBeenCalled();
     expect(toastRows().at(-1).text).toBe('Prowadzący tej grupy jest niedostępny. Wybierz innego.');
-    expect(q('channel-lead').textContent).toBe('lead (niedostępny)');
+    // The next one that can takes its place; whoever else is gone is still there to be taken out.
+    expect([q('channel-lead').textContent, q('channel-member-unimux-lead')]).toEqual(['Prowadzi: Reviewer', null]);
+    expect([q('channel-member-unimux-tester').textContent, q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual(['tester (niedostępny)', 'true']);
     await click(q('channel-cancel'));
     // Its chat can still be read.
     await upsert(LEAD);
@@ -161,69 +163,58 @@ describe('the channels of a project', () => {
     expect(chat.channels.remove).toHaveBeenCalledWith('c');
   });
 
-  it('saves a new group without its lead among the members', async () => {
+  it('makes a group of the faces that were clicked, led by the first of them, and named after them', async () => {
     chat.channels.list.mockResolvedValue([]);
     await show(list.AgentList, {});
     await act(async () => listUi.editGroup('p'));
+    const canSave = () => !(q('channel-save') as HTMLButtonElement).disabled;
+    const placeholder = () => (q('channel-name') as HTMLInputElement).placeholder;
     expect(await axeViolations(q('dialog-channel'))).toEqual([]);
-    expect((q('channel-save') as HTMLButtonElement).disabled).toBe(true);
-    await typeInto(q('channel-name') as HTMLInputElement, ' Reviews ');
-    expect(q('channel-member-unimux-lead')).toBeNull();
+    expect([canSave(), q('channel-lead'), placeholder(), document.querySelectorAll('[data-testid="dialog-channel"] input').length]).toEqual([false, null, '', 1]);
     await click(q('channel-member-unimux-tester'));
+    expect([canSave(), q('channel-lead'), q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual([false, null, 'true']);
+    await click(q('channel-member-unimux-lead'));
+    expect([canSave(), q('channel-lead').textContent, placeholder()]).toEqual([true, 'Prowadzi: Tester', 'Tester, Lead']);
     await click(q('channel-save'));
     const saved = chat.channels.save.mock.calls[0]![0];
-    expect(saved).toEqual({ ...channel, id: saved.id, name: 'Reviews', memberAgentRefs: ['unimux:tester'] });
+    expect(saved).toEqual({ ...channel, id: saved.id, name: 'Tester, Lead', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'] });
     expect(q('dialog-channel')).toBeNull();
-    expect(q(`channel-item-${saved.id}`).textContent).toContain('Reviews');
+    expect(q(`channel-item-${saved.id}`).textContent).toContain('Tester, Lead');
   });
 
-  it('offers an agent of Pi as a member, not as the lead', async () => {
-    directory.setCatalogAgents([{ ...agent('Small'), provider: 'pi' }, agent('Zeta')]);
+  it('keeps the numbers of a group that was there, and changes its lead and its members', async () => {
+    const onClose = vi.fn();
+    await show(Fragment, { children: [h(dialog.ChannelDialog, { key: 'd', projectId: 'p', channel: { ...channel, maxParallel: 5, maxAutoAssignmentsPerRequest: 13 }, onClose }), h(menus, { key: 'm' })] });
+    await click(q('channel-lead'));
+    await click(q('channel-lead-unimux-tester'));
+    expect(q('channel-lead').textContent).toBe('Prowadzi: Tester');
+    await click(q('channel-member-unimux-reviewer'));
+    await typeInto(q('channel-name') as HTMLInputElement, ' Reviews ');
+    await click(q('channel-save'));
+    expect(chat.channels.save.mock.calls).toEqual([[{ ...channel, name: 'Reviews', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'], maxParallel: 5, maxAutoAssignmentsPerRequest: 13 }]]);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('never makes an agent of Pi the lead, and says what is missing when nobody can be', async () => {
+    const pi = (name: string) => ({ ...agent(name), provider: 'pi' });
+    directory.setCatalogAgents([pi('Small'), pi('Tiny'), agent('Zeta')]);
     await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
-    const leads = async () => {
-      await click(q('channel-lead'));
-      return [...document.querySelectorAll('[role="option"]')].map((el) => el.textContent);
-    };
-    expect(q('channel-lead').textContent).toBe('Zeta');
-    expect(await leads()).toEqual(['Zeta']);
-    expect(q('channel-member-unimux-small')).not.toBeNull();
+    await click(q('channel-member-unimux-small'));
+    await click(q('channel-member-unimux-tiny'));
+    expect([q('channel-lead'), q('channel-no-lead').textContent, (q('channel-save') as HTMLButtonElement).disabled]).toEqual([null, 'Dodaj agenta, który może prowadzić grupę', true]);
+    await click(q('channel-member-unimux-zeta'));
+    // The only one that can: there is nothing to choose.
+    expect([q('channel-lead').textContent, (q('channel-lead') as HTMLButtonElement).disabled, q('channel-no-lead')]).toEqual(['Prowadzi: Zeta', true, null]);
     // One an earlier version saved still shows who leads it.
     await mounted!.unmount();
     await show(dialog.ChannelDialog, { projectId: 'p', channel: { ...channel, leadAgentRef: 'unimux:small', memberAgentRefs: ['unimux:zeta'] }, onClose: vi.fn() });
-    expect(await leads()).toEqual(['Small', 'Zeta']);
-  });
-
-  it('says that members with worktrees do not see the files of each other', async () => {
-    const probes = await import(/* @vite-ignore */ `${src}git/gitProbe`);
-    const probe = async (answer: string) => { (mc.git as any).probe = async () => answer; await act(async () => { await probes.refreshGitProbe('p'); }); };
-    const folder = (more: object = {}) => mc.git.worktrees.mockResolvedValue({ ok: true, data: [{ path: 'C:/p', head: 'c3a1f00', isProject: true, ...more }] });
-    folder();
-    await probe('repo');
-    await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
-    expect(q('channel-worktrees').textContent).toContain('nie widzi plików zmienionych przez pozostałych');
-    // They all work in the project folder: without Git, and with the worktrees of helpers turned off.
-    await probe('no-repo');
-    expect(q('channel-worktrees')).toBeNull();
-    await probe('repo');
-    expect(q('channel-worktrees')).not.toBeNull();
-    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: false } })));
-    expect(q('channel-worktrees')).toBeNull();
-    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, memberWorktrees: undefined } })));
-    expect(q('channel-worktrees')).not.toBeNull();
-    // The project is a folder inside its repository, the repository has no commit, or Git did not answer.
-    for (const answer of [() => folder({ path: 'C:/', isProject: false }), () => folder({ head: '0000000' }), () => mc.git.worktrees.mockResolvedValue({ ok: false, code: 'failed', error: 'x' }), () => mc.git.worktrees.mockRejectedValue(new Error('x'))]) {
-      await mounted!.unmount();
-      answer();
-      await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
-      expect(q('dialog-channel')).not.toBeNull();
-      expect(q('channel-worktrees')).toBeNull();
-    }
+    expect(q('channel-lead').textContent).toBe('Prowadzi: Small');
   });
 
   it('tells members of one name apart by their files, in the dialog and in the header', async () => {
     directory.setCatalogAgents([agent('Lead'), { ...agent('Helper'), agentRef: 'unimux:reviewer' }, { ...agent('Helper'), agentRef: 'unimux:tester' }]);
     await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose: vi.fn() });
-    expect(['reviewer', 'tester'].map((name) => q(`channel-member-unimux-${name}`).closest('label')?.textContent ?? q(`channel-member-unimux-${name}`).getAttribute('aria-label')))
+    expect(['reviewer', 'tester'].map((name) => q(`channel-member-unimux-${name}`).textContent))
       .toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
     await mounted!.unmount();
     chat.channels.requests.mockResolvedValue([request()]);
@@ -236,7 +227,7 @@ describe('the channels of a project', () => {
     chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
     const onClose = vi.fn();
     await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose });
-    expect(q('channel-member-unimux-reviewer').getAttribute('aria-checked')).toBe('true');
+    expect(q('channel-member-unimux-reviewer').getAttribute('aria-pressed')).toBe('true');
     await click(q('channel-save'));
     expect(q('dialog-channel').textContent).toContain('nie ma już agenta tester');
     expect(onClose).not.toHaveBeenCalled();
@@ -270,6 +261,15 @@ describe('the header of a channel', () => {
     expect(q('conductor-correct')).toBeNull();
   });
 
+  it('opens the chat of a member from its name, once it has one', async () => {
+    await upsert(LEAD, thread('rev', 'unimux:reviewer'));
+    await show(view.ConductorHeader, { thread: LEAD });
+    expect(q('conductor-header-c').getAttribute('aria-label')).toBe('Grupa: Team');
+    expect([q('conductor-open-unimux-reviewer').tagName, q('conductor-open-unimux-tester')]).toEqual(['BUTTON', null]);
+    await click(q('conductor-open-unimux-reviewer'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('rev');
+  });
+
   it('calls a member of another channel by the name of its agent, not by its thread', async () => {
     chat.channels.requests.mockResolvedValue([request({ routedTo: ['thread:rev', 'thread:kept'], queued: [], tasks: { 'thread:rev': 't1', 'thread:kept': 't2' } })]);
     await upsert(LEAD, thread('rev', 'unimux:reviewer', { channelId: 'd' }), thread('kept', 'user:ala', { channelId: 'd', archived: true }));
@@ -284,7 +284,7 @@ describe('the header of a channel', () => {
   it('says that a request waits for the user since unimux was closed', async () => {
     chat.channels.requests.mockResolvedValue([request({ held: true })]);
     await show(view.ConductorHeader, { thread: LEAD });
-    expect(q('conductor-held').textContent).toBe('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.');
+    expect(q('conductor-held').textContent).toBe('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tej grupie, a praca ruszy dalej.');
     chat.channels.requests.mockResolvedValue([request()]);
     await emit('chat:conductor', 'c');
     expect(q('conductor-held')).toBeNull();

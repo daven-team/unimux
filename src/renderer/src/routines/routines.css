@@ -1,4 +1,4 @@
-/* Orchestration: the head of a channel's chat, the dialog of a channel and the card
+/* Orchestration: the head of the chat of a group, the dialog of a group and the card
    of a worktree that stayed. */
 
 .conductor-head { display: flex; flex: none; flex-direction: column; gap: var(--space-4); box-sizing: border-box; max-height: 45%; padding: var(--space-4) var(--space-7); border-bottom: 1px solid var(--border-subtle); overflow-y: auto; }
@@ -14,6 +14,8 @@
 .conductor-work { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .conductor-work__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
 .conductor-member { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.conductor-member__open.ui-button { height: auto; min-height: var(--control-h-sm); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-pill); }
+.conductor-member__open > .ui-button__label { display: flex; min-width: 0; }
 .conductor-member__name { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .conductor-work__name { min-width: 0; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .conductor-work__state { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
@@ -26,10 +28,18 @@
 .conductor-reroute__note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 
 .channel-form { display: flex; flex-direction: column; gap: var(--space-5); }
-.channel-form__about { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
-.channel-form__members { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; max-height: 200px; margin: 0; padding: 0; border: 0; overflow-y: auto; }
-.channel-form__members > legend { margin-bottom: var(--space-2); padding: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
-.channel-form .channel-form__number { width: 88px; }
+.channel-form__note { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.channel-form__faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: var(--space-2); max-height: min(280px, 40vh); overflow-y: auto; }
+.channel-form__face.ui-button { height: auto; padding: var(--space-4) var(--space-2) var(--space-3); border-radius: var(--radius-lg); font-size: var(--text-sm); }
+.channel-form__face.ui-button[aria-pressed='true'] { background-color: var(--accent-soft); color: var(--text-primary); }
+.channel-form__face > .ui-button__label { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); width: 100%; }
+.channel-form__picture { position: relative; display: inline-flex; --avatar-ground: var(--surface-popover); }
+.channel-form__check { position: absolute; right: -4px; bottom: -4px; display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: var(--accent); color: var(--text-on-accent); }
+.channel-form__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As high without the row, so that the buttons under it stay where they are. */
+.channel-form__lead { display: flex; align-items: center; min-height: var(--control-h-sm); }
+.channel-form__lead > .ui-button { margin-left: calc(-1 * var(--space-4)); }
+.channel-form__lead > .ui-button:disabled { opacity: 1; }
 
 .chat-view > .worktree-card { flex: none; margin: var(--space-5) var(--space-7) 0; }
 .worktree-card { overflow-wrap: anywhere; }

@@ -24,13 +24,17 @@ import './routines.css';
 function MemberBadge({ member, name, thread }: { member: string; name: string; thread: ChatThread | undefined }) {
   const agent = useMemberAgent(member);
   const threads = thread ? [thread] : [];
-  return (
+  const face = (
     <span className="conductor-member">
-      {agent && <AgentAvatar agent={agent} mood={moodOf(threads, agent)} size="xs" />}
+      {agent && <AgentAvatar agent={agent} mood={moodOf(threads, agent)} />}
       <span className="conductor-member__name" title={name}>{name}</span>
       <StatusMark status={agentStatus(threads)} threads={threads} />
     </span>
   );
+  // The first message to the group gives the members their chats.
+  return thread
+    ? <Button className="conductor-member__open" variant="ghost" size="sm" testId={`conductor-open-${agentRefSlug(member)}`} onClick={() => openThread(thread.id)}>{face}</Button>
+    : face;
 }
 
 /** Sends the request to other members than the text or the lead chose. */
@@ -191,7 +195,7 @@ function RequestCard({ heir, ...props }: RequestProps & { heir: RefObject<HTMLBu
   }, [heir]);
   return (
     <Card testId={`conductor-request-${request.id}`} className="conductor-request" title={<span title={request.text}>{ownWords(request.text)}</span>}>
-      {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tym kanale, a praca ruszy dalej.')}</p>}
+      {request.held && !request.done && <p className="conductor-request__held" data-testid="conductor-held">{tr('unimux został zamknięty, zanim ta prośba się skończyła. Napisz w tej grupie, a praca ruszy dalej.')}</p>}
       <ul ref={members} className="conductor-request__members">
         {requestMembers(request).map((member) => {
           const task = tasks.find((t) => t.id === request.tasks[member]);
@@ -219,8 +223,8 @@ function LeadHeader({ channel, thread }: { channel: ConductorChannel; thread: Ch
   // Those still going on and the last one, the newest first.
   const shown = requests.filter((r) => !r.done || r === last).reverse();
   return (
-    <section className="conductor-head" aria-label={tr('Kanał: {name}', { name: channel.name })} data-testid={`conductor-header-${channel.id}`}>
-      <ul className="conductor-head__members" aria-label={tr('Członkowie')} data-testid="conductor-members">
+    <section className="conductor-head" aria-label={tr('Grupa: {name}', { name: channel.name })} data-testid={`conductor-header-${channel.id}`}>
+      <ul className="conductor-head__members" aria-label={tr('Agenci')} data-testid="conductor-members">
         {channel.memberAgentRefs.map((ref) => <li key={ref}><MemberBadge member={ref} name={nameOf(ref)} thread={threadOf(ref)} /></li>)}
       </ul>
       {last && (
@@ -258,8 +262,8 @@ function MemberHeader({ channel }: { channel: ConductorChannel }) {
   const { tr } = useI18n();
   return (
     <div className="conductor-head conductor-head--member" data-testid={`conductor-header-${channel.id}`}>
-      <span className="conductor-head__line">{tr('Kanał: {name}', { name: channel.name })}</span>
-      <Button size="sm" variant="ghost" testId="conductor-open" onClick={() => void openChannel(channel)}>{tr('Pokaż kanał')}</Button>
+      <span className="conductor-head__line">{tr('Grupa: {name}', { name: channel.name })}</span>
+      <Button size="sm" variant="ghost" testId="conductor-open" onClick={() => void openChannel(channel)}>{tr('Pokaż grupę')}</Button>
     </div>
   );
 }
