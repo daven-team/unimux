@@ -499,15 +499,17 @@ function usePlaceholder(name: string, card: FieldCard | null): string {
   return name ? tr('Napisz do: {name}', { name: visibleText(name) }) : tr('Napisz wiadomość');
 }
 
-/** The field of a group: what begins with the name of a member goes to that one. */
-function GroupBox({ channelId, card = null, ...props }: MessageBoxProps & { channelId: string }) {
+/** The field of a group: what begins with the name of a member goes to that one. In the chat of a member every message is for the member. */
+function GroupBox({ channelId, agentRef, card = null, ...props }: MessageBoxProps & { channelId: string; agentRef: string }) {
   const { tr } = useI18n();
-  const ref = useChannel(channelId)?.memberAgentRefs[0];
+  const channel = useChannel(channelId);
+  const isOfMember = channel !== null && channel.leadAgentRef !== agentRef;
+  const ref = channel?.memberAgentRefs[0];
   const nameOf = useMemberName();
   // Only a name in one word can be told apart from the message behind it.
   const shown = ref === undefined ? '' : nameOf(ref);
   const name = ref !== undefined && /\s/.test(shown) ? agentName(ref) : shown;
-  return <MessageBox {...props} card={card} isInChannel placeholder={card || !name ? props.placeholder : tr('Napisz do grupy albo do jednej osoby: @{name}', { name: visibleText(name) })} />;
+  return <MessageBox {...props} card={card} isInChannel={!isOfMember} placeholder={card || !name || isOfMember ? props.placeholder : tr('Napisz do grupy albo do jednej osoby: @{name}', { name: visibleText(name) })} />;
 }
 
 function ThreadComposer({ threadId }: { threadId: string }) {
@@ -586,7 +588,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
       <HeldHint threadId={threadId} card={card} />
-      {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} />}
+      {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
     </div>
   );
 }

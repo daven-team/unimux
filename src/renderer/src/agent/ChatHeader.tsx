@@ -107,7 +107,7 @@ interface HeadProps {
   agentRef: string;
   provider?: ProviderId;
   thread?: ChatThread;
-  /** The title, or the field to change it; nothing while there is none. */
+  /** The title, or the field to change it; nothing while there is none, or while it only says the name of the agent once more (the chat of a member of a group). */
   title: ReactNode;
   chip: ReactNode;
   model: ReactNode;
@@ -192,6 +192,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
     if (isOwnModel && reported) rememberOwnDefault(thread.provider, reported, thread.updatedAt);
   }, [thread.provider, isOwnModel, reported]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isRenaming, setRenaming] = useState(false);
+  const { name } = useAgent(thread.agentRef, thread.provider);
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const items = (): MenuItem[] => [
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
@@ -224,7 +225,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
             }}
           />
         )
-        : thread.title && <h2 className="chat-head__title" title={thread.title}>{thread.title}</h2>}
+        : thread.title && thread.title !== name && <h2 className="chat-head__title" title={thread.title}>{thread.title}</h2>}
       chip={<FullAccessChip permission={permission} />}
       model={<ThreadModel form="pill" thread={thread} openKey={thread.id} onChange={(choice) => void chooseThreadModel(thread, choice)} />}
       menu={<>{actions}<MoreButton items={items} /></>}

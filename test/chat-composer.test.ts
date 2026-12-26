@@ -397,6 +397,16 @@ describe('composer of a thread', () => {
     await vi.waitFor(() => expect(field().placeholder).toBe('Write to the group or to one of them: @reviewer'));
   });
 
+  it('writes to the member alone in the chat of a member of a group', async () => {
+    await act(async () => listeners['chat:threads']({ upserts: [{ ...thread(threadId), channelId: 'ch' }], removed: [] }));
+    const list = vi.fn(async () => [{ id: 'ch', name: 'Team', projectId: 'p', leadAgentRef: 'builtin:codex', memberAgentRefs: ['builtin:claude', 'project:p:reviewer'], maxParallel: 1, maxAutoAssignmentsPerRequest: 1 }]);
+    Object.assign(window.mc.chat, { channels: { list } });
+    await mounted.unmount();
+    mounted = await mount(element({ threadId }));
+    await act(async () => { await list.mock.results[0].value; });
+    expect(field().placeholder).toBe('Write to Claude Code');
+  });
+
   it('sends later with Cmd on macOS, where Ctrl+Enter sends at once', async () => {
     Object.assign(window.mc, { platform: 'darwin' });
     try {
@@ -791,6 +801,19 @@ describe('a pasted picture', () => {
     expect(q('chat-unseen')).toBeNull();
     await press(field(), 'Enter');
     expect(send.mock.calls).toEqual([[threadId, input('@codex look', [expect.objectContaining({ kind: 'image' })]), 'steer']]);
+  });
+
+  it('is held back in the chat of a member of a group, whose mentions go to nobody else', async () => {
+    await act(async () => listeners['chat:threads']({ upserts: [{ ...thread(threadId), channelId: 'c' }], removed: [] }));
+    const list = vi.fn(async () => [{ id: 'c', name: 'Team', projectId: 'p', leadAgentRef: 'builtin:codex', memberAgentRefs: ['builtin:claude'], maxParallel: 1, maxAutoAssignmentsPerRequest: 1 }]);
+    Object.assign(window.mc.chat, { channels: { list } });
+    await mounted.unmount();
+    mounted = await mount(element({ threadId }));
+    await act(async () => { await list.mock.results[0].value; });
+    await push({ type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:\\wt', capabilities: { ...caps, images: false } });
+    await write('@codex look');
+    await paste([shot()]);
+    expect(q('chat-unseen')).not.toBeNull();
   });
 
   it('comes back with a message that was refused', async () => {

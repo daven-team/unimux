@@ -123,6 +123,13 @@ beforeEach(async () => {
 afterEach(() => mounted.unmount());
 
 describe('header of a thread', () => {
+  it('says the name of an agent once when its chat is called the same, as that of a member of a group is', async () => {
+    await show({ title: 'Claude Code' });
+    expect(q('chat-header').querySelector('h2')).toBeNull();
+    await pick('chat-header-menu', 'chat-rename');
+    expect((q('chat-rename-field') as HTMLInputElement).value).toBe('Claude Code');
+  });
+
   it('shows the face and the name of any agent, the title of the chat in grey behind it, and nothing technical', async () => {
     await show({ costUsd: 1.84 });
     expect(q('chat-agent').textContent).toBe('Claude Code');
