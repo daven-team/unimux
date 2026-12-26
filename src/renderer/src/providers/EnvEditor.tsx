@@ -149,7 +149,7 @@ export function EnvEditor({ id, secretNames = [], keyName = null, isKeySaved = f
 
   const confirm = useConfirm();
   const [removingKey, setRemovingKey] = useState(false);
-  /** The gateway gets no key then, as its preset has it. */
+  /** The gateway gets no key then, as its preset has it. `onRemoveKey` has written that empty one already. */
   const removeKey = async () => {
     if (!keyName || !(await confirm(removalQuestion(tr)))) return;
     setRemovingKey(true);
@@ -157,7 +157,6 @@ export function EnvEditor({ id, secretNames = [], keyName = null, isKeySaved = f
     setRemovingKey(false);
     if (!ok) { toast({ tone: 'danger', text: tr('Nie udało się usunąć klucza. Spróbuj ponownie.') }); return; }
     change((list) => (list.some((row) => row.name.toUpperCase() === keyName) ? list : [...list, ...withKeys([{ name: keyName, value: '', secret: false }])]));
-    savePlain();
   };
 
   /** Leaving a row saves it; moving between its own fields does not. */
