@@ -12,7 +12,7 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), instal
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let react: any; let store: any; let row: any; let toastRows: any;
+let react: any; let store: any; let row: any; let toastRows: any; let clearToasts: any;
 let view: Mounted | null = null;
 
 beforeAll(async () => {
@@ -25,7 +25,7 @@ beforeAll(async () => {
   react = await import('react');
   store = await load('store');
   row = await load('components/SettingRow');
-  ({ toastRows } = await load('ui/Toast'));
+  ({ toastRows, clearToasts } = await load('ui/Toast'));
 }, 60_000);
 
 const settings = () => store.getS().settings;
@@ -39,7 +39,7 @@ async function show(path: string, name: string, section: string): Promise<HTMLEl
 }
 const old = (box: Element) => box.querySelectorAll('.btn, .setting-switch, .muted, .input, .select, input[type=checkbox], input[type=number]').length;
 
-beforeEach(() => set({}));
+beforeEach(() => { clearToasts(); return set({}); });
 afterEach(async () => { await view?.unmount(); view = null; });
 
 describe('Settings sections on the primitives', () => {
@@ -65,6 +65,21 @@ describe('Settings sections on the primitives', () => {
     await set({ fontSize: 17 });
     expect(setFontSize.mock.calls).toEqual([['a', 17]]);
     await act(async () => store.update((s: any) => ({ ...s, projects: [] })));
+  });
+
+  it('a setting that could not be saved has its old value again and is offered once more', async () => {
+    await set({ fontSize: 14 });
+    const { mc } = window as any;
+    const save = mc.applyStateEdit;
+    mc.applyStateEdit = () => Promise.reject(new Error('disk'));
+    try { await set({ fontSize: 18 }); } finally { mc.applyStateEdit = save; }
+    expect(settings().fontSize).toBe(14);
+    const { text, action } = toastRows().at(-1);
+    expect([text, action.label]).toEqual(['Nie udało się zapisać.', 'Ponów']);
+    // What was changed meanwhile stays.
+    await set({ scrollbackLines: 5000 });
+    await act(async () => action.onClick());
+    expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
   });
 
   it('Ogólne: the language and the version with its one button', async () => {
