@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderView } from '../src/shared/providers';
-import { defaultState, updateProviderPrefs, updateSettings } from '../src/shared/state';
+import { defaultState, normalizeState, updateProviderPrefs, updateSettings } from '../src/shared/state';
 import { axeViolations, blur, mount, typeInto } from './helpers/dom';
 
 const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): ProviderView =>
@@ -223,6 +223,20 @@ describe('provider detail page', () => {
     await fill('provider-binary-path', '');
     await blur(find('provider-binary-path'));
     expect(settings().providers.gemini).toEqual({ updatesBy: 'cli', defaultModel: 'gemini-3-pro' });
+    await unmount();
+  });
+
+  it('shows "no choice" once, and keeps a long window hidden over a restart', async () => {
+    const models = [{ id: 'default', label: 'Default' }, { id: 'opus', label: 'Opus' }, { id: 'opus[1m]', label: 'Opus (1M context)' }];
+    mc.chat = { models: () => Promise.resolve({ source: 'live', models }) };
+    const { container, unmount } = await openDetail('claude');
+    const boxes = [...container.querySelectorAll<HTMLElement>('.providers-models [role="checkbox"]')];
+    expect(container.querySelector('.providers-models')!.textContent).toBe('OpusOpus (1M context)');
+    await click('provider-model');
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['Domyślny model dostawcy', 'Opus', 'Opus (1M context)']);
+    await act(async () => (document.querySelectorAll('[role="option"]')[0] as HTMLElement).click());
+    await act(async () => boxes[1].click());
+    expect(normalizeState(JSON.parse(JSON.stringify(store.getS())))!.settings.providers!.claude.hiddenModels).toEqual(['opus[1m]']);
     await unmount();
   });
 

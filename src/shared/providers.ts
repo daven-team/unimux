@@ -197,7 +197,6 @@ const MAX_BINARY_PATH = 1024;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isEnvName = (v: string): boolean => ENV_NAME.test(v);
-const isModelName = (v: unknown): v is string => typeof v === 'string' && MODEL_NAME.test(v);
 export const isProviderKey = (v: unknown): v is ProviderId => typeof v === 'string' && PROVIDER_KEY.test(v);
 export const isChatModel = (v: unknown): v is string => typeof v === 'string' && CHAT_MODEL.test(v);
 export const isEffort = (v: unknown): v is string => typeof v === 'string' && EFFORT.test(v);
@@ -209,7 +208,7 @@ function normalizePrefs(id: string, raw: Record<string, unknown>): ProviderPrefs
   if (isChatModel(raw.defaultModel)) out.defaultModel = raw.defaultModel;
   if (isEffort(raw.defaultEffort)) out.defaultEffort = raw.defaultEffort;
   if (Array.isArray(raw.hiddenModels)) {
-    const hidden = [...new Set(raw.hiddenModels.filter(isModelName))].slice(0, MAX_HIDDEN_MODELS);
+    const hidden = [...new Set(raw.hiddenModels.filter(isChatModel))].slice(0, MAX_HIDDEN_MODELS);
     if (hidden.length) out.hiddenModels = hidden;
   }
   if (typeof raw.binaryPath === 'string') {

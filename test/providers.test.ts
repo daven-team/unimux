@@ -29,7 +29,7 @@ describe('provider ids and prefs', () => {
   });
   it('lets the chats of a provider begin with the long window of a model, and no cell', () => {
     const kept = (defaultModel: string) => normalizeProviderPrefsMap({ claude: { defaultModel, hiddenModels: ['opus[1m]'] } }, [])!.claude;
-    expect(kept('opus[1m]')).toEqual({ defaultModel: 'opus[1m]' });
+    expect(kept('opus[1m]')).toEqual({ defaultModel: 'opus[1m]', hiddenModels: ['opus[1m]'] });
     for (const bad of ['opus[1m]x', '[1m]', 'opus[1 m]', '-c']) expect(kept(bad).defaultModel, bad).toBeUndefined();
     expect(JSON.parse(JSON.stringify(normalizeState({ version: 1, projects: [], settings: { defaultModel: 'opus[1m]' } })!.settings))).not.toHaveProperty('defaultModel');
   });

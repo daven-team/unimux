@@ -35,12 +35,7 @@ pub(super) fn is_provider_key(key: &str) -> bool {
         && b[1..].iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-/// `/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/`
-fn is_model_name(v: &Value) -> bool {
-    v.as_str().is_some_and(is_model_str)
-}
-
-/// [`is_chat_model`] without the size in brackets, which 1.2.8 refuses for cells.
+/// `/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/`: [`is_chat_model`] without the size in brackets, which 1.2.8 refuses for cells.
 fn is_model_str(s: &str) -> bool {
     !s.contains('[') && is_chat_model(s)
 }
@@ -73,7 +68,7 @@ fn normalize_prefs(id: &str, raw: &Map<String, Value>) -> Value {
     }
     if let Some(list) = raw.get("hiddenModels").and_then(Value::as_array) {
         let mut hidden: Vec<Value> = Vec::new();
-        for m in list.iter().filter(|m| is_model_name(m)) {
+        for m in list.iter().filter(|m| m.as_str().is_some_and(is_chat_model)) {
             if !hidden.contains(m) {
                 hidden.push(m.clone());
             }
@@ -342,13 +337,13 @@ mod tests {
     }
     /// A chat takes the long window of a Claude model, a cell never does.
     #[test]
-    fn a_provider_keeps_a_model_with_a_long_window_and_hides_none() {
+    fn a_provider_keeps_and_hides_a_model_with_a_long_window() {
         let of = |model: &str| {
-            normalize_providers(Some(&json!({ "p1": { "defaultModel": model, "hiddenModels": ["opus[1m]", "m"] } })), None)
+            normalize_providers(Some(&json!({ "p1": { "defaultModel": model, "hiddenModels": ["opus[1m]", "m", "x["] } })), None)
         };
-        assert_eq!(of("opus[1m]"), Some(json!({ "p1": { "defaultModel": "opus[1m]", "hiddenModels": ["m"] } })));
+        assert_eq!(of("opus[1m]"), Some(json!({ "p1": { "defaultModel": "opus[1m]", "hiddenModels": ["opus[1m]", "m"] } })));
         for bad in ["opus[1m]x", "[1m]", "opus[1 m]", "-c"] {
-            assert_eq!(of(bad), Some(json!({ "p1": { "hiddenModels": ["m"] } })), "{bad}");
+            assert_eq!(of(bad), Some(json!({ "p1": { "hiddenModels": ["opus[1m]", "m"] } })), "{bad}");
         }
     }
 

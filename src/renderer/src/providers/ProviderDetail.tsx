@@ -23,13 +23,19 @@ import { startProviderUpdate } from './updates';
 
 const NO_SECRETS: readonly string[] = [];
 
+/** The name under which Claude lists "no choice": it is no model, and the list has an entry of its own for that. */
+const NO_CHOICE = 'default';
+
 /** The models the provider reported, once Agent mode can list them (plan 05 adds `mc.chat`); null = no list. */
 function useModels(id: ProviderId, wanted: boolean): ModelInfo[] | null {
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   useEffect(() => {
     let alive = true;
     const chat = (window.mc as { chat?: { models?(id: ProviderId): Promise<ModelList> } }).chat;
-    if (wanted) void chat?.models?.(id).then(({ models: list }) => { if (alive) setModels(list.length ? list : null); }).catch(() => undefined);
+    if (wanted) void chat?.models?.(id).then(({ models: all }) => {
+      const list = all.filter((m) => m.id !== NO_CHOICE);
+      if (alive) setModels(list.length ? list : null);
+    }).catch(() => undefined);
     return () => { alive = false; };
   }, [id, wanted]);
   return models;
