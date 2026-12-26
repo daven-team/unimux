@@ -15,7 +15,7 @@ use windows::core::{BSTR, Error, IUnknown, Result, implement};
 use windows_core::IUnknownImpl;
 
 use super::life::Kind;
-use super::view::{CardState, DockView, IslandView};
+use super::view::{CardState, DockView, IslandView, Seat};
 
 /// One line of what a window says. With a `word` it is a button, and that is what the page says at a click.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,16 +32,26 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
     match kind {
         Kind::Dock => {
             let Ok(view) = serde_json::from_value::<DockView>(view.clone()) else { return all };
+            let seat = |seat: &Seat| button(&seat.label, json!({ "what": "open", "key": seat.key }));
             if view.tucked {
+                all.extend(view.seats.iter().filter(|one| view.peek.as_ref() == Some(&one.key)).map(seat));
                 return all;
             }
-            all.extend(view.seats.iter().map(|seat| button(&seat.label, json!({ "what": "open", "key": seat.key }))));
+            if let Some(note) = &view.note {
+                all.push(text(note.text.clone()));
+                all.extend(note.hide.iter().map(|hide| button(hide, json!({ "what": "hide" }))));
+                if note.alone {
+                    return all;
+                }
+            }
+            all.extend(view.seats.iter().map(seat));
             if view.more > 0 {
                 let name = view.labels.more.unwrap_or_else(|| format!("+{}", view.more));
-                all.push(button(&name, json!({ "what": "menu" })));
+                all.push(button(&name, json!({ "what": "more" })));
             }
             all.extend(view.terminals.iter().map(|t| button(&t.label, json!({ "what": "terminals" }))));
             all.push(button(&view.labels.plus, json!({ "what": "new" })));
+            all.push(button(&view.labels.menu, json!({ "what": "menu" })));
         }
         Kind::Island => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
@@ -260,10 +270,13 @@ mod tests {
         let views = &fixture()["dock"];
         let all = parts(Kind::Dock, &views["agents"]);
         let seats = ["Claude Code, pracuje", "Codex, czeka na zgodę", "Recenzent, 2 nowe odpowiedzi"];
-        assert_eq!(names(&all), [seats.as_slice(), &["Terminale: 1 czeka, 2 pracują", "Nowy czat"]].concat());
+        assert_eq!(names(&all), [seats.as_slice(), &["Terminale: 1 czeka, 2 pracują", "Nowy czat", "Więcej"]].concat());
         assert_eq!(all[1].word, Some(json!({ "what": "open", "key": "2" })));
         assert!(all.iter().all(|part| dock_word(&part.word.as_ref().unwrap().to_string()).is_some()));
         assert!(parts(Kind::Dock, &views["tucked"]).is_empty());
+        assert_eq!(names(&parts(Kind::Dock, &views["peek"])), ["Recenzent czeka na Ciebie, +1"], "only who looks out");
+        assert_eq!(names(&parts(Kind::Dock, &views["first"]))[..2], ["Twoi agenci są też tutaj", "Ukryj dok"]);
+        assert_eq!(names(&parts(Kind::Dock, &views["hidden"])), ["Dok jest ukryty. Pokażesz go w menu Widok."]);
     }
 
     #[test]

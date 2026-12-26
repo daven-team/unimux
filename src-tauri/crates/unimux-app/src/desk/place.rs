@@ -58,6 +58,25 @@ pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f6
     Some(Place { x, y, width, height, scale, screen: monitor.bounds })
 }
 
+/// Where a dock that follows the pointer goes: the screen under it and the nearer side edge of that screen, so it is always at
+/// an edge. `at` in pixels; `grab`: how far down the dock it was taken, 0 to 1; `height` in DIP.
+pub fn dragged(monitors: &[Monitor], at: (f64, f64), grab: f64, height: f64, choice: &DockChoice) -> Option<DockChoice> {
+    let away = |monitor: &&Monitor| {
+        let b = &monitor.bounds;
+        let beside = |v: f64, from: f64, to: f64| (from - v).max(v - to).max(0.0);
+        beside(at.0, b.x, b.right() - 1.0) + beside(at.1, b.y, b.bottom() - 1.0)
+    };
+    let monitor = monitors.iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+    let work = monitor.work_area;
+    let edge = if at.0 < work.x + work.width / 2.0 { Edge::Left } else { Edge::Right };
+    let height = height * monitor.scale;
+    let free = work.height - height;
+    let offset = if free > 0.0 { ((at.1 - grab * height - work.y) / free).clamp(0.0, 1.0) } else { 0.5 };
+    // On the main screen it stays with the main screen, whichever that is.
+    let screen = (!monitor.primary).then(|| monitor.name.clone());
+    Some(DockChoice { screen, edge, offset, ..choice.clone() })
+}
+
 /// The island at the top of the free area of the main screen.
 pub fn island(monitors: &[Monitor], (width, height): (f64, f64)) -> Option<Place> {
     let monitor = primary(monitors)?;
@@ -142,6 +161,27 @@ mod tests {
         let top = [monitor("A", [0.0, 0.0, 1920.0, 1080.0], [0.0, 48.0, 1920.0, 1032.0], 1.0)];
         assert_eq!(at(dock(&top, &chosen(None, Edge::Right, 0.0), SIZE)), [1864, 48, 56, 276]);
         assert_eq!(at(island(&top, (440.0, 380.0))), [740, 48, 440, 380]);
+    }
+
+    #[test]
+    fn a_dragged_dock_stays_under_the_pointer_at_the_nearer_edge_of_its_screen() {
+        let screens = two(1.5);
+        let drag = |at, grab| dragged(&screens, at, grab, SIZE.1, &DockChoice::default()).unwrap();
+        // Taken in its middle on the main screen: the middle of the dock is where the pointer is.
+        let choice = drag((1500.0, 400.0), 0.5);
+        assert_eq!((choice.screen.as_deref(), choice.edge), (None, Edge::Right));
+        let [x, y, width, height] = at(dock(&screens, &choice, SIZE));
+        assert_eq!((x + width, y + height / 2), (1920, 400));
+        // Over to the other screen with another scale, to its left edge.
+        let choice = drag((-2300.0, 0.0), 0.1);
+        assert_eq!((choice.screen.as_deref(), choice.edge), (Some("B"), Edge::Left));
+        let [x, y, _, height] = at(dock(&screens, &choice, SIZE));
+        assert_eq!((x, height), (-2560, 276));
+        assert!((f64::from(y) + 27.6).abs() < 1.0, "{y}");
+        // Pulled out of every screen it stays on the nearest.
+        let choice = drag((2500.0, 5000.0), 0.0);
+        assert_eq!((choice.screen, choice.edge, choice.offset), (None, Edge::Right, 1.0));
+        assert!(dragged(&[], (0.0, 0.0), 0.0, 1.0, &DockChoice::default()).is_none());
     }
 
     #[test]

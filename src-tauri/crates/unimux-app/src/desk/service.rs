@@ -2,7 +2,7 @@
 //! limits at most every 100 ms, asks the models what the dock and the island show, gives that to [`super::life`] and runs the
 //! orders it gets back. It never starts the chat service, and makes nothing while there is nothing to show.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,12 +10,15 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
-use unimux_chat::{ChatThread, LimitWindow};
+use unimux_catalog::AgentScope;
+use unimux_chat::conductor::agent_name;
+use unimux_chat::{ChatThread, LimitWindow, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
 use unimux_platform::taskbar::TaskbarCounts;
 
+use super::faces;
 use super::store::{Behaviour, DeskStore};
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
@@ -33,6 +36,21 @@ pub struct Agent {
     pub provider: String,
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// How it is drawn: its character and its colour as `#rrggbb`.
+    pub face: String,
+    pub shade: String,
+    /// It comes with its provider.
+    pub is_built_in: bool,
+    /// Where its file is, to tell two of one name apart.
+    pub place: Option<String>,
+}
+
+/// An agent in a terminal that works or waits, its alerts on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code, reason = "read by the dock")]
+pub struct BusyCell {
+    pub id: String,
+    pub waits: bool,
 }
 
 /// Everything the models know. Open requests are in the chats (`asks`, `needs_you`).
@@ -46,6 +64,9 @@ pub struct Facts {
     pub threads: Vec<ChatThread>,
     pub agents: Vec<Agent>,
     pub terminals: TaskbarCounts,
+    pub cells: Vec<BusyCell>,
+    /// The chats a window with the keyboard shows.
+    pub watched: HashSet<ThreadId>,
     pub limits: BTreeMap<String, Vec<LimitWindow>>,
     /// A window of unimux has the keyboard.
     pub is_in_front: bool,
@@ -57,7 +78,13 @@ pub struct Facts {
 #[allow(dead_code, reason = "made by the dock and the island")]
 pub enum Deed {
     Open(NoticeTarget),
+    /// In the main window, also when the small chat could show it.
+    Main(NoticeTarget),
     Behave(Value),
+    /// A menu of the system at the pointer; `None`: a line.
+    Menu(Vec<Option<String>>),
+    /// The dock follows the pointer until its button is up.
+    Drag,
 }
 
 /// Opens what waits: the one door of the dock, the island and the small chat. The main window for now.
@@ -72,6 +99,8 @@ pub fn open_attention(ctx: &AppContext, target: &NoticeTarget) {
 enum Note {
     /// Something of the app changed.
     Changed,
+    /// Agents or projects may have changed: their files are read again.
+    Agents,
     /// What the small chat knows may have changed.
     ChatState,
     MainShown,
@@ -120,6 +149,12 @@ impl DeskService {
         self.note(Note::Changed);
     }
 
+    /// The same about the agents.
+    pub fn agents_changed(&self) {
+        self.note(Note::Agents);
+        self.note(Note::Changed);
+    }
+
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
     pub fn main_shown(&self) {
         self.note(Note::MainShown);
@@ -164,43 +199,102 @@ fn is_available(ctx: &AppContext) -> bool {
 }
 
 /// Everything of [`Facts`] as it is now. Looks at nothing that is not there yet: no chat service, no list of agents is made
-/// for it.
+/// for it. `agents`: as they were read before; `None` reads their files.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
+fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Option<Vec<Agent>>) -> Facts {
     let chat = crate::chat_wiring::chat_if_running(ctx);
-    let agent = |entry: unimux_catalog::AgentEntry| {
-        let name = crate::catalog_wiring::name_of_agent(ctx, &entry.agent_ref);
-        let fields = entry.def.unimux.unwrap_or_default();
-        let provider = fields.provider.unwrap_or_else(|| "claude".into());
-        Agent { agent_ref: entry.agent_ref, name, provider, icon: fields.icon, color: fields.color }
-    };
     let state = ctx.state.get();
+    let language = state["settings"]["language"].as_str().unwrap_or("en").to_string();
+    let agent = |entry| agent_from(ctx, &state, &language, entry);
+    let taskbar = ctx.os.get().map(|os| &os.taskbar);
+    let cells = taskbar.map(|taskbar| taskbar.busy_cells()).unwrap_or_default();
     Facts {
         now: unimux_core::time::now_ms(),
-        language: state["settings"]["language"].as_str().unwrap_or("en").to_string(),
         threads: chat.as_ref().map(|chat| chat.list(&Default::default())).unwrap_or_default(),
-        agents: ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default(),
-        terminals: ctx.os.get().map(|os| os.taskbar.counts()).unwrap_or_default(),
+        agents: agents.unwrap_or_else(|| {
+            ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default()
+        }),
+        terminals: taskbar.map(|taskbar| taskbar.counts()).unwrap_or_default(),
+        cells: cells.into_iter().map(|(id, waits)| BusyCell { id, waits }).collect(),
+        watched: chat.as_ref().map(|chat| chat.watched()).unwrap_or_default(),
         limits: chat.map(|chat| chat.limits()).unwrap_or_default(),
         is_in_front,
         behaviour,
+        language,
     }
 }
 
-/// What the models are asked with. The app is read again only for a round that `looks` at it; the time, the choices and the
-/// window in front change without it, so they are those of now in every round.
+fn agent_from(ctx: &AppContext, state: &Value, language: &str, entry: unimux_catalog::AgentEntry) -> Agent {
+    let name = crate::catalog_wiring::name_of_agent(ctx, &entry.agent_ref);
+    let is_built_in = entry.scope == AgentScope::Builtin;
+    let project = |id: &str| {
+        let all = state["projects"].as_array()?;
+        all.iter().find(|project| project["id"] == id)?["name"].as_str().map(str::to_string)
+    };
+    let text = |key| unimux_core::i18n::translate(language, key, &[]);
+    let file = agent_name(&entry.agent_ref);
+    let place = match entry.scope {
+        AgentScope::Builtin => None,
+        AgentScope::Unimux => Some("unimux".into()),
+        AgentScope::User => Some(text("Dla mnie")),
+        AgentScope::Project => Some(entry.project_id.as_deref().and_then(project).unwrap_or_else(|| text("Projekt"))),
+    };
+    let place = place.map(|place: String| if file == name { place } else { format!("{file}, {place}") });
+    let fields = entry.def.unimux.unwrap_or_default();
+    let provider = fields.provider.unwrap_or_else(|| "claude".into());
+    let (face, shade) = if is_built_in {
+        let (face, shade) = faces::built_in(&provider);
+        (face, shade.to_string())
+    } else {
+        faces::of_file(&faces::Written {
+            name: file,
+            description: &entry.def.description,
+            icon: fields.icon.as_deref(),
+            color: fields.color.as_deref(),
+            claude_color: entry.def.color.as_deref(),
+        })
+    };
+    Agent {
+        name,
+        provider,
+        icon: fields.icon,
+        color: fields.color,
+        face: face.into(),
+        shade,
+        is_built_in,
+        place,
+        agent_ref: entry.agent_ref,
+    }
+}
+
+/// How much of the app is read again: a chat that writes changes many times a second, the files of the agents hardly ever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Look {
+    Nothing,
+    Chats,
+    Everything,
+}
+
+/// What the models are asked with. The app is read again only as far as `looks` says; the time, the choices and the window in
+/// front change without it, so they are those of now in every round.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn refresh<'a>(
     facts: &'a mut Option<Facts>,
     ctx: &AppContext,
-    looks: bool,
+    looks: Look,
     behaviour: &Behaviour,
     is_in_front: bool,
 ) -> &'a mut Facts {
-    if looks {
-        *facts = None;
-    }
-    let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front));
+    let agents = match looks {
+        Look::Chats => facts.take().map(|facts| facts.agents),
+        Look::Everything => {
+            *facts = None;
+            None
+        }
+        Look::Nothing => None,
+    };
+    let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front, agents));
     facts.now = unimux_core::time::now_ms();
     facts.behaviour = behaviour.clone();
     facts.is_in_front = is_in_front;
@@ -226,6 +320,9 @@ pub fn start(ctx: &Arc<AppContext>) {
     ctx.events.on_event(move |event| match event {
         "chat:threads" | "chat:limits" => noted.note(Note::Changed),
         "state:changed" | "catalog:changed" | "cli:changed" | "providers:signin" | "usage:state" => {
+            if matches!(event, "state:changed" | "catalog:changed") {
+                noted.note(Note::Agents);
+            }
             noted.note(Note::Changed);
             noted.note(Note::ChatState);
         }
@@ -273,10 +370,11 @@ mod run {
     use tauri::{AppHandle, Manager};
     use unimux_platform::screen::Rect;
 
+    use super::super::dock_model::Dock;
     use super::super::life::{Kind, LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
-    use super::super::{dock_model, island_model, native_win};
+    use super::super::{island_model, native_win};
     use super::*;
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
@@ -314,11 +412,13 @@ mod run {
         app: AppHandle,
         ctx: Weak<AppContext>,
         life: Life,
+        dock: Dock,
         began: Instant,
         facts: Option<Facts>,
         /// When the app was looked at last, and whether something changed since.
         looked: Option<Instant>,
         is_stale: bool,
+        are_agents_stale: bool,
         sky: Option<(Instant, Sky)>,
         regions: HashMap<Kind, Region>,
         chat_state: Value,
@@ -331,10 +431,12 @@ mod run {
                 app,
                 ctx,
                 life: Life::default(),
+                dock: Dock::default(),
                 began: Instant::now(),
                 facts: None,
                 looked: None,
                 is_stale: false,
+                are_agents_stale: true,
                 sky: None,
                 regions: HashMap::new(),
                 chat_state: Value::Null,
@@ -358,6 +460,7 @@ mod run {
                 for note in notes {
                     match note {
                         Note::Changed => self.is_stale = true,
+                        Note::Agents => self.are_agents_stale = true,
                         Note::ChatState => self.is_chat_state_due = true,
                         Note::Stop => {
                             for order in self.life.all_gone() {
@@ -396,7 +499,7 @@ mod run {
                 Note::Told(kind, tale) => self.told(ctx, kind, tale),
                 #[cfg(all(windows, feature = "test-bridge"))]
                 Note::Held => {}
-                Note::Changed | Note::ChatState | Note::Stop => {}
+                Note::Changed | Note::Agents | Note::ChatState | Note::Stop => {}
             }
         }
 
@@ -411,6 +514,23 @@ mod run {
                     ctx.crash.warn(&format!("{}: {why}", kind.label()));
                     self.on_ui(move || window::destroy(kind));
                     self.life.died(kind);
+                }
+                Tale::Dragged { x, y, grab } => {
+                    if let (Some(sky), Some(height)) = (self.sky_now(ctx), self.life.dock_height()) {
+                        let choice = ctx.desk.store.behaviour().dock;
+                        self.dock.dragged(&sky.monitors, (f64::from(x), f64::from(y)), grab, height, &choice);
+                    }
+                }
+                Tale::Dropped => {
+                    let deed = self.dock.dropped();
+                    self.run_deed(ctx, kind, deed);
+                }
+                Tale::Picked(row) => {
+                    let mut facts = self.facts.take().unwrap_or_default();
+                    facts.now = unimux_core::time::now_ms();
+                    let deed = self.dock.picked(&facts, row);
+                    self.facts = Some(facts);
+                    self.run_deed(ctx, kind, deed);
                 }
                 Tale::Screens => self.sky = None,
                 Tale::Woke => {
@@ -429,13 +549,14 @@ mod run {
         fn word(&mut self, ctx: &Arc<AppContext>, kind: Kind, word: &str) {
             let now = self.now();
             let facts = self.facts.get_or_insert_default();
+            facts.now = unimux_core::time::now_ms();
             let deed = match kind {
                 Kind::Dock => match dock_word(word) {
                     Some(DockWord::Ready) => {
                         self.life.ready(kind, now);
                         None
                     }
-                    word => word.and_then(|word| dock_model::act(facts, word)),
+                    word => word.and_then(|word| self.dock.act(facts, word)),
                 },
                 Kind::Island => match island_word(word) {
                     Some(IslandWord::Ready) => {
@@ -449,16 +570,42 @@ mod run {
                     word => word.and_then(|word| island_model::act(facts, word)),
                 },
             };
+            self.run_deed(ctx, kind, deed);
+        }
+
+        fn run_deed(&mut self, ctx: &Arc<AppContext>, kind: Kind, deed: Option<Deed>) {
             match deed {
+                // They ask the windows of the app, so not on this thread, which their events wait for.
                 Some(Deed::Open(target)) => {
                     let ctx = ctx.clone();
-                    // It asks the windows of the app, so not on this thread, which their events wait for.
                     tauri::async_runtime::spawn_blocking(move || open_attention(&ctx, &target));
                 }
-                Some(Deed::Behave(patch)) => {
-                    let _ = ctx.desk.store.set(&patch);
+                Some(Deed::Main(target)) => {
+                    let ctx = ctx.clone();
+                    tauri::async_runtime::spawn_blocking(move || ctx.os.get().map(|os| os.open(&target)));
                 }
+                Some(Deed::Behave(patch)) => {
+                    if let Err(why) = ctx.desk.store.set(&patch) {
+                        ctx.crash.warn(&why);
+                    }
+                }
+                Some(Deed::Menu(rows)) => {
+                    #[cfg(feature = "test-bridge")]
+                    if let Some(row) = ctx.desk.test.menu(&rows) {
+                        return ctx.desk.note(Note::Told(kind, Tale::Picked(row)));
+                    }
+                    self.on_ui(move || window::open_menu(kind, rows));
+                }
+                Some(Deed::Drag) => self.on_ui(move || window::drag(kind)),
                 None => {}
+            }
+        }
+
+        /// The desktop as it was seen last, or as it is now.
+        fn sky_now(&mut self, ctx: &AppContext) -> Option<Sky> {
+            match &self.sky {
+                Some((_, sky)) => Some(sky.clone()),
+                None => Some(self.sky(ctx)),
             }
         }
 
@@ -485,7 +632,8 @@ mod run {
 
         /// `looks`: the app too, not only the desktop.
         fn round(&mut self, ctx: &Arc<AppContext>, looks: bool) -> Option<i64> {
-            let behaviour = ctx.desk.store.behaviour();
+            let mut behaviour = ctx.desk.store.behaviour();
+            behaviour.dock = self.dock.choice(&behaviour.dock);
             if looks {
                 self.looked = Some(Instant::now());
             }
@@ -493,20 +641,31 @@ mod run {
                 send_chat_state(ctx, &mut self.chat_state);
             }
             let sky = self.sky(ctx);
-            let reads = looks && std::mem::take(&mut self.is_stale);
+            let reads = match looks && std::mem::take(&mut self.is_stale) {
+                true if std::mem::take(&mut self.are_agents_stale) => Look::Everything,
+                true => Look::Chats,
+                false => Look::Nothing,
+            };
             let facts = refresh(&mut self.facts, ctx, reads, &behaviour, native_win::is_in_front());
+            // The dock says where it went a little longer than it is there.
+            behaviour.dock.on |= self.dock.says_goodbye(facts.now);
             let now = self.began.elapsed().as_millis() as i64;
-            let (orders, next) = self.life.round(now, now - native_win::since_input(), &behaviour, &sky, |dock, island| {
+            let dock = &mut self.dock;
+            let (orders, mut next) = self.life.round(now, now - native_win::since_input(), &behaviour, &sky, |place, island| {
                 #[cfg(all(windows, feature = "test-bridge"))]
                 if let Some(held) = ctx.desk.test.held() {
                     return held;
                 }
-                Views {
-                    dock: dock_model::view(facts, dock),
-                    island: island_model::view(facts, island),
-                    waits: island_model::waits(facts),
-                }
+                let view = dock.view(facts, place);
+                Views { dock: view, island: island_model::view(facts, island), waits: dock.waits() || island_model::waits(facts) }
             });
+            if let Some(due) = self.dock.due() {
+                let at = now + (due - facts.now).max(0);
+                next = Some(next.map_or(at, |next| next.min(at)));
+            }
+            for deed in self.dock.take_deeds() {
+                self.run_deed(ctx, Kind::Dock, Some(deed));
+            }
             for order in orders {
                 self.order(ctx, order);
             }
@@ -579,7 +738,7 @@ mod tests {
     #[test]
     fn a_look_at_the_app_starts_nothing() {
         let (_dir, ctx) = context(DevOverrides::default());
-        let facts = collect(&ctx, Behaviour::default(), false);
+        let facts = collect(&ctx, Behaviour::default(), false, None);
         assert!(ctx.chat.get().is_none() && ctx.catalog.get().is_none());
         assert_eq!((facts.language.as_str(), facts.threads.len(), facts.agents.len()), ("pl", 0, 0));
     }
@@ -589,13 +748,13 @@ mod tests {
     fn the_window_in_front_is_that_of_now_without_a_look_at_the_app() {
         let (_dir, ctx) = context(DevOverrides::default());
         let (mut facts, behaviour) = (None, Behaviour::default());
-        assert!(refresh(&mut facts, &ctx, true, &behaviour, true).is_in_front);
+        assert!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, true).is_in_front);
         facts.as_mut().unwrap().language = "as read before".into();
         for is_in_front in [false, true] {
-            let asked = refresh(&mut facts, &ctx, false, &behaviour, is_in_front);
+            let asked = refresh(&mut facts, &ctx, Look::Nothing, &behaviour, is_in_front);
             assert_eq!((asked.is_in_front, asked.language.as_str()), (is_in_front, "as read before"));
         }
-        assert_eq!(refresh(&mut facts, &ctx, true, &behaviour, false).language, "pl");
+        assert_eq!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, false).language, "pl");
     }
 
     /// The first round finds neither: the main page asks for its chats and agents seconds later, and that is no event.
@@ -627,10 +786,17 @@ mod tests {
         let (_data, ctx, _router) = crate::cells::test_ctx_with(DevOverrides::default(), state);
         let small = super::super::chat_state::read(&ctx);
         let small: Vec<&str> = small["agents"].as_array().unwrap().iter().filter_map(|a| a["agentRef"].as_str()).collect();
-        let facts = collect(&ctx, Behaviour::default(), false);
+        let facts = collect(&ctx, Behaviour::default(), false, None);
         let known: Vec<&str> = facts.agents.iter().map(|agent| agent.agent_ref.as_str()).collect();
+        let known_len = known.len();
         assert!(known.contains(&"project:p1:bada") && known.contains(&"project:p2:bada"), "{known:?}");
         assert_eq!(known, small);
+
+        // A chat that writes changes many times a second: the files of the agents are read again only when they changed.
+        let (mut facts, behaviour) = (Some(facts), Behaviour::default());
+        facts.as_mut().unwrap().agents.truncate(1);
+        assert_eq!(refresh(&mut facts, &ctx, Look::Chats, &behaviour, false).agents.len(), 1);
+        assert_eq!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, false).agents.len(), known_len);
     }
 
     #[test]

@@ -49,6 +49,7 @@ unimux-dashboard.workspace = true
 unimux-catalog.workspace = true
 # 1.3.0 OR-3.3: the routines.
 unimux-routines.workspace = true
+unicode-normalization.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

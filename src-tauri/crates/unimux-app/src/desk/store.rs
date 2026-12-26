@@ -37,7 +37,8 @@ pub enum KeepAwake {
 #[serde(rename_all = "camelCase", default)]
 pub struct DockChoice {
     pub on: bool,
-    pub pins: Vec<String>,
+    /// `None`: nobody pinned anything yet. An empty list: the user wants none.
+    pub pins: Option<Vec<String>>,
     /// The name of the monitor it was dragged to.
     pub screen: Option<String>,
     pub edge: Edge,
@@ -47,7 +48,7 @@ pub struct DockChoice {
 
 impl Default for DockChoice {
     fn default() -> Self {
-        Self { on: true, pins: Vec::new(), screen: None, edge: Edge::default(), offset: 0.5 }
+        Self { on: true, pins: None, screen: None, edge: Edge::default(), offset: 0.5 }
     }
 }
 
@@ -130,7 +131,7 @@ fn stored(rule: &Rule, value: &Value) -> Result<Option<Value>, ()> {
                 }
             }
             all.truncate(MAX_PINS);
-            (!all.is_empty()).then(|| json!(all))
+            Some(json!(all))
         }
         Rule::Share => Some(json!(value.as_f64().filter(|v| (0.0..=1.0).contains(v)).ok_or(())?)),
         Rule::Time => Some(json!(value.as_i64().filter(|v| *v > 0).ok_or(())?)),
@@ -315,6 +316,12 @@ mod tests {
                 "dock": { "pins": ["unimux:a"], "size": 2, "edge": "left", "offset": 0.25 },
             })
         );
+        // Nobody pinned yet, and everything unpinned: the dock tells the two apart.
+        assert_eq!(store.set(&json!({ "dock": { "pins": [] } })).unwrap()["dock"]["pins"], json!([]));
+        assert_eq!(store.behaviour().dock.pins, Some(vec![]));
+        store.set(&json!({ "dock": { "pins": null } })).unwrap();
+        assert_eq!(store.behaviour().dock.pins, None);
+        store.set(&json!({ "dock": { "pins": ["unimux:a"] } })).unwrap();
         // A new start reads the same.
         assert_eq!(DeskStore::new(dir.path()).chosen(), now);
         store.set(&json!({ "dock": null, "background": null })).unwrap();

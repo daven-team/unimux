@@ -1,6 +1,7 @@
 //! unimux on the desktop (Windows): the dock at the edge of the screen, the island at the top and the small chat.
 //!
 //! - [`service`] collects what happens in the app and gives it to [`dock_model`] and [`island_model`], which say what to show.
+//!   [`faces`] draws every agent as the window does.
 //! - [`life`] decides from that when a window is built, shown, hidden and destroyed; [`place`] says where. Both are pure.
 //! - [`window`] is the window of the dock and the island: ours alone, without Tauri (ruling R1). [`outline`] is its shape,
 //!   [`view`] what goes into its page and the words that come out, [`reader`] the same for a screen reader,
@@ -14,6 +15,7 @@ pub mod chat_state;
 pub mod chat_window;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod dock_model;
+mod faces;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod island_model;
 #[cfg_attr(not(windows), allow(dead_code))]

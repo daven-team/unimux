@@ -4,15 +4,54 @@
       "edge": "right",
       "tucked": false,
       "seats": [
-        { "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "working", "name": "Claude Code", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
-        { "key": "2", "face": "robot", "color": "#8cc0d6", "mood": "waiting", "name": "Codex", "state": "permission", "label": "Codex, czeka na zgodę" },
+        { "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "working", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
+        { "key": "2", "face": "robot", "color": "#8cc0d6", "mood": "waiting", "name": "Codex", "provider": "codex", "state": "permission", "label": "Codex, czeka na zgodę" },
         { "key": "3", "face": "owl", "color": "#dda68c", "mood": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
       ],
       "more": 0,
       "terminals": { "waiting": 1, "working": 2, "label": "Terminale: 1 czeka, 2 pracują" },
-      "labels": { "plus": "Nowy czat" }
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
     },
-    "tucked": { "edge": "left", "tucked": true, "seats": [], "more": 3, "terminals": null, "labels": { "plus": "Nowy czat", "more": "Jeszcze 3" } }
+    "tucked": { "edge": "left", "tucked": true, "seats": [], "more": 3, "terminals": null, "labels": { "plus": "Nowy czat", "more": "Anna, Ola, Piotr", "menu": "Więcej" } },
+    "peek": {
+      "edge": "right",
+      "tucked": true,
+      "peek": "2",
+      "seats": [
+        { "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
+        { "key": "2", "face": "owl", "color": "#dda68c", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie, +1" }
+      ],
+      "more": 0,
+      "terminals": null,
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    },
+    "leaving": {
+      "edge": "left",
+      "tucked": true,
+      "leaving": true,
+      "seats": [{ "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "more": 0,
+      "terminals": null,
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    },
+    "first": {
+      "edge": "right",
+      "tucked": false,
+      "seats": [{ "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "more": 0,
+      "terminals": null,
+      "note": { "text": "Twoi agenci są też tutaj", "hide": "Ukryj dok" },
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    },
+    "hidden": {
+      "edge": "right",
+      "tucked": false,
+      "seats": [],
+      "more": 0,
+      "terminals": null,
+      "note": { "text": "Dok jest ukryty. Pokażesz go w menu Widok.", "alone": true },
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    }
   },
   "island": {
     "rest": { "v": 1, "kind": "rest", "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }], "more": 0, "title": "" },
@@ -60,6 +99,9 @@
     { "what": "open", "key": "1" },
     { "what": "new" },
     { "what": "terminals" },
+    { "what": "more" },
+    { "what": "drag" },
+    { "what": "hide" },
     { "what": "menu" },
     { "what": "menu", "key": "2" },
     { "what": "move", "key": "2", "to": 0 },

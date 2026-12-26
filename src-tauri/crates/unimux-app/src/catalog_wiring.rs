@@ -43,7 +43,7 @@ pub fn ensure_catalog(ctx: &Arc<AppContext>) -> Arc<CatalogStore> {
     sync_context(ctx);
     if made {
         follow_focus(ctx);
-        ctx.desk.app_changed();
+        ctx.desk.agents_changed();
     }
     store.clone()
 }

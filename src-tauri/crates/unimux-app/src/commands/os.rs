@@ -97,6 +97,17 @@ pub enum NoticeTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run_id: Option<String>,
     },
+    /// A new chat with this agent; without one the list to choose from.
+    NewChat {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+    },
+    /// A row of the settings of how unimux behaves on this computer.
+    Settings {
+        row: String,
+    },
 }
 
 impl OsService {
@@ -888,6 +899,10 @@ pub(crate) mod tests {
         os.notify(&json!({ "title": "Shop", "body": "Plan", "cellId": "", "threadId": "t1" }));
         assert_eq!(os.click_last(), Some(NoticeTarget::Thread { thread_id: "t1".into() }));
         assert_eq!(json!(NoticeTarget::Thread { thread_id: "t1".into() }), json!({ "kind": "thread", "threadId": "t1" }));
+        // And the dock two that no notification has.
+        let new = NoticeTarget::NewChat { agent_ref: Some("user:a".into()), project_id: None };
+        assert_eq!(json!(new), json!({ "kind": "newChat", "agentRef": "user:a" }));
+        assert_eq!(json!(NoticeTarget::Settings { row: "dock".into() }), json!({ "kind": "settings", "row": "dock" }));
         // One without a thread only shows the window or its cell.
         os.notify(&json!({ "title": "Shop", "body": "Test", "cellId": "" }));
         assert_eq!(os.click_last(), None);

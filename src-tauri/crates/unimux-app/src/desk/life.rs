@@ -54,10 +54,19 @@ impl Kind {
 const DOCK_WIDTH: f64 = 56.0;
 const DOCK_CORNER: f64 = 16.0;
 const DOCK_EAR: f64 = 16.0;
-/// A face with the space to the next one, and the space above the first and below the last.
+/// A face with the space to the next one, and the space above the first and below the last: the free part it is dragged by.
 const SEAT: f64 = 48.0;
-const DOCK_PAD: f64 = 2.0;
+const DOCK_PAD: f64 = 12.0;
+/// The space for the line between the pinned faces and the visitors.
+const LINE: f64 = 12.0;
 const HANDLE: (f64, f64) = (4.0, 40.0);
+/// How far the panel stands out of the edge while one face looks out, and the space above and below that face.
+const PEEK: f64 = 32.0;
+const PEEK_PAD: f64 = 4.0;
+/// The line beside the dock and the space between them.
+const NOTE: (f64, f64) = (216.0, 76.0);
+const NOTE_GAP: f64 = 8.0;
+const NOTE_CORNER: f64 = 16.0;
 /// The window of the island: the largest card and room below it. The rest of it is no part of the window for the mouse.
 const ISLAND: (f64, f64) = (440.0, 380.0);
 const ISLAND_TOP: f64 = 8.0;
@@ -74,9 +83,12 @@ pub struct Shape {
     pub spot: Spot,
 }
 
-/// The dock has a place for every seat, one for those without, one for the terminals and the plus.
+/// The window of the dock: a place for every seat, one for those without, one for the terminals and the plus. It has room for
+/// the note beside the panel all the time, so the picture in it never jumps to another side when one comes or goes.
 fn dock_size(view: Option<&DockView>) -> (f64, f64) {
-    (DOCK_WIDTH, 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * view.map_or(1, places) as f64)
+    let line = if view.is_some_and(|view| view.line().is_some()) { LINE } else { 0.0 };
+    let height = 2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * view.map_or(1, places) as f64 + line;
+    (DOCK_WIDTH + NOTE_GAP + NOTE.0, height)
 }
 
 fn places(view: &DockView) -> usize {
@@ -85,16 +97,16 @@ fn places(view: &DockView) -> usize {
 
 /// The places of a dock that is this high; the plus is always there.
 fn room_in(height: f64) -> usize {
-    (((height - 2.0 * (DOCK_EAR + DOCK_PAD)) / SEAT).floor() as usize).max(1)
+    (((height - 2.0 * (DOCK_EAR + DOCK_PAD) - LINE) / SEAT).floor() as usize).max(1)
 }
 
 /// A dock that is no higher than its screen, whatever the model made: the last seats go to those without one, then the
 /// terminals and the number go.
 fn fitted(mut view: DockView, room: usize) -> DockView {
     while places(&view) > room {
-        if view.seats.pop().is_some() {
+        if let Some(seat) = view.seats.pop() {
             view.more += 1;
-            view.labels.more = None;
+            view.labels.more = Some(view.labels.more.map_or(seat.name.clone(), |names| format!("{}, {names}", seat.name)));
         } else if view.terminals.take().is_none() {
             view.more = 0;
         }
@@ -102,15 +114,51 @@ fn fitted(mut view: DockView, room: usize) -> DockView {
     view
 }
 
+/// The panel of a dock in a window of this size: at the edge of the screen, the inner curves left out.
+fn dock_panel((width, height): (f64, f64), edge: Edge) -> Spot {
+    [at_edge(width, DOCK_WIDTH, edge), DOCK_EAR, DOCK_WIDTH, height - 2.0 * DOCK_EAR]
+}
+
+/// The left side of something `wide` that lies at the edge.
+fn at_edge(width: f64, wide: f64, edge: Edge) -> f64 {
+    if edge == Edge::Left { 0.0 } else { width - wide }
+}
+
+/// The top of a seat.
+fn seat_top(view: &DockView, at: usize) -> f64 {
+    let line = if view.line().is_some_and(|line| at >= line) { LINE } else { 0.0 };
+    DOCK_EAR + DOCK_PAD + SEAT * at as f64 + line
+}
+
 fn dock_shape(view: &DockView) -> Shape {
-    let (width, height) = dock_size(Some(view));
-    if view.tucked {
-        let x = if view.edge == Edge::Left { 0.0 } else { width - HANDLE.0 };
-        let spot = [x, (height - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
-        return Shape { outline: outline::boxed((width, height), spot, HANDLE.0 / 2.0), spot };
+    let size = dock_size(Some(view));
+    let (width, height) = size;
+    let grown = |depth, ends| outline::dock(size, depth, ends, DOCK_CORNER, DOCK_EAR, view.edge);
+    if view.tucked && !view.leaving {
+        let peek = view.peek.as_ref().and_then(|key| view.seats.iter().position(|seat| seat.key == *key));
+        if let Some(at) = peek {
+            let top = seat_top(view, at) - PEEK_PAD;
+            let tall = SEAT + 2.0 * PEEK_PAD;
+            let outline = grown(PEEK, (top - DOCK_EAR, top + tall + DOCK_EAR));
+            return Shape { outline, spot: [at_edge(width, PEEK, view.edge), top, PEEK, tall] };
+        }
+        let spot = [at_edge(width, HANDLE.0, view.edge), (height - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
+        return Shape { outline: outline::boxed(size, spot, HANDLE.0 / 2.0), spot };
     }
-    let outline = outline::dock(width, height, DOCK_CORNER, DOCK_EAR, view.edge);
-    Shape { outline, spot: [0.0, DOCK_EAR, width, height - 2.0 * DOCK_EAR] }
+    let beside = |from_edge: f64| {
+        let x = if view.edge == Edge::Left { from_edge } else { width - from_edge - NOTE.0 };
+        [x, (height - NOTE.1) / 2.0, NOTE.0, NOTE.1]
+    };
+    let boxed = |spot| outline::boxed(size, spot, NOTE_CORNER);
+    let whole = || grown(DOCK_WIDTH, (0.0, height));
+    match &view.note {
+        Some(note) if note.alone => {
+            let spot = beside(NOTE_GAP);
+            Shape { outline: boxed(spot), spot }
+        }
+        Some(_) => Shape { outline: whole().with(boxed(beside(DOCK_WIDTH + NOTE_GAP))), spot: dock_panel(size, view.edge) },
+        None => Shape { outline: whole(), spot: dock_panel(size, view.edge) },
+    }
 }
 
 fn island_shape((width, height): (f64, f64)) -> Shape {
@@ -128,6 +176,8 @@ pub struct Spotted {
     pub covered: bool,
     /// Nothing but the desktop for [`FREE_MS`].
     pub free: bool,
+    /// The window is on the screen.
+    pub shown: bool,
     /// The dock: how many places its screen has room for, the plus and the one for those without a seat among them.
     pub room: usize,
 }
@@ -307,6 +357,12 @@ impl Life {
         self.v
     }
 
+    /// The height of the dock that is on the screen, in DIP.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "read while the dock is dragged"))]
+    pub fn dock_height(&self) -> Option<f64> {
+        self.dock.shown.as_ref().map(|sight| sight.shape.outline.height)
+    }
+
     pub fn is_shown(&self) -> bool {
         [&self.dock, &self.island].iter().any(|s| s.phase == Phase::Open { hidden_since: None })
     }
@@ -334,7 +390,7 @@ impl Life {
             Kind::Dock => {
                 let size =
                     self.dock.shown.as_ref().map_or_else(|| dock_size(None), |s| (s.shape.outline.width, s.shape.outline.height));
-                (place::dock(&sky.monitors, &behaviour.dock, size), [0.0, DOCK_EAR, size.0, size.1 - 2.0 * DOCK_EAR])
+                (place::dock(&sky.monitors, &behaviour.dock, size), dock_panel(size, behaviour.dock.edge))
             }
             Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
         };
@@ -342,14 +398,15 @@ impl Life {
             Kind::Dock => place::dock_height(&sky.monitors, &behaviour.dock).map_or(0, room_in),
             Kind::Island => 0,
         };
+        let shown = self.surface(kind).phase == Phase::Open { hidden_since: None };
         let covered = place.as_ref().is_some_and(|place| place::covered(place, spot, &sky.windows));
         let free_since = &mut self.surface(kind).free_since;
         if covered {
             *free_since = None;
-            return (place, Spotted { covered, free: false, room });
+            return (place, Spotted { covered, free: false, shown, room });
         }
         let free = now - *free_since.get_or_insert(now) >= FREE_MS;
-        (place, Spotted { covered, free, room })
+        (place, Spotted { covered, free, shown, room })
     }
 
     /// What is to be done now, and when to ask again at the latest.
@@ -469,12 +526,14 @@ impl Life {
             (Phase::Building { since }, _) => Some(since + BUILD_MS),
             (Phase::Open { .. }, Some(sight)) => {
                 let surface = self.surface(kind);
+                let is_new = surface.phase != Phase::Open { hidden_since: None };
                 surface.phase = Phase::Open { hidden_since: None };
                 if surface.shown.as_ref() != Some(&sight) {
                     orders.push(Order::Show(kind, sight.clone()));
                     surface.shown = Some(sight);
                 }
-                None
+                // The dock counts some seconds from here on.
+                (is_new && kind == Kind::Dock).then_some(now)
             }
             (Phase::Open { hidden_since: None }, None) => {
                 orders.push(Order::Hide(kind));

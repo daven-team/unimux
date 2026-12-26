@@ -1,0 +1,515 @@
+use serde_json::{Value, json};
+use unimux_platform::screen::{Monitor, Rect};
+
+use super::super::service::BusyCell;
+use super::super::store::Edge;
+use super::*;
+
+fn agent(agent_ref: &str) -> Agent {
+    let is_built_in = agent_ref.starts_with("builtin:");
+    let (name, project) = (agent_ref.rsplit(':').next().unwrap(), agent_ref.split(':').nth(1).unwrap());
+    let (face, shade) = super::super::faces::built_in(if is_built_in { name } else { "x" });
+    Agent {
+        agent_ref: agent_ref.into(),
+        name: name.into(),
+        provider: if is_built_in { name.into() } else { "claude".into() },
+        face: face.into(),
+        shade: shade.into(),
+        is_built_in,
+        place: (!is_built_in).then(|| project.to_string()),
+        ..Agent::default()
+    }
+}
+
+/// A chat of an agent the user wrote in at `at`, with what `more` says about it.
+fn chat(id: &str, agent_ref: &str, at: i64, more: Value) -> ChatThread {
+    let mut thread = json!({
+        "id": id, "agentRef": agent_ref, "projectId": "p1", "cwd": "C:/p", "title": id, "titleSource": "auto", "provider": "claude",
+        "model": null, "permission": "ask", "status": "idle", "createdAt": at, "updatedAt": at, "unread": 0, "needsYou": false,
+        "userWrote": true,
+    });
+    for (key, value) in more.as_object().unwrap() {
+        thread[key] = value.clone();
+    }
+    serde_json::from_value(thread).unwrap()
+}
+fn asks(text: &str) -> Value {
+    json!({ "status": "needsYou", "needsYou": true, "asks": { "kind": "permission", "text": text } })
+}
+fn works() -> Value {
+    json!({ "status": "working" })
+}
+
+/// A dock with a clock, on a free place of a large screen, that the user has seen before.
+struct Lab {
+    dock: Dock,
+    facts: Facts,
+    spot: Spotted,
+}
+
+const ALL: [&str; 6] = ["builtin:claude", "builtin:codex", "unimux:anna", "unimux:ola", "project:p1:bada", "project:p2:bada"];
+
+impl Lab {
+    fn new(threads: Vec<ChatThread>) -> Lab {
+        let mut facts = Facts { now: 1_000_000, language: "pl".into(), threads, ..Facts::default() };
+        facts.agents = ALL.map(agent).into();
+        facts.behaviour.dock_notice_seen = true;
+        Lab { dock: Dock::default(), facts, spot: Spotted { covered: false, free: true, shown: true, room: 20 } }
+    }
+    fn view(&mut self) -> DockView {
+        self.dock.view(&self.facts, self.spot).expect("a dock")
+    }
+    fn none(&mut self) -> bool {
+        self.dock.view(&self.facts, self.spot).is_none()
+    }
+    fn keys(&mut self) -> Vec<String> {
+        self.view().seats.into_iter().map(|seat| seat.key).collect()
+    }
+    fn act(&mut self, word: Value) -> Option<Deed> {
+        let word = super::super::view::dock_word(&word.to_string()).expect("a word of the dock");
+        self.done(|dock, facts| dock.act(facts, word))
+    }
+    fn pick(&mut self, row: Option<usize>) -> Option<Deed> {
+        self.done(|dock, facts| dock.picked(facts, row))
+    }
+    /// What the service does with a deed that changes the choices.
+    fn done(&mut self, act: impl FnOnce(&mut Dock, &Facts) -> Option<Deed>) -> Option<Deed> {
+        let deed = act(&mut self.dock, &self.facts);
+        self.take(deed.as_ref());
+        deed
+    }
+    fn take(&mut self, deed: Option<&Deed>) {
+        if let Some(Deed::Behave(patch)) = deed {
+            let dock = &patch["dock"];
+            if let Some(pins) = dock.get("pins") {
+                self.facts.behaviour.dock.pins = serde_json::from_value(pins.clone()).unwrap();
+            }
+            self.facts.behaviour.dock.on &= dock["on"] != false;
+            self.facts.behaviour.dock_notice_seen |= patch["dockNoticeSeen"] == true;
+        }
+    }
+    fn hover(&mut self, on: bool) {
+        self.act(json!({ "what": "hover", "on": on }));
+    }
+    fn wait(&mut self, ms: i64) {
+        self.facts.now += ms;
+    }
+    fn set(&mut self, thread: ChatThread) {
+        self.facts.threads.retain(|old| old.id != thread.id);
+        self.facts.threads.push(thread);
+    }
+    /// The rows of the menu a word opens.
+    fn menu(&mut self, word: Value) -> Vec<String> {
+        match self.act(word) {
+            Some(Deed::Menu(rows)) => rows.into_iter().map(|row| row.unwrap_or_else(|| "-".into())).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn thread_of(deed: Option<Deed>) -> String {
+    match deed {
+        Some(Deed::Open(NoticeTarget::Thread { thread_id })) => thread_id,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn until_somebody_is_pinned_the_three_used_last_have_a_seat() {
+    let threads = ALL[..4].iter().enumerate().map(|(i, who)| chat(who, who, 10 + i as i64, json!({}))).collect();
+    let mut lab = Lab::new(threads);
+    assert_eq!(lab.keys(), ALL[1..4]);
+    let view = lab.view();
+    assert!(view.seats.iter().all(|seat| seat.pinned && seat.state == State::Rest && seat.label == seat.name));
+    // The order is that of their first chat, so a new message moves nobody.
+    lab.set(chat("again", ALL[1], 90, json!({})));
+    assert_eq!(lab.keys(), ALL[1..4]);
+    // Somebody else is used: the one used longest ago makes room.
+    lab.set(chat("back", ALL[0], 95, json!({})));
+    assert_eq!(lab.keys(), [ALL[0], ALL[1], ALL[3]]);
+}
+
+#[test]
+fn without_a_chat_there_is_no_dock() {
+    let mut lab = Lab::new(vec![]);
+    lab.facts.cells = vec![BusyCell { id: "c".into(), waits: true }];
+    assert!(lab.none(), "somebody who only uses terminals never gets it");
+    lab.set(chat("old", ALL[0], 1, json!({ "archived": true })));
+    assert!(lab.none());
+    lab.set(chat("a", ALL[0], 1, json!({})));
+    lab.facts.behaviour.dock.on = false;
+    assert!(lab.none());
+}
+
+#[test]
+fn a_built_in_agent_has_a_face_of_ours_and_the_mark_of_its_provider() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", "unimux:anna", 2, json!({}))]);
+    let view = lab.view();
+    assert_eq!((view.seats[0].face.face.as_str(), view.seats[0].provider.as_deref()), ("cat", Some("claude")));
+    assert_eq!(view.seats[1].provider, None);
+}
+
+#[test]
+fn who_has_something_to_say_comes_after_the_line_and_goes_after_ten_seconds() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    lab.facts.behaviour.dock.pins = Some(vec![ALL[0].into()]);
+    for (state, news) in [
+        (State::Working, works()),
+        (State::Permission, asks("npm")),
+        (State::Failed, json!({ "status": "error", "unseenFailure": "provider" })),
+        (State::Done, json!({ "unread": 2 })),
+    ] {
+        lab.set(chat("b", "unimux:anna", 2, news));
+        let view = lab.view();
+        assert_eq!((view.seats.len(), view.seats[1].state, view.line()), (2, state, Some(1)), "{state:?}");
+        assert_eq!(view.seats[1].count, (state == State::Done).then_some(2));
+    }
+    lab.set(chat("b", "unimux:anna", 2, json!({})));
+    assert_eq!(lab.keys().len(), 2);
+    assert_eq!(lab.dock.due(), Some(lab.facts.now + LEAVES_MS));
+    lab.wait(LEAVES_MS - 1);
+    assert_eq!(lab.keys().len(), 2);
+    // News in the meantime: the time starts anew.
+    lab.set(chat("b", "unimux:anna", 2, works()));
+    lab.view();
+    lab.set(chat("b", "unimux:anna", 2, json!({})));
+    lab.view();
+    lab.wait(LEAVES_MS - 1);
+    assert_eq!(lab.keys().len(), 2);
+    lab.wait(1);
+    assert_eq!((lab.keys(), lab.dock.due()), (vec![ALL[0].to_string()], None));
+    // A usage limit passes by itself and brings nobody.
+    lab.set(chat("b", "unimux:anna", 2, json!({ "standstill": "limit" })));
+    assert_eq!(lab.keys().len(), 1);
+}
+
+#[test]
+fn nothing_moves_under_the_pointer() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, works())]);
+    lab.facts.behaviour.dock.pins = Some(vec![ALL[0].into()]);
+    assert_eq!(lab.keys(), ALL[..2]);
+    lab.hover(true);
+    lab.set(chat("b", ALL[1], 2, json!({ "unread": 1 })));
+    lab.set(chat("c", "unimux:anna", 3, works()));
+    lab.facts.cells = vec![BusyCell { id: "c".into(), waits: false }];
+    let view = lab.view();
+    assert_eq!((view.seats.len(), view.seats[1].state, view.terminals), (2, State::Done, None), "only the mark is another one");
+    lab.set(chat("b", ALL[1], 2, json!({})));
+    lab.wait(60_000);
+    assert_eq!(lab.keys(), ALL[..2], "and nobody goes");
+    lab.hover(false);
+    let view = lab.view();
+    assert_eq!(view.seats.iter().map(|seat| seat.key.as_str()).collect::<Vec<_>>(), [ALL[0], ALL[1], "unimux:anna"]);
+    assert!(view.terminals.is_some());
+}
+
+#[test]
+fn at_most_eight_faces_and_the_rest_is_a_number_with_their_names() {
+    let refs: Vec<String> = (0..11).map(|n| format!("unimux:a{n:02}")).collect();
+    let mut lab = Lab::new(refs.iter().enumerate().map(|(n, who)| chat(who, who, n as i64, works())).collect());
+    lab.facts.agents = refs.iter().map(|who| agent(who)).collect();
+    lab.facts.behaviour.dock.pins = Some(refs[..9].to_vec());
+    let view = lab.view();
+    assert_eq!((view.seats.len(), view.more, view.labels.more.as_deref()), (8, 3, Some("a08, a09, a10")));
+    // Who needs the user has a seat before anybody else, at its own place.
+    lab.set(chat(&refs[10], &refs[10], 50, asks("x")));
+    let view = lab.view();
+    assert_eq!((view.seats[7].name.as_str(), view.more), ("a10", 3));
+    assert_eq!(lab.menu(json!({ "what": "more" })), ["a07", "a08", "a09"]);
+    assert_eq!(thread_of(lab.pick(Some(1))), refs[8]);
+    // A small screen: the plus, the number and the terminals count too.
+    lab.facts.cells = vec![BusyCell { id: "c".into(), waits: false }];
+    lab.spot.room = 6;
+    let view = lab.view();
+    assert_eq!((view.seats.len(), view.more), (3, 8));
+    lab.spot.room = 1;
+    assert_eq!(lab.view().seats.len(), 0);
+}
+
+#[test]
+fn a_click_opens_the_chat_that_matters_most() {
+    let who = "unimux:anna";
+    let open = |lab: &mut Lab| {
+        lab.view();
+        thread_of(lab.act(json!({ "what": "open", "key": who })))
+    };
+    let mut lab = Lab::new(vec![chat("old", who, 1, json!({})), chat("new", who, 9, json!({}))]);
+    assert_eq!(open(&mut lab), "new", "the one used last");
+    lab.facts.watched = [ThreadId("old".into())].into();
+    lab.view();
+    lab.facts.watched.clear();
+    assert_eq!(open(&mut lab), "old", "the one shown last in this run");
+    lab.set(chat("read me", who, 5, json!({ "unread": 1 })));
+    lab.set(chat("read me first", who, 6, json!({ "unread": 1 })));
+    assert_eq!(open(&mut lab), "read me first", "the newest answer nobody read");
+    lab.set(chat("late", who, 8, asks("x")));
+    lab.set(chat("early", who, 7, asks("x")));
+    assert_eq!(open(&mut lab), "early", "who waits the longest");
+    // A helper that nobody wrote to asks through the agent that started it.
+    let mut helper = asks("x");
+    (helper["userWrote"], helper["spawn"]) = (json!(false), json!({ "byThreadId": "new", "depth": 1, "at": 1 }));
+    lab.set(chat("helper", "unimux:ola", 2, helper));
+    assert_eq!(open(&mut lab), "helper");
+    assert!(!lab.keys().contains(&"unimux:ola".to_string()));
+}
+
+#[test]
+fn what_a_machine_started_shows_only_what_nobody_else_would_tell() {
+    let run = |more: Value| {
+        let mut all = json!({ "userWrote": false, "automation": { "kind": "routine", "routineId": "r", "runId": "x" } });
+        more.as_object().unwrap().iter().for_each(|(key, value)| all[key] = value.clone());
+        all
+    };
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("r", "unimux:ola", 9, run(works()))]);
+    assert_eq!(lab.keys(), [ALL[0]]);
+    lab.set(chat("r", "unimux:ola", 9, run(asks("x"))));
+    let view = lab.view();
+    assert_eq!((view.seats.len(), view.seats[1].pinned), (2, false), "and it is none of those the user works with");
+}
+
+#[test]
+fn an_agent_that_is_gone_takes_its_seat_and_its_pin_with_it() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", "unimux:anna", 2, works())]);
+    lab.facts.behaviour.dock.pins = Some(["unimux:anna", ALL[0], "unimux:gone"].map(String::from).into());
+    assert_eq!(lab.keys(), ["unimux:anna", ALL[0]]);
+    lab.hover(true);
+    lab.facts.agents.retain(|agent| agent.agent_ref != "unimux:anna");
+    assert_eq!(lab.keys(), [ALL[0]], "also under the pointer: a click there would lead nowhere");
+    lab.menu(json!({ "what": "menu", "key": ALL[0] }));
+    lab.pick(Some(3));
+    assert_eq!(lab.facts.behaviour.dock.pins, Some(vec![]));
+    assert_eq!(lab.act(json!({ "what": "open", "key": "unimux:anna" })), None);
+}
+
+#[test]
+fn two_agents_of_one_name_say_where_they_are_from() {
+    let mut lab = Lab::new(vec![chat("a", "project:p1:bada", 1, json!({})), chat("b", "project:p2:bada", 2, asks("x"))]);
+    let names = |lab: &mut Lab| lab.view().seats.into_iter().map(|seat| seat.label).collect::<Vec<_>>();
+    assert_eq!(names(&mut lab), ["bada (p1)", "bada (p2) czeka na Ciebie"]);
+    lab.facts.threads.pop();
+    assert_eq!(names(&mut lab), ["bada"]);
+}
+
+#[test]
+fn the_words_of_a_seat_say_its_name_and_its_state() {
+    let label = |more: Value, language: &str| {
+        let mut lab = Lab::new(vec![chat("a", "unimux:anna", 1, more)]);
+        lab.facts.language = language.into();
+        lab.view().seats[0].label.clone()
+    };
+    assert_eq!(label(works(), "pl"), "anna: Pracuje");
+    assert_eq!(label(works(), "de"), "anna: Arbeitet");
+    assert_eq!(label(json!({ "unread": 3 }), "pl"), "Gotowe: anna");
+    assert_eq!(label(asks("npm"), "en"), "anna is waiting for you");
+    assert_eq!(label(json!({ "standstill": "cut-off" }), "pl"), "anna czeka na Ciebie");
+}
+
+#[test]
+fn all_terminals_are_one_seat_that_opens_the_one_that_waits_the_longest() {
+    let cell = |id: &str, waits| BusyCell { id: id.into(), waits };
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    assert_eq!(lab.view().terminals, None);
+    lab.facts.cells = vec![cell("w", false), cell("late", false)];
+    let terminals = lab.view().terminals.unwrap();
+    assert_eq!((terminals.waiting, terminals.working, terminals.label.as_str()), (0, 2, "Terminale pracują: 2"));
+    lab.facts.cells = vec![cell("w", false), cell("late", false), cell("early", true)];
+    lab.view();
+    lab.wait(5);
+    lab.facts.cells = vec![cell("w", false), cell("late", true), cell("early", true)];
+    assert_eq!(lab.view().terminals.unwrap().label, "Terminale czekają na Ciebie: 2");
+    assert_eq!(lab.act(json!({ "what": "terminals" })), Some(Deed::Open(NoticeTarget::Cell { cell_id: "early".into() })));
+    lab.facts.cells.clear();
+    assert!(lab.view().terminals.is_some());
+    assert_eq!(lab.dock.due(), Some(lab.facts.now + LEAVES_MS));
+    lab.wait(LEAVES_MS);
+    assert_eq!(lab.view().terminals, None);
+}
+
+#[test]
+fn a_window_over_it_and_nobody_waiting_leaves_a_handle() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, works())]);
+    assert!(!lab.view().tucked);
+    (lab.spot.covered, lab.spot.free) = (true, false);
+    let view = lab.view();
+    assert!(view.tucked && view.leaving && view.peek.is_none());
+    assert_eq!(lab.dock.due(), Some(lab.facts.now + SLIDE_MS));
+    lab.wait(SLIDE_MS);
+    let view = lab.view();
+    assert!(view.tucked && !view.leaving);
+    // The pointer passes over the handle, and rests on it.
+    lab.hover(true);
+    assert!(lab.view().tucked);
+    assert_eq!(lab.dock.due(), Some(lab.facts.now + REST_MS));
+    lab.wait(REST_MS);
+    assert!(!lab.view().tucked);
+    lab.wait(60_000);
+    assert!(!lab.view().tucked);
+    lab.hover(false);
+    assert!(!lab.view().tucked);
+    lab.wait(AWAY_MS - 1);
+    assert!(!lab.view().tucked);
+    lab.wait(1);
+    assert!(lab.view().leaving);
+    // On its way the pointer comes back.
+    lab.hover(true);
+    assert!(!lab.view().tucked);
+    lab.hover(false);
+    lab.wait(AWAY_MS);
+    lab.view();
+    lab.wait(SLIDE_MS);
+    assert!(lab.view().tucked);
+    // The window goes: the dock comes back once its place stays free.
+    lab.spot.covered = false;
+    assert!(lab.view().tucked);
+    lab.spot.free = true;
+    assert!(!lab.view().tucked);
+}
+
+#[test]
+fn behind_a_window_who_waits_the_longest_looks_out_until_it_is_answered() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, works()), chat("b", ALL[1], 2, json!({}))]);
+    (lab.spot.covered, lab.spot.free) = (true, false);
+    lab.view();
+    lab.wait(SLIDE_MS);
+    assert_eq!(lab.view().peek, None);
+    lab.set(chat("b", ALL[1], 9, asks("npm")));
+    let view = lab.view();
+    assert_eq!((view.peek.as_deref(), view.leaving), (Some(ALL[1]), false));
+    assert_eq!(view.seats.iter().find(|seat| seat.key == ALL[1]).unwrap().label, "codex czeka na Ciebie");
+    lab.set(chat("c", "unimux:anna", 5, asks("npm")));
+    lab.set(chat("d", "unimux:anna", 8, asks("npm")));
+    let view = lab.view();
+    assert_eq!(view.peek.as_deref(), Some("unimux:anna"));
+    assert_eq!(view.seats.iter().find(|seat| seat.key == "unimux:anna").unwrap().label, "anna czeka na Ciebie, +1");
+    lab.wait(3_600_000);
+    assert!(lab.view().peek.is_some(), "it stays");
+    // The user has the chat in front of them: it does not call for them over it.
+    lab.facts.watched = ["b", "c", "d"].map(|id| ThreadId(id.into())).into();
+    assert_eq!(lab.view().peek, None);
+    lab.facts.watched.clear();
+    for (id, who) in [("b", ALL[1]), ("c", "unimux:anna"), ("d", "unimux:anna")] {
+        assert!(lab.view().peek.is_some());
+        lab.set(chat(id, who, 10, works()));
+    }
+    assert_eq!(lab.view().peek, None);
+}
+
+#[test]
+fn the_first_time_it_comes_while_the_user_is_elsewhere_and_says_that_it_is_there() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    (lab.facts.behaviour.dock_notice_seen, lab.facts.is_in_front, lab.spot.shown) = (false, true, false);
+    assert!(lab.none() && lab.dock.waits(), "not into the user's work here");
+    lab.facts.is_in_front = false;
+    // Its window is only being built, and the program over there covers the place.
+    (lab.spot.covered, lab.spot.free) = (true, false);
+    let view = lab.view();
+    assert!(!view.tucked && lab.dock.take_deeds().is_empty());
+    assert_eq!(view.note.unwrap().text, "Twoi agenci są też tutaj");
+    lab.wait(9_000);
+    lab.spot.shown = true;
+    assert!(lab.view().note.is_some());
+    let deeds = lab.dock.take_deeds();
+    assert_eq!(deeds, [Deed::Behave(json!({ "dockNoticeSeen": true }))]);
+    lab.take(deeds.first());
+    assert_eq!(lab.dock.due(), Some(lab.facts.now + FIRST_MS));
+    lab.facts.is_in_front = true;
+    lab.wait(FIRST_MS - 1);
+    let view = lab.view();
+    assert!(!view.tucked && view.note.is_some());
+    lab.wait(1);
+    let view = lab.view();
+    assert!(view.tucked && view.note.is_none(), "then it goes behind the window like any other time");
+    // The next start shows it at once.
+    let facts = lab.facts.clone();
+    let mut next = Lab { dock: Dock::default(), facts, spot: Spotted { shown: false, ..lab.spot } };
+    assert!(next.view().note.is_none() && !next.dock.waits());
+}
+
+#[test]
+fn hidden_it_says_once_where_it_is_and_is_gone() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    lab.view();
+    assert_eq!(lab.menu(json!({ "what": "menu" })), ["Ukryj dok", "Ustawienia"]);
+    assert_eq!(lab.pick(Some(0)), Some(Deed::Behave(json!({ "dock": { "on": false }, "dockNoticeSeen": true }))));
+    let view = lab.view();
+    let note = view.note.unwrap();
+    assert!(note.alone && note.hide.is_none() && view.seats.is_empty());
+    assert!(lab.dock.says_goodbye(lab.facts.now));
+    lab.wait(GOODBYE_MS);
+    assert!(lab.none() && !lab.dock.says_goodbye(lab.facts.now));
+    // Switched on again in the menu of the window it is there at once.
+    lab.act(json!({ "what": "hide" }));
+    lab.facts.behaviour.dock.on = true;
+    assert!(lab.view().note.is_none());
+}
+
+#[test]
+fn the_menu_of_a_face_pins_opens_and_hides() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, works())]);
+    lab.facts.behaviour.dock.pins = Some(vec![ALL[0].into()]);
+    lab.view();
+    let menu = json!({ "what": "menu", "key": ALL[1] });
+    assert_eq!(lab.menu(menu.clone()), ["Otwórz w głównym oknie", "Nowy czat", "-", "Przypnij", "Ukryj dok"]);
+    assert_eq!(lab.pick(Some(0)), Some(Deed::Main(NoticeTarget::Thread { thread_id: "b".into() })));
+    lab.act(menu.clone());
+    let new = NoticeTarget::NewChat { agent_ref: Some(ALL[1].into()), project_id: Some("p1".into()) };
+    assert_eq!(lab.pick(Some(1)), Some(Deed::Open(new)));
+    lab.act(menu.clone());
+    lab.pick(Some(3));
+    assert!(lab.view().seats.iter().all(|seat| seat.pinned));
+    assert_eq!(lab.menu(menu.clone())[3], "Usuń z doku");
+    assert_eq!(lab.pick(None), None);
+    // The first change of somebody who never pinned keeps the others that are there.
+    lab.facts.behaviour.dock.pins = None;
+    lab.wait(AWAY_MS);
+    lab.view();
+    lab.act(json!({ "what": "menu", "key": ALL[0] }));
+    lab.pick(Some(3));
+    assert_eq!(lab.facts.behaviour.dock.pins, Some(vec![ALL[1].into()]));
+    assert_eq!(lab.menu(json!({ "what": "menu", "key": "nobody" })), ["Ukryj dok", "Ustawienia"]);
+    assert_eq!(lab.pick(Some(1)), Some(Deed::Main(NoticeTarget::Settings { row: "dock".into() })));
+}
+
+#[test]
+fn a_dragged_face_keeps_its_new_place_under_the_pointer() {
+    let mut lab = Lab::new(ALL[..4].iter().map(|who| chat(who, who, 1, json!({}))).collect());
+    lab.facts.behaviour.dock.pins = Some(ALL[..4].iter().map(|who| who.to_string()).collect());
+    lab.view();
+    lab.hover(true);
+    lab.act(json!({ "what": "move", "key": ALL[0], "to": 2 }));
+    assert_eq!(lab.keys(), [ALL[1], ALL[2], ALL[0], ALL[3]]);
+    lab.act(json!({ "what": "move", "key": ALL[3], "to": 0 }));
+    assert_eq!(lab.keys(), [ALL[3], ALL[1], ALL[2], ALL[0]]);
+    lab.act(json!({ "what": "move", "key": ALL[3], "to": 9 }));
+    assert_eq!(lab.keys(), [ALL[1], ALL[2], ALL[0], ALL[3]]);
+    assert_eq!(lab.act(json!({ "what": "move", "key": "project:p1:bada", "to": 0 })), None);
+}
+
+#[test]
+fn the_free_part_pulls_the_dock_and_where_it_is_let_go_it_stays() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    let bounds = Rect::new(0.0, 0.0, 1000.0, 800.0);
+    let screens = [Monitor { name: "A".into(), bounds, work_area: bounds, scale: 1.0, primary: true }];
+    let chosen = lab.facts.behaviour.dock.clone();
+    lab.dock.dragged(&screens, (10.0, 0.0), 0.5, 200.0, &chosen);
+    assert_eq!(lab.dock.choice(&chosen), chosen, "nobody pulls");
+    assert_eq!(lab.act(json!({ "what": "drag" })), Some(Deed::Drag));
+    lab.dock.dragged(&screens, (10.0, 400.0), 0.5, 200.0, &chosen);
+    assert_eq!((lab.dock.choice(&chosen).edge, lab.dock.choice(&chosen).offset), (Edge::Left, 0.5));
+    let patch = json!({ "dock": { "screen": null, "edge": "left", "offset": 0.5 } });
+    assert_eq!(lab.dock.dropped(), Some(Deed::Behave(patch)));
+    assert_eq!((lab.dock.dropped(), lab.dock.choice(&chosen)), (None, chosen));
+}
+
+#[test]
+fn the_plus_asks_with_whom_and_pins_nobody() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    let deed = lab.act(json!({ "what": "new" }));
+    assert_eq!(deed, Some(Deed::Open(NoticeTarget::NewChat { agent_ref: None, project_id: None })));
+    // A pinned agent without a chat gets its first one.
+    lab.facts.behaviour.dock.pins = Some(vec!["unimux:anna".into()]);
+    assert_eq!(lab.keys(), ["unimux:anna"]);
+    let deed = lab.act(json!({ "what": "open", "key": "unimux:anna" }));
+    let new = NoticeTarget::NewChat { agent_ref: Some("unimux:anna".into()), project_id: None };
+    assert_eq!(deed, Some(Deed::Open(new)));
+}

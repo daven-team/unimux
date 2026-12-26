@@ -73,6 +73,9 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             if let Some(os) = ctx.os.get() {
                 wire_chat_attention(&chat, &os.taskbar);
             }
+            // A chat the user has in front of them asks for nobody on the desktop.
+            let desk = ctx.desk.clone();
+            chat.on_watched(Arc::new(move |_| desk.app_changed()));
             chat
         })
         .clone();
