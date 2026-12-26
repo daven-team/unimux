@@ -67,6 +67,8 @@ const FOCUSED_REASON: Record<Exclude<FocusedUse, { ok: true }>['reason'], Messag
 interface SearchView { q: string; cli: 'all' | 'claude' | 'codex'; role: 'all' | 'user' | 'assistant'; project: string; range: Range; from: string; to: string; sel: number }
 let lastView: SearchView | null = null;
 
+const NOTHING: ConvSearchResult = { hits: [], total: 0, conversations: 0, projects: [], indexing: null, tookMs: 0 };
+
 export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   const { tr, language } = useI18n();
   const [start] = useState(() => (restore ? lastView : null));
@@ -80,7 +82,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   const [range, setRange] = useState<Range>(start?.range ?? 'any');
   const [from, setFrom] = useState(start?.from ?? '');
   const [to, setTo] = useState(start?.to ?? '');
-  const [result, setResult] = useState<ConvSearchResult | null>(null);
+  /** The last answer, with the filters it was asked with. */
+  const [shown, setShown] = useState<{ filters: string; result: ConvSearchResult } | null>(null);
   const [sel, setSel] = useState(start?.sel ?? 0);
   const keepSel = useRef(!!start);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
@@ -102,14 +105,24 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
     return out;
   }, [q, cli, role, project, range, from, to]);
 
+  // The choices beside the words. Their query is no measure: the days of a period are counted from the time of each letter.
+  const filters = JSON.stringify([cli, role, project, range, from, to]);
+  const result = shown?.result ?? null;
+  // The count of other filters is no answer to these ones. While the words are being typed it stays, so nothing flickers.
+  const isWaiting = !!shown && shown.filters !== filters;
+
   useEffect(() => {
     const id = ++seq.current;
     const timer = window.setTimeout(() => {
-      void window.mc.conversations.search(query).then((r) => {
+      window.mc.conversations.search(query).then((r) => {
         if (seq.current !== id) return; // a newer query replaced this one
-        setResult(r);
+        setShown({ filters, result: r });
         // While the index is being built the answer grows: ask again until it is complete.
         if (r.indexing) window.setTimeout(() => { if (seq.current === id) setPoll((n) => n + 1); }, POLL_MS);
+      }, (e: unknown) => {
+        if (seq.current !== id) return;
+        // The results on the screen belong to another search; the projects can still be chosen.
+        setShown((old) => ({ filters, result: { ...NOTHING, projects: old?.result.projects ?? [], error: e instanceof Error ? e.message : String(e) } }));
       });
     }, poll ? 0 : DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
@@ -181,7 +194,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   };
 
   const status = (() => {
-    if (!result) return tr('Wczytywanie…');
+    if (!result || isWaiting) return tr('Wczytywanie…');
     if (result.error) return tr('Wyszukiwanie nie powiodło się: {error}', { error: result.error });
     const parts = [tr('Rozmowy: {count} z {all}', { count: result.total, all: result.conversations })];
     if (result.indexing) parts.push(tr('Indeksowanie: {done} z {total} plików', { done: result.indexing.done, total: result.indexing.total }));
@@ -231,7 +244,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
       </div>
       <div data-testid="conv-search" className="conv-body">
         <div className="conv-results">
-          {result && !hits.length && !result.indexing && (
+          {result && !isWaiting && !hits.length && !result.indexing && !result.error && (
             <EmptyState icon="search" title={result.conversations ? tr('Żadna rozmowa nie pasuje do zapytania.') : tr('Nie znaleziono jeszcze żadnych rozmów Claude Code ani Codex.')} />
           )}
           {hits.length > 0 && <PanelList ref={listRef} id={listId} role="listbox" ariaLabel={tr('Wyniki')} className="conv-list">

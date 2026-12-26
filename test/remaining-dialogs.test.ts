@@ -184,6 +184,49 @@ describe('the conversation search', () => {
   });
 });
 
+describe('the conversation search and its answers', () => {
+  const answers: { answer: (total: number) => Promise<void>; fail: () => Promise<void> }[] = [];
+  const status = () => tid('conv-status')!.textContent;
+  const choose = async (label: string, value: string) => { await click(document.querySelector(`[aria-label="${label}"]`)); await click(tid(`select-option-${value}`)); };
+  beforeEach(async () => {
+    answers.length = 0;
+    await open({ modal: { kind: 'conversations' } });
+    await vi.waitFor(() => expect(status()).toBe('Rozmowy: 2 z 2'));
+    mc.search.mockImplementation(() => new Promise((resolve, reject) => {
+      answers.push({
+        answer: (total) => act(async () => resolve({ hits: total ? [hit('a', 'First')] : [], total, conversations: 2, projects: [], indexing: null, tookMs: 3 })),
+        fail: () => act(async () => reject(new Error('no index'))),
+      });
+    }));
+  });
+  const asked = (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count));
+
+  it('a new period does not stand over the count of the old one, while typing says nothing new before the answer', async () => {
+    await typeInto(tid('conv-query') as HTMLInputElement, 'pal');
+    expect(status()).toBe('Rozmowy: 2 z 2');
+    await asked(1);
+    await answers[0].answer(1);
+    expect(status()).toBe('Rozmowy: 1 z 2');
+    await choose('Okres', '7d');
+    expect([status(), all('[role="option"].conv-hit').length]).toEqual(['Wczytywanie\u2026', 1]);
+    // The days of the period are counted from now: a letter typed later is no other period.
+    await asked(2);
+    await answers[1].answer(0);
+    expect([status(), tid('conv-search')!.textContent]).toEqual(['Rozmowy: 0 z 2', expect.stringContaining('Żadna rozmowa nie pasuje do zapytania.')]);
+    await typeInto(tid('conv-query') as HTMLInputElement, 'pale');
+    expect(status()).toBe('Rozmowy: 0 z 2');
+    await choose('Okres', '30d');
+    expect([status(), tid('conv-search')!.textContent]).toEqual(['Wczytywanie\u2026', expect.not.stringContaining('Żadna rozmowa')]);
+  });
+  it('a search that broke off says so, without the results of another one', async () => {
+    await choose('Okres', '7d');
+    await asked(1);
+    await answers[0].fail();
+    expect([status(), all('.conv-hit').length]).toEqual(['Wyszukiwanie nie powiodło się: no index', 0]);
+    expect(tid('conv-search')!.textContent).not.toMatch(/Żadna rozmowa|Nie znaleziono/);
+  });
+});
+
 describe("what's new", () => {
   it('shows the notes and loads them again', async () => {
     await open({ modal: { kind: 'changelog' } });
