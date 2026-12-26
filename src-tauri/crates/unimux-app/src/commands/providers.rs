@@ -8,7 +8,8 @@
 //! `providers:blocklist` (the blocked versions), all answered by [`ProviderService`]; `providers:onDisk` names the providers
 //! whose program lies on this disk, on or off, without starting one.
 //!
-//! PR-4b: `providers:latest(id?, force?)` (the newest published versions), `providers:update(id)` and `providers:updateAll`.
+//! PR-4b: `providers:latest(id?, force?)` (the newest published versions; `force` looks them up and waits for it),
+//! `providers:update(id)` and `providers:updateAll`.
 //!
 //! PR-4c: `providers:signIn(id, methodIndex)`, `providers:signIn:cancel(sessionId)` and `providers:signOut(id)`; the event
 //! `providers:signin` tells how a sign-in goes on.
@@ -130,7 +131,7 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let Some(ctx) = c.upgrade() else { return Err(call.fail("app is closing")) };
             service.refresh_blocklist();
-            service.latest(None, false);
+            service.latest(None);
             // The accounts of Claude and Codex tell who is signed in to them.
             crate::commands::accounts::usage::hub(&ctx);
             let options = install_options(&ctx.state.get()).await;
@@ -170,7 +171,12 @@ fn register_updates(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let service = ProviderService::get(ctx);
     r.invoke("providers:latest", move |call| {
         let service = service.clone();
-        async move { Ok(json!(service.latest(call.arg(0).as_str(), call.arg(1) == &Value::Bool(true)))) }
+        async move {
+            let id = call.arg(0).as_str();
+            // `force`: the user asks and waits for the answer.
+            let is_forced = call.arg(1) == &Value::Bool(true);
+            Ok(json!(if is_forced { service.check_latest(id).await } else { service.latest(id) }))
+        }
     });
     let service = ProviderService::get(ctx);
     r.invoke("providers:update", move |call| {
