@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(c.channels.len(), 353);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 306);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 47);
-        assert_eq!(c.method_count(), 377);
+        assert_eq!(c.method_count(), 384);
         assert_eq!(c.events.len(), 72);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
