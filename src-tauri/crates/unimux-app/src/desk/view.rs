@@ -154,6 +154,9 @@ pub struct Row {
 pub struct IslandView {
     /// Set by the service: it grows with every view.
     pub v: u64,
+    /// The language of its texts.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
     pub kind: IslandKind,
     /// The card, not the pill.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -162,7 +165,7 @@ pub struct IslandView {
     pub more: u32,
     /// Empty for faces and a mark alone.
     pub title: String,
-    /// What a pill without words says to a screen reader.
+    /// What the pill says to a screen reader, when it shows something that is no word.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The state in words, after the title.
@@ -186,7 +189,7 @@ pub struct IslandView {
     /// How many rows are missing, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rest: Option<String>,
-    /// The label of the button for the menu.
+    /// The label of the button for the menu: of a card, and of a pill under the pointer that has no card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
 }
@@ -248,6 +251,9 @@ pub enum IslandWord {
     Menu,
     Hover {
         on: bool,
+        /// It moved there since the last view came: only then the pill opens under it.
+        #[serde(default)]
+        moved: bool,
     },
 }
 

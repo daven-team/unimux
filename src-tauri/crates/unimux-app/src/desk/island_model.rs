@@ -10,7 +10,7 @@ use serde_json::json;
 use unimux_accounts::localtime::{local_fields, local_to_utc, utc_fields};
 use unimux_chat::attention::{self, Seen, ThreadState};
 use unimux_chat::redact::mask;
-use unimux_chat::{AskKind, ChatThread, FailKind, Speaker, Standstill, ThreadStatus};
+use unimux_chat::{ApprovedBy, AskKind, ChatThread, FailKind, RequestId, Speaker, Standstill, ThreadStatus};
 use unimux_core::i18n::translate;
 
 use super::cells::Cell;
@@ -18,6 +18,7 @@ use super::island_card::{self, Drawn, Press, one_line};
 use super::island_faces as faces;
 use super::island_tickets::Tickets;
 use super::life::Spotted;
+use super::limits;
 use super::service::{Deed, Facts};
 use super::store::Behaviour;
 use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State};
@@ -43,6 +44,8 @@ const GOODBYE_MS: i64 = 4_000;
 const SENT_MS: i64 = 6_000;
 /// A card that was opened without a pointer, by a screen reader.
 const READ_MS: i64 = 20_000;
+/// A card that says something else now may be smaller, and the pointer beside it: it waits for the pointer to come.
+const HOLD_MS: i64 = 4_000;
 /// How long it is known that something is over: the notification about it may be on its way.
 const GONE_MS: i64 = 15_000;
 const FACES: usize = 3;
@@ -114,6 +117,29 @@ struct Gone {
     is_seen: bool,
 }
 
+/// How the request on the open card ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Answered,
+    /// Nobody answered in time.
+    Missed,
+    /// Nobody answered in time, and the agent went on with its question open in the chat.
+    StillAsks,
+    /// Whoever asked was stopped.
+    Stopped,
+}
+
+impl End {
+    fn word(self) -> &'static str {
+        match self {
+            End::Answered => "Już odpowiedziano",
+            End::Missed => "Nie doczekał się zgody",
+            End::StillAsks => "Ma pytanie",
+            End::Stopped => "Przerwane",
+        }
+    }
+}
+
 /// An answer that was given here.
 struct Sending {
     about: String,
@@ -137,9 +163,13 @@ struct Opened {
     view: IslandView,
     /// The key of the item it is about.
     about: Option<String>,
+    /// What that opens, also when the item is gone.
+    target: Option<NoticeTarget>,
+    /// How that ended, once somebody told.
+    end: Option<End>,
     drawn: Drawn,
     rows: Vec<RowDeed>,
-    /// Without a pointer on it: until then.
+    /// It stays until then without a pointer on it.
     until: Option<i64>,
 }
 
@@ -155,8 +185,19 @@ pub struct Island {
     tickets: Tickets,
     sending: Option<Sending>,
     opened: Option<Opened>,
+    /// How the requests of the chats ended a moment ago, by the keys of their items.
+    ends: Vec<(String, ApprovedBy, i64)>,
+    /// Since when the pointer is there.
     pointer: Option<i64>,
+    /// Since when it rests on what the pill says now. One that lay there before the pill said it does not count.
+    rests: Option<i64>,
     left_at: Option<i64>,
+    /// What the pill is about.
+    pill: Option<(IslandKind, Option<String>)>,
+    /// The last view, which the menu takes the place of.
+    last: Option<IslandView>,
+    /// The user hid it until then.
+    hidden_until: i64,
     /// After an answer the pointer has to leave before the card opens again.
     is_done: bool,
     front_since: Option<i64>,
@@ -164,6 +205,9 @@ pub struct Island {
     /// What the view shows, for the notifications.
     says: Vec<(Source, Class)>,
 }
+
+/// The key of a request of a chat, before its id.
+const REQUEST: &str = "request:";
 
 /// Every text of a signal in one place.
 struct Words<'a>(&'a str);
@@ -174,10 +218,6 @@ impl Words<'_> {
     }
     fn with(&self, key: &str, params: &[(&str, &str)]) -> String {
         translate(self.0, key, params)
-    }
-    fn clock(&self, at: i64) -> String {
-        let at = local_fields(at as f64);
-        format!("{:02}:{:02}", at.hour, at.minute)
     }
 }
 
@@ -242,25 +282,31 @@ fn cell_face(facts: &Facts, cell: &Cell, mood: Mood) -> Face {
     }
 }
 
-/// When the limit at which the agents of a provider stand is over: the last one that is used up.
-fn limit_ends(facts: &Facts, provider: &str) -> Option<i64> {
-    let windows = facts.limits.get(provider)?;
-    windows.iter().filter(|w| w.used_percent >= 99.5 && w.resets_at > facts.now).map(|w| w.resets_at).max()
+/// When the limit is over at which a chat stands: what its provider said there, and what its account says.
+fn limit_of_chat(facts: &Facts, thread: &ChatThread) -> Option<i64> {
+    let provider = thread.provider.as_str();
+    let all: Vec<_> = [&facts.limits, &facts.accounts].into_iter().filter_map(|of| of.get(provider)).flatten().cloned().collect();
+    limits::reset_at(&all, facts.now, thread.model.as_deref())
+}
+
+/// The same for a cell: only its account knows.
+fn limit_of_cell(facts: &Facts, cell: &Cell) -> Option<i64> {
+    limits::reset_at(facts.accounts.get(&cell.provider)?, facts.now, cell.model.as_deref())
 }
 
 /// The card of a limit: until when, and that nobody has to do anything only when that is so.
-fn limit_card(words: &Words, ends: Option<i64>, goes_on: bool) -> Drawn {
+fn limit_card(words: &Words, ends: Option<String>, goes_on: bool) -> Drawn {
     let text = match ends {
-        Some(at) => words.with("Limit do {time}.", &[("time", &words.clock(at))]),
+        Some(time) => words.with("Limit do {time}.", &[("time", &time)]),
         None => sentence(&words.say("Osiągnięto limit użycia")),
     };
     let text = if goes_on { format!("{text} {}", words.say("Ruszy sam.")) } else { text };
     Drawn::shown(&|key, params| words.with(key, params), None, &text, false)
 }
 
-fn limit_word(words: &Words, ends: Option<i64>) -> String {
+fn limit_word(words: &Words, ends: Option<&str>) -> String {
     match ends {
-        Some(at) => words.with("Limit do {time}", &[("time", &words.clock(at))]),
+        Some(time) => words.with("Limit do {time}", &[("time", time)]),
         None => words.say("Osiągnięto limit użycia"),
     }
 }
@@ -293,7 +339,7 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
             let (state, word) =
                 if is_question { (State::Question, "Ma pytanie") } else { (State::Permission, "Czeka na zgodę") };
             let drawn = island_card::of_request(ask, &folders, &say);
-            make(format!("ask:{}", ask.request.request_id), IslandKind::Ask, state, Mood::Waiting, words.say(word), drawn)
+            make(format!("{REQUEST}{}", ask.request.request_id), IslandKind::Ask, state, Mood::Waiting, words.say(word), drawn)
         };
         return open.iter().map(card).collect();
     }
@@ -302,6 +348,11 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         return vec![];
     }
     if state.needs_you || thread.status == ThreadStatus::NeedsYou {
+        // A request that was settled a moment ago: the chat has not heard of it yet.
+        let is_settled = thread.asks.is_some() && thread.open_questions == 0;
+        if thread.status == ThreadStatus::NeedsYou || is_settled {
+            return vec![];
+        }
         let kind = thread.asks.as_ref().map_or(AskKind::Question, |ask| ask.kind);
         let (state, word) =
             if kind == AskKind::Question { (State::Question, "Ma pytanie") } else { (State::Permission, "Czeka na zgodę") };
@@ -313,12 +364,13 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         return vec![];
     }
     if let Some(missed) = &thread.missed {
-        let what = one_line(&mask(&missed.text), 200);
-        let word = match what.as_str() {
-            "" => words.say("Przerwane"),
+        // The pill has no room for what it was about.
+        let word = words.say("Nie doczekał się zgody");
+        let text = match one_line(&mask(&missed.text), 200).as_str() {
+            "" => word.clone(),
             what => words.with("Nie doczekał się zgody: {what}", &[("what", what)]),
         };
-        let drawn = Drawn::shown(&say, None, &word, false);
+        let drawn = Drawn::shown(&say, None, &text, false);
         let signal = make(format!("missed:{id}:{}", missed.at), IslandKind::Ask, State::Missed, Mood::Waiting, word, drawn);
         return vec![Signal { stays: false, ..signal }];
     }
@@ -326,8 +378,9 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         || thread.unseen_failure == Some(FailKind::Limit)
         || thread.resume_at.is_some();
     if is_limited {
-        let ends = thread.resume_at.or_else(|| limit_ends(facts, thread.provider.as_str()));
-        let (drawn, word) = (limit_card(words, ends, thread.resume_at.is_some()), limit_word(words, ends));
+        let ends = thread.resume_at.or_else(|| limit_of_chat(facts, thread));
+        let ends = ends.map(|at| limits::time_text(at, facts.now, &facts.language));
+        let (word, drawn) = (limit_word(words, ends.as_deref()), limit_card(words, ends, thread.resume_at.is_some()));
         let signal = make(format!("limit:{id}"), IslandKind::Limit, State::Limit, Mood::Asleep, word, drawn);
         return vec![Signal { stays: false, ..signal }];
     }
@@ -364,9 +417,9 @@ fn of_cell(facts: &Facts, words: &Words, cell: &Cell) -> Option<Signal> {
         Some("error") => {
             let code = cell.error.as_deref().unwrap_or("unknown");
             if is_limit(code) {
-                let ends = limit_ends(facts, &cell.provider);
-                let card = limit_card(words, ends, false);
-                (IslandKind::Limit, State::Limit, Mood::Asleep, limit_word(words, ends), card, key("limit"))
+                let ends = limit_of_cell(facts, cell).map(|at| limits::time_text(at, facts.now, &facts.language));
+                let word = limit_word(words, ends.as_deref());
+                (IslandKind::Limit, State::Limit, Mood::Asleep, word, limit_card(words, ends, false), key("limit"))
             } else {
                 let card = Drawn::shown(&say, None, &sentence(&words.say(error_phrase(code))), false);
                 (IslandKind::Failed, State::Failed, Mood::Worried, words.say("Błąd"), card, key("failed"))
@@ -393,7 +446,7 @@ fn of_cell(facts: &Facts, words: &Words, cell: &Cell) -> Option<Signal> {
 
 /// The question of a CLI. Only a command its hook told us whole can be answered; the rest stands in the terminal.
 fn cell_card(cell: &Cell, say: island_card::Say, word: &str) -> Drawn {
-    let command = cell.command.as_ref().and_then(island_card::plain_command);
+    let command = cell.command.as_ref().and_then(|input| island_card::plain_command(input, say));
     if let (Some((text, note)), Some(token)) = (command, &cell.token) {
         let press = |allow| Press::Cell { cell: cell.id.clone(), token: token.clone(), allow, command: text.clone() };
         let choices = island_card::consent(say, press(true), press(false));
@@ -472,9 +525,48 @@ fn workers(facts: &Facts) -> Vec<Worker> {
     threads.chain(cells).collect()
 }
 
+/// The providers of whoever stands at a limit now: only for them somebody asks when it is over.
+pub fn at_a_limit(threads: &[ChatThread], cells: &[Cell]) -> HashSet<String> {
+    let threads = threads.iter().filter(|t| t.standstill == Some(Standstill::Limit) || t.unseen_failure == Some(FailKind::Limit));
+    let cells = cells.iter().filter(|cell| cell.error.as_deref().is_some_and(is_limit));
+    threads.map(|t| t.provider.as_str().to_string()).chain(cells.map(|cell| cell.provider.clone())).collect()
+}
+
+/// How it ended, as far as the app tells. Of a request of a chat [`Island::settled`] hears.
+fn end_of(facts: &Facts, signal: &Signal) -> Option<End> {
+    let is_stopped = match &signal.source {
+        Source::Cell(id) => !facts.clis.iter().any(|cell| cell.id == *id && cell.status == "working"),
+        Source::Run(id) => facts.runs.iter().any(|run| run.id == *id && run.failed),
+        Source::Thread(_) if signal.key.starts_with(REQUEST) || !signal.stays => return None,
+        // Of its open question.
+        Source::Thread(_) => false,
+    };
+    Some(if is_stopped { End::Stopped } else { End::Answered })
+}
+
 /// Whether an agent works now: the first time makes the island and the dock show themselves.
 pub fn somebody_works(facts: &Facts) -> bool {
     facts.threads.iter().any(is_busy) || facts.clis.iter().any(|cell| cell.status == "working")
+}
+
+fn unread_of(ready: &[&Item]) -> u32 {
+    ready.iter().map(|item| item.signal.unread.unwrap_or(1)).sum()
+}
+
+/// Whose answers they are and how many: the pill shows faces and a number.
+fn ready_label(words: &Words, ready: &[&Item]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for item in ready {
+        if !names.contains(&item.signal.name.as_str()) {
+            names.push(&item.signal.name);
+        }
+    }
+    let hidden = names.len().saturating_sub(FACES);
+    let mut said: Vec<String> = names.into_iter().take(FACES).map(str::to_string).collect();
+    said.extend((hidden > 0).then(|| words.with("i jeszcze {n}", &[("n", &hidden.to_string())])));
+    said.push(words.say("Gotowe"));
+    said.extend(Some(unread_of(ready)).filter(|n| *n > 1).map(|n| n.to_string()));
+    said.join(", ")
 }
 
 fn different(all: impl Iterator<Item = Face>) -> Vec<Face> {
@@ -496,8 +588,10 @@ impl Island {
         let items = std::mem::take(&mut self.items);
         let mut old: HashMap<String, Item> = items.into_iter().map(|item| (item.signal.key.clone(), item)).collect();
         for signal in signals {
-            // An answer of this run is news also in a chat nobody looked at yet; one from before it is not.
-            let is_first = !self.known.contains(&signal.source) && !signal.stays;
+            // An answer of this run is news also in a chat nobody looked at yet; one from before it is not. A run of a workflow
+            // is only told when it waits or failed since the start.
+            let is_run = matches!(signal.source, Source::Run(_));
+            let is_first = !self.known.contains(&signal.source) && !signal.stays && !is_run;
             let item = match old.remove(&signal.key) {
                 Some(item) => Item { signal, ..item },
                 None => {
@@ -509,17 +603,27 @@ impl Island {
         }
         let threads = facts.threads.iter().map(|thread| Source::Thread(thread.id.0.clone()));
         let cells = facts.clis.iter().map(|cell| Source::Cell(cell.id.clone()));
-        self.known = threads.chain(cells).chain(facts.runs.iter().map(|run| Source::Run(run.id.clone()))).collect();
+        self.known = threads.chain(cells).collect();
         for (_, item) in old {
+            if let Some(opened) = self.opened.as_mut().filter(|opened| opened.about.as_ref() == Some(&item.signal.key)) {
+                opened.end = end_of(facts, &item.signal);
+            }
             self.over(item, now);
         }
         self.gone.retain(|gone| now - gone.at < GONE_MS);
+        self.ends.retain(|(_, _, at)| now - at < GONE_MS);
 
         let works = workers(facts);
         let since = |source: &Source| self.works.iter().find(|(known, _)| known == source).map_or(now, |(_, since)| *since);
+        let has_stopped = works.is_empty() && !self.works.is_empty();
         self.works = works.iter().map(|worker| (worker.source.clone(), since(&worker.source))).collect();
         let last = facts.threads.iter().filter_map(|t| t.last_message.as_ref()).map(|last| last.at).max().unwrap_or(0);
-        self.last_work = self.last_work.max(if works.is_empty() { last } else { now }).min(now);
+        self.last_work = self.last_work.max(if works.is_empty() && !has_stopped { last } else { now }).min(now);
+    }
+
+    /// The request `id` of a chat was settled, and by whom.
+    pub fn settled(&mut self, id: &RequestId, by: ApprovedBy, now: i64) {
+        self.ends.push((format!("{REQUEST}{id}"), by, now));
     }
 
     /// An item that calls no more.
@@ -535,12 +639,19 @@ impl Island {
 
     /// `None`: no island. The number of the view is given later.
     pub fn view(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
+        let view = self.view_now(facts, spot).map(|view| IslandView { lang: facts.language.clone(), ..view });
+        self.last = view.clone();
+        view
+    }
+
+    fn view_now(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
         let now = facts.now;
+        self.hidden_until = if facts.behaviour.island.on { facts.behaviour.island.hidden_until } else { 0 };
         self.says.clear();
         let words = Words(&facts.language);
         if let Some(until) = self.goodbye {
             if now < until {
-                let title = words.say("Wyspa jest wyłączona. Włączysz ją w Ustawieniach.");
+                let title = words.say("Wyspa jest wyłączona. Włączysz ją w menu Widok.");
                 return Some(IslandView { title, ..IslandView::default() });
             }
             self.goodbye = None;
@@ -644,7 +755,11 @@ impl Island {
             view.faces = all.into_iter().take(FACES).collect();
             view.title = words.say("Gotowe");
             view.word = None;
-            view.unread = Some(alike.iter().map(|at| self.items[*at].signal.unread.unwrap_or(1)).sum());
+            let ready: Vec<&Item> = alike.iter().map(|at| &self.items[*at]).collect();
+            view.unread = Some(unread_of(&ready));
+            view.label = Some(ready_label(words, &ready));
+        } else if *kind == IslandKind::Ready {
+            view.label = Some(ready_label(words, &[&self.items[first]]));
         } else if alike.len() > 1 {
             view.count = Some(words.with("{n} z {total}", &[("n", "1"), ("total", &alike.len().to_string())]));
         }
@@ -661,7 +776,7 @@ impl Island {
             if self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind))) {
                 item.shown_at.get_or_insert(now);
                 // The pointer on the pill is on all it counts.
-                item.is_seen |= self.pointer.is_some();
+                item.is_seen |= self.rests.is_some();
             }
         }
     }
@@ -680,9 +795,9 @@ impl Island {
                 kind: IslandKind::Ready,
                 more: faces.len().saturating_sub(FACES) as u32,
                 faces: faces.into_iter().take(FACES).collect(),
-                label: Some(words.say("Gotowe")),
+                label: Some(ready_label(words, &unread)),
                 state: Some(State::Done),
-                unread: Some(unread.iter().map(|item| item.signal.unread.unwrap_or(1)).sum()),
+                unread: Some(unread_of(&unread)),
                 ..IslandView::default()
             };
         }
@@ -709,11 +824,22 @@ impl Island {
 
     /// The pill, or the card when the pointer rested on it long enough.
     fn opens(&mut self, facts: &Facts, words: &Words, now: i64, pill: IslandView) -> Option<IslandView> {
-        let rested = self.pointer.is_some_and(|since| now - since >= REST_MS);
-        if rested && self.has_card(&pill) && !self.is_done {
+        let is_news = !matches!(pill.kind, IslandKind::Rest | IslandKind::Working) && !pill.title.is_empty();
+        let about = is_news.then(|| self.first()).flatten().map(|at| self.items[at].signal.key.clone());
+        let about = Some((pill.kind, about));
+        if self.pill != about {
+            // Nothing opens under a pointer that only lies there.
+            (self.pill, self.rests) = (about, None);
+        }
+        let has_rested = self.rests.is_some_and(|since| now - since >= REST_MS);
+        if !has_rested || self.is_done {
+            return Some(pill);
+        }
+        if self.has_card(&pill) {
             return Some(self.open(facts, words, pill, None));
         }
-        Some(pill)
+        // The way to hide it.
+        Some(IslandView { menu: Some(words.say("Więcej")), ..pill })
     }
 
     /// Whether a card would say more than the pill. Where not, a click goes to unimux.
@@ -734,7 +860,7 @@ impl Island {
         if view.kind == IslandKind::Working {
             view.title = words.say("Pracuje");
         }
-        let (mut about, mut drawn, mut rows) = (None, Drawn::default(), Vec::new());
+        let (mut about, mut target, mut drawn, mut rows) = (None, None, Drawn::default(), Vec::new());
         if let Some(at) = first {
             let item = &mut self.items[at];
             item.is_seen = true;
@@ -744,6 +870,7 @@ impl Island {
             view.place = Some(item.signal.place.clone()).filter(|place| !place.is_empty());
             view.unread = item.signal.unread;
             about = Some(item.signal.key.clone());
+            target = Some(item.signal.target.clone());
             drawn = item.signal.drawn.clone();
         }
         let others: Vec<(Option<Face>, String, String, NoticeTarget)> = if view.kind == IslandKind::Working {
@@ -767,7 +894,7 @@ impl Island {
         }
         self.tickets.clear();
         self.sending = None;
-        self.opened = Some(Opened { view, about, drawn, rows, until });
+        self.opened = Some(Opened { view, about, target, end: None, drawn, rows, until });
         self.drawn_card(words)
     }
 
@@ -782,11 +909,17 @@ impl Island {
             return view;
         }
         let sending = self.sending.as_ref().filter(|sending| sending.about == *about);
+        let settled = self.ends.iter().rfind(|(key, _, _)| key == about).map(|(_, by, _)| match by {
+            ApprovedBy::User => End::Answered,
+            ApprovedBy::Timeout if view.state == Some(State::Question) => End::StillAsks,
+            ApprovedBy::Timeout => End::Missed,
+            ApprovedBy::Closed => End::Stopped,
+        });
         let is_answer = choices.iter().any(|choice| choice.kind != ButtonKind::Show);
         let (state, says) = match sending {
             Some(sending) if !sending.has_failed => (CardState::Sending, None),
             // Somebody was faster, or it ended by itself.
-            _ if !waits && view.kind == IslandKind::Ask => (CardState::Done, Some("Już odpowiedziano")),
+            _ if !waits && view.kind == IslandKind::Ask => (CardState::Done, settled.or(opened.end).map(End::word)),
             Some(_) if is_answer => (CardState::Failed, Some("Nie wysłano. Spróbuj ponownie.")),
             _ => (CardState::Open, None),
         };
@@ -804,11 +937,11 @@ impl Island {
     fn card(&mut self, facts: &Facts, words: &Words, may_tell: bool) -> Option<IslandView> {
         let now = facts.now;
         let opened = self.opened.as_ref()?;
-        let is_held = match (self.pointer, opened.until) {
-            (Some(_), _) => true,
-            (None, Some(until)) => now < until,
-            (None, None) => self.left_at.is_none_or(|left| now - left < LEAVE_MS),
-        };
+        let is_held = self.pointer.is_some()
+            || match (opened.until, self.left_at) {
+                (None, None) => true,
+                (until, left) => until.is_some_and(|until| now < until) || left.is_some_and(|left| now - left < LEAVE_MS),
+            };
         if !is_held || (!may_tell && opened.about.is_some()) {
             self.close();
             return None;
@@ -823,7 +956,7 @@ impl Island {
             let next = self.first().filter(|at| self.items[*at].signal.kind == IslandKind::Ask);
             if self.pointer.is_some() && next.is_some() {
                 let pill = self.news(words)?;
-                return Some(self.open(facts, words, pill, None));
+                return Some(self.open(facts, words, pill, Some(now + HOLD_MS)));
             }
             self.is_done = true;
             return None;
@@ -840,6 +973,7 @@ impl Island {
                 && opened.drawn != drawn
             {
                 opened.drawn = drawn;
+                opened.until = Some(now + HOLD_MS);
                 self.sending = None;
             }
         }
@@ -861,13 +995,19 @@ impl Island {
     pub fn act(&mut self, facts: &Facts, word: IslandWord) -> Option<Deed> {
         let now = facts.now;
         match word {
-            IslandWord::Hover { on: true } => {
+            IslandWord::Hover { on: true, moved } => {
                 self.pointer.get_or_insert(now);
                 self.left_at = None;
+                if moved {
+                    self.rests.get_or_insert(now);
+                    if let Some(opened) = &mut self.opened {
+                        opened.until = None;
+                    }
+                }
                 None
             }
-            IslandWord::Hover { on: false } => {
-                self.pointer = None;
+            IslandWord::Hover { on: false, .. } => {
+                (self.pointer, self.rests) = (None, None);
                 self.is_done = false;
                 self.left_at = Some(now);
                 None
@@ -890,9 +1030,7 @@ impl Island {
                     RowDeed::Menu(item) => Some(self.chosen(item, facts.now)),
                 };
             }
-            let about = opened.about.as_ref().filter(|_| opened.view.kind == IslandKind::Ready);
-            let target = self.items.iter().find(|item| Some(&item.signal.key) == about).map(|item| item.signal.target.clone());
-            return target.map(Deed::Open);
+            return opened.target.clone().filter(|_| opened.view.kind == IslandKind::Ready).map(Deed::Open);
         }
         if row.is_some() || self.goodbye.is_some() {
             return None;
@@ -931,11 +1069,11 @@ impl Island {
 
     fn click(&mut self, ticket: &str, n: u32, now: i64) -> Option<Deed> {
         let (about, press) = self.tickets.take(ticket, n, now)?;
-        let target = self.items.iter().find(|item| item.signal.key == about).map(|item| item.signal.target.clone());
         match press {
-            Press::Show => Some(Deed::Open(target.unwrap_or(NoticeTarget::Window))),
+            // Also of one that is over.
+            Press::Show => self.opened.as_ref().and_then(|opened| opened.target.clone()).map(Deed::Open),
             press => {
-                target?;
+                self.items.iter().find(|item| item.signal.key == about)?;
                 self.sending = Some(Sending { about: about.clone(), n, since: now, is_sent: false, has_failed: false });
                 Some(Deed::Answer { about, press: Box::new(press) })
             }
@@ -954,7 +1092,7 @@ impl Island {
         }
     }
 
-    /// The menu takes the place of the card, or goes again.
+    /// The menu takes the place of what the card says, under the same head, or goes again.
     fn open_menu(&mut self, facts: &Facts) {
         if self.goodbye.is_some() {
             return;
@@ -970,11 +1108,18 @@ impl Island {
             title: translate(&facts.language, key, &[]),
             line: None,
         };
-        let view = IslandView { open: true, rows: MENU.iter().enumerate().map(row).collect(), ..IslandView::default() };
+        let mut view = IslandView { open: true, rows: MENU.iter().enumerate().map(row).collect(), ..IslandView::default() };
+        // As wide as the card, so nothing gets away from the pointer, and with the button that opened it in its place.
+        if let Some(last) = self.last.take().filter(|last| !last.title.is_empty()) {
+            view.faces = if last.kind == IslandKind::Working { vec![] } else { last.faces };
+            (view.title, view.place, view.more) = (last.title, last.place, last.more);
+            view.menu = Some(translate(&facts.language, "Więcej", &[]));
+        }
         let rows = MENU.iter().map(|(item, _)| RowDeed::Menu(*item)).collect();
-        let until = self.pointer.is_none().then_some(facts.now + READ_MS);
+        let until = facts.now + if self.pointer.is_some() { HOLD_MS } else { READ_MS };
         self.is_done = false;
-        self.opened = Some(Opened { view, about: None, drawn: Drawn::default(), rows, until });
+        let (about, target, end) = (None, None, None);
+        self.opened = Some(Opened { view, about, target, end, drawn: Drawn::default(), rows, until: Some(until) });
     }
 
     fn chosen(&mut self, item: MenuItem, now: i64) -> Deed {
@@ -1005,8 +1150,7 @@ impl Island {
 
     /// The window is gone or out of sight: nothing is under the pointer.
     pub fn left(&mut self) {
-        self.pointer = None;
-        self.left_at = None;
+        (self.pointer, self.rests, self.left_at) = (None, None, None);
         self.is_done = false;
         self.close();
     }
@@ -1015,7 +1159,8 @@ impl Island {
     pub fn due(&self, now: i64) -> Option<i64> {
         let mut at: Vec<i64> = Vec::new();
         at.extend(self.goodbye);
-        at.extend(self.pointer.map(|since| since + REST_MS));
+        at.push(self.hidden_until);
+        at.extend(self.rests.map(|since| since + REST_MS));
         at.extend(self.left_at.filter(|_| self.opened.is_some()).map(|left| left + LEAVE_MS));
         at.extend(self.opened.as_ref().and_then(|opened| opened.until));
         at.extend(self.front_since.map(|since| since + FRONT_MS));

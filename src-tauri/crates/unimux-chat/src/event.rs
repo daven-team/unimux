@@ -647,6 +647,7 @@ pub enum UsageEventSource {
 pub struct LimitWindow {
     pub kind: String,
     pub used_percent: f64,
+    /// Epoch seconds.
     pub resets_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,

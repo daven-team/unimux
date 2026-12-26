@@ -9,10 +9,17 @@
 .faces > .face + .face { margin-left: calc(-1 * var(--space-3)); }
 .faces > .quiet { margin-left: var(--space-2); }
 
-.pill { flex: none; min-width: 120px; max-width: 320px; height: 32px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
-.pill > .word { flex: none; max-width: 180px; }
+.pill { flex: none; min-width: 120px; max-width: 360px; height: 32px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.pill:has(> .of) { max-width: 400px; }
+/* The name stays; what it does gives way first. */
+.pill > .title { flex: 0 1 auto; max-width: 180px; }
+.pill > .word { flex: 0 1000 auto; }
 .pill > .mark { flex: none; }
-.pill > .is-whole { flex: 1; }
+.pill > .is-whole { flex: 1; max-width: none; }
+.is-notice { max-width: 424px; }
+.with-more { position: relative; flex: none; display: flex; align-items: center; }
+.with-more > .more { margin: 0 var(--space-3) 0 0; }
+.with-more.is-rest > .more { position: absolute; left: 50%; margin: 0 0 0 -14px; }
 .logo { flex: none; width: 18px; height: 18px; }
 
 .card { flex: none; width: 400px; padding: var(--space-6); display: grid; gap: var(--space-5); }
@@ -55,8 +62,8 @@
 .row:hover { background: var(--surface-hover); }
 .row > .title { flex: none; max-width: 180px; }
 .row > .line { flex: 1; }
-.is-menu { width: 220px; padding: var(--space-3); }
-.is-menu .rows { margin: 0; }
+.is-small { width: 220px; padding: var(--space-3); }
+.is-small .rows { margin: 0; }
 .is-menu .row > .title { max-width: none; font-weight: var(--weight-regular); }
 
 @media (prefers-reduced-motion: reduce) {

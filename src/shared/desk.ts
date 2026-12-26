@@ -83,6 +83,8 @@ export interface IslandCard {
 export interface IslandView {
   /** Grows with every view: an answer to an older one is dropped. */
   v: number;
+  /** The language of its texts. */
+  lang?: Language;
   kind: IslandKind;
   /** The card, not the pill: only after the pointer rested on it. */
   open?: true;
@@ -91,7 +93,7 @@ export interface IslandView {
   more: number;
   /** Empty for faces and a mark alone. */
   title: string;
-  /** What a pill without words says to a screen reader. */
+  /** What the pill says to a screen reader, when it shows something that is no word. */
   label?: string;
   /** The state in words, after the title. */
   word?: string;
@@ -107,7 +109,7 @@ export interface IslandView {
   rows?: { row: number; face?: DeskFace; title: string; line?: string }[];
   /** How many rows are missing, in words. */
   rest?: string;
-  /** The label of the button for the menu. */
+  /** The label of the button for the menu: of a card, and of a pill under the pointer that has no card. */
   menu?: string;
 }
 
@@ -207,4 +209,5 @@ export type IslandWord =
   /** The size the content needs. */
   | { what: 'size'; v: number; width: number; height: number }
   | { what: 'menu' }
-  | { what: 'hover'; on: boolean };
+  /** `moved`: since the last view came, so it does not only lie where the view appeared. */
+  | { what: 'hover'; on: boolean; moved?: true };

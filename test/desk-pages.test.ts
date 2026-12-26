@@ -15,6 +15,8 @@ describe('the pages of the dock and the island', () => {
   /** Opens a page with its own HTML and the host of WebView2. */
   async function open(page: 'dock' | 'island') {
     vi.resetModules();
+    // Without what the page before listens to.
+    document.documentElement.replaceWith(document.documentElement.cloneNode(true));
     document.body.innerHTML = /<body>([^]*)<\/body>/.exec(read(`src/renderer/desk-${page}.html`))![1].replace(/<script[^]*?<\/script>/, '');
     said = [];
     const heard: ((event: { data: unknown }) => void)[] = [];
@@ -132,6 +134,60 @@ describe('the pages of the dock and the island', () => {
     click(by(page, 'desk-row')[1]);
     expect(said).toEqual([{ what: 'open', row: 1 }] satisfies IslandWord[]);
     expect(page.querySelector('.rest')?.textContent).toBe('i jeszcze 3');
+  });
+
+  it('has the menu where the card was: under its head, with the button that opened it', async () => {
+    const page = await open('island');
+    post(island(views.island.menu));
+    const card = by(page, 'desk-card')[0];
+    expect(card.querySelector('.title')?.textContent).toBe('Codex');
+    expect(by(page, 'desk-more')).toHaveLength(1);
+    expect(by(page, 'desk-row')).toHaveLength(2);
+    // Without a name there is no head to keep.
+    post(island({ ...views.island.menu, v: 10, title: '', menu: undefined }));
+    expect(by(page, 'desk-more')).toHaveLength(0);
+  });
+
+  it('can be hidden from a pill that has no card', async () => {
+    const page = await open('island');
+    post(island(views.island.touched));
+    said = [];
+    click(by(page, 'desk-more')[0]);
+    click(by(page, 'desk-pill')[0]);
+    expect(said).toEqual([{ what: 'menu' }, { what: 'open' }] satisfies IslandWord[]);
+  });
+
+  it('says in which language it speaks', async () => {
+    const page = await open('island');
+    post(island({ ...views.island.rest, lang: 'fr' }));
+    expect(page.documentElement.lang).toBe('fr');
+  });
+
+  it('tells a pointer that moves from one it appeared under', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    const page = await open('island');
+    const mouse = (type: string, screenX: number) => page.documentElement.dispatchEvent(new MouseEvent(type, { screenX }));
+    post(island(views.island.rest));
+    said = [];
+    mouse('mouseenter', 5);
+    mouse('mousemove', 5);
+    expect(said).toEqual([{ what: 'hover', on: true }] satisfies IslandWord[]);
+    mouse('mousemove', 6);
+    mouse('mousemove', 7);
+    expect(said.splice(0)).toEqual([{ what: 'hover', on: true }, { what: 'hover', on: true, moved: true }] satisfies IslandWord[]);
+    // Another view: it has to move once more.
+    post(island(views.island.ask));
+    said = [];
+    mouse('mousemove', 7);
+    expect(said).toEqual([]);
+    mouse('mousemove', 8);
+    mouse('mouseleave', 9);
+    expect(said.splice(0)).toEqual([{ what: 'hover', on: true, moved: true }, { what: 'hover', on: false }] satisfies IslandWord[]);
+    // Nothing changed for a while, so it came by itself.
+    clock.mockReturnValue(11_000);
+    mouse('mouseenter', 5);
+    expect(said).toEqual([{ what: 'hover', on: true, moved: true }] satisfies IslandWord[]);
+    clock.mockRestore();
   });
 
   it('never reads the text of an agent as HTML', async () => {

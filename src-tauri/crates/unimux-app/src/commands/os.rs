@@ -74,6 +74,8 @@ pub enum NoticeKind {
     NeedsYou,
     /// Something the user should know.
     News,
+    /// Something failed.
+    Failed,
 }
 
 /// What a click on a notification or on the desktop opens in the main window (`NoticeTarget` of src/shared/noticeTarget.ts,
@@ -286,17 +288,10 @@ impl OsService {
                 return;
             }
         }
-        let class = if kind == NoticeKind::NeedsYou { Class::Asks } else { Class::Failed };
-        let about = match &target {
-            // A step of a workflow that only says something is no news of the island.
-            NoticeTarget::Workflow { run_id: Some(run), .. } if kind == NoticeKind::NeedsYou => Some(Source::Run(run.clone())),
-            NoticeTarget::Thread { thread_id } => Some(Source::Thread(thread_id.clone())),
-            NoticeTarget::Cell { cell_id } => Some(Source::Cell(cell_id.clone())),
-            _ => None,
-        };
+        let about = about_target(kind, &target);
         let open = self.opens(target);
         let spec = ToastSpec::new(title, body, Vec::new());
-        self.notice_beside_island(about.map(|source| (class, vec![source])), spec, None, Some(open.clone()), Some(open));
+        self.notice_beside_island(about, spec, None, Some(open.clone()), Some(open));
     }
 
     /// The click action that shows the main window with `target`.
@@ -536,6 +531,19 @@ fn editor_command_line(editor: &str, path: &str) -> Option<(String, bool)> {
     let via_env = path.contains('%');
     let arg = if via_env { format!("%{EDITOR_PATH_VAR}%") } else { path.to_string() };
     Some((format!("/d /v:off /s /c \"{editor} \"{arg}\"\""), via_env))
+}
+
+/// What a notification of the app is about, for the island.
+fn about_target(kind: NoticeKind, target: &NoticeTarget) -> Option<(Class, Vec<Source>)> {
+    let class = if kind == NoticeKind::NeedsYou { Class::Asks } else { Class::Failed };
+    let source = match target {
+        // A step of a workflow that only says something is no news of the island.
+        NoticeTarget::Workflow { run_id: Some(run), .. } if kind != NoticeKind::News => Source::Run(run.clone()),
+        NoticeTarget::Thread { thread_id } => Source::Thread(thread_id.clone()),
+        NoticeTarget::Cell { cell_id } => Source::Cell(cell_id.clone()),
+        _ => return None,
+    };
+    Some((class, vec![source]))
 }
 
 /// What a `notify` of a window is about (`event`, `cells` and `threads` of `AlertNotice`); a test notification is about
@@ -938,6 +946,20 @@ pub(crate) mod tests {
         }
         let without = json!({ "events": { "attention": { "notify": false } } });
         assert_eq!((shown(without.clone(), NoticeKind::NeedsYou), shown(without, NoticeKind::News)), (0, 1));
+    }
+
+    #[test]
+    fn a_run_that_waits_or_failed_is_told_once_and_the_words_of_a_step_always() {
+        let run = |id: Option<&str>| NoticeTarget::Workflow {
+            project_id: "p".into(),
+            workflow_id: "w".into(),
+            run_id: id.map(str::to_string),
+        };
+        let source = vec![Source::Run("r".into())];
+        assert_eq!(about_target(NoticeKind::NeedsYou, &run(Some("r"))), Some((Class::Asks, source.clone())));
+        assert_eq!(about_target(NoticeKind::Failed, &run(Some("r"))), Some((Class::Failed, source)));
+        assert_eq!(about_target(NoticeKind::News, &run(Some("r"))), None);
+        assert_eq!(about_target(NoticeKind::Failed, &run(None)), None);
     }
 
     #[test]

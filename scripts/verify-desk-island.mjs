@@ -16,12 +16,17 @@ import { fakeProvidersDir } from './fake-providers.mjs';
 import { mainControl } from './real-app.mjs';
 import { sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
+import views from '../test/fixtures/desk-views.json' with { type: 'json' };
 
 const js = JSON.stringify;
 /** A button of the card. */
 const answer = (kind) => `${tid('desk-answer')}[data-kind="${kind}"]`;
 const PILL = tid('desk-pill');
 const ROW = tid('desk-row');
+const MORE = tid('desk-more');
+/** The texts of the app: the Polish one, then these languages. */
+const TEXTS = JSON.parse(readFileSync(join(import.meta.dirname, '../src-tauri/gen/messages.json'), 'utf8'));
+const LANGUAGES = ['en', 'de', 'es', 'fr', 'pt'];
 const NO_ACTIVATION = 3;
 const AWAY_MS = 130000;
 /** Words a second: some two minutes for the scenario `slow-stream`. */
@@ -101,7 +106,11 @@ class IslandRun extends DeskRun {
   }
   says(words, timeoutMs = 20000) { return until(() => this.text(), (text) => text?.includes(words) ?? false, timeoutMs); }
   goes(timeoutMs = 20000) { return until(() => this.desk({ look: true }), (l) => !l.island?.visible, timeoutMs).then((l) => !l.island?.visible); }
-  async point(on) { await (await this.pill()).evaluate(`document.documentElement.dispatchEvent(new MouseEvent('mouse${on ? 'enter' : 'leave'}'))`); }
+  /** The pointer comes and moves on it, or goes. */
+  async point(on) {
+    const events = on ? [['mouseenter', 1], ['mousemove', 2], ['mousemove', 3]] : [['mouseleave', 0]];
+    await (await this.pill()).evaluate(`${js(events)}.forEach(([type, screenX]) => document.documentElement.dispatchEvent(new MouseEvent(type, { screenX })))`);
+  }
   /** The pointer goes, and with it the card of a request that is over. */
   async leave() {
     await this.point(false);
@@ -156,10 +165,14 @@ async function consent(run) {
   const card = await run.card(answer('allow'));
   await shot(await run.pill(), 'island-consent.png');
   expect(card.text === COMMAND && js(card.buttons.toSorted()) === js(['Allow', 'Deny', 'Show']), `the card has the whole command (${js(card)})`);
+  const page = await run.pill();
   expect(await run.click(answer('allow')) === NO_ACTIVATION, 'a click on it does not bring it to the front');
   expect(await run.ended(2), 'the answer gets to the agent');
   const answers = (await run.events()).filter((e) => e.type === 'approvalDone');
   expect(answers.length === 1 && js(answers).includes('allowOnce'), `once, for this one time (${js(answers)})`);
+  // The pointer is still there.
+  const open = await until(() => page.evaluate(`!!document.querySelector(${js(tid('desk-card'))})`).catch(() => false), (is) => !is, 5000);
+  expect(!open, 'and the card closes by itself');
   await run.leave();
   expect(js(await run.popups()) === '[]', 'without a notification');
 }
@@ -175,12 +188,61 @@ async function question(run) {
   await run.leave();
 }
 
+/** Its button is hit where a hand would hit it, and is still there afterwards: the menu never slips away from the pointer. */
+async function menuOfCard(run) {
+  const page = await run.pill();
+  const at = await page.evaluate(middle(MORE));
+  await run.click(MORE);
+  await waitFor(page, `document.querySelectorAll(${js(ROW)}).length === 4`, 5000, 'the menu of the card');
+  await sleep(1000);
+  await shot(page, 'island-card-menu.png');
+  const { island } = await run.desk({ look: true });
+  const [x, y] = island.rect;
+  expect(js(await page.evaluate(middle(MORE))) === js(at), `the button of the menu stays where it was (${js(at)})`);
+  expect(await run.desktop.ask('hit', x + at[0], y + at[1]) === island.window, 'and the pointer on the island');
+  expect(await page.evaluate(`document.querySelectorAll(${js(ROW)}).length`) === 4, 'so the menu stays open');
+  await run.click(MORE);
+  await waitFor(page, `!document.querySelector(${js(ROW)})`, 5000, 'the menu closes');
+}
+
+/** Every line that is as long as its language makes it is there to the last letter. */
+async function widths(run) {
+  const { rest, asks } = views.island;
+  const text = (key, n, time = '') => (n < 0 ? key : TEXTS[key][n]).replace('{time}', time);
+  const cut = [];
+  let v = 1000;
+  for (const [n, lang] of [[-1, 'pl'], ...LANGUAGES.map((name, at) => [at, name])]) {
+    const late = new Date(2026, 8, 30, 23, 0);
+    const time = `${late.toLocaleDateString(lang, { day: 'numeric', month: 'long' })}, ${late.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}`;
+    const lines = [
+      { ...rest, faces: [], title: text('Wyspa jest wyłączona. Włączysz ją w menu Widok.', n) },
+      { ...asks, title: 'Recenzent', word: text('Czeka na zgodę', n), count: text('{n} z {total}', n).replace('{n}', '1').replace('{total}', '12') },
+      { ...asks, title: 'Recenzent', word: text('Nie doczekał się zgody', n), state: 'missed', count: undefined },
+      { ...asks, title: 'Recenzent', kind: 'limit', state: 'limit', word: text('Limit do {time}', n, time), count: undefined },
+    ];
+    for (const line of lines) {
+      const view = { ...line, lang, v: ++v };
+      await run.desk({ hold: { dock: null, island: view } });
+      const page = await run.pill();
+      const drawn = `document.querySelector(${js(PILL)})?.textContent.includes(${js(view.word ?? view.title)})`;
+      await waitFor(page, drawn, 8000, `the line "${view.word ?? view.title}"`);
+      const wide = await page.evaluate(`[...document.querySelectorAll(${js(`${PILL} span`)})].filter((n) => n.scrollWidth > n.clientWidth && n.clientWidth > 0).map((n) => n.textContent)`);
+      const width = await page.evaluate(`Math.ceil(document.querySelector(${js(PILL)}).getBoundingClientRect().width)`);
+      if (wide.length || width > 424) cut.push([lang, width, ...wide]);
+    }
+    await shot(await run.pill(), `island-limit-${lang}.png`);
+  }
+  expect(cut.length === 0, `nothing is cut off in any language (${js(cut)})`);
+  await run.desk({ hold: null });
+}
+
 async function onlyShow(run) {
   await run.play('plan');
   await run.says('approval');
   const card = await run.card(answer('show'));
   await shot(await run.pill(), 'island-plan.png');
   expect(js(card.buttons) === js(['Show']), `a plan can only be opened (${js(card)})`);
+  await menuOfCard(run);
   await run.settle(await run.request(), 'deny');
   await run.ended(4);
   await run.leave();
@@ -233,6 +295,10 @@ async function away(run) {
 async function menu(run) {
   await run.desktop.ask('come');
   await until(() => run.text(), Boolean, 15000);
+  await run.point(true);
+  await waitFor(await run.pill(), `!!document.querySelector(${js(MORE)})`, 5000, 'the button of the menu under the pointer');
+  await shot(await run.pill(), 'island-touched.png');
+  await run.point(false);
   await run.click(PILL, 0, 'right');
   const page = await run.pill();
   await waitFor(page, `document.querySelectorAll(${js(ROW)}).length === 4`, 5000, 'the menu');
@@ -322,6 +388,7 @@ async function main() {
     const front = await run.desktop.ask('front');
     expect(front.hasFocus && front.lost === 0, `the program in front kept the keyboard all the time (${js(front)})`);
     await menu(run);
+    await widths(run);
     const log = readFileSync(join(run.root, 'data', 'crash.log'), 'utf8').split('\n').filter((line) => /^\S+ (error|fatal) /.test(line));
     expect(log.length === 0, `no error in crash.log (${log.slice(0, 3).join(' | ')})`);
     await end(run);

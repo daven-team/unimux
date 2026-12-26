@@ -46,7 +46,7 @@ impl Test {
         }
         if told["top"] == true {
             sky.front = sky.windows.first().copied();
-            sky.away = false;
+            (sky.away, sky.locked) = (false, false);
         }
     }
 

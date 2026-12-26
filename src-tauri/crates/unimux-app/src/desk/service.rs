@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
-use unimux_chat::{ChatThread, LimitWindow, OpenApproval};
+use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
@@ -79,7 +79,10 @@ pub struct Facts {
     /// The notifications are off, or it is a quiet hour.
     pub is_quiet: bool,
     pub terminals: TaskbarCounts,
+    /// What the providers told the chats about their limits.
     pub limits: BTreeMap<String, Vec<LimitWindow>>,
+    /// The windows of the accounts, of the providers at whose limit somebody stands.
+    pub accounts: BTreeMap<String, Vec<LimitWindow>>,
     /// A window of unimux has the keyboard.
     pub is_in_front: bool,
     pub behaviour: Behaviour,
@@ -119,6 +122,8 @@ enum Note {
     Offered,
     /// The answer to this request of the island got to the agent, or did not.
     Answered(String, bool),
+    /// This request of a chat was settled.
+    Settled(RequestId, ApprovedBy),
     /// Another window came to the front, moved or was minimized.
     Front,
     #[cfg(windows)]
@@ -252,6 +257,11 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
     let unknown = threads.iter().map(|t| &t.agent_ref).filter(|own| !agents.iter().any(|agent| agent.agent_ref == **own));
     let names = unknown.map(|own| (own.clone(), crate::catalog_wiring::name_of_agent(ctx, own))).collect();
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let clis = ctx.desk.cells.read(&state, &ctx.cells.alive_set());
+    let limited = super::island_model::at_a_limit(&threads, &clis);
+    let hub = crate::commands::accounts::usage::existing().filter(|_| !limited.is_empty()).map(|hub| hub.usage.state());
+    let of_account = |hub| limited.into_iter().map(|one| (one.clone(), super::limits::of_account(hub, &one))).collect();
+    let accounts = hub.as_ref().map(of_account).unwrap_or_default();
     let projects = state["projects"].as_array().into_iter().flatten();
     Facts {
         now: unimux_core::time::now_ms(),
@@ -260,12 +270,13 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
         agents,
         names,
         asks: chat.as_ref().map(|chat| chat.pending_all()).unwrap_or_default(),
-        clis: ctx.desk.cells.read(&state, &ctx.cells.alive_set()),
+        clis,
         runs: runs(ctx),
         projects: projects.map(|project| (text(&project["id"]), text(&project["name"]))).collect(),
         is_quiet: false,
         terminals: ctx.os.get().map(|os| os.taskbar.counts()).unwrap_or_default(),
         limits: chat.map(|chat| chat.limits()).unwrap_or_default(),
+        accounts,
         is_in_front,
         behaviour,
     }
@@ -389,8 +400,11 @@ fn follow_requests(ctx: &AppContext) -> bool {
     let (_, mut news) = chat.watch_approvals();
     let desk = Arc::downgrade(&ctx.desk);
     tauri::async_runtime::spawn(async move {
-        while news.recv().await.is_some() {
+        while let Some(news) = news.recv().await {
             let Some(desk) = desk.upgrade() else { return };
+            if let ApprovalNews::Over { id, by, .. } = news {
+                desk.note(Note::Settled(id, by));
+            }
             desk.note(Note::Changed);
         }
     });
@@ -568,6 +582,7 @@ mod run {
                     self.island.answered(&about, is_sent);
                     self.is_stale = true;
                 }
+                Note::Settled(id, by) => self.island.settled(&id, by, unimux_core::time::now_ms()),
                 Note::Front => {
                     self.sky = None;
                     if self.life.is_shown() {
@@ -723,7 +738,8 @@ mod run {
             let scene = Scene {
                 may_show: Island::waits(facts) && !facts.is_quiet && self.life.may_show_island(&behaviour, &sky),
                 is_shown,
-                is_alone: since_input >= IDLE_MS,
+                is_alone: since_input >= IDLE_MS || sky.locked,
+                has_reader: native_win::has_reader(),
                 is_in_front: facts.is_in_front,
             };
             self.popups.round(epoch, scene, &mut self.island);

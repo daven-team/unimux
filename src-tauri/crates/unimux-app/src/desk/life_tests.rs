@@ -230,10 +230,10 @@ fn a_film_hides_them_also_while_the_user_works_on_another_screen() {
     let area = Rect::new(1920.0, 0.0, 1920.0, 1080.0);
     let other = Monitor { name: "B".into(), bounds: area, work_area: area, scale: 1.0, primary: false };
     let monitors = vec![free.monitors[0].clone(), other];
-    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), away: false };
+    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), ..Sky::default() };
     assert_eq!(lab.say(), ["hide desk-island"], "and no dock is built");
     assert_eq!(lab.next, Some(lab.now + LOOK_MS));
-    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), away: false };
+    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), ..Sky::default() };
     assert_eq!(lab.say(), ["build desk-dock", "show desk-island"]);
 }
 

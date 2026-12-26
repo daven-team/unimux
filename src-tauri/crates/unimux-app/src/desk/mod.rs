@@ -2,7 +2,7 @@
 //!
 //! - [`service`] collects what happens in the app and gives it to [`dock_model`] and [`island_model`], which say what to show.
 //! - `island_card` says what a request looks like there and what may be answered, `island_tickets` which click counts,
-//!   `cells` what the terminals tell, `island_faces` who is who. [`popups`] holds the notifications back while the island shows
+//!   `cells` what the terminals tell, `island_faces` who is who, `limits` when a limit is over. [`popups`] holds the notifications back while the island shows
 //!   the same.
 //! - [`life`] decides from that when a window is built, shown, hidden and destroyed; [`place`] says where. Both are pure.
 //! - [`window`] is the window of the dock and the island: ours alone, without Tauri (ruling R1). [`outline`] is its shape,
@@ -29,6 +29,8 @@ pub mod island_model;
 mod island_tickets;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod life;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod limits;
 #[cfg(windows)]
 mod native_win;
 #[cfg_attr(not(windows), allow(dead_code))]

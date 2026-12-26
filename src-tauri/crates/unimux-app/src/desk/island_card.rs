@@ -204,8 +204,22 @@ fn is_whole(text: &str, room: usize) -> bool {
     !text.trim().is_empty() && mask(text) == text && visible(text) == *text && lines_of(text, room) <= LINES
 }
 
+/// "1 h 30 min"; the units are the same in every language.
+fn duration(ms: u64) -> String {
+    let parts = [(3_600_000, "h"), (60_000, "min"), (1_000, "s"), (1, "ms")];
+    let mut left = ms;
+    let mut said = Vec::new();
+    for (unit, name) in parts {
+        if left >= unit {
+            said.push(format!("{} {name}", left / unit));
+            left %= unit;
+        }
+    }
+    if said.is_empty() { "0 s".into() } else { said.join(" ") }
+}
+
 /// What an agent says about its command, and how long it may run: one line each. `None`: there is more to it.
-fn said_with(details: &Map<String, Value>) -> Option<Option<String>> {
+fn said_with(details: &Map<String, Value>, say: Say) -> Option<Option<String>> {
     let mut said = Vec::new();
     for (name, value) in details {
         match (name.as_str(), value) {
@@ -219,7 +233,7 @@ fn said_with(details: &Map<String, Value>) -> Option<Option<String>> {
                     said.push(text.to_string());
                 }
             }
-            ("timeout", Value::Number(ms)) => said.push(format!("timeout: {ms}")),
+            ("timeout", ms) => said.push(say("Najdłużej {time}", &[("time", &duration(ms.as_u64()?))])),
             _ => return None,
         }
     }
@@ -228,11 +242,11 @@ fn said_with(details: &Map<String, Value>) -> Option<Option<String>> {
 }
 
 /// The command alone when that is all there is to a call: with what the agent says about it.
-pub fn plain_command(input: &Value) -> Option<(String, Option<String>)> {
+pub fn plain_command(input: &Value, say: Say) -> Option<(String, Option<String>)> {
     let details = input.as_object()?;
     let command = details.get("command")?.as_str()?;
     is_whole(command, CODE_LINE).then_some(())?;
-    Some((command.to_string(), said_with(details)?))
+    Some((command.to_string(), said_with(details, say)?))
 }
 
 /// The arguments of a tool, a line each; `None` for any that need more than that.
@@ -283,7 +297,7 @@ pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
             let lead = Some(say("Chce uruchomić polecenie", &[]));
             let command = details["command"].as_str().unwrap_or(&request.summary);
             let is_here = details["cwd"].as_str().is_some_and(|cwd| folders.iter().any(|folder| same_folder(cwd, folder)));
-            if let (true, Some((text, note)), Some((yes, no))) = (is_here, plain_command(details), yes_and_no(request)) {
+            if let (true, Some((text, note)), Some((yes, no))) = (is_here, plain_command(details, say), yes_and_no(request)) {
                 let choices = consent(say, answer(&yes), answer(&no));
                 return Drawn { lead, text, mono: true, cut: false, note, choices };
             }
@@ -319,9 +333,11 @@ pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
             Drawn::shown(say, Some(say("Chce zmienić pliki", &[])), &text, true)
         }
         ApprovalKind::Plan | ApprovalKind::Permissions => {
+            let is_plan = request.kind == ApprovalKind::Plan;
+            let lead = if is_plan { "Chce zatwierdzenia planu" } else { "Chce więcej uprawnień" };
             // The heading of a plan, without the sign of Markdown.
             let text = request.summary.trim_start().trim_start_matches('#');
-            Drawn::shown(say, Some(say("Czeka na zgodę", &[])), text, false)
+            Drawn::shown(say, Some(say(lead, &[])), text, false)
         }
         ApprovalKind::Question => question(ask, say),
     }

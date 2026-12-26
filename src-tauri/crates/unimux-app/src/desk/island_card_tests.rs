@@ -109,7 +109,10 @@ fn what_cannot_be_answered_is_short_and_shows_what_is_hidden() {
     assert_eq!(drawn(command("ls \u{202E}a")).text, "ls <U+202E>a");
     let files = drawn(asks("fileChange", "2", json!({ "changes": [{ "path": "a.ts" }, { "path": "b.ts" }] })));
     assert_eq!((files.lead.as_deref(), files.text.as_str()), (Some("Chce zmienić pliki"), "a.ts\nb.ts"));
-    assert_eq!(drawn(asks("plan", "## The way there", json!({}))).text, "The way there");
+    let plan = drawn(asks("plan", "## The way there", json!({})));
+    assert_eq!((plan.lead.as_deref(), plan.text.as_str()), (Some("Chce zatwierdzenia planu"), "The way there"));
+    let access = drawn(asks("permissions", "Sieć", Value::Null));
+    assert_eq!((access.lead.as_deref(), access.text.as_str()), (Some("Chce więcej uprawnień"), "Sieć"));
 }
 
 #[test]
@@ -117,8 +120,15 @@ fn what_the_agent_says_about_a_command_stands_below_it() {
     let request =
         json!({ "command": "ls", "cwd": "C:/atlas/", "description": "Lists the files", "timeout": 5000, "reason": null });
     let card = drawn(with(command("ls"), "details", request));
-    assert_eq!(card.note.as_deref(), Some("Lists the files\ntimeout: 5000"));
+    assert_eq!(card.note.as_deref(), Some("Lists the files\nNajdłużej 5 s"));
     assert!(card.can(ButtonKind::Allow));
+    let limit = |ms: Value| drawn(with(command("ls"), "details", json!({ "command": "ls", "cwd": "C:/atlas", "timeout": ms })));
+    for (ms, said) in [(600_000, "10 min"), (5_400_000, "1 h 30 min"), (1_500, "1 s 500 ms"), (0, "0 s")] {
+        assert_eq!(limit(json!(ms)).note, Some(format!("Najdłużej {said}")));
+    }
+    for odd in [json!(-1), json!(1.5), json!("60s")] {
+        assert!(is_only_shown(&limit(odd)));
+    }
 }
 
 #[test]

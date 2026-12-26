@@ -53,6 +53,7 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
                 if !title.is_empty() {
                     all.push(button(&title, json!({ "what": "open" })));
                 }
+                all.extend(view.menu.map(|menu| button(&menu, json!({ "what": "menu" }))));
                 return all;
             }
             // An answer opens unimux wherever it is clicked.
@@ -80,6 +81,19 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
         }
     }
     all
+}
+
+/// The language a window speaks, as the system numbers it; 0 when its view does not say.
+pub fn culture(view: &Value) -> i32 {
+    match view["lang"].as_str() {
+        Some("pl") => 0x0415,
+        Some("en") => 0x0409,
+        Some("de") => 0x0407,
+        Some("es") => 0x0c0a,
+        Some("fr") => 0x040c,
+        Some("pt") => 0x0816,
+        _ => 0,
+    }
 }
 
 /// The answer to `WM_GETOBJECT`.
@@ -209,6 +223,10 @@ impl IRawElementProviderSimple_Impl for Line_Impl {
             UIA_ControlTypePropertyId => {
                 VARIANT::from(if part.word.is_some() { UIA_ButtonControlTypeId.0 } else { UIA_TextControlTypeId.0 })
             }
+            UIA_CulturePropertyId => match super::window::culture(self.kind) {
+                0 => VARIANT::default(),
+                culture => VARIANT::from(culture),
+            },
             UIA_IsContentElementPropertyId | UIA_IsControlElementPropertyId | UIA_IsEnabledPropertyId => VARIANT::from(true),
             _ => VARIANT::default(),
         })
@@ -300,5 +318,15 @@ mod tests {
         let agents = ["Pracuje", "Claude Code: Eksport raportu", "Codex: Testy koszyka", "i jeszcze 3", "Więcej"];
         assert_eq!(names(&parts(Kind::Island, &views["agents"])), agents);
         assert!(parts(Kind::Island, &views["rest"]).is_empty());
+        let touched = parts(Kind::Island, &views["touched"]);
+        assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
+        assert_eq!(names(&parts(Kind::Island, &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);
+    }
+
+    #[test]
+    fn a_reader_is_told_which_language_it_reads() {
+        assert_eq!(culture(&fixture()["island"]["rest"]), 0x0415);
+        let of = |language: &str| culture(&json!({ "lang": language }));
+        assert_eq!(["en", "de", "es", "fr", "pt", ""].map(of), [0x0409, 0x0407, 0x0c0a, 0x040c, 0x0816, 0]);
     }
 }

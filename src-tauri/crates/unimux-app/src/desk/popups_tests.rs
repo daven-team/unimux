@@ -15,7 +15,7 @@ struct Desk {
 
 impl Desk {
     fn new() -> Self {
-        let scene = Scene { may_show: true, is_shown: true, is_alone: false, is_in_front: false };
+        let scene = Scene { may_show: true, is_shown: true, ..Scene::default() };
         Desk { lab: Lab::new(), popups: Popups::default(), came: Arc::default(), scene }
     }
     fn offer(&mut self, class: Class) {
@@ -74,6 +74,16 @@ fn a_user_who_is_away_gets_exactly_one_popup() {
     }
 }
 
+/// It would read nothing of the island, and there is nothing to look at.
+#[test]
+fn a_screen_reader_gets_its_notification_at_once() {
+    let mut desk = Desk::new();
+    desk.scene.has_reader = true;
+    desk.waits(Some("attention"));
+    desk.offer(Class::Asks);
+    assert_eq!(desk.go(0), ["loud"]);
+}
+
 #[test]
 fn an_answer_nobody_looked_at_goes_quietly_into_the_centre() {
     let mut desk = Desk::new();
@@ -128,16 +138,17 @@ fn what_a_popup_told_is_not_told_once_more() {
 
 #[test]
 fn an_island_that_cannot_go_on_hands_it_over() {
-    let run = |seconds| {
+    let run = |reason, class, seconds| {
         let mut desk = Desk::new();
-        desk.waits(Some("attention"));
-        desk.offer(Class::Asks);
+        desk.waits(reason);
+        desk.offer(class);
         assert!(desk.go(seconds).is_empty());
         desk.scene.may_show = false;
         desk.go(5)
     };
-    assert_eq!(run(2), ["loud"], "hardly seen");
-    assert_eq!(run(20), ["quiet"], "it was there to be seen");
+    assert_eq!(run(None, Class::Ready, 2), ["loud"], "hardly seen");
+    assert_eq!(run(Some("error"), Class::Failed, 20), ["quiet"], "it was there to be seen");
+    assert_eq!(run(Some("attention"), Class::Asks, 20), ["loud"], "it still waits, and nothing shows it any more");
 }
 
 #[test]

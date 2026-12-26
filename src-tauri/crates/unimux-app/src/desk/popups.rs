@@ -28,6 +28,8 @@ pub struct Scene {
     pub is_shown: bool,
     /// Nobody typed or clicked for [`IDLE_MS`], or the computer is locked.
     pub is_alone: bool,
+    /// A screen reader runs: it reads a notification out, and nothing about the island.
+    pub has_reader: bool,
     /// A window of unimux has the keyboard.
     pub is_in_front: bool,
 }
@@ -90,12 +92,14 @@ impl Held {
         if self.shown_at.is_some() && (scene.is_in_front || any(&|source| island.was_noticed(source, *class))) {
             return End::Drop;
         }
-        if scene.is_alone {
+        if scene.is_alone || scene.has_reader {
             return End::Loud;
         }
         if !scene.may_show || scene.is_in_front {
             let was_seen = self.shown_at.is_some_and(|at| now - at >= SEEN_MS);
-            return if was_seen { End::Quiet } else { End::Loud };
+            // A request that nobody shows any more still waits.
+            let is_news_enough = was_seen && (is_over || *class != Class::Asks);
+            return if is_news_enough { End::Quiet } else { End::Loud };
         }
         let says = scene.is_shown && any(&|source| island.says().contains(&(source.clone(), *class)));
         if says {

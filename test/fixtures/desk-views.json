@@ -15,7 +15,29 @@
     "tucked": { "edge": "left", "tucked": true, "seats": [], "more": 3, "terminals": null, "labels": { "plus": "Nowy czat", "more": "Jeszcze 3" } }
   },
   "island": {
-    "rest": { "v": 1, "kind": "rest", "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }], "more": 0, "title": "" },
+    "rest": { "v": 1, "lang": "pl", "kind": "rest", "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }], "more": 0, "title": "" },
+    "touched": {
+      "v": 8,
+      "lang": "pl",
+      "kind": "rest",
+      "faces": [{ "face": "cat", "color": "#a9a4f0", "mood": "idle" }],
+      "more": 0,
+      "title": "",
+      "label": "Otwórz unimux",
+      "menu": "Więcej"
+    },
+    "menu": {
+      "v": 9,
+      "lang": "pl",
+      "kind": "rest",
+      "open": true,
+      "faces": [{ "face": "robot", "color": "#8cc0d6", "mood": "waiting" }],
+      "more": 0,
+      "title": "Codex",
+      "place": "sklep",
+      "rows": [{ "row": 0, "title": "Otwórz unimux" }, { "row": 1, "title": "Ukryj na godzinę" }],
+      "menu": "Więcej"
+    },
     "working": {
       "v": 2,
       "kind": "working",
@@ -152,6 +174,7 @@
     { "what": "open", "row": 0 },
     { "what": "size", "v": 3, "width": 400, "height": 172 },
     { "what": "menu" },
-    { "what": "hover", "on": false }
+    { "what": "hover", "on": true, "moved": true },
+    { "what": "hover", "on": false, "moved": false }
   ]
 }

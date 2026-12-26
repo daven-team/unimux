@@ -141,6 +141,8 @@ pub struct Sky {
     pub front: Option<Seen>,
     /// The system says that a game or a presentation has the screen, or that nobody is there.
     pub away: bool,
+    /// Of these, that nobody is there: the computer is locked, or shows its screen saver.
+    pub locked: bool,
 }
 
 /// What the windows should show.
