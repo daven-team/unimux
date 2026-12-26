@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
-import { compareVersions } from '../../../shared/changelog';
 import type { UpdateState } from '../../../shared/types';
 import { awaitedAgents } from '../../../shared/updateWait';
 import { useI18n } from '../i18n';
-import { hadData } from '../shell/firstStart';
-import { setUi } from '../store';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import type { IconName } from '../ui/icons/registry';
@@ -15,19 +12,9 @@ import { cancelWaitingUpdate, requestUpdateInstall, useUpdateWait, type PendingU
 import { requestUpdateCheck, useUpdateState } from './UpdateBadge';
 import './updateChip.css';
 
-const SEEN_KEY = 'unimux.seenVersion';
 /** A check is often over at once: the user should see that there was one. */
 const CHECK_SHOWN_MS = 800;
 const NAMES_SHOWN = 4;
-
-/** Whether this is the first start of a newer version; the next question says no. Versions before 1.3.0 left no key, only their data. */
-function startsNewVersion(version: string): boolean {
-  try {
-    const last = localStorage.getItem(SEEN_KEY);
-    if (last !== version) localStorage.setItem(SEEN_KEY, version);
-    return last === null ? hadData() : compareVersions(version, last) > 0;
-  } catch { return false; /* no storage: nothing to compare with */ }
-}
 
 /** The version whose update failed, until something else is known: a check says `checking`, and its failure may name no version. */
 function useFailedVersion({ status, version }: UpdateState): string | null {
@@ -96,29 +83,26 @@ function chipOf({ update, pending, failedVersion, isChecking, tr, errorText }: C
   }
 }
 
-/** The one place outside Settings that speaks of updates: left of the search, and gone when there is nothing to say. */
+/** An update that wants something or is under way: left of the search, and gone when there is nothing to say.
+ *  The version that runs and what is new in it stand at the bottom (StatusBar.tsx). */
 export function UpdateChip() {
   const { tr, errorText } = useI18n();
-  const { update, currentVersion } = useUpdateState();
+  const { update } = useUpdateState();
   const pending = useUpdateWait((st) => st.pending);
   const failedVersion = useFailedVersion(update);
   const isHeld = useHoldBusy(update.status === 'checking' && failedVersion !== null, CHECK_SHOWN_MS);
-  const [hasNews, setNews] = useState(false);
-  useEffect(() => { if (currentVersion && startsNewVersion(currentVersion)) setNews(true); }, [currentVersion]);
-  const openNews = (): void => { setNews(false); setUi({ modal: { kind: 'changelog' } }); };
   const chip = chipOf({ update, pending, failedVersion, isChecking: isHeld, tr, errorText });
-  const shown: ChipView | null = chip ?? (hasNews ? { text: tr('Co nowego'), icon: 'changelog', onClick: openNews } : null);
   return <>
     <span className="sr-only" role="status">{chip?.said}</span>
-    {shown && <Chip {...shown} isWaiting={chip !== null && chip.icon === 'clock'} testId={chip ? 'status-update-action' : 'update-news'} />}
+    {chip && <Chip {...chip} isWaiting={chip.icon === 'clock'} />}
   </>;
 }
 
-function Chip({ text, icon, tone, isBusy, onClick, action, detail, isWaiting, testId }: ChipView & { isWaiting: boolean; testId: string }) {
+function Chip({ text, icon, tone, isBusy, onClick, action, detail, isWaiting }: ChipView & { isWaiting: boolean }) {
   const { tr } = useI18n();
   return (
     <span className={cx('update-chip no-drag', isWaiting && 'is-waiting', tone)} data-testid={isWaiting ? 'status-update-wait' : 'update-chip'}>
-      <Button variant="ghost" size="sm" icon={icon} loading={isBusy} keepsFocus disabled={!onClick} className="update-chip__button" testId={testId}
+      <Button variant="ghost" size="sm" icon={icon} loading={isBusy} keepsFocus disabled={!onClick} className="update-chip__button" testId="status-update-action"
         aria-label={action ? `${text}. ${action}` : text} title={[text, detail, action].filter(Boolean).join('\n')} data-update-wait={isWaiting ? '' : undefined} onClick={onClick}>
         {text}
       </Button>

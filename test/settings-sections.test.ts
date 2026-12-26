@@ -142,7 +142,7 @@ describe('Settings sections on the primitives', () => {
   it('Ogólne: the language and the version with its one button', async () => {
     const box = await show('settings/sections/GeneralSection', 'GeneralSection', 'general');
     expect(rows(box)).toEqual(['language', 'version']);
-    expect(el('[data-testid="settings-update-check"]').textContent).toBe('Sprawdź aktualizacje');
+    expect([...box.querySelectorAll('[data-settings-row="general.version"] button')].map((b) => b.textContent)).toEqual(['Sprawdź aktualizacje']);
     expect(old(box)).toBe(0);
     expect(await axeViolations(box)).toEqual([]);
   });

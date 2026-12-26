@@ -299,7 +299,7 @@ The builds are not signed with a paid certificate. On Windows, SmartScreen may a
 
 ### Updates
 
-Updates are never installed without your click. A chip in the title bar offers a new version, and **Settings > General** looks for one at once. When agents are still working, the update can wait until they finish. See [Updating](docs/UPDATES.md).
+Updates are never installed without your click. A chip in the title bar offers a new version, and a click on the version at the bottom of the window looks for one at once. When agents are still working, the update can wait until they finish. See [Updating](docs/UPDATES.md).
 
 ## Quick start
 
@@ -345,7 +345,7 @@ The full list is in [Keyboard shortcuts](docs/SHORTCUTS.md).
 - [Which download to choose](docs/releases/DOWNLOADS.md)
 - [Development and architecture](docs/DEVELOPMENT.md)
 
-Release notes of every version are in [docs/releases](docs/releases) and on the [Releases](https://github.com/daven-team/unimux/releases) page; the app shows them under **File > What's new**.
+Release notes of every version are in [docs/releases](docs/releases) and on the [Releases](https://github.com/daven-team/unimux/releases) page; the app shows them under **What's new** at the bottom right.
 
 ## Building from source
 

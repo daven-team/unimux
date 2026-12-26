@@ -76,7 +76,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('./sections/GeneralSection').then((m) => ({ default: m.GeneralSection }))),
     rows: [
       { id: 'language', titleKey: 'Język', keywords: ['Język aplikacji'] },
-      { id: 'version', titleKey: 'Wersja', keywords: ['Aktualizacje', 'Co nowego', 'Sposób instalowania aktualizacji'] },
+      { id: 'version', titleKey: 'Wersja', keywords: ['Aktualizacje', 'Sposób instalowania aktualizacji'] },
     ],
   },
   {

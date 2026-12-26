@@ -2,7 +2,7 @@
 import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { requestUpdateCheck, useUpdateState } from '../../components/UpdateBadge';
 import { pickLanguage, useI18n } from '../../i18n';
-import { setUi, update, useStore } from '../../store';
+import { update, useStore } from '../../store';
 import { requestUpdateInstall, useUpdateWait } from '../../updateGuard';
 import { Button, Select, useHoldBusy } from '../../ui';
 import { updateSettings } from '../../../../shared/state';
@@ -26,7 +26,6 @@ function VersionRow() {
               : u.status === 'unavailable' ? errorText(u.message ?? '') : undefined;
   return (
     <SettingRow rowId="version" title={`${tr('Wersja')} ${currentVersion}`.trim()} hint={hint && <span role="status">{hint}</span>}>
-      <Button variant="ghost" onClick={() => setUi({ modal: { kind: 'changelog' } })}>{tr('Co nowego')}</Button>
       {canInstall ? <Button testId="settings-update-install" disabled={isWaiting} onClick={() => void requestUpdateInstall(u.status)}>{tr('Zainstaluj')}</Button>
         : u.portable && u.status === 'available' ? <Button testId="settings-update-download" onClick={() => window.mc.openReleases()}>{tr('Pobierz')}</Button>
           : <Button testId="settings-update-check" loading={isChecking} keepsFocus disabled={u.status === 'downloading' || u.status === 'installing'} onClick={requestUpdateCheck}>{tr('Sprawdź aktualizacje')}</Button>}

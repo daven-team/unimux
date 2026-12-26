@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The chip of an update in the title bar: the only place outside Settings that speaks of updates.
+// The chip of an update in the title bar: it speaks only of an update that wants something or is under way.
 import { act, createElement, type ComponentType } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { UpdateState } from '../src/shared/types';
@@ -28,24 +28,20 @@ Object.defineProperty(window, 'mc', { value: mc.api, configurable: true });
 const root = '../src/renderer/src';
 const { UpdateChip } = (await import(`${root}/components/UpdateChip`)) as { UpdateChip: ComponentType };
 const { useUpdateWait } = (await import(`${root}/updateGuard`)) as { useUpdateWait: { setState(state: unknown): void } };
-const { noteStart } = (await import(`${root}/shell/firstStart`)) as { noteStart(): void };
-const { getUi, setUi, useStore } = (await import(`${root}/store`)) as unknown as { getUi(): { modal: unknown }; setUi(change: unknown): void; useStore: { setState(change: unknown): void; getState(): { s: { settings: object; projects: object[] } } } };
+const { useStore } = (await import(`${root}/store`)) as unknown as { useStore: { setState(change: unknown): void; getState(): { s: { settings: object } } } };
 
 let ui: Mounted;
 const action = () => document.querySelector<HTMLButtonElement>('[data-testid="status-update-action"]');
 const status = () => document.querySelector('[role="status"]')!.textContent;
-const news = () => document.querySelector<HTMLButtonElement>('[data-testid="update-news"]');
 const show = (state: UpdateState) => act(async () => { for (const cb of mc.listeners) cb(state); });
-/** The app starts with the data of this user. */
-const load = (projects: object[], language: string | null) => { const { s } = useStore.getState(); useStore.setState({ s: { ...s, projects, settings: { ...s.settings, language } } }); noteStart(); useStore.setState({ s: { ...s, projects, settings: { ...s.settings, language: 'pl' } } }); };
 const click = (button: HTMLButtonElement | null) => act(async () => { button!.click(); });
 
 beforeEach(async () => {
-  load([], null);
+  const { s } = useStore.getState();
+  useStore.setState({ s: { ...s, settings: { ...s.settings, language: 'pl' } } });
   localStorage.clear();
   vi.clearAllMocks();
   useUpdateWait.setState({ pending: null });
-  setUi({ modal: null });
   ui = await mount(createElement(UpdateChip));
 });
 afterEach(async () => { await ui.unmount(); });
@@ -146,25 +142,9 @@ it('names the agents only when it waits for one', async () => {
   expect(action()!.title).toBe('Aktualizacja po zakończeniu zadań w toku (1)\nKliknij, aby zobaczyć, na co czeka aktualizacja');
 });
 
-// 1.2.8 left no trace of its version, only the data.
-it.each([['projects', [{ id: 'p' }], null], ['settings alone', [], 'de']] as Array<[string, object[], string | null]>)('after an update from 1.2.8 (%s) it offers the news once, never on a first start', async (_, projects, language) => {
-  expect([news(), localStorage.getItem('unimux.seenVersion')]).toEqual([null, '1.3.0']);
-  await ui.unmount();
-  localStorage.clear();
-  load(projects, language);
-  ui = await mount(createElement(UpdateChip));
-  expect(news()!.textContent).toBe('Co nowego');
-  await click(news());
-  expect(getUi().modal).toEqual({ kind: 'changelog' });
-  expect(news()).toBeNull();
-  await ui.unmount();
-  ui = await mount(createElement(UpdateChip));
-  expect(news()).toBeNull();
-});
-
-it('and after every later update', async () => {
+it('what is new stands at the bottom of the window, so the chip never offers it, not after an update either', async () => {
   await ui.unmount();
   localStorage.setItem('unimux.seenVersion', '1.2.9');
   ui = await mount(createElement(UpdateChip));
-  expect(news()).not.toBeNull();
+  expect(ui.container.textContent).toBe('');
 });
