@@ -110,7 +110,7 @@ it('the retry stays in its place while it looks, and a failure of the look keeps
   } finally { vi.useRealTimers(); }
 });
 
-it('tells a screen reader every change of the state, never the percent', async () => {
+it('tells a screen reader every change of the state, never the percent, and a download at once does not cut the news short', async () => {
   expect(status()).toBe('');
   const region = document.querySelector('[role="status"]');
   const said: Array<string | null> = [];
@@ -118,7 +118,7 @@ it('tells a screen reader every change of the state, never the percent', async (
     { status: 'available', version: '1.3.1' }, { status: 'downloading', version: '1.3.1', percent: 1 }, { status: 'downloading', version: '1.3.1', percent: 2 },
     { status: 'ready', version: '1.3.1' }, { status: 'installing', version: '1.3.1' }, { status: 'error', version: '1.3.1', message: 'disk full' },
   ] as UpdateState[]) { await show(state); said.push(status()); }
-  expect(said).toEqual(['Dostępna nowa wersja 1.3.1', '', '', 'Wersja 1.3.1 jest gotowa do instalacji', 'Instalowanie 1.3.1…', 'Błąd aktualizacji: disk full']);
+  expect(said).toEqual(['Dostępna nowa wersja 1.3.1', 'Dostępna nowa wersja 1.3.1', 'Dostępna nowa wersja 1.3.1', 'Wersja 1.3.1 jest gotowa do instalacji', 'Instalowanie 1.3.1…', 'Błąd aktualizacji: disk full']);
   await show({ status: 'ready', version: '1.3.1' });
   await act(async () => useUpdateWait.setState({ pending: { startedAt: 0, blockers: [{ kind: 'working', cellId: 'a', label: 'A' }], text: { key: 'Aktualizacja za chwilę…' } } }));
   expect(status()).toBe('Zainstaluję, gdy agenci skończą');

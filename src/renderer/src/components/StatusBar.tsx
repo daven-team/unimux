@@ -5,21 +5,19 @@ import { setUi } from '../store';
 import { Button } from '../ui/Button';
 import { Clip } from '../ui/Clip';
 import { cx } from '../ui/cx';
-import { useHoldBusy } from '../ui/Spinner';
-import { requestUpdateCheck, useUpdateState } from './UpdateBadge';
+import { isUpToDate, useChipNews, useUpdateLook, useUpdateState } from './UpdateBadge';
 import './statusBar.css';
 
-/** A check is often over at once: the user should see that there was one. */
-const CHECK_SHOWN_MS = 800;
-const ANSWER_SHOWN_MS = 6000;
+interface Answer { text: string; reason?: string }
 
-/** What the user hears after their own look for updates. */
-function answerOf({ status, version = '', message = '' }: UpdateState, { tr, errorText }: ReturnType<typeof useI18n>): { text: string; reason?: string } {
+/** What the user hears after their own look for updates. `isOnChip`: the chip in the title bar shows the failed update with its reason and the way to try again. */
+function answerOf(update: UpdateState, currentVersion: string, isOnChip: boolean, { tr, errorText }: ReturnType<typeof useI18n>): Answer {
+  const { status, version = '', message = '' } = update;
   switch (status) {
-    case 'current': return { text: tr('Masz najnowszą wersję') };
+    case 'current': return { text: isUpToDate(update, currentVersion) ? tr('Masz najnowszą wersję') : tr('Jest nowa wersja {version}', { version }) };
     case 'available': case 'downloading': case 'ready': return { text: tr('Jest nowa wersja {version}', { version }) };
     // With a version the look went well, and the download that followed it did not.
-    case 'error': return { text: version ? tr('Błąd aktualizacji') : tr('Nie udało się sprawdzić aktualizacji.'), reason: errorText(message) || undefined };
+    case 'error': return isOnChip ? { text: '' } : { text: version ? tr('Błąd aktualizacji') : tr('Nie udało się sprawdzić aktualizacji.'), reason: errorText(message) };
     case 'unavailable': return { text: errorText(message) };
     default: return { text: '' };
   }
@@ -30,37 +28,26 @@ export function StatusBar() {
   const i18n = useI18n();
   const { tr } = i18n;
   const { update, currentVersion } = useUpdateState();
-  const [isAsking, setAsking] = useState(false);
-  const [isAnswered, setAnswered] = useState(false);
-  const [isNewest, setNewest] = useState(false);
-  const isBusy = useHoldBusy(isAsking, CHECK_SHOWN_MS);
-  const isShown = isAnswered && !isBusy;
-  // Not the status `checking`: with an update on offer already, a look changes nothing in the state.
-  const check = async (): Promise<void> => {
-    setAnswered(false);
-    setAsking(true);
-    await requestUpdateCheck();
-    setAsking(false);
-    setAnswered(true);
-  };
-  useEffect(() => {
-    if (!isShown) return undefined;
-    const timer = setTimeout(() => setAnswered(false), ANSWER_SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [isShown]);
+  const { isBusy, isAnswered, isTold, look } = useUpdateLook();
+  const isOnChip = useChipNews((st) => st.news !== null);
+  const [known, setKnown] = useState(update);
   // The dot keeps its colour while the app looks in the background.
-  useEffect(() => { if (update.status !== 'checking') setNewest(update.status === 'current'); }, [update.status]);
-  const answer = isShown ? answerOf(update, i18n) : { text: '' };
-  const hints = [isNewest && tr('Masz najnowszą wersję'), tr('Sprawdź aktualizacje')].filter(Boolean);
+  useEffect(() => { if (update.status !== 'checking') setKnown(update); }, [update]);
+  const { text, reason = '' }: Answer = isAnswered ? answerOf(update, currentVersion, isOnChip, i18n) : { text: '' };
+  const hints = [known.status === 'current' && answerOf(known, currentVersion, isOnChip, i18n).text, tr('Sprawdź aktualizacje')].filter(Boolean);
   return (
     <footer className="statusbar" data-testid="statusbar" data-keeps-clear="">
       {currentVersion && (
-        <Button variant="ghost" size="sm" testId="status-version" className="statusbar-version" loading={isBusy} keepsFocus onClick={() => void check()}
+        <Button variant="ghost" size="sm" testId="status-version" className="statusbar-version" loading={isBusy} keepsFocus onClick={() => void look()}
           aria-label={[`v${currentVersion}`, ...hints].join('. ')} title={hints.join('\n')}>
-          {!isBusy && <span className={cx('statusbar-dot', isNewest && 'is-ok')} aria-hidden="true" />}v{currentVersion}
+          {!isBusy && <span className={cx('statusbar-dot', isUpToDate(known, currentVersion) && 'is-ok')} aria-hidden="true" />}v{currentVersion}
         </Button>
       )}
-      <span role="status" className="statusbar-answer" data-testid="status-answer" title={answer.reason}><Clip>{answer.text}</Clip></span>
+      {/* An empty title, never none: the tooltip host has the old one aside while the pointer is here, and would give it back (Tooltip.tsx). */}
+      <span className="statusbar-answer" data-testid="status-answer" title={reason}>
+        <span role="status">{!isTold && <Clip>{text}</Clip>}</span>
+        {isTold && <span aria-hidden="true"><Clip>{text}</Clip></span>}
+      </span>
       <Button variant="ghost" size="sm" icon="changelog" testId="status-news" onClick={() => setUi({ modal: { kind: 'changelog' } })}>{tr('Co nowego')}</Button>
     </footer>
   );

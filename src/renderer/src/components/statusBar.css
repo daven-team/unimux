@@ -15,3 +15,4 @@
 .statusbar-dot.is-ok { color: var(--status-ok); }
 /* It takes the room between the two buttons, also while it is empty. */
 .statusbar-answer { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 var(--space-2); }
+.statusbar-answer > span { display: block; }

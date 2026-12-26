@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import type { UpdateState } from '../../../shared/types';
 import { awaitedAgents } from '../../../shared/updateWait';
@@ -9,11 +9,9 @@ import type { IconName } from '../ui/icons/registry';
 import { useHoldBusy } from '../ui/Spinner';
 import { cx } from '../ui/cx';
 import { cancelWaitingUpdate, requestUpdateInstall, useUpdateWait, type PendingUpdate } from '../updateGuard';
-import { requestUpdateCheck, useUpdateState } from './UpdateBadge';
+import { CHECK_SHOWN_MS, requestUpdateCheck, useChipNews, useUpdateState } from './UpdateBadge';
 import './updateChip.css';
 
-/** A check is often over at once: the user should see that there was one. */
-const CHECK_SHOWN_MS = 800;
 const NAMES_SHOWN = 4;
 
 /** The version whose update failed, until something else is known: a check says `checking`, and its failure may name no version. */
@@ -52,6 +50,8 @@ interface ChipSources {
 function chipOf({ update, pending, failedVersion, isChecking, tr, errorText }: ChipSources): ChipView | null {
   const { status, version = '', portable } = update;
   const reason = update.message ? errorText(update.message) : undefined;
+  // The download follows at once: with a text of its own it would take the news away before it is heard.
+  const found = tr('Dostępna nowa wersja {version}', { version });
   const install = (): void => void requestUpdateInstall(status);
   if (pending && ['available', 'downloading', 'ready'].includes(status)) {
     const agents = awaitedAgents(pending.blockers);
@@ -65,12 +65,12 @@ function chipOf({ update, pending, failedVersion, isChecking, tr, errorText }: C
   }
   switch (status) {
     case 'available': return {
-      text: tr('Aktualizuj'), icon: 'download', tone: 'update-chip--accent', detail: reason ?? version, said: tr('Dostępna nowa wersja {version}', { version }),
+      text: tr('Aktualizuj'), icon: 'download', tone: 'update-chip--accent', detail: reason ?? version, said: found,
       // Without an installation in the app (the portable build, a macOS app that cannot replace itself).
       ...(portable ? { onClick: () => window.mc.openReleases(), action: tr('Otwórz stronę pobierania') } : { onClick: install }),
     };
     // It only tells: an installation closes the app, so it starts with a button that says so.
-    case 'downloading': return { text: tr('Pobieram {percent}%', { percent: Math.round(Math.min(100, Math.max(0, Number.isFinite(update.percent) ? update.percent! : 0))) }), icon: 'download', detail: version };
+    case 'downloading': return { text: tr('Pobieram {percent}%', { percent: Math.round(Math.min(100, Math.max(0, Number.isFinite(update.percent) ? update.percent! : 0))) }), icon: 'download', detail: version, said: found };
     case 'ready': return { text: tr('Zainstaluj'), icon: 'download', tone: 'update-chip--accent', detail: version, onClick: install, said: tr('Wersja {version} jest gotowa do instalacji', { version }) };
     case 'installing': { const text = tr('Instalowanie {version}…', { version }); return { text, icon: 'download', isBusy: true, said: text }; }
     // A look that failed (no network) names no version: Settings say so, there is nothing to install.
@@ -92,8 +92,14 @@ export function UpdateChip() {
   const failedVersion = useFailedVersion(update);
   const isHeld = useHoldBusy(update.status === 'checking' && failedVersion !== null, CHECK_SHOWN_MS);
   const chip = chipOf({ update, pending, failedVersion, isChecking: isHeld, tr, errorText });
+  const said = chip?.said;
+  // Before the paint: the places that answer a look of the user are silent when the chip has told the same.
+  useLayoutEffect(() => {
+    useChipNews.setState({ news: said ? {} : null });
+    return () => useChipNews.setState({ news: null });
+  }, [said]);
   return <>
-    <span className="sr-only" role="status">{chip?.said}</span>
+    <span className="sr-only" role="status">{said}</span>
     {chip && <Chip {...chip} isWaiting={chip.icon === 'clock'} />}
   </>;
 }
