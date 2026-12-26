@@ -5,16 +5,19 @@ import { parseAgentRef } from '../../../shared/catalog';
 import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
 import { saidAt } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
-import type { DeskAgent, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider, DeskUnsent } from '../../../shared/desk';
+import type { DeskAgent, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
 import { BUILTIN, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useAgentUi } from '../agent/chatUi';
 import { chatHost } from '../agent/chatHost';
-import { changeContent, contentOf, draftKey, isEmptyContent, whenAdded, type DraftThread } from '../agent/composerContent';
+import { changeContent, contentOf, draftKey, isEmptyContent, joinMessages, whenAdded, whenContent, type ComposerMessage, type DraftThread } from '../agent/composerContent';
 import { flushComposerDrafts } from '../agent/composerDrafts';
 import { startThread } from '../agent/draftStart';
+import { focusComposer } from '../agent/focusComposer';
 import { noteProviderViews } from '../agent/providerReady';
+import { useBegunCards } from '../agent/questionAnswer';
+import { draftsOf, takeBackDrafts } from '../agent/questionDraft';
 import { listThreads } from '../agent/threadIndex';
 import { applyAppearance } from '../appearance';
 import { hexColor } from '../catalog/agentForm';
@@ -34,10 +37,11 @@ export const setPinned = (isPinned: boolean): void => useSmallChat.setState({ is
 // ---- what the app knows ----
 
 function agentOf(agent: DeskAgent, providers: readonly DeskProvider[]): AgentSummary {
-  const { agentRef, name, provider, description, starters, title, icon, color, claudeColor, broken } = agent;
+  const { agentRef, name, provider, description, starters, title, icon, color, claudeColor, broken, fullAccess } = agent;
   const fileName = agentName(agentRef);
   return {
     agentRef, name, provider, builtin: false, broken,
+    ...(fullAccess && { permission: 'full' as const }),
     color: faceColor(hexColor(color), claudeColor, fileName),
     face: faceOf(icon, fileName, description),
     job: jobOf(title, description),
@@ -126,16 +130,13 @@ export function shownKey(): string | null {
 
 // ---- what it says ----
 
-/** Something written in the fields of the cards, which are no composer. */
-const isCardWritten = (): boolean => [...document.querySelectorAll<HTMLInputElement>('.chat-pending :is(textarea, input:not([type="radio"], [type="checkbox"]))')].some(({ value }) => value.trim() !== '');
-
 let said = '';
 
 /** Tells Rust what is on the screen and whether a click elsewhere may close the window. */
 export function sayNow(): void {
   const { target, isPinned } = useSmallChat.getState();
   const key = shownKey();
-  const says = { shows: target, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || isCardWritten()) };
+  const says = { shows: target, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useBegunCards.getState().keys.length > 0) };
   const text = JSON.stringify(says);
   if (text === said) return;
   said = text;
@@ -151,21 +152,47 @@ export function sayAnew(): void {
 // ---- the main window ----
 
 type Without<T> = T extends unknown ? Omit<T, 'unsent'> : never;
+type Wanted = Without<DeskHandover>;
 
-/** Of what is written here nothing is lost on the way: it goes along, and leaves this window only once the other one has it. */
-export async function toMain(what: Without<DeskHandover>, key: string | null = null): Promise<void> {
-  let unsent: DeskUnsent | undefined;
-  if (key !== null) {
-    await whenAdded(key);
-    const { text, attachments, quotes } = contentOf(key);
-    if (text || attachments.length > 0 || quotes?.length) unsent = { text, attachments: [...attachments], ...(quotes && { quotes: [...quotes] }) };
+/** What is on its way to the main window, by composer: a second click means the same wish, also when it is on another button. */
+const onTheWay = new Map<string, Promise<void>>();
+
+/** Opens something in the main window, with what is written in the composer of `key`. `goes`: the user sent that already. */
+export function toMain(what: Wanted, key: string | null = null, goes = false): Promise<void> {
+  const id = key ?? what.kind;
+  const running = onTheWay.get(id) ?? handOver(what, key, goes).finally(() => onTheWay.delete(id));
+  onTheWay.set(id, running);
+  return running;
+}
+
+const isSomething = ({ text, attachments, quotes = [] }: ComposerMessage): boolean => text !== '' || attachments.length > 0 || quotes.length > 0;
+
+/** Of what is written here nothing is lost and nothing is there twice: it leaves the field at once, so what is added meanwhile
+ *  stays, and is back in it when the main window does not take it. */
+async function handOver(what: Wanted, key: string | null, goes: boolean): Promise<void> {
+  if (key === null) return void await isTaken({ ...what } as DeskHandover);
+  await whenAdded(key);
+  const { text, attachments, quotes } = contentOf(key);
+  const message: ComposerMessage = { text, attachments, ...(quotes?.length && { quotes }) };
+  const answers = draftsOf(key);
+  const hasAnswers = Object.keys(answers).length > 0;
+  changeContent(key, { text: '', attachments: [], quotes: undefined, leaving: message });
+  const unsent = isSomething(message) || hasAnswers
+    ? { ...message, ...(goes && isSomething(message) && { goes }), ...(hasAnswers && { answers }) } : undefined;
+  if (await isTaken({ ...what, ...(unsent && { unsent }) } as DeskHandover)) {
+    changeContent(key, { leaving: undefined, failure: undefined });
+    takeBackDrafts(answers);
+  } else {
+    changeContent(key, { leaving: undefined, ...joinMessages(message, contentOf(key)) });
+    if (document.activeElement === document.body) focusComposer();
   }
-  const isTaken = await window.mc.desk.openInMain({ ...what, ...(unsent && { unsent }) } as DeskHandover).catch(() => false);
-  if (!isTaken) return toast(tr('Nie udało się otworzyć głównego okna.'), 'error');
-  if (key === null) return;
-  if (unsent && contentOf(key).text === unsent.text) changeContent(key, { text: '', attachments: [], quotes: undefined });
-  changeContent(key, { failure: undefined });
   flushComposerDrafts();
+}
+
+async function isTaken(what: DeskHandover): Promise<boolean> {
+  const isThere = await window.mc.desk.openInMain(what).catch(() => false);
+  if (!isThere) toast(tr('Nie udało się otworzyć głównego okna.'), 'error');
+  return isThere;
 }
 
 /** The chat or the empty chat of a composer, as the main window opens it. */
@@ -174,10 +201,22 @@ export function placeOf(key: string): { threadId: string } | { agentRef: string;
   return draft && draftKey(draft) === key ? { agentRef: draft.agentRef, projectId: draft.projectId } : { threadId: key };
 }
 
+/** Opens the chat of a composer in the main window. */
+export function openInMain(key: string, goes = false): Promise<void> {
+  const place = placeOf(key);
+  return toMain('threadId' in place ? { kind: 'thread', ...place } : { kind: 'draft', ...place }, key, goes);
+}
+
 /** Opens what is on the screen in the main window. */
 export function openShownInMain(): void {
   const key = shownKey();
-  if (key === null) return;
+  if (key !== null) void openInMain(key);
+}
+
+/** The user sent a message that something has to be asked before: the main window asks and sends it. The composer first has it
+ *  back, as after any message that did not go out. */
+export async function sendInMain(key: string): Promise<void> {
   const place = placeOf(key);
-  void toMain('threadId' in place ? { kind: 'thread', ...place } : { kind: 'draft', ...place }, key);
+  await whenContent(key, ({ sending, starting }) => !sending && !starting);
+  await toMain('threadId' in place ? { kind: 'thread', ...place } : { kind: 'draft', ...place }, key, true);
 }
