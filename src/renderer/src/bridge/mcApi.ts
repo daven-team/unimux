@@ -462,6 +462,7 @@ export function createMcApi(t: McTransport): McApi {
       pinAgent: (agentRef, on) => t.invoke('desk:pinAgent', agentRef, on),
       openInMain: (what) => t.invoke('desk:openInMain', what),
       takeHandover: () => t.invoke('desk:takeHandover'),
+      toggleDock: () => t.invoke('desk:toggleDock'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),

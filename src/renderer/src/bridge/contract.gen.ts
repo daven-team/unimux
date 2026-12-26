@@ -146,6 +146,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "desk:openInMain": "invoke",
   "desk:pinAgent": "invoke",
   "desk:takeHandover": "invoke",
+  "desk:toggleDock": "invoke",
   "detach:attach": "invoke",
   "detach:dismiss": "invoke",
   "detach:dropOutside": "invoke",

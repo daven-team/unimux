@@ -139,6 +139,16 @@ public static class OwnDesktop {
     OnDesktop(delegate { window = GetAncestor(WindowFromPoint(new Pt { x = x, y = y }), 2); });
     return window.ToInt64();
   }
+  /// Its class: `#32768` is a menu.
+  public static string Over(int x, int y) {
+    string name = "";
+    OnDesktop(delegate { name = Name(GetAncestor(WindowFromPoint(new Pt { x = x, y = y }), 2)); });
+    return name;
+  }
+  /// Tells of a window in front, as Windows does when one comes there, and moves none.
+  public static void Stir() {
+    program.Invoke((Action)delegate { NotifyWinEvent(3, program.Handle, 0, 0); });
+  }
   /// A click as Windows makes one: the question first, whose answer decides whether the window comes to the front.
   public static int Click(long window, int x, int y, bool right) {
     int answer = 0;
@@ -188,6 +198,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'come' { [OwnDesktop]::Come("$($a[1])"); Send-Answer $true }
       'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
       'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
+      'over' { Send-Answer ([OwnDesktop]::Over($a[1], $a[2])) }
+      'stir' { [OwnDesktop]::Stir(); Send-Answer $true }
       'click' { Send-Answer ([OwnDesktop]::Click($a[1], $a[2], $a[3], ($a[4] -eq 'right'))) }
       'post' { [OwnDesktop]::Post($a[1], $a[2], $a[3], $a[4]); Send-Answer $true }
       'children' { Send-Answer @([OwnDesktop]::Children($a[1]) | ForEach-Object { @{ class = $_[0]; enabled = $_[1]; visible = $_[2] } }) }

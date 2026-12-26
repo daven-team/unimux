@@ -16,8 +16,8 @@ export const SERVICES_READY: Record<ServiceId, boolean> = {
   background: true,
   keepAwake: true,
   graphics: true,
-  island: false,
-  dock: false,
+  island: true,
+  dock: true,
 };
 
 /** Whether the row of a part is shown on this computer. */

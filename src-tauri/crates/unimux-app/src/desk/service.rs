@@ -2,7 +2,7 @@
 //! limits at most every 100 ms, asks the models what the dock and the island show, gives that to [`super::life`] and runs the
 //! orders it gets back. It never starts the chat service, and makes nothing while there is nothing to show.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,13 +10,16 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
-use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId};
+use unimux_catalog::AgentScope;
+use unimux_chat::conductor::agent_name;
+use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
 use unimux_platform::taskbar::TaskbarCounts;
 
 use super::cells::{Cell, Cells};
+use super::faces;
 use super::island_card::Press;
 use super::popups::Offer;
 use super::store::{Behaviour, DeskStore};
@@ -36,9 +39,21 @@ pub struct Agent {
     pub provider: String,
     pub icon: Option<String>,
     pub color: Option<String>,
-    /// The colour the file has for Claude Code.
-    pub claude_color: Option<String>,
-    pub description: String,
+    /// How it is drawn: its character and its colour as `#rrggbb`.
+    pub face: String,
+    pub shade: String,
+    /// It comes with its provider.
+    pub is_built_in: bool,
+    /// Where its file is, to tell two of one name apart.
+    pub place: Option<String>,
+}
+
+/// An agent in a terminal that works or waits, its alerts on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code, reason = "read by the dock")]
+pub struct BusyCell {
+    pub id: String,
+    pub waits: bool,
 }
 
 /// A run of a workflow that waits for the user or failed.
@@ -80,6 +95,9 @@ pub struct Facts {
     pub is_quiet: bool,
     pub terminals: TaskbarCounts,
     /// What the providers told the chats about their limits.
+    pub cells: Vec<BusyCell>,
+    /// The chats a window with the keyboard shows.
+    pub watched: HashSet<ThreadId>,
     pub limits: BTreeMap<String, Vec<LimitWindow>>,
     /// The windows of the accounts, of the providers at whose limit somebody stands.
     pub accounts: BTreeMap<String, Vec<LimitWindow>>,
@@ -93,12 +111,18 @@ pub struct Facts {
 #[allow(dead_code, reason = "made by the dock and the island")]
 pub enum Deed {
     Open(NoticeTarget),
+    /// In the main window, also when the small chat could show it.
+    Main(NoticeTarget),
     Behave(Value),
     /// An answer of the user to the request `about` of the island.
     Answer {
         about: String,
         press: Box<Press>,
     },
+    /// A menu of the system at the pointer; `None`: a line.
+    Menu(Vec<Option<String>>),
+    /// The dock follows the pointer until its button is up.
+    Drag,
 }
 
 /// Opens what waits: the one door of the dock, the island and the notifications ([`super::small_chat`]).
@@ -111,6 +135,8 @@ pub fn open_attention(ctx: &Arc<AppContext>, target: &NoticeTarget) {
 enum Note {
     /// Something of the app changed.
     Changed,
+    /// Agents or projects may have changed: their files are read again.
+    Agents,
     /// What the small chat knows may have changed.
     ChatState,
     MainShown,
@@ -124,6 +150,8 @@ enum Note {
     Settled(RequestId, ApprovedBy),
     /// Another window came to the front, moved or was minimized.
     Front,
+    /// The user looks for the dock.
+    AskDock,
     #[cfg(windows)]
     Told(super::life::Kind, super::window::Tale),
     #[cfg(all(windows, feature = "test-bridge"))]
@@ -177,6 +205,26 @@ impl DeskService {
         self.note(Note::Changed);
     }
 
+    /// A notification about something the island may show, which decides whether it pops up. Given back when there are no
+    /// windows on the desktop.
+    pub fn offer(&self, offer: Offer) -> Result<(), Offer> {
+        if !self.runs.load(Ordering::Acquire) {
+            return Err(offer);
+        }
+        let show = offer.show;
+        // Not on the thread of the desktop, which decides.
+        let later = move |quiet: bool| drop(tauri::async_runtime::spawn_blocking(move || show(quiet)));
+        self.offers.lock().push(Offer { show: Box::new(later), ..offer });
+        self.note(Note::Offered);
+        Ok(())
+    }
+
+    /// The same about the agents.
+    pub fn agents_changed(&self) {
+        self.note(Note::Agents);
+        self.note(Note::Changed);
+    }
+
     /// The dock is on the screen now.
     pub fn is_dock_shown(&self) -> bool {
         self.is_dock_shown.load(Ordering::Acquire)
@@ -190,18 +238,13 @@ impl DeskService {
         }
     }
 
-    /// A notification about something the island may show, which decides whether it pops up. Given back when there are no
-    /// windows on the desktop.
-    pub fn offer(&self, offer: Offer) -> Result<(), Offer> {
-        if !self.runs.load(Ordering::Acquire) {
-            return Err(offer);
+    /// The user deleted this agent: its pin goes too. One that is only away keeps it.
+    pub fn agent_deleted(&self, agent_ref: &str) {
+        let Some(mut pins) = self.store.behaviour().dock.pins else { return };
+        if pins.iter().any(|pin| pin == agent_ref) {
+            pins.retain(|pin| pin != agent_ref);
+            let _ = self.store.set(&json!({ "dock": { "pins": pins } }));
         }
-        let show = offer.show;
-        // Not on the thread of the desktop, which decides.
-        let later = move |quiet: bool| drop(tauri::async_runtime::spawn_blocking(move || show(quiet)));
-        self.offers.lock().push(Offer { show: Box::new(later), ..offer });
-        self.note(Note::Offered);
-        Ok(())
     }
 
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
@@ -242,33 +285,44 @@ impl DeskService {
     }
 }
 
+/// The row of the menu bar and of the palette: hides a dock that is on the screen and brings one that is not. `noChats`: there
+/// is nobody to show yet, so nothing is hidden, and it comes with the first chat.
+pub fn toggle_dock(ctx: &Arc<AppContext>) -> Result<&'static str, String> {
+    let desk = &ctx.desk;
+    // The last words of a dock that was just hidden stand there too.
+    if desk.is_dock_shown() && desk.store.behaviour().dock.on {
+        desk.store.set(&json!({ "dock": { "on": false } }))?;
+        return Ok("hidden");
+    }
+    // After a start in CLI mode nobody has read the chats yet. Without any on the disk there is no service to start.
+    if ctx.features.on(FeatureId::AgentMode) && ctx.data_dir.join("chat/threads.json").is_file() {
+        crate::chat_wiring::ensure_chat(ctx);
+        crate::catalog_wiring::ensure_catalog(ctx);
+    }
+    desk.store.set(&json!({ "dock": { "on": null } }))?;
+    desk.note(Note::AskDock);
+    let has_somebody = super::dock_model::has_somebody(&collect(ctx, desk.store.behaviour(), true, None));
+    Ok(if has_somebody { "shown" } else { "noChats" })
+}
+
 /// Whether this run may have windows on the desktop.
 pub(super) fn is_available(ctx: &AppContext) -> bool {
     cfg!(windows) && ctx.features.on(FeatureId::Desk) && (!ctx.overrides.offscreen || ctx.overrides.desk)
 }
 
 /// Everything of [`Facts`] as it is now. Looks at nothing that is not there yet: no chat service, no list of agents is made
-/// for it.
+/// for it. `agents`: as they were read before; `None` reads their files.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
+fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Option<Vec<Agent>>) -> Facts {
     let chat = crate::chat_wiring::chat_if_running(ctx);
-    let agent = |entry: unimux_catalog::AgentEntry| {
-        let name = crate::catalog_wiring::name_of_agent(ctx, &entry.agent_ref);
-        let fields = entry.def.unimux.unwrap_or_default();
-        let provider = fields.provider.unwrap_or_else(|| "claude".into());
-        Agent {
-            agent_ref: entry.agent_ref,
-            name,
-            provider,
-            icon: fields.icon,
-            color: fields.color,
-            claude_color: entry.def.color,
-            description: entry.def.description,
-        }
-    };
     let state = ctx.state.get();
+    let language = state["settings"]["language"].as_str().unwrap_or("en").to_string();
+    let agent = |entry| agent_from(ctx, &state, &language, entry);
+    let taskbar = ctx.os.get().map(|os| &os.taskbar);
+    let cells = taskbar.map(|taskbar| taskbar.busy_cells()).unwrap_or_default();
     let threads = chat.as_ref().map(|chat| chat.list(&Default::default())).unwrap_or_default();
-    let agents: Vec<Agent> = ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default();
+    let agents = agents
+        .unwrap_or_else(|| ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default());
     let unknown = threads.iter().map(|t| &t.agent_ref).filter(|own| !agents.iter().any(|agent| agent.agent_ref == **own));
     let names = unknown.map(|own| (own.clone(), crate::catalog_wiring::name_of_agent(ctx, own))).collect();
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
@@ -280,7 +334,6 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
     let projects = state["projects"].as_array().into_iter().flatten();
     Facts {
         now: unimux_core::time::now_ms(),
-        language: state["settings"]["language"].as_str().unwrap_or("en").to_string(),
         threads,
         agents,
         names,
@@ -289,11 +342,14 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool) -> Facts {
         runs: runs(ctx),
         projects: projects.map(|project| (text(&project["id"]), text(&project["name"]))).collect(),
         is_quiet: false,
-        terminals: ctx.os.get().map(|os| os.taskbar.counts()).unwrap_or_default(),
+        terminals: taskbar.map(|taskbar| taskbar.counts()).unwrap_or_default(),
+        cells: cells.into_iter().map(|(id, waits)| BusyCell { id, waits }).collect(),
+        watched: chat.as_ref().map(|chat| chat.watched()).unwrap_or_default(),
         limits: chat.map(|chat| chat.limits()).unwrap_or_default(),
         accounts,
         is_in_front,
         behaviour,
+        language,
     }
 }
 
@@ -319,20 +375,84 @@ fn runs(ctx: &AppContext) -> Vec<Run> {
     service.workflows.runner.runs(None).into_iter().filter_map(of).collect()
 }
 
-/// What the models are asked with. The app is read again only for a round that `looks` at it; the time, the choices and the
-/// window in front change without it, so they are those of now in every round.
+/// There are chats, and nobody has asked for the agents yet: the window does so only in Agent mode, and without them the dock
+/// would have no face for a chat after a start in CLI mode. The list tells when it is there (`agents_changed`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lacks_agents(ctx: &AppContext, facts: &Facts) -> bool {
+    ctx.catalog.get().is_none() && !facts.threads.is_empty()
+}
+
+fn agent_from(ctx: &AppContext, state: &Value, language: &str, entry: unimux_catalog::AgentEntry) -> Agent {
+    let name = crate::catalog_wiring::name_of_agent(ctx, &entry.agent_ref);
+    let is_built_in = entry.scope == AgentScope::Builtin;
+    let project = |id: &str| {
+        let all = state["projects"].as_array()?;
+        all.iter().find(|project| project["id"] == id)?["name"].as_str().map(str::to_string)
+    };
+    let text = |key| unimux_core::i18n::translate(language, key, &[]);
+    let file = agent_name(&entry.agent_ref);
+    let place = match entry.scope {
+        AgentScope::Builtin => None,
+        AgentScope::Unimux => Some("unimux".into()),
+        AgentScope::User => Some(text("Dla mnie")),
+        AgentScope::Project => Some(entry.project_id.as_deref().and_then(project).unwrap_or_else(|| text("Projekt"))),
+    };
+    let place = place.map(|place: String| if file == name { place } else { format!("{file}, {place}") });
+    let fields = entry.def.unimux.unwrap_or_default();
+    let provider = fields.provider.unwrap_or_else(|| "claude".into());
+    let (face, shade) = if is_built_in {
+        let (face, shade) = faces::built_in(&provider);
+        (face, shade.to_string())
+    } else {
+        faces::of_file(&faces::Written {
+            name: file,
+            description: &entry.def.description,
+            icon: fields.icon.as_deref(),
+            color: fields.color.as_deref(),
+            claude_color: entry.def.color.as_deref(),
+        })
+    };
+    Agent {
+        name,
+        provider,
+        icon: fields.icon,
+        color: fields.color,
+        face: face.into(),
+        shade,
+        is_built_in,
+        place,
+        agent_ref: entry.agent_ref,
+    }
+}
+
+/// How much of the app is read again: a chat that writes changes many times a second, the files of the agents hardly ever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Look {
+    Nothing,
+    Chats,
+    Everything,
+}
+
+/// What the models are asked with. The app is read again only as far as `looks` says; the time, the choices and the window in
+/// front change without it, so they are those of now in every round.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn refresh<'a>(
     facts: &'a mut Option<Facts>,
     ctx: &AppContext,
-    looks: bool,
+    looks: Look,
     behaviour: &Behaviour,
     is_in_front: bool,
 ) -> &'a mut Facts {
-    if looks {
-        *facts = None;
-    }
-    let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front));
+    let agents = match looks {
+        Look::Chats => facts.take().map(|facts| facts.agents),
+        Look::Everything => {
+            *facts = None;
+            None
+        }
+        Look::Nothing => None,
+    };
+    let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front, agents));
     facts.now = unimux_core::time::now_ms();
     facts.behaviour = behaviour.clone();
     facts.is_in_front = is_in_front;
@@ -360,6 +480,9 @@ pub fn start(ctx: &Arc<AppContext>) {
     ctx.events.on_event(move |event| match event {
         "chat:threads" | "chat:limits" | "workflows:run" => noted.note(Note::Changed),
         "state:changed" | "catalog:changed" | "cli:changed" | "providers:signin" | "usage:state" => {
+            if matches!(event, "state:changed" | "catalog:changed") {
+                noted.note(Note::Agents);
+            }
             noted.note(Note::Changed);
             noted.note(Note::ChatState);
         }
@@ -453,12 +576,13 @@ mod run {
     use tauri::{AppHandle, Manager};
     use unimux_platform::screen::Rect;
 
+    use super::super::dock_model::Dock;
     use super::super::island_model::{self, Island};
     use super::super::life::{Kind, LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
+    use super::super::native_win;
     use super::super::popups::{Popups, Scene};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
-    use super::super::{dock_model, native_win};
     use super::*;
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
@@ -511,11 +635,13 @@ mod run {
         app: AppHandle,
         ctx: Weak<AppContext>,
         life: Life,
+        dock: Dock,
         began: Instant,
         facts: Option<Facts>,
         /// When the app was looked at last, and whether something changed since.
         looked: Option<Instant>,
         is_stale: bool,
+        are_agents_stale: bool,
         sky: Option<(Instant, Sky)>,
         regions: HashMap<Kind, Region>,
         chat_state: Value,
@@ -542,10 +668,12 @@ mod run {
                 app,
                 ctx,
                 life: Life::default(),
+                dock: Dock::default(),
                 began: Instant::now(),
                 facts: None,
                 looked: None,
                 is_stale: false,
+                are_agents_stale: true,
                 sky: None,
                 regions: HashMap::new(),
                 chat_state: Value::Null,
@@ -577,6 +705,7 @@ mod run {
                 for note in notes {
                     match note {
                         Note::Changed => self.is_stale = true,
+                        Note::Agents => self.are_agents_stale = true,
                         Note::ChatState => self.is_chat_state_due = true,
                         Note::Stop => {
                             for order in self.life.all_gone() {
@@ -623,10 +752,14 @@ mod run {
                         self.on_ui(|| Kind::ALL.into_iter().for_each(window::raise));
                     }
                 }
+                Note::AskDock => {
+                    self.life.try_again(Kind::Dock);
+                    self.dock.ask();
+                }
                 Note::Told(kind, tale) => self.told(ctx, kind, tale),
                 #[cfg(all(windows, feature = "test-bridge"))]
                 Note::Held => {}
-                Note::Changed | Note::ChatState | Note::Stop => {}
+                Note::Changed | Note::Agents | Note::ChatState | Note::Stop => {}
             }
         }
 
@@ -642,6 +775,23 @@ mod run {
                     ctx.crash.warn(&format!("{}: {why}", kind.label()));
                     self.on_ui(move || window::destroy(kind));
                     self.life.died(kind);
+                }
+                Tale::Dragged { x, y, grab } => {
+                    if let (Some(sky), Some(height)) = (self.sky_now(ctx), self.life.dock_height()) {
+                        let choice = ctx.desk.store.behaviour().dock;
+                        self.dock.dragged(&sky.monitors, (f64::from(x), f64::from(y)), grab, height, &choice);
+                    }
+                }
+                Tale::Dropped => {
+                    let deed = self.dock.dropped();
+                    self.run_deed(ctx, kind, deed);
+                }
+                Tale::Picked(row) => {
+                    let mut facts = self.facts.take().unwrap_or_default();
+                    facts.now = unimux_core::time::now_ms();
+                    let deed = self.dock.picked(&facts, row);
+                    self.facts = Some(facts);
+                    self.run_deed(ctx, kind, deed);
                 }
                 Tale::Screens => self.sky = None,
                 Tale::Woke => {
@@ -667,7 +817,7 @@ mod run {
                         self.life.ready(kind, now);
                         None
                     }
-                    word => word.and_then(|word| dock_model::act(facts, word)),
+                    word => word.and_then(|word| self.dock.act(facts, word)),
                 },
                 Kind::Island => match island_word(word) {
                     Some(IslandWord::Ready) => {
@@ -688,17 +838,22 @@ mod run {
                     word => word.and_then(|word| self.island.act(facts, word)),
                 },
             };
+            self.run_deed(ctx, kind, deed);
+        }
+
+        fn run_deed(&mut self, ctx: &Arc<AppContext>, kind: Kind, deed: Option<Deed>) {
             match deed {
+                // They ask the windows of the app, so not on this thread, which their events wait for.
                 Some(Deed::Open(target)) => {
                     let ctx = ctx.clone();
-                    // It asks the windows of the app, so not on this thread, which their events wait for.
                     tauri::async_runtime::spawn_blocking(move || match kind {
                         Kind::Dock => super::super::small_chat::click_face(&ctx, &target),
                         Kind::Island => open_attention(&ctx, &target),
                     });
                 }
-                Some(Deed::Behave(patch)) => {
-                    let _ = ctx.desk.store.set(&patch);
+                Some(Deed::Main(target)) => {
+                    let ctx = ctx.clone();
+                    tauri::async_runtime::spawn_blocking(move || ctx.os.get().map(|os| os.open(&target)));
                 }
                 Some(Deed::Answer { about, press }) => {
                     let ctx = ctx.clone();
@@ -707,7 +862,28 @@ mod run {
                         ctx.desk.note(Note::Answered(about, is_sent));
                     });
                 }
+                Some(Deed::Behave(patch)) => {
+                    if let Err(why) = ctx.desk.store.set(&patch) {
+                        ctx.crash.warn(&why);
+                    }
+                }
+                Some(Deed::Menu(rows)) => {
+                    #[cfg(feature = "test-bridge")]
+                    if let Some(row) = ctx.desk.test.menu(&rows) {
+                        return ctx.desk.note(Note::Told(kind, Tale::Picked(row)));
+                    }
+                    self.on_ui(move || window::open_menu(kind, rows));
+                }
+                Some(Deed::Drag) => self.on_ui(move || window::drag(kind)),
                 None => {}
+            }
+        }
+
+        /// The desktop as it was seen last, or as it is now.
+        fn sky_now(&mut self, ctx: &AppContext) -> Option<Sky> {
+            match &self.sky {
+                Some((_, sky)) => Some(sky.clone()),
+                None => Some(self.sky(ctx)),
             }
         }
 
@@ -740,6 +916,7 @@ mod run {
             if !self.hears_requests {
                 self.hears_requests = follow_requests(ctx);
             }
+            behaviour.dock = self.dock.choice(&behaviour.dock);
             if looks {
                 self.looked = Some(Instant::now());
             }
@@ -747,25 +924,38 @@ mod run {
                 send_chat_state(ctx, &mut self.chat_state);
             }
             let sky = self.sky(ctx);
-            let reads = looks && std::mem::take(&mut self.is_stale);
-            let facts = refresh(&mut self.facts, ctx, reads, &behaviour, native_win::is_in_front());
-            if reads {
+            let reads = match looks && std::mem::take(&mut self.is_stale) {
+                true if std::mem::take(&mut self.are_agents_stale) => Look::Everything,
+                true => Look::Chats,
+                false => Look::Nothing,
+            };
+            let is_in_front = native_win::is_in_front();
+            #[cfg(feature = "test-bridge")]
+            let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
+            let facts = refresh(&mut self.facts, ctx, reads, &behaviour, is_in_front);
+            if lacks_agents(ctx, facts) {
+                crate::catalog_wiring::ensure_catalog(ctx);
+            }
+            if reads != Look::Nothing {
                 self.island.follow(facts);
                 if !behaviour.has_worked && island_model::somebody_works(facts) {
                     let _ = ctx.desk.store.set(&json!({ "hasWorked": true }));
                 }
             }
+            // The dock says where it went a little longer than it is there.
+            behaviour.dock.on |= self.dock.says_goodbye(facts.now);
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();
             #[cfg(all(windows, feature = "test-bridge"))]
             let since_input = ctx.desk.test.since_input().unwrap_or(since_input);
-            let model = &mut self.island;
-            let (orders, next) = self.life.round(now, now - since_input, &behaviour, &sky, |dock, island| {
+            let (dock, model) = (&mut self.dock, &mut self.island);
+            let (orders, mut next) = self.life.round(now, now - since_input, &behaviour, &sky, |place, island| {
                 #[cfg(all(windows, feature = "test-bridge"))]
                 if let Some(held) = ctx.desk.test.held() {
                     return held;
                 }
-                Views { dock: dock_model::view(facts, dock), island: model.view(facts, island), waits: Island::waits(facts) }
+                let view = dock.view(facts, place);
+                Views { dock: view, island: model.view(facts, island), waits: dock.waits() || Island::waits(facts) }
             });
             let epoch = facts.now;
             let is_shown = self.life.is_island_shown();
@@ -781,6 +971,13 @@ mod run {
                 is_in_front: facts.is_in_front,
             };
             self.popups.round(epoch, scene, &mut self.island);
+            if let Some(due) = self.dock.due() {
+                let at = now + (due - epoch).max(0);
+                next = Some(next.map_or(at, |next| next.min(at)));
+            }
+            for deed in self.dock.take_deeds() {
+                self.run_deed(ctx, Kind::Dock, Some(deed));
+            }
             for order in orders {
                 self.order(ctx, order);
             }
@@ -869,9 +1066,25 @@ mod tests {
     #[test]
     fn a_look_at_the_app_starts_nothing() {
         let (_dir, ctx) = context(DevOverrides::default());
-        let facts = collect(&ctx, Behaviour::default(), false);
+        let facts = collect(&ctx, Behaviour::default(), false, None);
         assert!(ctx.chat.get().is_none() && ctx.catalog.get().is_none());
         assert_eq!((facts.language.as_str(), facts.threads.len(), facts.agents.len()), ("pl", 0, 0));
+    }
+
+    #[test]
+    fn chats_ask_for_the_agents_they_are_with() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        let mut facts = collect(&ctx, Behaviour::default(), false, None);
+        assert!(!lacks_agents(&ctx, &facts), "somebody without a chat never needs them");
+        let thread = json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p", "cwd": "C:/p", "title": "t", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "unread": 0, "needsYou": false,
+        });
+        facts.threads = vec![serde_json::from_value(thread).unwrap()];
+        assert!(lacks_agents(&ctx, &facts));
+        crate::catalog_wiring::ensure_catalog(&ctx);
+        assert!(!lacks_agents(&ctx, &facts));
     }
 
     /// Another window came to the front and nothing happened in the app.
@@ -879,13 +1092,13 @@ mod tests {
     fn the_window_in_front_is_that_of_now_without_a_look_at_the_app() {
         let (_dir, ctx) = context(DevOverrides::default());
         let (mut facts, behaviour) = (None, Behaviour::default());
-        assert!(refresh(&mut facts, &ctx, true, &behaviour, true).is_in_front);
+        assert!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, true).is_in_front);
         facts.as_mut().unwrap().language = "as read before".into();
         for is_in_front in [false, true] {
-            let asked = refresh(&mut facts, &ctx, false, &behaviour, is_in_front);
+            let asked = refresh(&mut facts, &ctx, Look::Nothing, &behaviour, is_in_front);
             assert_eq!((asked.is_in_front, asked.language.as_str()), (is_in_front, "as read before"));
         }
-        assert_eq!(refresh(&mut facts, &ctx, true, &behaviour, false).language, "pl");
+        assert_eq!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, false).language, "pl");
     }
 
     /// The first round finds neither: the main page asks for its chats and agents seconds later, and that is no event.
@@ -928,10 +1141,66 @@ mod tests {
         let (_data, ctx, _router) = crate::cells::test_ctx_with(DevOverrides::default(), state);
         let small = super::super::chat_state::read(&ctx);
         let small: Vec<&str> = small["agents"].as_array().unwrap().iter().filter_map(|a| a["agentRef"].as_str()).collect();
-        let facts = collect(&ctx, Behaviour::default(), false);
+        let facts = collect(&ctx, Behaviour::default(), false, None);
         let known: Vec<&str> = facts.agents.iter().map(|agent| agent.agent_ref.as_str()).collect();
+        let known_len = known.len();
         assert!(known.contains(&"project:p1:bada") && known.contains(&"project:p2:bada"), "{known:?}");
         assert_eq!(known, small);
+
+        // A chat that writes changes many times a second: the files of the agents are read again only when they changed.
+        let (mut facts, behaviour) = (Some(facts), Behaviour::default());
+        facts.as_mut().unwrap().agents.truncate(1);
+        assert_eq!(refresh(&mut facts, &ctx, Look::Chats, &behaviour, false).agents.len(), 1);
+        assert_eq!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, false).agents.len(), known_len);
+    }
+
+    /// The one deed of the row in the menu bar: it never switches off a dock that nobody sees.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_row_of_the_dock_hides_only_one_that_is_there() {
+        let saved = |threads: Value| {
+            let state = json!({ "projects": [], "settings": { "language": "pl" } });
+            let (dir, ctx, _router) = crate::cells::test_ctx_with(DevOverrides::default(), state);
+            if !threads.is_null() {
+                std::fs::create_dir_all(dir.path().join("chat")).unwrap();
+                std::fs::write(dir.path().join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string())
+                    .unwrap();
+            }
+            (dir, ctx)
+        };
+        // Nobody to show: nothing is written, however often it is clicked, and nothing is started for it.
+        let (dir, ctx) = saved(Value::Null);
+        for _ in 0..2 {
+            assert_eq!(toggle_dock(&ctx), Ok("noChats"));
+        }
+        assert_eq!(ctx.desk.store.chosen(), json!({}));
+        assert!(ctx.chat.get().is_none() && !dir.path().join("chat").exists());
+        // Chats of the last run that nobody has read yet: they are read, and the dock is asked for.
+        let thread = json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p", "cwd": "C:/p", "title": "t", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "unread": 0, "needsYou": false,
+        });
+        let (_dir, ctx) = saved(json!([thread]));
+        ctx.desk.runs.store(true, Ordering::Release);
+        assert_eq!(toggle_dock(&ctx), Ok("shown"));
+        assert_eq!(ctx.desk.store.chosen(), json!({}), "the line of its first time comes with it");
+        assert!(ctx.desk.notes.lock().iter().any(|note| matches!(note, Note::AskDock)));
+        ctx.desk.dock_is(Some(true));
+        assert_eq!(toggle_dock(&ctx), Ok("hidden"));
+        assert!(!ctx.desk.store.behaviour().dock.on);
+        // Its last words may still stand there.
+        assert_eq!(toggle_dock(&ctx), Ok("shown"));
+        assert!(ctx.desk.store.behaviour().dock.on);
+    }
+
+    #[test]
+    fn only_a_deleted_agent_loses_its_pin() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        ctx.desk.agent_deleted("unimux:a");
+        assert_eq!(ctx.desk.store.chosen(), json!({}), "nobody pinned anything yet");
+        ctx.desk.store.set(&json!({ "dock": { "pins": ["unimux:a", "unimux:b"] } })).unwrap();
+        ctx.desk.agent_deleted("unimux:a");
+        assert_eq!(ctx.desk.store.behaviour().dock.pins, Some(vec!["unimux:b".into()]));
     }
 
     /// Closing the window asks because of the dock only while it is there: also one that died is not.

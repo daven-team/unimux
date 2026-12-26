@@ -181,7 +181,9 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let (agent, hash, for_good): (String, String, Option<bool>) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
             let delete = move |ctx: &Arc<AppContext>| {
                 change(ctx, |store| {
-                    with_bin(ctx, for_good == Some(true), |bin| store.delete_agent(&agent, &hash, bin)).map(|()| json!({}))
+                    with_bin(ctx, for_good == Some(true), |bin| store.delete_agent(&agent, &hash, bin))?;
+                    ctx.desk.agent_deleted(&agent);
+                    Ok(json!({}))
                 })
             };
             run(&weak, &call, delete).await

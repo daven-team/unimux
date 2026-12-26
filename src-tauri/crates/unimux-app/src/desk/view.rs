@@ -48,6 +48,9 @@ pub struct Seat {
     #[serde(flatten)]
     pub face: Face,
     pub name: String,
+    /// The provider of an agent that comes with it: the page draws its small mark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
     pub state: State,
@@ -63,14 +66,37 @@ pub struct Terminals {
     pub label: String,
 }
 
+/// The seat of the terminals in [`DockView::peek`]; the ref of an agent always has a colon.
+pub const TERMINALS: &str = "terminals";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DockView {
     pub edge: Edge,
+    /// Behind the edge, or on its way there while it is `leaving`.
     pub tucked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaving: bool,
+    /// The seat that looks out from the edge while the dock is tucked: the key of an agent, or [`TERMINALS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peek: Option<String>,
     pub seats: Vec<Seat>,
     pub more: u32,
     pub terminals: Option<Terminals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Note>,
     pub labels: Labels,
+    /// Those with a pin, also without a seat: their part of the dock never moves. Not for the page.
+    #[serde(skip)]
+    pub pins: usize,
+}
+
+impl DockView {
+    /// How many pinned seats stand above the line between them and the visitors; `None` without one.
+    pub fn line(&self) -> Option<usize> {
+        let pinned = self.seats.iter().filter(|seat| seat.pinned).count();
+        let has_visitors = pinned < self.seats.len() || self.terminals.is_some();
+        (pinned > 0 && has_visitors).then_some(pinned)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -78,6 +104,20 @@ pub struct Labels {
     pub plus: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more: Option<String>,
+    /// The three dots at the end.
+    pub menu: String,
+}
+
+/// A line beside the dock, for some seconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub text: String,
+    /// The button that hides the dock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide: Option<String>,
+    /// The dock itself is gone already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -211,6 +251,8 @@ pub enum DockWord {
     },
     New,
     Terminals,
+    /// The agents that have no seat.
+    More,
     Menu {
         #[serde(default)]
         key: Option<String>,
@@ -223,6 +265,10 @@ pub enum DockWord {
     Hover {
         on: bool,
     },
+    /// The free part was pulled with the button down: the dock follows the pointer from now on.
+    Drag,
+    /// The button of the note.
+    Hide,
 }
 
 /// What the page of the island says.

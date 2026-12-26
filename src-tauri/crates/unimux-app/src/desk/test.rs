@@ -14,6 +14,10 @@ pub struct Test {
     words: Mutex<Vec<Value>>,
     orders: Mutex<Vec<String>>,
     sky: Mutex<Value>,
+    /// The rows of the menus that would have opened, and which row the next one picks. A menu of the system waits for a real
+    /// mouse, so a check build off the desktop of the user opens none.
+    menus: Mutex<Vec<Value>>,
+    pick: Mutex<Option<Option<usize>>>,
 }
 
 impl Test {
@@ -55,6 +59,19 @@ impl Test {
         self.sky.lock()["idle"].as_i64()
     }
 
+    /// On a desktop of its own Windows does not say whose window is in front: a script does.
+    pub fn is_in_front(&self) -> Option<bool> {
+        let told = self.sky.lock();
+        (told["top"] == true).then(|| told["mine"] == true)
+    }
+
+    /// `Some`: a script answers for the menu.
+    pub fn menu(&self, rows: &[Option<String>]) -> Option<Option<usize>> {
+        let pick = self.pick.lock().take()?;
+        self.menus.lock().push(json!(rows));
+        Some(pick)
+    }
+
     pub fn heard(&self, label: &str, word: &str) {
         self.words.lock().push(json!({ "from": label, "word": serde_json::from_str::<Value>(word).unwrap_or_default() }));
     }
@@ -72,11 +89,17 @@ impl Test {
 
     /// What was said and ordered since the last call.
     pub fn take(&self) -> Value {
-        json!({ "words": std::mem::take(&mut *self.words.lock()), "orders": std::mem::take(&mut *self.orders.lock()) })
+        json!({
+            "words": std::mem::take(&mut *self.words.lock()),
+            "orders": std::mem::take(&mut *self.orders.lock()),
+            "menus": std::mem::take(&mut *self.menus.lock()),
+        })
     }
 }
 
-/// `{ hold: views }`, `{ sky: { scale?, top?, idle? } }` (counts at the next look), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
+/// `{ hold: views }`, `{ sky: { scale?, top?, mine?, idle? } }` (counts at the next look; `mine`:
+/// a window of unimux is in front), `{ pick: row | null }`
+/// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
 pub async fn bridge(
     app: &tauri::AppHandle,
     ctx: &std::sync::Arc<crate::context::AppContext>,
@@ -100,6 +123,10 @@ pub async fn bridge(
     }
     if let Some(sky) = args.get("sky") {
         *ctx.desk.test.sky.lock() = sky.clone();
+        return Ok(Value::Null);
+    }
+    if let Some(row) = args.get("pick") {
+        *ctx.desk.test.pick.lock() = Some(row.as_u64().map(|row| row as usize));
         return Ok(Value::Null);
     }
     if args.get("take").is_some() {

@@ -31,6 +31,7 @@
     "src/renderer/src/bridge/dbPort.ts",
     "src/renderer/src/bridge/contract.gen.ts",
     "src/renderer/src/theme/tokens.ts",
+    "src/renderer/src/components/providerMarks.ts",
     "src/renderer/src/appearance.ts",
     "src/renderer/src/agent/agentDirectory.ts",
     "src/renderer/src/agent/agentFace.ts",

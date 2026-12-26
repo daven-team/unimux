@@ -45,8 +45,9 @@ pub fn dock_height(monitors: &[Monitor], choice: &DockChoice) -> Option<f64> {
     dock_screen(monitors, choice).map(|monitor| monitor.work_area.height / monitor.scale)
 }
 
-/// The dock at the edge of the free area of its screen.
-pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f64)) -> Option<Place> {
+/// The dock at the edge of the free area of its screen. It is placed as if it were only `base` high, the part of the pinned
+/// faces: the others come and go below them, and the faces above stand still. Only at the end of the screen it moves up.
+pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f64), base: f64) -> Option<Place> {
     let monitor = dock_screen(monitors, choice)?;
     let (work, scale) = (monitor.work_area, monitor.scale);
     let (width, height) = (pixels(width, scale), pixels(height, scale).min(work.height as i32));
@@ -54,8 +55,34 @@ pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f6
         Edge::Left => work.x as i32,
         Edge::Right => work.right() as i32 - width,
     };
-    let y = work.y as i32 + ((work.height - f64::from(height)) * choice.offset.clamp(0.0, 1.0)).round() as i32;
+    let free = (work.height - f64::from(pixels(base, scale))).max(0.0);
+    let y = (work.y + (free * choice.offset.clamp(0.0, 1.0)).round()).min(work.bottom() - f64::from(height)) as i32;
     Some(Place { x, y, width, height, scale, screen: monitor.bounds })
+}
+
+/// Where a dock that follows the pointer goes: the screen under it and the nearer side edge of that screen, so it is always at
+/// an edge. `at` in pixels; `grab`: how far down the dock it was taken, 0 to 1; its height and its `base` ([`dock`]) in DIP.
+pub fn dragged(
+    monitors: &[Monitor],
+    at: (f64, f64),
+    grab: f64,
+    (height, base): (f64, f64),
+    choice: &DockChoice,
+) -> Option<DockChoice> {
+    let away = |monitor: &&Monitor| {
+        let b = &monitor.bounds;
+        let beside = |v: f64, from: f64, to: f64| (from - v).max(v - to).max(0.0);
+        beside(at.0, b.x, b.right() - 1.0) + beside(at.1, b.y, b.bottom() - 1.0)
+    };
+    let monitor = monitors.iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+    let work = monitor.work_area;
+    let edge = if at.0 < work.x + work.width / 2.0 { Edge::Left } else { Edge::Right };
+    let height = height * monitor.scale;
+    let free = work.height - base * monitor.scale;
+    let offset = if free > 0.0 { ((at.1 - grab * height - work.y) / free).clamp(0.0, 1.0) } else { 0.5 };
+    // On the main screen it stays with the main screen, whichever that is.
+    let screen = (!monitor.primary).then(|| monitor.name.clone());
+    Some(DockChoice { screen, edge, offset, ..choice.clone() })
 }
 
 /// The island at the top of the free area of the main screen.
@@ -130,32 +157,67 @@ mod tests {
     fn the_dock_is_in_the_middle_of_the_right_edge_at_every_scale() {
         let choice = DockChoice::default();
         for (scale, want) in [(1.0, [1864, 378, 56, 276]), (1.25, [1850, 344, 70, 345]), (2.0, [1808, 240, 112, 552])] {
-            assert_eq!(at(dock(&two(scale), &choice, SIZE)), want, "{scale}");
+            assert_eq!(at(dock(&two(scale), &choice, SIZE, SIZE.1)), want, "{scale}");
         }
     }
 
     #[test]
     fn a_taskbar_at_the_side_or_on_top_moves_it_in() {
         let left = [monitor("A", [0.0, 0.0, 1920.0, 1080.0], [62.0, 0.0, 1858.0, 1080.0], 1.0)];
-        assert_eq!(at(dock(&left, &chosen(None, Edge::Left, 0.0), SIZE)), [62, 0, 56, 276]);
+        assert_eq!(at(dock(&left, &chosen(None, Edge::Left, 0.0), SIZE, SIZE.1)), [62, 0, 56, 276]);
         assert_eq!(at(island(&left, (440.0, 380.0))), [771, 0, 440, 380]);
         let top = [monitor("A", [0.0, 0.0, 1920.0, 1080.0], [0.0, 48.0, 1920.0, 1032.0], 1.0)];
-        assert_eq!(at(dock(&top, &chosen(None, Edge::Right, 0.0), SIZE)), [1864, 48, 56, 276]);
+        assert_eq!(at(dock(&top, &chosen(None, Edge::Right, 0.0), SIZE, SIZE.1)), [1864, 48, 56, 276]);
         assert_eq!(at(island(&top, (440.0, 380.0))), [740, 48, 440, 380]);
+    }
+
+    #[test]
+    fn a_dragged_dock_stays_under_the_pointer_at_the_nearer_edge_of_its_screen() {
+        let screens = two(1.5);
+        let drag = |at, grab| dragged(&screens, at, grab, (SIZE.1, SIZE.1), &DockChoice::default()).unwrap();
+        // Taken in its middle on the main screen: the middle of the dock is where the pointer is.
+        let choice = drag((1500.0, 400.0), 0.5);
+        assert_eq!((choice.screen.as_deref(), choice.edge), (None, Edge::Right));
+        let [x, y, width, height] = at(dock(&screens, &choice, SIZE, SIZE.1));
+        assert_eq!((x + width, y + height / 2), (1920, 400));
+        // Over to the other screen with another scale, to its left edge.
+        let choice = drag((-2300.0, 0.0), 0.1);
+        assert_eq!((choice.screen.as_deref(), choice.edge), (Some("B"), Edge::Left));
+        let [x, y, _, height] = at(dock(&screens, &choice, SIZE, SIZE.1));
+        assert_eq!((x, height), (-2560, 276));
+        assert!((f64::from(y) + 27.6).abs() < 1.0, "{y}");
+        // Pulled out of every screen it stays on the nearest.
+        let choice = drag((2500.0, 5000.0), 0.0);
+        assert_eq!((choice.screen, choice.edge, choice.offset), (None, Edge::Right, 1.0));
+        assert!(dragged(&[], (0.0, 0.0), 0.0, (1.0, 1.0), &DockChoice::default()).is_none());
     }
 
     #[test]
     fn the_chosen_screen_counts_and_an_unplugged_one_is_the_main_one() {
         let choice = chosen(Some("B"), Edge::Left, 1.0);
-        assert_eq!(at(dock(&two(1.5), &choice, SIZE)), [-2560, 964, 56, 276]);
-        assert_eq!(at(dock(&two(1.5)[1..], &choice, SIZE)), [0, 618, 84, 414]);
-        assert!(dock(&[], &choice, SIZE).is_none() && island(&[], SIZE).is_none());
+        assert_eq!(at(dock(&two(1.5), &choice, SIZE, SIZE.1)), [-2560, 964, 56, 276]);
+        assert_eq!(at(dock(&two(1.5)[1..], &choice, SIZE, SIZE.1)), [0, 618, 84, 414]);
+        assert!(dock(&[], &choice, SIZE, SIZE.1).is_none() && island(&[], SIZE).is_none());
     }
 
     #[test]
     fn a_dock_higher_than_the_screen_ends_with_it() {
         let small = [monitor("A", [0.0, 0.0, 1280.0, 720.0], [0.0, 0.0, 1280.0, 672.0], 2.0)];
-        assert_eq!(at(dock(&small, &DockChoice::default(), (56.0, 436.0))), [1168, 0, 112, 672]);
+        assert_eq!(at(dock(&small, &DockChoice::default(), (56.0, 436.0), 436.0)), [1168, 0, 112, 672]);
+    }
+
+    /// Two visitors below the pinned faces: the pointer holds the dock where it took it, and it stays there without them.
+    #[test]
+    fn a_longer_dock_begins_where_the_short_one_did_and_ends_with_the_screen() {
+        let (screens, base) = (two(1.0), SIZE.1);
+        let top = |height, offset| at(dock(&screens, &chosen(None, Edge::Right, offset), (56.0, height), base))[1];
+        assert_eq!([base, base + 48.0, base + 108.0].map(|height| top(height, 0.5)), [378, 378, 378]);
+        assert_eq!([top(base, 1.0), top(base + 108.0, 1.0), top(2_000.0, 0.5)], [756, 648, 0]);
+        let long = (base + 108.0, base);
+        let choice = dragged(&screens, (1900.0, 500.0), 0.5, long, &DockChoice::default()).unwrap();
+        for height in [long.0, base] {
+            assert_eq!(top(height, choice.offset), 308, "{height}");
+        }
     }
 
     fn seen(rect: [f64; 4], maximized: bool) -> Seen {
@@ -177,7 +239,7 @@ mod tests {
     #[test]
     fn a_film_is_full_screen_a_maximized_window_is_not_and_the_other_screen_is_free() {
         let screens = two(1.0);
-        let place = dock(&screens, &DockChoice::default(), SIZE).unwrap();
+        let place = dock(&screens, &DockChoice::default(), SIZE, SIZE.1).unwrap();
         let all = [0.0, 0.0, SIZE.0, SIZE.1];
         let in_front = |place: &Place, window: Seen| full_screen(place, all, Some(&window), &[window]);
         let film = seen([0.0, 0.0, 1920.0, 1080.0], false);
@@ -185,13 +247,13 @@ mod tests {
         assert!(!in_front(&place, seen([-8.0, -8.0, 1936.0, 1096.0], true)));
         assert!(!in_front(&place, seen([0.0, 0.0, 1920.0, 1000.0], false)));
         assert!(!full_screen(&place, all, None, &[]));
-        let other = dock(&screens, &chosen(Some("B"), Edge::Left, 0.5), SIZE).unwrap();
+        let other = dock(&screens, &chosen(Some("B"), Edge::Left, 0.5), SIZE, SIZE.1).unwrap();
         assert!(!in_front(&other, film));
     }
 
     #[test]
     fn a_film_stays_one_while_somebody_works_on_the_other_screen() {
-        let place = dock(&two(1.0), &DockChoice::default(), SIZE).unwrap();
+        let place = dock(&two(1.0), &DockChoice::default(), SIZE, SIZE.1).unwrap();
         let film = seen([0.0, 0.0, 1920.0, 1080.0], false);
         let editor = seen([-2000.0, 0.0, 900.0, 700.0], false);
         let full = |windows: &[Seen]| full_screen(&place, [0.0, 0.0, SIZE.0, SIZE.1], windows.first(), windows);

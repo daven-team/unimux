@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { faceColor, faceOf, jobOf, readableColor, shortLine, startersOf } from '../src/renderer/src/agent/agentFace';
 import { FACE_COLORS, STATUS_COLORS } from '../src/renderer/src/theme/tokens';
-import { FACE_IDS, OLD_ICON_FACES } from '../src/shared/agentFaces';
+import { hexColor } from '../src/renderer/src/catalog/agentForm';
+import { builtInFace, FACE_IDS, OLD_ICON_FACES } from '../src/shared/agentFaces';
 // @ts-expect-error plain ESM script without types
 import { contrastRatio } from '../scripts/tokens-lib.mjs';
 
@@ -64,5 +66,19 @@ describe('the face of an agent', () => {
     expect(startersOf(['a', ' ', 'b\nc', 'd', 'e'])).toEqual(['a', 'b c', 'd']);
     expect([...startersOf(['x'.repeat(500)])[0]]).toHaveLength(160);
     expect(startersOf(undefined)).toEqual([]);
+  });
+});
+
+/** The desktop draws the same agents without this code (`unimux-app/src/desk/faces.rs`). */
+describe('the look of an agent in the window and on the desktop', () => {
+  interface Line { provider?: string; name: string; description: string; icon: string | null; color: string | null; claudeColor: string | null; face: string; shown: string }
+  const lines = readFileSync('test/golden/agent-looks.jsonl', 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Line);
+  it.each(lines)('$provider $name $description', ({ provider, name, description, icon, color, claudeColor, face, shown }) => {
+    if (provider) {
+      const own = builtInFace(provider);
+      expect([own.face, FACE_COLORS[own.tint - 1]]).toEqual([face, shown]);
+    } else {
+      expect([faceOf(icon, name, description), faceColor(hexColor(color), claudeColor, name)]).toEqual([face, shown]);
+    }
   });
 });

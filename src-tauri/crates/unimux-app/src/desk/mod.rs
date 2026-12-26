@@ -1,6 +1,7 @@
 //! unimux on the desktop (Windows): the dock at the edge of the screen, the island at the top and the small chat.
 //!
 //! - [`service`] collects what happens in the app and gives it to [`dock_model`] and [`island_model`], which say what to show.
+//!   [`faces`] draws every agent as the window does.
 //! - `island_card` says what a request looks like there and what may be answered, `island_tickets` which click counts,
 //!   `cells` what the terminals tell, `island_faces` who is who, `limits` when a limit is over. [`popups`] holds the notifications back while the island shows
 //!   the same.
@@ -20,6 +21,7 @@ pub mod chat_state;
 pub mod chat_window;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod dock_model;
+mod faces;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod island_card;
 #[cfg_attr(not(windows), allow(dead_code))]

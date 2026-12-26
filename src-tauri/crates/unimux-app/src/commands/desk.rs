@@ -47,6 +47,15 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(Value::Null)
         }
     });
+    let weak = Arc::downgrade(ctx);
+    r.invoke("desk:toggleDock", move |call| {
+        let ctx = weak.upgrade();
+        async move {
+            let ctx = ctx.ok_or_else(|| call.fail("app is closing"))?;
+            let done = blocking("desk:toggleDock", move || crate::desk::service::toggle_dock(&ctx)).await?;
+            done.map(Value::from).map_err(|why| call.fail(why))
+        }
+    });
     register_small_chat(r, ctx);
 }
 

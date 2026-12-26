@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { noPrograms } from './app-env.mjs';
+import { standInClis } from './app-env.mjs';
 import { seedChatApp } from './chat-app.mjs';
 import { OwnDesktop } from './own-desktop.mjs';
 import { bridgeCall, ensureShots } from './real-app.mjs';
@@ -24,20 +24,24 @@ export async function until(ask, ready, timeoutMs = 15000) {
 /** The app of the check build with an empty project, once or several times on the same data. */
 export class DeskRun {
   root = mkdtempSync(join(tmpdir(), 'desk-'));
-  seed = seedChatApp(this.root);
+
+  /** `seed`: as for `seedChatApp`. */
+  constructor(seed) {
+    this.seed = seedChatApp(this.root, seed);
+  }
 
   /** `sees`: how the program beside the app stands when it starts, or null while the main window keeps the front. */
   async start({ offscreen = false, env = {}, sees = '' } = {}) {
     this.port = await freePort();
     const { dataDir } = this.seed;
-    const extraEnv = { ...noPrograms(), ...env };
+    const extraEnv = { ...standInClis(this.root), ...env };
     this.desktop = offscreen ? null : new OwnDesktop();
     this.child = launchApp({ dataDir, scratch: this.root, port: this.port, offscreen, extraEnv, ownDesktop: this.desktop?.spawn });
     this.app = this.desktop ? await this.desktop.started : this.child.pid;
     this.page = await connectPage(this.port, { timeoutMs: 60000 });
     await waitFor(this.page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'the main window');
     if (this.desktop) {
-      await this.desk({ sky: { top: true } });
+      await this.desk({ sky: { top: true, mine: sees === null } });
       if (sees !== null) await this.desktop.ask('come', sees);
     }
   }

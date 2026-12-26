@@ -24,27 +24,30 @@ pub struct Outline {
     pub segs: Vec<Seg>,
     /// The last line runs along the edge of the screen and gets no hairline.
     pub open_end: bool,
+    /// A second shape in the same window that does not touch this one.
+    pub also: Option<Box<Outline>>,
 }
 
-/// The dock: `corner` rounds the two corners towards the desktop, `ear` is the inner curve at both ends that lets the shape
-/// grow out of the edge.
-pub fn dock(width: f64, height: f64, corner: f64, ear: f64, edge: Edge) -> Outline {
-    let (w, h, c, e) = (width, height, corner, ear);
+/// A panel that grows out of the edge of the screen, in a window of `size`: `depth` wide and from `top` to `bottom`, the inner
+/// curves (`ear`) at both ends included. `corner` rounds the two corners towards the desktop.
+pub fn dock(size: (f64, f64), depth: f64, (top, bottom): (f64, f64), corner: f64, ear: f64, edge: Edge) -> Outline {
+    let (r, l, c, e) = (size.0, size.0 - depth, corner, ear);
     let (kc, ke) = (c * (1.0 - ROUND), e * ROUND);
     let right = Outline {
-        width,
-        height,
-        start: (w, 0.0),
+        width: size.0,
+        height: size.1,
+        start: (r, top),
         segs: vec![
-            Seg::Curve([w, ke, w - e + ke, e, w - e, e]),
-            Seg::Line(c, e),
-            Seg::Curve([kc, e, 0.0, e + kc, 0.0, e + c]),
-            Seg::Line(0.0, h - e - c),
-            Seg::Curve([0.0, h - e - kc, kc, h - e, c, h - e]),
-            Seg::Line(w - e, h - e),
-            Seg::Curve([w - e + ke, h - e, w, h - ke, w, h]),
+            Seg::Curve([r, top + ke, r - e + ke, top + e, r - e, top + e]),
+            Seg::Line(l + c, top + e),
+            Seg::Curve([l + kc, top + e, l, top + e + kc, l, top + e + c]),
+            Seg::Line(l, bottom - e - c),
+            Seg::Curve([l, bottom - e - kc, l + kc, bottom - e, l + c, bottom - e]),
+            Seg::Line(r - e, bottom - e),
+            Seg::Curve([r - e + ke, bottom - e, r, bottom - ke, r, bottom]),
         ],
         open_end: true,
+        also: None,
     };
     match edge {
         Edge::Right => right,
@@ -71,10 +74,15 @@ pub fn boxed((width, height): (f64, f64), [x, y, w, h]: [f64; 4], corner: f64) -
             Seg::Curve([l, t + k, l + k, t, l + corner, t]),
         ],
         open_end: false,
+        also: None,
     }
 }
 
 impl Outline {
+    pub fn with(self, other: Outline) -> Outline {
+        Outline { also: Some(Box::new(other)), ..self }
+    }
+
     fn mirrored(self) -> Outline {
         let turn = |x: f64| self.width - x;
         let segs = self.segs.iter().map(|seg| match *seg {
@@ -94,6 +102,9 @@ impl Outline {
         }
         if !self.open_end {
             d.push('Z');
+        }
+        if let Some(also) = &self.also {
+            d.push_str(&also.svg());
         }
         d
     }
@@ -131,7 +142,7 @@ impl Outline {
     pub fn touched(&self, scale: f64) -> Mask {
         let (w, h) = self.pixels(scale);
         let poly = self.polygon(scale);
-        let mut mask = Mask::new(w, h);
+        let mut mask = self.also.as_ref().map_or_else(|| Mask::new(w, h), |also| also.touched(scale));
         for row in 0..h * ROWS_PER_PIXEL {
             let y = (row as f64 + 0.5) / ROWS_PER_PIXEL as f64;
             let mut xs: Vec<f64> = (0..poly.len())
@@ -244,14 +255,28 @@ mod tests {
         }
     }
 
+    fn whole(edge: Edge) -> Outline {
+        dock((56.0, 304.0), 56.0, (0.0, 304.0), 16.0, 16.0, edge)
+    }
+    /// One face that looks out of a dock behind the edge.
+    fn tab(edge: Edge) -> Outline {
+        dock((56.0, 304.0), 32.0, (72.0, 160.0), 16.0, 16.0, edge)
+    }
+
     const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 
     #[test]
     fn the_region_covers_the_shape_and_at_most_two_pixels_more() {
         for scale in SCALES {
             for shape in [
-                dock(56.0, 304.0, 16.0, 16.0, Edge::Right),
-                dock(56.0, 304.0, 16.0, 16.0, Edge::Left),
+                whole(Edge::Right),
+                whole(Edge::Left),
+                tab(Edge::Right),
+                dock((280.0, 304.0), 56.0, (0.0, 304.0), 16.0, 16.0, Edge::Right).with(boxed(
+                    (280.0, 304.0),
+                    [0.0, 114.0, 216.0, 76.0],
+                    16.0,
+                )),
                 boxed((440.0, 380.0), [160.0, 8.0, 120.0, 32.0], 16.0),
             ] {
                 let touched = shape.touched(scale);
@@ -268,7 +293,7 @@ mod tests {
 
     #[test]
     fn the_rectangles_are_the_mask() {
-        let region = dock(56.0, 304.0, 16.0, 16.0, Edge::Right).region(1.25);
+        let region = whole(Edge::Right).region(1.25);
         let area: i32 = region.rects().iter().map(|r| (r[2] - r[0]) * (r[3] - r[1])).sum();
         assert_eq!(area as usize, region.count());
         assert!(region.rects().iter().all(|r| region.has(r[0], r[1]) && region.has(r[2] - 1, r[3] - 1)));
@@ -276,15 +301,33 @@ mod tests {
 
     #[test]
     fn the_dock_leaves_the_corners_of_its_window_to_the_desktop() {
-        let shape = dock(56.0, 304.0, 16.0, 16.0, Edge::Right);
+        let shape = whole(Edge::Right);
         let region = shape.region(1.0);
         assert!(!region.has(0, 0) && !region.has(30, 5) && !region.has(0, 303));
         assert!(region.has(55, 0) && region.has(0, 150) && region.has(55, 303));
     }
 
     #[test]
+    fn a_face_that_looks_out_takes_only_its_own_place() {
+        let (right, left) = (tab(Edge::Right).region(1.0), tab(Edge::Left).region(1.0));
+        assert!(right.has(30, 116) && right.has(55, 73) && !right.has(20, 116) && !right.has(55, 60) && !right.has(55, 170));
+        assert!(left.has(25, 116) && !left.has(36, 116));
+        // At its edge the line of the page is as straight as that of the whole dock.
+        assert!(tab(Edge::Right).svg().starts_with("M56 72C") && tab(Edge::Left).svg().starts_with("M0 72C"));
+    }
+
+    #[test]
+    fn a_note_beside_the_dock_is_a_shape_of_its_own() {
+        let note = boxed((280.0, 304.0), [0.0, 114.0, 216.0, 76.0], 16.0);
+        let both = dock((280.0, 304.0), 56.0, (0.0, 304.0), 16.0, 16.0, Edge::Right).with(note);
+        let region = both.region(1.0);
+        assert!(region.has(100, 150) && region.has(270, 20) && !region.has(220, 150) && !region.has(100, 20));
+        assert_eq!(both.svg().matches('M').count(), 2);
+    }
+
+    #[test]
     fn at_the_left_edge_it_is_the_mirror_of_the_right_one() {
-        let of = |edge| dock(56.0, 304.0, 16.0, 16.0, edge).region(1.25);
+        let of = |edge| whole(edge).region(1.25);
         let (left, right) = (of(Edge::Left), of(Edge::Right));
         assert_eq!(left.count(), right.count());
         assert!(left.has(0, 0) && !left.has(left.w as i32 - 1, 0) && left.has(left.w as i32 - 1, left.h as i32 / 2));

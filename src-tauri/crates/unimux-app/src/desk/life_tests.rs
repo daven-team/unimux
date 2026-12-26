@@ -18,7 +18,12 @@ fn over(mut sky: Sky, rect: [f64; 4], is_front: bool) -> Sky {
 const EVERYWHERE: [f64; 4] = [0.0, 0.0, 1920.0, 1080.0];
 
 fn dock_view(more: u32) -> DockView {
-    DockView { edge: Edge::Right, tucked: false, seats: vec![], more, terminals: None, labels: Default::default() }
+    let view = json!({ "edge": "right", "tucked": false, "seats": [], "more": more, "terminals": null, "labels": { "plus": "", "menu": "" } });
+    serde_json::from_value(view).unwrap()
+}
+fn seat(key: usize, pinned: bool) -> super::super::view::Seat {
+    let look = json!({ "key": key.to_string(), "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": format!("n{key}"), "pinned": pinned, "state": "rest", "label": "" });
+    serde_json::from_value(look).unwrap()
 }
 fn pill(kind: IslandKind, title: &str) -> IslandView {
     let faces = vec![Face { face: "cat".into(), color: "#a9a4f0".into(), mood: Mood::Idle }];
@@ -279,6 +284,11 @@ fn a_page_that_dies_comes_back_three_times_a_minute_and_no_more() {
     assert!(lab.say().is_empty());
     lab.now += 600_000;
     assert!(lab.say().is_empty(), "it gave up");
+    let mut asked = Lab { life: std::mem::take(&mut lab.life), sky: sky(), ..Lab::open() };
+    asked.views.island = lab.views.island.clone();
+    asked.life.try_again(Kind::Island);
+    assert_eq!(asked.say(), ["build desk-island"], "somebody who asks for it gets another try");
+    lab = Lab::with_island();
     // The switch is the way back.
     lab.behaviour.island.on = false;
     lab.say();
@@ -321,23 +331,119 @@ fn another_scale_or_screen_shows_it_at_its_new_place() {
 #[test]
 fn the_dock_grows_with_its_seats_and_is_a_handle_behind_the_edge() {
     let shape = dock_shape(&dock_view(4));
-    assert_eq!((shape.outline.width, shape.outline.height, shape.spot), (56.0, 132.0, [0.0, 16.0, 56.0, 100.0]));
+    assert_eq!((shape.outline.width, shape.outline.height, shape.spot), (280.0, 152.0, [224.0, 16.0, 56.0, 120.0]));
     let tucked = |edge| dock_shape(&DockView { tucked: true, edge, ..dock_view(4) }).spot;
-    assert_eq!((tucked(Edge::Right), tucked(Edge::Left)), ([52.0, 46.0, 4.0, 40.0], [0.0, 46.0, 4.0, 40.0]));
+    assert_eq!((tucked(Edge::Right), tucked(Edge::Left)), ([276.0, 32.0, 4.0, 40.0], [0.0, 32.0, 4.0, 40.0]));
+    // While it slides out its window is still the whole one.
+    let leaving = DockView { tucked: true, leaving: true, ..dock_view(4) };
+    assert_eq!(dock_shape(&leaving), shape);
+}
+
+#[test]
+fn between_the_pinned_faces_and_the_visitors_is_room_for_a_line() {
+    let of = |pins: &[bool]| DockView { seats: pins.iter().enumerate().map(|(i, pin)| seat(i, *pin)).collect(), ..dock_view(0) };
+    let height = |pins: &[bool]| dock_size(Some(&of(pins))).1;
+    assert_eq!((height(&[true, true]), height(&[true, false]), height(&[false, false])), (200.0, 212.0, 200.0));
+    assert_eq!([0, 1, 2].map(|at| seat_top(&of(&[true, false, false]), at)), [28.0, 88.0, 136.0]);
+}
+
+#[test]
+fn who_waits_looks_out_where_its_seat_is() {
+    let view = DockView {
+        tucked: true,
+        peek: Some("2".into()),
+        seats: vec![seat(1, true), seat(2, false), seat(3, false)],
+        ..dock_view(0)
+    };
+    let shape = dock_shape(&view);
+    let top = seat_top(&view, 1);
+    assert_eq!((shape.spot, shape.outline.height), ([248.0, top - 4.0, 32.0, 56.0], dock_size(Some(&view)).1));
+    assert_eq!(dock_shape(&DockView { edge: Edge::Left, ..view }).spot, [0.0, top - 4.0, 32.0, 56.0]);
+}
+
+/// Agents and terminals begin and end their work many times an hour: nobody is to aim at a face that moves away.
+#[test]
+fn the_pinned_faces_stand_still_while_visitors_come_and_go() {
+    let terminals = super::super::view::Terminals { waiting: 0, working: 1, label: String::new() };
+    let of = |visitors: usize, tucked: bool| DockView {
+        seats: (0..3 + visitors).map(|key| seat(key, key < 3)).collect(),
+        terminals: (visitors > 1).then(|| terminals.clone()),
+        tucked,
+        ..dock_view(0)
+    };
+    let mut lab = Lab::open();
+    lab.views.dock = Some(of(0, false));
+    lab.say();
+    lab.life.ready(Kind::Dock, lab.now);
+    let place = |lab: &mut Lab, visitors, tucked| {
+        lab.views.dock = Some(of(visitors, tucked));
+        let Some(Order::Show(_, sight)) = lab.orders().pop() else { panic!() };
+        let top = if tucked { sight.shape.spot[1] } else { seat_top(&of(visitors, false), 0) };
+        (f64::from(sight.place.y) + top, sight.place.y + sight.place.height)
+    };
+    let (first, _) = place(&mut lab, 0, false);
+    assert_eq!([1, 2, 0].map(|visitors| place(&mut lab, visitors, false).0), [first; 3]);
+    // The grey handle behind a window too.
+    let handle = place(&mut lab, 0, true).0;
+    assert_eq!(place(&mut lab, 2, true).0, handle);
+    // At the bottom of the screen there is only the way up.
+    lab.behaviour.dock.offset = 1.0;
+    let (low, end) = place(&mut lab, 0, false);
+    assert_eq!(end, 1032);
+    assert_eq!(place(&mut lab, 1, false), (low - 60.0, 1032));
+    // More pins than seats, and one of them gives its seat to somebody who waits: the part that stands still is as high.
+    let crowd = |pinned: usize| DockView { seats: (0..8).map(|key| seat(key, key < pinned)).collect(), pins: 9, ..dock_view(2) };
+    assert_eq!(dock_base(Some(&crowd(8))), dock_base(Some(&crowd(7))));
+}
+
+#[test]
+fn the_terminals_look_out_where_their_seat_is() {
+    let terminals = Some(super::super::view::Terminals { waiting: 1, working: 0, label: String::new() });
+    let peek = Some(TERMINALS.to_string());
+    let view = DockView { tucked: true, peek, seats: vec![seat(1, true), seat(2, true)], terminals, ..dock_view(1) };
+    assert_eq!(dock_shape(&view).spot, [248.0, seat_top(&view, 3) - 4.0, 32.0, 56.0]);
+}
+
+#[test]
+fn a_note_lies_beside_the_dock_and_later_in_its_place() {
+    let note = |alone| Some(super::super::view::Note { text: "x".into(), hide: None, alone });
+    for (edge, panel, alone) in [(Edge::Right, 224.0, 56.0), (Edge::Left, 0.0, 8.0)] {
+        let shape = dock_shape(&DockView { note: note(false), edge, ..dock_view(4) });
+        assert_eq!((shape.outline.width, shape.spot[0], shape.spot[2]), (280.0, panel, 56.0));
+        assert!(shape.outline.also.is_some());
+        let shape = dock_shape(&DockView { note: note(true), edge, ..dock_view(4) });
+        assert_eq!((shape.spot, shape.outline.also), ([alone, 38.0, 216.0, 76.0], None));
+    }
+}
+
+/// The model counts the seconds of its first note from the moment the dock is on the screen.
+#[test]
+fn the_dock_is_asked_again_as_soon_as_it_is_there() {
+    let mut lab = Lab::open();
+    lab.views.dock = Some(dock_view(1));
+    lab.say();
+    lab.life.ready(Kind::Dock, lab.now);
+    let ask = |lab: &mut Lab| {
+        let (views, mut told) = (lab.views.clone(), Spotted::default());
+        let (_, next) = lab.life.round(lab.now, 0, &lab.behaviour.clone(), &lab.sky.clone(), |dock, _| {
+            told = dock;
+            views
+        });
+        (told.shown, next)
+    };
+    assert_eq!(ask(&mut lab), (false, Some(lab.now)));
+    let (shown, next) = ask(&mut lab);
+    assert!(shown && next > Some(lab.now));
 }
 
 /// The outline, the panel and the window of a dock are always of one size, on the smallest screen too.
 #[test]
 fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
-    let seat = |key: usize| -> super::super::view::Seat {
-        let look = json!({ "key": key.to_string(), "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "", "state": "rest", "label": "" });
-        serde_json::from_value(look).unwrap()
-    };
     let terminals = super::super::view::Terminals { waiting: 0, working: 1, label: String::new() };
-    let full = DockView { seats: (0..8).map(seat).collect(), terminals: Some(terminals), ..dock_view(2) };
+    let full = DockView { seats: (0..8).map(|key| seat(key, key < 2)).collect(), terminals: Some(terminals), ..dock_view(2) };
     // Height of the free area, scale, room, seats and those without one.
     for (height, scale, room, seats, more) in
-        [(1032.0, 1.0, 20, 8, 2), (1032.0, 2.0, 10, 7, 3), (672.0, 2.0, 6, 3, 7), (672.0, 4.0, 2, 0, 10), (300.0, 3.0, 1, 0, 0)]
+        [(1032.0, 1.0, 20, 8, 2), (1032.0, 2.0, 9, 6, 4), (672.0, 2.0, 5, 2, 8), (672.0, 4.0, 2, 0, 10), (330.0, 3.0, 1, 0, 0)]
     {
         let mut lab = Lab::open();
         lab.sky.monitors[0].work_area.height = height;
@@ -356,6 +462,10 @@ fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
         let view = &sight.post["view"];
         assert_eq!((told, view["seats"].as_array().unwrap().len()), (room, seats), "{height} at {scale}");
         assert_eq!(view["more"], json!(more), "nobody is lost without a word");
+        if (1..8).contains(&seats) {
+            let names: Vec<String> = (seats..8).map(|key| format!("n{key}")).collect();
+            assert_eq!(view["labels"]["more"], json!(names.join(", ")), "and the number says who they are");
+        }
         let [_, y, _, tall] = sight.shape.spot;
         let window = f64::from(sight.place.height) / scale;
         assert!(y + tall <= window && sight.shape.outline.height <= window, "{height} at {scale}: {tall} in {window}");

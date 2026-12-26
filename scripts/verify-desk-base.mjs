@@ -6,15 +6,11 @@
 //   node scripts/verify-desk-base.mjs
 //   node scripts/verify-desk-base.mjs --numbers       what the windows cost instead (10 to 20 minutes)
 //   node scripts/verify-desk-base.mjs --starts        only the time of the start
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { seedChatApp } from './chat-app.mjs';
-import { noPrograms } from './app-env.mjs';
 import { cost } from './desk-cost.mjs';
-import { OwnDesktop } from './own-desktop.mjs';
-import { bridgeCall, ensureShots } from './real-app.mjs';
-import { connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
+import { DeskRun, middle, shot, until } from './desk-app.mjs';
+import { sleep, waitFor } from './tauri-app.mjs';
 
 const VIEWS = JSON.parse(readFileSync(join(import.meta.dirname, '../test/fixtures/desk-views.json'), 'utf8'));
 const AGENTS = VIEWS.dock.agents;
@@ -23,67 +19,6 @@ const WM_DPICHANGED = 0x2e0;
 const NO_ACTIVATION = 3;
 const problems = [];
 const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
-
-/** Asks until `ready(answer)` is true; the last answer either way. */
-async function until(ask, ready, timeoutMs = 15000) {
-  const end = Date.now() + timeoutMs;
-  for (;;) {
-    const answer = await ask();
-    if (ready(answer) || Date.now() > end) return answer;
-    await sleep(150);
-  }
-}
-
-class Run {
-  root = mkdtempSync(join(tmpdir(), 'desk-base-'));
-
-  async start({ offscreen = false, env = {} } = {}) {
-    this.port = await freePort();
-    const { dataDir } = this.seed ??= seedChatApp(this.root);
-    const extraEnv = { ...noPrograms(), ...env };
-    this.desktop = offscreen ? null : new OwnDesktop();
-    this.child = launchApp({ dataDir, scratch: this.root, port: this.port, offscreen, extraEnv, ownDesktop: this.desktop?.spawn });
-    this.app = this.desktop ? await this.desktop.started : this.child.pid;
-    this.page = await connectPage(this.port, { timeoutMs: 60000 });
-    await waitFor(this.page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'the main window');
-    if (this.desktop) {
-      await this.desk({ sky: { top: true } });
-      await this.desktop.ask('come');
-    }
-  }
-  desk(args) { return bridgeCall(this.page.evaluate, 'desk', args); }
-  hold(dock, island = null) { return this.desk({ hold: dock || island ? { dock, island } : null }); }
-  look(ready, timeoutMs) { return until(() => this.desk({ look: true }), ready, timeoutMs); }
-  /** What a page said until `ready` says it is enough. */
-  async said(ready) {
-    const words = [];
-    await until(async () => { words.push(...(await this.desk({ take: true })).words.map(({ word }) => word)); return words; }, ready, 5000);
-    return words;
-  }
-  async target(name) {
-    const list = await until(async () => (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json(), (all) => all.some((t) => t.url.includes(name)));
-    return list.find((t) => t.url.includes(name));
-  }
-  async pageOf(name) { return connectPage(this.port, { match: (await this.target(name))?.id, timeoutMs: 10000 }); }
-  async end() {
-    this.page?.close();
-    this.desktop?.close();
-    if (this.child && await waitExit(this.child, 5000) === null) killTree(this.child);
-    this.child = null;
-  }
-}
-
-/** The middle of an element of a page, in pixels of its window. */
-const middle = (selector, n = 0) => `(() => { const r = document.querySelectorAll(${js(selector)})[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2].map((v) => Math.round(v * devicePixelRatio)); })()`;
-
-async function shot(page, name) {
-  await page.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 120, g: 130, b: 140, a: 1 } });
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  await page.send('Emulation.setDefaultBackgroundColorOverride');
-  const file = join(ensureShots(), name);
-  writeFileSync(file, Buffer.from(data, 'base64'));
-  console.log(`     ${file}`);
-}
 
 async function panels(run) {
   const { desktop } = run;
@@ -98,15 +33,15 @@ async function panels(run) {
 
   const [x, y, width, height] = seen.dock.rect;
   const scale = seen.dock.scale;
-  expect(width === Math.round(56 * scale) && height === Math.round((36 + 48 * 5) * scale), `the dock has the size of its seats (${js(seen.dock)})`);
-  expect(await desktop.ask('hit', x + width / 2, y + height / 2) === seen.dock.window, 'the pointer finds the dock');
-  expect(await desktop.ask('hit', x + 2, y + 2) !== seen.dock.window, 'the corner beside it belongs to the desktop');
+  expect(width === Math.round(280 * scale) && height === Math.round((56 + 12 + 48 * 5) * scale), `the dock has the size of its seats (${js(seen.dock)})`);
+  expect(await desktop.ask('hit', x + width - 28 * scale, y + height / 2) === seen.dock.window, 'the pointer finds the dock');
+  expect(await desktop.ask('hit', x + width - 60 * scale, y + height / 2) !== seen.dock.window, 'the place beside it belongs to the desktop');
   const [ix, iy, iwidth, iheight] = seen.island.rect;
   expect(await desktop.ask('hit', ix + iwidth / 2, iy + 20 * scale) === seen.island.window && await desktop.ask('hit', ix + iwidth / 2, iy + iheight - 20) !== seen.island.window, 'the island is its pill and nothing more');
   const inside = await desktop.ask('children', seen.dock.window);
   expect(inside.every(({ enabled }) => !enabled), `no window of the browser in it takes the keyboard (${js(inside)})`);
   const names = await desktop.ask('buttons', seen.dock.window);
-  expect(js(names) === js([...AGENTS.seats.map((seat) => seat.label), AGENTS.terminals.label, AGENTS.labels.plus]), `a screen reader reads the dock (${js(names)})`);
+  expect(js(names) === js([...AGENTS.seats.map((seat) => seat.label), AGENTS.terminals.label, AGENTS.labels.plus, AGENTS.labels.menu]), `a screen reader reads the dock (${js(names)})`);
 
   await run.desk({ take: true });
   await desktop.ask('press', seen.dock.window, 1);
@@ -162,7 +97,7 @@ async function panels(run) {
   await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);
   const big = (await run.look((l) => l.dock.scale === 1.5 * scale, 6000)).dock;
   await sleep(500);
-  expect(big.rect[2] === Math.round(84 * scale) && big.rect[0] + big.rect[2] === x + width, `another scale: as large as it should be, at the same edge (${js(big)})`);
+  expect(big.rect[2] === Math.round(420 * scale) && big.rect[0] + big.rect[2] === x + width, `another scale: as large as it should be, at the same edge (${js(big)})`);
   expect(await dock.evaluate('devicePixelRatio') === 1.5 * scale, 'and the page is sharp in it');
   await run.desk({ sky: { top: true } });
   await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);
@@ -322,7 +257,7 @@ async function starts(run) {
 }
 
 async function main() {
-  const run = new Run();
+  const run = new DeskRun();
   try {
     if (process.argv.includes('--starts')) return await starts(run);
     if (process.argv.includes('--numbers')) {
@@ -346,8 +281,7 @@ async function main() {
       await run.end();
     }
   } finally {
-    await run.end().catch(() => undefined);
-    rmSync(run.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await run.clean();
   }
 }
 

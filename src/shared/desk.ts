@@ -28,6 +28,8 @@ export interface DeskSeat extends DeskFace {
   /** Names the seat in messages of the page: never an id of a chat or a cell. */
   key: string;
   name: string;
+  /** The provider of an agent that comes with it: its small mark is drawn. */
+  provider?: ProviderId;
   pinned?: true;
   state: AppState;
   /** Unread answers of a `done` seat. */
@@ -38,15 +40,21 @@ export interface DeskSeat extends DeskFace {
 
 export interface DeskDock {
   edge: DeskEdge;
-  /** Behind the edge: only the handle shows. */
+  /** Behind the edge: only the handle shows, or the agent of `peek`. */
   tucked: boolean;
-  /** In their order, at most 8. */
+  /** On its way behind the edge. */
+  leaving?: true;
+  /** The seat that waits for the user and looks out from the edge: the key of an agent, or `terminals`. */
+  peek?: string;
+  /** In their order, at most 8: the pinned ones first. */
   seats: DeskSeat[];
   /** The agents that have no seat of their own. */
   more: number;
   /** Agents in terminals; null without any. */
   terminals: { waiting: number; working: number; label: string } | null;
-  labels: { plus: string; more?: string };
+  /** A line beside the dock for some seconds: `hide` is its button; `alone`: the dock itself is gone already. */
+  note?: { text: string; hide?: string; alone?: true };
+  labels: { plus: string; more?: string; menu: string };
 }
 
 // ---- the island ----
@@ -120,7 +128,7 @@ export interface Behaviour {
   dock?: {
     /** Only `false` is stored. */
     on?: boolean;
-    /** Agents that always have a seat, in their order. */
+    /** Agents that always have a seat, in their order. Absent: nobody chose any; empty: the user wants none. */
     pins?: string[];
     /** The screen the user dragged it to. */
     screen?: string;
@@ -264,6 +272,8 @@ export interface DeskApi {
   openInMain(what: DeskHandover): Promise<boolean>;
   /** The main window fetches what it is to open. */
   takeHandover(): Promise<DeskHandover[]>;
+  /** Hides a dock that is on the screen and brings one that is not; `noChats`: it comes with the first chat. */
+  toggleDock(): Promise<'shown' | 'hidden' | 'noChats'>;
 }
 
 // ---- between Rust and the pages of the dock and the island ----
@@ -284,9 +294,12 @@ export type DockWord =
   | { what: 'open'; key: string }
   | { what: 'new' }
   | { what: 'terminals' }
+  | { what: 'more' }
   | { what: 'menu'; key?: string }
   | { what: 'move'; key: string; to: number }
-  | { what: 'hover'; on: boolean };
+  | { what: 'hover'; on: boolean }
+  | { what: 'drag' }
+  | { what: 'hide' };
 
 export type IslandWord =
   | { what: 'ready' }

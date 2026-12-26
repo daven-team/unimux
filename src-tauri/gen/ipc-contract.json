@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 393,
-  "invokeMethods": 341,
+  "methods": 394,
+  "invokeMethods": 342,
   "sendMethods": 49,
   "syncMembers": 3,
-  "channels": 359,
-  "invokeChannels": 311,
+  "channels": 360,
+  "invokeChannels": 312,
   "sendChannels": 48,
   "events": 73
  },
@@ -1073,6 +1073,13 @@
    "domain": "desk",
    "methods": [
     "desk.takeHandover"
+   ]
+  },
+  "desk:toggleDock": {
+   "kind": "invoke",
+   "domain": "desk",
+   "methods": [
+    "desk.toggleDock"
    ]
   },
   "detach:attach": {
@@ -9435,6 +9442,15 @@
    "params": [],
    "returns": "Promise<DeskHandover[]>",
    "call": "t.invoke('desk:takeHandover')"
+  },
+  {
+   "path": "desk.toggleDock",
+   "kind": "invoke",
+   "channel": "desk:toggleDock",
+   "domain": "desk",
+   "params": [],
+   "returns": "Promise<'shown' | 'hidden' | 'noChats'>",
+   "call": "t.invoke('desk:toggleDock')"
   },
   {
    "path": "behaviour.get",

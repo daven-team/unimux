@@ -1,0 +1,48 @@
+{"provider":"claude","face":"cat","shown":"#a9a4f0"}
+{"provider":"codex","face":"robot","shown":"#8cc0d6"}
+{"provider":"opencode","face":"frog","shown":"#a9c08f"}
+{"provider":"cursor","face":"rabbit","shown":"#e3a3c4"}
+{"provider":"grok","face":"bear","shown":"#dda68c"}
+{"provider":"gemini","face":"owl","shown":"#cdbb95"}
+{"provider":"antigravity","face":"hedgehog","shown":"#cba4e6"}
+{"provider":"copilot","face":"sprout","shown":"#6fbfc0"}
+{"provider":"cline","face":"bear","shown":"#cba4e6"}
+{"provider":"kimi","face":"cat","shown":"#a9c08f"}
+{"provider":"mistral","face":"owl","shown":"#8cc0d6"}
+{"provider":"devin","face":"robot","shown":"#dda68c"}
+{"provider":"pi","face":"sprout","shown":"#a9c08f"}
+{"provider":"qwen","face":"hedgehog","shown":"#cdbb95"}
+{"provider":"goose","face":"rabbit","shown":"#6fbfc0"}
+{"provider":"custom-1","face":"rabbit","shown":"#8cc0d6"}
+{"provider":"endpoint-my-llm","face":"cat","shown":"#e3a3c4"}
+{"provider":"custom-zażółć","face":"cat","shown":"#cdbb95"}
+{"name":"recenzent","description":"Sprawdza zmiany.","icon":null,"color":null,"claudeColor":null,"face":"owl","shown":"#a9a4f0"}
+{"name":"reviewer","description":"","icon":"owl","color":"#6fbfc0","claudeColor":null,"face":"owl","shown":"#6fbfc0"}
+{"name":"bada","description":"Read.","icon":null,"color":null,"claudeColor":"blue","face":"hedgehog","shown":"#8cc0d6"}
+{"name":"x1","description":"Znajduje błędy w kodzie","icon":null,"color":null,"claudeColor":null,"face":"owl","shown":"#cba4e6"}
+{"name":"x2","description":"Szuka, gdzie BŁĄD","icon":null,"color":null,"claudeColor":"red","face":"owl","shown":"#dda68c"}
+{"name":"anna","description":"Nic szczególnego","icon":null,"color":null,"claudeColor":null,"face":"owl","shown":"#dda68c"}
+{"name":"anna-2","description":"","icon":null,"color":null,"claudeColor":null,"face":"owl","shown":"#cdbb95"}
+{"name":"ola","description":"","icon":null,"color":null,"claudeColor":"nosuch","face":"frog","shown":"#dda68c"}
+{"name":"db-helper","description":"Postgres","icon":null,"color":null,"claudeColor":"green","face":"hedgehog","shown":"#a9c08f"}
+{"name":"test-writer","description":"","icon":null,"color":null,"claudeColor":null,"face":"bear","shown":"#cba4e6"}
+{"name":"latest-news","description":"","icon":null,"color":null,"claudeColor":null,"face":"owl","shown":"#cba4e6"}
+{"name":"2ui","description":"","icon":null,"color":null,"claudeColor":null,"face":"cat","shown":"#6fbfc0"}
+{"name":"tłumacz","description":"","icon":null,"color":null,"claudeColor":null,"face":"rabbit","shown":"#dda68c"}
+{"name":"Ü-agent","description":"Übersetzt Texte","icon":null,"color":null,"claudeColor":null,"face":"hedgehog","shown":"#cba4e6"}
+{"name":"shy","description":"","icon":"database","color":null,"claudeColor":null,"face":"hedgehog","shown":"#dda68c"}
+{"name":"shy","description":"","icon":"nosuch","color":null,"claudeColor":null,"face":"bear","shown":"#dda68c"}
+{"name":"dark","description":"","icon":"cat","color":"#101010","claudeColor":null,"face":"cat","shown":"#888888"}
+{"name":"dark","description":"","icon":"cat","color":"#000080","claudeColor":null,"face":"cat","shown":"#7f7fc0"}
+{"name":"pale","description":"","icon":"cat","color":"#ffffff","claudeColor":null,"face":"cat","shown":"#ffffff"}
+{"name":"red","description":"","icon":"cat","color":"#FF0000","claudeColor":null,"face":"cat","shown":"#ff3333"}
+{"name":"bad","description":"","icon":"cat","color":"red","claudeColor":"pink","face":"cat","shown":"#e3a3c4"}
+{"name":"secure-ops","description":"","icon":null,"color":null,"claudeColor":null,"face":"bear","shown":"#e3a3c4"}
+{"name":"ops","description":"","icon":null,"color":null,"claudeColor":null,"face":"robot","shown":"#cba4e6"}
+{"name":"zespół","description":"Dba o wydania","icon":null,"color":null,"claudeColor":"purple","face":"frog","shown":"#a9a4f0"}
+{"name":"a","description":"","icon":null,"color":null,"claudeColor":null,"face":"sprout","shown":"#cba4e6"}
+{"name":"b","description":"","icon":null,"color":null,"claudeColor":null,"face":"sprout","shown":"#e3a3c4"}
+{"name":"😀","description":"","icon":null,"color":null,"claudeColor":null,"face":"cat","shown":"#8cc0d6"}
+{"name":"kasia","description":"raport tygodniowy","icon":null,"color":null,"claudeColor":"yellow","face":"frog","shown":"#cdbb95"}
+{"name":"kuba","description":"","icon":null,"color":null,"claudeColor":"cyan","face":"bear","shown":"#6fbfc0"}
+{"name":"marta","description":"","icon":null,"color":null,"claudeColor":"orange","face":"rabbit","shown":"#dda68c"}

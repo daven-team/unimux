@@ -15,33 +15,45 @@ use windows::core::{BSTR, Error, IUnknown, Result, implement};
 use windows_core::IUnknownImpl;
 
 use super::life::Kind;
-use super::view::{ButtonKind, CardState, DockView, IslandKind, IslandView};
+use super::view::{ButtonKind, CardState, DockView, IslandKind, IslandView, Seat};
 
 /// One line of what a window says. With a `word` it is a button, and that is what the page says at a click.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub name: String,
     pub word: Option<Value>,
+    /// What the right button of the mouse says there.
+    pub menu: Option<Value>,
 }
 
 /// What stands on the dock or the island, from top to bottom.
 pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
-    let text = |name: String| Part { name, word: None };
-    let button = |name: &str, word: Value| Part { name: name.into(), word: Some(word) };
+    let text = |name: String| Part { name, word: None, menu: None };
+    let button = |name: &str, word: Value| Part { name: name.into(), word: Some(word), menu: None };
     let mut all = Vec::new();
     match kind {
         Kind::Dock => {
             let Ok(view) = serde_json::from_value::<DockView>(view.clone()) else { return all };
-            if view.tucked {
-                return all;
+            let seat = |seat: &Seat| Part {
+                menu: Some(json!({ "what": "menu", "key": seat.key })),
+                ..button(&seat.label, json!({ "what": "open", "key": seat.key }))
+            };
+            // Behind the edge it is only out of sight: there is no pointer here that could bring it back.
+            if let Some(note) = &view.note {
+                all.push(text(note.text.clone()));
+                all.extend(note.hide.iter().map(|hide| button(hide, json!({ "what": "hide" }))));
+                if note.alone {
+                    return all;
+                }
             }
-            all.extend(view.seats.iter().map(|seat| button(&seat.label, json!({ "what": "open", "key": seat.key }))));
+            all.extend(view.seats.iter().map(seat));
             if view.more > 0 {
                 let name = view.labels.more.unwrap_or_else(|| format!("+{}", view.more));
-                all.push(button(&name, json!({ "what": "menu" })));
+                all.push(button(&name, json!({ "what": "more" })));
             }
             all.extend(view.terminals.iter().map(|t| button(&t.label, json!({ "what": "terminals" }))));
             all.push(button(&view.labels.plus, json!({ "what": "new" })));
+            all.push(button(&view.labels.menu, json!({ "what": "menu" })));
         }
         Kind::Island => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
@@ -133,7 +145,7 @@ struct Shown {
 }
 
 /// One part of it, by its number: what it says is looked up when it is asked, so it is never an old view.
-#[implement(IRawElementProviderSimple, IRawElementProviderFragment, IInvokeProvider)]
+#[implement(IRawElementProviderSimple3, IRawElementProviderFragment, IInvokeProvider)]
 struct Line {
     window: HWND,
     kind: Kind,
@@ -236,6 +248,20 @@ impl IRawElementProviderSimple_Impl for Line_Impl {
     }
 }
 
+impl IRawElementProviderSimple2_Impl for Line_Impl {
+    fn ShowContextMenu(&self) -> Result<()> {
+        let menu = self.part()?.menu.ok_or_else(none)?;
+        super::window::say(self.kind, &menu);
+        Ok(())
+    }
+}
+
+impl IRawElementProviderSimple3_Impl for Line_Impl {
+    fn GetMetadataValue(&self, _: i32, _: UIA_METADATA_ID) -> Result<VARIANT> {
+        Ok(VARIANT::default())
+    }
+}
+
 impl IRawElementProviderFragment_Impl for Line_Impl {
     fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
         let shown = Shown { window: self.window, kind: self.kind };
@@ -293,10 +319,17 @@ mod tests {
         let views = &fixture()["dock"];
         let all = parts(Kind::Dock, &views["agents"]);
         let seats = ["Claude Code, pracuje", "Codex, czeka na zgodę", "Recenzent, 2 nowe odpowiedzi"];
-        assert_eq!(names(&all), [seats.as_slice(), &["Terminale: 1 czeka, 2 pracują", "Nowy czat"]].concat());
+        assert_eq!(names(&all), [seats.as_slice(), &["Terminale: 1 czeka, 2 pracują", "Nowy czat", "Więcej"]].concat());
         assert_eq!(all[1].word, Some(json!({ "what": "open", "key": "2" })));
         assert!(all.iter().all(|part| dock_word(&part.word.as_ref().unwrap().to_string()).is_some()));
-        assert!(parts(Kind::Dock, &views["tucked"]).is_empty());
+        assert_eq!(all[1].menu, Some(json!({ "what": "menu", "key": "2" })), "the rows of the right button too");
+        assert!(all.iter().filter_map(|part| part.menu.as_ref()).all(|word| dock_word(&word.to_string()).is_some()));
+        // Behind the edge the dock is out of sight and all there.
+        assert_eq!(names(&parts(Kind::Dock, &views["tucked"])), ["Anna, Ola, Piotr", "Nowy czat", "Więcej"]);
+        let peek = ["Claude Code", "Recenzent czeka na Ciebie, +1", "Nowy czat", "Więcej"];
+        assert_eq!(names(&parts(Kind::Dock, &views["peek"])), peek);
+        assert_eq!(names(&parts(Kind::Dock, &views["first"]))[..2], ["Twoi agenci są też tutaj", "Ukryj dok"]);
+        assert_eq!(names(&parts(Kind::Dock, &views["hidden"])), ["Dok jest ukryty. Pokażesz go w menu Widok."]);
     }
 
     #[test]

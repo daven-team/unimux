@@ -81,6 +81,16 @@ pub fn waiting_cells(cells: &[TaskbarCell], runtime: &HashMap<String, CellRuntim
     cells.iter().filter(waits).map(|cell| cell.id.clone()).collect()
 }
 
+/// The running agent cells that work or wait for the user, by id, and whether they wait. Muted ones are left out: they never
+/// ask for anybody.
+pub fn busy_cells(cells: &[TaskbarCell], runtime: &HashMap<String, CellRuntime>, alive: &HashSet<String>) -> Vec<(String, bool)> {
+    let one = |cell: &TaskbarCell| {
+        let counts = taskbar_counts(std::slice::from_ref(cell), runtime, alive);
+        (!cell.muted && counts != TaskbarCounts::default()).then(|| (cell.id.clone(), counts.attention > 0))
+    };
+    cells.iter().filter_map(one).collect()
+}
+
 /// What the Dock shows ('' = no badge). Only macOS has one.
 pub fn taskbar_view(counts: TaskbarCounts, taskbar_badge: bool, platform: &str) -> String {
     let count = if taskbar_badge { counts.attention } else { 0 };
@@ -339,6 +349,12 @@ impl Taskbar {
         is_asking(self.inner.lock().runtime.get(cell_id))
     }
 
+    /// See [`busy_cells`], from the current statuses.
+    pub fn busy_cells(&self) -> Vec<(String, bool)> {
+        let runtime = self.inner.lock().runtime.clone();
+        busy_cells(&(self.deps.cells)(), &runtime, &(self.deps.alive)())
+    }
+
     pub fn view(&self) -> String {
         self.inner.lock().applied.clone()
     }
@@ -388,6 +404,25 @@ mod tests {
         assert_eq!(taskbar_counts(&cells, &runtime, &alive), TaskbarCounts { attention: 1, working: 1 });
         runtime.insert("c".into(), CellRuntime::new("working", None));
         assert_eq!(taskbar_counts(&cells, &runtime, &alive), TaskbarCounts { attention: 1, working: 2 });
+    }
+
+    #[test]
+    fn a_busy_cell_is_an_agent_that_runs_and_may_ask() {
+        let cells = ["asks", "works", "rests", "gone"].map(|id| cell(id, true, false)).into_iter();
+        let cells: Vec<TaskbarCell> = cells.chain([cell("quiet", true, true), cell("shell", false, false)]).collect();
+        let asks = || CellRuntime::new("waiting", Some("attention"));
+        let runtime: HashMap<String, CellRuntime> = [
+            ("asks", asks()),
+            ("works", CellRuntime::new("working", None)),
+            ("rests", CellRuntime::new("waiting", Some("done"))),
+            ("gone", asks()),
+            ("quiet", asks()),
+            ("shell", asks()),
+        ]
+        .map(|(id, status)| (id.to_string(), status))
+        .into();
+        let alive = set(&["asks", "works", "rests", "quiet", "shell"]);
+        assert_eq!(busy_cells(&cells, &runtime, &alive), [("asks".to_string(), true), ("works".to_string(), false)]);
     }
 
     #[test]

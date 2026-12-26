@@ -22,7 +22,7 @@ impl Lab {
         facts.projects.insert("p".into(), "Atlas".into());
         facts.names.insert("builtin:claude".into(), "Claude Code".into());
         facts.names.insert("user:recenzent".into(), "Recenzent".into());
-        Lab { island: Island::default(), facts, spot: Spotted { covered: false, free: true, room: 0 } }
+        Lab { island: Island::default(), facts, spot: Spotted { free: true, ..Spotted::default() } }
     }
     pub fn follow(&mut self) {
         self.island.follow(&self.facts);
@@ -59,7 +59,7 @@ impl Lab {
     }
     /// Another window lies on its place.
     fn covered(mut self) -> Self {
-        self.spot = Spotted { covered: true, free: false, room: 0 };
+        self.spot = Spotted { covered: true, ..Spotted::default() };
         self
     }
     /// The pointer rests on it, and the card is on the screen for a second.

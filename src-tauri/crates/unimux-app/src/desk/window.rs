@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
 };
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{UiaReturnRawElementProvider, UiaRootObjectId};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -35,12 +35,18 @@ use super::reader::{self, Part};
 const ORIGIN: &str = "http://desk.localhost/";
 
 /// What a window tells the service.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Tale {
     /// A message of the page, as JSON.
     Word(String),
     /// The page or the window is gone, or could not be built.
     Died(String),
+    /// The pointer pulls the window (see [`drag`]): where it is on the screens, and how far down the window it took hold, 0 to 1.
+    Dragged { x: i32, y: i32, grab: f64 },
+    /// The button is up again.
+    Dropped,
+    /// The menu is closed: the row that was picked.
+    Picked(Option<usize>),
     /// Another scale, screen or taskbar.
     Screens,
     /// The computer woke up.
@@ -84,6 +90,10 @@ struct Parts {
     /// What a screen reader finds, and in which language.
     said: RefCell<Vec<Part>>,
     culture: Cell<i32>,
+    /// The panel on the screen, without the free part of the window beside it.
+    panel: Cell<RECT>,
+    /// The message the page has.
+    posted: RefCell<String>,
 }
 
 #[derive(Default)]
@@ -91,11 +101,24 @@ struct Slot {
     /// Also while its page is still to come.
     window: Option<HWND>,
     parts: Option<Rc<Parts>>,
+    /// How far down the window the button went down, 0 to 1; `None` while it is up.
+    down: Option<f64>,
+    is_dragged: bool,
+    /// Where on the screen a button of the mouse went down last; `None`: a screen reader pressed something after that.
+    pressed: Option<POINT>,
+    /// The rows of the menu that opens next.
+    menu: Vec<Option<String>>,
 }
+
+/// Opens the menu of the slot, from inside the window procedure: the menu runs a message loop of its own, and in a callback of
+/// the app's own loop nothing else would go on meanwhile.
+const WM_MENU: u32 = WM_APP + 1;
 
 thread_local! {
     static DOCK: RefCell<Slot> = RefCell::default();
     static ISLAND: RefCell<Slot> = RefCell::default();
+    /// A menu of a window is open. It is no higher than the windows on the desktop, so none of them is put on top meanwhile.
+    static HAS_MENU: Cell<bool> = const { Cell::new(false) };
 }
 
 /// No borrow lasts while the browser or Windows is called: both come back into the window procedure.
@@ -130,9 +153,16 @@ pub fn culture(kind: Kind) -> i32 {
     parts(kind).map_or(0, |parts| parts.culture.get())
 }
 
-/// A word as if the page had said it.
+/// A screen reader pressed something: the word its page would have said.
 pub fn say(kind: Kind, word: &serde_json::Value) {
+    slot(kind, |slot| slot.pressed = None);
     tell(kind, Tale::Word(word.to_string()));
+}
+
+fn on_screen(window: HWND, mut at: POINT) -> POINT {
+    // SAFETY: a query about our own window.
+    let _ = unsafe { ClientToScreen(window, &mut at) };
+    at
 }
 
 /// The two halves of a message value as a point.
@@ -162,19 +192,36 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 let mut leave = TRACKMOUSEEVENT { cbSize: size, dwFlags: TME_LEAVE, hwndTrack: window, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut leave);
                 hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE, 0, point(l));
+                if let Some(grab) = slot(kind, |slot| slot.down.filter(|_| slot.is_dragged)) {
+                    let at = on_screen(window, point(l));
+                    tell(kind, Tale::Dragged { x: at.x, y: at.y, grab });
+                }
             }
             WM_MOUSELEAVE => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0, POINT::default()),
             WM_LBUTTONDOWN => {
                 native_win::disable_children(window);
                 // A drag may leave the window.
                 SetCapture(window);
+                let mut rect = RECT::default();
+                let _ = GetClientRect(window, &mut rect);
+                let grab = f64::from(point(l).y) / f64::from(rect.bottom.max(1));
+                let at = on_screen(window, point(l));
+                slot(kind, |slot| (slot.down, slot.pressed) = (Some(grab.clamp(0.0, 1.0)), Some(at)));
                 hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN, 0, point(l));
             }
             WM_LBUTTONUP => {
                 hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP, 0, point(l));
                 let _ = ReleaseCapture();
+                let_go(kind);
             }
-            WM_RBUTTONDOWN => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN, 0, point(l)),
+            // Another window took the mouse in the middle of a pull.
+            WM_CAPTURECHANGED => let_go(kind),
+            WM_MENU => run_menu(kind, window),
+            WM_RBUTTONDOWN => {
+                let at = on_screen(window, point(l));
+                slot(kind, |slot| slot.pressed = Some(at));
+                hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN, 0, point(l));
+            }
             WM_RBUTTONUP => hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP, 0, point(l)),
             WM_MOUSEWHEEL => {
                 let mut at = point(l);
@@ -206,6 +253,86 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         }
     }
     LRESULT(0)
+}
+
+fn let_go(kind: Kind) {
+    let was_dragged = slot(kind, |slot| {
+        slot.down = None;
+        std::mem::take(&mut slot.is_dragged)
+    });
+    if was_dragged {
+        tell(kind, Tale::Dropped);
+    }
+}
+
+/// From now on the window tells where the pointer is until the button is up.
+pub fn drag(kind: Kind) {
+    let is_down = slot(kind, |slot| {
+        slot.is_dragged = slot.down.is_some();
+        slot.is_dragged
+    });
+    if !is_down {
+        tell(kind, Tale::Dropped);
+    }
+}
+
+/// A menu of the system where the mouse went down, or beside the panel for a screen reader; `None` is a line. It answers with
+/// [`Tale::Picked`] in any case.
+pub fn open_menu(kind: Kind, rows: Vec<Option<String>>) {
+    let window = slot(kind, |slot| {
+        slot.menu = rows;
+        slot.window
+    });
+    // SAFETY: a message without pointers to our own window.
+    let is_sent = window.is_some_and(|window| unsafe { PostMessageW(Some(window), WM_MENU, WPARAM(0), LPARAM(0)) }.is_ok());
+    if !is_sent {
+        tell(kind, Tale::Picked(None));
+    }
+}
+
+fn run_menu(kind: Kind, window: HWND) {
+    let (rows, pressed) = slot(kind, |slot| (std::mem::take(&mut slot.menu), slot.pressed));
+    let (at, side) = match pressed {
+        Some(at) => (at, TPM_LEFTALIGN),
+        None => beside(kind, window),
+    };
+    // SAFETY: a menu made and destroyed here. Its loop runs the window procedure again: no slot is borrowed meanwhile.
+    let picked = unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return tell(kind, Tale::Picked(None)) };
+        for (at, row) in rows.iter().enumerate() {
+            let _ = match row {
+                // A single "&" would underline the letter after it.
+                Some(text) => AppendMenuW(menu, MF_STRING, at + 1, &HSTRING::from(text.replace('&', "&&"))),
+                None => AppendMenuW(menu, MF_SEPARATOR, 0, None),
+            };
+        }
+        HAS_MENU.set(true);
+        // Without the foreground a click beside the menu would leave it open. The program the user works in gets it back.
+        let before = GetForegroundWindow();
+        let _ = SetForegroundWindow(window);
+        let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | side, at.x, at.y, None, window, None).0;
+        if GetForegroundWindow() == window {
+            let _ = SetForegroundWindow(before);
+        }
+        let _ = DestroyMenu(menu);
+        HAS_MENU.set(false);
+        usize::try_from(picked).ok().and_then(|row| row.checked_sub(1))
+    };
+    Kind::ALL.into_iter().for_each(raise);
+    tell(kind, Tale::Picked(picked));
+}
+
+/// The place of a menu beside the panel, on the side of the screen that is free.
+fn beside(kind: Kind, window: HWND) -> (POINT, TRACK_POPUP_MENU_FLAGS) {
+    let (mut all, panel) = (RECT::default(), parts(kind).map(|parts| parts.panel.get()).unwrap_or_default());
+    // SAFETY: a query about our own window.
+    let _ = unsafe { GetWindowRect(window, &mut all) };
+    // The dock at the right edge has the free part of its window on its left.
+    if panel.left > all.left && panel.right >= all.right {
+        return (POINT { x: panel.left, y: panel.top }, TPM_RIGHTALIGN);
+    }
+    let y = if kind == Kind::Island { panel.bottom } else { panel.top };
+    (POINT { x: if kind == Kind::Island { panel.left } else { panel.right }, y }, TPM_LEFTALIGN)
 }
 
 fn close(parts: Option<Rc<Parts>>) {
@@ -328,6 +455,8 @@ fn fill(
             scale: Cell::new(place.scale),
             said: RefCell::default(),
             culture: Cell::default(),
+            panel: Cell::default(),
+            posted: RefCell::default(),
         };
         slot(kind, |slot| slot.parts = Some(Rc::new(own)));
         core.Navigate(&HSTRING::from(page(kind)))
@@ -430,7 +559,11 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
         let size = (place.width, place.height);
         let is_visible = IsWindowVisible(parts.window).as_bool();
         native_win::cut(parts.window, region);
-        let _ = SetWindowPos(parts.window, Some(HWND_TOPMOST), place.x, place.y, size.0, size.1, SWP_NOACTIVATE);
+        let order = if HAS_MENU.get() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
+        let _ = SetWindowPos(parts.window, Some(HWND_TOPMOST), place.x, place.y, size.0, size.1, SWP_NOACTIVATE | order);
+        let [x, y, width, height] = sight.shape.spot.map(|v| (v * place.scale).round() as i32);
+        let (left, top) = (place.x + x, place.y + y);
+        parts.panel.set(RECT { left, top, right: left + width, bottom: top + height });
         if parts.scale.replace(place.scale) != place.scale
             && let Ok(scaled) = parts.controller.cast::<ICoreWebView2Controller3>()
         {
@@ -443,7 +576,11 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
         let _ = parts.controller.NotifyParentWindowPositionChanged();
         parts.said.replace(reader::parts(kind, &sight.post["view"]));
         parts.culture.set(reader::culture(&sight.post["view"]));
-        let _ = parts.core.PostWebMessageAsJson(&HSTRING::from(sight.post.to_string()));
+        // A dock that is only pulled along shows the same.
+        let post = sight.post.to_string();
+        if parts.posted.replace(post.clone()) != post {
+            let _ = parts.core.PostWebMessageAsJson(&HSTRING::from(post));
+        }
         if !is_visible {
             let _ = ShowWindow(parts.window, SW_SHOWNOACTIVATE);
         }
@@ -459,7 +596,7 @@ pub fn cut(kind: Kind, region: &[[i32; 4]]) {
 
 /// Above the other windows again: another program may have put its own there.
 pub fn raise(kind: Kind) {
-    if let Some(parts) = parts(kind) {
+    if let Some(parts) = parts(kind).filter(|_| !HAS_MENU.get()) {
         // SAFETY: the live window, on its thread.
         let _ = unsafe { SetWindowPos(parts.window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
     }

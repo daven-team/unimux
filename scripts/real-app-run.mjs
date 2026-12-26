@@ -54,6 +54,8 @@ export const SCRIPTS = [
   { file: 'verify-desk-chat.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
+  // The dock with real chats, as the user meets it.
+  { file: 'verify-desk.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },

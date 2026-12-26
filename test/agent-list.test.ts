@@ -502,6 +502,26 @@ describe('the head', () => {
     await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   });
 
+  it('does what the dock asks for: a chat with an agent, also in another project, or the menu of the plus', async () => {
+    const { openNotice } = await load('openNotice');
+    await show();
+    await act(async () => { store.setUi({ railView: 'schedule' }); openNotice({ kind: 'newChat', agentRef: 'unimux:autor', projectId: 'q' }); });
+    await settle();
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'unimux:autor', projectId: 'q' });
+    expect([store.getUi().railView, store.getS().settings.appMode]).toEqual([null, 'agent']);
+    await act(async () => { store.update((s: any) => ({ ...s, sidebarCollapsed: true })); openNotice({ kind: 'newChat' }); });
+    await settle();
+    expect([store.getS().sidebarCollapsed, q('list-new-agent') !== null]).toEqual([false, true]);
+    // Once: closed, it stays closed.
+    await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
+    await act(async () => store.update((s: any) => ({ ...s, activeProjectId: 'p' })));
+    await settle();
+    expect(q('list-new-agent')).toBeNull();
+    await act(async () => openNotice({ kind: 'settings', row: 'dock' }));
+    expect(store.getUi()).toMatchObject({ settingsActive: true });
+    await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false }));
+  });
+
   it('offers eight agents at most, and the search for the others', async () => {
     directory.setCatalogAgents(Array.from({ length: 12 }, (_, i) => agent(`a${i}`)));
     await show();
