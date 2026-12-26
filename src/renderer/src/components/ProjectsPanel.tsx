@@ -404,7 +404,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
         }}
       >
         {needs.rows.length > 0 && (
-          <PanelList ariaLabel={tr('Potrzebują Cię')} className="projects-needs">
+          <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} className="projects-needs">
             <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(_, n) => tr('jeszcze {n}', { n })} />
           </PanelList>
         )}

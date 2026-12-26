@@ -43,7 +43,7 @@ export function CutOffRow({ threads, now }: { threads: readonly ChatThread[]; no
         testId="need-cut-off"
         aria-level={1}
         aria-expanded={isOpen}
-        media={<RowTile><Icon name="chat" size={16} /></RowTile>}
+        media={<RowTile mark="ask"><Icon name="chat" size={16} /></RowTile>}
         name={tr('Przerwane: {count}', { count: threads.length })}
         action={(
           <span onClick={(e) => e.stopPropagation()}>

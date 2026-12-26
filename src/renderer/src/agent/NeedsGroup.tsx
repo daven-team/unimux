@@ -1,6 +1,6 @@
 /** "Potrzebują Cię": the chats, cells and runs that only the user can go on with, on top of the list of agents and of the projects. In the main bundle; what draws a chat comes with the first one. */
-import { lazy, Suspense, useState } from 'react';
-import type { NeedRow } from '../../../shared/chatList';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { factsOfCell, type NeedRow } from '../../../shared/chatList';
 import { cellOwners } from '../../../shared/detached';
 import { waitText } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -10,8 +10,8 @@ import { openWorkflowRun } from '../routines/openRuns';
 import { setAppMode } from '../shell/appModeActions';
 import { useStore } from '../store';
 import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { Item } from '../ui/Item';
 import { revealWaiting } from '../waiting';
 import { ListRow, RowTile } from './ListRow';
 import type { Needs } from './needsFeed';
@@ -45,16 +45,18 @@ function CellRow({ row: { cell, at }, now }: { row: Extract<NeedRow, { kind: 'ce
   if (!info) return null;
   const said = wait && waitText(wait);
   const text = said ? tr(said.key, said.params) : info.tab;
+  // The row stands a moment longer than the question.
+  const { needs } = factsOfCell(cell.facts);
   return (
     <ListRow
       testId={`need-cell-${cell.cellId}`}
-      media={<RowTile>{info.agent === 'ssh' || info.agent === 'shell' ? <Icon name="terminal" /> : <ProviderIcon provider={info.agent} size={18} />}</RowTile>}
+      media={<RowTile mark={needs ? 'ask' : undefined}>{info.agent === 'ssh' || info.agent === 'shell' ? <Icon name="terminal" /> : <ProviderIcon provider={info.agent} size={18} />}</RowTile>}
       name={info.label}
       about={`${info.tab} · ${info.project}`}
-      line={{ text: inProject(cell.projectId, text), tone: said ? 'attention' : undefined }}
+      line={{ text: inProject(cell.projectId, text), tone: needs ? 'attention' : undefined }}
       at={at}
       now={now}
-      asks
+      asks={needs}
       onClick={() => {
         setAppMode('cli');
         revealWaiting(cell.cellId);
@@ -70,7 +72,7 @@ function RunRow({ row: { run, at }, now }: { row: Extract<NeedRow, { kind: 'run'
   return (
     <ListRow
       testId={`need-run-${run.runId}`}
-      media={<RowTile><Icon name="workflows" size={16} /></RowTile>}
+      media={<RowTile mark="ask"><Icon name="workflows" size={16} /></RowTile>}
       name={run.title || tr('Przepływ pracy')}
       line={{ text: inProject(run.projectId, run.question || tr('Czeka na zgodę')), tone: 'attention' }}
       at={at}
@@ -93,10 +95,16 @@ interface NeedsGroupProps {
 export function NeedsGroup({ needs: { rows, count, threads, questions }, now, limit, more }: NeedsGroupProps) {
   const { tr } = useI18n();
   const [isAll, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   if (rows.length === 0) return null;
   const shown = isAll ? rows : rows.slice(0, limit);
+  /** The keyboard goes on with the first of the others. */
+  function showAll(): void {
+    setAll(true);
+    requestAnimationFrame(() => box.current?.querySelectorAll<HTMLElement>('.list-row')[shown.length]?.focus());
+  }
   return (
-    <div role="group" aria-label={tr('Potrzebują Cię')} className="needs-group" data-testid="needs-group">
+    <div ref={box} role="group" aria-label={tr('Potrzebują Cię')} className="needs-group" data-testid="needs-group">
       <div className="needs-group__head" aria-hidden="true">{tr('Potrzebują Cię')}{count > 0 && <Badge testId="needs-count">{count}</Badge>}</div>
       <Suspense fallback={null}>
         {shown.map((row) => {
@@ -109,7 +117,7 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
         })}
       </Suspense>
       {shown.length < rows.length && (
-        <Button variant="ghost" size="sm" className="needs-group__more" testId="needs-more" onClick={() => setAll(true)}>{more(rows.length, rows.length - shown.length)}</Button>
+        <Item className="list-sub" testId="needs-more" title={more(rows.length, rows.length - shown.length)} onClick={showAll} />
       )}
     </div>
   );

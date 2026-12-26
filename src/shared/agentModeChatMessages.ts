@@ -98,7 +98,6 @@ export const agentModeChatMessages = {
   'Dostawca niegotowy': ['Provider not ready', 'Anbieter nicht bereit', 'Proveedor no preparado', 'Fournisseur non prêt', 'Fornecedor não preparado'],
   'Własny agent, działa na: {provider}': ['Own agent, runs on {provider}', 'Eigener Agent, läuft auf {provider}', 'Agente propio, funciona con {provider}', 'Agent personnel, fonctionne avec {provider}', 'Agente próprio, funciona com {provider}'],
   'Nieprzeczytane: {count}': ['Unread: {count}', 'Ungelesen: {count}', 'Sin leer: {count}', 'Non lus : {count}', 'Não lidas: {count}'],
-  'Nie udało się wczytać wątków: {error}': ['The threads could not be loaded: {error}', 'Die Threads konnten nicht geladen werden: {error}', 'No se pudieron cargar los hilos: {error}', 'Impossible de charger les fils : {error}', 'Não foi possível carregar os tópicos: {error}'],
   'Pytaj': ['Ask', 'Fragen', 'Preguntar', 'Demander', 'Perguntar'],
   'Automatycznie w projekcie': ['Auto in project', 'Automatisch im Projekt', 'Automático en el proyecto', 'Automatique dans le projet', 'Automático no projeto'],
   'Pełny dostęp': ['Full access', 'Voller Zugriff', 'Acceso total', 'Accès complet', 'Acesso total'],

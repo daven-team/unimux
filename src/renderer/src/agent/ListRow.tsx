@@ -101,6 +101,6 @@ export function RowState({ unread, isWorking }: { unread: number; isWorking: boo
 }
 
 /** The picture of what has no face (a cell, a run), with the mark of its state. */
-export function RowTile({ children, mark = 'ask' }: { children: ReactNode; mark?: MarkKind }) {
-  return <span className="list-row__tile">{children}<StatusMark kind={mark} className="list-row__state" /></span>;
+export function RowTile({ children, mark }: { children: ReactNode; mark?: MarkKind }) {
+  return <span className="list-row__tile">{children}{mark && <StatusMark kind={mark} className="list-row__state" />}</span>;
 }

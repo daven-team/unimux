@@ -1,7 +1,7 @@
 /** The rows of single chats: with the face of their agent and what is going on, or as one line under their agent. */
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
-import { hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
+import { factsOfThread, hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
 import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
@@ -99,20 +99,22 @@ export function NeedChatRow({ row, threads, questions, now }: {
   useAgentLooks([shown, opens]);
   const words = line?.words ?? tr('Agent czeka na Twoją odpowiedź');
   const said = opens === host ? words : `${nameOfAgent(opens.agentRef)}: ${words}`;
-  const asking: StatusKind = faceMark(line) ?? 'ask';
+  // The row stands a moment longer than the question.
+  const { needs } = factsOfThread(opens);
+  const mark = faceMark(line) ?? (needs ? 'ask' : undefined);
   return (
     <ListRow
       testId={channel ? `channel-item-${channel.id}` : `thread-item-${shown.id}`}
       aria-level={1}
       media={channel
-        ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="md" /><StatusMark kind={asking} className="list-row__state" /></span>
-        : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="md" mark={asking} />}
+        ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="md" />{mark && <StatusMark kind={mark} className="list-row__state" />}</span>
+        : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="md" mark={mark} />}
       name={channel?.name ?? agent.name}
       about={title}
       line={{ text: inProject(projectId, said), tone: line?.tone }}
       at={at}
       now={now}
-      asks
+      asks={needs}
       selected={isSelected}
       onClick={() => goToThread(opens.id)}
       onContextMenu={channel ? undefined : (e) => chatMenu(e, shown)}

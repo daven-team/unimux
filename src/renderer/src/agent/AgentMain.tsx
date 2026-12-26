@@ -1,10 +1,10 @@
 /** The main area of Agent mode: the chat. Reached only through `import()` (shell/AgentWorkspace.tsx). */
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { ProviderView } from '../../../shared/providers';
 import { createProject } from '../actions';
 import { useCatalogFeed } from '../catalog/agentFeed';
 import { setChatWorktree } from '../git/worktreeInView';
-import { errorText, tr as say, useI18n } from '../i18n';
+import { tr as say, useI18n } from '../i18n';
 import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -14,7 +14,7 @@ import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './age
 import { ChatView } from './ChatView';
 import { noteProviders } from './providerReady';
 import { useChatInFrame } from './rightPanelActions';
-import { initThreadIndex, useThread } from './threadIndex';
+import { initThreadIndex, useIndexState, useThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 import './chatView.css';
 import './chatHeader.css';
@@ -24,16 +24,13 @@ function useThreadFeed(): void {
   const isSeen = useIsChatSeen();
   const seenThreadId = useSeenThreadId();
   const projectId = useStore((st) => st.s.activeProjectId);
-  const [isIndexRead, setIndexRead] = useState(false);
+  const isIndexRead = useIndexState() === 'read';
 
   useEffect(() => { void startChatWire(); }, []);
   // One that failed is tried again when the user comes back to the chat.
   useEffect(() => {
     if (!isSeen || isIndexRead) return;
-    initThreadIndex().then(
-      () => setIndexRead(true),
-      (e: unknown) => toast(say('Nie udało się wczytać wątków: {error}', { error: errorText(e instanceof Error ? e.message : String(e)) }), 'error'),
-    );
+    initThreadIndex().catch(() => toast(say('Nie udało się wczytać czatów'), 'error'));
   }, [isSeen, isIndexRead]);
   useEffect(() => { if (isIndexRead) followProject(projectId); }, [isIndexRead, projectId]);
   useEffect(() => { void chatWire().setVisible(seenThreadId); }, [seenThreadId]);
