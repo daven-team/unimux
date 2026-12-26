@@ -221,7 +221,8 @@ struct InFlight {
 struct Inner {
     running: Option<Running>,
     /// Test hook: the next start fails with this message (1.1.4's listen error test).
-    fail_next_listen: Option<String>,
+    /// The message and how many more tries fail ([`McpServer::fail_next_listens`]).
+    fail_listens: Option<(String, u32)>,
     tokens: HashMap<String, Grant>,
     /// cell -> token, in issue order (`configuredCellIds` lists them like the JS Map).
     token_of: Vec<(String, String)>,
@@ -335,7 +336,9 @@ impl McpServer {
             if inner.running.is_some() {
                 return Ok(());
             }
-            inner.fail_next_listen.take()
+            let failing = inner.fail_listens.take();
+            inner.fail_listens = failing.clone().filter(|(_, more)| *more > 1).map(|(message, more)| (message, more - 1));
+            failing.map(|(message, _)| message)
         };
         if let Some(message) = failure {
             return Err(std::io::Error::other(message));
@@ -488,7 +491,12 @@ impl McpServer {
     /// Test hook: the next [`McpServer::start`] fails with `message` (a listen refused by security software).
     #[doc(hidden)]
     pub fn fail_next_listen(&self, message: &str) {
-        self.shared.inner.lock().fail_next_listen = Some(message.to_string());
+        self.fail_next_listens(message, 1);
+    }
+
+    /// The same for the next `times` starts.
+    pub fn fail_next_listens(&self, message: &str, times: u32) {
+        self.shared.inner.lock().fail_listens = (times > 0).then(|| (message.to_string(), times));
     }
 
     /// Test hook: the per-token counters (tokens, cells, buckets, in-flight) that must not grow with issued tokens.
