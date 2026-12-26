@@ -38,7 +38,7 @@ pub const PUSH_NEEDS_BRANCH: &str = "Push wymaga gałęzi z co najmniej jednym c
 pub const NO_PUSH_REMOTE: &str = "Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.";
 pub const PUSH_TARGET_CHANGED: &str = "Cel push zmienił się od ostatniego odświeżenia. Odśwież panel i spróbuj ponownie.";
 pub const MERGE_CONFLICT: &str =
-    "Te same miejsca zmieniono u Ciebie i na serwerze. Nic się nie zmieniło, połącz gałęzie w terminalu (git pull).";
+    "Te same miejsca zmieniono u Ciebie i na serwerze. Nic się nie zmieniło, połącz gałęzie w terminalu (git pull --no-rebase).";
 pub const NOTHING_STAGED: &str = "Nic nie jest dodane do commita. Dodaj najpierw pliki.";
 pub const DIRTY: &str = "Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż, zanim zmienisz gałąź.";
 pub const NO_SUCH_BRANCH: &str = "Nie ma takiej gałęzi.";
@@ -584,15 +584,25 @@ impl Git {
         let after = self.commit_of(root, "HEAD").await.ok()??;
         let Some(before) = before else {
             // The first commits of an empty repository.
-            return Some(GitOpSummary::Pulled { commits: self.count(root, &[after.as_str()]).await?, files: None });
+            return Some(GitOpSummary::Pulled {
+                commits: self.count(root, &[after.as_str()]).await?,
+                files: None,
+                merged: false,
+            });
         };
         if before == after {
-            return Some(GitOpSummary::Pulled { commits: 0, files: Some(0) });
+            return Some(GitOpSummary::Pulled { commits: 0, files: Some(0), merged: false });
         }
         let range = format!("{before}..{after}");
         let range = [range.as_str()];
-        let (commits, files) = tokio::join!(self.count(root, &range), self.files_between(root, &before, &after));
-        Some(GitOpSummary::Pulled { commits: commits?, files })
+        let (commits, files, own) = tokio::join!(
+            self.count(root, &range),
+            self.files_between(root, &before, &after),
+            self.count(root, &["@{upstream}..HEAD"]),
+        );
+        // A branch that only moved forward is the one of the server now. Else a commit made here joined both sides: it did not come.
+        let merged = own.is_some_and(|own| own > 0);
+        Some(GitOpSummary::Pulled { commits: commits? - u64::from(merged), files, merged })
     }
 
     async fn fetched(&self, root: &str, before: Option<Vec<String>>) -> Option<GitOpSummary> {

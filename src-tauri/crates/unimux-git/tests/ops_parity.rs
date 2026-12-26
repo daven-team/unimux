@@ -445,10 +445,22 @@ async fn pull_refuses_diverged_branches_and_push_never_forces_or_runs_without_a_
     assert_eq!(lab.sh(&clone, &["status", "--porcelain"]).trim(), "");
 
     // Asked to join them (the one button that gets and sends): a merge commit, and the push goes through.
-    ok(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await;
+    // The commit that joins them was made here: the summary tells it from the one that came.
+    let joined = ok(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await;
+    assert_eq!(joined["summary"], json!({"kind": "pulled", "commits": 1, "files": 1, "merged": true}));
     assert_eq!(lab.sh(&clone, &["rev-list", "--count", "--merges", "HEAD"]).trim(), "1");
     assert_eq!(ok(&git, &clone, "status", json!({})).await["behind"], 0);
     push_now(&git, &clone, None).await.unwrap();
+
+    // A merge commit of the server that a pull only moves to is theirs.
+    let (_, clone, other) = lab.remote_pair("forward");
+    lab.sh(&other, &["checkout", "-q", "-b", "side"]);
+    lab.commit_file(&other, "s.txt", "s\n", "side");
+    lab.sh(&other, &["checkout", "-q", "main"]);
+    lab.sh(&other, &["merge", "-q", "--no-ff", "side", "-m", "merge side"]);
+    lab.sh(&other, &["push", "-q", "origin", "main"]);
+    let forward = ok(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await;
+    assert_eq!(forward["summary"], json!({"kind": "pulled", "commits": 2, "files": 1}));
 
     // The same place changed on both sides: nothing is left half done, and what was not committed yet is still there.
     let (_, clone, other) = lab.remote_pair("conflict");
@@ -459,6 +471,9 @@ async fn pull_refuses_diverged_branches_and_push_never_forces_or_runs_without_a_
     let before = lab.sh(&clone, &["rev-parse", "HEAD"]);
     let (failed, message) = call(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await.unwrap_err();
     assert_eq!((failed, message.as_str()), (GitErrorCode::Failed, unimux_git::ops::MERGE_CONFLICT));
+    // A plain "git pull" stops at a git that was never told how to join: the advice works without any setting.
+    assert!(message.contains("git pull --no-rebase"));
+    assert!(lab.try_sh(&clone, &["pull"]).unwrap_err().contains("divergent"));
     assert_eq!(lab.sh(&clone, &["rev-parse", "HEAD"]), before);
     assert_eq!(lab.sh(&clone, &["status", "--porcelain"]).trim(), "?? draft.txt");
     assert_eq!(std::fs::read_to_string(clone.join("a.txt")).unwrap().trim(), "ours");

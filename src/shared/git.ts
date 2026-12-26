@@ -145,12 +145,12 @@ export interface GitDiffResult {
 /**
  * What a change did, in numbers and names read from the repository itself (never from git's texts); `gitDoneText`
  * (gitSummary.ts) says it in the language of the app.
- *   pulled     commits 0: nothing new; files: how many the pull changed
+ *   pulled     commits 0: nothing new; files: how many the pull changed; merged: a commit made here joined both sides (not one of `commits`)
  *   fetched    updated: something new came; behind: commits that wait for a pull (null: the branch tracks nothing)
  *   pushed     commits 0: nothing to send; created: the branch is new there; commits null: not known
  */
 export type GitOpSummary =
-  | { kind: 'pulled'; commits: number; files: number | null }
+  | { kind: 'pulled'; commits: number; files: number | null; merged?: boolean }
   | { kind: 'fetched'; updated: boolean; behind: number | null }
   | { kind: 'pushed'; target: string; commits: number | null; created: boolean }
   | { kind: 'committed'; hash: string; subject: string }

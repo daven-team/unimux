@@ -71,6 +71,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   /** The last answer about the worktrees, with the folder it was asked for: the one of another chat says nothing about this one. */
   const [listed, setListed] = useState<{ of: string | undefined; list: GitWorktree[]; error?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [isSyncing, setSyncing] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [nonce, setNonce] = useState(0);
   /** The history of every branch, not only of the current one. */
@@ -78,7 +79,6 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const panel = useRef<HTMLDivElement>(null);
   const [historyLayout, setHistoryLayout] = useState(readHistoryLayout);
   const [changesLayout, setChangesLayout] = useState(readChangesLayout);
-  const changesOpen = !changesLayout.collapsed;
   const updateChangesLayout = (next: ChangesLayout) => { setChangesLayout(next); try { localStorage.setItem(CHANGES_KEY, JSON.stringify(next)); } catch { /* the choice just is not remembered */ } };
   const updateHistoryLayout = (next: HistoryLayout) => { setHistoryLayout(next); try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* the layout just is not remembered */ } };
   const [trust, setTrust] = useState<GitTrustInfo | null>(null);
@@ -140,14 +140,14 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const programsNote = trustedWithPrograms ? tr('Hooki i filtry repozytorium mogą się przy tym uruchomić.') : null;
   const canWrite = !!status && !status.parent && !untrusted;
 
-  /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. */
-  const run = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, quiet = false): Promise<boolean> => {
-    if (busy) return false;
+  /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. Null when it failed. */
+  const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, quiet = false): Promise<GitOpResult | null> => {
+    if (busy) return null;
     setBusy(action);
-    let done = false;
+    let done: GitOpResult | null = null;
     try {
       const result = await call();
-      if (result.ok) { if (!quiet) toast(gitDoneText(tr, action, result.data)); done = true; }
+      if (result.ok) { if (!quiet) toast(gitDoneText(tr, action, result.data)); done = result.data; }
       else gitErrorToast(result.error);
     } catch (e) {
       gitErrorToast(String(e));
@@ -160,6 +160,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     }
     return done;
   }, [busy, tr, repo, loadTrust]);
+  const run = useCallback(async (...args: Parameters<typeof perform>): Promise<boolean> => (await perform(...args)) !== null, [perform]);
 
   // "Publish to GitHub" (GitPublish.tsx): offered while the repository has no remote. The name is suggested from the project
   // folder even while a worktree is shown (its folder is "<project>-wt-<name>"; it shares the project's repository).
@@ -207,35 +208,49 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const total = panel.current?.clientHeight ?? 600;
     updateHistoryLayout({ ...historyLayout, collapsed: false, height: clampHistory((historyLayout.height ?? Math.round(total * 0.45)) + step, total) });
   };
-  // The saved height splits the panel only while both sections are open; with Changes collapsed the history fills the rest.
-  const historyProps = { collapsed: historyLayout.collapsed, height: changesOpen ? historyLayout.height : null, onToggle: () => updateHistoryLayout({ ...historyLayout, collapsed: !historyLayout.collapsed }) };
+  const historyProps = { collapsed: historyLayout.collapsed, height: historyLayout.height, onToggle: () => updateHistoryLayout({ ...historyLayout, collapsed: !historyLayout.collapsed }) };
 
   const hasLocalChanges = !!status?.files.some((f) => !f.untracked);
 
-  const fetchNow = () => void run('Fetch', () => window.mc.git.fetch(projectId, { requestId: newRequestId(), ...opts }));
+  const labels = { fetch: tr('Sprawdź nowości (fetch)'), pull: tr('Pobierz (pull)'), push: tr('Wyślij (push)') };
+  const fetchNow = (quiet = false) => perform(labels.fetch, () => window.mc.git.fetch(projectId, { requestId: newRequestId(), ...opts }), quiet);
   /** `merge`: both sides have something new, so they are joined; without it git only moves the branch forward. */
-  const pullNow = (merge = false) => run('Pull', () => window.mc.git.pull(projectId, { requestId: newRequestId(), ...(merge ? { merge } : {}), ...opts }));
-  /** Push with a confirmation naming the target; `current` is the status it describes (the one on screen unless given). */
-  const pushNow = async (current: GitStatus | null = status) => {
+  const pullNow = (merge = false) => perform(labels.pull, () => window.mc.git.pull(projectId, { requestId: newRequestId(), ...(merge ? { merge } : {}), ...opts }));
+  /** Push with a confirmation naming the target; `current` is the status it describes (the one on screen unless given), `merged`: a pull has just joined both sides. */
+  const pushNow = async (current: GitStatus | null = status, merged = false) => {
     const push = current?.push;
     if (!current || !push) { toast(tr('Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.'), 'error'); return; }
-    const { title, body } = pushQuestion(tr, current, push);
+    const { title, body } = pushQuestion(tr, current, push, merged);
     const choice = await askChoice(title, programsNote ? `${body}\n${programsNote}` : body, [{ label: tr('Wyślij'), value: 'push', primary: true }]);
     if (choice !== 'push') return;
-    void run('Push', () => window.mc.git.push(projectId, { requestId: newRequestId(), remote: push.remote, branch: push.branch, urlId: push.urlId, ...opts }));
+    void run(labels.push, () => window.mc.git.push(projectId, { requestId: newRequestId(), remote: push.remote, branch: push.branch, urlId: push.urlId, ...opts }));
   };
   /** After a commit or a pull: the question counts the commits of a fresh status (the one on screen is from before it). */
-  const pushFresh = async () => {
+  const pushFresh = async (merged = false) => {
     const fresh = await window.mc.git.status(projectId, opts).catch(() => null);
-    await pushNow(fresh?.ok ? fresh.data : status);
+    await pushNow(fresh?.ok ? fresh.data : status, merged);
   };
+  /**
+   * The one button. It asks the server first: what is on screen may be old, and a push without the commits of somebody else is
+   * refused each time (which tells git nothing new, so the next press would end the same way).
+   */
   const syncNow = async () => {
-    if (!status) return;
-    const steps = syncPlan(status);
-    if (steps.includes('look')) { fetchNow(); return; }
-    const isPush = steps.includes('push');
-    if (!steps.includes('pull')) { await pushNow(); return; }
-    if (await pullNow(isPush && status.ahead > 0) && isPush) await pushFresh();
+    setSyncing(true);
+    try {
+      const news = await fetchNow(true);
+      if (!news) return;
+      const fresh = await window.mc.git.status(projectId, opts);
+      if (!fresh.ok) { gitErrorToast(fresh.error); return; }
+      const now = fresh.data;
+      const steps = syncPlan(now);
+      if (steps.includes('look')) { toast(gitDoneText(tr, labels.fetch, news)); return; }
+      const isPush = steps.includes('push');
+      if (!steps.includes('pull')) { await pushNow(now); return; }
+      const pulled = await pullNow(isPush && now.ahead > 0);
+      if (pulled && isPush) await pushFresh(pulled.summary?.kind === 'pulled' && pulled.summary.merged === true);
+    } catch (e) {
+      gitErrorToast(String(e));
+    } finally { setSyncing(false); }
   };
 
   const switchBranch = async (branch: GitBranch) => {
@@ -288,16 +303,15 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   /** The "..." of the panel: the single commands, how the changes are shown, and what is needed once in a while. */
   const moreItems = (now: GitStatus): MenuItem[] => {
-    const idle = !busy && canWrite;
+    const idle = !busy && !isSyncing && canWrite;
     const look = (change: Partial<ChangesLayout>) => updateChangesLayout({ ...changesLayout, ...change });
     return [
-      { id: 'pull', label: 'Pull', icon: 'download', disabled: !idle || !now.upstream, onSelect: () => void pullNow() },
-      { id: 'push', label: 'Push', icon: 'upload', disabled: !idle || !now.push || (!now.ahead && !now.push.setUpstream), onSelect: () => void pushNow() },
-      { id: 'fetch', label: 'Fetch', icon: 'fetch', disabled: !idle, onSelect: fetchNow },
+      { id: 'pull', label: labels.pull, icon: 'download', disabled: !idle || !now.upstream, onSelect: () => void pullNow() },
+      { id: 'push', label: labels.push, icon: 'upload', disabled: !idle || !now.push || (!now.ahead && !now.push.setUpstream), onSelect: () => void pushNow() },
+      { id: 'fetch', label: labels.fetch, icon: 'fetch', disabled: !idle, onSelect: () => void fetchNow() },
       ...publish.menu({ hasRemote: now.hasRemote, initial: now.initial, branch: now.branch, idle }),
       { id: 'clone', label: tr('Klonuj repozytorium…'), icon: 'folder', testId: 'git-menu-clone', onSelect: () => setCloning(true) },
       { separator: true },
-      { id: 'show-changes', label: tr('Pokaż zmiany'), checked: changesOpen, onSelect: () => look({ collapsed: changesOpen }) },
       { id: 'view', label: tr('Widok zmian'), submenu: [
         { id: 'view-list', label: tr('Lista'), checked: changesLayout.view === 'list', onSelect: () => look({ view: 'list' }) },
         { id: 'view-tree', label: tr('Drzewo'), checked: changesLayout.view === 'tree', onSelect: () => look({ view: 'tree' }) },
@@ -355,7 +369,6 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   if (!status) return <div data-testid="git-panel" className="sidebar-content git-panel"><p className="git-note">{tr('Wczytywanie…')}</p></div>;
 
   const branchLabel = status.branch ?? tr('Odłączony HEAD ({head})', { head: status.head });
-  const conflicts = status.files.filter((f) => f.conflict).length;
   const historyKey = `${status.branch ?? ''}:${status.head}:${status.upstream ?? ''}:${status.ahead}:${status.behind}`;
   // No remote and nothing to commit: "Publish to GitHub" takes the Commit button's place under the message box (VS Code's "Publish Branch").
   const publishFirst = canWrite && status.hasRemote === false && !status.initial && !!status.branch && !status.files.length;
@@ -366,11 +379,10 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   return (
     <div data-testid="git-panel" className="sidebar-content git-panel" ref={panel}>
-      <div data-testid="git-bar" className="git-bar">
+      <div data-testid="git-bar" className="git-bar" ref={keepSyncWord}>
         <Button variant="ghost" size="sm" icon="branch" iconRight="chevron-down" className="git-branch" onClick={(e) => void openBranches(e.currentTarget)} title={status.upstream ? `${tr('Zmień gałąź')}\n${tr('Śledzi: {upstream}', { upstream: status.upstream })}` : tr('Zmień gałąź')} aria-haspopup="menu">{branchLabel}</Button>
-        {conflicts > 0 && !changesOpen && <Badge tone="danger" title={tr('Konflikt scalania')}>!{conflicts}</Badge>}
         {canWrite && status.hasRemote !== false && (
-          <Button variant="ghost" size="sm" icon="refresh" testId="git-sync" className="git-sync" loading={busy === 'Fetch' || busy === 'Pull' || busy === 'Push'} disabled={!!busy} onClick={() => void syncNow()} aria-label={syncTitle} title={syncTitle}>
+          <Button variant="ghost" size="sm" icon="sync" testId="git-sync" className="git-sync" loading={isSyncing || Object.values(labels).includes(busy ?? '')} disabled={!!busy} onClick={() => void syncNow()} aria-label={syncTitle} title={syncTitle}>
             <span className="git-sync-word">{tr('Synchronizuj')}</span>
             {status.behind > 0 && <span className="git-sync-count">{'\u2193'}{status.behind}</span>}
             {status.ahead > 0 && <span className="git-sync-count">{'\u2191'}{status.ahead}</span>}
@@ -382,17 +394,36 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       {status.parent && <Callout tone="warning" className="git-callout">{tr('Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.', { root: status.root })}</Callout>}
       {publish.notice}
       <GitChanges
-        view={changesLayout.view} sort={changesLayout.sort} projectId={projectId} status={status} busy={!!busy} writable={canWrite} programsNote={programsNote}
+        view={changesLayout.view} sort={changesLayout.sort} projectId={projectId} status={status} busy={!!busy || isSyncing} writable={canWrite} programsNote={programsNote}
         opts={opts} run={run} onOpen={openDiff} onMenu={fileMenu} editPath={editPath}
         onPush={status.push ? pushFresh : undefined} commitSlot={commitSlot}
-        open={changesOpen}
       />
       {publish.dialog}
       {cloning && <GitCloneDialog target={{ kind: 'new' }} onClose={() => setCloning(false)} />}
-      {changesOpen && <div className="git-splitter" role="separator" aria-orientation="horizontal" aria-label={tr('Zmień wysokość historii')} tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />}
+      <div className="git-splitter" role="separator" aria-orientation="horizontal" aria-label={tr('Zmień wysokość historii')} tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
       <GitHistory projectId={projectId} historyKey={historyKey} initial={status.initial} opts={opts} nonce={nonce} all={isAll} {...historyProps} />
     </div>
   );
+}
+
+/** What the name of the branch keeps before the word of the button beside it goes (px, about ten letters). */
+const BRANCH_MIN = 72;
+
+/** The ref of the row: the word of its button shows wherever it fits (the branch and the language decide that, not a width of the panel). */
+function keepSyncWord(bar: HTMLDivElement | null): (() => void) | undefined {
+  const branch = bar?.querySelector('.git-branch');
+  const name = branch?.querySelector('.ui-button__label');
+  if (!bar || !branch || !name) return undefined;
+  const fit = (): void => {
+    bar.classList.remove('is-tight');
+    bar.classList.toggle('is-tight', name.clientWidth < Math.min(name.scrollWidth, BRANCH_MIN));
+  };
+  fit();
+  const observer = new ResizeObserver(fit);
+  observer.observe(bar);
+  // Another branch, or the button that comes and goes.
+  observer.observe(branch);
+  return () => observer.disconnect();
 }
 
 const HISTORY_KEY = 'mc-git-history-v1';
@@ -406,15 +437,14 @@ function readHistoryLayout(): HistoryLayout {
 const clampHistory = (height: number, total: number): number => Math.round(Math.max(72, Math.min(total - 170, height)));
 
 const CHANGES_KEY = 'mc-git-changes-v1';
-/** The look of the changes; collapsed (hidden, the history has the whole panel) is remembered too. */
-interface ChangesLayout { view: ChangesView; sort: ChangesSort; collapsed: boolean }
+/** The look of the changes. Up to 1.2.8 their section could be folded away (`collapsed`); they always show now. */
+interface ChangesLayout { view: ChangesView; sort: ChangesSort }
 function readChangesLayout(): ChangesLayout {
   try {
     const value = JSON.parse(localStorage.getItem(CHANGES_KEY) ?? 'null') as Partial<ChangesLayout> | null;
     return {
       view: value?.view === 'tree' ? 'tree' : 'list',
       sort: value?.sort === 'name' || value?.sort === 'status' ? value.sort : 'path',
-      collapsed: value?.collapsed === true,
     };
-  } catch { return { view: 'list', sort: 'path', collapsed: false }; }
+  } catch { return { view: 'list', sort: 'path' }; }
 }

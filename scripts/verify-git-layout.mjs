@@ -1,7 +1,7 @@
 // Real-app check of the Git panel layout (npm run build:check first): a saved history height taller than the panel must not push
 // the history over the commit box, a long list of changes scrolls instead of pushing the history out, and in a tall panel the
-// history keeps its saved height. With Changes collapsed the history fills the panel down to its end (rows included) and
-// scrolls to the oldest commit; expanded again the saved split comes back. GIT_LAYOUT_SHOTS=1 saves screenshots.
+// history keeps its saved height. Its rows fill it down to the end of the panel and scroll to the oldest commit.
+// GIT_LAYOUT_SHOTS=1 saves screenshots.
 // Runs on a scratch git repository and a scratch data dir.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -57,16 +57,7 @@ async function check({ name, height, files, keepsHeight }) {
     if (keepsHeight && Math.abs(r.history.h - SAVED_HISTORY) > 1) problems.push(`the history lost its saved height (${r.history.h} px)`);
     if (problems.length) throw new Error(`${name}: ${problems.join('; ')} ${JSON.stringify(r)}`);
 
-    const toggleChanges = async () => {
-      await app.click(tid('git-more'));
-      await app.until(`!!document.querySelector('[data-action="show-changes"]')`, 'git menu');
-      await app.click('[data-action="show-changes"]');
-    };
-    // Changes collapsed: the history fills the rest of the panel (the saved height is not applied), its rows fill the list
-    // down to the bottom (the row window re-measures), and scrolled to the end the last commit shows.
-    await toggleChanges();
-    await app.until(`!!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes collapsed');
-    await sleep(400);
+    // The rows of the history fill its list down to the bottom, and scrolled to the end the last commit shows.
     const fill = () => app.evaluate(`(() => {
       const panel = document.querySelector(${js(tid('git-panel'))}).getBoundingClientRect();
       const history = document.querySelector(${js(tid('git-history'))}).getBoundingClientRect();
@@ -80,24 +71,17 @@ async function check({ name, height, files, keepsHeight }) {
           && (() => { const b = [...log.querySelectorAll(${js(COMMIT)})].pop().getBoundingClientRect(); return b.bottom <= logBox.bottom + 1 && b.top >= logBox.top - 1; })() };
     })()`);
     let f = await fill();
-    if (f.historyBottom < f.panelBottom - 12) problems.push(`with Changes collapsed the history stops ${f.panelBottom - f.historyBottom} px above the panel's end`);
-    if (f.rowsBottom < f.logBottom - 30) problems.push(`with Changes collapsed the commit rows end ${f.logBottom - f.rowsBottom} px above the list's end`);
-    if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-collapsed-changes-${height}.png`);
+    if (f.historyBottom < f.panelBottom - 12) problems.push(`the history stops ${f.panelBottom - f.historyBottom} px above the panel's end`);
+    if (f.rowsBottom < f.logBottom - 30) problems.push(`the commit rows end ${f.logBottom - f.rowsBottom} px above the list's end`);
+    if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-${height}.png`);
     for (let i = 0; i < 20 && !(f.atEnd && f.last); i++) {
       await app.evaluate(`(() => { const log = document.querySelector(${js(tid('git-log'))}); log.scrollTop = log.scrollHeight; log.dispatchEvent(new Event('scroll')); return true; })()`);
       await sleep(500);
       f = await fill();
     }
     if (!f.last) problems.push(`scrolled to the end the oldest commit does not show ${JSON.stringify(f)}`);
-    if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-collapsed-changes-${height}-end.png`);
+    if (process.env.GIT_LAYOUT_SHOTS) await app.screenshot(`git-history-${height}-end.png`);
 
-    // Changes expanded again: the saved split comes back.
-    await toggleChanges();
-    await app.until(`!document.querySelector(${js(`${tid('git-changes')}[data-state="collapsed"]`)})`, 'changes expanded');
-    await sleep(400);
-    const back = await app.evaluate(`Math.round(document.querySelector(${js(tid('git-history'))}).getBoundingClientRect().height)`);
-    if (keepsHeight && Math.abs(back - SAVED_HISTORY) > 1) problems.push(`after expanding Changes the history did not get its saved height back (${back} px)`);
-    if (!keepsHeight && back >= f.historyH - 1) problems.push(`after expanding Changes the history still fills the panel (${back} px)`);
     if (problems.length) throw new Error(`${name}: ${problems.join('; ')} ${JSON.stringify(f)}`);
     console.log(`OK ${name}`);
   } finally {

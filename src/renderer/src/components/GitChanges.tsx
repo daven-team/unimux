@@ -39,15 +39,13 @@ interface Props {
   commitSlot?: ReactNode;
   /** Push after a commit ("Commit and push" in the Commit button's menu); absent while the branch has nowhere to push. */
   onPush?(): Promise<void>;
-  /** The changes show; hidden, the history takes the whole height of the panel. */
-  open: boolean;
 }
 
 /** The message box grows with the text up to this many lines, then scrolls. */
 const MESSAGE_ROWS = 6;
 
 /** The changes: the commit box, and the files as conflicts, what the commit takes, and what it does not. */
-export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, commitSlot, onPush, open }: Props) {
+export function GitChanges({ projectId, status, busy, writable, programsNote, opts, run, onOpen, onMenu, editPath, view, sort, commitSlot, onPush }: Props) {
   const { tr } = useI18n();
   useShortcutText(); // the commit shortcut in the tooltips and the placeholder follows the settings
   const message = useCommitDraft(projectId, opts.worktree);
@@ -86,7 +84,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
 
   const openCommitMenu = (button: HTMLElement) => openMenuAt(button, [
     { id: 'commit', label: tr('Commit'), icon: 'commit', onSelect: () => void commitNow() },
-    { id: 'commit-push', label: tr('Commit i push'), icon: 'upload', onSelect: () => void commitNow(true) },
+    { id: 'commit-push', label: tr('Commit i wyślij'), icon: 'upload', onSelect: () => void commitNow(true) },
   ]);
 
   const letterOfGroup = (id: ChangeGroup, file: GitFileChange): Letter => (id === 'conflict' ? CONFLICT_LETTER : id === 'staged' ? letterOf(file.x) : letterOf(file.untracked ? '?' : file.y));
@@ -187,8 +185,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   );
 
   return (
-    <section data-testid="git-changes" data-state={open ? 'open' : 'collapsed'} className={`git-changes ${open ? '' : 'collapsed'}`} aria-label={tr('Zmiany')}>
-      {open && writable && (
+    <section data-testid="git-changes" className="git-changes" aria-label={tr('Zmiany')}>
+      {writable && (
         <div data-testid="git-message-box" className="git-commit-box">
           <Textarea
             ref={messageBox}
@@ -207,7 +205,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           {programsNote && <span className="git-note">{programsNote}</span>}
         </div>
       )}
-      {open && list}
+      {list}
     </section>
   );
 }

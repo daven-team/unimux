@@ -38,6 +38,12 @@ describe('Synchronizuj', () => {
     expect(pushQuestion(tr, { branch: 'nowa', ahead: 1 }, push).body).toBe('Gałąź nowa trafi do origin/main (https://example.com/r.git).');
   });
 
+  it('counts the commits of the user and names the one that a pull has just made', () => {
+    const { title, body } = pushQuestion(tr, { branch: 'nowa', ahead: 4 }, push, true);
+    expect(title).toBe('Wysłać 3 commity?');
+    expect(body.split('\n')).toEqual(['Razem z nimi idzie nowy commit, który łączy obie strony.', 'Gałąź nowa trafi do origin/main (https://example.com/r.git).']);
+  });
+
   it('joins two histories only when it is asked for', () => {
     const check = (channel: 'pull' | 'fetch', extra: object) => validateGitRequest(channel, { requestId: 'req-12345678', ...extra });
     expect(check('pull', { merge: true })).toEqual({ ok: true, value: { requestId: 'req-12345678', merge: true } });

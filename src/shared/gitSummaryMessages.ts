@@ -1,14 +1,15 @@
 // What the Git panel says after an action (gitSummary.ts). Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const gitSummaryMessages = {
   'Wszystko aktualne.': ['Everything is up to date.', 'Alles ist aktuell.', 'Todo está al día.', 'Tout est à jour.', 'Está tudo atualizado.'],
-  'Pobrane commity: {commits}': ['Commits pulled: {commits}', 'Gepullte Commits: {commits}', 'Commits recibidos: {commits}', 'Commits récupérés : {commits}', 'Commits recebidos: {commits}'],
+  'Pobrane commity: {commits}': ['Commits pulled: {commits}', 'Geholte Commits: {commits}', 'Commits recibidos: {commits}', 'Commits récupérés : {commits}', 'Commits recebidos: {commits}'],
   'Pobrane commity: {commits}, zmienione pliki: {files}': [
     'Commits pulled: {commits}, files changed: {files}',
-    'Gepullte Commits: {commits}, geänderte Dateien: {files}',
+    'Geholte Commits: {commits}, geänderte Dateien: {files}',
     'Commits recibidos: {commits}, archivos cambiados: {files}',
     'Commits récupérés : {commits}, fichiers modifiés : {files}',
     'Commits recebidos: {commits}, ficheiros alterados: {files}',
   ],
+  'Nowy commit łączy je z Twoimi.': ['A new commit joins them with yours.', 'Ein neuer Commit verbindet sie mit deinen.', 'Un nuevo commit las une con los tuyos.', 'Un nouveau commit les réunit avec les vôtres.', 'Um novo commit junta-os aos seus.'],
   'Nic nowego.': ['Nothing new.', 'Nichts Neues.', 'Nada nuevo.', 'Rien de nouveau.', 'Nada de novo.'],
   'Twoja gałąź jest aktualna. Nowości są tylko w innych gałęziach lub tagach.': [
     'Your branch is up to date. Only other branches or tags have changes.',
@@ -26,7 +27,7 @@ export const gitSummaryMessages = {
   ],
   'Wysłane commity: {count}, cel: {target}': [
     'Commits pushed: {count}, to {target}',
-    'Gepushte Commits: {count}, Ziel: {target}',
+    'Gesendete Commits: {count}, Ziel: {target}',
     'Commits enviados: {count}, destino: {target}',
     'Commits envoyés : {count}, vers {target}',
     'Commits enviados: {count}, destino: {target}',
@@ -40,7 +41,7 @@ export const gitSummaryMessages = {
   ],
   'Wysłano gałąź na {target}.': [
     'Branch pushed to {target}.',
-    'Branch nach {target} gepusht.',
+    'Branch nach {target} gesendet.',
     'Rama enviada a {target}.',
     'Branche envoyée vers {target}.',
     'Ramo enviado para {target}.',

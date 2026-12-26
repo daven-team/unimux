@@ -218,10 +218,13 @@ pub struct GitDiffResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GitOpSummary {
-    /// `commits` 0: nothing new; `files`: how many the pull changed.
+    /// `commits` 0: nothing new; `files`: how many the pull changed; `merged`: a commit made here joined both sides (it is not
+    /// one of `commits`).
     Pulled {
         commits: u64,
         files: Option<u64>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        merged: bool,
     },
     /// `updated`: something new came; `behind`: commits that wait for a pull (None: the branch tracks nothing).
     Fetched {

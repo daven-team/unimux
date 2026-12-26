@@ -123,7 +123,7 @@ export function syncPlan({ upstream, ahead, behind, push }: SyncStatus): SyncSte
   return steps.length ? steps : ['look'];
 }
 
-/** What a press of it does now, in words; null when it only looks. */
+/** What there is to do, in words; null when nothing new is known. */
 export function syncText(tr: Tr, status: SyncStatus): string | null {
   const { ahead, behind } = status;
   const steps = syncPlan(status);
@@ -134,12 +134,16 @@ export function syncText(tr: Tr, status: SyncStatus): string | null {
   return ahead > 0 ? tr('Wyślij {ahead}', { ahead }) : tr('Wyślij gałąź');
 }
 
-/** The question before every push: how many commits, from which branch and where to. */
-export function pushQuestion(tr: Tr, status: Pick<GitStatus, 'branch' | 'ahead'>, target: { remote: string; branch: string; url: string }): { title: string; body: string } {
+/**
+ * The question before every push: how many commits, from which branch and where to. `merged`: unimux has just made one of them to
+ * join both sides; the title counts the ones of the user, as the button did, and the body names that one.
+ */
+export function pushQuestion(tr: Tr, status: Pick<GitStatus, 'branch' | 'ahead'>, target: { remote: string; branch: string; url: string }, merged = false): { title: string; body: string } {
   const count: Record<ReturnType<typeof polishPlural>, MessageKey> = { one: 'Wysłać 1 commit?', few: 'Wysłać {n} commity?', many: 'Wysłać {n} commitów?' };
+  const own = merged && status.ahead > 1 ? status.ahead - 1 : status.ahead;
   return {
-    title: status.ahead ? tr(count[polishPlural(status.ahead)], { n: status.ahead }) : tr('Wysłać gałąź?'),
-    body: tr('Gałąź {branch} trafi do {target} ({url}).', { branch: status.branch ?? '', target: `${target.remote}/${target.branch}`, url: target.url }),
+    title: own ? tr(count[polishPlural(own)], { n: own }) : tr('Wysłać gałąź?'),
+    body: (own < status.ahead ? `${tr('Razem z nimi idzie nowy commit, który łączy obie strony.')}\n` : '') + tr('Gałąź {branch} trafi do {target} ({url}).', { branch: status.branch ?? '', target: `${target.remote}/${target.branch}`, url: target.url }),
   };
 }
 

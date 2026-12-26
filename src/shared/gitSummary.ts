@@ -10,9 +10,12 @@ export function gitDoneText(tr: Tr, action: string, { summary }: GitOpResult): s
   switch (summary?.kind) {
     case 'pulled':
       if (!summary.commits) return tr('Wszystko aktualne.');
-      return summary.files === null
-        ? tr('Pobrane commity: {commits}', { commits: summary.commits })
-        : tr('Pobrane commity: {commits}, zmienione pliki: {files}', { commits: summary.commits, files: summary.files });
+      return [
+        summary.files === null
+          ? tr('Pobrane commity: {commits}', { commits: summary.commits })
+          : tr('Pobrane commity: {commits}, zmienione pliki: {files}', { commits: summary.commits, files: summary.files }),
+        ...(summary.merged ? [tr('Nowy commit łączy je z Twoimi.')] : []),
+      ].join('\n');
     case 'fetched':
       if (summary.behind) return tr('Nowe commity: {count}.', { count: summary.behind });
       if (!summary.updated) return tr('Nic nowego.');

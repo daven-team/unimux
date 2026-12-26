@@ -8,7 +8,8 @@
 .git-added { color: var(--status-ok); }
 .git-deleted { color: var(--status-danger); }
 
-/* The first row, of a read-only repository too. In a narrow panel the branch gives way last: the word of the button goes before it. */
+/* The first row, of a read-only repository too. The branch gives way first, down to a name that can still be read; then the word of
+   the button goes (`is-tight`, GitPanel.tsx measures it), and only then the rest of the name. */
 .git-bar { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: calc(var(--head-h) + 2 * var(--space-2)); padding: 0 var(--space-4); }
 .git-bar > .ui-badge, .git-bar > .ui-icon-button { flex: none; }
 .git-bar > :nth-child(2) { margin-left: auto; }
@@ -16,6 +17,7 @@
 .git-bar-branch { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-3); color: var(--text-secondary); }
 .git-bar-name { min-width: 0; overflow: hidden; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .ui-button.git-sync { flex: none; padding: 0 var(--space-3); }
+.git-bar.is-tight .git-sync-word { display: none; }
 .git-sync-count { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
 
 /* The head of the history: a click anywhere but on its button folds it (its name is the keyboard handle). */
@@ -37,9 +39,8 @@
 /* min-height auto: the head and the commit box always keep their room (only the file list, which scrolls, gives way), so a
    saved history height taller than a short panel shrinks the history instead of pushing it over the commit box. */
 .git-changes { flex: 1 1 55%; min-height: auto; display: flex; flex-direction: column; }
-.git-changes.collapsed { flex: none; }
 /* A history with a saved height keeps it: the changes take what is left, and the history gives way only once they reach their minimum. */
-.git-panel:has(> .git-history.sized) > .git-changes:not(.collapsed) { flex-basis: 0; }
+.git-panel:has(> .git-history.sized) > .git-changes { flex-basis: 0; }
 /* contain: size keeps a long file list out of the section's minimum height (it fills the room it gets and scrolls); about two
    rows always stay visible. Without changes it stays empty (no text, no zero count). */
 .git-changes-body { flex: 1; min-height: 52px; overflow-y: auto; contain: size; padding: 0 var(--space-4) var(--space-3); }
@@ -88,12 +89,13 @@
 .git-commit-text { flex: 1; min-width: 0; }
 .git-commit-subject { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 /* The subject keeps its whole text or 43% of the row, whichever is less: that is what `min-width: auto` makes of `width` here, and
-   only with `clip` (with `hidden` it would be 0). It grows into the room that the names leave. */
+   only with `clip` (with `hidden` it would be 0); beside the branch the user is on 36%. It grows into the room that the names leave. */
 .git-subject-text { flex: 1 0 0; width: 43%; min-width: auto; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
 /* The names stand beside the subject in one row: the branch the user is on keeps its name, the others give way down to their icon. */
 .git-chips { display: contents; }
 .git-commit-subject .git-ref { flex: 0 9999 auto; min-width: calc(var(--icon-sm) + 2 * var(--space-2)); }
-.git-commit-subject .git-ref.is-current { flex: none; max-width: min(96px, 50%); }
+.git-commit-subject .git-ref.is-current { flex: none; max-width: 60%; }
+.git-commit-subject:has(.is-current) > .git-subject-text { width: 36%; }
 /* A branch or a tag: a chip as low as a badge. */
 .ui-chip.git-ref { max-width: 96px; height: var(--badge-h); padding: 0 var(--space-2); border-radius: var(--radius-xs); font-size: var(--text-xs); }
 .git-ref-remote { color: var(--accent-text); }
@@ -137,15 +139,9 @@
 .git-trust-keys { max-height: 120px; margin: 0; padding: 0 0 0 var(--space-6); overflow: auto; }
 .git-trust-keys code { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 
-/* A narrow panel keeps the names readable: the button is its arrows, and a commit shows the one branch that matters most. */
-@container (max-width: 320px) {
-  .git-sync-word { display: none; }
-}
+/* A narrow panel keeps the names readable: a commit shows the one branch that matters most. */
 @container (max-width: 340px) {
   .git-chips > :not(:first-child), .git-chips .git-ref > .ui-icon { display: none; }
-}
-@container (max-width: 300px) {
-  .git-branch > .ui-icon:last-child { display: none; }
 }
 
 /* "Clone a repository" (GitClone.tsx) */

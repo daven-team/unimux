@@ -31,12 +31,14 @@ export default function GitDiffView({ projectId, worktree, source, path, oldPath
   const parsed = useMemo(() => (result ? parseUnifiedDiff(result.text) : null), [result]);
   const changes = useMemo(() => changeStarts(parsed?.lines ?? []).length, [parsed]);
   const sourceLabel = source === 'staged' ? tr('Do zatwierdzenia') : source === 'commit' ? (hash ?? '').slice(0, 7) : source === 'untracked' ? tr('Nowy plik') : tr('Zmiany');
+  // A moved file is one file: its name stands in the head, where it was is said in words (the folder when the name is the same).
+  const before = oldPath && oldPath !== path ? (baseName(oldPath) === baseName(path) ? oldPath : baseName(oldPath)) : null;
   const width = parsed ? String(Math.max(...parsed.lines.map((l) => Math.max(l.oldNo ?? 0, l.newNo ?? 0)), 1)).length : 1;
   const step = (way: 1 | -1) => setAt(stepper.current?.(way) ?? 0);
 
   return (
     <div data-testid="git-diff-view" className="git-diff-view" aria-label={tr('Zmiany w pliku')}>
-      <WorkHead testId="file-editor-toolbar" mark={<FileIcon name={path} />} path={oldPath && oldPath !== path ? [oldPath, path] : [baseName(path)]} state={sourceLabel} more={more} moreTestId="file-more">
+      <WorkHead testId="file-editor-toolbar" mark={<FileIcon name={path} />} path={[{ label: baseName(path), title: [path, ...(before ? [tr('Wcześniej: {name}', { name: oldPath ?? '' })] : []), sourceLabel].join('\n') }]} state={before ? tr('Wcześniej: {name}', { name: before }) : sourceLabel} more={more} moreTestId="file-more">
         {changes > 0 && <>
           <span role="status" data-testid="git-diff-at" className="git-diff-at">{at ? `${at}/${changes}` : ''}</span>
           <IconButton icon="move-up" testId="git-diff-previous" label={tr('Poprzednia zmiana')} onClick={() => step(-1)} />

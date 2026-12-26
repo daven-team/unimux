@@ -74,6 +74,8 @@ export const ICONS = {
 
   // Actions.
   refresh: { d: ['M13 8a5 5 0 1 1-1.5-3.5M13 3v3h-3'] },
+  // Gets and sends: one arrow each way.
+  sync: { d: ['M5 3v10M2.5 10.5 5 13l2.5-2.5', 'M11 13V3M8.5 5.5 11 3l2.5 2.5'] },
   search: { d: [circle(7, 7, 4.5), 'M10.5 10.5L14 14'] },
   'match-case': { d: ['M1.5 12.5 5 3.5l3.5 9M2.7 9.5h4.6', circle(11.9, 10.1, 2.3), 'M14.2 7.5v5'] },
   'whole-word': { d: [circle(4.6, 7.6, 2.1), 'M6.7 5.3v4.4', 'M9.3 2.5v7.2', circle(11.4, 7.6, 2.1), 'M2 13h12'] },
