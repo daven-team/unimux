@@ -121,12 +121,12 @@ describe('what the question about the worktree of a cell says', () => {
     inspectWorktree.mockResolvedValue({ ok: true, inspection: { ...inspection, worktrees: ['C:/p-wt-grid-1/.claude/worktrees/x'] } });
     await actions.removeCell('c1');
     expect([cells(), removeWorktree.mock.calls.length, store.getUi().dialog]).toEqual([['c2'], 0, null]);
-    expect(lastToast()).toBe('W tej kopii są inne. Najpierw usuń: C:/p-wt-grid-1/.claude/worktrees/x Kopia zostanie na dysku.');
+    expect(lastToast()).toBe('Kopia zostanie na dysku. W tej kopii są inne. Najpierw usuń: C:/p-wt-grid-1/.claude/worktrees/x');
     store.update((s: any) => ({ ...s, projects: [{ ...s.projects[0], tabs: [{ ...s.projects[0].tabs[0], layout: layoutForCount(2), cells: [{ id: 'c1', profileId: 'shell', worktree }, { id: 'c2', profileId: 'shell' }] }] }] }));
     inspectWorktree.mockResolvedValue({ ok: false, error: 'git is gone' });
     await actions.removeCell('c1');
     expect([cells(), removeWorktree.mock.calls.length, store.getUi().dialog]).toEqual([['c2'], 0, null]);
-    expect(lastToast()).toBe('Nie udało się sprawdzić kopii plików: git is gone Kopia zostanie na dysku.');
+    expect(lastToast()).toBe('Kopia zostanie na dysku. Nie udało się sprawdzić kopii plików: git is gone');
   });
 
   it('says that only the folder stayed', async () => {

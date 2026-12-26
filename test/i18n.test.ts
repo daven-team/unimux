@@ -78,21 +78,34 @@ describe('app languages', () => {
     expect(polish).toEqual([]);
   });
 
+  /** The texts that hold one of `words` in any language, without those of `allowed`: by their keys, or by the translation where only that one does. */
+  const holding = (words: RegExp, allowed: readonly string[] = []) => (Object.keys(messages) as MessageKey[]).filter((key) => !allowed.includes(key))
+    .flatMap((key) => (words.test(key) ? [key] : LANGUAGES.filter(({ code }) => words.test(translate(code, key))).map(({ code }) => `${code}: ${translate(code, key)}`)));
+
   it('keeps MCP and the words of a team with roles out of the texts of the window', () => {
     // MCP stands once, where the page of the user's own servers says what they are, and in what the search finds that page by.
     const allowed = ['Serwery MCP', 'Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.'];
-    const words = /\bMCP\b|koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i;
-    const said = Object.keys(messages).filter((key) => words.test(key));
-    expect(said.filter((key) => !allowed.includes(key))).toEqual([]);
-    expect(allowed.filter((key) => !said.includes(key)), 'no longer needed').toEqual([]);
+    expect(holding(/\bMCP\b/, allowed)).toEqual([]);
+    expect(holding(/koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i)).toEqual([]);
+    expect(allowed.filter((key) => !/\bMCP\b/.test(key) || !(key in messages)), 'no longer needed').toEqual([]);
   });
 
   it('calls a chat a chat, and a worktree a separate copy of the files outside Git', () => {
-    const keys = Object.keys(messages);
-    expect(keys.filter((key) => /wąt(ek|k)/i.test(key))).toEqual([]);
-    expect(keys.filter((key) => /worktree/i.test(key))).toEqual([
+    expect(holding(/wąt(ek|k)|\bthreads?\b(?!\.json)/i)).toEqual([]);
+    expect(holding(/worktree/i, [
       'To nie jest worktree tego repozytorium.', 'Panel pokazuje worktree, więc gałąź {branch} zostanie domyślną gałęzią nowego repozytorium.',
-    ]);
+    ])).toEqual([]);
+  });
+
+  it('never says that something lasts until unimux closes: with the background on, a closed window is no end', () => {
+    expect(holding(/do zamknięcia|until (?:it|unimux|the app) closes|bis zum Schließen|hasta que se cierr/i)).toEqual([]);
+  });
+
+  it('names a place in the settings by the names it has there', () => {
+    const own = (['Ustawienia', 'Zaawansowane', 'Własne narzędzia'] as const);
+    const keys = (Object.keys(messages) as MessageKey[]).filter((key) => key.includes(own.join(' > ')));
+    expect(keys.length).toBeGreaterThan(3);
+    for (const { code } of LANGUAGES) for (const key of keys) expect(translate(code, key)).toContain(own.map((name) => translate(code, name)).join(' > '));
   });
 
   it('has the quotation marks of each language', () => {

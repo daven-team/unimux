@@ -556,12 +556,12 @@ async function askWorktreeRemoval(projectPath: string, wt: Worktree, title: stri
   const lines = [wt.path, ...(wt.branch ? [tr('Gałąź: {branch}', { branch: wt.branch })] : []), ''];
   if (!checked.ok) {
     // Nothing is known about what it holds: it can only stay (removing it is possible later in git or the file manager).
-    toast(`${tr(COPY.checkFailed, { error: errorText(checked.error) })} ${tr(COPY.stays)}`, 'error', wt.path);
+    toast(`${tr(COPY.stays)} ${tr(COPY.checkFailed, { error: errorText(checked.error) })}`, 'error', wt.path);
     return false;
   }
   const info = checked.inspection;
   if (info.worktrees.length > 0) {
-    toast(`${tr(COPY.nested, { paths: info.worktrees.join(', ') })} ${tr(COPY.stays)}`, 'info', wt.path);
+    toast(`${tr(COPY.stays)} ${tr(COPY.nested, { paths: info.worktrees.join(', ') })}`, 'info', wt.path);
     return false;
   }
   const losesNothing = !lostFiles(info) && !lostCommits(wt, info);
