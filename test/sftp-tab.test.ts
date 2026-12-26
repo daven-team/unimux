@@ -48,7 +48,7 @@ beforeAll(async () => {
 const HOST = { port: 22, username: 'deploy', createdAt: 1, updatedAt: 1 };
 const HOSTS = [{ ...HOST, id: 'w1', label: 'web-1', address: '10.0.0.4', group: 'production' }, { ...HOST, id: 'pi', label: 'pi', address: 'pi.lan' }];
 const session = (patch = {}) => ({ id: 's1', hostId: 'w1', state: 'connected', phase: 'connected', since: 1, path: '/var', ...patch });
-const EMPTY = { isOpen: true, isFront: true, sessionId: null, hostId: null, session: null, prompt: null, pickerOpen: false, remoteGoto: null, transfers: [], preparing: [], transfersOpen: false };
+const EMPTY = { isOpen: true, isFront: true, sessionId: null, hostId: null, session: null, prompt: null, pickerOpen: false, remoteGoto: null, transfers: [], preparing: [], transfersOpen: false, transferRun: new Set() };
 const show = async (patch: object, at = 1000) => {
   width = at;
   store.setUi({ dialog: null, settingsActive: false, railView: null });
@@ -90,6 +90,29 @@ describe('the tab', () => {
     await click($('tab-close', $('workspace-tab-sftp')!));
     await run(() => store.getUi().dialog.onChoose('yes'));
     expect([disconnect.mock.calls, sftpStore.getState().isOpen]).toEqual([[['s1']], false]);
+  });
+
+  it('asks as well while the folders of a transfer are still being walked, also before another host', async () => {
+    await show({ ...connected, preparing: [{ batchId: 'b', queue: 's1', sources: 1 }] });
+    await click($('tab-close', $('workspace-tab-sftp')!));
+    expect(store.getUi().dialog?.title).toBe('Rozłączyć i przerwać transfery?');
+    await run(() => store.getUi().dialog.onChoose(null));
+    await run(() => { void sftp.connectSftp('pi'); });
+    expect([store.getUi().dialog?.title, connect.mock.calls.length, disconnect.mock.calls.length]).toEqual([expect.stringContaining('Przerwać'), 0, 0]);
+    await run(() => store.getUi().dialog.onChoose(null));
+  });
+
+  it('a host opened while the old connection still ends keeps its tab and its connection', async () => {
+    let end: () => void = () => undefined;
+    disconnect.mockImplementationOnce(() => new Promise((resolve) => { end = () => resolve({ ok: true }); }));
+    connect.mockImplementationOnce(async () => ({ ok: true, sessionId: 's2' }));
+    await show(connected);
+    await click($('tab-close', $('workspace-tab-sftp')!));
+    expect($('workspace-tab-sftp')).toBeNull();
+    await run(() => sftp.openSftp({ hostId: 'pi' }));
+    await run(() => end());
+    const { isOpen, sessionId, hostId } = sftpStore.getState();
+    expect([isOpen, sessionId, hostId]).toEqual([true, 's2', 'pi']);
   });
 
   it('goes behind another page and comes back as it was', async () => {
@@ -150,6 +173,21 @@ describe('both sides', () => {
     expect([filter(), names('local').length]).toEqual([null, 3]);
   });
 
+  it('typing on in a filtered list, and "Filtruj", go on in the field', async () => {
+    await show(connected);
+    const list = $('sftp-list', pane('local'))!;
+    const filter = () => { const el = $('sftp-filter', pane('local')); return (el?.querySelector('input') ?? el) as HTMLInputElement | null; };
+    await run(() => list.focus());
+    await press(list, 'a');
+    await press(filter()!, 'Enter');
+    await press(list, 'p');
+    expect([filter()!.value, document.activeElement, filter()!.selectionStart, names('local')]).toEqual(['ap', filter(), 2, ['app.log']]);
+    await run(() => list.focus());
+    await click($('sftp-more', pane('local')));
+    await click(item('Filtruj'));
+    await vi.waitFor(() => act(async () => expect(document.activeElement).toBe(filter())));
+  });
+
   it('the "..." adds columns, and they are there the next time', async () => {
     await show(connected);
     await click($('sftp-more', pane('remote')));
@@ -165,14 +203,28 @@ describe('both sides', () => {
   it('the transfers wait in the foot; the list opens from there, and by itself when one fails', async () => {
     await show(connected);
     expect($('sftp-transfers-toggle')).toBeNull();
-    await run(() => sftpStore.setState({ transfers: [transfer('running')] }));
-    expect([$('sftp-transfers-toggle')!.textContent, $('sftp-transfers-head')]).toEqual([expect.stringContaining('wysyłam'), null]);
+    await run(() => sftpStore.setState({ transfers: [transfer('running')], transferRun: new Set(['t1']) }));
+    expect([$('sftp-transfers-toggle')!.textContent, $('sftp-transfers-head')]).toEqual(['Wysyłam 0 z 1', null]);
     await click($('sftp-transfers-toggle'));
     expect($('sftp-transfers-head')).not.toBeNull();
     await click($('sftp-transfers-close'));
     expect($('sftp-transfers-head')).toBeNull();
     await run(() => sftpStore.setState({ transfers: [transfer('failed')] }));
-    expect([$('sftp-transfers-head') !== null, $('sftp-transfers-toggle')!.textContent]).toEqual([true, expect.stringContaining('nieudane')]);
+    expect([$('sftp-transfers-head') !== null, $('sftp-transfers-toggle')!.textContent]).toEqual([true, 'Nieudane: 1']);
+  });
+
+  it('a screen reader hears the count and the turns of the transfers, never the buttons or every file', async () => {
+    await show({ ...connected, transfers: [transfer('running'), transfer('queued', 't2')], transferRun: new Set(['t1', 't2']) });
+    const said = () => $('sftp-transfers-said')!.textContent;
+    const live = () => [...document.querySelectorAll('#view [role="status"]')];
+    expect(live().filter((el) => el.querySelector('button'))).toEqual([]);
+    expect(live().map((el) => el.textContent)).toContain('3 elementy');
+    await run(() => sftpStore.setState({ transfers: [transfer('done'), transfer('running', 't2')] }));
+    expect([$('sftp-transfers-toggle')!.textContent, said()]).toEqual(['Wysyłam 1 z 2', '']);
+    await run(() => sftpStore.setState({ transfers: [transfer('done'), transfer('done', 't2')] }));
+    expect(said()).toBe('Wysłano 2 do /');
+    await run(() => sftpStore.setState({ transfers: [transfer('done'), transfer('failed', 't2')] }));
+    expect(said()).toBe('Nieudane: 1');
   });
 });
 
@@ -197,6 +249,25 @@ describe('one side at a time under 640 px', () => {
       ['s1', 'upload', ['C:\\Users\\ala\\app.log', 'C:\\Users\\ala\\notes.txt'], '/var'],
       ['s1', 'upload', ['C:\\Users\\ala\\src'], '/var'],
     ]);
+  });
+
+  it('the button that sends names the folder on the side that is out of view', async () => {
+    await show(connected, 560);
+    await click(pane('remote').querySelector('[data-name="app.conf"]'));
+    expect($('sftp-send', pane('remote'))!.title).toBe('Pobierz do C:\\Users\\ala');
+    await click($('sftp-side-local'));
+    await click(pane('local').querySelector('[data-name="src"]'));
+    expect([$('sftp-send', pane('local'))!.title, $('sftp-row-send', pane('local').querySelector('[data-name="src"]')!)!.getAttribute('aria-label')]).toEqual(['Wyślij do /var', 'Wyślij do /var: src']);
+  });
+
+  it('a host asked for again brings its side to the front, and both sides show the state of the connection', async () => {
+    await show(connected, 560);
+    const state = () => document.querySelector<HTMLElement>('#view [data-testid="sftp-state"]')?.getAttribute('aria-label');
+    expect(state()).toBe('połączono');
+    await click($('sftp-side-local'));
+    expect([pane('remote').classList.contains('away'), state()]).toEqual([true, 'połączono']);
+    await run(() => sftp.openSftp({ hostId: 'w1' }));
+    expect([pane('remote').classList.contains('away'), connect.mock.calls.length]).toEqual([false, 0]);
   });
 
   it('keeps its form while it is at the back, and shows both sides again with room', async () => {

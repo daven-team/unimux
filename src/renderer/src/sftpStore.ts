@@ -18,6 +18,8 @@ interface SftpStore {
   sessionHosts: Record<string, string>;
   /** Every item of every queue (sessions and local copies), in enqueue order. */
   transfers: TransferItem[];
+  /** The items queued since nothing was under way: what the foot counts (shared/sftpView.ts `transferRun`). */
+  transferRun: ReadonlySet<string>;
   /** Enqueues still walking their folders (no items yet): shown with Cancel in the transfer panel. */
   preparing: Array<{ batchId: string; queue: string | null; sources: number }>;
   /** The list of transfers under the panes shows; a transfer that fails opens it. */
@@ -26,10 +28,12 @@ interface SftpStore {
   pickerOpen: boolean;
   /** A folder the remote pane should go to (set by "Otwórz SFTP tutaj" on the connected host); bumped by `seq`. */
   remoteGoto: { path: string; seq: number } | null;
+  /** Counts the times the files of a server were asked for from outside: where one side shows, it is that one then. */
+  serverSeq: number;
   /** Progress of long operations by op id (a recursive permission change, 0.9.9). */
   opProgress: Record<string, { done: number; total: number }>;
 }
 
 export const useSftpStore = create<SftpStore>(() => ({
-  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], preparing: [], transfersOpen: false, pickerOpen: false, remoteGoto: null, opProgress: {},
+  isOpen: false, isFront: false, sessionId: null, hostId: null, session: null, prompt: null, sessionHosts: {}, transfers: [], transferRun: new Set(), preparing: [], transfersOpen: false, pickerOpen: false, remoteGoto: null, serverSeq: 0, opProgress: {},
 }));

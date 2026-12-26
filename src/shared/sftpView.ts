@@ -4,7 +4,7 @@
 import type { MessageKey, MessageParams } from './i18n';
 import { polishPlural } from './plural';
 import {
-  isFinished, planMove, posixNormalize, posixParent, symbolicMode, validRemotePath, type DeleteCount, type EntryKind, type TransferItem, type TransferRequest,
+  isFinished, planMove, posixBasename, posixNormalize, posixParent, symbolicMode, validRemotePath, type DeleteCount, type EntryKind, type TransferItem, type TransferRequest,
 } from './sftp';
 
 // ── entries ─────────────────────────────────────────────────────────────────
@@ -444,16 +444,48 @@ export const itemsText = (count: number): Text =>
 export const selectedText = (count: number): Text =>
   ({ key: ({ one: '{count} zaznaczony', few: '{count} zaznaczone', many: '{count} zaznaczonych' } as const)[polishPlural(count)], params: { count } });
 
-/** What the foot says about the transfers: how far they are, what failed, or only that there is a list of them; null without any. */
-export function transfersText(items: readonly Pick<TransferItem, 'state' | 'direction'>[], preparing: number): Text & { state: 'active' | 'failed' | 'done' } | null {
-  const active = items.filter((i) => !isFinished(i.state));
+/**
+ * The transfers of the current run: what was queued since nothing was under way. A new one starts with the first item after a
+ * rest, so what an earlier run finished or failed no longer counts. While folders are still being walked (`isPreparing`) there is
+ * no rest. `isSnapshot`: a list after a reload tells nothing about when its items came, there only the batches under way are the run.
+ */
+export function transferRun(run: ReadonlySet<string>, before: readonly Pick<TransferItem, 'id' | 'state'>[], after: readonly Pick<TransferItem, 'id' | 'state' | 'batchId'>[], { isSnapshot = false, isPreparing = false } = {}): ReadonlySet<string> {
+  const known = new Set(before.map((i) => i.id));
+  const live = new Set(after.flatMap((i) => (isFinished(i.state) ? [] : [i.batchId])));
+  const joins = after.filter((i) => (isSnapshot ? live.has(i.batchId) : !known.has(i.id) || !isFinished(i.state)));
+  const isResting = !isSnapshot && !isPreparing && before.every((i) => isFinished(i.state));
+  if (!joins.length || (!isResting && joins.every((i) => run.has(i.id)))) return run;
+  return new Set([...(isResting ? [] : run), ...joins.map((i) => i.id)]);
+}
+
+/** The folder a transfer goes into: its name counts the folders inside the one that was sent. */
+function targetFolder(item: Pick<TransferItem, 'name' | 'target' | 'direction'>, flavor: PathFlavor): string {
+  return item.name.split('/').reduce((path) => (item.direction === 'upload' ? posixParent(path) : localParent(path, flavor) ?? path), item.target);
+}
+
+/**
+ * What the foot says about the transfers of the run: how far they are, what failed, or how many arrived and where; without a run
+ * only that there is a list of them, and null without any.
+ */
+export function transfersText(items: readonly Pick<TransferItem, 'id' | 'state' | 'direction' | 'name' | 'target' | 'skipped'>[], run: ReadonlySet<string>, preparing: number, flavor: PathFlavor): Text & { state: 'active' | 'failed' | 'done' } | null {
+  const own = items.filter((i) => run.has(i.id));
+  const active = own.filter((i) => !isFinished(i.state));
+  const only = (list: typeof own, direction: TransferItem['direction']): boolean => list.every((i) => i.direction === direction);
   if (active.length) {
-    const only = (direction: TransferItem['direction']) => active.every((i) => i.direction === direction);
-    const key = only('upload') ? 'wysyłam {done} z {files}' : only('download') ? 'pobieram {done} z {files}' : 'transfery: {done} z {files}';
-    return { key, params: { done: items.length - active.length, files: items.length }, state: 'active' };
+    const key = only(active, 'upload') ? 'Wysyłam {done} z {files}' : only(active, 'download') ? 'Pobieram {done} z {files}' : 'Transfery: {done} z {files}';
+    return { key, params: { done: own.length - active.length, files: own.length }, state: 'active' };
   }
   if (preparing) return { key: 'Przygotowywanie transferu ({count})…', params: { count: preparing }, state: 'active' };
-  const failed = items.filter((i) => i.state === 'failed').length;
-  if (failed) return { key: 'nieudane: {count}', params: { count: failed }, state: 'failed' };
+  const failed = own.filter((i) => i.state === 'failed').length;
+  if (failed) return { key: 'Nieudane: {count}', params: { count: failed }, state: 'failed' };
+  const arrived = own.filter((i) => i.state === 'done' && !i.skipped);
+  const isUp = only(arrived, 'upload');
+  if (arrived.length && (isUp || only(arrived, 'download'))) {
+    const folders = new Set(arrived.map((i) => targetFolder(i, flavor)));
+    const [path] = folders;
+    const params = { count: arrived.length };
+    if (folders.size > 1) return { key: isUp ? 'Wysłano {count}' : 'Pobrano {count}', params, state: 'done' };
+    return { key: isUp ? 'Wysłano {count} do {folder}' : 'Pobrano {count} do {folder}', params: { ...params, folder: (isUp ? posixBasename(path) : localBasename(path, flavor)) || path }, state: 'done' };
+  }
   return items.length ? { key: 'Transfery', params: {}, state: 'done' } : null;
 }

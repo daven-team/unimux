@@ -52,6 +52,7 @@ export function SftpView() {
   const prompt = useSftpStore((st) => st.prompt);
   const pickerOpen = useSftpStore((st) => st.pickerOpen);
   const remoteGoto = useSftpStore((st) => st.remoteGoto);
+  const serverSeq = useSftpStore((st) => st.serverSeq);
   const storage = useSshStore((st) => st.vault?.storage ?? 'unavailable');
   const host = hosts.find((h) => h.id === hostId);
   const connected = !!sessionId && session?.state === 'connected';
@@ -70,7 +71,7 @@ export function SftpView() {
     return () => observer.disconnect();
   }, []);
   // Files asked for from outside ("Pliki" of a host, a folder of a terminal) are on the server.
-  useEffect(() => { setFront('remote'); }, [hostId, pickerOpen, remoteGoto]);
+  useEffect(() => { setFront('remote'); }, [hostId, pickerOpen, remoteGoto, serverSeq]);
   const errorText = (code: SftpErrorCode) => { const t = sftpErrorText(code); return tr(t.key, t.params); };
 
   // ── local pane ──
@@ -131,6 +132,7 @@ export function SftpView() {
   // Finished transfers show up in the panes without a manual refresh.
   const transfers = useSftpStore((st) => st.transfers);
   const preparing = useSftpStore((st) => st.preparing);
+  const transferRun = useSftpStore((st) => st.transferRun);
   const transfersOpen = useSftpStore((st) => st.transfersOpen);
   const failed = transfers.filter((i) => i.state === 'failed').length;
   const lastFailed = useRef(failed);
@@ -394,7 +396,7 @@ export function SftpView() {
   const status = !session ? '' : session.state === 'connected' ? tr('połączono') : session.state === 'connecting' ? tr('łączenie…') : session.state === 'error' ? tr('błąd połączenia') : tr('rozłączono');
   const isPicking = pickerOpen || !session || (!sessionId && session.state !== 'error');
   const remoteName = !isPicking && host ? host.label : tr('Serwer');
-  const remoteDot = !isPicking && host && <span className={`sftp-dot ${session.state}`} role="img" aria-label={status} />;
+  const remoteDot = !isPicking && host && <span data-testid="sftp-state" className={`sftp-dot ${session.state}`} role="img" aria-label={status} title={status} />;
   const sudoBadge = connected && !isPicking && session.sudo && <Badge tone="warning" testId="sftp-sudo-badge" title={`${tr('SFTP działa przez sudo')}. ${tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}`}>sudo</Badge>;
   /** The switch leaves with the side it stood on; the key that turned it goes on in the one that came. */
   const turned = useRef(false);
@@ -450,7 +452,7 @@ export function SftpView() {
         <div className={cx('sftp-switch', overSide && 'over')} onDragOver={onSwitchOver} onDragLeave={() => setOverSide(false)} onDrop={onSwitchDrop}>
           <SegmentedControl testId="sftp-sides" ariaLabel="SFTP" value={front} onChange={(next: Side) => { turned.current = true; setFront(next); }}
             options={[{ value: 'local', label: tr('Ten komputer'), testId: 'sftp-side-local' }, { value: 'remote', label: remoteName, testId: 'sftp-side-remote' }]} />
-          {side === 'remote' && sudoBadge}
+          {remoteDot}{side === 'remote' && sudoBadge}
         </div>
       );
     }
@@ -506,13 +508,24 @@ export function SftpView() {
   // ── sending by a button and the transfers in the foot ──
   const sendOf = (side: Side) => {
     if (!isSingle || !connected) return undefined;
-    if (side === 'local') return remoteDir && localDir !== DRIVES ? { label: tr('Wyślij na serwer'), icon: 'upload' as const, run: (sel: PaneEntry[]) => upload(sel.map((e) => e.path), remoteDir) } : undefined;
-    return localDir && localDir !== DRIVES ? { label: tr('Pobierz'), icon: 'download' as const, run: (sel: PaneEntry[]) => download(sel.map((e) => e.path), localDir) } : undefined;
+    // The folder it goes into is on the side that is not in view: the button names it.
+    if (side === 'local') return remoteDir && localDir !== DRIVES ? { label: tr('Wyślij na serwer'), hint: tr('Wyślij do {folder}', { folder: remoteDir }), icon: 'upload' as const, run: (sel: PaneEntry[]) => upload(sel.map((e) => e.path), remoteDir) } : undefined;
+    return localDir && localDir !== DRIVES ? { label: tr('Pobierz'), hint: tr('Pobierz do {folder}', { folder: localDir }), icon: 'download' as const, run: (sel: PaneEntry[]) => download(sel.map((e) => e.path), localDir) } : undefined;
   };
-  const line = transfersText(transfers, preparing.length);
+  const line = transfersText(transfers, transferRun, preparing.length, flavor);
+  const lineText = line ? tr(line.key, line.params) : '';
+  // A screen reader hears of the transfers when they start, when they end and when one fails, not with every file.
+  const [said, setSaid] = useState('');
+  const heard = useRef({ state: line?.state, failed });
+  useEffect(() => {
+    const before = heard.current;
+    heard.current = { state: line?.state, failed };
+    if (failed > before.failed) setSaid(tr('Nieudane: {count}', { count: transfers.filter((i) => i.state === 'failed' && transferRun.has(i.id)).length }));
+    else if (line?.state !== before.state) setSaid(lineText);
+  }, [line?.state, failed]); // eslint-disable-line react-hooks/exhaustive-deps
   const transfersButton = line && (
     <Button variant="ghost" size="sm" testId="sftp-transfers-toggle" className={cx('sftp-transfers-toggle', line.state)} aria-expanded={transfersOpen} iconRight="chevron-down"
-      onClick={() => useSftpStore.setState({ transfersOpen: !transfersOpen })}>{tr(line.key, line.params)}</Button>
+      onClick={() => useSftpStore.setState({ transfersOpen: !transfersOpen })}>{lineText}</Button>
   );
   const footSide: Side = isSingle ? front : remotePlaceholder ? 'local' : 'remote';
   return (
@@ -538,6 +551,7 @@ export function SftpView() {
           onRefresh={() => { if (connected) void remote.refresh(); }} onCut={(sel) => { if (connected) cutEntries('remote', sel); }} onPaste={() => paste('remote', remoteDir)} cutPaths={remoteCut}
           dropDisabled={!connected || !!remotePlaceholder} placeholder={remotePlaceholder} />
       </div>
+      <span data-testid="sftp-transfers-said" className="sr-only" role="status">{said}</span>
       <TransferPanel />
       {perms && sessionId && connected && (
         <PermissionsDialog sessionId={sessionId} entries={perms} sudo={session?.sudo === true} onClose={(changed) => { setPerms(null); if (changed) void remote.refresh(); }} />

@@ -513,7 +513,7 @@ export interface SftpApi {
   statFile(sessionId: string, path: string): Promise<SftpResult<FileStamp>>;
   /** Hosts of editor tabs with unsaved changes: their sessions are kept while the view is closed. */
   pinHosts(hostIds: string[]): void;
-  /** The SFTP view became visible / was closed (idle disconnect 2 minutes after close with an empty queue). */
+  /** The SFTP tab is open with this session, which stays connected for that long / no longer needs one (idle disconnect 2 minutes later with an empty queue). Through sudo only while the tab is on the screen. */
   viewOpened(shownSessionId: string | null): void;
   viewClosed(): void;
 }

@@ -66,6 +66,34 @@ describe('the session of the SFTP tab', () => {
     expect(calls).toContain(`viewOpened:${id}`);
   });
 
+  it('stays in use at the back while the tab is open, but not through sudo, which connects again in front', async () => {
+    const { sessionId: root } = sftpStore.getState();
+    connected(root, SUDO_HOST, { sudo: true });
+    calls.length = 0;
+    sftpStore.setState({ isFront: false });
+    expect(calls).toEqual(['viewClosed']);
+    emit('sftp:session', { id: root, hostId: SUDO_HOST, state: 'closed', phase: 'closed', since: 3 });
+    expect(calls).toEqual(['viewClosed']);
+    sftp.openSftp();
+    await vi.waitFor(() => expect(calls).toContain(`connect:${SUDO_HOST}`));
+    await vi.waitFor(() => expect(sftpStore.getState().sessionId).not.toBe(root));
+
+    expect(await sftp.connectSftp(OTHER_HOST)).toBe(true);
+    const id = sftpStore.getState().sessionId;
+    connected(id, OTHER_HOST);
+    calls.length = 0;
+    sftpStore.setState({ isFront: false });
+    expect(calls).toEqual([]);
+    // One that the server ended waits for the user.
+    emit('sftp:session', { id, hostId: OTHER_HOST, state: 'closed', phase: 'closed', since: 3 });
+    sftp.openSftp();
+    expect(calls.filter((c) => c.startsWith('connect:'))).toEqual([]);
+    await sftp.closeSftp();
+    expect(calls).toContain('viewClosed');
+    sftp.openSftp();
+    expect(await sftp.connectSftp(SUDO_HOST)).toBe(true);
+  });
+
   it('switching host from a sudo session disconnects it even when the host has unsaved editor tabs', async () => {
     const root = sftpStore.getState().sessionId;
     connected(root, SUDO_HOST, { sudo: true });

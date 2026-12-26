@@ -74,7 +74,7 @@ export interface PaneProps {
   /** The menu of a right click on entries or on the empty list, or of the "..." with what the pane itself adds (empty: no menu). */
   menu(place: PaneMenuInput['place'], selected: PaneEntry[], own?: PaneOwnActions): MenuItem[];
   /** Sending to the other side by a button, where only one side shows; undefined without a folder there. */
-  send?: { label: string; icon: 'upload' | 'download'; run(selected: PaneEntry[]): void };
+  send?: { label: string; /** The same with the folder it goes into. */ hint: string; icon: 'upload' | 'download'; run(selected: PaneEntry[]): void };
   onDelete(selected: PaneEntry[]): void;
   onRename(entry: PaneEntry): void;
   /** Entries dragged from the other pane were dropped into `targetDir`. */
@@ -121,6 +121,8 @@ export function FilePane(p: PaneProps) {
   const [sort, setSort] = useState<SortOrder>(DEFAULT_SORT);
   const [filter, setFilter] = useState('');
   const [isFiltering, setFiltering] = useState(false);
+  /** Counts the times the filter was asked for: the field takes the focus, also when it is there already. */
+  const [filterSeq, setFilterSeq] = useState(0);
   const filterInput = useRef<HTMLInputElement>(null);
   const [extra, setExtra] = useState<ExtraColumn[]>(() => parseColumns(localStorage.getItem(columnsKey(p.side)), p.side));
   const [sel, setSel] = useState<Selection>(EMPTY_SELECTION);
@@ -185,14 +187,14 @@ export function FilePane(p: PaneProps) {
     reveal(rows.findIndex((r) => r.path === next.focus));
   };
   /** Where the filter was opened by a key, the letter that opened it is its first one. */
-  const startFilter = (text = '') => { if (p.folder.path === null) return; setFiltering(true); if (text) setFilter((now) => now + text); };
+  const startFilter = (text = '') => { if (p.folder.path === null) return; setFiltering(true); setFilterSeq((seq) => seq + 1); if (text) setFilter((now) => now + text); };
   const endFilter = () => { setFilter(''); setFiltering(false); list.current?.focus({ preventScroll: true }); };
   useEffect(() => {
     const input = filterInput.current;
-    if (!isFiltering || !input) return;
+    if (!input) return;
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
-  }, [isFiltering]);
+  }, [filterSeq]);
   const onFilterKey = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); endFilter(); }
@@ -492,7 +494,7 @@ export function FilePane(p: PaneProps) {
                   })}
                   {p.send && !e.unsafeName && (
                     <span role="gridcell" className="sftp-row-send" onClick={(ev) => ev.stopPropagation()} onDoubleClick={(ev) => ev.stopPropagation()} onMouseDown={(ev) => ev.stopPropagation()}>
-                      <IconButton icon={p.send.icon} size="sm" tabIndex={-1} testId="sftp-row-send" label={`${p.send.label}: ${e.name}`} onClick={() => p.send!.run(on ? selected : [e])} />
+                      <IconButton icon={p.send.icon} size="sm" tabIndex={-1} testId="sftp-row-send" label={`${p.send.hint}: ${e.name}`} onClick={() => p.send!.run(on ? selected : [e])} />
                     </span>
                   )}
                 </div>
@@ -501,12 +503,12 @@ export function FilePane(p: PaneProps) {
             {empty && <div className="sftp-empty-list">{filter ? tr('Brak wyników dla filtra') : tr('Folder jest pusty')}</div>}
             {marquee && <div className="sftp-marquee" style={marquee} aria-hidden />}
           </div>
-          <FootBar testId="sftp-status" role="status" className="sftp-foot"
-            count={f.error ? <span data-testid="sftp-error" className="sftp-error">{f.error}</span>
+          <FootBar testId="sftp-status" className="sftp-foot"
+            count={<span role="status">{f.error ? <span data-testid="sftp-error" className="sftp-error">{f.error}</span>
               : f.loading ? tr('Wczytywanie…')
-                : [say(itemsText(rows.length)), ...(selected.length ? [say(selectedText(selected.length))] : []), ...(f.truncated ? [tr('Lista jest niepełna (za dużo elementów)')] : [])].join(' · ')}>
+                : [say(itemsText(rows.length)), ...(selected.length ? [say(selectedText(selected.length))] : []), ...(f.truncated ? [tr('Lista jest niepełna (za dużo elementów)')] : [])].join(' · ')}</span>}>
             {p.footEnd}
-            {p.send && selected.length > 0 && <Button variant="primary" size="sm" testId="sftp-send" onClick={() => p.send!.run(selected)}>{p.send.label}</Button>}
+            {p.send && selected.length > 0 && <Button variant="primary" size="sm" testId="sftp-send" title={p.send.hint} onClick={() => p.send!.run(selected)}>{p.send.label}</Button>}
           </FootBar>
         </div>
       )}

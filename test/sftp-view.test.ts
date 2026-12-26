@@ -4,7 +4,7 @@ import type { TransferItem } from '../src/shared/sftp';
 import {
   canRetry, clickSelect, deleteNames, DRIVES, dropRequest, EMPTY_HISTORY, EMPTY_SELECTION, filterEntries, fitColumns, forgetRemotePlace, formatBytes, goBack, goForward,
   itemsText, kindLabel, liveSelection, localBasename, localCrumbs, localJoin, localParent, MAX_REMOTE_PLACES, mergeSnapshot, moveSelect, normalizeSftpPlaces,
-  outsideFolder, parseColumns, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, selectedText, sortEntries, toggleColumn, toggleSort, transfersText,
+  outsideFolder, parseColumns, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, selectedText, sortEntries, toggleColumn, toggleSort, transferRun, transfersText,
   validLocalPath, type PaneEntry,
 } from '../src/shared/sftpView';
 import { addSshHost, defaultState, normalizeState, removeSshHost } from '../src/shared/state';
@@ -137,19 +137,55 @@ describe('columns', () => {
 });
 
 describe('the foot', () => {
-  const T = (state: TransferItem['state'], direction: TransferItem['direction'] = 'upload') => ({ state, direction });
+  let count = 0;
+  const T = (state: TransferItem['state'], direction: TransferItem['direction'] = 'upload', patch: Partial<TransferItem> = {}) => {
+    const id = `t${++count}`;
+    return { id, batchId: id, state, direction, name: 'a.txt', target: direction === 'upload' ? '/var/www/a.txt' : 'C:\\dl\\a.txt', ...patch };
+  };
+  const text = (items: ReturnType<typeof T>[], preparing = 0) => transfersText(items, new Set(items.map((i) => i.id)), preparing, 'win32');
   it('counts in words that fit the number', () => {
     expect([1, 3, 7].map((n) => itemsText(n).key)).toEqual(['{count} element', '{count} elementy', '{count} elementów']);
     expect([1, 2, 5].map((n) => selectedText(n).key)).toEqual(['{count} zaznaczony', '{count} zaznaczone', '{count} zaznaczonych']);
   });
   it('says how far the transfers are, which way they go, and what failed', () => {
-    expect(transfersText([], 0)).toBeNull();
-    expect(transfersText([T('done'), T('done'), T('running'), T('queued'), T('conflict')], 0)).toEqual({ key: 'wysyłam {done} z {files}', params: { done: 2, files: 5 }, state: 'active' });
-    expect(transfersText([T('done'), T('running', 'download')], 0)?.key).toBe('pobieram {done} z {files}');
-    expect(transfersText([T('running'), T('queued', 'download')], 0)?.key).toBe('transfery: {done} z {files}');
-    expect(transfersText([], 4)).toMatchObject({ params: { count: 4 }, state: 'active' });
-    expect(transfersText([T('done'), T('failed')], 0)).toEqual({ key: 'nieudane: {count}', params: { count: 1 }, state: 'failed' });
-    expect(transfersText([T('done'), T('cancelled')], 0)).toMatchObject({ key: 'Transfery', state: 'done' });
+    expect(text([])).toBeNull();
+    expect(text([T('done'), T('done'), T('running'), T('queued'), T('conflict')])).toEqual({ key: 'Wysyłam {done} z {files}', params: { done: 2, files: 5 }, state: 'active' });
+    expect(text([T('done'), T('running', 'download')])?.key).toBe('Pobieram {done} z {files}');
+    expect(text([T('running'), T('queued', 'download')])?.key).toBe('Transfery: {done} z {files}');
+    expect(text([], 4)).toMatchObject({ params: { count: 4 }, state: 'active' });
+    expect(text([T('done'), T('failed')])).toEqual({ key: 'Nieudane: {count}', params: { count: 1 }, state: 'failed' });
+    expect(text([T('cancelled')])).toMatchObject({ key: 'Transfery', state: 'done' });
+  });
+  it('says at the end how much arrived, and in which folder', () => {
+    const inFolder = { name: 'site/css/a.css', target: '/var/www/site/css/a.css' };
+    expect(text([T('done'), T('done', 'upload', inFolder), T('cancelled')])).toEqual({ key: 'Wysłano {count} do {folder}', params: { count: 2, folder: 'www' }, state: 'done' });
+    expect(text([T('done', 'download')])).toMatchObject({ key: 'Pobrano {count} do {folder}', params: { count: 1, folder: 'dl' } });
+    expect(text([T('done', 'download', { name: 'x/a.txt', target: 'D:\\x\\a.txt' })])?.params.folder).toBe('D:');
+    expect(text([T('done'), T('done', 'upload', { target: '/srv/a.txt' })])?.key).toBe('Wysłano {count}');
+    expect(text([T('done'), T('done', 'download')])?.key).toBe('Transfery');
+  });
+  it('counts only what was queued since nothing was under way', () => {
+    const old = [...Array.from({ length: 5 }, () => T('done')), T('failed')];
+    const down = T('running', 'download');
+    const now = [...old, down];
+    const first = transferRun(new Set(old.map((i) => i.id)), old, now);
+    expect(transfersText(now, first, 0, 'win32')).toMatchObject({ key: 'Pobieram {done} z {files}', params: { done: 0, files: 1 } });
+    // More while it runs joins the run; its end leaves it.
+    const both = [...now, T('queued', 'download')];
+    const second = transferRun(first, now, both);
+    expect(second.size).toBe(2);
+    const ended = both.map((i) => (second.has(i.id) ? { ...i, state: 'done' as const } : i));
+    expect(transferRun(second, both, ended)).toBe(second);
+    expect(transfersText(ended, second, 0, 'win32')).toMatchObject({ key: 'Pobrano {count} do {folder}', params: { count: 2 } });
+    // While folders are walked the run goes on, and a failed item that is tried again starts one of its own.
+    const late = [...ended, T('queued')];
+    expect(transferRun(second, ended, late, { isPreparing: true }).size).toBe(3);
+    const retried = ended.map((i) => (i.state === 'failed' ? { ...i, state: 'queued' as const } : i));
+    expect([...transferRun(second, ended, retried)]).toEqual([old[5].id]);
+  });
+  it('after a reload takes the batches under way for the run', () => {
+    const list = [T('failed'), T('done', 'upload', { batchId: 'b' }), T('running', 'upload', { batchId: 'b' })];
+    expect([...transferRun(new Set(), [], list, { isSnapshot: true })]).toEqual([list[1].id, list[2].id]);
   });
 });
 
