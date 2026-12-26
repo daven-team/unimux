@@ -39,8 +39,10 @@ const WAIT_SHOWN_MS = 400;
 
 /** Why the messages wait for the user, once they do. */
 function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
-  const now = useThreadValue(threadId, queueWait);
-  const isOnItsWay = isStarting(useThread(threadId));
+  const thread = useThread(threadId);
+  const isArmed = thread?.resumeAt !== undefined;
+  const now = useThreadValue(threadId, (m) => queueWait(m, isArmed));
+  const isOnItsWay = isStarting(thread);
   const [shown, show] = useState<typeof now>(null);
   useEffect(() => {
     const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
@@ -53,8 +55,10 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
  *  as soon as one of them needs the user. */
 function useQueueTitle(threadId: string, count: number): string {
   const { tr } = useI18n();
-  const isStart = isStarting(useThread(threadId));
-  const now = useThreadValue(threadId, (m) => (m.queue.some(({ parked, unseen }) => parked || unseen?.length) ? 'user' : m.starting || isStart && !m.working ? 'start' : m.working ? 'turn' : 'user'));
+  const thread = useThread(threadId);
+  const isStart = isStarting(thread);
+  const isArmed = thread?.resumeAt !== undefined;
+  const now = useThreadValue(threadId, (m) => (m.queue.some(({ parked, unseen }) => parked || unseen?.length) ? 'user' : m.starting || isStart && !m.working ? 'start' : m.working ? 'turn' : isArmed ? 'armed' : 'user'));
   const [shown, show] = useState(now);
   useEffect(() => {
     if (now !== 'user') return show(now);
@@ -62,6 +66,7 @@ function useQueueTitle(threadId: string, count: number): string {
     return () => clearTimeout(timer);
   }, [now]);
   if (shown === 'user') return tr('Czeka na wysłanie ({count})', { count });
+  if (shown === 'armed') return count === 1 ? tr('Wyśle się, gdy agent ruszy') : tr('Wyślą się, gdy agent ruszy ({count})', { count });
   if (shown === 'start') return count === 1 ? tr('Wyśle się, gdy agent będzie gotowy') : tr('Wyślą się, gdy agent będzie gotowy ({count})', { count });
   return count === 1 ? tr('Wyśle się, gdy agent skończy') : tr('Wyślą się po kolei, gdy agent skończy ({count})', { count });
 }

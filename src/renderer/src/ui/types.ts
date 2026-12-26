@@ -20,6 +20,8 @@ export type Action = {
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   icon?: IconName;
   loading?: boolean;
+  /** See `ButtonProps.keepsFocus`. */
+  keepsFocus?: boolean;
   disabled?: boolean;
   title?: string;
   testId?: string;

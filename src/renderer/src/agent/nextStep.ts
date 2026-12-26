@@ -81,9 +81,12 @@ export function nextInput(m: ThreadModel, turnId: string): { step: NextStep; inp
 
 export const nextStepOf = (m: ThreadModel, turnId: string): NextStep | null => nextInput(m, turnId)?.step ?? null;
 
-/** Why the queue stands still; `null` while a turn runs or starts, which it waits for. A turn sets no parked message free. */
-export function queueWait(m: ThreadModel): MessageKey | null {
-  if (m.working || m.starting) return m.queue.some(({ parked }) => parked) ? 'Kolejka czeka na Ciebie' : null;
+/**
+ * Why the queue stands still; `null` while a turn runs or starts, which it waits for, and while the chat goes on by itself
+ * (`isArmed`: `ChatThread.resumeAt`). A turn sets no parked message free.
+ */
+export function queueWait(m: ThreadModel, isArmed = false): MessageKey | null {
+  if (m.working || m.starting || isArmed) return m.queue.some(({ parked }) => parked) ? 'Kolejka czeka na Ciebie' : null;
   const end = m.entries.get(m.order[lastEnd(m)]);
   if (end?.kind === 'turnEnd' && end.status.status === 'failed') return 'Ostatnia tura się nie udała, kolejka czeka na Ciebie';
   if (end?.kind === 'turnEnd' && end.status.status === 'interrupted' && !end.isCutOff) return 'Zatrzymano, kolejka czeka na Ciebie';
@@ -99,6 +102,9 @@ export function windowsNow({ providers }: UsageState, provider: string, reported
   const windows = account ? limitWindowsOf(account) : [];
   return account?.status === 'ok' && windows.length > 0 && account.fetchedAt > heardAt ? windows : [...reported, ...windows];
 }
+
+/** How long after the reset a chat goes on by itself (`AFTER_RESET_MS` in `resume.rs`). The user is told the time of the reset. */
+export const RESUME_RESERVE_MS = 60_000;
 
 /** The windows that count one model only. */
 const WINDOW_MODEL: Partial<Record<LimitWindow['kind'], string>> = { '7d-opus': 'opus', '7d-sonnet': 'sonnet' };

@@ -1,5 +1,5 @@
 /** A usage limit ended the turn: when it is over, and the one timer the user may set for it. Nothing goes on without their click. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { manualCandidates } from '../../../../shared/autoSwitch';
 import type { MessageKey } from '../../../../shared/i18n';
 import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
@@ -14,7 +14,7 @@ import type { Action } from '../../ui/types';
 import { useUsage } from '../../usage';
 import { useWaitClock } from '../../waiting';
 import { chatFailure } from '../chatCall';
-import { limitResetAt, limitTimeParts, windowsNow } from '../nextStep';
+import { limitResetAt, limitTimeParts, RESUME_RESERVE_MS, windowsNow } from '../nextStep';
 import { changeContent } from '../composerContent';
 import { useThread } from '../threadIndex';
 
@@ -32,13 +32,6 @@ function useSwitchTo(provider: ProviderId, now: number): ProviderUsage | null {
 
 type Common = Omit<ProblemProps, 'children' | 'action' | 'second' | 'mark'>;
 
-/** With the question of the account switcher behind its second button. */
-function WithSwitch({ to, children, ...props }: Omit<ProblemProps, 'second'> & { to: ProviderUsage }) {
-  const { tr } = useI18n();
-  const { makeMain, swapping } = useAccountActions();
-  return <Problem {...props} second={{ label: tr('Przełącz konto'), loading: swapping !== null, testId: 'chat-limit-switch', onClick: () => void makeMain(to) }}>{children}</Problem>;
-}
-
 interface LimitRowProps extends Common {
   threadId: string;
   provider: ProviderId;
@@ -48,41 +41,78 @@ interface LimitRowProps extends Common {
 }
 
 export function LimitRow({ threadId, provider, model, again, ...common }: LimitRowProps) {
-  const { tr, language } = useI18n();
-  const now = useWaitClock(again !== undefined);
-  const resumeAt = useThread(threadId)?.resumeAt;
-  const settings = useStore((st) => st.s.settings);
-  const [isBusy, setBusy] = useState(false);
+  const { tr } = useI18n();
+  if (again) return <LastLimit {...common} threadId={threadId} provider={provider} model={model} again={again} />;
+  return <Problem {...common} mark={<StatusMark kind="limit" />}>{tr('Osiągnięto limit użycia')}</Problem>;
+}
+
+/** The longest wait a timer of the browser takes. */
+const MAX_WAIT_MS = 2 ** 31 - 1;
+
+/** The clock of the row, which also ticks the moment the limit is over: from then on another offer stands there. */
+function useLimit(provider: ProviderId, model: string | null): { now: number; at: number | null; isFree: boolean } {
+  const clock = useWaitClock(true);
+  const [passed, setPassed] = useState(0);
+  const now = Math.max(clock, passed);
   const usage = useUsage();
   const limits = useProviderLimits()[provider];
   const heardAt = useLimitsHeardAt(provider);
-  const switchTo = useSwitchTo(provider, now);
-  const at = limitResetAt(windowsNow(usage, provider, limits, heardAt), now, model);
-  const mark = <StatusMark kind="limit" />;
-  const name = providerDisplayName(provider, settings);
+  const windows = windowsNow(usage, provider, limits, heardAt);
+  const at = limitResetAt(windows, now, model);
+  useEffect(() => {
+    if (at === null) return undefined;
+    const timer = setTimeout(() => setPassed(Date.now()), Math.min(Math.max(at - Date.now(), 0), MAX_WAIT_MS));
+    return () => clearTimeout(timer);
+  }, [at]);
+  return { now, at, isFree: at === null && windows.length > 0 };
+}
 
-  async function change(call: () => Timer): Promise<void> {
-    setBusy(true);
-    const failure = await chatFailure(call);
-    if (failure) changeContent(threadId, { failure });
-    setBusy(false);
-  }
+/** The second click of a double click comes within this time, and must not press what took the place of the button. */
+const SETTLE_MS = 500;
+
+/** One element for every state: the button that was pressed keeps the focus while its words change. */
+function LastLimit({ threadId, provider, model, again, ...common }: LimitRowProps & { again: Action }) {
+  const { tr, language } = useI18n();
+  const resumeAt = useThread(threadId)?.resumeAt;
+  const isArmed = resumeAt !== undefined;
+  const settings = useStore((st) => st.s.settings);
+  const [isBusy, setBusy] = useState(false);
+  const { now, at, isFree } = useLimit(provider, model);
+  const switchTo = useSwitchTo(provider, now);
+  const { makeMain, swapping } = useAccountActions();
+  const turned = useRef({ isArmed, at: 0 });
+  if (turned.current.isArmed !== isArmed) turned.current = { isArmed, at: Date.now() };
+  const settled = (action: Action): Action => ({ ...action, onClick: (e) => { if (Date.now() - turned.current.at >= SETTLE_MS) action.onClick(e); } });
+
+  /** Sets the timer or ends it. */
+  const timer = (label: string, testId: string, call: () => Timer): Action => settled({
+    label, testId, loading: isBusy, keepsFocus: true,
+    onClick: () => void (async () => {
+      setBusy(true);
+      const failure = await chatFailure(call);
+      if (failure) changeContent(threadId, { failure });
+      setBusy(false);
+    })(),
+  });
 
   /** `later`: the words around another day. */
   const whenText = (today: MessageKey, later: MessageKey, ms: number): string => {
     const when = limitTimeParts(ms, now, language);
-    return tr(when.day === undefined ? today : later, { provider: name, ...when });
+    return tr(when.day === undefined ? today : later, { provider: providerDisplayName(provider, settings), ...when });
   };
 
-  if (again && resumeAt !== undefined) {
-    const cancel: Action = { label: tr('Anuluj'), loading: isBusy, testId: 'chat-limit-cancel', onClick: () => void change(() => window.mc.chat.cancelResume(threadId)) };
-    return <Problem {...common} mark={mark} action={cancel}>{whenText('Ruszy sam o {time}.', 'Ruszy sam {day} o {time}.', resumeAt)}</Problem>;
+  const row = (text: string, action: Action, second?: Action) => <Problem {...common} mark={<StatusMark kind="limit" />} action={action} second={second}>{text}</Problem>;
+  if (isArmed) {
+    const cancel = timer(tr('Anuluj'), 'chat-limit-cancel', () => window.mc.chat.cancelResume(threadId));
+    // Another account or model may have room now: nobody has to wait for the timer.
+    return row(whenText('Ruszy sam o {time}.', 'Ruszy sam {day} o {time}.', resumeAt - RESUME_RESERVE_MS), cancel, isFree ? settled(again) : undefined);
   }
   // Without a time, and once it is over, only another try tells.
-  if (at === null || !again) return <Problem {...common} mark={mark} action={again}>{tr('Osiągnięto limit użycia')}</Problem>;
-  const resume: Action = { label: whenText('Wznów o {time}', 'Wznów {day} o {time}', at), loading: isBusy, testId: 'chat-limit-resume', onClick: () => void change(() => window.mc.chat.resumeAtReset(threadId)) };
-  const text = whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at);
-  return switchTo
-    ? <WithSwitch {...common} to={switchTo} mark={mark} action={resume}>{text}</WithSwitch>
-    : <Problem {...common} mark={mark} action={resume}>{text}</Problem>;
+  if (at === null) return row(tr('Osiągnięto limit użycia'), settled(again));
+  const change: Action | undefined = switchTo ? { label: tr('Przełącz konto'), loading: swapping !== null, testId: 'chat-limit-switch', onClick: () => void makeMain(switchTo) } : undefined;
+  return row(
+    whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at),
+    timer(whenText('Wznów o {time}', 'Wznów {day} o {time}', at), 'chat-limit-resume', () => window.mc.chat.resumeAtReset(threadId)),
+    change,
+  );
 }
