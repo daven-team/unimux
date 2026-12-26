@@ -45,18 +45,21 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   const [exclude, setExclude] = useState('');
   const [includeIgnored, setIncludeIgnored] = useState(false);
   const [filters, setFilters] = useState(false);
-  const [result, setResult] = useState<SearchResult | null>(null);
-  const [searching, setSearching] = useState(false);
+  /** The last answer with the options it was found with. */
+  const [found, setFound] = useState<{ options: SearchOptions; result: SearchResult } | null>(null);
   const [working, setWorking] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [visible, setVisible] = useState(PAGE);
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const [rerun, setRerun] = useState(0);
-  const spinning = useHoldBusy(searching, 500);
   const token = useRef(0);
   const queryInput = useRef<HTMLInputElement>(null);
 
-  const options: SearchOptions = useMemo(() => ({ query, caseSensitive, wholeWord, regex, include, exclude, includeIgnored }), [query, caseSensitive, wholeWord, regex, include, exclude, includeIgnored]);
+  // Searching again makes new options too: after a replace the old answer is out of date.
+  const options: SearchOptions = useMemo(() => ({ query, caseSensitive, wholeWord, regex, include, exclude, includeIgnored }), [query, caseSensitive, wholeWord, regex, include, exclude, includeIgnored, rerun]);
+  // Until the answer to these options is there, the old rows stay (nothing flickers), but nothing can be counted or replaced by them.
+  const searching = !!query && found?.options !== options;
+  const spinning = useHoldBusy(searching, 500);
 
   useEffect(() => {
     remembered = { query, replacement, caseSensitive, wholeWord, regex };
@@ -64,18 +67,18 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     const mine = ++token.current;
-    if (!query) { setResult(null); setSearching(false); return; }
-    setSearching(true);
+    if (!query) { setFound(null); return; }
     const timer = setTimeout(() => {
       window.mc.searchProject(projectId, options)
-        .then((found) => { if (token.current === mine) { setResult(found); setVisible(PAGE); setClosed(new Set()); } })
-        .catch((error) => { if (token.current === mine) setResult({ ok: false, error: String(error) }); })
-        .finally(() => { if (token.current === mine) setSearching(false); });
+        .then((result) => { if (token.current === mine) { setFound({ options, result }); setVisible(PAGE); setClosed(new Set()); } })
+        .catch((error) => { if (token.current === mine) setFound({ options, result: { ok: false, error: String(error) } }); });
     }, 250);
     return () => clearTimeout(timer);
-  }, [projectId, options, query, rerun]);
+  }, [projectId, options, query]);
 
   if (!project) return null;
+  const result = found?.result ?? null;
+  const canReplace = !!found && found.options === options && !working;
   const files: SearchFile[] = result?.ok ? result.files : [];
   const total = result?.ok ? result.matches : 0;
 
@@ -86,11 +89,12 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   };
 
   const apply = async (scope: Parameters<typeof window.mc.replaceInProject>[1]['scope'], paths: string[]) => {
+    if (!found || !canReplace) return;
     const dirty = dirtyAmong(paths);
     if (dirty.length) { setProblems([tr('Zapisz lub zamknij pliki z niezapisanymi zmianami: {files}', { files: dirty.join(', ') })]); return; }
     setWorking(true); setProblems([]);
     let outcome: ReplaceResult;
-    try { outcome = await window.mc.replaceInProject(projectId, { options, replacement, scope }); }
+    try { outcome = await window.mc.replaceInProject(projectId, { options: found.options, replacement, scope }); }
     catch (error) { outcome = { ok: false, error: String(error) }; }
     setWorking(false);
     if (!outcome.ok) { setProblems([outcome.error]); return; }
@@ -132,7 +136,7 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
         </div>
         <div className="fr-row">
           <Input testId="find-replacement" value={replacement} placeholder={tr('Zamień na')} aria-label={tr('Zamień na')} onChange={setReplacement} />
-          <Button testId="find-replace-all" variant="danger" onClick={() => void replaceAll()} disabled={!total || working}>{`${tr('Zamień wszystko')}${total ? ` (${total})` : ''}`}</Button>
+          <Button testId="find-replace-all" variant="danger" onClick={() => void replaceAll()} disabled={!total || !canReplace}>{`${tr('Zamień wszystko')}${total && !searching ? ` (${total})` : ''}`}</Button>
         </div>
         <Button className="fr-filters-toggle" size="sm" variant="ghost" icon={filters ? 'chevron-down' : 'chevron-right'} aria-expanded={filters} onClick={() => setFilters(!filters)}>{tr('Filtry plików')}</Button>
         {filters && (
@@ -144,12 +148,12 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
         )}
       </div>
       <div data-testid="find-status" className="fr-status" role="status">
-        {searching && !result ? tr('Wyszukiwanie…')
+        {searching ? tr('Wyszukiwanie…')
           : result?.ok ? (total ? tr('Znaleziono {matches} w {files} plikach', { matches: total, files: files.length }) : tr('Brak wyników'))
           : result && !result.ok ? <span data-testid="find-error" className="fr-error">{result.error}</span>
           : tr('Wpisz, czego szukać.')}
-        {result?.ok && result.truncated && <span> · {tr('Wyniki ograniczono, zawęź wyszukiwanie.')}</span>}
-        {result?.ok && result.skipped > 0 && <span> · {tr('Pominięto {count} plików (binarne lub duże).', { count: result.skipped })}</span>}
+        {!searching && result?.ok && result.truncated && <span> · {tr('Wyniki ograniczono, zawęź wyszukiwanie.')}</span>}
+        {!searching && result?.ok && result.skipped > 0 && <span> · {tr('Pominięto {count} plików (binarne lub duże).', { count: result.skipped })}</span>}
       </div>
       {problems.length > 0 && <Callout tone="danger" className="fr-problems"><ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul></Callout>}
       <div data-testid="find-results" className="fr-results">
@@ -166,13 +170,13 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
                   <Badge>{file.matches.length}</Badge>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => { void openFile(projectId, file.path, 'preview'); closeModal(); }}>{tr('Otwórz plik')}</Button>
-                <Button size="sm" disabled={working} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
+                <Button testId="find-file-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
               </header>
               {shown.map((match) => (
                 <div key={`${match.line}:${match.column}`} data-testid="find-match" className="fr-match">
                   <span className="fr-lineno">{match.line}</span>
-                  <MatchLine match={match} options={options} replacement={replacement} />
-                  <Button testId="find-match-replace" size="sm" disabled={working} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</Button>
+                  <MatchLine match={match} options={found?.options ?? options} replacement={replacement} />
+                  <Button testId="find-match-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</Button>
                 </div>
               ))}
             </section>
