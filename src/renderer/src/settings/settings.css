@@ -59,17 +59,18 @@
 .setting-control .setting-number { flex: none; width: 88px; }
 .setting-value { color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 
-/* A row that opens a page, and the closed list of the settings of an earlier version: the whole row is a button. */
+/* A row that opens a page, and the closed list of the settings of an earlier version: the whole row is a button. It reaches out by
+   its padding and its line of 1px, so its name stands under the names of the other rows. */
 .settings-rows > .setting-link { padding: 0; }
 .setting-link > .ui-button {
-  justify-content: flex-start; gap: var(--space-4); width: calc(100% + 2 * var(--space-4)); height: auto; min-height: 52px; margin: 0 calc(-1 * var(--space-4)); padding: var(--space-4);
+  justify-content: flex-start; gap: var(--space-4); width: calc(100% + 2 * var(--space-4)); height: auto; min-height: 52px; margin: 0 calc(-1 * var(--space-4)); padding: var(--space-4) calc(var(--space-4) - 1px);
   color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal;
 }
 .setting-link .ui-button__label { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--space-6); line-height: 1.5; }
 .setting-link-title { min-width: 0; }
 .setting-link-value { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .setting-link .ui-icon { flex: none; color: var(--text-muted); }
-.setting-row > .setting-disclosure { height: auto; min-height: var(--control-h-lg); margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
+.setting-row > .setting-disclosure { height: auto; min-height: var(--control-h-lg); margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) calc(var(--space-4) - 1px); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
 .setting-disclosure .ui-button__label { display: flex; align-items: center; gap: var(--space-4); line-height: 1.5; }
 .setting-disclosure .ui-icon { flex: none; color: var(--text-muted); }
 .settings-rows > .setting-leftovers { padding: 0 0 0 var(--space-7); }
