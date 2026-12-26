@@ -90,7 +90,6 @@ CREATE TABLE IF NOT EXISTS live_sessions (
     from_ms INTEGER NOT NULL,
     to_ms INTEGER
 );
-CREATE TABLE IF NOT EXISTS cell_roles (cell_id TEXT PRIMARY KEY, team_role TEXT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
 
@@ -592,14 +591,6 @@ impl Ledger {
         .is_some()
     }
 
-    /// Remembers the team role of a cell (`None` when it has none), for the by-role breakdown.
-    pub fn note_cell(&self, cell_id: &str, team_role: Option<&str>) -> Result<(), LedgerError> {
-        self.write(|conn| {
-            conn.execute("INSERT OR REPLACE INTO cell_roles (cell_id, team_role) VALUES (?1, ?2)", params![cell_id, team_role])
-                .map(|_| ())
-        })
-    }
-
     /// The sessions that have calls of a thread.
     pub fn thread_sessions(&self) -> Result<HashSet<String>, LedgerError> {
         self.read(|conn| {
@@ -651,7 +642,7 @@ impl Ledger {
     }
 
     /// Clears every record, rate basis, checkpoint, counter, activity row and meta value, so the next backfill reads
-    /// everything again. Live sessions and cell roles describe the running app and stay.
+    /// everything again. Live sessions describe the running app and stay.
     pub fn reset(&self) -> Result<(), LedgerError> {
         self.write(|conn| {
             let tx = conn.transaction()?;
@@ -919,12 +910,11 @@ mod tests {
     }
 
     #[test]
-    fn reset_clears_records_but_keeps_live_sessions_and_cell_roles() {
+    fn reset_clears_records_but_keeps_live_sessions() {
         let (l, t) = fresh();
         l.insert(&[obs("k", 1)], &t).unwrap();
         l.claim_live("s1", "t", 1).unwrap();
-        l.note_cell("c1", Some("worker")).unwrap();
         l.reset().unwrap();
-        assert_eq!((l.count("records"), l.count("checkpoints"), l.count("live_sessions"), l.count("cell_roles")), (0, 0, 1, 1));
+        assert_eq!((l.count("records"), l.count("checkpoints"), l.count("live_sessions")), (0, 0, 1));
     }
 }

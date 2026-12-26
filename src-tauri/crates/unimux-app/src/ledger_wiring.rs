@@ -5,15 +5,13 @@
 //! Usage page before that starts it at once, while `ledger:costs` (asked by every shown cell) waits for it.
 //!
 //! [`LateSink`] is what the conversation index and the context tracker feed: it forwards to `AppContext.ledger` once it is
-//! set (until then the ledger's own transcript scan covers the lines) and remembers each cell's team role for the by-role
-//! breakdown.
+//! set (until then the ledger's own transcript scan covers the lines).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde_json::Value;
 use unimux_accounts::usage::types::{ProviderUsage, Status};
 use unimux_agents::sessions::normalize_project_path;
@@ -112,41 +110,22 @@ pub fn late_sink(ctx: &Arc<AppContext>) -> Option<Arc<dyn UsageSink>> {
     ctx.features.on(FeatureId::UsageLedger).then(|| Arc::new(LateSink::new(ctx)) as Arc<dyn UsageSink>)
 }
 
-/// Forwards usage to the ledger once it runs, with the team role of each cell it saw.
+/// Forwards usage to the ledger once it runs.
 pub struct LateSink {
     ctx: Weak<AppContext>,
-    /// The role last noted per cell, so a role is written once per change, not per batch.
-    noted: Mutex<HashMap<String, Option<String>>>,
 }
 
 impl LateSink {
     pub fn new(ctx: &Arc<AppContext>) -> Self {
-        Self { ctx: Arc::downgrade(ctx), noted: Mutex::new(HashMap::new()) }
+        Self { ctx: Arc::downgrade(ctx) }
     }
 }
 
 impl UsageSink for LateSink {
     fn observe(&self, batch: Vec<UsageObservation>) {
-        if batch.is_empty() {
-            return;
+        if let Some(ledger) = self.ctx.upgrade().and_then(|ctx| ctx.ledger.get().cloned()) {
+            ledger.observe(batch);
         }
-        let Some(ctx) = self.ctx.upgrade() else { return };
-        let Some(ledger) = ctx.ledger.get().cloned() else { return };
-        let mut cells: Vec<&str> = batch.iter().filter_map(|o| o.cell_id.as_deref()).collect();
-        cells.sort_unstable();
-        cells.dedup();
-        if !cells.is_empty() {
-            let state = ctx.state.get();
-            let mut noted = self.noted.lock();
-            for cell in cells {
-                let role = cell_role(&state, cell);
-                if noted.get(cell) != Some(&role) {
-                    ledger.note_cell(cell, role.as_deref());
-                    noted.insert(cell.to_string(), role);
-                }
-            }
-        }
-        ledger.observe(batch);
     }
 
     fn activity(&self, activity: TurnActivity) {
@@ -154,11 +133,6 @@ impl UsageSink for LateSink {
             ledger.activity(activity);
         }
     }
-}
-
-/// The team role of a cell in the state (`coordinator`, `worker`), `None` without one.
-fn cell_role(state: &Value, cell: &str) -> Option<String> {
-    unimux_agents::hooks::route::find_cell(state, cell)?.get("role")?.as_str().filter(|r| !r.is_empty()).map(str::to_string)
 }
 
 /// How an account pays, from its card: a signed-in subscription (also with a token to renew or a read that failed) is a

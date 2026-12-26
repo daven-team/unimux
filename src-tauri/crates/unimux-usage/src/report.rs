@@ -148,7 +148,6 @@ pub struct UsageReport {
     pub by_project: Vec<BreakdownRow>,
     pub by_agent: Vec<BreakdownRow>,
     pub by_account: Vec<BreakdownRow>,
-    pub by_role: Vec<BreakdownRow>,
     pub missing_usage: Vec<MissingUsage>,
     pub unpriced: Vec<UnpricedRow>,
     /// Providers with a counted plan of an unknown price: paid, saved and value per dollar leave them out. Filled by the
@@ -269,8 +268,8 @@ fn cost_source(reported: u64, estimated: u64) -> CostSource {
 }
 
 /// `(key, aggregate)` per group of `key_sql`.
-fn grouped(conn: &Connection, f: &Filter, key_sql: &str, join: &str, extra: &str) -> rusqlite::Result<Vec<(String, Agg)>> {
-    let sql = format!("SELECT {key_sql} AS k, {} FROM records r {join} WHERE {} {extra} GROUP BY k", agg_columns(), f.sql);
+fn grouped(conn: &Connection, f: &Filter, key_sql: &str, extra: &str) -> rusqlite::Result<Vec<(String, Agg)>> {
+    let sql = format!("SELECT {key_sql} AS k, {} FROM records r WHERE {} {extra} GROUP BY k", agg_columns(), f.sql);
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(f.args.iter()), |row| Ok((row.get::<_, String>(0)?, Agg::read(row, 1)?)))?;
     rows.collect()
@@ -347,15 +346,14 @@ impl Ledger {
                 }
             }
 
-            let b = |key: &str, join: &str, extra: &str| -> rusqlite::Result<Vec<BreakdownRow>> {
-                Ok(breakdown(grouped(&tx, &f, key, join, extra)?, total.usd, total.tokens))
+            let b = |key: &str, extra: &str| -> rusqlite::Result<Vec<BreakdownRow>> {
+                Ok(breakdown(grouped(&tx, &f, key, extra)?, total.usd, total.tokens))
             };
-            let by_model = b("r.model", "", "")?;
-            let by_provider = b("r.provider", "", "")?;
-            let by_project = b("COALESCE(r.project_id, 'none')", "", "")?;
-            let by_agent = b("r.agent_id", "", "AND r.agent_id IS NOT NULL")?;
-            let by_account = b("r.account_key", "", "AND r.account_key IS NOT NULL")?;
-            let by_role = b("COALESCE(c.team_role, 'none')", "LEFT JOIN cell_roles c ON c.cell_id = r.cell_id", "")?;
+            let by_model = b("r.model", "")?;
+            let by_provider = b("r.provider", "")?;
+            let by_project = b("COALESCE(r.project_id, 'none')", "")?;
+            let by_agent = b("r.agent_id", "AND r.agent_id IS NOT NULL")?;
+            let by_account = b("r.account_key", "AND r.account_key IS NOT NULL")?;
 
             let unpriced = {
                 let mut stmt = tx.prepare(&format!(
@@ -415,7 +413,6 @@ impl Ledger {
                 by_project,
                 by_agent,
                 by_account,
-                by_role,
                 missing_usage,
                 unpriced,
                 unknown_plans: Vec::new(),
@@ -631,7 +628,6 @@ mod tests {
             },
         ];
         assert_eq!(l.insert(&batch, &prices).unwrap(), 5);
-        l.note_cell("c1", Some("worker")).unwrap();
         l.record_activity(&TurnActivity {
             turn_id: "t1:1".into(),
             thread_id: "t1".into(),
@@ -681,7 +677,6 @@ mod tests {
         let l = seed();
         let r = l.report(&q(30), "2026-12-21").unwrap();
         assert!((r.by_provider.iter().map(|b| b.share).sum::<f64>() - 1.0).abs() < 1e-9);
-        assert_eq!(r.by_role.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(), ["worker", "none"]);
         assert_eq!(r.by_account.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(), ["acct-a"]);
         assert_eq!(r.missing_usage, vec![MissingUsage { provider: "opencode".into(), turns: 1 }]);
         let only = l.report(&ReportQuery { providers: Some(vec!["codex".into()]), ..q(30) }, "2026-12-21").unwrap();

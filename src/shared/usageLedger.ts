@@ -109,7 +109,6 @@ export interface UsageReport {
   byProject: BreakdownRow[];
   byAgent: BreakdownRow[];
   byAccount: BreakdownRow[];
-  byRole: BreakdownRow[];
   missingUsage: { provider: ProviderId; turns: number }[];
   unpriced: UnpricedRow[];
   /** Providers with a paid plan of an unknown price; paid, saved and value per dollar leave them out. Absent when there are none. */
@@ -191,7 +190,6 @@ export function EMPTY_REPORT(days: number): UsageReport {
     byProject: [],
     byAgent: [],
     byAccount: [],
-    byRole: [],
     missingUsage: [],
     unpriced: [],
     costSource: 'none',
@@ -203,7 +201,7 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.is
 const isNumberOrNull = (v: unknown): boolean => v === null || isNumber(v);
 const isStringOrNull = (v: unknown): boolean => v === null || typeof v === 'string';
 const COST_SOURCES: readonly unknown[] = ['reported', 'estimate', 'mixed', 'none'];
-const BREAKDOWNS = ['byModel', 'byProvider', 'byProject', 'byAgent', 'byAccount', 'byRole'] as const;
+const BREAKDOWNS = ['byModel', 'byProvider', 'byProject', 'byAgent', 'byAccount'] as const;
 
 function isBreakdownRow(v: unknown): boolean {
   return (

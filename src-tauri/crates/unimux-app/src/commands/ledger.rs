@@ -43,7 +43,6 @@ pub fn empty_report(days: u32, today: &str) -> UsageReport {
         by_project: Vec::new(),
         by_agent: Vec::new(),
         by_account: Vec::new(),
-        by_role: Vec::new(),
         missing_usage: Vec::new(),
         unpriced: Vec::new(),
         unknown_plans: Vec::new(),

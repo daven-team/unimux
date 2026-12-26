@@ -1,5 +1,5 @@
 //! `LedgerService`: the usage ledger as a running service. It owns one `ledger-worker` thread at below-normal priority
-//! that does every write (observations, activity, live sessions, cell roles, checkpoints) in the order it was asked, and
+//! that does every write (observations, activity, live sessions, checkpoints) in the order it was asked, and
 //! runs transcript passes: a backfill on the first start (until `meta.backfill_done` is set) and a catch-up pass when a
 //! report or a cost query finds the last pass too old. Nothing else starts a pass and nothing runs at idle: the worker
 //! waits on its channel and only arms a deadline while a throttled change is pending.
@@ -137,7 +137,6 @@ enum Cmd {
     Activity(TurnActivity),
     ClaimLive(String, String, i64),
     ReleaseLive(String, i64),
-    NoteCell(String, Option<String>),
     Pass,
     Reset(Sender<Result<(), LedgerError>>),
     Scanned { generation: u64, job: Job, result: ScanResult },
@@ -375,10 +374,6 @@ impl LedgerService {
         self.send(Cmd::ReleaseLive(session_id.to_string(), to_ms));
     }
 
-    pub fn note_cell(&self, cell_id: &str, team_role: Option<&str>) {
-        self.send(Cmd::NoteCell(cell_id.to_string(), team_role.map(str::to_string)));
-    }
-
     /// Stops the worker: a running pass ends after the files in flight are written. Returns when the worker is done.
     pub fn stop(&self) {
         if self.stopped.swap(true, Ordering::SeqCst) {
@@ -524,11 +519,6 @@ impl Worker {
             }
             Cmd::ReleaseLive(session, to) => {
                 let _ = ledger.release_live(&session, to);
-            }
-            Cmd::NoteCell(cell, role) => {
-                if ledger.note_cell(&cell, role.as_deref()).is_ok() {
-                    self.inner.version.fetch_add(1, Ordering::SeqCst);
-                }
             }
             Cmd::Pass => {
                 self.pass_wanted = self.pass.is_some();

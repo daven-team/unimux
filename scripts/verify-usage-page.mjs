@@ -226,7 +226,7 @@ async function run() {
 
   // Every breakdown: its rows, or the remark when nothing in the transcripts names one (agents and accounts).
   await choose('usage-more-tabs');
-  const ROWS = { model: 3, provider: 2, project: 1, agent: 0, account: 0, role: 1, day: 4 };
+  const ROWS = { model: 3, provider: 2, project: 1, agent: 0, account: 0, day: 4 };
   for (const [dim, rows] of Object.entries(ROWS)) {
     await press(`usage-tab-${dim}`);
     const panel = tid(`usage-table-${dim}`);
