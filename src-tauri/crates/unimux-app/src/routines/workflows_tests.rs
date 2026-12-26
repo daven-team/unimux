@@ -728,8 +728,8 @@ async fn a_routine_in_a_cell_starts_the_workflow_when_the_cli_is_done() {
     let workflow = save_as(&lab.lab, "W", &format!("routine:{}", routine.id), json!([approval("ok")]));
     let runs = || lab.lab.service.workflows.runner.runs(None);
     lab.prompt_given();
-    // The app has no team in a test, so this run only gives its id.
-    assert!(lab.lab.service.engine.run_now(&routine.id).await.is_err());
+    // Only for its id: there is a team to run it in while another test has the app's.
+    let _ = lab.lab.service.engine.run_now(&routine.id).await;
     let run_id = lab.lab.service.engine.history(&routine.id).remove(0).id;
 
     let follow = || {

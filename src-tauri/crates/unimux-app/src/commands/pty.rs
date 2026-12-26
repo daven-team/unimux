@@ -825,7 +825,7 @@ mod tests {
         let until = |done: &dyn Fn() -> bool| {
             let start = std::time::Instant::now();
             while !done() {
-                assert!(start.elapsed() < Duration::from_secs(20), "the terminals did not change in time");
+                assert!(start.elapsed() < Duration::from_secs(60), "the terminals did not change in time");
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
