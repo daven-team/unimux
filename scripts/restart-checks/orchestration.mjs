@@ -8,7 +8,7 @@ const saved = (page) => page.evaluate('window.mc.loadSnapshot().then((snap) => s
 /** What the switch of a Settings row shows; 'no-row' while Settings is closed. */
 async function switchChecked(page, rowId) {
   return page.evaluate(`(() => {
-    const row = document.querySelector('[data-testid="settings-row-${rowId}"]');
+    const row = document.querySelector('[data-settings-row="${rowId}"]');
     return row ? row.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null : 'no-row';
   })()`);
 }
