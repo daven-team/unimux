@@ -1,7 +1,9 @@
 //! OS integration of unimux (wave 0 part: PLAN F5, F6, F11; W4: notifications, Dock badge, clipboard incl. the copied
 //! secret, shell, beep, alert sound files; W6: session end, the macOS quit request and the app's message box (lifecycle.rs)).
-//! `mac`: App Nap, WebKit text defaults and edit actions (W2). `screen`: displays for detached windows (W5).
+//! `mac`: App Nap, WebKit text defaults and edit actions (W2). `screen`: displays for detached windows (W5). `autostart`: the
+//! start with the system. `power`: mains or battery, and the request that keeps the computer awake.
 
+pub mod autostart;
 pub mod clipboard;
 pub mod instance;
 pub mod lifecycle;
@@ -12,6 +14,7 @@ mod mac_lifecycle;
 #[cfg(target_os = "macos")]
 mod mac_notify;
 pub mod notify;
+pub mod power;
 pub mod screen;
 pub mod shell;
 pub mod sound;

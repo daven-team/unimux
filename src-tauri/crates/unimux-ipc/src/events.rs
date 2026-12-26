@@ -57,8 +57,8 @@ pub struct Events {
     owners: RwLock<Arc<HashMap<String, String>>>,
     /// Runs before a `focus-cell` goes to a detached window (1.1.4 brings that window up).
     on_focus_cell: RwLock<Option<FocusHook>>,
-    /// Gets the name of every event (the desktop's service).
-    heard: std::sync::OnceLock<HeardHook>,
+    /// Get the name of every event (the services of the desktop and of the background).
+    heard: RwLock<Vec<HeardHook>>,
 }
 
 impl Events {
@@ -68,7 +68,7 @@ impl Events {
             before: RwLock::new(Vec::new()),
             owners: RwLock::new(Arc::new(HashMap::new())),
             on_focus_cell: RwLock::new(None),
-            heard: std::sync::OnceLock::new(),
+            heard: RwLock::default(),
         }
     }
 
@@ -77,9 +77,9 @@ impl Events {
         self.before.write().push(Arc::new(hook));
     }
 
-    /// Called with the name of every event after it left, on the thread that emits it: it must only take a note. Once.
+    /// Called with the name of every event after it left, on the thread that emits it: it must only take a note.
     pub fn on_event(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
-        let _ = self.heard.set(Arc::new(hook));
+        self.heard.write().push(Arc::new(hook));
     }
 
     /// The owner table (cell id -> detached window id), replaced on every state change that moves a cell.
@@ -150,8 +150,9 @@ impl Events {
         if DESK_CHAT_EVENTS.contains(&event) && self.sink.has_desk_chat() {
             self.sink.emit_to(DESK_CHAT, event, payload);
         }
-        if let Some(heard) = self.heard.get() {
-            heard(event);
+        let heard = self.heard.read().clone();
+        for hook in heard {
+            hook(event);
         }
     }
 

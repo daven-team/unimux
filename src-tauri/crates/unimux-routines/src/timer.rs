@@ -401,8 +401,8 @@ impl RoutineEngine {
         waiting.into_iter().filter_map(changed).collect()
     }
 
-    /// The earliest time something is due, which may have passed already.
-    fn next_wake(&self) -> Option<i64> {
+    /// The earliest time something is due, which may have passed already. `None`: no routine is on.
+    pub fn next_wake(&self) -> Option<i64> {
         let now = self.deps.now_ms();
         let state = self.state.lock();
         if !state.runs() {

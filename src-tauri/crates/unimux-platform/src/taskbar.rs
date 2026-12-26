@@ -69,6 +69,12 @@ pub fn taskbar_counts(cells: &[TaskbarCell], runtime: &HashMap<String, CellRunti
     counts
 }
 
+/// The agent cells that count as `attention`, in the order of the grids.
+pub fn waiting_cells(cells: &[TaskbarCell], runtime: &HashMap<String, CellRuntime>, alive: &HashSet<String>) -> Vec<String> {
+    let waits = |cell: &&TaskbarCell| taskbar_counts(std::slice::from_ref(*cell), runtime, alive).attention > 0;
+    cells.iter().filter(waits).map(|cell| cell.id.clone()).collect()
+}
+
 /// What the Dock shows ('' = no badge). Only macOS has one.
 pub fn taskbar_view(counts: TaskbarCounts, taskbar_badge: bool, platform: &str) -> String {
     let count = if taskbar_badge { counts.attention } else { 0 };
@@ -303,6 +309,12 @@ impl Taskbar {
         self.count(&runtime, extra)
     }
 
+    /// The cells among them that need the user.
+    pub fn waiting_cells(&self) -> Vec<String> {
+        let runtime = self.inner.lock().runtime.clone();
+        waiting_cells(&(self.deps.cells)(), &runtime, &(self.deps.alive)())
+    }
+
     pub fn view(&self) -> String {
         self.inner.lock().applied.clone()
     }
@@ -438,7 +450,9 @@ mod tests {
         tick(&h);
         assert_eq!(*h.calls.lock(), vec!["dock:2"]);
         h.calls.lock().clear();
+        assert_eq!(h.taskbar.waiting_cells(), ["a", "b"]);
         h.taskbar.forget_window("w1");
+        assert_eq!(h.taskbar.waiting_cells(), ["b"]);
         tick(&h);
         assert_eq!(*h.calls.lock(), vec!["dock:1"]);
         h.calls.lock().clear();
