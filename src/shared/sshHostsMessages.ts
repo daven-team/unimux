@@ -1,4 +1,4 @@
-// Texts of the Termius-like host cards, host editor and SSH identities. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
+// Texts of the hosts, their form and SSH identities. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const sshHostsMessages = {
   'Pokaż mniej': ['Show less', 'Weniger anzeigen', 'Mostrar menos', 'Afficher moins', 'Mostrar menos'],
   'Usuń zapisane hasło': ['Remove the saved password', 'Gespeichertes Passwort entfernen', 'Quitar la contraseña guardada', 'Supprimer le mot de passe enregistré', 'Remover a palavra-passe guardada'],

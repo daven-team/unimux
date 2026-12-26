@@ -97,7 +97,7 @@ function withArgs(d: SshHostDraft, a: Args): SshHostDraft {
   return next;
 }
 
-/** HostEditor's save: a picked identity decides the user name the host mirrors; the rest is validateHostDraft. */
+/** The host form's save: a picked identity decides the user name the host mirrors; the rest is validateHostDraft. */
 function validated(draft: SshHostDraft, s: AppState) {
   const identity = draft.identityId ? (s.sshIdentities ?? []).find((i) => i.id === draft.identityId) : undefined;
   const r = validateHostDraft(identity ? { ...draft, username: identity.username } : { ...draft, identityId: undefined });

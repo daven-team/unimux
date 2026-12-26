@@ -24,6 +24,7 @@ beforeAll(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
   vi.stubGlobal('window', {
+    addEventListener: () => undefined,
     mc: {
       platform: 'linux',
       // Edits stay local: no acknowledgement, so the test's state is never replaced by a snapshot.

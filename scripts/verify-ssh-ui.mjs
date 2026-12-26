@@ -21,7 +21,7 @@ const TEXT = {
   en: { connect: 'Connect', trust: 'Trust and save', disconnect: 'Disconnect', reconnect: 'Connect', crashed: 'The terminal process was restarted', crashedShort: 'The terminal process', restartToast: 'The terminal process restarted', resumeToast: 'resuming conversations' },
 }[LANGUAGE];
 if (!TEXT) throw new Error(`SSH_CHECK_LANGUAGE=${LANGUAGE} has no TEXT entry`);
-/** Host cards work like Termius: a click only picks a card, its pencil opens the host editor in the details pane. */
+/** The pencil of a host opens it in the right panel. */
 const editHost = (app, name) => app.evaluate(`(() => { const row = [...document.querySelectorAll('[data-testid^="ssh-tile-"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})); row.querySelector('[data-testid="ssh-host-edit"]').click(); return true; })()`);
 /** Brings a grid to the front (grid tabs select on mousedown). */
 const showGrid = (app, name = '') => app.evaluate(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);

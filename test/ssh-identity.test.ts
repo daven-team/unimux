@@ -1,4 +1,4 @@
-// SSH identities and the Termius-like host cards: the shared layer (model, validation, resolution, state, migration, view helpers).
+// SSH identities and the hosts: the shared layer (model, validation, resolution, state, migration, view helpers).
 import { describe, expect, it } from 'vitest';
 import { hostFormDirty, hostsUsingKey, hostToDraft, validateHostDraft, type SshHost, type SshHostDraft } from '../src/shared/ssh';
 import {

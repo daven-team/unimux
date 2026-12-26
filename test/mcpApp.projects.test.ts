@@ -28,6 +28,7 @@ beforeAll(async () => {
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
   const kind = (path: string) => { try { return statSync(path).isDirectory() ? 'dir' : 'file'; } catch { return null; } };
   vi.stubGlobal('window', {
+    addEventListener: () => undefined,
     mc: {
       platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
       applyStateEdit: (edit: { id: string }) => Promise.resolve({ revision: 0, editId: edit.id }),
