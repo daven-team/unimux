@@ -11,6 +11,7 @@ import { RightHead } from '../../shell/RightHead';
 import { changeSshDetail, finishSshDetail, openDetailOf, retitleSshDetail, useSshDetail } from '../../sshDetails';
 import { useSshStore } from '../../sshStore';
 import { askChoice, toast, useStore } from '../../store';
+import { CopyButton } from '../CopyButton';
 import { Button, Callout, Checkbox, Field, Input, Textarea } from '../../ui';
 import { DetailForm, FormMore } from '../../ui/DetailForm';
 import { Facts } from '../../ui/Facts';
@@ -218,11 +219,10 @@ function PrivateKey({ keyInfo, readOnly, isShown, isReplacing, onReplacing, onSe
     if (r.ok) { setProblem(null); setRevealed(r.privateKey); }
     else setProblem(tr(r.error === 'locked' ? 'Nie można odczytać klucza na tym komputerze' : 'Klucz przypisany do hosta nie istnieje'));
   };
-  const copy = (): void => {
-    if (revealed === null) return;
-    window.mc.clipboardWriteSecret(revealed)
-      .then((ok) => { if (ok) toast(tr('Skopiowano klucz prywatny')); else throw new Error('refused'); })
-      .catch(() => toast(tr('Nie udało się skopiować klucza prywatnego'), 'error'));
+  const copy = async (): Promise<boolean> => {
+    const isDone = revealed !== null && await window.mc.clipboardWriteSecret(revealed).catch(() => false);
+    if (!isDone) toast(tr('Nie udało się skopiować klucza prywatnego'), 'error');
+    return isDone;
   };
   const cancelReplace = (): void => { onReplacing(false); setText(''); setPassphrase(''); setSavePassphrase(false); };
   const replace = async (): Promise<void> => {
@@ -271,7 +271,7 @@ function PrivateKey({ keyInfo, readOnly, isShown, isReplacing, onReplacing, onSe
           <span className="ui-field__hint">{tr('Klucz zniknie z ekranu po 2 minutach, a skopiowany klucz zniknie ze schowka po minucie.')}</span>
           <div className="ssh-buttons">
             <Button testId="ssh-hide" onClick={() => setRevealed(null)}>{tr('Ukryj klucz')}</Button>
-            <Button onClick={copy}>{tr('Kopiuj')}</Button>
+            <CopyButton text={copy} />
           </div>
         </div>
       )}

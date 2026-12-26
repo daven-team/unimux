@@ -26,7 +26,7 @@ const KEPT_RUNS: usize = 20;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_SENT: &str = "Nie udało się wysłać polecenia do agenta.";
-const TURN_FAILED: &str = "Tura agenta nie powiodła się.";
+const TURN_FAILED: &str = "Agent nie dokończył pracy.";
 const TURN_LOST: &str = "Praca agenta została dwa razy przerwana zamknięciem unimux.";
 /// [`WorkflowDeps::start_prompt`] answers this when automation was paused before the prompt was sent.
 pub const PAUSED: &str = "Automatyzacja jest wstrzymana.";

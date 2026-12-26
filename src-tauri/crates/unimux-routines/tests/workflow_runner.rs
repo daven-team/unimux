@@ -977,7 +977,7 @@ async fn a_failed_run_says_too_that_it_is_not_saved_and_the_app_hears_when_it_is
     std::fs::rename(&away, &runs).unwrap();
     d.errors.lock().clear();
     waiting_run(&r, "next", approval("a", "ok?")).await;
-    let own = Some("Tura agenta nie powiodła się.".to_string());
+    let own = Some("Agent nie dokończył pracy.".to_string());
     assert_eq!(d.errors.lock()[0], (id.clone(), own.clone()));
     assert_eq!(runner_in(&runs).0.runs(Some("f"))[0].error, own);
 }

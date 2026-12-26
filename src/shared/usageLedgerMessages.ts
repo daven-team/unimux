@@ -21,13 +21,7 @@ export const usageLedgerMessages = {
     "Lecture de l'historique : {done} fichiers sur {total}",
     'A ler o histórico: {done} de {total} ficheiros',
   ],
-  'Niektóre tury dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.': [
-    'Some turns of {providers} have no token data; the totals do not include them.',
-    'Einige Durchläufe von {providers} haben keine Token-Daten; die Summen enthalten sie nicht.',
-    'Algunos turnos de {providers} no tienen datos de tokens; los totales no los incluyen.',
-    "Certains tours de {providers} n'ont pas de données de tokens ; les totaux ne les incluent pas.",
-    'Alguns turnos de {providers} não têm dados de tokens; os totais não os incluem.',
-  ],
+  'Niektóre odpowiedzi dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.': ['Some answers of {providers} have no token data; the totals do not include them.', 'Einige Antworten von {providers} haben keine Token-Daten; die Summen enthalten sie nicht.', 'Algunas respuestas de {providers} no tienen datos de tokens; los totales no las incluyen.', 'Certaines réponses de {providers} n’ont pas de données de tokens ; les totaux ne les incluent pas.', 'Algumas respostas de {providers} não têm dados de tokens; os totais não as incluem.'],
   'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.': [
     'Some models have no price ({models}); the cost does not include them.',
     'Einige Modelle haben keinen Preis ({models}); die Kosten enthalten sie nicht.',
@@ -76,7 +70,6 @@ export const usageLedgerMessages = {
   'Tygodniowo': ['Weekly', 'Wöchentlich', 'Por semana', 'Par semaine', 'Por semana'],
   'Użycie według': ['Usage by', 'Nutzung nach', 'Uso por', 'Utilisation par', 'Uso por'],
   'Konto': ['Account', 'Konto', 'Cuenta', 'Compte', 'Conta'],
-  'Rola': ['Role', 'Rolle', 'Rol', 'Rôle', 'Papel'],
   'Dzień': ['Day', 'Tag', 'Día', 'Jour', 'Dia'],
   'Tydzień': ['Week', 'Woche', 'Semana', 'Semaine', 'Semana'],
   'Udział': ['Share', 'Anteil', 'Proporción', 'Part', 'Percentagem'],

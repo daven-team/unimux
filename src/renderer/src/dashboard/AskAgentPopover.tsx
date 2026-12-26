@@ -39,7 +39,7 @@ export function AskAgentPopover({ item, anchor, onClose }: { item: Card | Page; 
 
   return (
     <Popover open anchor={anchor} onClose={cancel} placement="bottom-end" ariaLabel={tr(isPage(item) ? 'Poproś agenta o zmianę strony' : 'Poproś agenta o zmianę')} testId="dashboard-ask" className="dash-ask">
-      <Field label={tr('Co zmienić?')} hint={tr('Prośba pojawi się u agenta gotowa do wysłania.')}>
+      <Field label={tr('Co zmienić?')}>
         <Textarea
           ref={field}
           value={text}

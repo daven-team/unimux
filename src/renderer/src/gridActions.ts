@@ -61,7 +61,7 @@ export async function restartGridAgents(projectId: string, tabId: string): Promi
   if (!ids.length) return;
   const working = workingCells(ids);
   if (working.length) {
-    const body = tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', {
+    const body = tr('Pracujący agenci ({count}): {names}. Ich praca zostanie przerwana.', {
       count: working.length, names: namesList(working.map((w) => w.label)),
     });
     const choice = await askChoice(tr('Zrestartować agentów, którzy pracują?'), body, [

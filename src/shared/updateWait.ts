@@ -182,7 +182,7 @@ export function updateWorkGroups(w: UpdateWork, graceMs = ASK_GRACE_MS): UpdateW
   const add = (key: string, title: MessageKey, count: number, names: string[], note: MessageKey, tone: GroupTone, params: MessageParams = {}) => {
     out.push({ key, title: { key: title, params: { count } }, names, note: { key: note, params }, tone });
   };
-  if (w.working.length) add('working', 'Agenci w trakcie tury ({count})', w.working.length, w.working.map((a) => a.label), 'Poczekam, aż skończą. „Zaktualizuj teraz” przerwie ich bieżącą turę.', 'wait');
+  if (w.working.length) add('working', 'Pracujący agenci ({count})', w.working.length, w.working.map((a) => a.label), '„Zaktualizuj teraz” przerwie ich pracę.', 'wait');
   if (w.asking.length) {
     add('asking', 'Agenci czekający na Twoją odpowiedź ({count})', w.asking.length, w.asking.map((a) => a.label),
       'Poczekam na Twoją odpowiedź najwyżej {minutes} min, potem aktualizacja przerwie ich pytanie.', 'wait', { minutes: Math.max(1, Math.round(graceMs / 60_000)) });

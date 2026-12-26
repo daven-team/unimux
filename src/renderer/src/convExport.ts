@@ -61,7 +61,7 @@ export async function saveExportToFile(data: ConvExportData, markdown: string): 
 
 export function copyExport(markdown: string): void {
   window.mc.clipboardWrite(markdown);
-  toast(tr('Skopiowano rozmowę jako Markdown ({count} znaków).', { count: markdown.length.toLocaleString() }));
+  toast(tr('Skopiowano'));
 }
 
 /** A note named after the conversation; a very long one is cut to what a note holds (with a line saying so). False at the note limit. */

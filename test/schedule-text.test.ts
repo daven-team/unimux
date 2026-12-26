@@ -24,7 +24,7 @@ describe('schedule text', () => {
     expect(runReason({ status: 'skipped', reason: 'overlap' })).toBe('Poprzednie uruchomienie jeszcze trwało.');
     expect(runReason({ status: 'failed', reason: 'Agent mode is off.' })).toBe('Tryb Agent jest wyłączony.');
     expect(runReason({ status: 'failed', reason: 'spawn EIO' })).toBe('spawn EIO');
-    expect(runReason({ status: 'failed' })).toBe('Tura agenta nie powiodła się.');
+    expect(runReason({ status: 'failed' })).toBe('Agent nie dokończył pracy.');
     expect(runReason({ status: 'completed' })).toBeNull();
   });
 });

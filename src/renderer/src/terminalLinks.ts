@@ -17,7 +17,7 @@ export const confirmTerminalLink = createTerminalLinkOpener({
     ], tr('Nie pytaj więcej o ten adres'), { url: address });
     if (value === 'copy') {
       window.mc.clipboardWrite(address);
-      toast(tr('Skopiowano link.'));
+      toast(tr('Skopiowano'));
       return false;
     }
     const host = linkHost(address);

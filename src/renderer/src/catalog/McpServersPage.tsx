@@ -570,7 +570,7 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
       <Callout tone="info">{tr('Agent może odczytać zmienne środowiskowe swojego procesu, także sekrety tych serwerów.')}</Callout>
       <SettingsRowSection rowId="list">
         {servers.length === 0
-          ? <EmptyState icon="server" title={tr('Nie masz jeszcze własnych narzędzi')} description={tr('Dodaj serwer albo zaimportuj go z Claude Code, z projektu lub z Codex.')} testId="mcp-servers-empty" />
+          ? <EmptyState icon="server" title={tr('Nie masz jeszcze własnych narzędzi')} testId="mcp-servers-empty" />
           : (
             <Card padding="none">
               <PanelList ariaLabel={tr('Własne narzędzia')}>

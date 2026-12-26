@@ -45,5 +45,4 @@ export const teamCalmMessages = {
   'Agenci kończą zadania ({count})': ['Agents finishing tasks ({count})', 'Agenten beenden Aufgaben ({count})', 'Agentes terminando tareas ({count})', 'Agents qui terminent des tâches ({count})', 'Agentes a terminar tarefas ({count})'],
   // What an agent did for its tokens.
   'Prowadzi': ['Leads', 'Leitet', 'Dirige', 'Dirige', 'Coordena'],
-  'Wykonuje zadania': ['Does tasks', 'Erledigt Aufgaben', 'Hace tareas', 'Fait des tâches', 'Faz tarefas'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

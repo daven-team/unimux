@@ -258,7 +258,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }
       window.mc.clipboardWrite(statusLog.toText());
-      toast(tr('Skopiowano dziennik statusów. Wpisów: {count}', { count: statusLog.size }));
+      toast(tr('Skopiowano'));
     } });
 
     // Redis connections (1.0.0): the keys, the console, Pub/Sub and the server views of each saved connection.

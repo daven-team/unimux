@@ -20,8 +20,8 @@ describe('conductor channel', () => {
     const of = (text: string) => [taskReason(text, (key, params) => translate('pl', key, params)), taskReason(text, (key, params) => translate('en', key, params))];
     expect(of('The turn was interrupted.')).toEqual(['Praca agenta została przerwana.', 'The agent’s work was interrupted.']);
     expect(of('Not started: sign in')).toEqual(['Nie uruchomiono: sign in', 'Not started: sign in']);
-    expect(of('The turn failed: out of tokens')[0]).toBe('Tura agenta nie powiodła się: out of tokens');
-    expect(of('The turn failed:')[0]).toBe('Tura agenta nie powiodła się.');
+    expect(of('The turn failed: out of tokens')[0]).toBe('Agent nie dokończył pracy: out of tokens');
+    expect(of('The turn failed:')[0]).toBe('Agent nie dokończył pracy.');
     expect(of('constructor')).toEqual(['constructor', 'constructor']);
     const rust = ['unimux-app/src/orchestration/conductor.rs', 'unimux-mcp/src/service/mod.rs'].map((file) => readFileSync(`src-tauri/crates/${file}`, 'utf8')).join('\n');
     for (const text of [...Object.keys(TASK_REASONS), ...Object.keys(TASK_REASON_STARTS)]) expect(rust, text).toContain(`"${text}`);

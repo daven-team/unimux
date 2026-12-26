@@ -300,7 +300,7 @@ describe('a task that does not move', () => {
         const question = store.getUi().dialog;
         if (status === 'ready') expect([question, restartAgentWithTasks.mock.calls.length]).toEqual([null, 1]);
         else {
-          expect([question.body, restartAgentWithTasks.mock.calls.length], status).toEqual(['Pracujący agenci (1): API. Ich bieżąca tura zostanie przerwana.', 0]);
+          expect([question.body, restartAgentWithTasks.mock.calls.length], status).toEqual(['Pracujący agenci (1): API. Ich praca zostanie przerwana.', 0]);
           await act(async () => { question.onChoose(null); });
           expect(restartAgentWithTasks, status).not.toHaveBeenCalled();
           await click(get('team-deaf-restart')!);

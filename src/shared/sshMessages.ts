@@ -98,7 +98,6 @@ export const sshMessages = {
   'Hasła się różnią': ['Passphrases do not match', 'Die Passphrasen stimmen nicht überein', 'Las frases de contraseña no coinciden', 'Les phrases secrètes ne correspondent pas', 'As frases-passe não coincidem'],
   'Zapisz hasło klucza': ['Save key passphrase', 'Passphrase des Schlüssels speichern', 'Guardar la frase de contraseña', 'Enregistrer la phrase secrète', 'Guardar a frase-passe'],
   'Kopiuj klucz publiczny': ['Copy public key', 'Öffentlichen Schlüssel kopieren', 'Copiar clave pública', 'Copier la clé publique', 'Copiar chave pública'],
-  'Skopiowano klucz publiczny': ['Public key copied', 'Öffentlicher Schlüssel kopiert', 'Clave pública copiada', 'Clé publique copiée', 'Chave pública copiada'],
   'Usuń klucz': ['Delete key', 'Schlüssel löschen', 'Eliminar clave', 'Supprimer la clé', 'Eliminar chave'],
   'Usunąć klucz {name}?': ['Delete key {name}?', 'Schlüssel {name} löschen?', '¿Eliminar la clave {name}?', 'Supprimer la clé {name} ?', 'Eliminar a chave {name}?'],
   'Klucz jest używany przez {count} hostów. Usunąć go?': ['The key is used by {count} hosts. Delete it?', 'Der Schlüssel wird von {count} Hosts verwendet. Löschen?', 'La clave la usan {count} hosts. ¿Eliminarla?', 'La clé est utilisée par {count} hôtes. La supprimer ?', 'A chave é usada por {count} anfitriões. Eliminá-la?'],

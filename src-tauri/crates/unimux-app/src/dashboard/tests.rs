@@ -364,7 +364,7 @@ async fn a_routine_is_called_by_its_name() {
     assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &owner), "Daily report");
     // Nobody can tell its name any more: the user does not read an ID.
     assert!(service.remove(&routine.id));
-    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &owner), "Deleted routine");
+    assert_eq!(actor::owner_label(&rig.ctx, OwnerKind::Thread, &owner), "Deleted automation");
     rig.ctx.saver.stop();
 }
 

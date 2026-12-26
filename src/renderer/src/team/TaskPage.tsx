@@ -3,6 +3,7 @@ import { isClosedTask, taskPrompt, type AgentTask } from '../../../shared/automa
 import { taskReason } from '../../../shared/conductor';
 import { openPrerequisites, reassignInput, resultText, type StuckAgent } from '../../../shared/teamPanel';
 import { focusCell } from '../actions';
+import { CopyButton } from '../components/CopyButton';
 import { Button } from '../ui/Button';
 import type { MenuItem } from '../ui/types';
 import { Age, clock, DeafAgent, doingOf, DownAgent, Mark, Name, Page, State, taskTime } from './parts';
@@ -18,7 +19,7 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
   const { result } = task;
   const isWaiting = isOpen && task.delivery === 'pending';
   const more: MenuItem[] = [
-    { id: 'copy-prompt', label: tr('Kopiuj treść'), testId: 'team-copy-prompt', onSelect: () => team.copy(isOpen ? taskPrompt(task) : task.prompt, 'Skopiowano. Wklej do wybranego agenta.') },
+    { id: 'copy-prompt', label: tr('Kopiuj treść'), testId: 'team-copy-prompt', onSelect: () => team.copy(isOpen ? taskPrompt(task) : task.prompt) },
     ...(isWaiting ? [{ id: 'deliver', label: tr('Wyślij ponownie'), testId: 'team-deliver', disabled: busy || paused, onSelect: () => void team.run('deliver_task', { taskId: task.id }) }] : []),
     ...(!isOpen && agent?.cell.role ? [{ id: 'again', label: tr('Przydziel ponownie'), testId: 'team-assign-again', disabled: busy || paused, onSelect: () => void team.run('create_task', reassignInput(task)) }] : []),
     ...(isOpen ? [{ separator: true as const }, { id: 'cancel', label: tr('Anuluj zadanie'), testId: 'team-cancel', danger: true, disabled: busy, onSelect: () => void team.cancel([task.id]) }] : []),
@@ -39,7 +40,7 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
         {(agent || result) && (
           <div className="team-actions">
             {agent && <Button size="sm" testId="team-show-agent" onClick={() => focusCell(task.cellId)}>{tr('Pokaż agenta')}</Button>}
-            {result && <Button size="sm" icon="copy" testId="team-copy-result" onClick={() => team.copy(resultText(result), 'Skopiowano wynik.')}>{tr('Kopiuj wynik')}</Button>}
+            {result && <CopyButton size="sm" icon="copy" testId="team-copy-result" text={resultText(result)}>{tr('Kopiuj wynik')}</CopyButton>}
           </div>
         )}
         {before.length > 0 && (

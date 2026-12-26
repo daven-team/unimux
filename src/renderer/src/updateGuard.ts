@@ -126,9 +126,9 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
     const blockers = updateBlockers(work, now, now);
     // What is kept over the restart (drafts, staged edits, paused queues) needs no answer.
     if (!blockers.length) { startUpdate(); return; }
-    const intro = tr('Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.');
+    const intro = tr('unimux zamknie się i uruchomi w nowej wersji. Rozmowy wrócą, ale przerwana praca agentów przepadnie.');
     const choice = await askChoice(tr('Aktualizacja przerwie pracę w toku'), intro, [
-      { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
+      { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa pracę agentów i wszystko inne w toku') },
       { label: tr('Zaktualizuj, gdy skończą'), value: 'wait', primary: true },
     ], { groups: groupsOf(work) });
     if (choice === 'now') startUpdate();
@@ -139,9 +139,9 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
 /** A click on the waiting update: what it still waits for, with "update now" and "do not update". */
 async function askAboutWaiting(): Promise<void> {
   const work = await currentUpdateWork();
-  const choice = await askChoice(tr('Aktualizacja czeka na koniec pracy'), tr('Aktualizacja zacznie się sama, gdy nic nie będzie w toku. Możesz dalej pracować i wysyłać prompty.'), [
+  const choice = await askChoice(tr('Aktualizacja czeka na koniec pracy'), tr('Aktualizacja zacznie się sama, gdy nic nie będzie w toku.'), [
     { label: tr('Nie aktualizuj'), value: 'cancel' },
-    { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
+    { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa pracę agentów i wszystko inne w toku') },
   ], { groups: groupsOf(work), cancelLabel: tr('Czekaj dalej') });
   if (!useUpdateWait.getState().pending) return;
   if (choice === 'now') startUpdate();

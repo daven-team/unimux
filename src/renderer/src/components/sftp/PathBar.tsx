@@ -174,7 +174,7 @@ export function PathBar(p: PathBarProps) {
     if (handled) e.preventDefault();
   };
 
-  const copy = () => { if (copyable) { window.mc.clipboardWrite(shown); toast(tr('Skopiowano ścieżkę'), 'info'); } };
+  const copy = () => { if (copyable) { window.mc.clipboardWrite(shown); toast(tr('Skopiowano'), 'info'); } };
   const barMenu = (x: number, y: number) => openMenu(x, y, [
     { id: 'edit', label: tr('Edytuj ścieżkę'), icon: 'edit', shortcut: editKey, onSelect: () => p.onEditing(true) },
     { id: 'copy', label: tr('Kopiuj ścieżkę'), icon: 'copy', disabled: !copyable, onSelect: copy },

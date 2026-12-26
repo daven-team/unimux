@@ -321,7 +321,7 @@ export async function pasteInto(projectId: string, directory: string): Promise<v
   const clip = get().clipboard;
   // When something else was copied to the text clipboard since, there is nothing of ours to paste.
   const current = clip ? await window.mc.clipboardRead().catch(() => clip.text) : '';
-  if (!clip || clip.projectId !== projectId || !clip.paths.length || current !== clip.text) { toast(tr('Nie ma czego wkleić.')); return; }
+  if (!clip || clip.projectId !== projectId || !clip.paths.length || current !== clip.text) return;
   const done = await transferEntries({ projectId, kind: clip.mode === 'cut' ? 'move' : 'copy', paths: clip.paths, destination: directory });
   if (clip.mode === 'cut' && done.length) set({ clipboard: null });
 }
@@ -338,7 +338,7 @@ export async function undoLast(projectId: string): Promise<void> {
   const stack = get().undo;
   let index = -1;
   for (let i = stack.length - 1; i >= 0; i--) if (stack[i].projectId === projectId) { index = i; break; }
-  if (index < 0) { toast(tr('Nie ma czego cofnąć.')); return; }
+  if (index < 0) return;
   const entry = stack[index];
   set({ undo: stack.filter((_, i) => i !== index) });
   if ('gone' in entry) {

@@ -866,7 +866,7 @@ export async function removeProject(projectId: string): Promise<void> {
     tr('Usunąć projekt „{name}” z listy?', { name: p.name }),
     tr('Folder na dysku zostaje nietknięty.') + (live ? ' ' + tr('Zamkniętych zostanie {count} terminali.', { count: live }) : '')
       + (aiItems ? ' ' + tr('Zadania i wiadomości agentów tego projektu zostaną usunięte.') : '')
-      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
+      + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich praca zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
       + (waiting.length ? '\n\n' + tr('Czekające przepływy pracy ({count}): {names}. Zostaną anulowane.', { count: waiting.length, names: namesList(waiting) }) : ''),
     [{ label: tr("Usuń z listy"), value: 'yes', danger: true }],
   );

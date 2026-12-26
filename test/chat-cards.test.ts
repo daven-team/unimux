@@ -351,7 +351,7 @@ describe('chat cards', () => {
     await click(button('Copy diagnostics'));
     expect(diagnostics).toHaveBeenCalledWith('t');
     expect(clipboardWrite).toHaveBeenCalledWith('report');
-    expect(toastRows().map((r: { text: string }) => r.text)).toEqual(['Diagnostics copied']);
+    expect(toastRows().map((r: { text: string }) => r.text)).toEqual(['Copied']);
     diagnostics.mockRejectedValueOnce(new Error('gone'));
     await click(button('Copy diagnostics'));
     expect(toastRows().map((r: { tone: string }) => r.tone)).toEqual(['neutral', 'danger']);

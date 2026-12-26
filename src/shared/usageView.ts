@@ -23,7 +23,7 @@ export type UsageFilterOptions = { providers: UsageFilterOption[]; projects: Usa
 export type UsageFilterDim = 'provider' | 'project' | 'agent';
 
 /** The breakdown tables, in the order of their tabs: the first three always, the others after "Więcej podziałów". */
-export const USAGE_DIMS = ['model', 'project', 'agent', 'provider', 'account', 'role', 'day'] as const;
+export const USAGE_DIMS = ['model', 'project', 'agent', 'provider', 'account', 'day'] as const;
 export type UsageDim = (typeof USAGE_DIMS)[number];
 export const MAIN_USAGE_DIMS: readonly UsageDim[] = USAGE_DIMS.slice(0, 3);
 
@@ -171,7 +171,7 @@ export function historyNote({ backfill: { running, filesDone, filesTotal } }: Le
 /** What the sums leave out: turns without token data, models without a price and plans without a price. */
 export function usageGaps(report: UsageReport, providerName: (id: string) => string, modelName: (id: string) => string = (id) => id): UsageNote[] {
   const out: UsageNote[] = [];
-  if (report.missingUsage.length) out.push({ key: 'Niektóre tury dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.', params: { providers: unique(report.missingUsage.map((m) => providerName(m.provider))) } });
+  if (report.missingUsage.length) out.push({ key: 'Niektóre odpowiedzi dostawców {providers} nie mają danych o tokenach; sumy ich nie obejmują.', params: { providers: unique(report.missingUsage.map((m) => providerName(m.provider))) } });
   if (report.unpriced.length) out.push({ key: 'Niektóre modele nie mają cen ({models}); koszt ich nie obejmuje.', params: { models: unique(report.unpriced.map((u) => modelName(u.model))) } });
   if (report.unknownPlans?.length) out.push({ key: 'Nie wiadomo, ile kosztuje plan {providers}, więc oszczędność i wartość za 1 $ go nie obejmują.', params: { providers: unique(report.unknownPlans.map(providerName)) } });
   return out;
@@ -261,7 +261,7 @@ function dayRows(report: UsageReport): Omit<BreakdownRow, 'label'>[] {
 
 /** The rows of one breakdown for the counted metric; the share is `null` for a row whose cost is not known. */
 function dimRows(report: UsageReport, dim: UsageDim, metric: UsageMetric): DimRow[] {
-  const breakdowns = { model: report.byModel, provider: report.byProvider, project: report.byProject, agent: report.byAgent, account: report.byAccount, role: report.byRole };
+  const breakdowns = { model: report.byModel, provider: report.byProvider, project: report.byProject, agent: report.byAgent, account: report.byAccount };
   const rows = dim === 'day' ? dayRows(report) : breakdowns[dim];
   if (metric === 'cost') return rows.map((row) => ({ ...row, share: row.usd === null ? null : row.share }));
   // Not every record has an agent or an account, so their rows are a part of the whole period; the others add up to it.

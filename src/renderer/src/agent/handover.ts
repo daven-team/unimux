@@ -54,7 +54,7 @@ export async function openInTerminal(thread: ChatThread): Promise<void> {
       if (result.code !== 'busy') return complain(result);
       if (!waits) {
         const choice = await askChoice(tr('Agent pracuje'), shownTitle(thread) || nameOfAgent(thread.agentRef), [
-          { label: tr('Poczekaj do końca tury'), value: 'wait', primary: true },
+          { label: tr('Poczekaj, aż skończy'), value: 'wait', primary: true },
           { label: tr('Przerwij teraz'), value: 'interrupt', danger: true },
         ]);
         if (choice === null || !isCurrent()) return;

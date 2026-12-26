@@ -94,5 +94,5 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
 /** Why a run did not end well, for `errorText`; `null` when there is nothing to tell. */
 export function runReason({ status, reason }: Pick<RoutineRun, 'status' | 'reason'>): string | null {
   if (reason) return Object.hasOwn(REASONS, reason) ? REASONS[reason] : reason;
-  return status === 'failed' ? 'Tura agenta nie powiodła się.' satisfies MessageKey : null;
+  return status === 'failed' ? 'Agent nie dokończył pracy.' satisfies MessageKey : null;
 }

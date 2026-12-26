@@ -8,8 +8,7 @@ import { activeProject, activeTab } from '../../shared/state';
 import type { AppState } from '../../shared/types';
 import { nextMark, normalizeWaitMark, sameMark, saysLess, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
-import { tr } from './i18n';
-import { getS, getUi, setUi, toast, useStore } from './store';
+import { getS, getUi, setUi, useStore } from './store';
 import { detachedId } from './windowRole';
 import { isWindowShown, onWindowShown } from './windowShown';
 // The card flash: every window (a detached one too) needs it.
@@ -203,6 +202,6 @@ export function stepToWaiting(dir: 1 | -1): void {
   // A muted cell counts nowhere, so it is no stop on the way either.
   const list = currentWaiting().filter((entry) => !entry.muted);
   const target = cursor ? stepWaiting(list, cursor, dir, cursorSince, cursorOrder) : stepWaiting(list, getUi().focusedCellId, dir);
-  if (!target) { toast(tr('Nic na Ciebie nie czeka.')); return; }
+  if (!target) return;
   revealWaiting(target);
 }
