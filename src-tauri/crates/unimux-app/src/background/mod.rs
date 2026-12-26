@@ -11,6 +11,7 @@
 pub mod awake;
 pub mod graphics;
 pub mod system;
+#[cfg_attr(not(windows), allow(dead_code, reason = "the icon is Windows only"))]
 pub mod tray;
 
 use std::sync::Arc;
@@ -430,6 +431,7 @@ fn update_icon(ctx: &Arc<AppContext>) -> bool {
 }
 
 /// An entry of the menu was chosen.
+#[cfg_attr(not(windows), allow(dead_code, reason = "the icon is Windows only"))]
 pub fn chosen(ctx: &Arc<AppContext>, id: &str) {
     let switch = |part: &str, is_on: bool| {
         let (ctx, patch) = (ctx.clone(), json!({ part: { "on": if is_on { json!(false) } else { Value::Null } } }));
@@ -464,6 +466,7 @@ pub fn chosen(ctx: &Arc<AppContext>, id: &str) {
 }
 
 /// Who waits for the user longest: a chat, else a cell.
+#[cfg_attr(not(windows), allow(dead_code, reason = "the icon is Windows only"))]
 pub(crate) fn longest_waiting(ctx: &AppContext) -> Option<NoticeTarget> {
     use unimux_chat::attention::{Seen, ThreadState, of_thread};
     let threads = crate::chat_wiring::chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();

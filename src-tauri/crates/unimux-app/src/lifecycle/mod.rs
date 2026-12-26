@@ -64,6 +64,7 @@ pub enum QuitSource {
     /// once, like 1.1.4's closed window.
     WindowClose,
     /// The window of the event loop was closed, which only another program can (`taskkill`, an installer).
+    #[cfg_attr(not(windows), allow(dead_code, reason = "the window of the event loop is Windows only"))]
     Outside,
     /// `app.exit`, Cmd+Q, Dock Quit, the test bridge.
     Request,
