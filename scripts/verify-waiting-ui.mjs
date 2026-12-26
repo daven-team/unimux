@@ -4,8 +4,8 @@
 // (AskUserQuestion), one finishes its turn; in its grid "Recenzja" one turn fails on a rate limit and a muted cell finishes. The
 // checks: the one mark of each grid with its numbers, no group while the cells that ask are in front, the group with its count
 // once another project is, a click on a row (the cell in front keeps its place and is not counted), the next / previous shortcut
-// (also into the detached window), a permission asked in the detached window, and the palette. Screenshots go to argv[2]
-// (default: a temp dir).
+// (also into the detached window, never to a muted cell), a permission asked in the detached window (no row while that window
+// is in front, a row that is not counted while the cell is muted), and the palette. Screenshots go to argv[2] (default: a temp dir).
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -129,14 +129,15 @@ async function connect(match) {
     console.log(`     screenshot ${join(shots, `${name}.png`)}`);
   };
   // The page believes it has the focus (offscreen windows never get it): seen / unseen works as with a person at the screen.
-  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
-  return { ws, cdp, evaluate, until, shot };
+  const look = (enabled) => cdp('Emulation.setFocusEmulationEnabled', { enabled });
+  await look(true);
+  return { ws, cdp, evaluate, until, shot, look };
 }
 
 const store = 'window.__mc.useStore.getState()';
 const rows = `[...document.querySelectorAll(${js(ROW)})].map((r) => ({ cell: r.dataset.testid.slice('need-cell-'.length), name: r.querySelector(${js(tid('list-row-name'))})?.textContent, where: r.querySelector(${js(tid('list-row-name'))})?.title, what: r.querySelector(${js(tid('list-row-line'))})?.textContent, age: r.querySelector(${js(tid('list-row-time'))})?.textContent }))`;
-/** Every cell the shortcuts and the palette go through, the longest wait first: also the ones that only finished. */
-const waiting = `((st) => st.s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.flatMap((c) => { const w = st.ui.waits[c.id]; return w && (w.seenAt === undefined || ['permission', 'question', 'elicitation', 'input'].includes(w.kind)) ? [{ id: c.id, since: w.since }] : []; }))).sort((a, b) => a.since - b.since).map((w) => w.id))(${store})`;
+/** Every cell the shortcuts go through, the longest wait first: also the ones that only finished. A muted one is no stop. */
+const waiting = `((st) => st.s.projects.flatMap((p) => p.tabs.flatMap((t) => t.cells.flatMap((c) => { const w = st.ui.waits[c.id]; return w && !c.muted && (w.seenAt === undefined || ['permission', 'question', 'elicitation', 'input'].includes(w.kind)) ? [{ id: c.id, since: w.since }] : []; }))).sort((a, b) => a.since - b.since).map((w) => w.id))(${store})`;
 const pressStep = (app, dir) => (async () => {
   const k = dir > 0 ? { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 } : { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 };
   const modifiers = process.platform === 'darwin' ? 1 | 4 : 1 | 2; // Alt + Ctrl (Cmd on macOS)
@@ -158,7 +159,7 @@ try {
   await expectMark('project-item-p-atlas', '', 'the project whose grids are listed has no marks of its own');
 
   // Whatever asks in the grid in front is on screen already: no group and no count for it.
-  const badge = `document.querySelector(${js(`${tid('rail-tile-projects')} ${tid('rail-badge')}`)})?.textContent ?? null`;
+  const badge = `(document.querySelector(${js(`${tid('rail-tile-projects')} ${tid('rail-badge')}`)})?.textContent ?? null)`;
   check(await main.evaluate(`!document.querySelector(${js(tid('needs-group'))}) && ${badge} === null`), 'cells in front are not repeated above the projects');
 
   // Another project in front: the two that ask are above the projects, those that only finished are not.
@@ -217,19 +218,35 @@ try {
   side = await connect((url) => url.includes('detached='));
   await side.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
   await side.until(`document.querySelectorAll(${js(CELL)}).length === 2`, 'the detached grid');
-  // A new permission in the detached window reaches the main window's list.
   await side.until(`!!window.__mc.terminals.has('${ids.quiet}')`, 'detached terminal');
+  // The failed turn is read there, so only the other cell of that window is left for the step below.
+  await side.evaluate(`window.__mc.actions.focusCell('${ids.fail}')`);
+  await main.until(`!${waiting}.includes('${ids.fail}')`, 'the failed turn read in the detached window is over');
   await side.evaluate(`window.__mc.terminals.paste('${ids.quiet}', 'again', true)`);
-  await main.until(`(() => { const r = ${rows}.find((x) => x.cell === '${ids.quiet}'); return !!r?.what.endsWith('Czeka na zgodę: Edit'); })()`, 'the detached permission reaches the main list', 20000)
-    && check(true, 'a permission asked in the detached window shows above the projects');
-  await main.shot('03-detached-rows');
+  const quietRow = `${rows}.find((x) => x.cell === '${ids.quiet}')`;
+  // While that window is in front its cell is read there, so nothing repeats it; once the user leaves it, it is above the projects.
+  await main.until(`${store}.ui.waits['${ids.quiet}']?.kind === 'permission'`, 'the detached permission reaches the main window');
+  check(await main.evaluate(`${store}.ui.waits['${ids.quiet}'].inFront === true && !${quietRow}`), 'a permission in the detached window in front is not repeated above the projects');
   await side.shot('04-detached-window');
+  await side.look(false);
+  await main.until(`!!${quietRow}?.what.endsWith('Czeka na zgodę: Edit')`, 'the detached permission has its row in the main window')
+    && check(true, 'a permission asked in the detached window shows above the projects when that window is left');
+  check(await main.evaluate(badge) === null, 'a muted cell has its row and is not counted', await main.evaluate(badge));
+  await main.shot('03-detached-rows');
 
-  // The step goes into the detached window: it focuses the cell there.
+  // The step goes into the detached window: it focuses the cell there. A muted cell is no stop, until its alerts are on again.
+  const target = ids.quiet;
+  const muted = await cells();
+  check(!muted.includes(target), 'the muted cell is no stop');
+  await main.evaluate(`${store}.update((s) => ({ ...s, projects: s.projects.map((p) => ({ ...p, tabs: p.tabs.map((t) => ({ ...t, cells: t.cells.map((c) => (c.id === '${target}' ? { ...c, muted: undefined } : c)) })) })) }))`);
   const all = await cells();
+  check(all.includes(target), 'with its alerts on the cell is a stop again', JSON.stringify(all));
+  check(await main.evaluate(badge) === '1', 'and it is counted', await main.evaluate(badge));
   const detachedCells = new Set([ids.fail, ids.quiet]);
-  const target = all.find((id) => detachedCells.has(id) && !detachedCells.has(all[(all.indexOf(id) - 1 + all.length) % all.length]));
+  await side.evaluate(`window.__mc.actions.focusCell('${ids.fail}')`);
+  await side.until(`${store}.ui.focusedCellId === '${ids.fail}'`, 'another cell of the detached window has the focus', 3000);
   const before = all[(all.indexOf(target) - 1 + all.length) % all.length];
+  if (detachedCells.has(before)) throw new Error(`the cell before ${target} is in the detached window too: ${all.join(', ')}`);
   await main.evaluate(`window.__mc.actions.focusCell('${before}')`);
   await main.until(`${store}.ui.focusedCellId === '${before}'`, 'focus before the detached cell', 3000);
   await pressStep(main, 1);
