@@ -771,7 +771,7 @@ impl ProviderService {
 
     /// Who is known to be signed in (or out): Claude and Codex from their accounts, the others from their last sign-in,
     /// sign-out or status check (a sign-in also from before a restart), or because a secret one of their API key methods reads
-    /// (an endpoint: its key) is stored. An absent id is not known.
+    /// (an endpoint: its key) is stored. Claude also by a key or a cloud account of the user. An absent id is not known.
     fn signed_in(&self, state: &Value) -> BTreeMap<String, bool> {
         let mut out = self.sign_ins.known();
         if let Some(hub) = crate::commands::accounts::usage::existing() {
@@ -780,6 +780,9 @@ impl ProviderService {
         // In one call: it may read the file.
         let stored = self.vault.all_names();
         let names_of = |id: &str| stored.get(id).map(Vec::as_slice).unwrap_or_default();
+        if claude_needs_no_login(names_of("claude"), prefs_of(state, "claude"), &|name| std::env::var(name).ok()) {
+            out.insert("claude".to_string(), true);
+        }
         for d in registry().providers.iter().filter(|d| !is_claude_or_codex(&d.id)) {
             if !key_names(d, names_of(&d.id)).is_empty() {
                 out.insert(d.id.clone(), true);
@@ -851,6 +854,29 @@ impl ProviderService {
             log_tail: &[],
         }))
     }
+}
+
+/// With any of these Claude Code answers without a sign-in: a key or a token of the user, or their cloud account.
+const CLAUDE_WITHOUT_LOGIN: [&str; 6] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+];
+
+/// Whether what Claude Code gets from the vault (`secrets`: the names), the settings or the environment of the app stands in for
+/// a sign-in; a value of the settings counts before that of the environment ([`compose_spawn_env`]).
+fn claude_needs_no_login(secrets: &[String], prefs: Option<&Value>, app_env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let set = prefs.and_then(|p| p.get("env")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let value_of = |name: &str| {
+        let own = set.iter().rev().find(|item| item.get("name").and_then(Value::as_str) == Some(name));
+        own.and_then(|item| Some(item.get("value")?.as_str()?.to_string())).or_else(|| app_env(name)).unwrap_or_default()
+    };
+    CLAUDE_WITHOUT_LOGIN
+        .iter()
+        .any(|name| secrets.iter().any(|secret| secret == name) || !matches!(value_of(name).trim(), "" | "0" | "false"))
 }
 
 /// Those of `names` that the provider's API key methods read.
