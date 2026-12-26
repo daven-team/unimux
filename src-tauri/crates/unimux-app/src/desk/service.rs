@@ -457,7 +457,10 @@ mod run {
                 Some(Deed::Open(target)) => {
                     let ctx = ctx.clone();
                     // It asks the windows of the app, so not on this thread, which their events wait for.
-                    tauri::async_runtime::spawn_blocking(move || open_attention(&ctx, &target));
+                    tauri::async_runtime::spawn_blocking(move || match kind {
+                        Kind::Dock => super::super::small_chat::click_face(&ctx, &target),
+                        Kind::Island => open_attention(&ctx, &target),
+                    });
                 }
                 Some(Deed::Behave(patch)) => {
                     let _ = ctx.desk.store.set(&patch);

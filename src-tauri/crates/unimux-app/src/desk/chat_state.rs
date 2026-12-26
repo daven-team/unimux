@@ -86,6 +86,11 @@ fn agent_json(ctx: &AppContext, agent: &unimux_catalog::AgentEntry) -> Value {
     if agent.scope != unimux_catalog::AgentScope::Builtin && !agent.editable {
         out["broken"] = json!(true);
     }
+    // The file of a project never gets that much (`launch_parts` of the catalog).
+    let level = fields.and_then(|f| f.permission.as_deref());
+    if level == Some("full") && agent.scope != unimux_catalog::AgentScope::Project {
+        out["fullAccess"] = json!(true);
+    }
     out
 }
 
@@ -119,6 +124,22 @@ mod tests {
         assert!(agents.iter().any(|a| a["agentRef"] == "builtin:claude" && a["provider"] == "claude"), "{agents:?}");
         let providers = read["providers"].as_array().unwrap();
         assert!(providers.iter().all(|p| p["status"].is_string() && p["agentReady"].is_boolean()), "{providers:?}");
+        drop(dir);
+    }
+
+    #[test]
+    fn it_says_which_agents_do_everything_without_asking() {
+        let (dir, ctx, _router) = crate::cells::test_ctx_with(Default::default(), json!({ "projects": [], "settings": {} }));
+        let agents = ctx.data_dir.join("agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        for (name, level) in [("free", "full"), ("asks", "ask")] {
+            let text = format!("---\nname: {name}\ndescription: d\nunimux:\n  permission: {level}\n---\nBody\n");
+            std::fs::write(agents.join(format!("{name}.md")), text).unwrap();
+        }
+        let read = read(&ctx);
+        let agent = |name: &str| read["agents"].as_array().unwrap().iter().find(|a| a["agentRef"] == name).unwrap().clone();
+        assert_eq!(agent("unimux:free")["fullAccess"], json!(true));
+        assert!(agent("unimux:asks").get("fullAccess").is_none());
         drop(dir);
     }
 

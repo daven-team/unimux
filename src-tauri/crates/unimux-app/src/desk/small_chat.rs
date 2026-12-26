@@ -5,7 +5,7 @@
 //! (`desk:chatSays`). Closed it is only hidden, so the next opening shows at once; after [`KEPT`] it is gone.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -56,15 +56,28 @@ struct State {
     size: Option<(f64, f64)>,
     /// The window that had the keyboard before, as a number.
     before: isize,
+    /// The last click on a face and when what it asked for was done, while nothing else opened or closed the window.
+    clicked: Option<(NoticeTarget, Instant)>,
 }
 
-/// What a click on a face does.
+/// Who asks for a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Whoever says that something waits (the island, a notification, the tray): the chat is there afterwards, always.
+    Show,
+    /// A face of the dock: a click on the one whose chat is in front closes it.
+    Face,
+}
+
+/// What such a wish does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Click {
     Open,
     /// It is open and shows something else, or lies behind other windows; a pinned one stays where it is.
     Change,
     Close,
+    /// The second click of a double click: the first one did it.
+    Nothing,
 }
 
 /// The same chat, or an empty one with the same agent.
@@ -76,12 +89,24 @@ fn is_same(a: &NoticeTarget, b: &NoticeTarget) -> bool {
 }
 
 impl State {
-    fn click(&self, target: &NoticeTarget) -> Click {
+    /// `at`: when the user clicked. `twice`: within this time two clicks are a double click.
+    fn click(&self, target: &NoticeTarget, ask: Ask, at: Instant, twice: Duration) -> Click {
+        // Counted from the end of the first one, which may have built the window: the user saw nothing before.
+        let is_second = |(clicked, done): &(NoticeTarget, Instant)| is_same(clicked, target) && at < *done + twice;
+        if ask == Ask::Face && self.clicked.as_ref().is_some_and(is_second) {
+            return Click::Nothing;
+        }
         if !self.is_open {
             return Click::Open;
         }
         let is_shown = self.target.as_ref().is_some_and(|shown| is_same(shown, target));
-        if is_shown && self.has_keys { Click::Close } else { Click::Change }
+        if ask == Ask::Face && is_shown && self.has_keys { Click::Close } else { Click::Change }
+    }
+
+    /// The size to open with. `live`: that of the window while it is open, which the user may have changed just now.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn size(&self, live: Option<(f64, f64)>) -> (f64, f64) {
+        live.or(self.size).unwrap_or(SIZE)
     }
 
     /// Whether a click elsewhere closes it.
@@ -125,7 +150,16 @@ pub fn is_for_it(ctx: &AppContext, target: &NoticeTarget) -> bool {
 /// Opens what waits: a chat in the small chat when it fits there, everything else in the main window. Not on the UI thread: it
 /// may build the window.
 pub fn open_attention(ctx: &Arc<AppContext>, target: &NoticeTarget) {
-    if is_for_it(ctx, target) && open(ctx, target) {
+    ask(ctx, target, Ask::Show);
+}
+
+/// The same for a click on a face of the dock, which also closes the chat it opened.
+pub fn click_face(ctx: &Arc<AppContext>, target: &NoticeTarget) {
+    ask(ctx, target, Ask::Face);
+}
+
+fn ask(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: Ask) {
+    if is_for_it(ctx, target) && open(ctx, target, ask) {
         return;
     }
     if let Some(os) = ctx.os.get() {
@@ -227,6 +261,7 @@ impl SmallChat {
         // Until its page says more: what was typed for another chat is kept there.
         state.is_busy = false;
         state.target = Some(target.clone());
+        state.clicked = None;
     }
 
     /// The round that begins with this closing; `None`: it was closed already.
@@ -236,8 +271,15 @@ impl SmallChat {
             return None;
         }
         (state.is_pinned, state.is_busy, state.has_keys) = (false, false, false);
+        state.clicked = None;
         state.round += 1;
         Some(state.round)
+    }
+
+    /// What a click on a face asked for is done: from now on the next one is another one after a while.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn clicked(&self, target: &NoticeTarget) {
+        self.state.lock().clicked = Some((target.clone(), Instant::now()));
     }
 
     /// Whether nobody opened it since `round`.
@@ -363,7 +405,7 @@ pub fn pin(ctx: &AppContext, agent_ref: &str, on: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open(_ctx: &Arc<AppContext>, _target: &NoticeTarget) -> bool {
+fn open(_ctx: &Arc<AppContext>, _target: &NoticeTarget, _ask: Ask) -> bool {
     false
 }
 
@@ -378,6 +420,7 @@ mod os {
     use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
     use windows::Win32::UI::WindowsAndMessaging::{
         GA_ROOTOWNER, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible,
         SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
@@ -424,6 +467,14 @@ mod os {
         unsafe { GetWindowRect(window, &mut rect) }.ok()?;
         let [x, y, right, bottom] = [rect.left, rect.top, rect.right, rect.bottom].map(f64::from);
         Some(Rect::new(x, y, right - x, bottom - y))
+    }
+
+    /// The size of the small chat as it is now, in DIP. On the UI thread.
+    fn size_of(window: HWND) -> Option<(f64, f64)> {
+        let rect = rect_of(window)?;
+        // SAFETY: a plain query.
+        let scale = f64::from(unsafe { GetDpiForWindow(window) }.max(1)) / 96.0;
+        Some((rect.width / scale, rect.height / scale))
     }
 
     /// What of a window on the desktop can be seen: its shape is smaller than the window. On the UI thread.
@@ -475,7 +526,8 @@ mod os {
         }
     }
 
-    pub(super) fn open(ctx: &Arc<AppContext>, target: &NoticeTarget) -> bool {
+    pub(super) fn open(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: Ask) -> bool {
+        let at = Instant::now();
         let Some(app) = ctx.app().cloned() else { return false };
         let chat = &ctx.desk.chat;
         let _one = chat.opening.lock();
@@ -484,10 +536,17 @@ mod os {
         if !is_offscreen && app.get_webview_window(crate::windows::MAIN).is_some_and(|main| is_in_front(&main)) {
             return false;
         }
-        let click = chat.state.lock().click(target);
-        if click == Click::Close {
-            close(ctx, true);
-            return true;
+        // SAFETY: a plain query.
+        let twice = Duration::from_millis(unsafe { GetDoubleClickTime() }.into());
+        let click = chat.state.lock().click(target, ask, at, twice);
+        match click {
+            Click::Nothing => return true,
+            Click::Close => {
+                close(ctx, true);
+                chat.clicked(target);
+                return true;
+            }
+            Click::Open | Click::Change => {}
         }
         let window = match chat_window::ensure(&app, ctx) {
             Ok(window) => window,
@@ -496,19 +555,23 @@ mod os {
                 return false;
             }
         };
-        let (was_pinned, size) = {
+        let (was_open, was_pinned) = {
             let state = chat.state.lock();
-            (state.is_open && state.is_pinned, state.size.unwrap_or(SIZE))
+            (state.is_open, state.is_open && state.is_pinned)
         };
         if click == Click::Open {
             // SAFETY: a plain query.
             chat.state.lock().before = unsafe { GetForegroundWindow() }.0 as isize;
         }
         chat.opened(target);
-        let shown = window.clone();
+        // Before it comes to the front: no key that is meant for the program there reaches what it showed before.
+        tell(ctx, "window:shown", &json!([true]));
+        tell(ctx, "desk:chatOpen", &json!([target]));
+        let (shown, me) = (window.clone(), ctx.clone());
         on_ui(ctx, move || {
             let Some(hwnd) = handle(&shown) else { return };
             if !was_pinned {
+                let size = me.desk.chat.state.lock().size(size_of(hwnd).filter(|_| was_open));
                 place(hwnd, size, is_offscreen);
             }
             if is_offscreen {
@@ -525,8 +588,9 @@ mod os {
             state.news()
         };
         tell_watched(ctx, news);
-        tell(ctx, "window:shown", &json!([true]));
-        tell(ctx, "desk:chatOpen", &json!([target]));
+        if ask == Ask::Face {
+            chat.clicked(target);
+        }
         true
     }
 
@@ -541,9 +605,8 @@ mod os {
             let before = HWND(before as *mut _);
             // SAFETY: the live window on its thread; another one that is gone answers with an error.
             unsafe {
-                if let Some(rect) = rect_of(hwnd) {
-                    let scale = f64::from(GetDpiForWindow(hwnd).max(1)) / 96.0;
-                    ctx.desk.chat.state.lock().size = Some((rect.width / scale, rect.height / scale));
+                if let Some(size) = size_of(hwnd) {
+                    ctx.desk.chat.state.lock().size = Some(size);
                 }
                 // While this one is in front it may say who is next.
                 if gives_back && is_in_front(&window) && IsWindow(Some(before)).as_bool() && IsWindowVisible(before).as_bool() {
@@ -608,6 +671,8 @@ mod os {
 mod tests {
     use super::*;
 
+    const TWICE: Duration = Duration::from_millis(500);
+
     fn thread(id: &str) -> NoticeTarget {
         NoticeTarget::Thread { thread_id: id.into() }
     }
@@ -622,7 +687,7 @@ mod tests {
     #[test]
     fn a_second_click_on_a_face_closes_it_and_another_face_changes_it() {
         let chat = SmallChat::default();
-        let click = |target: &NoticeTarget| chat.state.lock().click(target);
+        let click = |target: &NoticeTarget| chat.state.lock().click(target, Ask::Face, Instant::now(), TWICE);
         assert_eq!(click(&thread("a")), Click::Open);
         chat.opened(&thread("a"));
         chat.state.lock().has_keys = true;
@@ -634,6 +699,58 @@ mod tests {
         assert_eq!(click(&thread("a")), Click::Change);
         chat.closed();
         assert_eq!(click(&thread("a")), Click::Open);
+    }
+
+    #[test]
+    fn a_double_click_on_a_face_is_one_click() {
+        let chat = SmallChat::default();
+        let face = |target: &NoticeTarget, after: u64| {
+            let at =
+                chat.state.lock().clicked.as_ref().map_or_else(Instant::now, |(_, done)| *done + Duration::from_millis(after));
+            chat.state.lock().click(target, Ask::Face, at, TWICE)
+        };
+        chat.opened(&thread("a"));
+        chat.state.lock().has_keys = true;
+        chat.clicked(&thread("a"));
+        assert_eq!(face(&thread("a"), 200), Click::Nothing, "it opened a moment ago");
+        assert_eq!(face(&thread("b"), 200), Click::Change, "another face is another click");
+        assert_eq!(face(&thread("a"), 600), Click::Close);
+        chat.closed();
+        chat.clicked(&thread("a"));
+        assert_eq!(face(&thread("a"), 200), Click::Nothing, "it closed a moment ago");
+        assert_eq!(face(&thread("a"), 600), Click::Open);
+    }
+
+    /// A click that came while the first one still built the window is the second one of two.
+    #[test]
+    fn a_click_during_the_building_of_the_window_does_not_close_it() {
+        let chat = SmallChat::default();
+        let at = Instant::now();
+        chat.opened(&thread("a"));
+        chat.state.lock().has_keys = true;
+        chat.clicked(&thread("a"));
+        assert_eq!(chat.state.lock().click(&thread("a"), Ask::Face, at, Duration::ZERO), Click::Nothing);
+    }
+
+    #[test]
+    fn who_says_that_something_waits_never_closes_it() {
+        let chat = SmallChat::default();
+        chat.opened(&thread("a"));
+        chat.state.lock().has_keys = true;
+        let show = || chat.state.lock().click(&thread("a"), Ask::Show, Instant::now(), TWICE);
+        assert_eq!(show(), Click::Change);
+        chat.closed();
+        chat.clicked(&thread("a"));
+        assert_eq!(show(), Click::Open, "also right after a click on the face closed it");
+    }
+
+    #[test]
+    fn it_keeps_the_size_the_user_gave_it() {
+        let mut state = State::default();
+        assert_eq!(state.size(None), SIZE);
+        state.size = Some((400.0, 600.0));
+        assert_eq!(state.size(None), (400.0, 600.0), "of the last time");
+        assert_eq!(state.size(Some((500.0, 700.0))), (500.0, 700.0), "made larger while it is open");
     }
 
     #[test]
