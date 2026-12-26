@@ -220,11 +220,18 @@ fn failed_turns_tell_limits_and_sign_in_from_the_rest() {
     assert_eq!(failed_with(json!({ "activeTurnNotSteerable": { "turnKind": "review" } })), FailKind::Provider);
     assert_eq!(kind(json!({ "message": "You've hit your usage limit." })), FailKind::Limit);
     assert_eq!(turn_end(json!({ "status": "completed", "error": null })), TurnStatus::Completed);
+    let refused = |error: Value| {
+        let status = turn_end(json!({ "status": "failed", "error": error }));
+        matches!(status, TurnStatus::Failed { kind: FailKind::Provider, model_refused: true, .. })
+    };
+    assert!(refused(json!({ "message": "m", "codexErrorInfo": "modelNotFound" })));
+    assert!(refused(json!({ "message": "The 'x' model is not supported when using Codex with a ChatGPT account." })));
+    assert!(!refused(json!({ "message": "m", "codexErrorInfo": "serverOverloaded" })));
 
     let mut m = mapper();
     m.on_notification("error", &json!({ "error": { "message": "gone", "codexErrorInfo": "unauthorized" }, "willRetry": false }));
     let ev = m.on_notification("turn/completed", &json!({ "turn": { "status": "failed", "error": null } }));
-    let status = TurnStatus::Failed { kind: FailKind::Auth, message: "gone".into() };
+    let status = TurnStatus::Failed { kind: FailKind::Auth, message: "gone".into(), model_refused: false };
     assert_eq!(ev, [ThreadEvent::TurnEnded { turn_id: no_turn(), status, duration_ms: 0 }]);
 }
 

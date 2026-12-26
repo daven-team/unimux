@@ -47,6 +47,7 @@ use crate::content::{Found, Keeper, Note};
 use crate::event::{
     Activity, ApprovalOutcome, ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody,
     MediaOrigin, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
+    refuses_model,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -54,8 +55,8 @@ use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, without_pictures};
-use crate::notices;
 use crate::models::ModelsOf;
+use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
 use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
 use crate::redact::redact;
@@ -1896,8 +1897,8 @@ impl Actor {
                     }
                 }
                 _ => self.stop_session().await,
-            }
                     self.note_models();
+            }
         }
         if let Some(level) = self.pending_permission.take()
             && let Some(adapter) = self.adapter.as_mut()
@@ -2259,8 +2260,8 @@ impl Actor {
             model: thread.model.clone(),
             permission: thread.permission,
             fork: fork.is_some(),
-            resume: fork.or_else(|| resume.clone()),
             effort: thread.effort.clone(),
+            resume: fork.or_else(|| resume.clone()),
             instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
             mcp,
             base_env,
@@ -2327,9 +2328,9 @@ impl Actor {
         let (model, permission) = (spec.model.clone(), spec.permission);
         let sink: Arc<dyn EventSink> = Arc::new(ActorSink { tx: self.tx.clone(), generation: self.generation });
         let result = self.wait_in_start(adapter.start(spec, sink)).await.flatten();
-        let result = match result {
         let asked = ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
         let models_of = self.shared.models_of(&spec.provider);
+        let result = match result {
             Ok(_) if self.shared.shutting_down.load(Ordering::SeqCst) => Err(closing()),
             Ok(_) if self.died_while_starting => {
                 Err(ChatError::new(ChatErrorCode::ProcessExited, "the provider process ended while starting"))
@@ -2393,11 +2394,8 @@ impl Actor {
         self.snapshot_diagnostics();
         Ok(())
     }
-
         self.note_models();
-    /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
-    fn start_failed(&mut self, e: &ChatError) {
-        let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
+
     /// Keeps the models the agent told, for the pickers of all chats.
     fn note_models(&mut self) {
         let (Some(adapter), Some(session)) = (self.adapter.as_mut(), &self.session) else { return };
@@ -2411,6 +2409,9 @@ impl Actor {
 
         let keeps = e.code == ChatErrorCode::CapReached || stopped;
         if !keeps {
+    /// A start that did not happen. Refusals at the gates already left their notice; a full cap keeps the status.
+    fn start_failed(&mut self, e: &ChatError) {
+        let stopped = self.stop_waits() || self.shared.shutting_down.load(Ordering::SeqCst);
             self.failure = Some(fail_kind(e.code));
         }
         self.phase = match self.phase {
@@ -2537,6 +2538,7 @@ impl Actor {
                 message: "the provider process ended during the turn".into(),
             });
         }
+                model_refused: false,
         self.emit(ThreadEvent::SessionEnded { reason });
         if mid_turn || reason == SessionEndReason::Crashed {
             let crashes = self.shared.policy.lock().crash(&self.thread, Instant::now());
@@ -2840,7 +2842,9 @@ impl Actor {
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
         {
             let died = e.code == ChatErrorCode::ProcessExited;
-            self.end_turn(TurnStatus::Failed { kind: fail_kind(e.code), message: self.told(&e) });
+            let (kind, message) = (fail_kind(e.code), self.told(&e));
+            let model_refused = kind == FailKind::Provider && refuses_model(&message);
+            self.end_turn(TurnStatus::Failed { kind, message, model_refused });
             if died {
                 // `sessionEnded` is on its way: the queue waits for the resume instead of failing on the dead process.
                 self.pump = false;
@@ -2976,11 +2980,11 @@ impl Actor {
         }
     }
 
+        self.note_models();
     /// `input` as a queued message. A message of the user starts its turn as `queue`, every other one keeps its origin.
     fn queued(&mut self, input: UserInput, origin: TurnOrigin) -> QueuedMessage {
         let id = uuid::Uuid::new_v4().to_string();
         if let Some(origin) = automation_origin(origin) {
-        self.note_models();
             self.queued_origins.insert(id.clone(), origin);
         }
         QueuedMessage {

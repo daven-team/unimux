@@ -380,7 +380,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn observers_hear_turn_end_with_the_last_text() {
         let h = harness(AdapterCaps::all());
-        let failed = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+        let failed = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false };
         h.factory.push_turn(vec![
             ScriptStep::Emit(agent_message_local("a", "first")),
             ScriptStep::Emit(agent_message_local("b", "done")),

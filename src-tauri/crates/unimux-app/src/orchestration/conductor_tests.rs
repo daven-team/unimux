@@ -876,7 +876,7 @@ async fn a_failed_turn_cancels_its_task_and_a_blocked_one_stays() {
     let t = Harness::channel(&["unimux:a", "unimux:b"], 2).await;
     t.user_sends("@all go").await;
     t.member_turn_starts("unimux:a");
-    let failed = TurnStatus::Failed { kind: unimux_chat::FailKind::Limit, message: "limit".into() };
+    let failed = TurnStatus::Failed { kind: unimux_chat::FailKind::Limit, message: "limit".into(), model_refused: false };
     t.turn_ends("unimux:a", TurnOrigin::Conductor, failed, Some("half")).await;
     let task = t.task_of("unimux:a");
     assert_eq!((&task["status"], &task["blockedReason"]), (&json!("cancelled"), &json!("The turn failed: limit")));
@@ -1627,7 +1627,7 @@ async fn the_lead_hears_when_every_member_failed() {
     t.user_sends("@all go").await;
     for member in ["unimux:a", "unimux:b"] {
         t.member_turn_starts(member);
-        let failed = TurnStatus::Failed { kind: unimux_chat::FailKind::Limit, message: "limit".into() };
+        let failed = TurnStatus::Failed { kind: unimux_chat::FailKind::Limit, message: "limit".into(), model_refused: false };
         t.turn_ends(member, TurnOrigin::Conductor, failed, None).await;
     }
     let turns = t.ports.lead_turns();

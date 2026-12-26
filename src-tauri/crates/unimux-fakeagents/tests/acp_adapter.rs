@@ -376,7 +376,7 @@ async fn a_failed_prompt_fails_the_turn_with_the_agents_words() {
     let t = h.thread().await;
     h.say(&t, "x").await;
     let ev = h.until_turn_end(&t).await;
-    let TurnStatus::Failed { kind: FailKind::Provider, message } = status(&ev) else { panic!("{ev:?}") };
+    let TurnStatus::Failed { kind: FailKind::Provider, message, .. } = status(&ev) else { panic!("{ev:?}") };
     assert_eq!(message, "Internal error: model backend unavailable");
     assert!(completed(&ev).iter().any(|b| matches!(b, ItemBody::AgentMessage { text, .. } if text == "I will start with")));
 }

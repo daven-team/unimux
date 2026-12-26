@@ -1815,7 +1815,7 @@ async fn threads_of_routines_and_workflows_leave_the_room_of_their_agent_to_the_
 async fn a_text_that_was_never_finished_stays_in_the_log() {
     use crate::event::{FailKind, ItemBody};
 
-    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "api".into() };
+    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "api".into(), model_refused: false };
     for end in [ScriptStep::EndTurn(broken), ScriptStep::Crash, ScriptStep::Hold] {
         let h = harness(AdapterCaps { interrupt: false, ..AdapterCaps::all() });
         h.factory.push_turn(vec![

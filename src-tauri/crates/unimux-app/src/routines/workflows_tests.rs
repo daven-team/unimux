@@ -209,7 +209,7 @@ async fn a_pause_of_automation_holds_a_run_until_it_ends() {
 /// A turn that stops at a usage limit whose reset (s) the provider tells.
 fn limited(resets_at: i64) -> Vec<ScriptStep> {
     let windows = vec![LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None }];
-    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() };
+    let status = TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false };
     vec![
         ScriptStep::Emit(ThreadEvent::Limits { provider: ProviderId::new("claude").unwrap(), windows }),
         ScriptStep::EndTurn(status),
@@ -297,7 +297,7 @@ async fn a_turn_that_stops_at_the_limit_of_the_old_account_does_not_wait_for_its
     let run = start(&lab, &workflow);
     wait_for("the report", || lab.chat.limits().get("claude").map(drop)).await;
     main("b@x.test");
-    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
     let at = || match run_of(&lab, &run).waits_for {
         Some(WaitsFor::LimitReset { at }) => Some(at),
         _ => None,

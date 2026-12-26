@@ -165,7 +165,6 @@ pub trait ChatDeps: Send + Sync {
     fn estimate_cost(&self, _o: &UsageObservation) -> Option<f64> {
         None
     }
-    fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     /// Who is signed in to `provider`, as text that tells one account from the next.
     fn account_id(&self, _provider: &ProviderId) -> Option<String> {
         None
@@ -178,6 +177,7 @@ pub trait ChatDeps: Send + Sync {
     /// The list of `provider` is read again before it is believed: another account may be signed in.
     fn forget_models(&self, _provider: &ProviderId) {}
     fn settings(&self) -> AgentModeSettings;
+    fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     fn now_ms(&self) -> i64;
     fn descriptor(&self, provider: &ProviderId) -> Option<ProviderDescriptor>;
     fn blocklist(&self) -> Vec<BlockEntry>;
@@ -359,9 +359,6 @@ impl StartPlace<'_> {
     }
 }
 
-/// Gives `thread` the worktree Git made for it.
-fn work_in(thread: &mut ChatThread, made: &WorktreeRef) {
-    thread.cwd.clone_from(&made.path);
 /// What a new thread runs: the choice of the request, else that of the agent when its file is for `provider`, else the user's
 /// default for the provider. An effort belongs to the model it was chosen with, so a named model brings its own or none.
 fn chosen_model(
@@ -385,6 +382,9 @@ fn chosen_model(
     thread.worktree = Some(made.clone());
     thread.worktree_due = None;
 }
+/// Gives `thread` the worktree Git made for it.
+fn work_in(thread: &mut ChatThread, made: &WorktreeRef) {
+    thread.cwd.clone_from(&made.path);
 
 /// The answer to whatever would start an agent of a project that is gone: no list shows its threads any more.
 pub(crate) fn project_removed() -> ChatError {

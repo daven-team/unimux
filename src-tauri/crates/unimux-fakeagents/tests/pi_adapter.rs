@@ -304,7 +304,7 @@ async fn a_failed_request_and_a_crash_fail_the_turn() {
     h.say(&t, "x").await;
     let failed = h.until_turn_end(&t).await;
     assert!(
-        matches!(status(&failed), TurnStatus::Failed { kind: FailKind::Provider, message } if message.contains("Overloaded"))
+        matches!(status(&failed), TurnStatus::Failed { kind: FailKind::Provider, message, .. } if message.contains("Overloaded"))
     );
     h.say(&t, "/scenario crash-mid-turn\nx").await;
     let crashed = h.until_turn_end(&t).await;

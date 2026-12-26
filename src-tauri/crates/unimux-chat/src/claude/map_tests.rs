@@ -622,7 +622,7 @@ fn a_lower_total_counts_as_a_reset_and_per_turn_mode_passes_values_through() {
 #[test]
 fn results_are_classified() {
     let failed = |v: Value| match classify_result(&v) {
-        TurnStatus::Failed { kind, message } => (kind, message),
+        TurnStatus::Failed { kind, message, .. } => (kind, message),
         other => panic!("{v}: {other:?}"),
     };
     let api = |text: &str| json!({ "subtype": "success", "is_error": true, "terminal_reason": "api_error", "result": text });
@@ -636,6 +636,10 @@ fn results_are_classified() {
     assert_eq!(failed(api("API Error: 500 Internal server error")).0, FailKind::Provider);
     assert_eq!(failed(json!({ "subtype": "error_max_turns", "is_error": true })), (FailKind::Provider, "error_max_turns".into()));
     assert_eq!(failed(json!({})).0, FailKind::Provider);
+    let refused = |text: &str| matches!(classify_result(&api(text)), TurnStatus::Failed { model_refused: true, .. });
+    assert!(refused("There's an issue with the selected model (nope). It may not exist or you may not have access to it."));
+    assert!(refused(r#"API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: nope"}}"#));
+    assert!(!refused("API Error: 500 Internal server error") && !refused(limit));
     let text = json!({ "subtype": "success", "is_error": false, "result": "The usage limit and /login are documented." });
     assert_eq!(classify_result(&text), TurnStatus::Completed);
 }
@@ -655,7 +659,7 @@ fn an_interrupted_turn_is_not_a_failure() {
         assert_eq!(ended(more.clone()), TurnStatus::Interrupted, "{more}");
     }
     // the same subtype also ends a process that could not start, or a turn that broke
-    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "No conversation found".into() };
+    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "No conversation found".into(), model_refused: false };
     assert_eq!(ended(json!({ "startup_failure_reason": "x", "errors": ["No conversation found"] })), broken);
     assert_eq!(ended(json!({ "terminal_reason": "model_error", "errors": ["No conversation found"] })), broken);
 }
@@ -669,7 +673,8 @@ fn a_failed_request_names_the_kind_and_shows_once() {
     let result =
         json!({ "type": "result", "subtype": "success", "is_error": true, "result": "Your account is not allowed here" });
     let ev = feed(&mut m, result.clone());
-    let expected = TurnStatus::Failed { kind: FailKind::Auth, message: "Your account is not allowed here".into() };
+    let expected =
+        TurnStatus::Failed { kind: FailKind::Auth, message: "Your account is not allowed here".into(), model_refused: false };
     assert_eq!(status_of(&ev), &expected);
     // the kind belongs to that turn alone
     assert!(matches!(status_of(&feed(&mut m, result)), TurnStatus::Failed { kind: FailKind::Provider, .. }));

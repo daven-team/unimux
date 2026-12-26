@@ -171,7 +171,7 @@ async fn a_message_sent_before_the_death_is_reported_goes_to_a_new_process() {
 #[tokio::test(start_paused = true)]
 async fn an_approval_outlives_a_completed_turn_but_not_a_failed_one() {
     let h = harness(AdapterCaps::all());
-    let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "x".into() };
+    let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "x".into(), model_refused: false };
     for (status, waits) in [(TurnStatus::Completed, true), (failed, false)] {
         // A subagent asks and goes on working after the turn of the thread.
         let request = command_request();
@@ -593,7 +593,11 @@ async fn a_resting_agent_stopped_during_the_search_for_its_program_does_not_star
 #[tokio::test(start_paused = true)]
 async fn a_signed_out_turn_marks_the_thread_errored_with_a_sign_in_notice() {
     let h = harness(AdapterCaps::all());
-    h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Failed { kind: FailKind::Auth, message: "401".into() })]);
+    h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Failed {
+        kind: FailKind::Auth,
+        message: "401".into(),
+        model_refused: false,
+    })]);
     let t = h.started_thread().await;
     h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
     h.settle().await;
@@ -615,7 +619,7 @@ async fn account_change_restarts_and_continues_after_a_limit() {
     h.settle().await;
     assert!(h.events(&idle.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
     h.factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
-    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
     h.settle_for(Duration::from_secs(5)).await;
     let calls = h.calls();
     assert!(calls.iter().any(|c| c.starts_with("start:resume=")));
@@ -642,7 +646,7 @@ async fn an_update_or_a_new_key_restarts_the_sessions_without_a_continue() {
         // The answer comes once the idle session is gone; the working one ends its turn first.
         h.svc.restart_sessions(&pid("claude"), why).await;
         assert_eq!((h.thread(&idle.id).status, h.thread(&busy.id).status), (ThreadStatus::Stopped, ThreadStatus::Working));
-        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
         h.settle_for(Duration::from_secs(5)).await;
         assert_eq!(h.thread(&busy.id).status, ThreadStatus::Stopped);
         assert_eq!(h.calls().last().unwrap(), "stop", "nothing goes on by itself");
@@ -666,7 +670,7 @@ async fn a_turn_that_failed_leaves_the_queue_waiting() {
         h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
         h.svc.send_as(&t, input("step"), SendMode::Queue, TurnOrigin::Workflow).await.unwrap();
         h.settle().await;
-        h.factory.release_hold(TurnStatus::Failed { kind, message: "no more".into() });
+        h.factory.release_hold(TurnStatus::Failed { kind, message: "no more".into(), model_refused: false });
         h.settle_for(Duration::from_secs(5)).await;
         assert_eq!(h.calls(), ["start", "send:queue:one"]);
         // Whoever queued the step hears why it does not go on.
@@ -686,7 +690,7 @@ async fn the_queue_a_limit_held_follows_the_continue_on_the_new_account() {
     h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
     h.svc.send(&t, input("two"), SendMode::Queue).await.unwrap();
     h.settle().await;
-    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
     h.settle().await;
     h.svc.account_changed(&pid("claude"));
     h.settle().await;
@@ -703,7 +707,7 @@ async fn auto_continue_happens_at_most_once_per_two_minutes_and_follows_the_sett
         h.settle().await;
         h.svc.account_changed(&pid("claude"));
         h.settle().await;
-        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+        h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
         h.settle().await;
     }
     assert_eq!(h.calls().iter().filter(|c| *c == "send:queue:continue").count(), 1);
@@ -714,7 +718,7 @@ async fn auto_continue_happens_at_most_once_per_two_minutes_and_follows_the_sett
     h.svc.send(&t.id, input("work"), SendMode::Queue).await.unwrap();
     h.settle().await;
     h.svc.account_changed(&pid("claude"));
-    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into() });
+    h.factory.release_hold(TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false });
     h.settle().await;
     assert!(h.calls().ends_with(&["stop".to_string()]));
 }

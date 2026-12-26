@@ -32,7 +32,7 @@ use crate::adapter::{
     AdapterCaps, ApprovalDecision, Attachment, AttachmentKind, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel,
     ProviderAdapter, SendMode, SessionSpec, SessionStarted, UserInput, piped_start,
 };
-use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::event::{ApprovalOption, FailKind, NoticeLevel, OptionKind, SessionEndReason, ThreadEvent, TurnStatus, refuses_model};
 use crate::factory::AdapterContext;
 use crate::footprint::serialized;
 use crate::hosts::{HostKey, env_hash};
@@ -451,7 +451,9 @@ impl Route {
                     QUOTA_EXCEEDED => FailKind::Limit,
                     _ => FailKind::Provider,
                 };
-                TurnStatus::Failed { kind, message: describe(e) }
+                let message = describe(e);
+                let model_refused = kind == FailKind::Provider && refuses_model(&message);
+                TurnStatus::Failed { kind, message, model_refused }
             }
         };
         let mut state = self.state.lock();
@@ -849,8 +851,6 @@ fn choice(state: &Value, what: &str) -> Option<Choice> {
     })
 }
 
-struct Session {
-    host: Arc<AcpHost>,
 /// The models a session offers with the names, the houses and the efforts the agent gives them. It tells the efforts of the model
 /// in use only.
 fn offered_models(state: &Value, agent: Option<&AgentSpec>, own: Option<&str>) -> Vec<ModelInfo> {
@@ -960,13 +960,13 @@ fn with_options(mut state: Value, route: &Route) -> Value {
     state
 }
 
+struct Session {
+    host: Arc<AcpHost>,
     route: Arc<Route>,
     id: String,
     cwd: PathBuf,
     /// What the session offers: the answer that opened it, with what the agent told since.
     state: Value,
-    /// The instructions, sent with the first message that is no command ([`is_command`]): ACP has no field for them.
-    preface: Option<String>,
     /// The model the agent took by itself.
     own_model: Option<String>,
     /// The effort of the model in use is its own.
@@ -975,6 +975,8 @@ fn with_options(mut state: Value, route: &Route) -> Value {
     refused_effort: Option<String>,
     /// The actor has not seen the models as they are now.
     has_news: bool,
+    /// The instructions, sent with the first message that is no command ([`is_command`]): ACP has no field for them.
+    preface: Option<String>,
 }
 
 impl Session {
@@ -997,9 +999,9 @@ impl Session {
             return Ok(());
         }
         let mut params = choice.params;
+        let is_option = !params["configId"].is_null();
         params["sessionId"] = json!(self.id);
         params[choice.key] = json!(id);
-        let is_option = !params["configId"].is_null();
         let mut answer = self.host.control(choice.method, params).await?;
         self.refresh();
         if answer["configOptions"].is_array() {
@@ -1071,12 +1073,12 @@ impl AcpAdapter {
         self.session.as_ref().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no agent session"))
     }
 
-    async fn open(&mut self, spec: SessionSpec, sink: Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
-        let home = self.ctx.deps.account_home(&spec.provider);
     fn session_mut(&mut self) -> Result<&mut Session, ChatError> {
         self.session.as_mut().ok_or_else(|| ChatError::new(ChatErrorCode::ProcessExited, "no agent session"))
     }
 
+    async fn open(&mut self, spec: SessionSpec, sink: Arc<dyn EventSink>) -> Result<SessionStarted, ChatError> {
+        let home = self.ctx.deps.account_home(&spec.provider);
         let key = HostKey {
             provider: spec.provider.as_str().to_string(),
             home: home.clone(),
@@ -1138,18 +1140,18 @@ impl AcpAdapter {
         }
         let models = session.choice("model");
         let mut model = models.as_ref().and_then(|c| c.current.clone());
-        if let (Some(choice), Some(wanted)) = (models, spec.model) {
-            session.pick(choice, &wanted).await?;
         if !resumed {
             session.own_model.clone_from(&model);
         }
+        if let (Some(choice), Some(wanted)) = (models, spec.model) {
+            session.pick(choice, &wanted).await?;
             model = Some(wanted);
         }
-        session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
-        let provider_session_id = session.id.clone();
         if spec.effort.is_some() {
             session.think(spec.effort.as_deref()).await;
         }
+        session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
+        let provider_session_id = session.id.clone();
         Ok(SessionStarted { provider_session_id, model, caps: self.caps() })
     }
 
@@ -1275,9 +1277,9 @@ impl ProviderAdapter for AcpAdapter {
             }
             // Not every agent tells of a change it made by itself, so the call is always made.
             session.pick(Choice { current: None, ..choice }, &model).await?;
+            session.think(wanted.effort.as_deref()).await;
             session.route.state.lock().mapper.set_model(&model);
             Ok(true)
-            session.think(wanted.effort.as_deref()).await;
         })
     }
 
@@ -1293,14 +1295,14 @@ impl ProviderAdapter for AcpAdapter {
         })
     }
 
-    fn stop(&mut self) -> BoxFuture<'_, ()> {
-        self.detach();
     fn take_models(&mut self) -> Vec<ModelInfo> {
         let Some(session) = self.session.as_mut() else { return Vec::new() };
         let descriptor = self.ctx.deps.descriptor(&session.route.provider);
         session.take_models(descriptor.as_ref().and_then(|d| d.agent.as_ref()))
     }
 
+    fn stop(&mut self) -> BoxFuture<'_, ()> {
+        self.detach();
         Box::pin(ready(()))
     }
 
@@ -1313,11 +1315,11 @@ impl ProviderAdapter for AcpAdapter {
             lines.push(format!("pid: {}", child.handle.pid()));
         }
         lines.push(format!("agent: {}", session.host.initialize["agentInfo"]));
-        lines.push(format!("sessions in this process: {}", shared.routes.lock().len()));
-        let (long, other) = (shared.long_lines.load(Ordering::Relaxed), shared.other_lines.load(Ordering::Relaxed));
         if let Some(refused) = &session.refused_effort {
             lines.push(format!("refused effort: {refused}"));
         }
+        lines.push(format!("sessions in this process: {}", shared.routes.lock().len()));
+        let (long, other) = (shared.long_lines.load(Ordering::Relaxed), shared.other_lines.load(Ordering::Relaxed));
         lines.push(format!("lines skipped: {long} too long, {other} not JSON"));
         lines.push(format!("not shown: {:?}", session.route.state.lock().mapper.counts()));
         lines.push(format!("without a session: {:?}", shared.counts.lock()));
@@ -1412,9 +1414,9 @@ mod tests {
             extra_roots: Vec::new(),
             skill_files: Vec::new(),
             model: None,
+            effort: None,
             permission: PermissionLevel::Ask,
             resume: Some("s".into()),
-            effort: None,
             fork: false,
             instructions: None,
             mcp: Default::default(),
@@ -1484,9 +1486,9 @@ mod tests {
                 pending: HashMap::new(),
                 next_request: 0,
             }),
+            options: Mutex::default(),
             prompting: watch::channel(false).0,
         });
-            options: Mutex::default(),
         host.shared.routes.lock().insert("s".into(), route.clone());
         let session = Session {
             host,
@@ -1494,12 +1496,12 @@ mod tests {
             id: "s".into(),
             cwd: dir.path().to_path_buf(),
             state: Value::Null,
-            preface: None,
-        };
             own_model: None,
             has_own_effort: true,
             refused_effort: None,
             has_news: false,
+            preface: None,
+        };
         let cx = &session.host.cx;
         let prompt = || {
             let text = schema::ContentBlock::Text(schema::TextContent::new("x"));

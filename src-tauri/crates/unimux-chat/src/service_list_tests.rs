@@ -92,7 +92,7 @@ async fn what_comes_in_a_window_in_the_background_is_new_until_the_user_is_back(
     h.svc.set_focus("main", true);
     assert_eq!(state(&h), (0, None, Section::Done, false));
     h.svc.set_focus("main", false);
-    let failed = TurnStatus::Failed { kind: FailKind::Auth, message: "signed out".into() };
+    let failed = TurnStatus::Failed { kind: FailKind::Auth, message: "signed out".into(), model_refused: false };
     h.factory.push_turn(vec![ScriptStep::EndTurn(failed)]);
     say(&h, &t, "go").await;
     assert_eq!(state(&h), (0, Some(FailKind::Auth), Section::NeedsYou, true));
@@ -124,7 +124,7 @@ async fn read_chats_keep_only_a_failure_that_the_user_has_to_clear() {
     {
         let t = h.started_thread().await.id;
         h.svc.set_visible("main", None);
-        let failed = TurnStatus::Failed { kind, message: "no".into() };
+        let failed = TurnStatus::Failed { kind, message: "no".into(), model_refused: false };
         h.factory.push_turn(vec![says("a", "I begin"), ScriptStep::EndTurn(failed)]);
         say(&h, &t, "go").await;
         assert_eq!((h.thread(&t).unread, h.thread(&t).unseen_failure), (1, Some(kind)));
