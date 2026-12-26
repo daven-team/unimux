@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings > Pulpit (1.3.0, plan 11): the pause of all refresh scripts and the list of the scripts with what the user allowed.
+// The scripts of the cards, from "..." of the Dashboard (1.3.0): what the user allowed, and the pause of one and of all.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUTPUT_TOO_LARGE, type ScriptInfo, type UserChange } from '../src/shared/dashboard';
@@ -31,16 +31,15 @@ const mc: Record<string, unknown> = {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let section: any; let store: any; let react: any; let server: any; let inSettings: () => any;
+let dialog: any; let store: any; let react: any; let server: any; let scriptsDialog: () => any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  const context = await load('components/SettingRow');
-  [section, store] = await Promise.all([load('settings/sections/DashboardSection'), load('store')]);
+  [dialog, store] = await Promise.all([load('dashboard/ScriptsDialog'), load('store')]);
   react = await import('react');
   server = await import('react-dom/server');
-  inSettings = () => react.createElement(context.SettingsSectionContext.Provider, { value: 'advanced' }, react.createElement(section.DashboardSection));
+  scriptsDialog = () => react.createElement(dialog.ScriptsDialog, { onClose: () => undefined });
 }, 60000);
 
 const script = (more: Partial<ScriptInfo> = {}): ScriptInfo => ({
@@ -48,12 +47,13 @@ const script = (more: Partial<ScriptInfo> = {}): ScriptInfo => ({
   argv: ['node', '.unimux/dashboard/prs.js'], everySeconds: 900, paused: false, consent: 'allowed', nextRunAt: null, failures: 0, ...more,
 });
 const html = (node: unknown): string => server.renderToStaticMarkup(node);
-const list = (all: ScriptInfo[], props: object = {}) => react.createElement(section.DashboardScriptsList, { scripts: all, ...props });
+const list = (all: ScriptInfo[], props: object = {}) => react.createElement(dialog.DashboardScriptsList, { scripts: all, ...props });
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-testid="dashboard-script-${id}"]`)!;
 const button = (id: string, which: string) => row(id).querySelector<HTMLButtonElement>(`[data-testid="dashboard-script-${which}"]`);
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const emit = (channel: string, arg: unknown) => act(async () => { for (const cb of listeners.get(channel) ?? []) cb(arg); });
-const paused = () => store.getS().settings.dashboardScriptsPaused;
+const shown = () => document.querySelector('[data-testid="dialog-dashboard-scripts"]')!;
+const pauseAll = (paused?: boolean) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, dashboardScriptsPaused: paused } })); });
 
 let mounted: Mounted | null = null;
 beforeEach(() => {
@@ -70,11 +70,6 @@ describe('DashboardScriptsList', () => {
     const m = html(list([script({ consent: 'changed' })]));
     for (const part of ['Open PRs', 'Builder', 'every 15 min', 'node .unimux/dashboard/prs.js', en('Skrypt się zmienił'), en('Pokaż zgodę'),
       en('Wstrzymaj odświeżanie'), en('Odśwież teraz')]) expect(m).toContain(part);
-  });
-  it('has a class of its own: the button of the Dashboard that opens it moves to the right', () => {
-    const m = html(list([script()]));
-    expect(m).toContain('dash-script-list');
-    expect(m).not.toMatch(/dash-scripts[" ]/);
   });
   it('asks for a consent only while one is missing', () => {
     expect(html(list([script()]))).not.toContain(en('Pokaż zgodę'));
@@ -98,21 +93,23 @@ describe('DashboardScriptsList', () => {
   });
 });
 
-describe('the section', () => {
-  it('pauses and resumes every script', async () => {
-    scripts.mockResolvedValue([script()]);
-    mounted = await mount(inSettings());
-    const control = document.querySelector<HTMLElement>('[data-settings-row="advanced.scriptsPaused"] [role="switch"]')!;
-    expect([control.getAttribute('aria-checked'), button('a', 'run')!.disabled]).toEqual(['false', false]);
-    await click(control);
-    expect([paused(), control.getAttribute('aria-checked'), button('a', 'run')!.disabled]).toEqual([true, 'true', true]);
-    await click(control);
-    expect(paused()).toBeUndefined();
-    expect(await axeViolations(mounted.container)).toEqual([]);
+describe('the dialog', () => {
+  it('runs nothing while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
+    scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true })]);
+    mounted = await mount(scriptsDialog());
+    const note = () => shown().querySelector<HTMLElement>('[data-testid="dashboard-scripts-paused"]');
+    const saysPaused = () => ['a', 'b'].map((id) => row(id).textContent!.includes(en('Odświeżanie wstrzymane')));
+    expect([note(), button('a', 'run')!.disabled, ...saysPaused()]).toEqual([null, false, false, true]);
+    await pauseAll(true);
+    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([true, false, true]);
+    expect(note()!.textContent).toContain(en('Odświeżanie kart i skrypty automatyzacji są wstrzymane.'));
+    expect(await axeViolations(shown())).toEqual([]);
+    await click(note()!.querySelector('button'));
+    expect([store.getS().settings.dashboardScriptsPaused, note(), button('a', 'run')!.disabled, document.activeElement]).toEqual([undefined, null, false, shown()]);
   });
   it('runs, pauses and asks for one script', async () => {
     scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true }), script({ cardId: 'c', consent: 'missing' }), script({ cardId: 'd', consent: 'missing', paused: true })]);
-    mounted = await mount(inSettings());
+    mounted = await mount(scriptsDialog());
     await click(button('a', 'run'));
     await click(button('c', 'consent'));
     expect(refreshNow.mock.calls).toEqual([['a'], ['c']]);
@@ -126,15 +123,12 @@ describe('the section', () => {
   it('offers nothing for a read-only dashboard, where nothing would happen', async () => {
     get.mockResolvedValue({ version: 1, revision: 1, cards: [], pages: [], readOnly: true, readOnlyCause: 'newerVersion' });
     scripts.mockResolvedValue([script(), script({ cardId: 'b', consent: 'missing' })]);
-    mounted = await mount(inSettings());
+    mounted = await mount(scriptsDialog());
     for (const id of ['a', 'b']) expect(row(id).querySelectorAll('button')).toHaveLength(0);
-    expect(mounted.container.textContent).toContain(en('Pulpit jest teraz tylko do odczytu.'));
-    // It is a setting, not a part of the dashboard.
-    expect(document.querySelector('[data-settings-row="advanced.scriptsPaused"] [role="switch"]')).not.toBeNull();
   });
   it('reads the list again after a change and after a question, and the newest answer counts', async () => {
-    mounted = await mount(inSettings());
-    expect(mounted.container.textContent).toContain('No agent has added a refresh script yet.');
+    mounted = await mount(scriptsDialog());
+    expect(shown().textContent).toContain('No agent has added a refresh script yet.');
     let late: (all: ScriptInfo[]) => void = () => undefined;
     scripts.mockReturnValueOnce(new Promise((done) => { late = done; }));
     await emit('dashboard:changed', 2);
@@ -149,12 +143,12 @@ describe('the section', () => {
   });
   it('names the owner like the cards do', async () => {
     scripts.mockResolvedValue([script({ ownerId: 'gone', ownerLabel: 'gone' })]);
-    mounted = await mount(inSettings());
+    mounted = await mount(scriptsDialog());
     expect(row('a').textContent).toContain(en('Zamknięta komórka'));
   });
   it('says when the list cannot be read', async () => {
     scripts.mockRejectedValue(new Error('no'));
-    mounted = await mount(inSettings());
-    expect(mounted.container.textContent).toContain(en('Nie udało się wczytać tego widoku.'));
+    mounted = await mount(scriptsDialog());
+    expect(shown().textContent).toContain(en('Nie udało się wczytać tego widoku.'));
   });
 });

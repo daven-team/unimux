@@ -12,6 +12,15 @@ export function isUnfinishedExample(text: string): boolean {
   return /[:：]\s*$/.test(text) || text.includes('{{');
 }
 
+/** The message with the example: below what the user wrote, in place of another example. */
+export function withStarter(text: string, starter: string, starters: readonly string[]): string {
+  const written = text.trimEnd();
+  // Only what this put there: the sentence of the user may end like an example.
+  const before = starters.filter((other) => written === other || written.endsWith(`\n\n${other}`)).sort((a, b) => b.length - a.length)[0];
+  const own = (before ? written.slice(0, -before.length) : written).trimEnd();
+  return own ? `${own}\n\n${starter}` : starter;
+}
+
 export type ExampleRowProps = CommonProps & {
   /** The sentence, which is exactly what is sent. */
   text: string;

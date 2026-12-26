@@ -41,7 +41,7 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
   behaviour: { files: ['settings/sections/BehaviourSection.tsx'] },
   terminal: { files: ['settings/sections/TerminalSection.tsx'] },
   advanced: {
-    files: ['settings/sections/AdvancedSection.tsx', 'agent/MediaSpaceRow.tsx', 'settings/sections/DashboardSection.tsx', 'settings/sections/UsageSection.tsx'],
+    files: ['settings/sections/AdvancedSection.tsx', 'agent/MediaSpaceRow.tsx', 'settings/sections/UsageSection.tsx'],
     also: ['leftovers'],
     // Parts of a page that need no hit of their own.
     own: ['history'],
@@ -197,7 +197,7 @@ it('a row is found by the name it had, and by the words people look for', () => 
     looked++;
   }
   expect(looked).toBeGreaterThan(40);
-  for (const [word, id] of [['scrollback', 'scrollback'], ['postgres', 'agent-sql-ask'], ['baza danych', 'agent-sql-ask'], ['linki', 'links-opened-without-asking'], ['narzędzia', 'mcpServers'], ['profile', 'profiles'], ['importuj', 'mcpServers'], ['kopie', 'skills']]) {
+  for (const [word, id] of [['scrollback', 'scrollback'], ['postgres', 'agent-sql-ask'], ['baza danych', 'agent-sql-ask'], ['linki', 'links-opened-without-asking'], ['narzędzia', 'mcpServers'], ['profile', 'profiles'], ['importuj', 'mcpServers'], ['kopie', 'skills'], ['pulpit', 'scripts']]) {
     expect(found(sections, word), word).toContain(`advanced.${id}`);
   }
   expect(found(sections, 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');

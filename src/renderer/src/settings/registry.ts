@@ -19,7 +19,7 @@ import { serviceShown, type ServiceId } from './services';
 export type { SettingsSectionId } from '../../../shared/settingsPlaces';
 
 /** The lists that open on a page of their own. */
-export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'trustedLinks' | 'scripts' | 'sqlAsk' | 'usage' | 'accounts';
+export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'trustedLinks' | 'sqlAsk' | 'usage' | 'accounts';
 
 /** What decides which rows there are. */
 export interface SettingsNow {
@@ -63,7 +63,6 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: Message
   mcpServers: { row: 'mcpServers', titleKey: 'Własne serwery MCP', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
   trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazy(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
   trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
-  scripts: { row: 'scripts', titleKey: 'Skrypty kart', component: lazy(() => import('./sections/DashboardSection').then((m) => ({ default: m.DashboardSection }))) },
   sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazy(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
   accounts: { row: 'accounts', titleKey: 'Konta i limity', component: lazy(() => import('../components/AccountsSettings').then((m) => ({ default: m.AccountsSettings }))) },
   usage: { row: 'usage', titleKey: 'Historia użycia', component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))) },
@@ -175,8 +174,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'delegation-max', titleKey: 'Najwięcej agentów naraz' },
       { id: 'trustedFolders', page: 'trustedFolders', titleKey: 'Zaufane foldery', feature: 'agentMode' },
       { id: 'links-opened-without-asking', page: 'trustedLinks', titleKey: 'Zaufane strony', keywords: ['Linki otwierane bez pytania'], isShown: ({ state }) => trustedHosts(state.settings.trustedLinkHosts).length > 0 },
-      { id: 'scripts', page: 'scripts', titleKey: 'Skrypty kart', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Skrypty odświeżania'], feature: 'dashboard' },
-      { id: 'scriptsPaused', page: 'scripts', titleKey: 'Wstrzymaj wszystkie skrypty', keywords: ['Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard' },
+      { id: 'scripts', titleKey: 'Skrypty odświeżania', keywords: ['skrypt', 'odświeżanie', 'Pulpit', 'Wstrzymaj wszystkie skrypty odświeżania'], feature: 'dashboard', open: () => void import('../shell/railView').then((m) => m.openRailView('dashboard')) },
       { id: 'routinesEnabled', titleKey: 'Automatyzacje', keywords: ['Uruchamiaj zadania z harmonogramu', 'Harmonogram', 'Przepływy pracy'], feature: 'agentMode', open: () => void import('../shell/railView').then((m) => m.openRailView('workflows')) },
       { id: 'skills', titleKey: 'Umiejętności', keywords: ['Kopie dla innych CLI'], feature: 'agentMode', open: () => void import('../catalog/views').then((m) => m.openSkillsView()) },
       { id: 'agent-sql-ask', page: 'sqlAsk', titleKey: 'Zapytania SQL, które zawsze pytają', keywords: ['Funkcje PostgreSQL, które zawsze pytają o zgodę', 'Baza danych', 'Bazy danych'] },

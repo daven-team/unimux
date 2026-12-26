@@ -139,7 +139,7 @@ export function AutomationsPage() {
   });
   // The field of the empty page went with it: to what came in its place.
   useEffect(() => {
-    if (wasEmpty.current && !isEmpty && document.activeElement === document.body) content.current?.querySelector<HTMLElement>('.automation-request:last-child, .automation__main')?.focus();
+    if (wasEmpty.current && !isEmpty && document.activeElement === document.body) content.current?.querySelector<HTMLElement>('.page-request:last-child, .automation__main')?.focus();
     wasEmpty.current = isEmpty;
   }, [isEmpty]);
 

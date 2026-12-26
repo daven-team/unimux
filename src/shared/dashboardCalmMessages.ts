@@ -1,3 +1,22 @@
 // The dashboard and what to put on it.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const dashboardCalmMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const dashboardCalmMessages = {
+  'Co chcesz mieć na oku?': ['What do you want to keep an eye on?', 'Was möchtest du im Blick behalten?', '¿Qué quieres tener a la vista?', 'Que voulez-vous garder à l’œil ?', 'O que quer ter debaixo de olho?'],
+  'np. liczba otwartych zgłoszeń, co godzinę': ['e.g. the number of open issues, every hour', 'z. B. die Zahl der offenen Tickets, jede Stunde', 'p. ej. el número de incidencias abiertas, cada hora', 'p. ex. le nombre de tickets ouverts, chaque heure', 'p. ex. o número de pedidos em aberto, de hora a hora'],
+  'Pokaż na wykresie moje commity z ostatnich 14 dni': ['Show my commits of the last 14 days on a chart', 'Zeig meine Commits der letzten 14 Tage in einem Diagramm', 'Muestra en un gráfico mis commits de los últimos 14 días', 'Montre mes commits des 14 derniers jours sur un graphique', 'Mostra num gráfico os meus commits dos últimos 14 dias'],
+  'Pokaż, ile jest otwartych PR-ów, i odświeżaj co godzinę': ['Show how many PRs are open, and refresh it every hour', 'Zeig, wie viele PRs offen sind, und aktualisiere es stündlich', 'Muestra cuántos PR hay abiertos y actualízalo cada hora', 'Montre combien de PR sont ouvertes et actualise chaque heure', 'Mostra quantos PRs estão abertos e atualiza de hora a hora'],
+  'Zapisz notatkę: co w tym projekcie zostało do zrobienia': ['Write a note: what is left to do in this project', 'Schreib eine Notiz: was in diesem Projekt noch zu tun ist', 'Escribe una nota: qué queda por hacer en este proyecto', 'Écris une note : ce qui reste à faire dans ce projet', 'Escreve uma nota: o que falta fazer neste projeto'],
+  'Zrób stronę z opisem, jak zbudowany jest ten projekt': ['Make a page about how this project is built', 'Erstelle eine Seite darüber, wie dieses Projekt aufgebaut ist', 'Haz una página sobre cómo está construido este proyecto', 'Fais une page qui décrit comment ce projet est construit', 'Faz uma página sobre como este projeto está construído'],
+  // What the agent reads under the words of the user.
+  'Dodaj to na pulpit unimux jako kartę albo stronę.': ['Add this to the unimux Dashboard as a card or a page.', 'Füge das dem Dashboard von unimux als Karte oder Seite hinzu.', 'Añade esto al Panel de unimux como tarjeta o página.', 'Ajoute cela au Tableau de bord d’unimux, sous forme de carte ou de page.', 'Adiciona isto ao Painel do unimux como cartão ou página.'],
+  // What came of it.
+  '{name} pracuje nad tym...': ['{name} is working on it...', '{name} arbeitet daran...', '{name} está trabajando en ello...', '{name} y travaille...', '{name} está a tratar disso...'],
+  'Agent odpowiedział, ale nic nie dodał.': ['The agent answered but added nothing.', 'Der Agent hat geantwortet, aber nichts hinzugefügt.', 'El agente respondió, pero no añadió nada.', 'L’agent a répondu, mais n’a rien ajouté.', 'O agente respondeu, mas não adicionou nada.'],
+  // The pause of every script.
+  'Wstrzymaj wszystkie skrypty': ['Pause all scripts', 'Alle Skripte pausieren', 'Pausar todos los scripts', 'Suspendre tous les scripts', 'Pausar todos os scripts'],
+  'Wznów wszystkie skrypty': ['Resume all scripts', 'Alle Skripte fortsetzen', 'Reanudar todos los scripts', 'Reprendre tous les scripts', 'Retomar todos os scripts'],
+  'Odświeżanie kart i skrypty automatyzacji są wstrzymane.': ['The refresh of the cards and the scripts of automations are paused.', 'Die Aktualisierung der Karten und die Skripte der Automatisierungen sind pausiert.', 'La actualización de las tarjetas y los scripts de las automatizaciones están en pausa.', 'L’actualisation des cartes et les scripts des automatisations sont en pause.', 'A atualização dos cartões e os scripts das automações estão em pausa.'],
+  'Skrypty znów działają.': ['The scripts run again.', 'Die Skripte laufen wieder.', 'Los scripts vuelven a funcionar.', 'Les scripts fonctionnent à nouveau.', 'Os scripts voltam a funcionar.'],
+  // Why the script of an automation did not run.
+  'Skrypty są wstrzymane. Wznów je na stronie Pulpit.': ['Scripts are paused. Resume them on the Dashboard page.', 'Skripte sind pausiert. Setze sie auf der Seite Dashboard fort.', 'Los scripts están en pausa. Reanúdalos en la página Panel.', 'Les scripts sont en pause. Reprenez-les sur la page Tableau de bord.', 'Os scripts estão em pausa. Retome-os na página Painel.'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

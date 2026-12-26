@@ -2,7 +2,7 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { factsOfThread, hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
-import type { Language } from '../../../shared/languages';
+import { limitTimeText } from '../../../shared/limitReset';
 import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
@@ -16,23 +16,16 @@ import { moodOf, nameOfAgent } from './agentDirectory';
 import { openThread, renameThread, useAgent, useAgentUi } from './agentUi';
 import { ListRow, RowState } from './ListRow';
 import { useInProject } from './NeedsGroup';
-import { limitTimeParts } from './nextStep';
 import { RenameField } from './RenameField';
 import { useThreadTitle } from './threadMarks';
 import { archiveItem } from './threadMenu';
-
-/** When a limit ends, with the day when it is another one, as the chat itself says it. */
-function limitTimeText(at: number, language: Language): string {
-  const { day, time } = limitTimeParts(at, Date.now(), language);
-  return day === undefined ? time : `${day}, ${time}`;
-}
 
 /** What a chat says in one line. `threads`: all of them, for the helpers it started; `question`: what its agent asks in a dialog. */
 export function useSaid(): (thread: ChatThread, threads: readonly ChatThread[], question?: string) => ListLine & { words: string } | null {
   const { tr, language } = useI18n();
   return (thread, threads, question) => {
     const line = lineOf(thread, {
-      question, helpers: workingHelpers(thread.id, threads), timeOf: (at) => limitTimeText(at, language),
+      question, helpers: workingHelpers(thread.id, threads), timeOf: (at) => limitTimeText(at, Date.now(), language),
     });
     if (!line) return null;
     const text = 'key' in line ? tr(line.key, line.params) : line.text;

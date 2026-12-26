@@ -104,12 +104,14 @@ describe('the words of the page', () => {
       for (const language of ['pl', 'en', 'de', 'es', 'fr', 'pt'] as const) expect(translate(language, words as never)).not.toMatch(other);
     }
     expect(pageWords('spawn EIO')).toBe('spawn EIO');
-    // Each of them is said by the engine or by a saved run.
+    // Each of them is said by the engine or by a saved run; this one only by runs of an earlier build.
+    const OLD = 'Skrypty są wstrzymane w ustawieniach.';
+    expect(translate('en', pageWords(OLD) as never)).toBe('Scripts are paused. Resume them on the Dashboard page.');
     const { readFileSync, readdirSync } = await import('node:fs');
     const sources = ['unimux-routines/src', 'unimux-app/src'].flatMap((dir) => {
       const path = `src-tauri/crates/${dir}`;
       return readdirSync(path, { recursive: true }).filter((file) => String(file).endsWith('.rs')).map((file) => readFileSync(`${path}/${file}`, 'utf8'));
     }).join('\n');
-    expect(Object.keys(PAGE_WORDS).filter((said) => !sources.includes(said))).toEqual([]);
+    expect(Object.keys(PAGE_WORDS).filter((said) => !sources.includes(said))).toEqual([OLD]);
   });
 });

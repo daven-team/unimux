@@ -36,3 +36,9 @@ export function limitTimeParts(ms: number, now: number, language: Language): { t
   const time = at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
   return at.toDateString() === new Date(now).toDateString() ? { time } : { time, day: at.toLocaleDateString(language, { day: 'numeric', month: 'long' }) };
 }
+
+/** The same in one piece, for "Limit do {time}". */
+export function limitTimeText(ms: number, now: number, language: Language): string {
+  const { day, time } = limitTimeParts(ms, now, language);
+  return day === undefined ? time : `${day}, ${time}`;
+}

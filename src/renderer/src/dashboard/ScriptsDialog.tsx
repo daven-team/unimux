@@ -1,33 +1,27 @@
-// Settings, page "Skrypty kart": the pause of every refresh script and the scripts of the cards, with what the
-// user allowed. Agents add the scripts; here the user can only pause, run and allow them.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { SettingRow, SettingsGroup, SettingsRowSection, SettingsCard } from '../../components/SettingRow';
-import { refreshNow, useDashboard, userChange } from '../../dashboard/dashboardStore';
-import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from '../../dashboard/owners';
-import { commandText, failReason } from '../../dashboard/scriptText';
-import { useScripts } from '../../dashboard/useScripts';
-import { useI18n } from '../../i18n';
-import { update, useStore } from '../../store';
-import { Badge, Button, EmptyState, IconButton, Item, PanelList, Skeleton, Switch, Tooltip, type Tone } from '../../ui';
-import { intervalText, type ScriptInfo } from '../../../../shared/dashboard';
-import { formatAgo, type MessageKey } from '../../../../shared/i18n';
-import { updateSettings } from '../../../../shared/state';
-import '../../dashboard/dashboard.css';
+// The scripts that refresh the cards, from "..." of the Dashboard, with what the user allowed. Agents add the scripts; here the
+// user can only pause, run and allow them.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { intervalText, type ScriptInfo } from '../../../shared/dashboard';
+import { formatAgo, type MessageKey } from '../../../shared/i18n';
+import { useI18n } from '../i18n';
+import { useStore } from '../store';
+import { Badge, Button, Dialog, EmptyState, IconButton, Item, PanelList, Skeleton, Tooltip, type Tone } from '../ui';
+import { refreshNow, useDashboard, userChange } from './dashboardStore';
+import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
+import { PausedNote, pauseAll, useAllPaused } from './pause';
+import { commandText, failReason } from './scriptText';
+import { useScripts } from './useScripts';
+import './dashboard.css';
 
 /** The ages of the last runs are counted again this often. */
 const CLOCK_MS = 60_000;
 
 const CONSENT: Readonly<Record<ScriptInfo['consent'], { label: MessageKey; tone: Tone }>> = {
   allowed: { label: 'Zgoda udzielona', tone: 'ok' },
-  pending: { label: 'Czeka na Twoją zgodę', tone: 'warning' },
-  changed: { label: 'Skrypt się zmienił', tone: 'warning' },
-  missing: { label: 'Wymaga zgody', tone: 'warning' },
+  pending: { label: 'Czeka na Twoją zgodę', tone: 'accent' },
+  changed: { label: 'Skrypt się zmienił', tone: 'accent' },
+  missing: { label: 'Wymaga zgody', tone: 'accent' },
 };
-
-/** The searchable row of the list, also while it is being read. */
-function ScriptsRow({ children }: { children: ReactNode }) {
-  return <SettingsRowSection rowId="scripts" className="settings-group"><SettingsCard>{children}</SettingsCard></SettingsRowSection>;
-}
 
 /** How the last run went; the badge says it when the script waits for the user. */
 function LastRun({ script, now }: { script: ScriptInfo; now: number }) {
@@ -79,46 +73,42 @@ export function DashboardScriptsList({ scripts, allPaused = false, readOnly = fa
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
     return () => window.clearInterval(timer);
   }, [scripts]);
+  if (scripts.length === 0) return <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} />;
   return (
-    <ScriptsRow>
-      {readOnly ? <p className="settings-note">{tr('Pulpit jest teraz tylko do odczytu.')}</p> : null}
-      {scripts.length === 0 ? <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} /> : (
-        <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-script-list">
-          {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} readOnly={readOnly} now={now} />)}
-        </PanelList>
-      )}
-    </ScriptsRow>
+    <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-script-list">
+      {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} readOnly={readOnly} now={now} />)}
+    </PanelList>
   );
 }
 
 const NONE: readonly ScriptInfo[] = [];
 
-export function DashboardSection() {
+export function ScriptsDialog({ onClose }: { onClose: () => void }) {
   const { tr } = useI18n();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
-  const allPaused = s.settings.dashboardScriptsPaused === true;
+  const allPaused = useAllPaused();
   const { scripts, failed } = useScripts();
   const readOnly = useDashboard()?.readOnly === true;
   const threads = useOwnerThreads(scripts ?? NONE);
   const nameOf = useOwnerNames(scripts ?? NONE);
   const routines = useOwnerRoutines(scripts ?? NONE);
-  // The owners are called what the cards of the Dashboard call them.
+  // The owners are called what the cards call them.
   const shown = useMemo(
     () => scripts?.map((script) => ({ ...script, ownerLabel: cardOwner(script, s, sessionTitles, threads, tr, nameOf, routines).label })) ?? null,
     [scripts, s, sessionTitles, threads, tr, nameOf, routines],
   );
-
-  return <>
-    <SettingsGroup>
-      <SettingRow rowId="scriptsPaused" title={tr('Wstrzymaj wszystkie skrypty')} htmlFor="settings-dashboard-scriptsPaused"
-        hint={tr('Także skrypty harmonogramu i przepływów pracy. Karty zachowują ostatnie wartości.')}>
-        <Switch id="settings-dashboard-scriptsPaused" label={tr('Wstrzymaj wszystkie skrypty')} checked={allPaused}
-          onChange={(paused) => update((st) => updateSettings(st, { dashboardScriptsPaused: paused || undefined }))} />
-      </SettingRow>
-    </SettingsGroup>
-    {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} /> : (
-      <ScriptsRow>{failed ? <p className="settings-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}</ScriptsRow>
-    )}
-  </>;
+  const body = useRef<HTMLDivElement>(null);
+  const resume = (): void => {
+    // The button goes with its line.
+    body.current?.closest<HTMLElement>('.ui-dialog')?.focus();
+    pauseAll(false);
+  };
+  return (
+    <Dialog open size="lg" title={tr('Skrypty odświeżania')} testId="dialog-dashboard-scripts" onClose={onClose}>
+      <div ref={body}>{allPaused && <PausedNote testId="dashboard-scripts-paused" resumeTestId="dashboard-scripts-resume" onResume={resume} />}</div>
+      {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} />
+        : failed ? <p className="dash-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}
+    </Dialog>
+  );
 }

@@ -12,9 +12,10 @@ function isTypeOnly(clause: string): boolean {
   return list !== null && list[1].split(',').map((name) => name.trim()).filter(Boolean).every((name) => name.startsWith('type '));
 }
 
-export function importsOf(file: string): string[] {
+/** `atStart`: without what an `import('...')` loads later. */
+export function importsOf(file: string, atStart = false): string[] {
   const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/[^\n]*/g, '$1');
-  return [...text.matchAll(IMPORT)].flatMap(([, clause, from, bare, lazy]) => (clause && isTypeOnly(clause) ? [] : [from ?? bare ?? lazy]));
+  return [...text.matchAll(IMPORT)].flatMap(([, clause, from, bare, lazy]) => (clause && isTypeOnly(clause) ? [] : (atStart && lazy ? [] : [from ?? bare ?? lazy])));
 }
 
 function find(from: string, name: string): string | null {
@@ -29,8 +30,8 @@ export interface Reach {
   packages: Set<string>;
 }
 
-/** Everything `entry` loads, at its start or later. */
-export function reachableFrom(entry: string): Reach {
+/** Everything `entry` loads, at its start or later; only the first with `atStart`. */
+export function reachableFrom(entry: string, { atStart = false } = {}): Reach {
   const root = resolve(__dirname, '../..');
   const name = (path: string): string => relative(root, path).replaceAll('\\', '/');
   const modules = new Map<string, string | null>([[name(resolve(root, entry)), null]]);
@@ -38,7 +39,7 @@ export function reachableFrom(entry: string): Reach {
   const queue = [resolve(root, entry)];
   for (let file = queue.shift(); file; file = queue.shift()) {
     if (!/\.tsx?$/.test(file)) continue;
-    for (const wanted of importsOf(file)) {
+    for (const wanted of importsOf(file, atStart)) {
       const found = find(file, wanted);
       if (!found) {
         if (!wanted.startsWith('.')) packages.add(wanted);

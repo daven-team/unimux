@@ -7,7 +7,7 @@ import { getLibraryChatTarget } from '../library/chatTarget';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
-import { ExampleList } from '../ui/ExampleRow';
+import { ExampleList, withStarter } from '../ui/ExampleRow';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf, type AgentSummary } from './agentDirectory';
 import { MAX_STARTERS } from './agentFace';
@@ -35,15 +35,6 @@ export function examplesOf({ builtin, starters = [], scope, provider, broken, go
   if (starters.length > 0) return starters.slice(0, MAX_STARTERS);
   const canChangeItself = scope !== undefined && scope !== 'project' && !broken && !gone && !unknown && hasUnimuxTools(provider);
   return canChangeItself ? [tr(OWN_EXAMPLE)] : [];
-}
-
-/** The message with the example: below what the user wrote, in place of another example. */
-export function withStarter(text: string, starter: string, starters: readonly string[]): string {
-  const written = text.trimEnd();
-  // Only what this put there: the sentence of the user may end like an example.
-  const before = starters.filter((other) => written === other || written.endsWith(`\n\n${other}`)).sort((a, b) => b.length - a.length)[0];
-  const own = (before ? written.slice(0, -before.length) : written).trimEnd();
-  return own ? `${own}\n\n${starter}` : starter;
 }
 
 export interface ChatWelcomeProps {

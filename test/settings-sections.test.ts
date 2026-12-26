@@ -277,28 +277,22 @@ describe('Settings > Zaawansowane', () => {
     expect(rowOf('ssh-autocomplete')).not.toBeNull();
   });
 
-  it('what a row counts is counted again when it changes and when Settings comes back to the front', async () => {
+  it('what a row counts is counted again when Settings comes back to the front', async () => {
     await set(clean);
     const { mc } = window as any;
-    const { on, chat, dashboard } = mc;
-    const listeners = new Set<() => void>();
-    let folders = ['C:/a']; let scripts = [{ cardId: 'a' }];
-    mc.on = (channel: string, cb: () => void) => { if (channel === 'dashboard:changed') listeners.add(cb); return () => { listeners.delete(cb); }; };
+    const { chat } = mc;
+    let folders = ['C:/a'];
     mc.chat = { trustedFolders: async () => folders };
-    mc.dashboard = { scripts: async () => scripts };
     try {
       await open();
-      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery1', 'Skrypty kart1']);
-      folders = ['C:/a', 'C:/b']; scripts = [];
-      await act(async () => { for (const cb of listeners) cb(); });
+      // The scripts are on the Dashboard, where this row leads.
+      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery1', 'Skrypty odświeżania']);
+      folders = ['C:/a', 'C:/b'];
       await act(async () => store.setUi({ settingsActive: true }));
-      expect([rowOf('trustedFolders').textContent, rowOf('scripts').textContent]).toEqual(['Zaufane foldery2', 'Skrypty kartBrak']);
+      expect(rowOf('trustedFolders').textContent).toBe('Zaufane foldery2');
       expect(rowOf('profiles').textContent).toBe('Polecenia w komórkach');
-      await view!.unmount();
-      view = null;
-      expect(listeners.size).toBe(0);
     } finally {
-      Object.assign(mc, { on, chat, dashboard });
+      Object.assign(mc, { chat });
       await act(async () => store.setUi({ settingsActive: false }));
     }
   });

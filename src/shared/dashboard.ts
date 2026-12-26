@@ -181,7 +181,7 @@ export type ConsentRequest =
       uncoveredFolders: string[];
     };
 
-/** One refresh script in Settings > Pulpit. */
+/** One refresh script in the dialog of the Dashboard. */
 export type ScriptInfo = {
   cardId: string;
   cardTitle: string;

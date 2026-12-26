@@ -176,7 +176,7 @@ describe('agent list', () => {
   });
 
   it('replaces only an example it put there, never the end of a sentence of the user', async () => {
-    const { withStarter } = await import(/* @vite-ignore */ `${src}agent/ChatWelcome`);
+    const { withStarter } = await import(/* @vite-ignore */ `${src}ui/ExampleRow`);
     const starters = ['Run tests', 'Fix it.\n\nRun tests', 'Check'];
     expect(withStarter('Before you commit, Run tests', 'Check', starters)).toBe('Before you commit, Run tests\n\nCheck');
     expect(withStarter('Run tests ', 'Check', starters)).toBe('Check');

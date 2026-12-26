@@ -5,7 +5,6 @@ import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
-import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
@@ -15,6 +14,7 @@ import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { refreshNow, userChange } from './dashboardStore';
+import { useAllPaused } from './pause';
 import { ProjectName } from './ProjectName';
 import { failReason } from './scriptText';
 
@@ -45,9 +45,6 @@ function dragWholeCard(e: DragEvent<HTMLElement>): void {
   const box = card.getBoundingClientRect();
   e.dataTransfer.setDragImage(card, e.clientX - box.left, e.clientY - box.top);
 }
-
-/** `settings.dashboardScriptsPaused`: the user stopped every script, so no card starts or asks for one. */
-const useAllPaused = (): boolean => useStore((st) => st.s.settings.dashboardScriptsPaused) === true;
 
 /** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
 function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last'>) {

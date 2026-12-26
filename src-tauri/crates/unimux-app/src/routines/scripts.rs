@@ -12,9 +12,9 @@ use unimux_routines::{ScriptOutcomeView, ScriptRef};
 use crate::context::AppContext;
 use crate::dashboard::DashboardService;
 
-// Polish keys of `src/shared/orchestrationMessages.ts`.
+// Polish keys of `src/shared/orchestrationMessages.ts` and `dashboardCalmMessages.ts`.
 const NEEDS_CONSENT: &str = "Skrypt wymaga Twojej zgody.";
-const SCRIPTS_PAUSED: &str = "Skrypty są wstrzymane w ustawieniach.";
+const SCRIPTS_PAUSED: &str = "Skrypty są wstrzymane. Wznów je na stronie Pulpit.";
 const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
 
 /// What `DashboardService::run_script_ref` says while the user paused every script.
