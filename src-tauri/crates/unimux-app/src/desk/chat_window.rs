@@ -5,13 +5,12 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use tauri::Manager;
 #[cfg(windows)]
-use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-#[cfg(windows)]
-use unimux_ipc::guard::DESK_CHAT;
-use unimux_ipc::guard::{DESK_CHAT_PAGE, origin_of};
+use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use unimux_ipc::guard::{DESK_CHAT, DESK_CHAT_PAGE, origin_of};
 
-use crate::context::app_origins;
+use crate::context::{AppContext, app_origins};
 
 /// The page of the small chat may load itself again and nothing else; a link opens in the browser like in the other windows.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -38,7 +37,7 @@ pub fn limit_start(request: &mut Value) {
 /// browser inside the call.
 #[cfg(windows)]
 #[cfg_attr(not(feature = "test-bridge"), allow(dead_code, reason = "the small chat opens it"))]
-pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<crate::context::AppContext>) -> tauri::Result<WebviewWindow> {
+pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window(DESK_CHAT) {
         return Ok(window);
     }
@@ -63,7 +62,17 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<crate::context::AppContext>) -> 
     let window = builder.build()?;
     crate::windows::apply_webview_settings(&window);
     crate::windows::forget_on_destroy(&window, ctx.clone());
+    // The paths of dropped and pasted files, and a page that dies.
+    crate::file_drop::install(&window, ctx.clone());
+    crate::lifecycle::watch_renderer(&window, ctx);
     Ok(window)
+}
+
+/// The window goes, so the next [`ensure`] builds one that works. Not inside a call of its browser, which may ask for it.
+pub fn discard(ctx: &AppContext) {
+    if let Some(window) = ctx.app().and_then(|app| app.get_webview_window(DESK_CHAT)) {
+        tauri::async_runtime::spawn(async move { window.destroy() });
+    }
 }
 
 #[cfg(test)]

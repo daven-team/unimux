@@ -16,7 +16,10 @@ interface Bridge {
   entry: string;
   /** The page that gets it, by the name of its file. */
   page: string;
-  /** The page brings its own policy, which stays. Otherwise Tauri's `app.security.csp` counts alone. */
+  /**
+   * The page brings its own policy, which stays in a build. The dev server adds inline scripts and styles and a socket, which
+   * it would stop. Otherwise Tauri's `app.security.csp` counts alone.
+   */
   keepsPolicy?: true;
 }
 
@@ -33,7 +36,7 @@ export function tauriBridge({ bridge, entry, page, keepsPolicy }: Bridge): Plugi
         if (!path.endsWith(page)) return html;
         if (!html.includes(script)) throw new Error(`vite.bridge.ts: the entry script of ${path} was not found`);
         const own = command === 'build' ? `<script src="${base}${BRIDGE_FILE}"></script>` : `<script type="module" src="/src/bridge/${bridge}"></script>`;
-        return (keepsPolicy ? html : html.replace(META_POLICY, '')).replace('</head>', `    ${own}\n  </head>`);
+        return (keepsPolicy && command === 'build' ? html : html.replace(META_POLICY, '')).replace('</head>', `    ${own}\n  </head>`);
       },
     },
     async generateBundle() {

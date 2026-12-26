@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build, resolveConfig } from 'vite';
+import { build, createServer, resolveConfig } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..');
@@ -72,6 +72,18 @@ describe('the built pages of the desktop', () => {
   });
 });
 
+it('the dev server serves the small chat without the policy that would stop its styles and its refresh', async () => {
+  const server = await createServer({ configFile: join(root, 'vite.config.tauri.ts'), logLevel: 'silent', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+  try {
+    const html = await server.transformIndexHtml('/desk-chat.html', read('src/renderer/desk-chat.html'));
+    expect(html).toContain('/@vite/client');
+    expect(html).toContain('/src/bridge/deskChat.ts');
+    expect(policy(html)).toBeUndefined();
+  } finally {
+    await server.close();
+  }
+}, 60000);
+
 describe('the windows of the desktop', () => {
   const app = 'src-tauri/crates/unimux-app';
 
@@ -87,7 +99,7 @@ describe('the windows of the desktop', () => {
 
   it('the small chat is built with its own guards, the dock and the island never as a Tauri page', () => {
     const chat = read(`${app}/src/desk/chat_window.rs`);
-    for (const guard of ['.on_navigation(stays)', 'NewWindowResponse::Deny', '.visible(false)', '.skip_taskbar(true)', '.disable_drag_drop_handler()']) expect(chat).toContain(guard);
+    for (const guard of ['.on_navigation(stays)', 'NewWindowResponse::Deny', '.visible(false)', '.skip_taskbar(true)', '.disable_drag_drop_handler()', 'file_drop::install(&window', 'lifecycle::watch_renderer(&window']) expect(chat).toContain(guard);
     const panels = read(`${app}/src/desk/window.rs`);
     for (const guard of ['add_NavigationStarting', 'add_NewWindowRequested', 'add_PermissionRequested', 'webview_settings(&core)', 'WS_EX_NOACTIVATE']) expect(panels).toContain(guard);
     expect(panels).not.toMatch(/WebviewWindowBuilder|AddScriptToExecuteOnDocumentCreated|AddHostObjectToScript/);
