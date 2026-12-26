@@ -440,7 +440,7 @@ try {
   // The README shows the version the screenshots were taken with (the release bumps the version later); the Tauri app takes
   // its version from tauri.conf.json, not package.json.
   const version = appVersion();
-  await until(`document.querySelector(${js(tid('status-version'))})?.textContent.includes(${JSON.stringify(`v${version}`)})`, `status bar shows v${version}`);
+  await until(`window.mc.getUpdate().then((update) => update.currentVersion === ${js(version)})`, `the app runs v${version}`);
   console.log(`Capturing with version ${version}`);
   // Since 1.2.4 the title bar shows only the logo (a button named unimux), no "unimux" text.
   if (await evaluate(`document.title !== "unimux" || !document.querySelector(${js(`${tid('brand-trigger')}[aria-label=unimux]`)})`)) throw new Error('Expected Unimux branding');

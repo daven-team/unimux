@@ -1,27 +1,25 @@
-import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
+import { titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
 import { readLegacyOrders } from '../workspaceStrip';
-import type { Project } from '../../../shared/types';
+import type { Project, Tab } from '../../../shared/types';
 import { describeLayout } from '../../../shared/layout';
-import { activeProject, renameTab, updateProject, updateSettings, PROJECT_COLORS } from '../../../shared/state';
-import { addAgent, closeTab, selectTab } from '../actions';
-import { getS, setUi, update, useStore } from '../store';
-import { agentTargets } from '../../../shared/agentPrompt';
-import { openAgentPrompt } from '../agentPrompt';
-import { gridAgentActions } from '../gridActions';
-import { newGridFromTemplateItems, saveGridAsTemplate } from '../templates';
-import { profileOptionLabel } from '../cliUi';
+import { activeProject, renameTab, updateSettings } from '../../../shared/state';
+import { closeTab, selectTab } from '../actions';
+import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { MenuBar } from './MenuBar';
+import { UpdateChip } from './UpdateChip';
+import { openNewMenu } from './newMenu';
+import { gridTabMenu } from './gridTabMenu';
 import { ModeSwitch } from '../shell/ModeSwitch';
-import { AgentStripSlot } from '../shell/AgentStripSlot';
+import { ChatTab } from '../shell/ChatTab';
 import { useAppMode } from '../shell/appModeActions';
 import { toggleSidePanel, useRailView, useSidePanelFolded } from '../shell/railView';
 import { stripKeysForMode } from '../../../shared/appMode';
@@ -39,13 +37,11 @@ import type { DbTabRef } from '../../../shared/dbTabs';
 import { revealScroll, scrollEdges, stepScroll, stripTabColor, wheelScroll } from '../../../shared/tabStrip';
 import { dbConnectionColor } from '../../../shared/db';
 import { useSshStore } from '../sshStore';
-import { reconnectAllSsh, reconnectAllTargetsOf, sshHostMenuItems } from '../ssh';
 import { canDetachKey, detachKey, requestAttach } from '../detach';
 import { detachedGridIds, detachedList, targetKey } from '../../../shared/detached';
 import { noteIdOfTab } from '../../../shared/noteTools';
 import { openNoteInPanel } from '../notesUi';
 import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { cx } from '../ui/cx';
@@ -71,6 +67,7 @@ export const TitleBar = memo(function TitleBar() {
       <div className="titlebar-spacer" />
       {/* 1.0.7: three groups - search, the panels (left, bottom, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
+      <UpdateChip />
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />
@@ -94,7 +91,7 @@ const fileTabsKey = (documents: readonly FileDocument[]): string =>
   JSON.stringify(documents.map((d) => [d.id, d.projectId, d.name, d.relativePath, !!d.diff, d.text !== d.savedText, d.source ?? null, d.db ?? null, d.redis ?? null, !!d.preview, !!d.untitled]));
 /** A tab of the project on screen, or of a file outside the projects (remote and local SFTP files show in every project). */
 const tabShown = (doc: { projectId: string }, projectId: string | undefined): boolean => !doc.projectId || doc.projectId === projectId;
-/** A strip tab's place in the order and its one colour (the chip, the active top line), from stripTabColor. */
+/** A strip tab's place in the order and its one colour. */
 const stripTabStyle = (order: number, color: string | null): CSSProperties => ({ order, ...(color ? { '--project-color': color } : {}) }) as CSSProperties;
 
 export const WorkspaceTabs = memo(function WorkspaceTabs() {
@@ -104,10 +101,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // 1.0.0: the strip shows the open grids of every project.
   const projects = useStore((st) => st.s.projects);
   const savedOrder = useStore((st) => st.s.workspaceOrder);
-  const profiles = useStore((st) => st.s.profiles);
-  const lastProfileId = useStore((st) => st.s.settings.lastProfileId);
   const countsOf = useStatusCounts();
-  const cliStatus = useStore((st) => st.ui.cliStatus);
   const tabsKey = useFileStore((st) => fileTabsKey(st.documents));
   const documents = useMemo(() => (JSON.parse(tabsKey) as Array<[string, string, string, string, boolean, boolean, FileSource | null, DbTabRef | null, RedisTabRef | null, boolean, boolean]>)
     .map(([id, projectId, name, relativePath, diff, dirty, source, db, redis, preview, untitled]): FileTab => ({ id, projectId, name, relativePath, diff, dirty, source, db, redis, preview, untitled })), [tabsKey]);
@@ -124,7 +118,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // The SSH view has no tab (1.0.4), nor has a rail view (1.3.0); while one is in front no tab of the strip is.
   const sshActive = useSshStore((st) => st.viewActive);
   const railView = useRailView();
-  // 1.3.0: Agent mode shows no grids in the strip (they keep running in CLI mode); its own tabs come first.
+  // 1.3.0: Agent mode shows no grids in the strip (they keep running in CLI mode); the chat is its first tab.
   const mode = useAppMode();
   const stripScope = useStore((st) => st.s.settings.stripScope);
   // 1.0.6: tabs in their own window: their grids leave the strip, a dimmed chip at its end brings the window up.
@@ -157,8 +151,20 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const ownerOf = useMemo(() => stripKeyOwner({ projects, files: documents }), [projects, documents]);
   const shown = useMemo(() => stripKeysForMode(scopeWorkspaceKeys(order, stripScope, project?.id ?? null, ownerOf), mode), [order, stripScope, project?.id, ownerOf, mode]);
   const visible = useMemo(() => new Set(shown), [shown]);
+  // The colour of a project tells its grids apart, so with one project there is none.
+  const hasSeveralProjects = useMemo(() => new Set(shown.filter((key) => !awayGrids.has(key.slice(5))).flatMap((key) => ownerOf(key) ?? [])).size > 1, [shown, ownerOf, awayGrids]);
+  const projectColor = (owner: Project | undefined): string | null => (hasSeveralProjects ? stripTabColor({ project: owner }) : null);
   const tabLabels = useMemo(() => gridTabLabels(projects), [projects]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  /** The tabs in their own window that have a chip here; it is the way to them and back. */
+  const away = useMemo(() => detachedList({ detachedWindows }).flatMap(({ id, target }): { id: string; name: string; grid?: Tab }[] => {
+    if (target.kind !== 'grid') return [{ id, name: target.name }];
+    const grid = projectById.get(target.projectId)?.tabs.find((t) => t.id === target.tabId);
+    return grid && visible.has(targetKey(target)) ? [{ id, name: grid.name, grid }] : [];
+  }), [detachedWindows, projectById, visible]);
+  // Without anything to choose from there is no strip: a chat alone, or no project yet.
+  const isDrawn = forms.open.length > 0 || settingsTabOpen || away.length > 0
+    || (mode === 'agent' ? shown.some((key) => key.startsWith('file:')) : project !== null || shown.length > 0);
   const endDrag = () => { setDrag(null); setDrop(null); };
   const dragProps = (id: string) => ({
     draggable: editing !== id.slice(5),
@@ -205,6 +211,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // that slid under the pointer because the first click closed a tab before it.
   const firstClick = useRef<string | null>(null);
   const [edges, setEdges] = useState({ canLeft: false, canRight: false });
+  const hasMore = edges.canLeft || edges.canRight;
   const measure = () => {
     const el = stripRef.current;
     if (!el) return;
@@ -214,7 +221,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // After tabs came or went (or were renamed): read before the paint, as before. A tab that only got wider or narrower (status
   // badges of an agent status change, a dirty mark, the rename field) is reported by the ResizeObserver below after the
   // browser's own layout, instead of forcing a layout of the whole window in every commit of a status change.
-  useLayoutEffect(measure, [projects, project?.id, documents, editing, settingsTabOpen, shown, tr]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(measure, [projects, project?.id, documents, editing, settingsTabOpen, shown, isDrawn, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabObserver = useRef<ResizeObserver | null>(null);
   const observedTabs = useRef(new Set<Element>());
   // Every tab of the strip is observed (new ones after each commit; observing reads no layout).
@@ -244,7 +251,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
-  }, []);
+  }, [isDrawn]);
   const activeKey = activeWorkspaceKey({ settingsActive, sshActive: sshActive || railView !== null, form: forms.front, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
   useEffect(() => {
     const el = stripRef.current;
@@ -253,7 +260,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     if (!tab) return;
     const next = revealScroll({ scrollLeft: el.scrollLeft, width: el.clientWidth, scrollWidth: el.scrollWidth }, { left: tab.offsetLeft, width: tab.offsetWidth });
     if (next !== el.scrollLeft) el.scrollLeft = next;
-  }, [activeKey, shown.length]);
+    // The buttons that come when the tabs do not fit take room from the strip.
+  }, [activeKey, shown.length, isDrawn, hasMore]);
   useEffect(() => { anchor.current = activeKey; });
   const scrollStrip = (direction: -1 | 1) => {
     const el = stripRef.current;
@@ -283,10 +291,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         ...(group.projectId ? [{ header: projects.find((p) => p.id === group.projectId)?.name ?? '' }] : []),
         ...group.keys.flatMap(item),
       ]),
-      { separator: true as const },
-      // 1.0.4: the same switch as in Settings > App: the tabs of every project, or only of the project on screen. 1.1.2: an
-      // option at the end of the list, not its first row (it read as the selected tab).
-      { id: 'project-tabs-only', label: tr('Tylko karty aktywnego projektu'), shortcut: stripScope === 'project' ? '✓' : undefined, onSelect: () => update((st) => updateSettings(st, { stripScope: stripScope === 'project' ? 'all' : 'project' })) },
     ]);
   };
   const fileTabMenu = (x: number, y: number, doc: FileTab) => {
@@ -349,19 +353,10 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     ]);
   };
 
-  const agentMenu = (el: HTMLElement) =>
-    openMenuAt(el, [
-      { header: tr("Dodaj komórkę do siatki") },
-      ...profiles.map((p) => ({ id: `profile-${p.id}`, label: profileOptionLabel(p, cliStatus, tr), swatch: p.color, onSelect: () => void addAgent(p.id), shortcut: p.id === lastProfileId ? shortcutText('agent.add') || undefined : undefined })),
-      ...(profiles.some((p) => p.cli !== 'shell') ? [
-        { separator: true as const },
-        { header: tr("W osobnym git worktree") },
-        ...profiles.filter((p) => p.cli !== 'shell').map((p) => ({ id: `worktree-${p.id}`, label: `${profileOptionLabel(p, cliStatus, tr)} + worktree`, swatch: p.color, onSelect: () => void addAgent(p.id, true) })),
-      ] : []),
-      { separator: true as const },
-      ...sshHostMenuItems('Komórka SSH'),
-      ...(project ? newGridFromTemplateItems(project.id) : []),
-    ]);
+  // The same switch as in Settings: the tabs of every project, or only of the project on screen.
+  const stripMenu = (x: number, y: number) => openMenu(x, y, [
+    { id: 'project-tabs-only', label: tr('Tylko karty aktywnego projektu'), checked: stripScope === 'project', onSelect: () => update((st) => updateSettings(st, { stripScope: stripScope === 'project' ? 'all' : 'project' })) },
+  ]);
 
   // The close button of a tab: a click there closes the tab and never selects it (grid tabs select on the press, so it stops that too).
   const closeButton = (onClose: () => void, stopPress = false) => (
@@ -370,7 +365,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       onClick={(e) => { e.stopPropagation(); onClose(); }} />
   );
 
+  if (!isDrawn) return null;
   return <div data-testid="workspace-tabs" className={cx('workspace-tabs', fileDrop && 'is-file-drop')} aria-label={tr('Siatki i pliki')}
+    onContextMenu={(e) => { if (!(e.target as HTMLElement).closest('.workspace-tab')) { e.preventDefault(); stripMenu(e.clientX, e.clientY); } }}
     onDragOver={(e) => { if (!drag && isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!fileDrop) setFileDrop(true); } }}
     onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileDrop(false); }}
     onDrop={(e) => {
@@ -381,7 +378,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       e.preventDefault();
       void openFileDrop(files, false);
     }}>
-    {(edges.canLeft || edges.canRight) && <IconButton icon="chevron-left" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canLeft} label={tr('Przewiń karty w lewo')} onClick={() => scrollStrip(-1)} />}
+    {hasMore && <IconButton icon="chevron-left" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canLeft} label={tr('Przewiń karty w lewo')} onClick={() => scrollStrip(-1)} />}
     <div className={cx('workspace-tabs-strip no-drag', attachDrop && 'is-attach-drop')} ref={stripRef} onScroll={measure}
       onDragOver={(e) => { if (!drag && e.dataTransfer.types.includes('application/x-unimux-detached')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!attachDrop) setAttachDrop(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAttachDrop(false); }}
@@ -394,7 +391,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         const target = e.target as HTMLElement;
         if (e.detail <= 1) firstClick.current = target.closest('.workspace-tab-close') ? null : target.closest<HTMLElement>('[data-workspace-id]')?.dataset.workspaceId ?? null;
       }}>
-      {mode === 'agent' && <AgentStripSlot />}
+      {mode === 'agent' && <ChatTab />}
       {settingsTabOpen && <div {...dragProps('settings')} data-testid="workspace-tab-settings" data-kind="settings" aria-selected={settingsActive} style={{ order: order.indexOf('settings') }} className={cx('workspace-tab settings-tab', settingsActive && 'is-active')} onClick={() => setUi({ settingsActive: true })} onAuxClick={(e) => { if (e.button === 1) setUi({ settingsTabOpen: false, settingsActive: false }); }}>
         <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="settings" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr('Ustawienia')}</span>
         {closeButton(() => setUi({ settingsTabOpen: false, settingsActive: false }))}
@@ -414,7 +411,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       {projects.flatMap((project) => project.tabs.map((t) => {
             if (!visible.has(`grid:${t.id}`) || awayGrids.has(t.id)) return null;
             const counts = countsOf(t.id);
-            const color = stripTabColor({ project, grid: t });
+            const color = projectColor(project);
             return (
               <div
                 key={`${project.id}:${t.id}`}
@@ -428,27 +425,11 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 onDoubleClick={() => setEditing(t.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  openMenu(e.clientX, e.clientY, [
-                    { id: 'rename', label: tr("Zmień nazwę"), icon: 'edit', onSelect: () => setEditing(t.id) },
-                    // The strip shows the project's colour (not the grid's own), so this is what the swatches change.
-                    { header: tr('Kolor projektu') },
-                    { colors: PROJECT_COLORS, onPick: (color) => update((st) => updateProject(st, project.id, { color })) },
-                    { id: 'new-grid', label: tr("Nowa siatka") + '…', icon: 'grid', onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
-                    { id: 'save-template', label: tr('Zapisz jako szablon…'), icon: 'grid', onSelect: () => void saveGridAsTemplate(project.id, t.id) },
-                    ...(agentTargets(getS()).some((a) => a.tabId === t.id) ? [{ id: 'agents-prompt', label: tr('Wyślij prompt do agentów tej siatki…'), shortcut: shortcutText('agents.prompt') || undefined, onSelect: () => openAgentPrompt(t.id) }] : []),
-                    ...(t.cells.some((c) => c.ssh) ? [{ id: 'broadcast', label: tr('Wysyłanie masowe'), onSelect: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: t.id } }) }] : []),
-                    ...(reconnectAllTargetsOf(project.id, t.id).length ? [{ id: 'reconnect-ssh', label: tr('Połącz ponownie wszystkie SSH'), icon: 'refresh' as const, onSelect: () => reconnectAllSsh(project.id, t.id) }] : []),
-                    // Every agent of the grid at once: interrupt, restart and resume, mute or unmute (gridActions.ts).
-                    ...gridAgentActions(project.id, t.id).map((a) => ({ id: `agents-${a.id}`, label: a.title, ...(a.id === 'restart' ? { icon: 'refresh' as const } : {}), onSelect: a.run })),
-                    { id: 'detach', label: tr('Przenieś do nowego okna'), icon: 'pop-out', onSelect: () => void detachKey(`grid:${t.id}`, 'menu') },
-                    { separator: true },
-                    { id: 'close', label: tr("Zamknij (do historii)"), icon: 'close', danger: true, onSelect: () => void closeTab(project.id, t.id), shortcut: shortcutText('tab.close') || undefined },
-                  ]);
+                  openMenu(e.clientX, e.clientY, gridTabMenu(project, t, () => setEditing(t.id)));
                 }}
-                title={`${tr('Projekt: {name}', { name: project.name })}\n${tr("Dwuklik: zmień nazwę · prawy klik: menu · środkowy klik: zamknij")}`}
+                title={[t.name, tr('Projekt: {name}', { name: project.name }), ...(t.cells.length > 1 ? [describeLayout(t.layout)] : [])].join('\n')}
               >
-                {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="grid" size={14} /></span>
+                <span data-testid="tab-type-icon" className={cx('tab-type-icon', color && 'is-tinted')} data-user-color={color ? '' : undefined} aria-hidden="true"><Icon name="grid" size={14} /></span>
                 {editing === t.id ? (
                   <input
                     className="workspace-tab-rename"
@@ -469,13 +450,12 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 ) : (
                   <span data-testid="tab-label" className="workspace-tab-label">{tabLabels.get(t.id) ?? t.name}</span>
                 )}
-                <span className="workspace-tab-size">{describeLayout(t.layout)}</span>
                 <StatusBadges counts={counts} isPlaceKept />
                 {closeButton(() => void closeTab(project.id, t.id), true)}
               </div>
             );
           }))}
-          {/* Files of every project (1.0.0) with their project's colour chip; files outside the projects have none. */}
+          {/* Files of every project (1.0.0). A table or a value of a connection with a colour of its own (production) wears it. */}
           {documents.map((doc) => {
             if (!visible.has(`file:${doc.id}`)) return null;
             if (doc.redis) {
@@ -498,16 +478,15 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
             const owner = projectById.get(doc.projectId);
             // 1.0.7: a note of the Notes panel as a tab (its name follows the note, it never has unsaved changes).
             if (noteIdOfTab(doc.id)) {
-              const color = stripTabColor({ project: owner });
+              const color = projectColor(owner);
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="note" aria-selected={activeKey === `file:${doc.id}`}
-                  className={cx('workspace-tab file-tab note-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={`${tr('Notatka')}: ${doc.name}`}
+                  className={cx('workspace-tab file-tab note-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={[`${tr('Notatka')}: ${doc.name}`, ...(owner ? [tr('Projekt: {name}', { name: owner.name })] : [])].join('\n')}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
-                  {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
-                  <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="note" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
+                  <span data-testid="tab-type-icon" className={cx('tab-type-icon', color && 'is-tinted')} data-user-color={color ? '' : undefined} aria-hidden="true"><Icon name="note" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>
                   {closeButton(() => void closeFile(doc.id))}
                 </div>
               );
@@ -533,10 +512,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 </div>
               );
             }
-            const color = stripTabColor({ project: owner });
             return (
             <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id}
-              style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
+              style={{ order: order.indexOf(`file:${doc.id}`) }}
               data-testid={`workspace-tab-${doc.id}`} data-kind="file" aria-selected={activeKey === `file:${doc.id}`}
               className={cx('workspace-tab file-tab', activeKey === `file:${doc.id}` && 'is-active', doc.preview && 'is-preview')}
               title={(doc.source ? sourceTitle(doc.source, doc.source.kind === 'remote' ? hostLabel(doc.source.hostId) : undefined) : `${doc.relativePath}${owner ? `
@@ -546,7 +524,6 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
               onClick={() => activateFile(doc.id)} onDoubleClick={() => { if (firstClick.current === `file:${doc.id}`) keepFile(doc.id); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
               onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
               onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
-              {color && <span data-testid="tab-project" className="tab-project" aria-hidden="true" />}
               <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><FileIcon name={doc.name} /></span><span data-testid="tab-label" className="workspace-tab-label">{doc.name}</span>{doc.diff && <Badge>diff</Badge>}
               {doc.source?.kind === 'remote' && <Badge tone="accent" testId="tab-host-tag" className="workspace-tab-tag">{hostLabel(doc.source.hostId)}</Badge>}
               {doc.dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
@@ -555,19 +532,16 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
             );
           })}
           {/* 1.0.6: the tabs in their own window, dimmed at the end of the strip: a click brings the window up. */}
-          {detachedList({ detachedWindows }).map((w, i) => {
-            const grid = w.target.kind === 'grid' ? projectById.get(w.target.projectId)?.tabs.find((t) => w.target.kind === 'grid' && t.id === w.target.tabId) : undefined;
-            const name = w.target.kind === 'grid' ? grid?.name : w.target.name;
-            if (!name || (w.target.kind === 'grid' && !visible.has(targetKey(w.target)))) return null;
-            const show = () => window.mc.detach.focus(w.id);
+          {away.map(({ id, name, grid }, i) => {
+            const show = () => window.mc.detach.focus(id);
             return (
-              <div key={`detached:${w.id}`} data-testid={`workspace-tab-detached-${w.id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
+              <div key={`detached:${id}`} data-testid={`workspace-tab-detached-${id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
                 title={tr('{name} - w osobnym oknie. Kliknij, aby je pokazać.', { name })}
                 onClick={show}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [
                   { header: name },
                   { id: 'show', label: tr('Pokaż okno'), onSelect: show },
-                  { id: 'attach', label: tr('Przypnij z powrotem'), onSelect: () => requestAttach(w.id) },
+                  { id: 'attach', label: tr('Przypnij z powrotem'), onSelect: () => requestAttach(id) },
                 ]); }}>
                 <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true"><Icon name="pop-out" size={14} /></span>
                 <span data-testid="tab-label" className="workspace-tab-label">{name}</span>
@@ -576,13 +550,10 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
             );
           })}
     </div>
-    {(edges.canLeft || edges.canRight) && <IconButton icon="chevron-right" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canRight} label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)} />}
-    {project && <>
-      <IconButton icon="chevron-down" size="sm" testId="workspace-tabs-all" className="workspace-tabs-all no-drag" label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)} />
-      <IconButton icon="grid" size="sm" testId="workspace-tabs-new-grid" className="workspace-tabs-new-grid no-drag" label={titleWithShortcut(tr("Nowa siatka"), 'grid.new')} onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })} />
-      <Button variant="primary" size="sm" icon="plus" iconRight="chevron-down" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" title={titleWithShortcut(tr("Dodaj agenta do siatki"), 'agent.add')} aria-haspopup="menu" onClick={(e) => agentMenu(e.currentTarget)}>
-        {tr("Dodaj")}
-      </Button>
-    </>}
+    {hasMore && <IconButton icon="chevron-right" size="sm" className="workspace-tabs-scroll no-drag" disabled={!edges.canRight} label={tr('Przewiń karty w prawo')} onClick={() => scrollStrip(1)} />}
+    {project && mode !== 'agent' && (
+      <IconButton icon="plus" size="sm" testId="workspace-tabs-add" className="workspace-tabs-add no-drag" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
+    )}
+    {hasMore && <IconButton icon="chevron-down" size="sm" testId="workspace-tabs-all" className="workspace-tabs-all no-drag" label={tr('Wszystkie karty')} aria-haspopup="menu" onClick={(e) => allTabsMenu(e.currentTarget)} />}
   </div>;
 });

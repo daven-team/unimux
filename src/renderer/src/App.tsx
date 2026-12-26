@@ -27,7 +27,6 @@ import { LanguageSetup } from './components/LanguageSetup';
 import { LazyScreen } from './components/LazyScreen';
 import { Modals } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
-import { StatusBar } from './components/StatusBar';
 import { TitleBar, WorkspaceTabs } from './components/TitleBar';
 import { useShortcuts } from './shortcuts';
 import { useAppliedAppearance } from './appearanceHooks';
@@ -65,6 +64,7 @@ import { RightPanel } from './shell/RightPanel';
 import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
+import { noteStart } from './shell/firstStart';
 import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { showLimits } from './shell/usageActions';
@@ -107,6 +107,7 @@ async function bootSteps(): Promise<void> {
   const owners = cellOwners(snapshot.state);
   setUi({ cliStatus, ...await knownStatuses(alive, (id) => ownsCell(owners, null, id)) });
   useStore.getState().init(snapshot);
+  noteStart();
   // At once: agents may work already (a reload), and a quit asks only when the window said so.
   bootStep(initQuitGuard);
   followScrollback();
@@ -274,7 +275,6 @@ const workspaceTabs = <WorkspaceTabs />;
 const gridView = <GridView />;
 // Files dragged over the grid: the zone at its edge opens them beside the grid (main window only; cells keep their own drops).
 const fileDropZone = <FileDropZone />;
-const statusBar = <ErrorBoundary name="statusbar" fallback={(retry) => <PanelFallback retry={retry} className="statusbar" />}><StatusBar /></ErrorBoundary>;
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
@@ -389,7 +389,6 @@ export function App() {
         </div>
         <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel resize={resizeProps('snippets')} /></ErrorBoundary>
       </div>
-      {statusBar}
       {commandPalette}
       {tabSwitcher}
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>

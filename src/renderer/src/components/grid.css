@@ -41,7 +41,6 @@ html[data-density='compact'] { --control-h-sm: 22px; --control-h-md: 24px; --con
 .cell-ghost-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── the empty grid's start buttons (GridView.tsx) ─────────────────────── */
-.grid-profile-swatch { width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); flex: none; }
 
 html[data-window-shown='false'] .cell-drop-target { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {

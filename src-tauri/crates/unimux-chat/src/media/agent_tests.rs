@@ -44,7 +44,7 @@ async fn the_adapter_gets_the_copy_and_nobody_else_hears_where_it_lies() {
     let copy_of = |media: &ChatMedia| h.svc.media().get(&owner, &media.id).unwrap().path;
     let whole = copy_of(picture.media.as_ref().unwrap());
     h.svc.send(&t, message("look", picture.clone()), SendMode::Queue).await.unwrap();
-    h.settle().await;
+    h.until(|h| !h.factory.inputs().is_empty()).await;
     assert_eq!(h.factory.inputs()[0].attachments[0].copy, whole);
     assert!(whole.is_some());
 
@@ -52,9 +52,9 @@ async fn the_adapter_gets_the_copy_and_nobody_else_hears_where_it_lies() {
     picture.small = pasted(&h, &t, "shot.png", 2).media;
     h.factory.push_turn(vec![ScriptStep::Hold]);
     h.svc.send(&t, input("work"), SendMode::Queue).await.unwrap();
-    h.settle().await;
+    h.until(|h| h.factory.inputs().len() > 1).await;
     h.svc.send(&t, message("and this", picture.clone()), SendMode::Steer).await.unwrap();
-    h.settle().await;
+    h.until(|h| h.factory.inputs().len() > 2).await;
     let steered = &h.factory.inputs()[2].attachments[0];
     assert_eq!(steered.copy, copy_of(picture.small.as_ref().unwrap()));
     assert_ne!(steered.copy, whole);
@@ -72,12 +72,12 @@ async fn a_picture_that_is_gone_ends_the_turn_with_the_reason() {
     let picture = pasted(&h, &t, "shot.png", 3);
     h.svc.media().remove_all(&MediaOwner::from(&t)).unwrap();
     h.svc.send(&t, message("look", picture.clone()), SendMode::Queue).await.unwrap();
-    h.settle().await;
-    assert!(h.factory.inputs().is_empty());
     let told = |e: &ThreadEvent| {
         matches!(e, ThreadEvent::TurnEnded { status: TurnStatus::Failed { message, .. }, .. }
             if message == PICTURE_GONE)
     };
+    h.until(|h| h.events(&t).iter().any(told)).await;
+    assert!(h.factory.inputs().is_empty());
     assert!(h.events(&t).iter().any(told), "{:?}", h.events(&t));
 
     // One that still has its file goes out from there.
@@ -87,7 +87,7 @@ async fn a_picture_that_is_gone_ends_the_turn_with_the_reason() {
     dropped.path = file.to_string_lossy().into_owned();
     dropped.media.as_mut().unwrap().source_path = Some(dropped.path.clone());
     h.svc.send(&t, message("look", dropped), SendMode::Queue).await.unwrap();
-    h.settle().await;
+    h.until(|h| !h.factory.inputs().is_empty()).await;
     assert_eq!(h.factory.inputs()[0].attachments[0].copy, None);
 }
 

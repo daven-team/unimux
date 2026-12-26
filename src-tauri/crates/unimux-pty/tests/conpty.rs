@@ -68,8 +68,14 @@ fn output_after_exit_is_delivered_before_the_exit() {
     for round in 0..10 {
         let out = Collector::default();
         let _pty = out.spawn(bundled(), &cmd(&["/d", "/c", "for /L %i in (1,1,3000) do @echo line %i"]));
-        // The limit is generous: 3000 cmd echoes took over 30 s on a fully loaded machine (the test is about completeness).
-        let code = out.wait_exit(Duration::from_secs(120));
+        // As long as lines come: 3000 cmd echoes take minutes on a fully loaded machine (the test is about completeness).
+        let code = loop {
+            let seen = out.len();
+            let code = out.wait_exit(Duration::from_secs(60));
+            if code.is_some() || out.len() == seen {
+                break code;
+            }
+        };
         assert_eq!(code, Some(0), "round {round}: {} bytes", out.len());
         let text = out.text();
         assert!(

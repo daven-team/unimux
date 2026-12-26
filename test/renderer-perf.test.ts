@@ -178,13 +178,12 @@ describe('store: echoed patches and acks keep what the screen shows', () => {
 describe('memoized components follow rebound shortcuts', () => {
   // A memoized component that shows a combo must subscribe to the shortcut settings (shortcutText reads them at render).
   const source = (path: string) => readFileSync(path, 'utf8');
-  it('title bar, tab strip, grid hints and Git changes subscribe with useShortcutText', () => {
+  it('title bar, tab strip and Git changes subscribe with useShortcutText', () => {
     const titleBar = source('src/renderer/src/components/TitleBar.tsx');
     for (const name of ['TitleBar', 'WorkspaceTabs']) {
       const body = titleBar.slice(titleBar.indexOf(`memo(function ${name}(`));
       expect(body.slice(0, 400)).toContain('useShortcutText()');
     }
-    expect(source('src/renderer/src/components/GridView.tsx')).toMatch(/function ShortcutKbd[\s\S]{0,120}useShortcutText\(\)\(id\)/);
     expect(source('src/renderer/src/components/GitChanges.tsx')).toContain('useShortcutText()');
     expect(source('src/renderer/src/components/CellView.tsx')).toContain('useShortcutText()');
   });

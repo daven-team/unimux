@@ -110,11 +110,13 @@ try {
   await app.press('Escape');
   ok('the palette offers "Nowa siatka z szablonu: Pełny stack" and "Zapisz siatkę „Stack” jako szablon…"');
 
-  // 3. In project Beta, the Add menu opens a new grid from the template.
+  // 3. In project Beta, the menu of the plus opens a new grid from the template.
   await app.evaluate(`${tabSel(T.betaMain)}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await app.until(`document.querySelector(${js(`${tidStart('workspace-tab-')}[aria-selected="true"]`)})?.dataset.workspaceId === 'grid:${T.betaMain}'`, 'beta in front');
   await app.click(tid('workspace-tabs-add'));
-  await app.until(`[...document.querySelectorAll(${js(tid('context-menu-header'))})].some((e) => e.textContent === 'Nowa siatka z szablonu')`, 'template section in the Add menu');
+  await app.until(`!!document.querySelector(${js(tid('new-menu-templates'))})`, 'templates in the menu of the plus');
+  await app.click(tid('new-menu-templates'));
+  await app.until(`!!document.querySelector(${js(tid('context-menu-sub'))})`, 'the list of templates');
   await shot('04-add-menu.png');
   await menuClick('Pełny stack');
   const opened = await waitState((s) => s.projects.find((p) => p.id === P.beta).tabs.length === 2, 'grid opened in beta');
@@ -141,7 +143,9 @@ try {
   ok(`the template opens in project Beta: 2x2 with sizes, profiles shell/codex/claude/ssh, web -> ${c[0].dir}, api missing -> project root (note: "${note}")`);
 
   // 4. The grid dialog lists the template; loading it fills the folder column.
-  await app.evaluate(`document.querySelector(${js(tid('workspace-tabs-new-grid'))}).click(), true`);
+  await app.click(tid('workspace-tabs-add'));
+  await app.until(`!!document.querySelector(${js(tid('new-menu-grid'))})`, 'a new grid in the menu of the plus');
+  await app.click(tid('new-menu-grid'));
   await app.until(`!!document.querySelector(${js(tid('grid-template-chip'))})`, 'template chip in the grid dialog');
   await app.click(tid('grid-template-chip'), 'Pełny stack');
   await app.until(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].some((e) => e.value === 'api')`, 'folder column filled');

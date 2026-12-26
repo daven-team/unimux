@@ -190,10 +190,13 @@ async function measureOpen(scratch) {
     await ui.openAgentMode();
     await ui.shown(shown);
     await ui.see(tidStart(`chat-row-${shown}`), 'the messages of the short thread');
+    // The list shows the threads of an agent after a click on it.
+    if (!(await ui.has(tid(`thread-item-${long}`)))) await ui.click(tid('agent-item-builtin-claude'));
+    await ui.see(tid(`thread-item-${long}`), 'the long thread in the list');
     await sleep(1000);
     await page.evaluate(`(() => {
       const start = performance.now();
-      document.querySelector(${js(tid(`thread-tab-${long}`))}).click();
+      document.querySelector(${js(tid(`thread-item-${long}`))}).click();
       const look = () => requestAnimationFrame(() => {
         if (!document.querySelector(${js(tidStart(`chat-row-${long}`))})) return look();
         requestAnimationFrame(() => { window.__openMs = performance.now() - start; });

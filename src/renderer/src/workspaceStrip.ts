@@ -10,6 +10,7 @@ import { useSshStore } from './sshStore';
 import { closeTab, selectTab } from './actions';
 import { stripKeysForMode } from '../../shared/appMode';
 import { getAppMode } from './shell/appModeActions';
+import { isChatKey, useOpenChats } from './shell/openChats';
 import { closeForm, openNewForm, useForms } from './shell/formStore';
 import type { NewFormKind } from '../../shared/rightPanel';
 
@@ -56,7 +57,27 @@ function findGrid(id: string) {
   return null;
 }
 
+/** The chat in front in Agent mode: with nothing over it, as only a tab of the strip has a key of its own. */
+function frontChat(): string | null {
+  if (getAppMode() !== 'agent' || useSshStore.getState().viewActive || getUi().railView !== null) return null;
+  return useOpenChats.getState().front;
+}
+
+/**
+ * What Ctrl+Tab walks: the tabs of the strip and, in Agent mode, the open chats, which have no tabs. Only this list has them:
+ * a chat is not closed with its tab.
+ */
+export function walkedTabs(): { keys: string[]; front: string | null } {
+  const { shown, active } = currentStrip();
+  const chats = getAppMode() === 'agent' ? useOpenChats.getState().chats.map(({ key }) => key) : [];
+  return { keys: [...chats, ...shown], front: active ?? frontChat() };
+}
+
+/** The key of the tab or chat in front (cheap, like `frontKey`). */
+export const walkedFront = (): string | null => frontKey() ?? frontChat();
+
 export function activateWorkspaceKey(key: string): void {
+  if (isChatKey(key)) return useOpenChats.getState().open(key);
   const target = parseWorkspaceKey(key);
   if (target?.kind === 'settings') setUi({ settingsActive: true });
   else if (target?.kind === 'form') openNewForm(target.id as NewFormKind);
@@ -82,8 +103,11 @@ export function closeWorkspaceKey(key: string): void {
 /** Mod+Tab / Mod+Shift+Tab: the next or previous tab of the whole strip. */
 export function cycleWorkspace(dir: 1 | -1): void {
   const { shown, active } = currentStrip();
-  const next = stepWorkspace(shown, active, dir);
-  if (next && next !== active) activateWorkspaceKey(next);
+  // In Agent mode the chat in front is the first tab.
+  const chat = frontChat();
+  const at = active ?? chat;
+  const next = stepWorkspace(chat === null ? shown : [chat, ...shown], at, dir);
+  if (next && next !== at) activateWorkspaceKey(next);
 }
 
 /** Mod+Shift+W: closes the tab in front, whatever kind it is (a file in front of a grid closes the file, not the grid). */

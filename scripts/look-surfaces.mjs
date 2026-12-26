@@ -688,11 +688,11 @@ export const SURFACES = [
   },
   {
     // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs without pills (--radius-sm), the active one on
-    // --surface-card in --text-primary, the others in --text-secondary. The project chip shows the user's own colour; the
+    // --surface-card in --text-primary, the others in --text-secondary. The icon of a grid may show the user's own colour; the
     // masks of the status marks hold luminance, not paint (as in the `cell` surface).
     id: 'workspace-tabs',
     root: tid('workspace-tabs'),
-    allow: [tid('tab-project'), 'mask'],
+    allow: [tid('tab-project'), '[data-user-color]', 'mask'],
     async open(page) {
       await openApp(page);
     },
@@ -717,30 +717,6 @@ export const SURFACES = [
           if (tab === active || tab.dataset.kind === 'detached') continue;
           if (getComputedStyle(tab).color !== token('--text-secondary')) out.push(tab.dataset.testid + ' text is ' + getComputedStyle(tab).color + ', not --text-secondary');
         }
-        return out;
-      })()`);
-    },
-  },
-  {
-    // Plan 02 CL-2.4: the status bar (version, update state, background loading, "What's new") on the chrome surface with
-    // its subtle top line.
-    id: 'statusbar',
-    root: tid('statusbar'),
-    async open(page) {
-      await openApp(page);
-      await waitFor(page, `!!document.querySelector(${js(tid('status-version'))})`, 30000, 'the version in the status bar');
-      await settle(page);
-    },
-    async check(page) {
-      return page.evaluate(`(() => {
-        ${TOKEN_PROBE}
-        const out = [];
-        const bar = document.querySelector('[data-testid="statusbar"]');
-        if (!bar) return ['the status bar is missing'];
-        const css = getComputedStyle(bar);
-        if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
-        if (css.borderTopColor !== token('--border-subtle')) out.push('the status bar line is ' + css.borderTopColor + ', --border-subtle is ' + token('--border-subtle'));
-        if (bar.getBoundingClientRect().bottom > innerHeight + 0.5) out.push('the status bar ends below the window');
         return out;
       })()`);
     },

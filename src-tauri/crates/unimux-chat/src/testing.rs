@@ -1122,10 +1122,23 @@ mod harness {
             self.settle_for(Duration::from_millis(100)).await;
         }
 
+        /// Waits for `ready`, at most 20 s: what reads files off the runtime takes its time on a busy machine.
+        pub async fn until(&self, ready: impl Fn(&Self) -> bool) {
+            let end = std::time::Instant::now() + Duration::from_secs(20);
+            while !ready(self) && std::time::Instant::now() < end {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.settle().await;
+        }
+
         pub async fn settle_for(&self, d: Duration) {
             tokio::time::sleep(d).await;
-            for _ in 0..10 {
-                tokio::task::yield_now().await;
+            // Files are read off the runtime: a few turns through the same threads take as long as the machine is busy.
+            for _ in 0..8 {
+                let _ = tokio::task::spawn_blocking(|| std::fs::read_dir(std::env::temp_dir()).is_ok()).await;
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
             }
         }
 

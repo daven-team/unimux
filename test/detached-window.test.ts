@@ -31,9 +31,10 @@ const FILE = { kind: 'file', fileId: 'f', projectId: 'p', name: 'notes.txt', reo
 beforeAll(async () => {
   window.history.replaceState(null, '', `?detached=${WINDOW}`);
   const answers: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, getUsage: async () => ({ providers: [] }),
+    platform: 'win32', isGitRepo: async () => false, on: () => () => undefined, getUsage: async () => ({ providers: [] }),
     // The window never boots on its own here: the store gets its state below.
     loadSnapshot: () => new Promise(() => undefined), cliStatus: async () => ({}),
+    catalog: { list: async () => [] },
     applyStateEdit: async (edit: { id: string }) => ({ revision: 1, editId: edit.id }),
     db: new Proxy({ history: { list: async () => ({ enabled: true, entries: [{ id: 'h', sql: 'select 7', at: 1, ok: true, timeMs: 3, rows: 1 }] }) } }, { get: (t, key) => (key in t ? t[key as 'history'] : async () => ({ sessions: [], prompts: [] })) }),
     detach: { attach: mc.attach, stay: () => undefined, work: () => undefined, take: async () => [], dismiss: async () => undefined },
@@ -67,21 +68,21 @@ const open = async (target: unknown) => {
 };
 
 describe('the detached window', () => {
-  it('shows its grid with the project, the size and the two buttons', async () => {
+  it('shows its grid with the project, the plus and the way back', async () => {
     await open(GRID);
-    expect([tid('detached-tab')!.textContent, tid('detached-project')!.textContent]).toEqual(['Agents2×1', 'Shop']);
+    expect([tid('detached-tab')!.textContent, tid('detached-project')!.textContent]).toEqual(['Agents', 'Shop']);
     expect(tid('detached-tab')!.getAttribute('draggable')).toBe('true');
-    expect([tid('detached-add')!.textContent, tid('detached-attach')!.textContent]).toEqual(['Dodaj', 'Przypnij z powrotem']);
-    for (const id of ['detached-add', 'detached-attach']) expect(tid(id)!.classList.contains('ui-button'), id).toBe(true);
+    expect(tid('detached-attach')!.textContent).toBe('Przypnij z powrotem');
+    expect(tid('detached-add')!.getAttribute('aria-label')).toBe('Dodaj');
     expect(await axeViolations(tid('detached-titlebar')!)).toEqual([]);
   });
 
-  it('opens the "Add" menu with the agents and closes it on Esc, the focus back on the button', async () => {
+  it('opens the menu of the plus with the agents and no other grid, and closes it on Esc, the focus back on the button', async () => {
     await open(GRID);
     tid('detached-add')!.focus();
     await click(tid('detached-add'));
-    const menu = document.querySelector('[role="menu"]')!;
-    expect(menu.textContent).toContain('Dodaj komórkę do siatki');
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+    expect([...document.querySelectorAll('[role="menuitem"] .ui-menu__label')].map((el) => el.textContent)).toEqual(['Claude', 'Codex', 'Terminal']);
     await press(document.activeElement!, 'Escape');
     expect(document.querySelector('[role="menu"]')).toBeNull();
     // The focus comes back in the next frame.

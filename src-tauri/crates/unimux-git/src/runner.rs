@@ -114,6 +114,9 @@ pub trait RemoteAuth: Send + Sync + std::fmt::Debug {
     fn refused(&self);
 }
 
+/// The change is done when its summary is read, so the user never waits long for its numbers.
+pub const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// `GitOptions` of git.ts.
 #[derive(Debug, Clone)]
 pub struct GitOptions {
@@ -124,6 +127,8 @@ pub struct GitOptions {
     /// Replaces the process environment as the base of the child environment.
     pub env: Option<HashMap<OsString, OsString>>,
     pub read_timeout: Duration,
+    /// The longest a read for the summary of a change may take (default [`SUMMARY_TIMEOUT`]).
+    pub summary_timeout: Duration,
     pub network_timeout: Duration,
     pub clone_timeout: Duration,
     /// Cap of the output kept from one read (the command is stopped when it prints more).
@@ -143,6 +148,7 @@ impl Default for GitOptions {
             prefix_args: Vec::new(),
             env: None,
             read_timeout: READ_TIMEOUT,
+            summary_timeout: SUMMARY_TIMEOUT,
             network_timeout: NETWORK_TIMEOUT,
             clone_timeout: CLONE_TIMEOUT,
             max_output_bytes: OUTPUT_CAP,

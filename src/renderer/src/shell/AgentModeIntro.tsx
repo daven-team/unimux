@@ -9,6 +9,7 @@ import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Popover } from '../ui/Popover';
 import { chooseAppMode, dismissAgentModeIntro, useAppMode } from './appModeActions';
+import { useIsFirstStart } from './firstStart';
 import './shell.css';
 
 export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
@@ -16,7 +17,9 @@ export function AgentModeIntro({ anchor }: { anchor: HTMLElement | null }) {
   const on = useFeature('agentMode');
   const dismissed = useStore((st) => st.s.settings.agentModeIntroDismissed === true);
   const mode = useAppMode();
-  const open = on && !dismissed && mode === 'cli' && !!anchor;
+  // The first start asks for itself (firstStart.ts).
+  const isFirstStart = useIsFirstStart();
+  const open = on && !dismissed && !isFirstStart && mode === 'cli' && !!anchor;
   const tryIt = () => {
     chooseAppMode('agent');
     dismissAgentModeIntro();

@@ -2,15 +2,15 @@
 
 An update is never installed without your click. Development builds do not install updates.
 
-To check manually, click the version (or **Check for updates**) at the left end of the status bar. If checking or downloading fails, the status bar offers a retry and shows the error.
+A new version shows as a button in the title bar, left of the search. To check manually, use **Check for updates** in **Settings > General**. When an update fails, the button says **Update failed** and a click tries again. Where the app cannot replace itself, the button opens the download page. The first start of a new version offers **What's new** there once; later you find it in the **File** menu.
 
 Agent conversations are restored after an update through their CLI resume support; a turn in progress is lost.
 
 ## Updating while work is in progress
 
-When you start an update from the status bar while something is in progress, unimux first lists what would be interrupted, grouped and with the cell names, across the main window and the detached windows: agents in the middle of a turn (also in Agent mode threads, workflows and routines), agents waiting for your answer, cells with queued prompts, files being saved, unsaved files, SFTP transfers, open database transactions, staged table edits and unsaved Redis values, an account switch or sign-in, and the MCP tasks of the agents involved. With nothing in progress the update starts as before.
+When you start an update while something is in progress, unimux first lists what would be interrupted, grouped and with the cell names, across the main window and the detached windows: agents in the middle of a turn (also in Agent mode threads, workflows and routines), agents waiting for your answer, cells with queued prompts, files being saved, unsaved files, SFTP transfers, open database transactions, staged table edits and unsaved Redis values, an account switch or sign-in, and the MCP tasks of the agents involved. With nothing in progress the update starts as before.
 
-- **Update when they finish** (the default) waits until no agent works, the queues are sent, saves, transfers and the sign-in have finished and transactions are committed or rolled back, then starts the update by itself (after a few quiet seconds). You can keep working and sending prompts meanwhile; a new turn holds the update again. The status bar shows **Update after the agents finish (N)**; a click says what it still waits for, the X stops waiting. An agent that waits for your answer holds the update for 3 minutes at most, and the wait gives up after 8 hours.
+- **Update when they finish** (the default) waits until no agent works, the queues are sent, saves, transfers and the sign-in have finished and transactions are committed or rolled back, then starts the update by itself (after a few quiet seconds). You can keep working and sending prompts meanwhile; a new turn holds the update again. The title bar shows **Installs when the agents finish** (or, without a working agent, what else it waits for); a click says what it still waits for, the X stops waiting. An agent that waits for your answer holds the update for 3 minutes at most, and the wait gives up after 8 hours.
 - **Update now** starts the update at once and cuts off the running turns, transfers and open transactions.
 - Unsaved files and staged table edits are kept as drafts over the restart either way; paused prompt queues stay paused.
 
@@ -20,8 +20,8 @@ This question is always asked, also when **Ask before closing working agents** i
 
 **Updates** in **Settings > General** has two modes:
 
-- **Manual** (the default): nothing happens at start. The app downloads updates in the background; the status bar shows **Version … available - Update** and, once it is downloaded, **Version … ready - Install**. Clicking either opens the update window, which finishes the download if needed, installs and starts the new version.
-- **Automatic**: at start the app shows a short "Checking for updates" window only if the check is slow. When a new version exists it asks "Install now" or "Later" and starts downloading in the background while you decide, so "Install now" goes straight to the installer. "Later", the close button and Escape start the current version, and the status bar button installs the update afterwards.
+- **Manual** (the default): nothing happens at start. The app downloads updates in the background; the title bar shows **Update**, the progress of the download and, once it is there, **Install**. A click on **Update** or **Install** opens the update window, which finishes the download if needed, installs and starts the new version; the progress only informs.
+- **Automatic**: at start the app shows a short "Checking for updates" window only if the check is slow. When a new version exists it asks "Install now" or "Later" and starts downloading in the background while you decide, so "Install now" goes straight to the installer. "Later", the close button and Escape start the current version, and the button in the title bar installs the update afterwards.
 
 If a newer release appears before the installer starts, the window follows the newest one; once the installer has started, that version finishes and the newer one is offered after the relaunch. With no update, no network or any error the app simply starts.
 
@@ -39,6 +39,6 @@ The update window runs the downloaded `unimux-Setup-<version>.exe` silently into
 2. It verifies the new bundle (version, bundle identifier, executable and `codesign --verify`) and puts it next to the installed app.
 3. After you click install and the app has quit, the update window moves the old app aside, puts the new one in its place (restoring the old one if anything fails), removes the quarantine flag and starts the new version.
 
-The log is `updates/mac/update.log`. When an update fails, the previous version starts again and the status bar says so.
+The log is `updates/mac/update.log`. When an update fails, the previous version starts again and the title bar says so.
 
-The app only replaces itself when it runs from a normal, writable `.app` that belongs to you (for example in **Applications**). From the mounted DMG, a translocated (quarantined) copy, a read-only or administrator-owned location, or when macOS denies the **App Management** permission, the status bar offers the download page instead and the tooltip says why.
+The app only replaces itself when it runs from a normal, writable `.app` that belongs to you (for example in **Applications**). From the mounted DMG, a translocated (quarantined) copy, a read-only or administrator-owned location, or when macOS denies the **App Management** permission, the button opens the download page instead and the tooltip says why.

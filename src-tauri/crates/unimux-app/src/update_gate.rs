@@ -50,7 +50,7 @@ impl GateTexts {
             failed: t(failed),
             close: t("Zamknij"),
             ask_message: t("Zainstalować ją teraz?"),
-            ask_hint: t("„Później” uruchamia obecną wersję. Zainstalujesz ją przyciskiem w stopce."),
+            ask_hint: t("„Później” uruchamia obecną wersję. Zainstalujesz ją przyciskiem na górnym pasku."),
             install: t("Zainstaluj teraz"),
             later: t("Później"),
         }
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(
             ask,
             json!({"stage": "ask", "percent": 0, "message": "Zainstalować ją teraz?", "title": "Dostępna nowa wersja 1.2.1",
-                "versions": "1.2.0 → 1.2.1", "hint": "„Później” uruchamia obecną wersję. Zainstalujesz ją przyciskiem w stopce.",
+                "versions": "1.2.0 → 1.2.1", "hint": "„Później” uruchamia obecną wersję. Zainstalujesz ją przyciskiem na górnym pasku.",
                 "closable": true, "primary": "Zainstaluj teraz", "secondary": "Później"})
         );
         let checking = gate_state(&GateView::Checking, &texts, "1.2.0");

@@ -37,8 +37,9 @@ function openTreeFile(item: PathItem): Promise<void> {
 /**
  * Opens the dropped files as tabs in the order they were dragged, the last in front; `beside`: that one shows beside the grid.
  * Every tab is placed synchronously (the reads follow in parallel), so the split turns on with the right tab already in front.
+ * `addFolder` takes the folders, which the editor cannot open.
  */
-export async function openFileDrop(drop: FileDrop, beside: boolean): Promise<void> {
+export async function openFileDrop(drop: FileDrop, beside: boolean, addFolder?: (path: string) => void): Promise<void> {
   let opens: Array<() => Promise<void>>;
   if (drop.source === 'tree') {
     const parsed = readDroppedPaths(drop.raw);
@@ -54,7 +55,8 @@ export async function openFileDrop(drop: FileDrop, beside: boolean): Promise<voi
     const capped = capItems(all);
     const kinds = await window.mc.pathKinds(capped.items).catch(() => capped.items.map(() => null));
     const plan = planFileOpen(capped.items.map((path, i) => ({ kind: kinds[i] ?? null, item: path })), { cut: capped.cut, key: (path) => path });
-    report(plan, 0);
+    if (addFolder) capped.items.filter((_, i) => kinds[i] === 'dir').forEach((path) => addFolder(path));
+    report(addFolder ? { ...plan, folders: 0 } : plan, 0);
     opens = plan.files.map((path) => () => openLocalFile(path));
   }
   if (!opens.length) return;

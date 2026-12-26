@@ -1,7 +1,6 @@
 :root {
   /* Never lower than the native caption buttons (36 DIP) when the page is zoomed out (uiZoom.ts). */
   --titlebar: max(36px, calc(36px / var(--ui-zoom, 1)));
-  --statusbar: 24px;
   font-family: var(--font-ui);
   font-size: var(--text-md);
   color: var(--text-primary);
@@ -21,7 +20,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 /* ── shell ─────────────────────────────────────────────────────────────── */
-.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--titlebar) minmax(0, 1fr) var(--statusbar); height: 100%; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--titlebar) minmax(0, 1fr); height: 100%; }
 .app-body { position: relative; display: flex; min-width: 0; min-height: 0; }
 /* Carries --sidebar-width to the parts that use it (App.tsx) without being a box of its own. */
 .app-width-scope { display: contents; }

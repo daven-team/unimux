@@ -177,15 +177,15 @@ function uiOf(page) {
       await ui.see(tid(`list-new-${agent}`), `${agent} under "+"`);
       await ui.click(tid(`list-new-${agent}`));
     },
-    /** Waits until the tab of `thread` (without one: of any thread) is the active one, and gives the id of the thread. */
+    /** Waits until the chat shows `thread` (without one: any thread), and gives the id of the thread. */
     shown: (thread = null, timeoutMs = 15000) => waitFor(page, `(() => {
-      const id = document.querySelector('[data-kind="thread"][aria-selected="true"]')?.dataset.testid.slice('thread-tab-'.length);
+      const id = document.querySelector('[data-testid="chat-view"]')?.dataset.threadId;
       return id && (${js(thread)} ?? id) === id ? id : null;
-    })()`, timeoutMs, 'the tab of the thread'),
+    })()`, timeoutMs, 'the thread in the chat'),
     /** Starts a new thread of Claude with its first message, and gives its id. */
     async newThread(text) {
       await ui.newFrom();
-      await ui.gone('[data-kind="thread"][aria-selected="true"]', 'active thread tab');
+      await ui.gone('[data-testid="chat-view"][data-thread-id]', 'chat of the thread before');
       await ui.say(text);
       return ui.shown();
     },

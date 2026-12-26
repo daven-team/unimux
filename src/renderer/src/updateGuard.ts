@@ -1,7 +1,7 @@
-// Starting an update while work is in progress (1.1.2). Every in-app way to start an update (the status bar button for an offered,
+// Starting an update while work is in progress (1.1.2). Every in-app way to start an update (the chip in the title bar for an offered,
 // downloading or downloaded update; on Windows and macOS alike) goes through requestUpdateInstall: when nothing would be
 // interrupted it starts the update as before; otherwise it lists what would be (shared/updateWait.ts) and offers "update when
-// they finish", "update now" and cancel. Waiting shows in the status bar (useUpdateWait) and can be cancelled there.
+// they finish", "update now" and cancel. Waiting shows in the chip (useUpdateWait) and can be cancelled there.
 // The question is always asked, whatever settings.confirmCloseWorking says: that setting is about closing a cell, a grid or the
 // app on purpose, while an update restarts everything and is one casual click away.
 // Only the main window has the update button; it already knows every window's cells (their statuses and waits are mirrored
@@ -91,7 +91,7 @@ async function tick(): Promise<void> {
     if (step.action === 'install') { startUpdate(); return; }
     if (step.action === 'expire') {
       stopWaiting();
-      toast(tr('Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem w stopce.'), 'error');
+      toast(tr('Aktualizacja nie doczekała się końca pracy. Zainstalujesz ją przyciskiem na górnym pasku.'), 'error');
       return;
     }
     useUpdateWait.setState({ pending: { startedAt: waitState.startedAt, blockers: step.blockers, text: pendingText(step.blockers) } });
@@ -99,21 +99,21 @@ async function tick(): Promise<void> {
 }
 
 /** "Update when they finish": looks again every second until nothing is in progress, then starts the update. */
-export function waitThenUpdate(now = Date.now()): void {
+export function waitThenUpdate(now = Date.now(), blockers: Blocker[] = []): void {
   watchUpdateState();
   stopWaiting();
   waitState = { startedAt: now };
-  useUpdateWait.setState({ pending: { startedAt: now, blockers: [], text: pendingText([{ kind: 'working' }]) } });
+  useUpdateWait.setState({ pending: { startedAt: now, blockers, text: pendingText(blockers) } });
   timer = setInterval(() => { void tick(); }, WAIT_TICK_MS);
   void tick();
 }
 
-/** The waiting update is dropped (the status bar's X, or "Nie aktualizuj"); the button offers the update again. */
+/** The waiting update is dropped (the chip's X, or "Nie aktualizuj"); the button offers the update again. */
 export function cancelWaitingUpdate(): void { stopWaiting(); }
 
 let asking = false;
 
-/** The status bar's update button: updates at once when nothing is in progress, else asks (or, while waiting, says what for). */
+/** The chip of an update: updates at once when nothing is in progress, else asks (or, while waiting, says what for). */
 export async function requestUpdateInstall(status?: UpdateState['status']): Promise<void> {
   watchUpdateState();
   if (status) updateStatus = status;
@@ -124,7 +124,8 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
     const work = await currentUpdateWork();
     if (!hasUpdateWork(work)) { startUpdate(); return; }
     const now = Date.now();
-    const waits = updateBlockers(work, now, now).length > 0;
+    const blockers = updateBlockers(work, now, now);
+    const waits = blockers.length > 0;
     const intro = tr('Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.');
     const choice = await askChoice(waits ? tr('Aktualizacja przerwie pracę w toku') : tr('Zaktualizować aplikację?'), intro, waits ? [
       { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
@@ -133,7 +134,7 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
       { label: tr('Zaktualizuj'), value: 'now', primary: true },
     ], { groups: groupsOf(work) });
     if (choice === 'now') startUpdate();
-    else if (choice === 'wait') waitThenUpdate();
+    else if (choice === 'wait') waitThenUpdate(Date.now(), blockers);
   } finally { asking = false; }
 }
 

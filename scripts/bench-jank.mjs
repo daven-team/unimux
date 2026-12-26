@@ -394,7 +394,8 @@ try {
     }
     await measure('ai team panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('team-toggle')); await sleep(700); await click(tid('team-toggle')); await sleep(600); } });
     await measure('command palette', async () => { for (let i = 0; i < reps; i++) { await key('k', 'KeyK', 75, 2); await sleep(500); await app.insertText('gr'); await sleep(400); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
-    await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
+    // The list is there only while the tabs do not fit.
+    if (await app.evaluate(`!!document.querySelector(${JSON.stringify(tid('workspace-tabs-all'))})`)) await measure('all tabs menu', async () => { for (let i = 0; i < reps; i++) { await click(tid('workspace-tabs-all')); await sleep(500); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     await measure('conversation search', async () => { for (let i = 0; i < reps; i++) { await key('f', 'KeyF', 70, 3); await sleep(700); await key('Escape', 'Escape', 27, 0); await sleep(500); } });
     if (isApp128()) {
       // The limits were a panel of the sidebar: hiding and showing it is what the card is now.

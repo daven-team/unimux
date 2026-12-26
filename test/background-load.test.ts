@@ -73,7 +73,6 @@ function harness(options: { visible?: boolean; started?: Set<string>; startDelay
   const timers = new Map<number, { at: number; fn: () => void }>();
   const state = { visible: options.visible ?? true, activity: -Infinity, started: options.started ?? new Set<string>(), gone: new Set<string>() };
   const startLog: Array<{ id: string; at: number }> = [];
-  const progress: Array<[number, number]> = [];
   const finishers: Array<() => void> = [];
   const deps: LoaderDeps = {
     now: () => t,
@@ -89,7 +88,6 @@ function harness(options: { visible?: boolean; started?: Set<string>; startDelay
       if (!options.startDelay) return Promise.resolve();
       return new Promise<void>((resolve) => finishers.push(resolve));
     },
-    onProgress: (done, total) => progress.push([done, total]),
   };
   const advance = async (ms: number) => {
     const end = t + ms;
@@ -105,7 +103,7 @@ function harness(options: { visible?: boolean; started?: Set<string>; startDelay
     t = end;
     await Promise.resolve(); await Promise.resolve();
   };
-  return { deps, state, startLog, progress, advance, finishers, now: () => t };
+  return { deps, state, startLog, advance, finishers, now: () => t };
 }
 
 describe('BackgroundLoader scheduling', () => {
@@ -187,7 +185,7 @@ describe('BackgroundLoader scheduling', () => {
     expect(loader.progress).toEqual({ done: 0, total: 1 });
     await h.advance(1000);
     expect(h.startLog.map((s) => s.id)).toEqual(['a', 'b', 'c']);
-    expect(h.progress.at(-1)).toEqual([1, 1]);
+    expect(loader.progress).toEqual({ done: 1, total: 1 });
   });
 
   it('counts a failing start as handled and keeps going', async () => {
@@ -219,7 +217,7 @@ describe('the cap on automatic starts', () => {
 
   it('starts at most BACKGROUND_MAX_CELLS cells and reports that the limit bit', async () => {
     const h = harness();
-    const loader = new BackgroundLoader({ ...h.deps, onProgress: (done, total, capped) => h.progress.push([done, total, +capped] as unknown as [number, number]) }, { spacingMs: 50, initialDelayMs: 0 });
+    const loader = new BackgroundLoader(h.deps, { spacingMs: 50, initialDelayMs: 0 });
     const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
     loader.setQueue(ids);
     loader.begin();
@@ -228,7 +226,6 @@ describe('the cap on automatic starts', () => {
     expect(loader.capped).toBe(true);
     expect(loader.progress).toEqual({ done: 12, total: 20 });
     expect(loader.pending).toBe(0);
-    expect((h.progress.at(-1) as unknown as number[])[2]).toBe(1);
   });
 
   it('does not count skipped cells (start resolves false) against the cap', async () => {

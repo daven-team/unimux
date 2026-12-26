@@ -42,9 +42,6 @@ pub const DIRTY: &str = "Masz niezatwierdzone zmiany. Zatwierdź je lub odłóż
 pub const NO_SUCH_BRANCH: &str = "Nie ma takiej gałęzi.";
 pub const REMOTE_EXISTS: &str = "To repozytorium ma już zdalne repozytorium.";
 
-/// The longest a read for the summary of a change may take: the change is done, so the user never waits for its numbers.
-const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
-
 /// What publishing needs to know before anything is created on GitHub (`publishInfo`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PublishInfo {
@@ -541,7 +538,7 @@ impl Git {
     async fn summary_read(&self, root: &str, args: &[&str], ok_codes: &[i32]) -> GitResult<String> {
         // A partial clone must not fetch what it left out just to be counted.
         let env = vec![("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
-        let timeout = SUMMARY_TIMEOUT.min(self.options().read_timeout);
+        let timeout = self.options().summary_timeout.min(self.options().read_timeout);
         let options = RunOptions { env, ok_codes: ok_codes.to_vec(), ..RunOptions::read(timeout) };
         self.run(root, args, &options).await.map(|out| js_trim(&out.stdout).to_string())
     }

@@ -31,13 +31,18 @@ describe('agent directory', () => {
     const open = Array.from({ length: 20 }, (_, i) => `t${i}`);
     expect(openThreadTab(open, 'new', 't0')).toEqual(['t0', ...open.slice(2), 'new']);
     expect(openThreadTab(open, 't5', null)).toEqual(open);
+    // The one left longest ago goes, not the one opened first; before it one that was never looked at.
+    const shown = ['t0', ...open.slice(3).reverse(), 't2', 't1'];
+    expect(openThreadTab(open, 'new', 't0', shown)).toEqual([...open.filter((t) => t !== 't1'), 'new']);
+    expect(openThreadTab(open, 'new', 't0', shown.filter((t) => t !== 't9'))).not.toContain('t9');
     expect(closeThreadTab(['a', 'b'], 'a')).toEqual(['b']);
   });
 });
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let Tabs: any; let MenuHost: any; let openAgentDraft: any; let RightPanel: any;
+const load = (path: string) => import(/* @vite-ignore */ src + path);
+let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let ChatTab: any; let MenuHost: any; let openAgentDraft: any; let RightPanel: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
 const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn();
@@ -63,14 +68,13 @@ beforeAll(async () => {
     },
   });
   React = await import('react');
-  const load = (path: string) => import(/* @vite-ignore */ src + path);
   store = await load('store');
   ui = await load('agent/agentUi');
   files = await load('files');
   split = await load('splitView');
   ({ AgentMain: Main } = await load('agent/AgentMain'));
   ({ AgentList: List } = await load('agent/AgentList'));
-  ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
+  ({ ChatTab } = await load('shell/ChatTab'));
   ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
   ({ RightPanel } = await load('shell/RightPanel'));
   ({ openAgentDraft } = await load('agent/threadStore'));
@@ -91,7 +95,7 @@ beforeEach(async () => {
     projects: ['p', 'q'].map((id) => ({ ...s.projects[0], id, name: id.toUpperCase(), path: `C:\\${id}`, tabs: [], activeTabId: null, archive: [] })),
     activeProjectId: 'p',
   }));
-  mounted = await mount(React.createElement('div', null, React.createElement(Tabs), React.createElement(List), React.createElement(Main), React.createElement(RightPanel), React.createElement(MenuHost)));
+  mounted = await mount(React.createElement('div', null, React.createElement(ChatTab), React.createElement(List), React.createElement(Main), React.createElement(RightPanel), React.createElement(MenuHost)));
 });
 afterEach(async () => {
   await mounted.unmount();
@@ -325,67 +329,55 @@ describe('agent list', () => {
   });
 });
 
-describe('thread tabs', () => {
-  it('open with a thread, and closing one only removes the tab', async () => {
-    await have(t('a'), t('b', { createdAt: 2, updatedAt: 2, status: 'working' }));
+describe('the chats without tabs', () => {
+  const tab = () => q('workspace-tab-chat');
+
+  it('have one tab, with the face of the chat in front and its state only from beside', async () => {
+    await act(async () => setCatalogAgents([agent('Reviewer', { face: 'owl' })]));
+    await have(t('a'), t('b', { agentRef: 'project:p:reviewer', createdAt: 2, status: 'working' }));
     await act(async () => { ui.openThread('a'); });
     await act(async () => { ui.openThread('b'); });
-    expect(openTabs()).toEqual(['a', 'b']);
-    expect([q('thread-tab-a').getAttribute('aria-selected'), q('thread-tab-b').getAttribute('aria-selected')]).toEqual(['false', 'true']);
-    expect(labels(q('thread-tab-b'))).toEqual([['Working', 'Working']]);
-    await click(q('thread-tab-close-b'));
-    expect(openTabs()).toEqual(['a']);
-    expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
-    await click(q('thread-tab-close-a'));
-    expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
-    expect(q('agent-main').textContent).toContain('Pick an agent or start a new chat');
+    expect([tab().textContent, tab().getAttribute('aria-current'), labels(tab())]).toEqual(['Chatb, Reviewer', 'page', []]);
+    expect([tab().title, tab().getAttribute('role'), tab().tabIndex]).toEqual(['b, Reviewer', 'button', 0]);
+    expect(tab().querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
+    await act(async () => { files.useFileStore.setState({ documents: [{ id: 'f', projectId: 'p' }], activeFileId: 'f' }); });
+    expect([tab().getAttribute('aria-current'), labels(tab()).length]).toEqual([null, 1]);
+    await click(tab());
+    expect([tab().getAttribute('aria-current'), ui.useAgentUi.getState().visibleThreadId]).toEqual(['page', 'b']);
+    await act(async () => { files.useFileStore.setState({ documents: [], activeFileId: null }); });
   });
 
-  it('have a menu that closes them or puts the thread away', async () => {
-    const archive = vi.fn(async () => ({ ok: true }));
-    (window as any).mc.chat.archive = archive;
-    await have(t('a', { agentRef: 'unimux:gone' }), t('b', { createdAt: 2 }));
-    await act(async () => { ui.openThread('b'); });
-    await act(async () => { ui.openThread('a'); });
-    const menu = (id: string) => act(async () => { q(`thread-tab-${id}`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
-    await menu('b');
-    await click(q('thread-menu-close'));
-    expect([openTabs(), archive.mock.calls.length]).toEqual([['a'], 0]);
-    await menu('a');
-    await click(q('thread-menu-archive'));
-    expect([openTabs(), archive.mock.calls]).toEqual([[], [['a', true]]]);
-  });
-
-  it('keep the active one in view when the strip gets narrower, and leave one the user scrolled away', async () => {
-    const seen: { report: (targets: Element[]) => void; targets: Element[] }[] = [];
-    vi.stubGlobal('ResizeObserver', class {
-      targets: Element[] = [];
-      constructor(cb: (entries: { target: Element }[]) => void) { seen.push({ report: (targets) => cb(targets.map((target) => ({ target }))), targets: this.targets }); }
-      observe(el: Element) { this.targets.push(el); }
-      unobserve() {}
-      disconnect() { this.targets.length = 0; }
-    });
+  it('are walked with Ctrl+Tab together with the open files, a new chat too, and never as something to close', async () => {
+    const [strip, switcher, { TabSwitcher }] = [await load('workspaceStrip'), await load('tabSwitcher'), await load('components/TabSwitcher')];
+    const list = await mount(React.createElement(TabSwitcher));
+    const step = async () => {
+      const held = new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true });
+      await act(async () => switcher.stepTabSwitch(1, held));
+      await act(async () => { await new Promise((done) => setTimeout(done, switcher.SWITCHER_DELAY_MS + 20)); });
+      const names = [...document.querySelectorAll('[data-testid="tab-switcher-name"]')].map((el) => el.textContent);
+      await act(async () => switcher.commitTabSwitch());
+      return names;
+    };
     try {
-      await have(t('a'), t('b'));
+      await have(t('a', { title: 'Alpha' }), t('b', { title: 'Beta', createdAt: 2 }), t('other', { title: 'Elsewhere', projectId: 'q' }));
+      await act(async () => { ui.openThread('other'); });
       await act(async () => { ui.openThread('a'); });
       await act(async () => { ui.openThread('b'); });
-      const [tab, strip] = [q('thread-tab-b'), q('thread-tab-b').parentElement!];
-      const scroll = vi.fn();
-      tab.scrollIntoView = scroll;
-      expect(seen.filter((o) => o.targets.includes(q('thread-tab-a')))).toEqual([]);
-      const observer = seen.find((o) => o.targets.includes(tab))!;
-      observer.report([strip]);
-      expect(scroll).toHaveBeenCalledTimes(1);
-      const box = (left: number, right: number) => () => ({ left, right }) as DOMRect;
-      strip.getBoundingClientRect = box(0, 500);
-      tab.getBoundingClientRect = box(400, 630);
-      observer.report([tab]);
-      expect(scroll).toHaveBeenCalledTimes(2);
-      tab.getBoundingClientRect = box(700, 930);
-      observer.report([tab]);
-      expect(scroll).toHaveBeenCalledTimes(2);
+      await act(async () => { files.useFileStore.setState({ documents: [{ id: 'f', projectId: 'p', name: 'notes.txt', text: '', savedText: '' }], activeFileId: 'f' }); });
+      // From a file the first press is back in the chat in front, the next one in the file again.
+      expect((await step()).slice(0, 3)).toEqual(['notes.txt', 'Beta', 'Alpha']);
+      expect([files.useFileStore.getState().activeFileId, ui.useAgentUi.getState().visibleThreadId]).toEqual([null, 'b']);
+      await step();
+      expect(files.useFileStore.getState().activeFileId).toBe('f');
+      await act(async () => { ui.openDraft('builtin:codex'); });
+      expect((await step()).slice(0, 2)).toEqual(['Codex', 'notes.txt']);
+      await act(async () => { ui.openThread('a'); });
+      expect([strip.frontKey(), strip.walkedFront()]).toEqual([null, 'chat:a']);
+      strip.closeFrontTab();
+      expect(ui.useAgentUi.getState().visibleThreadId).toBe('a');
     } finally {
-      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+      await list.unmount();
+      await act(async () => { files.useFileStore.setState({ documents: [], activeFileId: null }); });
     }
   });
 
@@ -403,6 +395,14 @@ describe('thread tabs', () => {
     // Saved before the app remembered it: the tab that changed last.
     store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { openThreads: ['b', 'a', 'c'], shownThreads: 'x' } } }));
     expect(await restart()).toBe('c');
+  });
+
+  it('keep the ones in use when there are more than fit, however long ago they were opened', async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    await have(...[...ids, 'new1', 'new2'].map((id) => t(id)));
+    for (const id of [...ids, 'c0', 'new1', 'new2']) await act(async () => { ui.openThread(id); });
+    expect(openTabs()).toEqual(expect.arrayContaining(['c0', 'new1', 'new2']));
+    expect([openTabs().includes('c1'), openTabs().includes('c2')]).toEqual([false, false]);
   });
 
   it('follow the project: a thread of another one switches to it, and back to the last tab', async () => {
@@ -426,7 +426,6 @@ describe('chat view', () => {
     expect(start).toHaveBeenCalledWith({ threadId: expect.any(String), agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
     expect(openTabs()).toEqual(['fresh']);
-    expect(q('thread-tab-fresh').textContent).toBe('New chat');
     expect(document.activeElement).toBe(q('chat-composer'));
   });
 
@@ -479,7 +478,7 @@ describe('chat view', () => {
     await act(async () => { ui.openDraft('builtin:claude'); });
     expect([composer().value, composer().readOnly]).toEqual(['', false]);
     await typeInto(composer(), 'something else');
-    await click(q(`thread-tab-close-${threadId}`));
+    await act(async () => { ui.closeTab(threadId); });
     await answer({ ok: true, thread: t(threadId) });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, draft: { agentRef: 'builtin:claude' } });
     expect(composer().value).toBe('something else');
@@ -550,10 +549,10 @@ describe('chat view', () => {
       split.useSplitStore.setState({ on: true, recent: { p: ['f'] } });
     });
     await act(async () => { ui.openThread('a'); });
-    expect(q('thread-tab-a').getAttribute('aria-selected')).toBe('true');
+    expect(q('workspace-tab-chat').getAttribute('aria-current')).toBe('page');
     expect(visible).toHaveBeenLastCalledWith('a');
     await act(async () => { files.useFileStore.setState({ activeFileId: 'f' }); });
-    expect(q('thread-tab-a').getAttribute('aria-selected')).toBe('false');
+    expect(q('workspace-tab-chat').getAttribute('aria-current')).toBeNull();
     await act(async () => {
       files.useFileStore.setState({ documents: [], activeFileId: null });
       split.useSplitStore.setState({ on: false, recent: {} });

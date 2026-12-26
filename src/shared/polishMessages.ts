@@ -2,13 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const polishMessages = {
   'Szukaj w ustawieniach': ['Search settings', 'Einstellungen durchsuchen', 'Buscar en los ajustes', 'Rechercher dans les paramètres', 'Pesquisar nas definições'],
-  'Dwuklik: zmień nazwę · prawy klik: menu · środkowy klik: zamknij': [
-    'Double-click: rename · right-click: menu · middle-click: close',
-    'Doppelklick: umbenennen · Rechtsklick: Menü · Mittelklick: schließen',
-    'Doble clic: cambiar nombre · clic derecho: menú · clic central: cerrar',
-    'Double-clic : renommer · clic droit : menu · clic du milieu : fermer',
-    'Duplo clique: mudar nome · clique direito: menu · clique do meio: fechar',
-  ],
   'Zespół AI: zadania i wiadomości agentów': [
     'AI team: agent tasks and messages',
     'KI-Team: Aufgaben und Nachrichten der Agenten',

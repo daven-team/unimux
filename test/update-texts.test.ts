@@ -4,15 +4,14 @@ import { LANGUAGES } from '../src/shared/languages';
 import { messages } from '../src/shared/messages';
 import { updateMessages } from '../src/shared/updateMessages';
 
-/** The status bar texts of the update states, in every language: a clear action and no talk of restarting. */
+/** The title bar texts of the update states, in every language: a clear action and no talk of restarting. */
 const STATES: Array<[MessageKey, Record<string, string | number>]> = [
-  ['Dostępna wersja {version} - Aktualizuj', { version: '0.6.6' }],
-  ['Pobieranie {version}… {percent}%', { version: '0.6.6', percent: 40 }],
-  ['Wersja {version} gotowa - Zainstaluj', { version: '0.6.6' }],
+  ['Aktualizuj', {}],
+  ['Pobieram {percent}%', { percent: 40 }],
+  ['Zainstaluj', {}],
   ['Instalowanie {version}…', { version: '0.6.6' }],
-  ['Błąd aktualizacji · ponów', {}],
-  ['Aktualizacja potrwa chwilę, rozmowy wznowią się same', {}],
-  ['Kliknij, aby otworzyć okno aktualizacji - zainstaluje się po pobraniu', {}],
+  ['Błąd aktualizacji', {}],
+  ['Zainstaluję, gdy agenci skończą', {}],
 ];
 const RESTART = /restart|neu start|reinici|redémarr|reinício|ponown|uruchom\s+ponownie|wymagany/i;
 
@@ -31,7 +30,6 @@ describe('update status texts', () => {
     for (const [key, params] of STATES) {
       for (const { code } of LANGUAGES) {
         const text = translate(code, key, params);
-        if (key === 'Błąd aktualizacji · ponów') continue; // "retry", not a restart
         expect(text, `${code}: ${key}`).not.toMatch(RESTART);
       }
     }
@@ -42,8 +40,6 @@ describe('update status texts', () => {
   });
 
   it('name the action: Update when available, Install when ready', () => {
-    expect(translate('en', 'Dostępna wersja {version} - Aktualizuj', { version: '1.0.0' })).toBe('Version 1.0.0 available - Update');
-    expect(translate('en', 'Wersja {version} gotowa - Zainstaluj', { version: '1.0.0' })).toBe('Version 1.0.0 ready - Install');
-    expect(translate('pl', 'Wersja {version} gotowa - Zainstaluj', { version: '1.0.0' })).toBe('Wersja 1.0.0 gotowa - Zainstaluj');
+    expect([translate('en', 'Aktualizuj'), translate('en', 'Pobieram {percent}%', { percent: 42 }), translate('en', 'Zainstaluj')]).toEqual(['Update', 'Downloading 42%', 'Install']);
   });
 });

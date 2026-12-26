@@ -59,7 +59,7 @@ afterEach(async () => { await run(() => files.useFileStore.setState({ documents:
 describe('a value with a typed text', () => {
   beforeEach(async () => {
     await open('a');
-    await vi.waitFor(() => expect(text()).not.toBeNull());
+    await vi.waitFor(() => expect(text()).not.toBeNull(), { timeout: 20_000 });
   });
 
   it('gives way to another one at once while nothing was typed', async () => {

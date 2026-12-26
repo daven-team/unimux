@@ -14,7 +14,7 @@ interface Props {
 }
 
 /**
- * A render error in one part of the window (a cell, the sidebar, the status bar) stays in that part: React would otherwise
+ * A render error in one part of the window (a cell, the sidebar, a dialog) stays in that part: React would otherwise
  * unmount the whole root and leave a blank window. Terminals keep running in the Pty Host meanwhile.
  */
 export class ErrorBoundary extends Component<Props, { failed: boolean }> {
@@ -43,7 +43,7 @@ export function CellFallback({ style, retry }: { style: CSSProperties; retry: ()
 }
 
 /**
- * A panel (sidebar, status bar, snippets) that failed to draw. It reads the language itself: the boundaries of the status bar,
+ * A panel (sidebar, right panel) that failed to draw. It reads the language itself: the boundaries of the title bar,
  * the palette and the modals are hoisted elements in App.tsx that never re-render, so their fallback must follow a language change on its own.
  */
 export function PanelFallback({ retry, className }: { retry: () => void; className?: string }) {

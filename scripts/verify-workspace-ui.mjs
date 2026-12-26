@@ -40,8 +40,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     return Math.abs(center(name) - center(meta)) < 2;
   })()`), 'cell name and details are aligned in the card header');
   assert.ok(await evaluate(`!document.querySelector(${js(tid('brand'))}).textContent.includes(${js(version)})`), 'the brand shows no version');
-  await until(() => evaluate(`document.querySelector(${js(tid('status-version'))})?.textContent === ${JSON.stringify(`v${version}`)}`), 'running version in footer');
-  assert.ok(await evaluate(`!document.querySelector(${js(tid('statusbar'))}).textContent.toLowerCase().includes("unimux")`), 'footer omits brand name');
+  assert.equal(await evaluate(`window.mc.getUpdate().then((update) => update.currentVersion)`), version, 'running version');
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tidStart('project-item-'))})].every(row => !/[\\\\/]/.test(row.textContent))`), 'projects show names without path rows');
   // 1.2.4 moved "Add project" from below the list into the panel header.
   assert.ok(await evaluate(`!!document.querySelector(${js(`${tid('side-panel-projects')} ${tid('project-add')}`)})`), 'add project is in the projects panel header');
@@ -64,9 +63,6 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await click(tid('brand-trigger'));
   // The brand effect is only visible as a class of the brand.
   await until(() => evaluate(`document.querySelector(${js(tid('brand'))}).classList.contains("is-fx")`), 'brand effect');
-  // Since 0.8.0 the update check is the version button in the status bar (the brand has no menu any more).
-  await click(tid('status-version'));
-  await until(() => evaluate(`!!document.querySelector(${js(tid('status-update-muted'))})`), 'visible dev update status');
   const handle = await evaluate(`(() => { const r = document.querySelector(${js(tid('panel-resize-sidebar'))}).getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+120}; })()`);
   assert.ok(await evaluate(`document.elementFromPoint(${handle.x}, ${handle.y})?.dataset.testid?.startsWith('panel-resize-')`), 'resize hit target');
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...handle });

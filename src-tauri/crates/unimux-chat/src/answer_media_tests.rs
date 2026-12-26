@@ -363,7 +363,7 @@ async fn slow_answer(h: &Harness, text: &str) -> (ThreadId, SlowDisk) {
     let t = h.started_thread().await;
     let disk = SlowDisk::of(h, &t.id);
     h.svc.send(&t.id, input("draw"), SendMode::Queue).await.unwrap();
-    h.settle().await;
+    h.until(|h| !h.factory.inputs().is_empty()).await;
     (t.id, disk)
 }
 

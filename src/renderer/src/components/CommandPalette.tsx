@@ -25,7 +25,7 @@ import { openSftp } from '../sftp';
 import { openRedisTab, viewLabel } from '../redis/redisClient';
 import { initDb, revealConnection } from '../db/dbClient';
 import { dbEndpoint, dbKindLabel, isSqlKind } from '../../../shared/db';
-import { getS, getUi, setUi, toast, useStore } from '../store';
+import { getUi, setUi, toast, useStore } from '../store';
 import { cellTitle, useAgentFileNames } from '../cellNames';
 import { profileOptionLabel } from '../cliUi';
 import { statusLog, terminals } from '../terminals/TerminalManager';
@@ -172,7 +172,7 @@ function PaletteInner() {
       out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.tab} · ${info.project}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
-    out.push({ kind: tr('Akcja'), title: tr("Nowy projekt") + '…', icon: 'plus', run: () => void createProject() });
+    out.push({ kind: tr('Akcja'), title: tr('Otwórz folder') + '…', icon: 'plus', run: () => void createProject() });
     // SSH editors need no project: after "Nowy terminal (zakładka)" with a project (L16), right here without one.
     const ssh: PaletteEntry[] = [
       { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshView() },
@@ -358,7 +358,7 @@ function PaletteInner() {
           aria-label={tr('Paleta poleceń')}
           aria-controls={results.length ? listId : undefined}
           aria-activedescendant={results[sel] ? `${listId}-${sel}` : undefined}
-          placeholder={tr('Szukaj projektów, zakładek, promptów, rozmów, akcji…') + (getS().projects.length ? '' : tr(' (zacznij od „Nowy projekt”)'))}
+          placeholder={tr('Szukaj projektów, zakładek, promptów, rozmów, akcji…')}
           value={q}
           onChange={(next) => { setQ(next); setPicked(undefined); }}
           // One Esc closes the palette also with a query typed in: taken before the field would only clear its text.

@@ -668,13 +668,18 @@ const PARTS = {
       const clickExact = (label) => app.evaluate(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => (e.firstChild?.textContent ?? e.textContent) === ${JSON.stringify(label)}); if (!el) throw new Error('menu item not found: ' + ${JSON.stringify(label)}); el.click(); return true; })()`);
       try {
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 1`, 'one shell cell');
-        await app.click('[data-testid="workspace-tabs-add"]');
-        await app.until(menuHas('web-1') + ` && ` + menuHas('Komórka SSH'), 'SSH section with the hosts in the Dodaj menu');
+        const openServers = async () => {
+          await app.click(tid('workspace-tabs-add'));
+          await app.until(`!!document.querySelector('${tid('new-menu-ssh')}')`, 'the servers in the menu of the plus');
+          await app.click(tid('new-menu-ssh'));
+        };
+        await openServers();
+        await app.until(menuHas('web-1') + ` && ` + menuHas('pi'), 'the list of the servers');
         await app.screenshot('091-grid-add-menu.png');
         await clickExact('web-1');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 2 && document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid^="cell-head-"] [data-testid="ssh-host"]').length === 1`, 'an SSH cell joined the grid');
-        await app.click('[data-testid="workspace-tabs-add"]');
-        await app.until(menuHas('pi'), 'the hosts in the Dodaj menu again');
+        await openServers();
+        await app.until(menuHas('pi'), 'the list of the servers again');
         await clickExact('pi');
         await app.until(`document.querySelectorAll('[data-testid^="cell-"][data-cell-id]').length === 3 && document.querySelectorAll('[data-testid^="cell-"][data-cell-id] [data-testid^="cell-head-"] [data-testid="ssh-host"]').length === 2`, 'a second SSH cell');
         await app.screenshot('091-grid-add-cells.png');

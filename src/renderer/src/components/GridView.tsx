@@ -1,24 +1,21 @@
-import { useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { areaRects, type GridLayout } from '../../../shared/layout';
 import { activeProject, activeTab, getProfile, setTabLayout } from '../../../shared/state';
-import { createProject, quickTab, swapCellSlots } from '../actions';
+import { swapCellSlots } from '../actions';
 import { playCellMotion } from '../gridMotion';
-import { setUi, update, useStore } from '../store';
+import { update, useStore } from '../store';
 import { programName } from '../cellNames';
-import { profileOptionLabel } from '../cliUi';
 import { sshHeaderName } from '../../../shared/ssh';
 import { useCellDrag, type DragContext } from './useCellDrag';
 import { CellView } from './CellView';
 import { CellFallback, ErrorBoundary } from './ErrorBoundary';
+import { NoProject, ProjectPage } from './StartPage';
+import { skipFirstChoice } from '../shell/firstStart';
 import { areaStyle, FULL_AREA, GridDividers } from './GridDividers';
-import { Logo } from './Brand';
-import { ProjectIconView } from './ProjectIcon';
 import { requestAttach } from '../detach';
 import { detachedId } from '../windowRole';
 import type { AppState } from '../../../shared/types';
-import { Kbd } from '../ui/Kbd';
 import { Button } from '../ui/Button';
 import { useCellGap } from '../appearanceHooks';
 import './grid.css';
@@ -28,20 +25,12 @@ import './startScreen.css';
 const detachedOfGridIn = (s: AppState, tabId: string): string | null =>
   detachedId !== null ? null : (s.detachedWindows ?? []).find((w) => w.target.kind === 'grid' && w.target.tabId === tabId)?.id ?? null;
 
-/** The key of an action as a chip; nothing while the shortcut is switched off. */
-function ShortcutKbd({ id }: { id: string }) {
-  const text = useShortcutText()(id); // follows a rebound shortcut (the grid is memoized)
-  return text ? <Kbd combo={text} /> : null;
-}
-
 // Memoized and fed by narrow selectors: a change elsewhere in the state (snippets, settings, another project) or a
 // re-render of the app (a side panel being resized) does not re-render the grid and its cells.
 export const GridView = memo(function GridView() {
   const { tr } = useI18n();
   const project = useStore((st) => activeProject(st.s));
-  const profiles = useStore((st) => st.s.profiles);
   const maximized = useStore((st) => st.ui.maximizedCellId);
-  const cliStatus = useStore((st) => st.ui.cliStatus);
   const gap = useCellGap();
   const tab = activeTab(project);
   const away = useStore((st) => (tab ? detachedOfGridIn(st.s, tab.id) : null));
@@ -73,54 +62,13 @@ export const GridView = memo(function GridView() {
   // A drag belongs to one grid: leaving the tab or project, or maximizing a cell, aborts it.
   useEffect(() => { cancel(); }, [cancel, project?.id, tab?.id, maximized]);
 
+  useEffect(() => { if (tab) skipFirstChoice(); }, [tab]);
+
   // Cells that changed slots slide from their old position (see gridMotion.ts).
   useLayoutEffect(() => { playCellMotion(); }, [cellOrder]);
 
-  if (!project) {
-    return (
-      <div data-testid="start-screen" className="start-screen">
-        <div className="start-screen-body">
-          <Logo size={56} />
-          <h2>unimux</h2>
-          <p>{tr("Dodaj projekt, otwórz w nim siatkę terminali i odpal tyle Claude i Codexów, ile potrzebujesz.")}</p>
-          <Button variant="primary" size="lg" icon="plus" onClick={() => void createProject()}>{tr("Nowy projekt")}</Button>
-          <div className="start-screen-keys">
-            <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
-            <span><ShortcutKbd id="grid.new" />  {tr("Nowa siatka")}</span>
-            <span><ShortcutKbd id="agent.add" />  {tr("Dodaj agenta")}</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!tab) {
-    return (
-      <div data-testid="start-screen" className="start-screen">
-        <div className="start-screen-body">
-          <ProjectIconView project={project} size="xl" />
-          <h2>{project.name}</h2>
-          <p>{tr("Otwórz siatkę terminali albo pojedynczy terminal z wybranym agentem.")}</p>
-          <Button variant="primary" size="lg" icon="plus" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{tr("Nowa siatka")}</Button>
-          <div className="start-screen-actions">
-            {profiles.map((p) => (
-              <Button key={p.id} onClick={() => quickTab(p.id)} title={tr("Nowa zakładka z jednym terminalem")}>
-                <span className="grid-profile-swatch" data-user-color="" style={{ background: p.color }} /> {profileOptionLabel(p, cliStatus, tr)}
-              </Button>
-            ))}
-          </div>
-          <Button variant="ghost" icon="history" onClick={() => setUi({ modal: { kind: 'history', projectId: project.id } })}>
-            {tr("Historia czatów i siatek")}
-          </Button>
-          <div className="start-screen-keys">
-            <span><ShortcutKbd id="palette.open" />  {tr("Szukaj")}</span>
-            <span><ShortcutKbd id="terminal.new" />  {tr("Terminal")}</span>
-            <span><ShortcutKbd id="grid.new" />  {tr("Siatka")}</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (!project) return <NoProject />;
+  if (!tab) return <ProjectPage project={project} />;
 
   // 1.0.6: a grid in its own window is never drawn here (its terminals are that window's).
   if (away) {

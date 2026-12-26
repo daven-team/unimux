@@ -43,11 +43,11 @@ describe('ErrorBoundary', () => {
     expect(html).toContain('<button');
   });
 
-  it('fallback cards read the language reactively (the hoisted status bar, palette and modal boundaries in App.tsx never re-render)', () => {
+  it('fallback cards read the language reactively (the hoisted palette and modal boundaries in App.tsx never re-render)', () => {
     const source = readFileSync('src/renderer/src/components/ErrorBoundary.tsx', 'utf8');
     expect(source).toMatch(/function PanelFallback[^\n]*\n\s+const \{ tr \} = useI18n\(\);/);
     expect(source).toMatch(/function CellFallback[^\n]*\n\s+const \{ tr \} = useI18n\(\);/);
     const app = readFileSync('src/renderer/src/App.tsx', 'utf8');
-    expect(app).toMatch(/^const statusBar = <ErrorBoundary name="statusbar" fallback=\{\(retry\) => <PanelFallback /m);
+    expect(app).toMatch(/^const modals = <ErrorBoundary name="modals" fallback=\{\(retry\) => <PanelFallback /m);
   });
 });

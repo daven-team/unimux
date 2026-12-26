@@ -214,7 +214,7 @@ describe('the first and the last screens', () => {
   it('the start screen without a project offers one', async () => {
     store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [], activeProjectId: null } }));
     await show(h(GridView));
-    expect(tid('start-screen')!.querySelector('button')!.textContent).toBe('Nowy projekt');
+    expect(tid('start-screen')!.querySelector('button')!.textContent).toBe('Otwórz folder');
     expect(await axeViolations(tid('start-screen')!)).toEqual([]);
   });
 

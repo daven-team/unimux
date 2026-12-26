@@ -110,7 +110,7 @@ const saved = (page, ready, label) => waitFor(page, `window.mc.loadSnapshot().th
 async function lazy(run) {
   const { page, ui } = await run.start();
   const loaded = () => page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name)
-    .filter((name) => /assets\\/(AgentMain|AgentStripTabs|AssistantMarkdown|AgentList)-/.test(name))`);
+    .filter((name) => /assets\\/(AgentMain|AssistantMarkdown|AgentList)-/.test(name))`);
   await sleep(5000);
   const early = await loaded();
   assert(early.length === 0, `CLI mode loaded ${early.join(', ')}`);

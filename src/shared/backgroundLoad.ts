@@ -85,8 +85,6 @@ export interface LoaderDeps {
   start(cellId: string): Promise<boolean | void>;
   /** Whether a cell still needs a start (it was not started meanwhile, still exists). */
   needsStart(cellId: string): boolean;
-  /** `capped`: the limit was reached and `total - done` cells wait for their grid to be opened. */
-  onProgress?(done: number, total: number, capped: boolean): void;
 }
 
 /** Starts queued cells one by one with spacing; pauses while the user is busy or the window is hidden. */
@@ -117,15 +115,13 @@ export class BackgroundLoader {
     if (this.pending === 0 && this.queue.length === 0) { this.done = 0; this.total = 0; }
     this.queue = ids.filter((id) => this.deps.needsStart(id));
     this.total = this.done + this.inFlight + this.queue.length;
-    this.report();
     if (this.queue.length && this.running) this.schedule(this.deps.now() - this.lastStartAt >= this.tuning.spacingMs ? 0 : this.tuning.spacingMs);
   }
 
-  /** Something started a cell (the user opened its grid): drop it from the queue and update the progress. */
+  /** Something started a cell (the user opened its grid): drop it from the queue. */
   refresh(): void {
     this.queue = this.queue.filter((id) => this.deps.needsStart(id));
     this.total = this.done + this.inFlight + this.queue.length;
-    this.report();
   }
 
   /** Begins loading (call once the first window paint and the active grid are done). */
@@ -147,10 +143,6 @@ export class BackgroundLoader {
     this.timer = null;
   }
 
-  private report(): void {
-    this.deps.onProgress?.(this.done, this.total, this.capped);
-  }
-
   private schedule(ms: number): void {
     if (this.stopped) return;
     if (this.timer !== null) this.deps.clearTimer(this.timer);
@@ -162,7 +154,7 @@ export class BackgroundLoader {
     // Drop what no longer needs a start (opened meanwhile, closed).
     this.queue = this.queue.filter((id) => this.deps.needsStart(id));
     this.total = this.done + this.inFlight + this.queue.length;
-    if (!this.queue.length || this.dispatched >= this.tuning.maxCells) { this.report(); return; }
+    if (!this.queue.length || this.dispatched >= this.tuning.maxCells) return;
     if (!this.deps.windowVisible()) return; // wake() resumes
     if (this.inFlight >= this.tuning.maxInFlight) return; // a finished start reschedules
     const now = this.deps.now();
@@ -173,11 +165,9 @@ export class BackgroundLoader {
     this.lastStartAt = now;
     this.dispatched++;
     this.inFlight++;
-    this.report();
     const finish = () => {
       this.inFlight--;
       this.done++;
-      this.report();
       if (this.queue.length) this.schedule(Math.max(0, this.tuning.spacingMs - (this.deps.now() - this.lastStartAt)));
     };
     let settled = false;

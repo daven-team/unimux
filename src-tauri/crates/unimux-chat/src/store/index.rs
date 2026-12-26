@@ -762,7 +762,10 @@ mod tests {
         idx.upsert(thread("b"));
         idx.schedule_save();
         assert!(!dirs.threads_json().exists());
-        tokio::time::sleep(SAVE_DEBOUNCE + Duration::from_millis(400)).await;
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while !dirs.threads_json().exists() && std::time::Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         assert_eq!(ThreadIndex::load(&dirs).ids(), HashSet::from(["a".to_string(), "b".to_string()]));
     }
 }

@@ -1,3 +1,4 @@
+import { getS } from '../store';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useI18n } from '../i18n';
 import { fileDropZoneSide } from '../../../shared/fileDrop';
@@ -37,7 +38,8 @@ export function FileDropZone() {
       setOver(false);
     };
     const onDrag = (e: DragEvent) => {
-      if (!e.dataTransfer || !isFileDrag(e.dataTransfer)) return;
+      // Without a project a folder becomes one.
+      if (!e.dataTransfer || !isFileDrag(e.dataTransfer) || getS().activeProjectId === null) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(hide, IDLE_MS);
       if (shown) return;

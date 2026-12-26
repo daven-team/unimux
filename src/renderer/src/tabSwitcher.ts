@@ -1,4 +1,4 @@
-// Ctrl+Tab between recently used tabs of the strip (1.1.1). The tab in front is recorded on every change (newest first);
+// Ctrl+Tab between recently used tabs of the strip and, in Agent mode, the open chats (1.1.1). The tab in front is recorded on every change (newest first);
 // Ctrl+Tab picks the previous one, more Tabs with Ctrl held walk further, Shift walks back, and releasing Ctrl switches. A
 // quick tap toggles between the last two tabs; held a moment longer, a switcher with the tabs shows (TabSwitcher.tsx).
 // The keys are the shortcuts 'tab.next' / 'tab.prev' (shared/shortcuts.ts), so they can be changed in Settings.
@@ -7,7 +7,9 @@ import { mruOrder, stepIndex, switchHeld, touchMru, type HeldModifiers } from '.
 import { useFileStore } from './files';
 import { useSshStore } from './sshStore';
 import { useStore } from './store';
-import { activateWorkspaceKey, currentStrip, frontKey } from './workspaceStrip';
+import { useForms } from './shell/formStore';
+import { useOpenChats } from './shell/openChats';
+import { activateWorkspaceKey, walkedFront, walkedTabs } from './workspaceStrip';
 
 /** A tap shorter than this switches without showing the list. */
 export const SWITCHER_DELAY_MS = 180;
@@ -31,14 +33,20 @@ let tracking = false;
 /** The tabs newest first (tests and the CDP checks read it). */
 export const recentTabs = (): readonly string[] => mru;
 
-const record = () => { mru = touchMru(mru, frontKey()); };
+let isDue = false;
+/** After the whole step: what lies under a file is in front for a moment while another tab opens over it. */
+function record(): void {
+  if (isDue) return;
+  isDue = true;
+  queueMicrotask(() => { isDue = false; mru = touchMru(mru, walkedFront()); });
+}
 
 /** Starts recording the tab in front (once per window). */
 export function startTabTracking(): () => void {
   if (tracking) return () => undefined;
   tracking = true;
   record();
-  const unsubs = [useStore.subscribe(record), useFileStore.subscribe(record), useSshStore.subscribe(record)];
+  const unsubs = [useStore.subscribe(record), useFileStore.subscribe(record), useSshStore.subscribe(record), useForms.subscribe(record), useOpenChats.subscribe(record)];
   return () => { tracking = false; unsubs.forEach((u) => u()); };
 }
 
@@ -56,7 +64,7 @@ export function commitTabSwitch(key?: string): void {
   if (!st.active) return;
   const target = key ?? st.order[st.index];
   reset();
-  if (target && target !== frontKey()) activateWorkspaceKey(target);
+  if (target && target !== walkedFront()) activateWorkspaceKey(target);
 }
 
 export function cancelTabSwitch(): void {
@@ -73,16 +81,16 @@ export function stepTabSwitch(dir: 1 | -1, keys: { ctrlKey: boolean; altKey: boo
     useTabSwitcher.setState({ index: stepIndex(st.order.length, st.index, dir) });
     return;
   }
-  const { shown, active } = currentStrip();
-  const order = mruOrder(mru, shown, active);
+  const { keys: walked, front } = walkedTabs();
+  const order = mruOrder(mru, walked, front);
   // With the SSH view in front no tab of the strip is: the first step goes to the most recent tab itself.
-  const base = active && order[0] === active ? 1 : 0;
+  const base = front && order[0] === front ? 1 : 0;
   if (order.length <= base) return;
   const first = dir === 1 ? base % order.length : order.length - 1;
   held = { ctrl: keys.ctrlKey, alt: keys.altKey, shift: keys.shiftKey, meta: keys.metaKey };
   if (!held.ctrl && !held.alt && !held.meta) {
     const target = order[first];
-    if (target && target !== active) activateWorkspaceKey(target);
+    if (target && target !== front) activateWorkspaceKey(target);
     return;
   }
   useTabSwitcher.setState({ active: true, visible: false, order, index: first });

@@ -1,9 +1,17 @@
-/* What the main area shows without a grid on screen (GridView.tsx): no project yet, a project without grids, or a grid that
-   lives in its own window. */
+/* What the main area shows without a grid on screen: no project yet, the first choice, a project without grids (StartPage.tsx),
+   or a grid that lives in its own window (GridView.tsx). */
 .start-screen { display: grid; flex: 1; place-items: center; min-height: 0; padding: var(--space-6); overflow: auto; background: var(--surface-page); }
-.start-screen-body { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); max-width: 100%; text-align: center; }
+.start-screen-body { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); max-width: 100%; text-align: center; }
 .start-screen-body h2 { max-width: 100%; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.35; }
 .start-screen-body p { max-width: var(--dialog-w-sm); margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.6; }
 .start-screen-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
-.start-screen-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-6); margin-top: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
-.start-screen-keys > span { display: inline-flex; align-items: center; gap: var(--space-3); }
+.start-screen-more { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); max-width: 100%; }
+.start-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5); max-width: var(--dialog-w-lg); }
+.start-tile.ui-button { width: calc(var(--menu-min-width) / 2 + var(--space-7)); height: calc(var(--row-h-2) * 2); padding: var(--space-4); border-radius: var(--radius-lg); }
+.start-tile .ui-button__label { display: grid; justify-items: center; align-content: center; gap: var(--space-3); max-width: 100%; }
+.start-tile__mark { display: grid; place-items: center; height: var(--space-8); margin-bottom: var(--space-2); }
+.start-tile__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.start-tile__place { max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); text-overflow: ellipsis; }
+.start-tile__step { color: var(--accent-text); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.start-tile--large.ui-button { width: var(--menu-min-width); height: calc(var(--row-h-2) * 2 + var(--space-8)); font-size: var(--text-lg); }
+.start-tile--large .ui-button__label { gap: var(--space-5); }

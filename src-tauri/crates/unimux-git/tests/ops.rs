@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use unimux_git::handler::handle_git;
@@ -62,7 +63,9 @@ impl Lab {
     }
 
     fn git(&self) -> Arc<Git> {
-        Arc::new(Git::new(GitOptions { env: Some(self.env.clone()), ..Default::default() }))
+        // The numbers are what the tests look at, however busy the machine is.
+        let summary_timeout = Duration::from_secs(60);
+        Arc::new(Git::new(GitOptions { env: Some(self.env.clone()), summary_timeout, ..Default::default() }))
     }
 
     fn git_with_auth(&self, auth: Arc<dyn RemoteAuth>) -> Arc<Git> {

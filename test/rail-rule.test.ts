@@ -413,6 +413,12 @@ describe('the names of the two panels', () => {
     expect([names('sidebar.toggle'), names('rightPanel.toggle')]).toEqual(pair);
     expect(items).toEqual(pair);
   });
+  it('beside them, the File menu has the news of the app', async () => {
+    const { menuItems } = await load('appMenu');
+    menuItems('file').find((item: any) => item.id === 'news').onSelect();
+    expect(store.getUi().modal).toEqual({ kind: 'changelog' });
+    store.setUi({ modal: null });
+  });
 });
 
 describe('a window with room for one panel', () => {
