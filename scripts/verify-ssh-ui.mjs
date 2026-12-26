@@ -631,7 +631,7 @@ const PARTS = {
   },
   /**
    * 0.9.6 F3: "Łącz ponownie po uruchomieniu aplikacji" set in the host form reconnects the host's cell when the app starts
-   * again (not after a reload); a host without it stays idle. "Połącz ponownie wszystkie SSH" (tab menu, palette) connects
+   * again (not after a reload); a host without it stays idle. "Połącz ponownie" in the menu of the tab and in the palette connects
    * only the idle, ended or failed SSH cells and is hidden while none is left.
    */
   async reconnectOnStart() {
@@ -661,12 +661,12 @@ const PARTS = {
       try {
         // Option off everywhere: D5, both cells wait for "Połącz".
         await app.until(`${cellIs(autoCell, 'card')} && ${cellIs(manualCell, 'card')}`, 'both cells idle at the first start');
-        // "Połącz ponownie wszystkie SSH" is offered (two idle cells) and connects both.
-        if (!(await tabMenu()).includes('Połącz ponownie wszystkie SSH')) throw new Error('tab menu lacks "Połącz ponownie wszystkie SSH" with idle cells');
+        // "Połącz ponownie" is offered (two idle cells) and connects both.
+        if (!(await tabMenu()).includes('Połącz ponownie')) throw new Error('tab menu lacks "Połącz ponownie" with idle cells');
         await app.screenshot('ssh-reconnect-all-menu.png');
-        await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Połącz ponownie wszystkie SSH');
+        await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Połącz ponownie');
         await app.until(`${cellIs(autoCell, 'connected')} && ${cellIs(manualCell, 'connected')}`, 'reconnect all connected both cells');
-        if ((await tabMenu()).includes('Połącz ponownie wszystkie SSH')) throw new Error('"Połącz ponownie wszystkie SSH" still offered with every cell connected');
+        if ((await tabMenu()).includes('Połącz ponownie')) throw new Error('"Połącz ponownie" still offered with every cell connected');
         await closeMenu();
         // One cell ends: the palette offers the action and it connects only that one. A marker in the connected cell shows it
         // is not touched (a new connect would start on a clean terminal, 1.0.5).
