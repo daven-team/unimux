@@ -7,12 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { translate } from '../src/shared/i18n';
 import { APP_STATES, MARK_COLORS, MARK_PARTS, markOf, wordOf, type MarkKind } from '../src/shared/stateMarks';
 import { stateMessages } from '../src/shared/stateMessages';
+import { cellMark, cellSays, type StatusDetailKind } from '../src/shared/statusDetail';
 import { ATTENTION_KINDS, waitState } from '../src/shared/waiting';
 
 vi.stubGlobal('mc', { platform: 'win32', on: () => () => undefined });
 // By a name TypeScript does not follow: these tests are checked without JSX.
 const drawing = '../src/renderer/src/components/StatusMark';
-const { StatusMark, statusKind } = await import(/* @vite-ignore */ drawing);
+const { StatusMark } = await import(/* @vite-ignore */ drawing);
 const threadMarks = '../src/renderer/src/agent/threadMarks';
 const { StatusMark: ThreadMark } = await import(/* @vite-ignore */ threadMarks);
 
@@ -66,15 +67,15 @@ describe('the language of states', () => {
   });
 
   it('shows a cell whose turn ended on a limit with the clock, not as an error', () => {
-    expect(statusKind('waiting', true, undefined, 'usage-limit')).toBe('limit');
-    expect(statusKind('waiting', true, undefined, 'server_error')).toBe('error');
-    expect(statusKind('working', false, undefined, 'usage-limit')).toBe('working');
+    expect(cellMark(cellSays('waiting', undefined, 'usage-limit', false))).toBe('limit');
+    expect(cellMark(cellSays('waiting', undefined, 'server_error', false))).toBe('error');
+    expect(cellMark(cellSays('working', undefined, 'usage-limit', false))).toBe('working');
   });
 
   it('gives every wait of a cell the mark of its state, on the cell and in the lists', () => {
     // Codex asks for an approval as `input`.
-    for (const kind of ATTENTION_KINDS) expect([statusKind('waiting', false, kind), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
-    expect(statusKind('waiting', false, undefined)).toBe('done');
+    for (const kind of ATTENTION_KINDS) expect([cellMark(cellSays('waiting', { kind: kind as StatusDetailKind }, undefined, true)), markOf(waitState(kind), 'cell')], kind).toEqual(['ask', 'ask']);
+    expect(cellMark(cellSays('waiting', undefined, undefined, false))).toBe('done');
     expect((['limit', 'error', 'failed', 'done'] as const).map((kind) => markOf(waitState(kind), 'cell'))).toEqual(['limit', 'error', 'error', 'done']);
     expect(waitState('interrupted')).toBe('rest');
   });

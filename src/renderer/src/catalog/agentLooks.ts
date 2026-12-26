@@ -6,7 +6,7 @@ import { catalogAgents } from './agentFeed';
 import { listsFor, readLists } from './useAgentNames';
 
 /** Reads the files of the agents of `threads` that the list does not have. Nothing is read when it has all of them. */
-export function useAgentLooks(threads: readonly ChatThread[]): void {
+export function useAgentLooks(threads: readonly Pick<ChatThread, 'agentRef'>[]): void {
   const listed = useAgentDirectory();
   const wanted = listsFor([...new Set(threads.map((t) => t.agentRef))].filter((ref) => !listed.some((a) => a.agentRef === ref)));
   useEffect(() => {

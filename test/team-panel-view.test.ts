@@ -217,7 +217,7 @@ describe('AutomationPanel', () => {
         await click(get('team-tab-agents')!);
         return [read(get('team-run-api')), tag];
       };
-      expect(await said()).toEqual([['ask', 'Wymaga uwagi'], ['ask', 'Czeka na Ciebie']]);
+      expect(await said()).toEqual([['ask', 'Ma pytanie'], ['ask', 'Czeka na Ciebie']]);
       expect(await said({ kind: 'done' })).toEqual([['done', 'Gotowe'], null]);
       for (const kind of ['done', 'interrupted']) expect(await said({ kind, seenAt: 2 }), kind).toEqual([[null, ''], null]);
       expect(await said({ kind: 'permission', tool: 'Bash', seenAt: 2 })).toEqual([['ask', 'Czeka na zgodę: Bash'], ['ask', 'Czeka na Ciebie']]);

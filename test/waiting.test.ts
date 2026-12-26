@@ -158,13 +158,13 @@ describe('the list across grids', () => {
 
 describe('texts of the list', () => {
   it('says what the cell waits for', () => {
-    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'czeka na zgodę: {tool}', params: { tool: 'Bash' } });
-    expect(waitText({ kind: 'question' }).key).toBe('pyta Cię o coś');
+    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: 'Bash' } });
+    expect(waitText({ kind: 'question' }).key).toBe('Ma pytanie');
     // As a chat says it.
     expect(waitText({ kind: 'limit', error: 'usage-limit' }).key).toBe('Osiągnięto limit użycia');
     expect(waitText({ kind: 'limit' }).key).toBe('Osiągnięto limit użycia');
     expect(waitText({ kind: 'failed', code: 3 })).toEqual({ key: 'kod wyjścia {code}', params: { code: 3 } });
-    expect(translate('en', waitText({ kind: 'done' }).key)).toBe('finished, not seen yet');
+    expect(translate('en', waitText({ kind: 'done' }).key)).toBe('Done');
   });
 
   it('says how long, short', () => {

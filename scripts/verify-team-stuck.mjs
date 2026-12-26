@@ -163,7 +163,7 @@ try {
   const agentRuns = await text(RUN);
   console.log(`     agents: ${agentRuns.join(' | ')}`);
   assert.ok(agentRuns.some((t) => t === 'Nie wystartował'), 'never started on the agent row');
-  assert.ok(agentRuns.some((t) => t.startsWith('Zakończony')), 'ended on the agent row');
+  assert.ok(agentRuns.some((t) => t === 'Błąd'), 'ended on the agent row');
   assert.ok(await evaluate(`Boolean(document.querySelector(${js(`${tidStart('team-agent-')}[data-state="ended"] ${tid('state-mark')}[data-state="error"]`)}) && document.querySelector(${js(`${tidStart('team-agent-')}[data-state="never-started"] ${tid('state-mark')}[data-state="idle"]`)}))`), 'the error mark and the dashed ring');
   const apiTitle = await evaluate(`document.querySelector(${js(`${RUN}[data-state="ended"]`)})?.title`);
   console.log(`     ended agent tooltip: ${apiTitle}`);

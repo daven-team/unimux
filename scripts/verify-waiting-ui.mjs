@@ -160,9 +160,9 @@ try {
   console.log(list);
   const byCell = Object.fromEntries(list.map((r) => [r.cell, r]));
   check(await main.evaluate(`document.querySelector(${js(`${tid('rail-tile-waiting')} ${tid('rail-badge')}`)})?.textContent`) === '4', 'the rail badge counts 4 (muted cell left out)');
-  check(byCell[ids.perm]?.what === 'czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
-  check(byCell[ids.ask]?.what === 'pyta Cię o coś', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
-  check(byCell[ids.done]?.what === 'skończył, nieprzeczytane', 'a finished turn not seen yet', byCell[ids.done]?.what);
+  check(byCell[ids.perm]?.what === 'Czeka na zgodę: Bash', 'permission with its tool', byCell[ids.perm]?.what);
+  check(byCell[ids.ask]?.what === 'Ma pytanie', 'AskUserQuestion is a question', byCell[ids.ask]?.what);
+  check(byCell[ids.done]?.what === 'Gotowe', 'a finished turn not seen yet', byCell[ids.done]?.what);
   check(/limit/i.test(byCell[ids.fail]?.what ?? ''), 'a rate limit', byCell[ids.fail]?.what);
   check(byCell[ids.quiet]?.muted === true, 'the muted cell is listed and marked');
   check(byCell[ids.fail]?.place === 'Recenzja · Atlas' && byCell[ids.perm]?.place === 'Agenci · Atlas', 'grid and project of each row', `${byCell[ids.fail]?.place} / ${byCell[ids.perm]?.place}`);

@@ -13,7 +13,7 @@
 .ssh-row-level { align-items: flex-end; }
 .ui-input.ssh-mono-input { font-family: var(--font-mono); font-size: var(--text-sm); }
 
-/* ── the card over an SSH cell (SshCellCard, SshConnectCard: sshConnect.css) and the questions in it ── */
+/* ── the connecting card over an SSH cell (SshConnectCard: sshConnect.css) and the questions in it ── */
 .ssh-card { position: absolute; inset: var(--cell-body-top, var(--cell-head-height)) 0 0 0; z-index: 1; overflow: auto; background: var(--surface-card); container-type: size; }
 .ssh-prompt { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); min-width: 0; }
 .ssh-prompt > .ui-checkbox, .ssh-prompt-check { align-self: flex-start; }

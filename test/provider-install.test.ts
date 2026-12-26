@@ -16,7 +16,7 @@ const spawnCell = vi.fn<(request: object) => Promise<object>>();
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let h: any; let store: any; let actions: any; let CliMissingCard: any; let InstallModal: any; let ProviderDetail: any;
+let h: any; let store: any; let actions: any; let CliMissingCard: any; let ContextMenuHost: any; let InstallModal: any; let ProviderDetail: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -31,6 +31,7 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await import(/* @vite-ignore */ `${base}store`);
   actions = await import(/* @vite-ignore */ `${base}actions`);
+  ({ ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`));
   ({ CliMissingCard } = await import(/* @vite-ignore */ `${base}components/CliMissingCard`));
   ({ InstallModal } = await import(/* @vite-ignore */ `${base}components/InstallModal`));
   ({ ProviderDetail } = await import(/* @vite-ignore */ `${base}providers/ProviderDetail`));
@@ -58,10 +59,13 @@ afterEach(async () => {
 
 const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
-const show = async (element: unknown) => { mounted = await mount(element as never); };
+const show = async (element: unknown) => { mounted = await mount(h('div', null, element, h(ContextMenuHost)) as never); };
 
 describe('the install card', () => {
-  const card = (cli: string) => show(h(CliMissingCard, { cli, cellId: 'c', onChangeProfile: () => undefined }));
+  const card = (cli: string) => show(h(CliMissingCard, { cli, cellId: 'c', onChangeAgent }));
+  /** A row of its "...". */
+  const more = async (id: string) => { await click(tid('cli-missing-more')); await click(tid(id)); };
+  const onChangeAgent = vi.fn();
 
   it('is shown for a held cell of any missing provider', () => {
     const map = { gemini: { cli: 'gemini', state: 'missing' as const, checkedAt: 1 } };
@@ -70,28 +74,29 @@ describe('the install card', () => {
     expect(missingCardCli({ cli: 'grok' }, map, true)).toBeNull();
   });
 
-  it('names the program and opens the install window of the provider', async () => {
+  it('says what is missing and what to do in one title and two buttons, the rest behind "..."', async () => {
     await card('cursor');
-    expect(tid('cli-missing')!.textContent).toContain('Cursor nie jest zainstalowany');
-    expect(tid('cli-missing')!.textContent).toContain('„cursor-agent”');
-    await click(document.querySelector('.cli-btn-install'));
+    expect(tid('cli-missing')!.textContent).toBe('Cursor nie jest zainstalowanyZainstalujInny agent');
+    await click(tid('cli-missing-install'));
     expect(store.getUi().install).toEqual({ cli: 'cursor', locked: false });
-    await click(document.querySelector('.cli-btn-docs'));
+    await click(tid('cli-missing-agent'));
+    expect(onChangeAgent).toHaveBeenCalledWith(tid('cli-missing-agent'));
+    await more('cli-missing-docs');
     expect(cliOpenDocs).toHaveBeenLastCalledWith('cursor');
-    await click(document.querySelector('.cli-btn-check'));
+    await more('cli-missing-check');
     expect(cliRecheck).toHaveBeenLastCalledWith('cursor');
   });
 
   it('an endpoint installs the program it runs in, an own command has nothing to install', async () => {
     await card('endpoint-lab');
     expect(tid('cli-missing')!.textContent).toContain('OpenCode nie jest zainstalowany');
-    await click(document.querySelector('.cli-btn-docs'));
+    await more('cli-missing-docs');
     expect(cliOpenDocs).toHaveBeenLastCalledWith('opencode');
     await mounted!.unmount();
     await card('custom-gw');
-    expect(tid('cli-missing')!.textContent).toContain('„gw”');
-    expect([document.querySelector('.cli-btn-install'), document.querySelector('.cli-btn-docs')]).toEqual([null, null]);
-    expect(document.querySelector('.cli-btn-check')).not.toBeNull();
+    await click(tid('cli-missing-more'));
+    expect([tid('cli-missing-install'), tid('cli-missing-docs')]).toEqual([null, null]);
+    expect([tid('cli-missing-force'), tid('cli-missing-check')]).not.toContain(null);
   });
 });
 

@@ -116,21 +116,13 @@ export async function cellAgents(projectId: string): Promise<CellAgent[]> {
   return lastRead.get(projectId) ?? [];
 }
 
-/** "Uruchom agenta w tej komórce" of a cell's menu; nothing without agents to choose from or to drop. */
-export function agentCellItems(cell: Pick<Cell, 'id' | 'agentRef'>, projectId: string, agents: readonly CellAgent[]): MenuItem[] {
-  if (agents.length === 0 && !cell.agentRef) return [];
-  return [{
-    id: 'agent',
-    label: tr('Uruchom agenta w tej komórce'),
-    testId: 'cell-agent',
-    submenu: [
-      ...(agents.length > 0 ? [{ header: tr('Nowa rozmowa') }] : []),
-      ...agents.map(({ agentRef, name, place }): MenuItem => ({
-        id: agentRef, label: name, shortcut: place, checked: agentRef === cell.agentRef, testId: 'cell-agent-item',
-        onSelect: () => void startAgentInCell(agentRef, projectId, { cellId: cell.id }),
-      })),
-      ...(cell.agentRef && agents.length > 0 ? [{ separator: true } satisfies MenuItem] : []),
-      ...(cell.agentRef ? [{ id: 'none', label: tr('Bez agenta'), testId: 'cell-agent-none', onSelect: () => dropAgent(cell.id) } satisfies MenuItem] : []),
-    ],
-  }];
+/** The own agents among the choices of "Zmień agenta": to start one in the cell, and to go on without the present one. */
+export function agentChoices(cell: Pick<Cell, 'id' | 'agentRef'>, projectId: string, agents: readonly CellAgent[]): { start: MenuItem[]; drop: MenuItem | null } {
+  return {
+    start: agents.map(({ agentRef, name, place }): MenuItem => ({
+      id: agentRef, label: name, shortcut: place, checked: agentRef === cell.agentRef, testId: 'cell-agent-item',
+      onSelect: () => void startAgentInCell(agentRef, projectId, { cellId: cell.id }),
+    })),
+    drop: cell.agentRef ? { id: 'none', label: tr('Bez agenta'), testId: 'cell-agent-none', onSelect: () => dropAgent(cell.id) } : null,
+  };
 }

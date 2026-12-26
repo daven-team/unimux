@@ -1,5 +1,5 @@
-import { ATTENTION_KINDS, LIMIT_CODES, waitState, type WaitKind } from '../../../shared/waiting';
-import { MARK_BOX, MARK_PARTS, markOf, type AppState, type MarkKind, type MarkPart } from '../../../shared/stateMarks';
+import { MARK_BOX, MARK_PARTS, type MarkKind, type MarkPart } from '../../../shared/stateMarks';
+import type { CellMarkKind } from '../../../shared/statusDetail';
 import { cx } from '../ui/cx';
 
 /**
@@ -7,26 +7,12 @@ import { cx } from '../ui/cx';
  * the hands of a clock. Each has its own shape, so they read apart without the colour too. A cell also has a ring for a
  * process that ended and a dashed one for an agent of the team that never started.
  */
-export type StatusKind = MarkKind | 'exited' | 'idle';
+export type StatusKind = CellMarkKind | 'idle';
 
 const CELL_PARTS: Readonly<Record<Exclude<StatusKind, MarkKind>, readonly MarkPart[]>> = {
   exited: [{ d: 'M1.4 6a4.6 4.6 0 1 1 9.2 0a4.6 4.6 0 1 1 -9.2 0Z', line: 1.6 }],
   idle: [{ d: 'M1.4 6a4.6 4.6 0 1 1 9.2 0a4.6 4.6 0 1 1 -9.2 0Z', line: 1.6, isFaint: true }],
 };
-
-/** The kind of a cell's status for the mark; `failure` is the code of a turn that ended with an error. */
-export function statusKind(status: string, error: boolean, detailKind?: string, failure?: string): StatusKind {
-  const state = cellState(status, error, detailKind, failure);
-  return (state && markOf(state, 'cell')) ?? (status === 'exited' ? 'exited' : 'idle');
-}
-
-function cellState(status: string, error: boolean, detailKind?: string, failure?: string): AppState | null {
-  if (status === 'waiting' && failure !== undefined && LIMIT_CODES.has(failure)) return 'limit';
-  if (error) return 'failed';
-  if (status === 'working') return 'working';
-  if (status !== 'waiting') return null;
-  return ATTENTION_KINDS.has(detailKind as WaitKind) ? waitState(detailKind as WaitKind) : 'done';
-}
 
 export interface StatusMarkProps {
   kind: StatusKind;

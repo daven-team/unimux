@@ -121,7 +121,13 @@ try {
     while (Date.now() - start < ms) { if (await evaluate(expression).catch(() => false)) return; await sleep(150); }
     throw new Error(`timeout: ${label}`);
   };
-  const pill = (id) => `(document.querySelector(${JSON.stringify(`${tid(`cell-${id}`)} ${tidStart('status-')}`)})?.textContent ?? '')`;
+  // The state of the header, its word and what the tooltip of the avatar adds, e.g. "working praca: Bash".
+  const pill = (id) => `(() => {
+    const head = document.querySelector(${JSON.stringify(tid(`cell-head-${id}`))});
+    if (!head) return '';
+    const about = (head.querySelector('button')?.title ?? '').split('\\n').slice(1).filter((line) => !/^(Ctrl|Cmd)/.test(line));
+    return [head.dataset.state, head.querySelector(${JSON.stringify(tidStart('status-'))})?.textContent, ...about].filter(Boolean).join(' ');
+  })()`;
   const mark = (testId) => `(document.querySelector(${JSON.stringify(`${tid(testId)} ${tidStart('badge-')}`)})?.dataset.testid ?? '')`;
   const screen = (id) => `(() => { const rows = document.querySelectorAll('[data-cell-id="${id}"] .xterm-rows > div'); return [...rows].map((r) => r.textContent).join('\\n'); })()`;
   // Samples both pills every 250 ms and records every change.
@@ -173,7 +179,7 @@ try {
   await expectMark(`=== 'badge-working'`, 'the tab and the project show work');
   await sleep(5000);
   await expectPill('shell', 'polecenie', 'shell: still running after 5 s of silence', 500);
-  await expectPill('shell', 'czeka', 'shell: done after the prompt is back', 6000);
+  await expectPill('shell', '^(done|rest)', 'shell: done after the prompt is back', 6000);
   // A quick failing command: idle with its exit code.
   await typeInto(ids.shell, 'cmd /c exit 3');
   await key(ids.shell, '\r', 'Enter: cmd /c exit 3');
@@ -184,7 +190,7 @@ try {
   await expectPill('shell', 'polecenie', 'shell: long command running', 3000);
   await sleep(1500);
   await key(ids.shell, '\x03', 'Ctrl+C');
-  await until(`${pill(ids.shell)} === ''`, 'shell idle after Ctrl+C', 5000).then(() => note('OK     shell: idle after Ctrl+C'), () => failures.push('shell: not idle after Ctrl+C'));
+  await until(`/^rest/.test(${pill(ids.shell)})`, 'shell idle after Ctrl+C', 5000).then(() => note('OK     shell: idle after Ctrl+C'), () => failures.push('shell: not idle after Ctrl+C'));
 
   // Claude: a permission dialog is "needs you" at once, with the tool.
   await sleep(4000); // Claude started with the grid; by now it sits at its prompt
@@ -193,11 +199,11 @@ try {
   await typeInto(ids.claude, 'SCENARIO_TOOL remove it');
   await sleep(300);
   await key(ids.claude, '\r', 'Enter: SCENARIO_TOOL');
-  await expectPill('claude', 'czeka na zgodę: Bash', 'claude: permission dialog shows "czeka na zgodę: Bash" within 2 s', 2000);
+  await expectPill('claude', 'Czeka na zgodę: Bash', 'claude: permission dialog shows "Czeka na zgodę: Bash" within 2 s', 2000);
   await expectMark(`=== 'badge-needsYou'`, 'the tab and the project show that a cell needs you, not a finished turn');
   await sleep(1000);
   await key(ids.claude, '\r', 'Enter (allow)');
-  await expectPill('claude', 'czeka na Ciebie', 'claude: turn done after the tool ran', 15000);
+  await expectPill('claude', '^(done|rest)', 'claude: turn done after the tool ran', 15000);
   await expectMark(`!== 'badge-needsYou'`, 'the answered permission counts no more');
   await sleep(1000);
   await typeInto(ids.claude, '/exit');

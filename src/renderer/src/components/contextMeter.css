@@ -22,5 +22,5 @@
   .terminal-cell .cell-head .cell-meta > .cell-meta-item.context-meter { display: none; }
 }
 
-.terminal-cell .context-meter[data-state='warn'] { color: var(--status-warning); }
+.terminal-cell .context-meter[data-state='warn'] { color: var(--text-primary); }
 .terminal-cell .context-meter[data-state='high'] { color: var(--status-danger); }

@@ -28,7 +28,5 @@ export const sshConnectMessages = {
   'Połączenie z serwerem': ['Connect to the server', 'Verbindung zum Server', 'Conexión con el servidor', 'Connexion au serveur', 'Ligação ao servidor'],
   'Weryfikacja klucza hosta': ['Verify the host key', 'Hostschlüssel prüfen', 'Verificar la clave del host', 'Vérifier la clé d’hôte', 'Verificar a chave do host'],
   'Otwarcie powłoki': ['Open the shell', 'Shell öffnen', 'Abrir el shell', 'Ouvrir le shell', 'Abrir a shell'],
-  'Sesja trwała {duration}': ['Session lasted {duration}', 'Sitzung dauerte {duration}', 'La sesión duró {duration}', 'La session a duré {duration}', 'A sessão durou {duration}'],
-  'Sesja zakończona': ['Session ended', 'Sitzung beendet', 'Sesión finalizada', 'Session terminée', 'Sessão terminada'],
   'Czas próby połączenia': ['Time of the connection attempt', 'Dauer des Verbindungsversuchs', 'Tiempo del intento de conexión', 'Durée de la tentative de connexion', 'Duração da tentativa de ligação'],
 } as const;

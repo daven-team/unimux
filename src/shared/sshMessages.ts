@@ -44,7 +44,6 @@ export const sshMessages = {
   'Połącz ponownie': ['Reconnect', 'Erneut verbinden', 'Volver a conectar', 'Se reconnecter', 'Voltar a ligar'],
   'Rozłącz': ['Disconnect', 'Trennen', 'Desconectar', 'Se déconnecter', 'Desligar'],
   'Kopiuj adres': ['Copy address', 'Adresse kopieren', 'Copiar dirección', 'Copier l’adresse', 'Copiar endereço'],
-  'Sesja SSH nie jest wznawiana po ponownym uruchomieniu aplikacji': ['SSH sessions are not restored after a restart', 'SSH-Sitzungen werden nach einem Neustart nicht wiederhergestellt', 'Las sesiones SSH no se restauran tras reiniciar', 'Les sessions SSH ne sont pas restaurées après un redémarrage', 'As sessões SSH não são restauradas após reiniciar'],
   'Sesja zakończona (kod {code})': ['Session ended (code {code})', 'Sitzung beendet (Code {code})', 'Sesión finalizada (código {code})', 'Session terminée (code {code})', 'Sessão terminada (código {code})'],
   'Ścieżki lokalne nie działają w sesji SSH': ['Local paths do not work in an SSH session', 'Lokale Pfade funktionieren in einer SSH-Sitzung nicht', 'Las rutas locales no funcionan en una sesión SSH', 'Les chemins locaux ne fonctionnent pas dans une session SSH', 'Os caminhos locais não funcionam numa sessão SSH'],
   'SSH: {name} czeka na Twoją decyzję': ['SSH: {name} is waiting for your decision', 'SSH: {name} wartet auf deine Entscheidung', 'SSH: {name} está esperando tu decisión', 'SSH : {name} attend votre décision', 'SSH: {name} aguarda a sua decisão'],

@@ -57,8 +57,6 @@ export const teamPanelMessages = {
   'Agent zakończył działanie (kod {code})': ['Agent ended (code {code})', 'Agent beendet (Code {code})', 'El agente terminó (código {code})', 'L’agent s’est arrêté (code {code})', 'O agente terminou (código {code})'],
   'Agent zamknięty': ['Agent closed', 'Agent geschlossen', 'Agente cerrado', 'Agent fermé', 'Agente fechado'],
   'Nie wystartował': ['Never started', 'Nicht gestartet', 'No arrancó', 'Pas démarré', 'Não arrancou'],
-  'Zakończony': ['Ended', 'Beendet', 'Terminado', 'Arrêté', 'Terminado'],
-  'Zakończony (kod {code})': ['Ended (code {code})', 'Beendet (Code {code})', 'Terminado (código {code})', 'Arrêté (code {code})', 'Terminado (código {code})'],
   'Agent nie połączył się z MCP od {time}. Zadanie do niego nie dotrze, dopóki agent nie wystartuje.': [
     'The agent has not connected to MCP for {time}. The task will not reach it until the agent starts.',
     'Der Agent hat sich seit {time} nicht mit MCP verbunden. Die Aufgabe erreicht ihn erst, wenn er startet.',

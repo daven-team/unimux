@@ -18,7 +18,7 @@ import type { AppState, Cell, Tab } from '../../../shared/types';
 import type { ChatThread } from '../../../shared/chat';
 import { isCliId } from '../../../shared/cliStatus';
 import { errorPhrase } from '../../../shared/alerts';
-import { markOf, wordOf } from '../../../shared/stateMarks';
+import { markOf, wordOf, type AppState as ShownState } from '../../../shared/stateMarks';
 import { waitAge } from '../../../shared/waiting';
 import { focusCell } from '../actions';
 import { initThreadIndex, useThreads } from '../agent/threadIndex';
@@ -54,9 +54,8 @@ interface Agent { cell: Cell; grid: Tab; name: string; cli: 'claude' | 'codex' }
 /** What the mark of an agent shows; a thread may have any provider. */
 interface Marked { cli: ProviderId }
 
-const runtimeLabels = { starting: 'Uruchamianie', working: 'Pracuje', ready: null, needs_attention: 'Wymaga uwagi', unknown: 'Brak potwierdzenia', exited: 'Zakończony' } as const;
-/** 1.1.3: the agent's state drawn with the app's status marks; one at rest has no mark and no word. What its cell waits for says more (stoppedState). */
-const runtimeMarks: Record<AgentRuntimeStatus, StatusKind | null> = { starting: 'working', working: 'working', ready: null, needs_attention: 'ask', unknown: 'idle', exited: 'exited' };
+/** What the state of its turn says where its cell waits for nothing (stoppedState says more): the mark and the word of 7.2. */
+const runtimeStates: Record<AgentRuntimeStatus, ShownState> = { starting: 'working', working: 'working', ready: 'rest', needs_attention: 'question', unknown: 'rest', exited: 'rest' };
 const groupLabels = { progress: 'W trakcie', open: 'Otwarte', done: 'Zakończone' } as const;
 const tabLabels = { tasks: 'Zadania', messages: 'Wiadomości', agents: 'Agenci', activity: 'Aktywność' } as const;
 /** What an activity entry did (automation.ts log actions; 1.2.8 app_*: an agent's unimux tool, unimux-app mcp_app/activity.rs; 1.3.0 agents started by agents, unimux-mcp service/spawn_log.rs); others show no label. */
@@ -683,12 +682,11 @@ function AgentsView({ ctx, info, runtime, waits, tasks, projectId, exits }: { ct
         const ended = stuck?.kind === 'ended' || (status === 'exited' && !!code);
         const never = stuck?.kind === 'never-started';
         const what = waits[cell.id]?.tool;
-        const state = stoppedState(status, waits[cell.id]);
-        const word = state && wordOf(state, { what });
-        const label = runtimeLabels[status];
-        const runKind = ended ? 'error' : never ? 'idle' : state ? markOf(state, 'cell') : runtimeMarks[status];
-        const runText = ended ? (code ? tr('Zakończony (kod {code})', { code }) : tr('Zakończony')) : never ? tr('Nie wystartował') : state ? word && tr(word.key, word.params) : label && tr(label);
-        const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : undefined;
+        const state = ended ? 'failed' : stoppedState(status, waits[cell.id]) ?? runtimeStates[status];
+        const word = wordOf(state, { what });
+        const runKind = never ? 'idle' : markOf(state, 'cell') ?? (status === 'exited' ? 'exited' : null);
+        const runText = never ? tr('Nie wystartował') : word && tr(word.key, word.params);
+        const runTitle = code ? tr('CLI zakończył działanie (kod {code})', { code }) : stuck && stuck.kind !== 'waiting' ? stuckWords(stuck, tasks.find((t) => t.cellId === cell.id && ctx.stuck.get(t.id)?.kind === stuck.kind)!, ctx.now, tr).hint : status === 'exited' ? tr('CLI zakończył działanie') : undefined;
         const mcp = connected ? 'ok' : configured ? 'warning' : 'danger';
         const mcpTitle = tr(connected ? 'MCP działa' : configured ? 'MCP skonfigurowane · oczekiwanie na agenta' : 'Wymaga restartu');
         return <Item
@@ -700,7 +698,7 @@ function AgentsView({ ctx, info, runtime, waits, tasks, projectId, exits }: { ct
           // or needing a restart (the full sentence in its tooltip); no badge without a role: the role menu says "Bez roli".
           meta={<>
             <CellCost cell={cell} compact />
-            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} />}{runText && what ? <Name>{runText}</Name> : runText}</> : '…'}</span>
+            <span data-testid={`team-run-${cell.id}`} data-state={ended ? 'ended' : never ? 'never-started' : status} className={cx('team-agent-run', ended && 'is-ended', !ended && never && 'is-never')} title={runTitle}>{runtime || ended || never ? <>{runKind && <StatusMark kind={runKind} label={runText ? undefined : runTitle} />}{runText && what ? <Name>{runText}</Name> : runText}</> : '…'}</span>
             <span className="team-agent-mcp">{cell.role && <Badge testId={`team-mcp-${cell.id}`} dot tone={mcp} role="img" title={mcpTitle} aria-label={mcpTitle}>MCP</Badge>}</span>
           </>}
           actions={<>
