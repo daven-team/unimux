@@ -454,7 +454,7 @@ export function restartCell(cellId: string, mode: 'new' | 'resume'): void {
 }
 
 /**
- * 1.1.4: the user's restart of an AI team agent (the cell menu, the team panel). It resumes its conversation when it has one
+ * 1.1.4: the user's restart of an agent that has tasks (the cell menu, the tab "Zadania"). It resumes its conversation when it has one
  * and, when the agent has open tasks (a coordinator also the tasks it waits for), passes a short note telling it to go on
  * with them (main builds it, see shared/teamPrompts.ts); without a conversation it starts a new one with its unclaimed tasks.
  * The automatic resume at app start never goes through here: it must not spend usage by itself.
@@ -880,7 +880,7 @@ export async function removeProject(projectId: string): Promise<void> {
   const choice = await askChoice(
     tr('Usunąć projekt „{name}” z listy?', { name: p.name }),
     tr('Folder na dysku zostaje nietknięty.') + (live ? ' ' + tr('Zamkniętych zostanie {count} terminali.', { count: live }) : '')
-      + (aiItems ? ' ' + tr('Zadania i wiadomości zespołu AI tego projektu zostaną usunięte.') : '')
+      + (aiItems ? ' ' + tr('Zadania i wiadomości agentów tego projektu zostaną usunięte.') : '')
       + (working.length ? '\n\n' + tr('Pracujący agenci ({count}): {names}. Ich bieżąca tura zostanie przerwana.', { count: working.length, names: namesList(working.map((w) => w.label)) }) : '')
       + (waiting.length ? '\n\n' + tr('Czekające przepływy pracy ({count}): {names}. Zostaną anulowane.', { count: waiting.length, names: namesList(waiting) }) : ''),
     [{ label: tr("Usuń z listy"), value: 'yes', danger: true }],
@@ -927,7 +927,7 @@ export interface TabSpecCell {
   dir?: string;
   /** 1.1.1: the cell starts with its alerts muted. */
   muted?: true;
-  /** 1.3.0: the catalog agent of a resumed `session`. */
+  /** 1.3.0: the catalog agent the cell starts with, also in a resumed `session`. */
   agentRef?: string;
 }
 
@@ -935,8 +935,8 @@ export interface TabSpecCell {
 export async function openTab(projectId: string, layout: GridLayout, cells: TabSpecCell[], name?: string): Promise<string[]> {
   const project = getS().projects.find((p) => p.id === projectId);
   if (!project) return [];
-  // SSH cells and resumed sessions take the direct path; MCP's create_grid never sees hosts (R2).
-  if (!cells.some((cell) => cell.session || cell.sshHostId)) {
+  // SSH cells, resumed sessions and own agents take the direct path; MCP's create_grid never sees hosts (R2).
+  if (!cells.some((cell) => cell.session || cell.sshHostId || cell.agentRef)) {
     try {
       const created = await window.mc.automation('create_grid', {
         projectId, name: name?.trim() || nextTabName(project, getS().settings.language), layout,

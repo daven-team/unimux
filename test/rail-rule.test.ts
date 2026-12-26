@@ -57,13 +57,13 @@ beforeAll(async () => {
 const PINS = { cli: { usage: true, workflows: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
 beforeEach(async () => {
   sftp.setState({ isOpen: false, isFront: false });
-  store.setUi({ ...view.NO_PAGE, settingsActive: false, settingsTabOpen: false, sidebarView: 'files', palette: false, automationOpen: false });
+  store.setUi({ ...view.NO_PAGE, settingsActive: false, settingsTabOpen: false, sidebarView: 'files', palette: false });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, activeProjectId: 'p', sidebarCollapsed: false, libraryOpen: false,
     projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
     settings: { ...st.s.settings, language: 'en', appMode: 'cli', agentModeIntroDismissed: true, showAiUsage: false, railPins: PINS },
   } }));
-  right.useRightPanel.setState({ tab: null, chatTab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, available: 1400 });
+  right.useRightPanel.setState({ tab: null, chatTab: null, teamOf: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, available: 1400 });
   mounted = await mount(h(Window));
 });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
@@ -380,12 +380,39 @@ describe('a mode with a chat over the panel of the other one', () => {
   });
 });
 
-describe('the team panel under the work', () => {
-  it('has a list and a detail, so one panel stands beside it, however wide the window is', async () => {
+describe('the tasks of the agents', () => {
+  const task = (id: string, status: string, projectId = 'p') => ({ id, projectId, cellId: 'c', title: id, prompt: id, status, delivery: 'native', createdAt: 1, updatedAt: 1 });
+  const give = (tasks: unknown[]) => run(() => store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks } })));
+  const tabs = () => right.frameNow().view.tabs;
+  afterEach(async () => { await give([]); });
+
+  it('are a tab of the right panel only where there are any, counted on its button', async () => {
+    expect([tabs().includes('team'), $('team-count')]).toEqual([false, null]);
+    await give([task('a', 'queued', 'other')]);
+    expect([tabs().includes('team'), $('team-count')], 'of another project').toEqual([false, null]);
+    await give([task('a', 'queued'), task('b', 'in_progress'), task('c', 'completed')]);
+    expect([tabs().includes('team'), $('team-count')!.textContent, $('titlebar-right-panel')!.getAttribute('aria-label')!.endsWith(', Open tasks: 2')]).toEqual([true, '2', true]);
     await click('titlebar-right-panel');
-    expect(right.frameNow()).toMatchObject({ left: 228, right: 280, aside: null });
-    await run(() => store.setUi({ automationOpen: true }));
-    expect(right.frameNow()).toMatchObject({ left: 0, right: 280, aside: 'left' });
+    expect(right.frameNow().view.tab, 'the button leads to what it counts').toBe('team');
+    await give([task('c', 'completed')]);
+    expect([tabs().includes('team'), $('team-count')], 'never a zero').toEqual([true, null]);
+  });
+
+  it('open from the menu before there is one, in the project they were opened in, and are gone once they are closed', async () => {
+    await run(() => right.toggleTeam());
+    expect(right.frameNow()).toMatchObject({ left: 228, right: 280, view: { tab: 'team' } });
+    await run(() => store.update((s: any) => ({ ...s, projects: [...s.projects, { ...s.projects[0], id: 'q' }], activeProjectId: 'q' })));
+    expect(tabs()).not.toContain('team');
+    await run(() => store.update((s: any) => ({ ...s, activeProjectId: 'p' })));
+    expect(right.frameNow().view.tab).toBe('team');
+    await run(() => right.toggleTeam());
+    expect([right.frameNow().right, tabs().includes('team')]).toEqual([0, false]);
+  });
+
+  it('come in front of a page', async () => {
+    await run(() => pins.openRailPage('usage'));
+    await run(() => right.toggleTeam());
+    expect(right.frameNow()).toMatchObject({ page: null, view: { tab: 'team' } });
   });
 });
 

@@ -42,15 +42,19 @@ async function readProvider(agentRef: string, projectId: string): Promise<Provid
   return null;
 }
 
+/** The profile a cell starts the agent with; `null`, said in a toast, when it cannot start in one. */
+export async function agentProfile(agentRef: string, projectId: string): Promise<string | null> {
+  const provider = await readProvider(agentRef, projectId);
+  if (provider === null) return null;
+  const profileId = ensureProfile(provider);
+  if (profileId === null) toast(tr('Dostawca {name} nie ma trybu CLI albo jest wyłączony.', { name: providerDisplayName(provider, getS().settings) }), 'error');
+  return profileId;
+}
+
 /** Starts the agent in a new conversation: in the cell given, else in a new cell of the project's active grid. Whether it could. */
 export async function startAgentInCell(agentRef: string, projectId: string, target?: { cellId: string }): Promise<boolean> {
-  const provider = await readProvider(agentRef, projectId);
-  if (provider === null) return false;
-  const profileId = ensureProfile(provider);
-  if (profileId === null) {
-    toast(tr('Dostawca {name} nie ma trybu CLI albo jest wyłączony.', { name: providerDisplayName(provider, getS().settings) }), 'error');
-    return false;
-  }
+  const profileId = await agentProfile(agentRef, projectId);
+  if (profileId === null) return false;
   if (target) {
     const cell = findCell(getS(), target.cellId)?.cell;
     if (!cell || cell.ssh) return false;

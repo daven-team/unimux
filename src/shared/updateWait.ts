@@ -197,7 +197,7 @@ export function updateWorkGroups(w: UpdateWork, graceMs = ASK_GRACE_MS): UpdateW
   const paused = w.queued.filter((q) => q.paused);
   const queueNames = (list: QueuedCell[]) => list.map((q) => `${q.label} (${q.count})`);
   if (active.length) add('queued', 'Komórki z promptami w kolejce ({count})', active.length, queueNames(active), 'Poczekam, aż kolejka zostanie wysłana i obsłużona. Po restarcie niewysłane prompty zostaną, wstrzymane.', 'wait');
-  if (w.tasks.length) add('tasks', 'Zadania MCP w toku ({count})', w.tasks.length, w.tasks.map((t) => `${t.title} - ${t.label}`), 'Zostaną na liście zadań; agent wróci do nich po wznowieniu rozmowy.', 'kept');
+  if (w.tasks.length) add('tasks', 'Agenci kończą zadania ({count})', w.tasks.length, w.tasks.map((t) => `${t.title} - ${t.label}`), 'Zostaną na liście zadań; agent wróci do nich po wznowieniu rozmowy.', 'kept');
   if (paused.length) add('paused', 'Wstrzymane kolejki promptów ({count})', paused.length, queueNames(paused), 'Zostaną zachowane i nadal wstrzymane.', 'kept');
   if (w.saving) add('saving', 'Zapisywane pliki ({count})', w.saving, [], 'Poczekam na koniec zapisu.', 'wait');
   if (w.typed.length) add('typed', 'Niezapisany tekst ({count})', w.typed.length, w.typed, 'Poczekam, aż go zapiszesz lub odrzucisz. „Zaktualizuj teraz” go odrzuci.', 'wait');

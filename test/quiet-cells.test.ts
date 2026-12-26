@@ -205,7 +205,7 @@ describe('the header of a cell', () => {
 
 describe('the menu of a cell', () => {
   const openMenu = async () => { await click(tid('cell-menu-cell')); await act(() => vi.waitFor(() => expect(document.querySelector('.ui-menu')).not.toBeNull())); };
-  it('has eight rows at most, the roles behind "Więcej"', async () => {
+  it('has eight rows at most, and no word about roles, also behind "Więcej"', async () => {
     await show(cellView(seed({ session: { cli: 'claude', id: 's' } })));
     // A wide header: jsdom measures 0 px, which is a narrow one.
     Object.defineProperty(tid('cell-head-cell'), 'offsetWidth', { value: 600 });
@@ -216,8 +216,8 @@ describe('the menu of a cell', () => {
     expect(labels.at(-1)).toContain('Zamknij komórkę');
     expect(labels.join()).not.toMatch(/Koordynator|MCP|Maksymalizuj/);
     await click(tid('cell-more'));
-    expect(document.body.textContent).toContain('Koordynator');
-    expect(document.body.textContent).not.toContain('MCP');
+    expect(document.body.textContent).toContain('Zresetuj terminal');
+    expect(document.body.textContent).not.toMatch(/Koordynator|Wykonawca|Bez roli|MCP/);
   });
 
   it('has the shells apart from the agents one can talk to', async () => {

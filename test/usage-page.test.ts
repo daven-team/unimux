@@ -149,7 +149,7 @@ describe('UsagePageView', () => {
     expect(text('project')).toContain('Sklep');
     expect(text('project')).toContain('Bez projektu');
     await click(find('usage-tab-role'));
-    expect(text('role')).toContain('Wykonawca');
+    expect(text('role')).toContain('Wykonuje zadania');
     expect(text('role')).toContain('Bez roli');
     await click(find('usage-tab-account'));
     expect(text('account')).toContain('Tylko dane na żywo');

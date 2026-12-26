@@ -13,6 +13,7 @@ import {
 import { sidePanelFolded } from '../../../shared/sidebarPanels';
 import { SFTP_BOTH_SIDES } from '../../../shared/sftpView';
 import { splitFits } from '../../../shared/splitView';
+import { hasTeamWork } from '../../../shared/teamPanel';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
@@ -22,7 +23,7 @@ import { detachedId } from '../windowRole';
 import { getAppMode } from './appModeActions';
 import { askToDrop } from './askToDrop';
 import { useForms } from './formStore';
-import { pageOnScreen } from './railView';
+import { leaveMainViews, pageOnScreen } from './railView';
 
 /** What a detail that is about to go is asked and told. */
 export interface DetailHooks {
@@ -42,6 +43,8 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   hidden: { library: boolean } | null;
   /** The tab a chat showed last. */
   chatTab: RightTab | null;
+  /** The project whose tasks were opened: their tab stays there until it is closed, also when nothing is left in it. */
+  teamOf: string | null;
   /** The work whose detail takes its place ("Większy"). */
   grown: string | null;
   /** The width of the body of the window. */
@@ -61,7 +64,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();
@@ -106,8 +109,8 @@ export function frameNow(): FrameNow {
   const page = pageOnScreen();
   const work: RightWork = {
     mode, chat: st.isChatOpen, sql: HISTORY_SLOT in st.slots,
-    // The tasks of the grid have their own panel below the work until they move here.
-    team: false,
+    // Only the main window has it, and only where there is a task or a message.
+    team: mode === 'cli' && detachedId === null && s.activeProjectId !== null && ((st.tab === 'team' && st.teamOf === s.activeProjectId) || hasTeamWork(s.automation, s.activeProjectId)),
     library: hasLibrary,
   };
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
@@ -122,8 +125,8 @@ export function frameNow(): FrameNow {
     isDivided,
   });
   let frame = fit(
-    // A page often has a list of its own, SFTP has two sides, and the team panel under the work a list and a detail.
-    surface === 'split' || page !== null || ui.automationOpen || surface === 'sftp',
+    // A page often has a list of its own, and SFTP has two sides.
+    surface === 'split' || page !== null || surface === 'sftp',
   );
   // A panel that was opened beside the split stays, and the split is back when it closes.
   if (surface === 'split' && !splitFits(workWidth(frame, st.available))) {
@@ -255,9 +258,20 @@ export function toggleRightPanel(isByKey = false): void {
   const { view, work } = frameNow();
   if (view.isOpen) { raiseRight(isByKey); return; }
   const { chatTab } = useRightPanel.getState();
-  const tab = work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
+  // The button counts the tasks, so it leads to them.
+  const tab = work.team ? 'team' : work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
   if (tab) openRight(tab, isByKey);
 }
+
+/** The tasks of the project on screen, also before there is any. They belong to the grids, so a page goes away for them. */
+export function toggleTeam(isByKey = false): void {
+  if (frameNow().page !== null) leaveMainViews();
+  if (!isTabShown(frameNow(), 'team')) useRightPanel.setState({ teamOf: getS().activeProjectId });
+  toggleRightTab('team', isByKey);
+}
+
+/** The tab is on the screen with something in it: when the last of that is removed it stays. */
+export const keepTeam = (projectId: string): void => { if (useRightPanel.getState().teamOf !== projectId) useRightPanel.setState({ teamOf: projectId }); };
 
 /** Agent mode tells whether a chat is open. */
 export const setChatOpen = (isChatOpen: boolean): void => useRightPanel.setState({ isChatOpen });

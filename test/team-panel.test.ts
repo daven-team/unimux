@@ -1,9 +1,9 @@
-// The logic of the "Zespół AI" panel (1.1.2): groups, threads, the agent filter and the quick-action texts.
+// The logic of the tab "Zadania": the order of the tasks, who leads, the messages per agent and the texts the actions copy.
 import { describe, expect, it } from 'vitest';
 import type { AgentMessage, AgentTask, AutomationEvent } from '../src/shared/automation';
 import {
-  activityOf, agentStuck, groupTasks, messageThreads, NEVER_STARTED_MS, openPrerequisites, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskStuck,
-  teamCounts, threadMessages, type AgentHealth, type Stuck,
+  activityOf, agentStuck, hasTeamWork, leadOf, messageThreads, NEVER_STARTED_MS, openPrerequisites, openTaskCount, polishPlural, reassignInput, resultText, stateSince, stuckAgents, taskLists, taskStuck,
+  threadMessages, type AgentHealth, type Stuck,
 } from '../src/shared/teamPanel';
 
 const task = (id: string, status: AgentTask['status'], at: number, extra: Partial<AgentTask> = {}): AgentTask => ({
@@ -13,31 +13,38 @@ const message = (id: string, from: string | undefined, to: string, at: number, r
   id, projectId: 'p', fromCellId: from, toCellId: to, text: id, delivery: 'native', createdAt: at, ...(read ? { readAt: at + 1 } : {}),
 });
 
-describe('task groups', () => {
+describe('the lists of tasks', () => {
   const tasks = [
     task('q-old', 'queued', 1), task('q-new', 'queued', 5), task('b', 'blocked', 3), task('p1', 'in_progress', 2), task('p2', 'in_progress', 4),
     task('done', 'completed', 6), task('gone', 'cancelled', 7), task('web', 'queued', 8, { cellId: 'web', fromCellId: 'api' }),
   ];
-  it('in progress (newest first), open (blocked first, then queued oldest first), done (newest first)', () => {
-    const groups = groupTasks(tasks);
-    expect(groups.map((g) => [g.id, g.tasks.map((t) => t.id)])).toEqual([
-      ['progress', ['p2', 'p1']], ['open', ['b', 'q-old', 'q-new', 'web']], ['done', ['gone', 'done']],
-    ]);
+  it('open ones as one list: blocked, in work (newest first), queued (oldest first); the closed ones newest first', () => {
+    const { open, done } = taskLists(tasks);
+    expect(open.map((t) => t.id)).toEqual(['b', 'p2', 'p1', 'q-old', 'q-new', 'web']);
+    expect(done.map((t) => t.id)).toEqual(['gone', 'done']);
+    expect(taskLists([])).toEqual({ open: [], done: [] });
   });
-  it('filters by an agent that works on or assigned the task, and keeps empty groups', () => {
-    expect(groupTasks(tasks, 'web').map((g) => g.tasks.map((t) => t.id))).toEqual([[], ['web'], []]);
-    expect(groupTasks(tasks, 'api').flatMap((g) => g.tasks).length).toBe(tasks.length);
-    expect(groupTasks([], 'x').map((g) => g.tasks.length)).toEqual([0, 0, 0]);
+  it('keeps for an agent what it works on or gave out', () => {
+    expect(taskLists(tasks, 'web').open.map((t) => t.id)).toEqual(['web']);
+    expect(taskLists(tasks, 'lead').open).toHaveLength(5);
+  });
+  it('names who leads: who gave the newest open task, then the newest one, then the one that was meant to', () => {
+    expect(leadOf(tasks)).toBe('api');
+    expect(leadOf([task('a', 'queued', 1, { fromCellId: 'x' }), task('b', 'completed', 9, { fromCellId: 'y' })])).toBe('x');
+    expect(leadOf([task('b', 'completed', 9, { fromCellId: 'y' })], ['z'])).toBe('y');
+    expect(leadOf([task('u', 'queued', 9, { fromCellId: undefined })], ['z'])).toBe('z');
+    expect(leadOf([])).toBeUndefined();
   });
   it('names the prerequisites that have not completed', () => {
     const all = [task('a', 'completed', 1), task('b', 'in_progress', 1), task('c', 'queued', 1, { dependsOn: ['a', 'b', 'missing'] })];
     expect(openPrerequisites(all[2], all)).toEqual([{ id: 'b', task: all[1] }, { id: 'missing', task: undefined }]);
     expect(openPrerequisites(all[0], all)).toEqual([]);
   });
-  it('counts open tasks and unread messages, per agent when filtered', () => {
-    const messages = [message('m1', 'lead', 'api', 1), message('m2', 'api', 'lead', 2, true), message('m3', undefined, 'web', 3)];
-    expect(teamCounts(tasks, messages)).toEqual({ openTasks: 6, unread: 2 });
-    expect(teamCounts(tasks, messages, 'web')).toEqual({ openTasks: 1, unread: 1 });
+  it('counts the open tasks of one project, and knows whether it has anything to show', () => {
+    expect([openTaskCount(tasks, 'p'), openTaskCount(tasks, 'other'), openTaskCount(tasks, null)]).toEqual([6, 0, 0]);
+    expect(hasTeamWork({ tasks: [task('d', 'completed', 1)], messages: [] }, 'p')).toBe(true);
+    expect(hasTeamWork({ tasks: [], messages: [message('m', undefined, 'api', 1)] }, 'p')).toBe(true);
+    expect(hasTeamWork({ tasks, messages: [] }, 'other')).toBe(false);
   });
 });
 
@@ -59,10 +66,10 @@ describe('message threads', () => {
 });
 
 describe('activity and quick actions', () => {
-  it('lists the newest activity of the project, of one agent when filtered, up to the limit', () => {
+  it('lists the newest activity of the project, up to the limit', () => {
     const events: AutomationEvent[] = Array.from({ length: 10 }, (_, i) => ({ id: `e${i}`, projectId: i === 9 ? 'other' : 'p', action: 'message', detail: `d${i}`, cellId: i % 2 ? 'a' : 'b', createdAt: i }));
     expect(activityOf(events, 'p').map((e) => e.id)).toEqual(['e8', 'e7', 'e6', 'e5', 'e4', 'e3', 'e2', 'e1', 'e0']);
-    expect(activityOf(events, 'p', 'a', 2).map((e) => e.id)).toEqual(['e7', 'e5']);
+    expect(activityOf(events, 'p', 2).map((e) => e.id)).toEqual(['e8', 'e7']);
   });
   it('copies a result as plain lines and reassigns a closed task as a new one', () => {
     expect(resultText({ summary: ' Added the endpoint. ', files: ['a.ts'], tests: ['npm test: ok'], branch: 'feat/x', commit: 'abc' }))

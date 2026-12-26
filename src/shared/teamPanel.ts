@@ -1,17 +1,15 @@
-// The logic of the "Zespół AI" panel (1.1.2, AutomationPanel.tsx): tasks grouped by state, message threads per agent, the
-// agent filter, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
+// The logic of the tab "Zadania" (AutomationPanel.tsx): the tasks in their order, who leads, the messages per agent, why a task
+// does not move, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
 import type { ChatThread } from './chat';
-import type { AppState } from './stateMarks';
+import type { AppState, MarkKind } from './stateMarks';
 import { stateOfWait, waitState, type WaitMark } from './waiting';
 import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult, type TaskStatus } from './automation';
 
-/** What the state of a task is called, and the colour role of its badge. */
-export const TASK_LABELS = { queued: 'W kolejce', in_progress: 'W trakcie', blocked: 'Zablokowane', completed: 'Ukończone', cancelled: 'Anulowane' } as const satisfies Record<TaskStatus, string>;
-/** As for threads and cells: work is quiet, the accent needs someone. */
-export const TASK_TONES = { queued: 'neutral', in_progress: 'neutral', blocked: 'accent', completed: 'ok', cancelled: 'neutral' } as const satisfies Record<TaskStatus, string>;
-
-export type TaskGroupId = 'progress' | 'open' | 'done';
-export interface TaskGroup { id: TaskGroupId; tasks: AgentTask[] }
+/** What the state of a task is called, the same as in a group, and its mark. */
+export const TASK_WORDS = {
+  queued: { key: 'W kolejce', mark: null }, in_progress: { key: 'Pracuje', mark: 'working' }, blocked: { key: 'Zablokowane', mark: 'ask' },
+  completed: { key: 'Gotowe', mark: 'done' }, cancelled: { key: 'Anulowane', mark: null },
+} as const satisfies Record<TaskStatus, { key: string; mark: MarkKind | null }>;
 
 /** A task concerns an agent when the agent works on it or assigned it. */
 export const taskConcerns = (task: AgentTask, cellId: string): boolean => task.cellId === cellId || task.fromCellId === cellId;
@@ -20,17 +18,25 @@ export const messageConcerns = (message: AgentMessage, cellId: string): boolean 
 
 const byNewest = (a: { updatedAt: number }, b: { updatedAt: number }) => b.updatedAt - a.updatedAt;
 
+const OPEN_ORDER: Partial<Record<TaskStatus, number>> = { blocked: 0, in_progress: 1, queued: 2 };
+
 /**
- * In progress (newest change first), open (blocked ones first, they need someone; then queued, the oldest first, the order
- * they will be worked on), done (completed and cancelled, newest first). Empty groups are kept so the counts read 0.
+ * The open tasks: blocked ones first (they need someone), then those in work, the newest change first, then the queue in the
+ * order they will be worked on. The closed ones, newest first. `cellId`: only what concerns that agent.
  */
-export function groupTasks(tasks: readonly AgentTask[], filterCellId?: string | null): TaskGroup[] {
-  const shown = filterCellId ? tasks.filter((t) => taskConcerns(t, filterCellId)) : [...tasks];
-  const progress = shown.filter((t) => t.status === 'in_progress').sort(byNewest);
-  const blocked = shown.filter((t) => t.status === 'blocked').sort(byNewest);
-  const queued = shown.filter((t) => t.status === 'queued').sort((a, b) => a.createdAt - b.createdAt);
-  const done = shown.filter(isClosedTask).sort(byNewest);
-  return [{ id: 'progress', tasks: progress }, { id: 'open', tasks: [...blocked, ...queued] }, { id: 'done', tasks: done }];
+export function taskLists(tasks: readonly AgentTask[], cellId?: string): { open: AgentTask[]; done: AgentTask[] } {
+  const shown = cellId ? tasks.filter((t) => taskConcerns(t, cellId)) : tasks;
+  const order = (task: AgentTask): number => OPEN_ORDER[task.status] ?? 0;
+  return {
+    open: shown.filter((t) => !isClosedTask(t)).sort((a, b) => order(a) - order(b) || (a.status === 'queued' ? a.createdAt - b.createdAt : byNewest(a, b))),
+    done: shown.filter(isClosedTask).sort(byNewest),
+  };
+}
+
+/** Who hands out the work: the agent that gave the newest open task, else the newest one at all, else the first of `leads`. */
+export function leadOf(tasks: readonly AgentTask[], leads: readonly string[] = []): string | undefined {
+  const given = tasks.filter((t) => t.fromCellId).sort((a, b) => Number(isClosedTask(a)) - Number(isClosedTask(b)) || b.createdAt - a.createdAt);
+  return given[0]?.fromCellId ?? leads[0];
 }
 
 /** Prerequisites of a task that have not completed yet (a missing one counts as open, like main's blockedBy). */
@@ -75,13 +81,10 @@ export function threadMessages(messages: readonly AgentMessage[], cellId: string
   return (cellId ? messages.filter((m) => messageConcerns(m, cellId)) : [...messages]).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Activity of the project, newest first, of one agent when filtered. */
-export function activityOf(events: readonly AutomationEvent[], projectId: string, filterCellId?: string | null, limit = 100): AutomationEvent[] {
+/** Activity of the project, newest first. */
+export function activityOf(events: readonly AutomationEvent[], projectId: string, limit = 100): AutomationEvent[] {
   const out: AutomationEvent[] = [];
-  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) {
-    const e = events[i];
-    if (e.projectId === projectId && (!filterCellId || e.cellId === filterCellId)) out.push(e);
-  }
+  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) if (events[i].projectId === projectId) out.push(events[i]);
   return out;
 }
 
@@ -103,13 +106,15 @@ export function reassignInput(task: AgentTask, cellId = task.cellId): { cellId: 
   return { cellId, title: task.title, prompt: task.prompt };
 }
 
-/** Counts for the tabs: open tasks (not closed) and unread messages, of one agent when filtered. */
-export function teamCounts(tasks: readonly AgentTask[], messages: readonly AgentMessage[], filterCellId?: string | null): { openTasks: number; unread: number } {
-  return {
-    openTasks: tasks.filter((t) => !isClosedTask(t) && (!filterCellId || taskConcerns(t, filterCellId))).length,
-    unread: messages.filter((m) => !m.readAt && (!filterCellId || messageConcerns(m, filterCellId))).length,
-  };
-}
+/** How many open tasks the project has. */
+export const openTaskCount = (tasks: readonly AgentTask[], projectId: string | null): number => tasks.reduce((n, t) => (t.projectId === projectId && !isClosedTask(t) ? n + 1 : n), 0);
+
+/** Whether the project has a task or a message: only then there is something to show. */
+export const hasTeamWork = ({ tasks, messages }: { tasks: readonly AgentTask[]; messages: readonly AgentMessage[] }, projectId: string | null): boolean =>
+  tasks.some((t) => t.projectId === projectId) || messages.some((m) => m.projectId === projectId);
+
+/** How long the agents may be cut off before it is said: most of it is over by itself before anybody reads a word. */
+export const CUT_OFF_QUIET_MS = 15_000;
 
 // ── stuck tasks (1.1.4) ──────────────────────────────────────────────────────
 
