@@ -6,7 +6,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 
 /** The toasts a window shows when the SSH cell of its active grid asks for the host key while the app is in Agent mode. */
-async function toastsOf(search: string): Promise<string[]> {
+async function toastsOf(search: string, asking = 'c'): Promise<string[]> {
   const handlers: Record<string, (...args: unknown[]) => void> = {};
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
@@ -30,7 +30,7 @@ async function toastsOf(search: string): Promise<string[]> {
   const tab = { id: 't', name: 'Servers', layout: { cols: 1, rows: 1, areas: [] }, cells: [{ id: 'c', profileId: 'shell', name: 'web', ssh: { hostId: 'h' } }] };
   store.useStore.setState({ s: { ...s, projects: [{ id: 'p', name: 'P', path: '/p', activeTabId: 't', tabs: [tab], archive: [] }], activeProjectId: 'p', settings: { ...s.settings, appMode: 'agent' } } });
   await ssh.initSsh();
-  handlers['ssh:prompt']('c', { id: 'q1', kind: 'hostKey', endpoint: 'h:22', keyType: 'ssh-ed25519', fingerprint: 'SHA256:x', reason: 'unknown', knownFingerprints: [], knownTypes: [] });
+  handlers['ssh:prompt'](asking, { id: 'q1', kind: 'hostKey', endpoint: 'h:22', keyType: 'ssh-ed25519', fingerprint: 'SHA256:x', reason: 'unknown', knownFingerprints: [], knownTypes: [] });
   return toastUi.toastRows().map((t: { text: string }) => t.text);
 }
 
@@ -41,5 +41,8 @@ describe('an SSH cell that asks something in Agent mode', () => {
   });
   it('is not announced in a detached window that shows it', async () => {
     expect(await toastsOf('?detached=w1')).toEqual([]);
+  });
+  it('is not announced once its cell is closed: there is nowhere left to decide', async () => {
+    expect(await toastsOf('', 'closed')).toEqual([]);
   });
 });
