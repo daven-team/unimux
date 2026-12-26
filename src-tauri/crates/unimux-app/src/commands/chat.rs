@@ -28,7 +28,6 @@ use unimux_chat::{
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_ipc::{Call, IpcError, PortOwner, PortSink, RouterBuilder, Scope};
-use unimux_mcp::approval::thread_key;
 use unimux_providers::ProviderId;
 use unimux_state::normalize::js::truthy;
 
@@ -654,17 +653,9 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(sent.map(empty))
         }
     });
-    let weak = Arc::downgrade(ctx);
-    action(r, ctx, "chat:interrupt", move |chat, call| {
-        let control = weak.upgrade().and_then(|ctx| crate::control::of(&ctx));
-        async move {
-            let thread: ThreadId = call.arg_as(0)?;
-            // The provider may take its time to end the turn; what the agent does with a program ends now.
-            if let Some(control) = control {
-                control.control.stop_actor(&thread_key(&thread.0));
-            }
-            Ok(chat.stop_turn(&thread).await.map(empty))
-        }
+    action(r, ctx, "chat:interrupt", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.stop_turn(&thread).await.map(empty))
     });
     let weak = Arc::downgrade(ctx);
     action(r, ctx, "chat:goOn", move |chat, call| {

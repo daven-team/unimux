@@ -12,6 +12,7 @@ const spawnCell = vi.fn<(request: Record<string, unknown>) => Promise<object>>()
 const launchSpec = vi.fn<(agentRef: string, projectId: string) => Promise<object>>();
 const cellSignals = vi.fn<(cellId: string) => Promise<object | null>>();
 const reportDraft = vi.fn();
+const reportEntered = vi.fn();
 const list = vi.fn<(projectId: string) => Promise<AgentEntry[]>>();
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -23,7 +24,7 @@ const PROFILES: Profile[] = [{ ...DEFAULT_PROFILES[0], id: 'claude-review' }, ..
 
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, spawnCell, cellSignals, reportDraft, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', on: () => () => undefined, spawnCell, cellSignals, reportDraft, reportEntered, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
     catalog: { launchSpec, list },
   };
   vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
@@ -198,6 +199,33 @@ describe('a cell whose terminal this window takes over', () => {
     terminals.paste('typed', ' the tests', false, { focus: false });
     terminals.submit('typed');
     expect(reportDraft.mock.calls).toEqual([['typed', true], ['typed', false]]);
+    expect(reportEntered.mock.calls, 'unimux sent it').toEqual([['typed', false]]);
+  });
+
+  it('only the Enter of the user after a text of theirs is a word to the agent', async () => {
+    seed({ id: 'own' });
+    cellSignals.mockResolvedValue(null);
+    await act(async () => { actions.ensureStarted('own'); });
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    const type = (data: string) => (terminals as any).entries.get('own').term.input(data, true);
+    reportEntered.mockClear();
+    // A menu is no text, nor is a paste with line breaks.
+    type('\x1b[B'); type('\r');
+    type('\x1b[200~one\rtwo\x1b[201~');
+    expect(reportEntered).not.toHaveBeenCalled();
+    type('\r');
+    expect(reportEntered.mock.calls).toEqual([['own', true]]);
+    type('\r');
+    type('fix'); type(' it'); type('\r');
+    expect(reportEntered.mock.calls).toEqual([['own', true], ['own', true]]);
+    // What unimux pasted and sent is its own, and what it left for the user to send is theirs.
+    terminals.paste('own', 'a task\nof two lines', false, { focus: false });
+    terminals.submit('own');
+    expect(reportEntered).toHaveBeenLastCalledWith('own', false);
+    terminals.paste('own', 'a prompt', false, { focus: false });
+    type('\r');
+    expect(reportEntered).toHaveBeenLastCalledWith('own', true);
+    expect(reportEntered).toHaveBeenCalledTimes(4);
   });
 });
 

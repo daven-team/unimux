@@ -37,6 +37,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "catalog:save": "invoke",
   "cell:alive": "invoke",
   "cell:draft": "send",
+  "cell:entered": "send",
   "cell:kill": "send",
   "cell:killAndWait": "invoke",
   "cell:runtime": "send",

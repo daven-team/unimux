@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 397,
+  "methods": 398,
   "invokeMethods": 345,
-  "sendMethods": 49,
+  "sendMethods": 50,
   "syncMembers": 3,
-  "channels": 363,
+  "channels": 364,
   "invokeChannels": 315,
-  "sendChannels": 48,
+  "sendChannels": 49,
   "events": 73
  },
  "ports": [
@@ -279,6 +279,13 @@
    "domain": "pty",
    "methods": [
     "reportDraft"
+   ]
+  },
+  "cell:entered": {
+   "kind": "send",
+   "domain": "pty",
+   "methods": [
+    "reportEntered"
    ]
   },
   "cell:kill": {
@@ -5836,6 +5843,26 @@
    ],
    "returns": "void",
    "call": "t.send('cell:draft', cellId, draft)"
+  },
+  {
+   "path": "reportEntered",
+   "kind": "send",
+   "channel": "cell:entered",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "byUser",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('cell:entered', cellId, byUser)"
   },
   {
    "path": "pickFolder",

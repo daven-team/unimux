@@ -42,6 +42,10 @@ async fn stop(
         let mut cells = automation.agent_unstarted_cells();
         let held_back = automation.hold_back_unstarted_cells();
         cells.extend(automation.agent_started_cells());
+        // A terminal may take its time to end; what its agent does with a program ends now.
+        if let Some(control) = crate::control::of(ctx) {
+            cells.iter().for_each(|cell| control.control.stop_actor(cell));
+        }
         let state = ctx.state.get();
         let projects = cells.iter().filter_map(|c| model::find(&state, c)).map(|(p, ..)| model::id(&p).to_string()).collect();
         let (held_back, stopped) = futures::join!(held_back, automation.stop_agent_started_cells());

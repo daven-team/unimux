@@ -75,6 +75,8 @@ interface Entry {
   saidGone?: boolean;
   /** 1.3.0: the backend was told that a text without Enter was typed (see CellSignals.draft). */
   draft?: boolean;
+  /** 1.3.0: the user wrote something since the last Enter: that one is a word to the agent. */
+  wrote?: boolean;
   term: Terminal;
   fit: FitAddon;
   webgl: WebglAddon | null;
@@ -195,6 +197,8 @@ class TerminalManager {
   private disposed = new Set<string>();
   private statusListeners = new Set<StatusListener>();
   private exitListeners = new Set<(cellId: string) => void>();
+  /** The app pastes right now, and not the user. */
+  private isPasting = false;
   private bindListeners = new Set<(cellId: string, thread: BoundThread) => void>();
   private detailListeners = new Set<(cellId: string, detail: StatusDetail | undefined) => void>();
   private floodListeners = new Set<(cellId: string) => void>();
@@ -785,8 +789,11 @@ class TerminalManager {
       const typed = isUserInput(d);
       if (typed) {
         this.inferInput(entry, d);
+        // Its line breaks are no Enter.
+        const isPaste = d.startsWith('\x1b[200~');
+        if (!this.isPasting) this.ownInput(entry, isPaste || !d.startsWith('\x1b') && /[^\x00-\x20\x7f]/.test(d), !isPaste && d.includes('\r'));
         this.userInput(entry, d.includes('\r'), d === '\x1b' || d === '\x03');
-        if (d.startsWith('\x1b[200~')) this.noteDraft(entry, true); // its line breaks are no Enter
+        if (isPaste) this.noteDraft(entry, true);
       }
       else if (isFocusOrMouseReport(d)) entry.tracker.terminalReply(performance.now());
       this.post(typed ? { t: 'write', id: cellId, data: d } : { t: 'write', id: cellId, data: d, reply: true });
@@ -879,7 +886,9 @@ class TerminalManager {
       ev.preventDefault();
       if (ev.type === 'keydown' && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(ev.key)) {
         this.inferInput(entry, keySequence(ev));
-        this.userInput(entry, ev.code === 'Enter' || ev.code === 'NumpadEnter', ev.key === 'Escape' || (ctrl && ev.code === 'KeyC'));
+        const isEnter = ev.code === 'Enter' || ev.code === 'NumpadEnter';
+        this.ownInput(entry, !ctrl && !command && ev.key.length === 1 && ev.key !== ' ', isEnter && !ev.shiftKey);
+        this.userInput(entry, isEnter, ev.key === 'Escape' || (ctrl && ev.code === 'KeyC'));
       }
       this.post({ t: 'write', id: entry.id, data: seq });
       return false;
@@ -895,7 +904,14 @@ class TerminalManager {
   paste(cellId: string, text: string, submit: boolean, opts: { focus?: boolean } = {}): void {
     const e = this.entries.get(cellId);
     if (!e) return;
-    e.term.paste(text);
+    this.isPasting = true;
+    try {
+      e.term.paste(text);
+    } finally {
+      this.isPasting = false;
+    }
+    // What the user sends themselves is theirs.
+    if (!submit) this.ownInput(e, true, false);
     // Separate write so TUIs see Enter after the paste block, not inside it.
     if (submit) setTimeout(() => this.submit(cellId), 60);
     if (opts.focus !== false) e.term.focus();
@@ -906,6 +922,8 @@ class TerminalManager {
     const e = this.entries.get(cellId);
     if (!e) return;
     this.inferInput(e, '\r');
+    e.wrote = false;
+    if (e.agent && !e.remote) window.mc.reportEntered(cellId, false);
     this.userInput(e, true);
     this.post({ t: 'write', id: cellId, data: e.win32 ? '\x1b[13;28;13;1;0;1_\x1b[13;28;13;0;0;1_' : '\r' });
   }
@@ -1870,6 +1888,17 @@ class TerminalManager {
     if (!e.agent || e.remote || (e.draft ?? false) === draft) return;
     e.draft = draft;
     window.mc.reportDraft(e.id, draft);
+  }
+
+  /**
+   * The user's own keys. Their Enter after a text is a word to the agent (`cell:entered`): only in a turn that began so may it use
+   * programs of this computer. An Enter alone answers a menu.
+   */
+  private ownInput(e: Entry, wrote: boolean, isEnter: boolean): void {
+    e.wrote ||= wrote;
+    if (!isEnter) return;
+    if (e.wrote && e.agent && !e.remote) window.mc.reportEntered(e.id, true);
+    e.wrote = false;
   }
 
   /** User keystrokes can change the status (answering a prompt), so listeners must hear about it. */

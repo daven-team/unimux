@@ -743,6 +743,9 @@ mod run {
                             for order in self.life.all_gone() {
                                 self.order(&ctx, order);
                             }
+                            if let Some(control) = crate::control::of(&ctx) {
+                                control.pill_is(false);
+                            }
                             return self.on_ui(|| native_win::watch(false));
                         }
                         note => {
@@ -864,7 +867,7 @@ mod run {
                     }
                     Some(IslandWord::Drawn { v }) => {
                         // One for an older view says nothing about the buttons of this one.
-                        if v == self.life.island_v() {
+                        if self.life.drawn(v) {
                             self.island.drawn(facts.now);
                         }
                         None
@@ -1031,6 +1034,9 @@ mod run {
             }
             for order in orders {
                 self.order(ctx, order);
+            }
+            if let Some(control) = crate::control::of(ctx) {
+                control.pill_is(self.life.is_control_up(now));
             }
             let own = self.island.due(epoch).into_iter().chain(self.popups.due(epoch));
             next.into_iter().chain(own.map(|at| now + at - epoch)).min()

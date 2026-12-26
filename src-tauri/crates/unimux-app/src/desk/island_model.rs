@@ -216,7 +216,7 @@ const REQUEST: &str = "request:";
 /// The chat or the cell with the question. It is only shown: a consent is never given on the desktop.
 fn asked_at(pill: &Pill) -> Option<NoticeTarget> {
     let actor = match pill {
-        Pill::Asks { actor, .. } | Pill::Uses { actor, .. } => actor,
+        Pill::Begins { actor, .. } | Pill::Asks { actor, .. } | Pill::Uses { actor, .. } => actor,
         Pill::Stopped { .. } => return None,
     };
     Some(match thread_of(actor) {
@@ -230,13 +230,14 @@ fn asked_at(pill: &Pill) -> Option<NoticeTarget> {
 /// Who uses which program, and the way to stop it.
 fn control_view(facts: &Facts, pill: &Pill) -> IslandView {
     let words = Words(&facts.language);
+    let stop = |key: &Option<&'static str>| Some(Stop { label: words.say("Zatrzymaj"), key: key.map(str::to_string) });
     let (title, stop) = match pill {
+        Pill::Begins { name, key, .. } => (words.with("{name} chce użyć programu", &[("name", name)]), stop(key)),
         Pill::Asks { name, .. } => (words.with("{name} pyta o zgodę", &[("name", name)]), None),
         Pill::Uses { name, program, key, .. } => {
-            let stop = Stop { label: words.say("Zatrzymaj"), key: key.map(str::to_string) };
-            (words.with("{name} używa: {program}", &[("name", name), ("program", program)]), Some(stop))
+            (words.with("{name} używa: {program}", &[("name", name), ("program", program)]), stop(key))
         }
-        Pill::Stopped { .. } => (words.say("Zatrzymano sterowanie komputerem."), None),
+        Pill::Stopped { .. } => (words.say("Zatrzymano sterowanie. Wróci, gdy napiszesz do agenta."), None),
     };
     IslandView { kind: IslandKind::Control, title, stop, ..IslandView::default() }
 }

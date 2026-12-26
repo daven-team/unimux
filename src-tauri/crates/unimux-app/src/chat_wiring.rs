@@ -454,7 +454,7 @@ impl ChatDeps for AppChatDeps {
             tools.forget_promises(&thread.0);
         }
         if let Some(control) = self.ctx.upgrade().and_then(|ctx| crate::control::of(&ctx)) {
-            control.closed(&thread_key(&thread.0));
+            control.chat_rests(&thread_key(&thread.0));
         }
     }
 

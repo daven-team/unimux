@@ -149,7 +149,7 @@ fn one_window_is_built_at_a_time() {
 fn a_view_is_sent_once_and_again_only_when_it_says_something_else() {
     let mut lab = Lab::with_island();
     assert!(lab.say().is_empty());
-    let first = lab.life.island_v();
+    let first = lab.life.v;
     lab.views.island = Some(pill(IslandKind::Working, "Claude Code"));
     let orders = lab.orders();
     let [Order::Show(Kind::Island, sight)] = &orders[..] else { panic!("{orders:?}") };
@@ -165,7 +165,7 @@ fn the_island_takes_the_size_its_page_asks_for() {
     let mut lab = Lab::with_island();
     lab.views.island = Some(pill(IslandKind::Ask, "Codex"));
     lab.say();
-    let v = lab.life.island_v();
+    let v = lab.life.v;
     assert!(!lab.life.sized(v - 1, (300.0, 100.0)), "of the view before");
     assert!(!lab.life.sized(v, (f64::NAN, 100.0)));
     assert!(lab.life.sized(v, (331.0, 100.4)));
@@ -479,4 +479,107 @@ fn nobody_is_at_a_locked_computer() {
     assert!(sky().is_alone(super::super::popups::IDLE_MS));
     assert!(Sky { away: true, locked: true, ..sky() }.is_alone(0));
     assert!(!Sky { away: true, ..sky() }.is_alone(0), "a film or a game");
+}
+
+// ── the pill of the control ──────────────────────────────────────────────────
+
+fn control() -> IslandView {
+    pill(IslandKind::Control, "Claude używa: Notatnik")
+}
+
+impl Lab {
+    /// The page drew what it was sent last.
+    fn draws(&mut self) {
+        assert!(self.life.drawn(self.life.v));
+    }
+    fn is_up(&self) -> bool {
+        self.life.is_control_up(self.now)
+    }
+    /// The pill of the control is drawn.
+    fn with_control() -> Self {
+        let mut lab = Lab::with_island();
+        lab.draws();
+        assert!(!lab.is_up(), "another view is no pill of the control");
+        lab.views.island = Some(control());
+        assert_eq!(lab.say(), ["show desk-island"]);
+        assert!(!lab.is_up(), "sent, and not drawn");
+        lab.draws();
+        assert!(lab.is_up());
+        lab
+    }
+}
+
+#[test]
+fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
+    let mut lab = Lab::with_control();
+    // The next step says something else: a moment without the picture of it is none without the pill.
+    lab.views.island = Some(pill(IslandKind::Control, "Claude używa: Paint"));
+    lab.say();
+    assert!(lab.is_up());
+    assert!(!lab.life.drawn(0), "an older one");
+    lab.now += DRAW_MS + 1;
+    assert!(!lab.is_up(), "the page draws nothing any more");
+    lab.draws();
+    assert!(lab.is_up());
+    // Hidden, and shown again: what the page drew before is not there any more.
+    lab.sky.away = true;
+    assert_eq!(lab.say(), ["hide desk-island"]);
+    assert!(!lab.is_up());
+    lab.sky.away = false;
+    assert_eq!(lab.say(), ["show desk-island"]);
+    assert!(!lab.is_up());
+    lab.draws();
+    assert!(lab.is_up());
+    for dies in [|life: &mut Life| life.died(Kind::Island), Life::browser_gone, |life: &mut Life| _ = life.all_gone()] {
+        let mut lab = Lab::with_control();
+        dies(&mut lab.life);
+        assert!(!lab.is_up());
+    }
+}
+
+/// Every other island makes room for a film; this one says that somebody uses the computer.
+#[test]
+fn a_full_screen_hides_every_island_but_the_one_of_the_control() {
+    let mut lab = Lab::with_control();
+    lab.sky = over(sky(), EVERYWHERE, true);
+    lab.say();
+    assert!(lab.is_up());
+    lab.views.island = Some(pill(IslandKind::Rest, ""));
+    assert_eq!(lab.say(), ["hide desk-island"]);
+}
+
+#[test]
+fn the_control_waits_for_no_quiet_moment() {
+    let mut lab = Lab::new();
+    lab.views.island = Some(control());
+    assert_eq!(lab.say(), ["watch true"], "nothing before the main window");
+    lab.life.main_shown(lab.now);
+    lab.last_input = lab.now;
+    assert_eq!(lab.say(), ["build desk-island"]);
+    // The dock still does.
+    lab.life.ready(Kind::Island, lab.now);
+    lab.views.dock = Some(dock_view(1));
+    assert_eq!(lab.say(), ["show desk-island"]);
+}
+
+/// A page that died too often is no reason to go without the pill: it is tried again as often as it may be.
+#[test]
+fn the_control_gets_its_window_also_after_the_island_gave_up() {
+    let mut lab = Lab::with_island();
+    for _ in 0..10 {
+        lab.life.died(Kind::Island);
+        lab.say();
+        lab.life.ready(Kind::Island, lab.now);
+        lab.say();
+    }
+    assert!(lab.life.island.gave_up);
+    lab.views.island = Some(control());
+    let mut orders = lab.say();
+    for _ in 0..60 {
+        if !orders.is_empty() {
+            break;
+        }
+        orders = lab.wait();
+    }
+    assert_eq!(orders, ["build desk-island"]);
 }

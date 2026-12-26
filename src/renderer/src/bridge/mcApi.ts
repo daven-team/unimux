@@ -215,6 +215,7 @@ export function createMcApi(t: McTransport): McApi {
     reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode, error, ask) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error, ask),
     reportPromptSent: (cellId, itemId) => t.send('cell:runtime', cellId, 'prompt-sent', itemId),
     reportDraft: (cellId, draft) => t.send('cell:draft', cellId, draft),
+    reportEntered: (cellId, byUser) => t.send('cell:entered', cellId, byUser),
     pickFolder: () => t.invoke('dialog:pickFolder'),
     openFileDialog: () => t.invoke('dialog:openFile'),
     pickSoundFile: () => t.invoke('sound:pick'),

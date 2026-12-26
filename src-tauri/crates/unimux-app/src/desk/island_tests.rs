@@ -864,7 +864,7 @@ fn a_stopped_control_says_so_for_a_moment() {
     let until = NOON + 4_000;
     lab.facts.control = Some(Pill::Stopped { until });
     let view = lab.round(true).unwrap();
-    assert_eq!((view.title.as_str(), view.stop), ("Zatrzymano sterowanie komputerem.", None));
+    assert_eq!((view.title.as_str(), view.stop), ("Zatrzymano sterowanie. Wróci, gdy napiszesz do agenta.", None));
     assert_eq!(lab.island.due(NOON), Some(until), "it looks again when that is over");
     lab.facts.control = None;
     lab.facts.now = until;
