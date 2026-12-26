@@ -149,14 +149,12 @@ async fn set_host_key(bridge: &AppBridge, call: &AppCall, host: &Value, key_id: 
         return (false, Some(note.to_string()));
     }
     let update = AppCall {
-        cell: call.cell.clone(),
-        group: "ssh".into(),
         action: "updateHost".into(),
         args: json!({ "action": "updateHost", "hostId": str_of(host, "id"), "keyId": key_id }),
         cancel: CancellationToken::new(),
         progress: None,
         pinned: Value::Null,
-        unanswered: Arc::default(),
+        ..call.clone()
     };
     match bridge.window(&update).await {
         Ok(_) => (true, None),

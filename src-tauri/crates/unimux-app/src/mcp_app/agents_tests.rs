@@ -12,6 +12,7 @@ use unimux_mcp::apptools::{APP_ACTIONS, NO_ANSWER, find, schema};
 
 use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::mcp_app::in_chat;
 use crate::mcp_app::tests::{Member, Sent, bridge_over, last, sent_event};
 
 /// Threads of the lab: the user's, one its agent started (depth 1), one that one started (depth 2).
@@ -133,6 +134,14 @@ async fn asked(lab: &Lab, actor: &str, args: Value, allow: bool) -> (Value, Resu
     lab.sent.lock().clear();
     let (bridge, call) = (lab.bridge.clone(), call_of(actor, &args));
     let def = find("agents", &call.action).unwrap();
+    let chat = lab.ctx.chat.get().unwrap();
+    if let Some(thread) = actor.strip_prefix("thread:") {
+        in_chat::tests::works(chat, &lab.factory, thread).await;
+        let running = tokio::spawn(async move { bridge.run(call, def).await });
+        let card = in_chat::tests::card(chat).await;
+        in_chat::tests::answer(chat, &card, allow, None).await;
+        return (in_chat::tests::asked_of(&card), running.await.unwrap());
+    }
     let running = tokio::spawn(async move { bridge.run(call, def).await });
     let question = sent_event(&lab.sent, "mcp:confirm").await;
     lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);

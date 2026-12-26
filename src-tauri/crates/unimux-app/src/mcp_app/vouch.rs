@@ -1,5 +1,6 @@
-//! What the app says about a read of our own tools before an Agent mode thread makes it without a permission question
-//! (`unimux_mcp::unasked` has the list): that the call goes to our server and gives nothing of another project.
+//! What the app says about a call of our own tools before an Agent mode thread makes it without a permission card
+//! (`unimux_mcp::unasked` has the list): that the call goes to our server, that it gives and changes nothing of another project,
+//! and that the user did not turn the questions of unimux off, which would leave a change without any.
 //!
 //! Claude names a tool by the name of its server. The permission prompt itself is a tool of the server `unimux`, and it came to
 //! us with the token of the thread, so that name is ours in the session: the `--mcp-config` of unimux goes before a server of
@@ -12,7 +13,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use unimux_catalog::{MAX_AGENT_FILE, frontmatter, parse_agent_ref, parse_skill_ref};
 use unimux_chat::ChatThread;
-use unimux_mcp::unasked::{OwnRead, Reach};
+use unimux_mcp::agent_tools::agent_tools_of;
+use unimux_mcp::unasked::{OwnCall, Pass};
 
 use super::git::project_of;
 use crate::catalog_wiring::{claude_dir, home_dir};
@@ -22,9 +24,15 @@ use crate::context::AppContext;
 const MAX_DEPTH: usize = 6;
 
 /// Reads the agent files, so not on an async worker.
-pub fn vouches(ctx: &AppContext, thread: &ChatThread, read: &OwnRead) -> bool {
+pub fn vouches(ctx: &AppContext, thread: &ChatThread, call: &OwnCall) -> bool {
     let state = ctx.state.get();
-    if read.reach == Reach::OwnProject && !stays_in_project(&thread.project_id, read) {
+    if call.pass.is_change() && !agent_tools_of(&state["settings"]).asks {
+        return false;
+    }
+    if call.pass == Pass::OwnProject && !stays_in_project(&thread.project_id, call) {
+        return false;
+    }
+    if call.pass == Pass::Harmless && !adds_to_project(&state, &thread.project_id, call) {
         return false;
     }
     let root = project_of(&state, &thread.project_id).and_then(|p| p.get("path")?.as_str());
@@ -65,14 +73,28 @@ fn added_places(places: &[PathBuf], cwd: &Path, home: &Path) -> Option<Vec<PathB
     Some(added)
 }
 
+/// Whether a harmless change touches notes and cards only of the project `own` and of no project. The list of projects and the
+/// grids are the user's view, not the contents of a project.
+fn adds_to_project(state: &Value, own: &str, call: &OwnCall) -> bool {
+    if matches!(call.tool.as_str(), "projects" | "grids") {
+        return true;
+    }
+    let of_note = |id: &str| {
+        let note = state["notes"].as_array()?.iter().find(|note| note["id"] == id)?;
+        note["projectId"].as_str().filter(|project| !project.is_empty())
+    };
+    let note = call.args["noteId"].as_str().and_then(of_note);
+    stays_in_project(own, call) && note.is_none_or(|project| project == own)
+}
+
 /// Whether the answer has only contents of the project `own` and of no project.
-fn stays_in_project(own: &str, read: &OwnRead) -> bool {
-    let arg = |key: &str| read.args.get(key).and_then(Value::as_str).filter(|value| !value.is_empty());
+fn stays_in_project(own: &str, call: &OwnCall) -> bool {
+    let arg = |key: &str| call.args.get(key).and_then(Value::as_str).filter(|value| !value.is_empty());
     let is_own = |project: Option<&str>| project.is_none_or(|project| project == own);
     if !is_own(arg("projectId").filter(|id| *id != "current")) {
         return false;
     }
-    match (read.tool.as_str(), arg("action").unwrap_or_default()) {
+    match (call.tool.as_str(), arg("action").unwrap_or_default()) {
         ("agents", "read") => arg("agentRef").and_then(parse_agent_ref).is_some_and(|(_, project, _)| is_own(project.as_deref())),
         ("skills", "read") => arg("skillRef").and_then(parse_skill_ref).is_some_and(|(_, project, _)| is_own(project.as_deref())),
         ("usage", _) => arg("scope") != Some("all"),
@@ -124,8 +146,25 @@ mod tests {
 
     use super::*;
 
-    fn read(tool: &str, args: Value) -> OwnRead {
-        OwnRead { tool: tool.into(), reach: Reach::OwnProject, args }
+    fn read(tool: &str, args: Value) -> OwnCall {
+        OwnCall { tool: tool.into(), pass: Pass::OwnProject, args }
+    }
+
+    #[test]
+    fn a_harmless_change_touches_no_note_of_another_project() {
+        let state = json!({ "notes": [{ "id": "own", "projectId": "p1" }, { "id": "all", "projectId": null }, { "id": "other", "projectId": "p2" }] });
+        for (tool, args, passes) in [
+            ("notes", json!({ "action": "append", "noteId": "own", "text": "x" }), true),
+            ("notes", json!({ "action": "append", "noteId": "all", "text": "x" }), true),
+            ("notes", json!({ "action": "append", "noteId": "other", "text": "x" }), false),
+            ("notes", json!({ "action": "create", "name": "a", "text": "x", "projectId": "p2" }), false),
+            ("library", json!({ "action": "create", "name": "a", "text": "x", "projectId": "current" }), true),
+            ("dashboard", json!({ "action": "add", "projectId": "p2" }), false),
+            ("projects", json!({ "action": "open", "projectId": "p2" }), true),
+            ("grids", json!({ "action": "open", "gridId": "g" }), true),
+        ] {
+            assert_eq!(adds_to_project(&state, "p1", &read(tool, args.clone())), passes, "{tool} {args}");
+        }
     }
 
     #[test]

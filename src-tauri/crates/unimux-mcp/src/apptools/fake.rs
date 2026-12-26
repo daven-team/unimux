@@ -111,7 +111,7 @@ impl AppActions for FakeApp {
     }
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         self.book.lock().confirms.push((cell.to_string(), text));
-        let said = *self.said.lock();
+        let said = self.said.lock().clone();
         Box::pin(async move { said })
     }
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {

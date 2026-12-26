@@ -434,7 +434,7 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
     }
     let input = input_of(bridge, call, existing.as_ref()).await?;
     if let Some(old) = &existing
-        && !allowed_change(bridge, call, old, &input).await?
+        && !bridge.ask_all(call, Gate::AlwaysConfirm, change_questions(bridge, old, &input).await).await?
     {
         return Ok(json!({ "denied": true }));
     }
@@ -522,21 +522,24 @@ pub(super) async fn tunnel_questions(bridge: &AppBridge, host_id: &str, new_addr
 
 /// An agent's update of a saved connection that weakens what the user set asks first, always: read-only switched off, or
 /// a saved password that would go to another address, user, TLS setting or tunnel (the password is bound to the
-/// connection, not to the server, so a new address would get it at the next test or query). False: the user denied.
-async fn allowed_change(bridge: &AppBridge, call: &AppCall, old: &Value, new: &Value) -> Result<bool, OpError> {
-    let name = s(old, "name").to_string();
+/// connection, not to the server, so a new address would get it at the next test or query).
+async fn change_questions(bridge: &AppBridge, old: &Value, new: &Value) -> Vec<ConfirmText> {
+    let mut out = Vec::new();
     let was_read_only = old.get("readOnly") == Some(&Value::Bool(true));
-    if was_read_only
-        && new.get("readOnly") != Some(&Value::Bool(true))
-        && !bridge.ask(call, Gate::AlwaysConfirm, CONFIRM_DB_READ_WRITE, name.clone()).await?
-    {
-        return Ok(false);
+    if was_read_only && new.get("readOnly") != Some(&Value::Bool(true)) {
+        out.push(ConfirmText::new(CONFIRM_DB_READ_WRITE, s(old, "name")));
     }
     if s(old, "kind") != "sqlite" && endpoint(old) != endpoint(new) && Vault::read(bridge).await.may_hold(s(old, "id")) {
-        let text = ConfirmText::new(CONFIRM_DB_SAVED_PASSWORD, name).with("address", address_text(bridge, new));
-        return bridge.ask_text(call, Gate::AlwaysConfirm, text).await;
+        out.push(ConfirmText::new(CONFIRM_DB_SAVED_PASSWORD, s(old, "name")).with("address", address_text(bridge, new)));
     }
-    Ok(true)
+    out
+}
+
+/// Whether an `update` asks the user, see [`change_questions`].
+pub(super) async fn update_asks(bridge: &AppBridge, call: &AppCall) -> bool {
+    let Ok(old) = connection(bridge, s(&call.args, "connectionId")) else { return false };
+    let Ok(new) = input_of(bridge, call, Some(&old)).await else { return false };
+    !change_questions(bridge, &old, &new).await.is_empty()
 }
 
 // ── test ────────────────────────────────────────────────────────────────────
@@ -793,7 +796,7 @@ mod tests {
         let c = call("databases", "update", json!({ "action": "update", "connectionId": "c1", "host": "127.0.0.1" }));
         let asking = tokio::spawn({
             let (b, c, old, new) = (bridge.clone(), c.clone(), old.clone(), new.clone());
-            async move { allowed_change(&b, &c, &old, &new).await }
+            async move { b.ask_all(&c, Gate::AlwaysConfirm, change_questions(&b, &old, &new).await).await }
         });
         let request = nth_confirm(&sent, 0).await;
         assert_eq!(request["actionKey"], CONFIRM_DB_SAVED_PASSWORD);
@@ -801,7 +804,7 @@ mod tests {
         bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(asking.await.unwrap(), Ok(false));
         // The same endpoint asks nothing, read or not.
-        assert_eq!(allowed_change(&bridge, &c, &old, &old).await, Ok(true));
+        assert_eq!(change_questions(&bridge, &old, &old).await, vec![]);
         let vault = Vault { saved: HashSet::new(), locked: HashSet::new(), read: false };
         assert!(vault.may_hold("c1"));
         let vault = Vault { saved: HashSet::new(), locked: HashSet::new(), read: true };

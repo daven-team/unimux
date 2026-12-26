@@ -363,12 +363,10 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
     Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
-/// A new agent in the unimux folder, by default of the caller's own provider.
-async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    check_face(call)?;
+/// The definition of a new agent, by default of the caller's own provider, and whether it may do more than one of its own.
+async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) {
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
     let name = arg(call, "name").unwrap_or_default();
-    let agent = agent_ref(AgentScope::Unimux, None, name);
     let mut def = with_fields(AgentDefinition { name: name.into(), ..Default::default() }, call);
     if field(call, "provider").flatten().is_none()
         && let Some(own) = own.as_deref().filter(|own| *own != DEFAULT_PROVIDER)
@@ -378,11 +376,20 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         let u = def.unimux.get_or_insert_default();
         (u.provider, u.model) = (Some(own.into()), def.model.take());
     }
+    let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
+    (def, privileged)
+}
+
+/// A new agent in the unimux folder.
+async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    check_face(call)?;
+    let name = arg(call, "name").unwrap_or_default();
+    let agent = agent_ref(AgentScope::Unimux, None, name);
+    let (def, privileged) = drafted(bridge, call).await;
     check(bridge, &agent, &def, &[]).await?;
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
-    let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
     if privileged {
         let diff = CatalogStore::text_diff("", &render_agent(&def));
         let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
@@ -414,6 +421,35 @@ fn looks_different(old: &AgentDefinition, new: &AgentDefinition) -> bool {
     face(old) != face(new)
 }
 
+/// The question about a change of `entry` to `def`; none when it is of no weight.
+fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static str> {
+    let instructions = def.instructions != entry.def.instructions;
+    let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
+    let raises = raises(&entry.def, def);
+    let face = looks_different(&entry.def, def);
+    if !(instructions || raises || face || entry.scope != AgentScope::Unimux) {
+        return None;
+    }
+    Some(match () {
+        () if only => CONFIRM_AGENT_INSTRUCTIONS,
+        () if face && !instructions && !raises => CONFIRM_AGENT_FACE,
+        () => CONFIRM_AGENT_PRIVILEGED,
+    })
+}
+
+/// Whether [`create`], [`update`] or [`start`] asks the user about this call.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    match call.action.as_str() {
+        "create" => drafted(bridge, call).await.1,
+        "update" => read(bridge, agent).await.is_ok_and(|entry| {
+            let def = with_fields(entry.def.clone(), call);
+            def != entry.def && change_question(&entry, &def).is_some()
+        }),
+        _ => start_asks(bridge, call, agent).await.unwrap_or(false),
+    }
+}
+
 /// Writes the fields given. Asked with the diff: every change of the instructions, whatever lets the agent do more, the name
 /// and the first tasks the user sees, and any change of a file Claude Code reads too. The hash makes sure that nothing else
 /// was changed meanwhile.
@@ -434,16 +470,7 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
         return Ok(view(&entry));
     }
     check(bridge, agent, &def, &entry.problems).await?;
-    let instructions = def.instructions != entry.def.instructions;
-    let only = instructions && AgentDefinition { instructions: entry.def.instructions.clone(), ..def.clone() } == entry.def;
-    let raises = raises(&entry.def, &def);
-    let face = looks_different(&entry.def, &def);
-    if instructions || raises || face || entry.scope != AgentScope::Unimux {
-        let key = match () {
-            () if only => CONFIRM_AGENT_INSTRUCTIONS,
-            () if face && !instructions && !raises => CONFIRM_AGENT_FACE,
-            () => CONFIRM_AGENT_PRIVILEGED,
-        };
+    if let Some(key) = change_question(&entry, &def) {
         let question = ConfirmText::new(key, named(bridge, &entry)).with_diff(CatalogStore::diff(&entry.def, &def));
         if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
             return Ok(json!({ "denied": true }));
@@ -655,6 +682,23 @@ async fn log_start(
         outcome,
     };
     record_spawn(&ctx.state, &rec);
+}
+
+/// Whether the limits for agents starting agents make [`start`] ask.
+async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<bool, OpError> {
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let launch = launch_of(bridge, agent).await?;
+    let request = SpawnRequest {
+        project_id: project.clone(),
+        requester: Some(requester(&caller, &launch.provider)),
+        target_provider: launch.provider.clone(),
+        target_permission: launch.permission,
+    };
+    let state = bridge.state();
+    let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
+    let decided = decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state));
+    Ok(matches!(decided, CapDecision::Confirm(_)))
 }
 
 async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {

@@ -23,10 +23,10 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_mcp::approval::thread_key;
-use unimux_mcp::apptools::Gate;
 use unimux_mcp::apptools::registry::{
     CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
 };
+use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
 use unimux_mcp::automation::role_in_state;
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
 use unimux_mcp::service::{archived_team, restore_refusal};
@@ -55,13 +55,18 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
     match (call.group.as_str(), call.action.as_str()) {
         ("ssh", "addHost" | "updateHost" | "removeIdentity") => {
             let questions = match call.action.as_str() {
-                "removeIdentity" => detach_questions(&bridge, &call).await,
+                "removeIdentity" => {
+                    let mut questions = detach_questions(&bridge, &call).await;
+                    // The registry left its own question to be asked with these.
+                    if call.pinned["askedByRun"] == true && confirm_on(&bridge.state()) {
+                        questions.insert(0, removal_question(&bridge, &call));
+                    }
+                    questions
+                }
                 _ => host_questions(&bridge, &call).await,
             };
-            for text in questions {
-                if !bridge.ask_text(&call, Gate::AlwaysConfirm, text).await? {
-                    return Ok(json!({ "denied": true }));
-                }
+            if !bridge.ask_all(&call, Gate::AlwaysConfirm, questions).await? {
+                return Ok(json!({ "denied": true }));
             }
             bridge.window(&call).await
         }
@@ -69,6 +74,24 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
         ("library", "send") => library_send(&bridge, &call).await,
         ("library", "update") => library_update(&bridge, &call).await,
         _ => bridge.window(&call).await,
+    }
+}
+
+/// The registry's question of `removeIdentity`.
+fn removal_question(bridge: &AppBridge, call: &AppCall) -> ConfirmText {
+    let def = find("ssh", "removeIdentity").expect("an action of the registry");
+    ConfirmText::new(def.confirm.unwrap_or_default(), target_of(&bridge.state(), &call.cell, def, &call.args))
+}
+
+/// Whether [`window`] asks the user about this call.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+    let state = bridge.state();
+    match (call.group.as_str(), call.action.as_str()) {
+        ("ssh", _) => !host_questions(bridge, call).await.is_empty(),
+        ("grids", _) => !archived_team(&state, &call.cell, s(&call.args, "archivedId")).is_empty(),
+        ("library", "send") => receiver(call).is_some_and(|(_, _, actor)| actor != call.cell),
+        ("library", _) => overwritten(&state, call).is_some(),
+        _ => false,
     }
 }
 
@@ -248,15 +271,17 @@ fn clip_name(text: &str) -> String {
     text.chars().take(NAME_SHOWN).collect()
 }
 
+/// The prompt whose text a `library update` replaces, when that is asked about.
+fn overwritten<'a>(state: &'a Value, call: &AppCall) -> Option<&'a Value> {
+    let text = call.args.get("text").and_then(Value::as_str)?;
+    let prompt = list(state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))?;
+    (role_in_state(state, &call.cell) != Some(Role::Coordinator) && s(prompt, "text") != text).then_some(prompt)
+}
+
 /// `library update`: asked when a caller that is not a coordinator replaces the text of a prompt (its name, tags, colour,
 /// project or pin, the same text again, and a note ask nothing). An unknown item is the window's to refuse.
 async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let state = bridge.state();
-    if let Some(text) = call.args.get("text").and_then(Value::as_str)
-        && role_in_state(&state, &call.cell) != Some(Role::Coordinator)
-        && let Some(prompt) = list(&state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))
-        && s(prompt, "text") != text
-    {
+    if let Some(prompt) = overwritten(&bridge.state(), call) {
         let question = ConfirmText::new(CONFIRM_SNIPPET_OVERWRITE, clip_name(item_name(prompt)));
         if !bridge.ask_text(call, Gate::Confirm, question).await? {
             return Ok(json!({ "denied": true }));
@@ -265,16 +290,21 @@ async fn library_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpE
     bridge.window(call).await
 }
 
+/// Whom a `library send` goes to: its kind, its ID and its token key; none unless the call names exactly one.
+fn receiver(call: &AppCall) -> Option<(&'static str, &str, String)> {
+    let target = |key: &str| call.args.get(key).and_then(Value::as_str);
+    match (target("cellId"), target("threadId")) {
+        (Some(cell), None) => Some(("Cell", cell, cell.to_string())),
+        (None, Some(thread)) => Some(("Thread", thread, thread_key(thread))),
+        _ => None,
+    }
+}
+
 /// `library send`: asked when the text goes to an agent other than the caller, naming the item and the cell or thread. A
 /// target nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call (two targets, an
 /// unknown item) is the window's to refuse.
 async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let target = |key: &str| call.args.get(key).and_then(Value::as_str);
-    let (kind, id, actor) = match (target("cellId"), target("threadId")) {
-        (Some(cell), None) => ("Cell", cell, cell.to_string()),
-        (None, Some(thread)) => ("Thread", thread, thread_key(thread)),
-        _ => return bridge.window(call).await,
-    };
+    let Some((kind, id, actor)) = receiver(call) else { return bridge.window(call).await };
     if actor != call.cell {
         let Some(to) = caller_of(bridge, &actor).await else {
             return Err(OpError::message(format!("{kind} not found: {id}.")));

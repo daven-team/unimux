@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::agent_tools::agent_tools_of;
 use crate::automation::{Automation, OpError, agent_tools_on, find_cell};
 use crate::tools::{BoxFuture, CallCtx, Progress};
 pub use registry::{APP_ACTIONS, GROUPS};
@@ -127,13 +128,19 @@ pub struct AppCall {
     pub pinned: Value,
     /// A question of this call ran out of time: the app sets it, so that the agent does not hear that the user refused.
     pub unanswered: Arc<AtomicBool>,
+    /// What the user wrote with a no to a question of this call ([`Said::Refused`]): the app sets it, for the agent.
+    pub refusal: Arc<Mutex<Option<String>>>,
+    /// Fires when the client of an Agent mode thread gives up: the question that is open then goes with it. Never for a cell.
+    pub gone: CancellationToken,
 }
 
 /// What became of a question to the user. Only [`Said::Yes`] lets the action run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Yes,
     No,
+    /// No, with what the agent is to hear about it: the user's own words, marked as theirs.
+    Refused(String),
     /// Nobody answered in time.
     Nothing,
 }
@@ -148,6 +155,7 @@ pub const UNANSWERED: &str = "no answer";
 pub fn denial(said: Said) -> Value {
     match said {
         Said::Nothing => json!({ "denied": true, "reason": NO_ANSWER }),
+        Said::Refused(reason) => json!({ "denied": true, "reason": reason }),
         Said::Yes | Said::No => json!({ "denied": true }),
     }
 }
@@ -173,6 +181,8 @@ pub struct ConfirmText {
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
+    /// The run asks this question itself, once it knows what to name in it, so it is not asked before the run.
+    pub asked_by_run: bool,
 }
 
 impl ConfirmText {
@@ -185,6 +195,7 @@ impl ConfirmText {
             prompt: None,
             input: Value::Null,
             pinned: Value::Null,
+            asked_by_run: false,
         }
     }
 
@@ -224,7 +235,8 @@ pub trait AppActions: Send + Sync + 'static {
     /// Runs a checked, allowed action and answers with its compact result (`{"denied": true}` when a question the handler
     /// asked itself was denied).
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>>;
-    /// Asks the user in the main window (2 minutes without an answer: [`Said::Nothing`]).
+    /// Asks the user: about a cell in a dialog of the main window, about an Agent mode thread in its chat. No answer in time is
+    /// [`Said::Nothing`].
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said>;
     /// One entry of the AI panel's Activity list: outcome `ok`, `denied`, [`UNANSWERED`] or the error text (clipped).
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str);
@@ -277,9 +289,9 @@ pub const RETRY_WAIT: Duration = Duration::from_secs(60);
 pub const STILL_RUNNING: &str = "Still running from your earlier call; it is not started again. Its outcome goes to your MCP \
 inbox (read_inbox) when you have one and to the AI panel's Activity. Retry later to get it.";
 
-/// Settings > Agents "Ask before removing, pushing and writing to servers" (`settings.agentToolsConfirm`, default on).
+/// Settings > Agents "Ask before removing, pushing and writing to servers", by the rule of [`agent_tools_of`].
 pub fn confirm_on(state: &Value) -> bool {
-    state.pointer("/settings/agentToolsConfirm") != Some(&Value::Bool(false))
+    agent_tools_of(&state["settings"]).asks
 }
 
 /// Whether a gate asks the user with these settings.
@@ -549,6 +561,8 @@ impl AppTools {
             progress: ctx.progress.clone(),
             pinned: Value::Null,
             unanswered: Arc::default(),
+            refusal: Arc::default(),
+            gone: if cell.starts_with(THREAD_ACTOR_PREFIX) { ctx.cancel.clone() } else { CancellationToken::new() },
         };
         if gate == Gate::Read {
             call.cancel = ctx.cancel.clone();
@@ -660,7 +674,9 @@ impl AppTools {
                 }
                 _ = tick.tick() => {
                     if let Some(progress) = &ctx.progress {
-                        progress(started.elapsed().as_secs() as f64, 600.0, "running".to_string());
+                        // The user may take longer than any total named before.
+                        let waited = started.elapsed();
+                        progress(waited.as_secs() as f64, (waited + every).as_secs_f64().ceil().max(600.0), "running".to_string());
                     }
                 }
             }
@@ -693,8 +709,13 @@ async fn work(
     let target = text.target.clone();
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
-    if ask {
-        let said = app.confirm(&cell, text.with_input(call.args.clone())).await;
+    if ask && !text.asked_by_run {
+        let question = app.confirm(&cell, text.with_input(call.args.clone()));
+        let said = tokio::select! {
+            biased;
+            said = question => said,
+            () = call.gone.cancelled() => Said::Nothing,
+        };
         if said != Said::Yes {
             let denial = denial(said);
             app.record(&cell, &group, &action, &target, denied_outcome(&denial));

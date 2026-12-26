@@ -444,7 +444,8 @@ async fn the_bridge_vouches_for_reads_of_the_own_server_and_the_own_project_only
     let t = chat.start(req).await.unwrap().id;
     factory.push_turn(vec![ScriptStep::Hold]);
     chat.send(&t, input("one"), SendMode::Queue).await.unwrap();
-    let bridge = ChatApprovalBridge::new(&ctx);
+    let (tools, _) = crate::mcp_app::tests::bridge_over(&ctx, &[]);
+    let bridge = ChatApprovalBridge::new(&ctx, &tools);
     while !bridge.listed_for(&t.0) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -503,7 +504,8 @@ async fn the_approval_bridge_reaches_a_live_claude_thread_while_agent_mode_is_on
     let not_running = json!({ "behavior": "deny", "message": "Agent mode is not running." });
     for on in [true, false] {
         let ctx = test_context_with_features(if on { "agentMode=on" } else { "agentMode=off" });
-        let bridge = ChatApprovalBridge::new(&ctx);
+        let (tools, _) = crate::mcp_app::tests::bridge_over(&ctx, &[]);
+        let bridge = ChatApprovalBridge::new(&ctx, &tools);
         assert!(!bridge.listed_for("t"));
         assert_eq!(bridge.request("t", ask()).await, not_running, "no service");
 

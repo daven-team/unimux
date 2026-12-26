@@ -95,6 +95,14 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
     }
 }
 
+/// Whether a `run` asks: an agent of the workflow has full access.
+pub(super) async fn run_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let project = own_project(bridge, call).await?;
+    let workflow = existing(&*service_of(bridge).await?, call, &project)?;
+    let ctx = bridge.ctx()?;
+    blocking(move || !agreed::of_workflow(&ctx, &workflow).full_access.is_empty()).await
+}
+
 /// The question shows the whole workflow. What cannot be saved is refused before the user is asked; the Activity entry of a run
 /// names the workflow.
 pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {

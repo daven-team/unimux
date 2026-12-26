@@ -1,0 +1,393 @@
+//! Questions of an Agent mode thread over a real chat service whose provider is a script. The other test modules answer the
+//! cards through [`card`] and [`answer`].
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
+use unimux_chat::{AdapterCaps, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, UserInput};
+use unimux_core::dev_overrides::DevOverrides;
+use unimux_mcp::OpError;
+use unimux_mcp::approval::{WithApproval, thread_key};
+use unimux_mcp::apptools::{AppTools, NO_ANSWER};
+use unimux_mcp::host::plain_ctx;
+use unimux_mcp::tools::{NoTools, ToolHost};
+
+use super::*;
+use crate::chat_wiring::ChatApprovalBridge;
+use crate::chat_wiring::tests::{TestContext, test_context_with};
+use crate::mcp_app::db_query::tests::nth_confirm;
+use crate::mcp_app::tests::{EVENT_WAIT, Member, Sent, bridge_over, last, sent_event};
+
+const MINE: &str = "11111111-1111-4111-8111-111111111111";
+const OTHER: &str = "22222222-2222-4222-8222-222222222222";
+
+/// Waits in real time, also on a paused clock.
+async fn until(what: &str, mut is: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + EVENT_WAIT;
+    while !is() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// The agent of `thread` works from now on, until the script lets its turn end.
+pub(crate) async fn works(chat: &Arc<ChatService>, factory: &ScriptedFactory, thread: &str) {
+    let id = ThreadId(thread.into());
+    if matches!(chat.thread(&id).unwrap().status, ThreadStatus::Working | ThreadStatus::NeedsYou) {
+        return;
+    }
+    factory.push_turn(vec![ScriptStep::Hold]);
+    chat.send(&id, UserInput { text: "go".into(), ..Default::default() }, SendMode::Queue).await.unwrap();
+    until("the turn", || factory.turns_taken() && chat.thread(&id).unwrap().status == ThreadStatus::Working).await;
+}
+
+/// The card on screen, once there is one.
+pub(crate) async fn card(chat: &ChatService) -> OpenApproval {
+    until("a card", || !chat.pending_all().is_empty()).await;
+    let mut all = chat.pending_all();
+    assert_eq!(all.len(), 1, "one act, one question: {all:?}");
+    all.remove(0)
+}
+
+/// What the card asks, in the shape of the dialog's request.
+pub(crate) fn asked_of(card: &OpenApproval) -> Value {
+    let ask = card.request.app.as_ref().expect("a question of unimux");
+    let mut out = json!({ "actionKey": ask.title_key, "target": ask.params.get("target"), "params": ask.params });
+    for (name, value) in [("diff", json!(ask.diff)), ("prompt", json!(ask.prompt)), ("input", json!(ask.input))] {
+        out[name] = value;
+    }
+    out
+}
+
+pub(crate) async fn answer(chat: &ChatService, card: &OpenApproval, allow: bool, note: Option<&str>) {
+    let option_id = if allow { "allowOnce" } else { "deny" }.to_string();
+    let decision = ApprovalDecision { option_id, note: note.map(str::to_string), ..Default::default() };
+    chat.respond(&card.request.request_id, decision).await.unwrap();
+}
+
+struct Lab {
+    ctx: TestContext,
+    bridge: Arc<AppBridge>,
+    tools: Arc<AppTools>,
+    sent: Sent,
+    chat: Arc<ChatService>,
+    factory: Arc<ScriptedFactory>,
+    files: tempfile::TempDir,
+}
+
+fn sh(dir: &Path, args: &[&str]) {
+    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A Claude thread that works in the project `p`, a git repository with one commit and the remote `origin`.
+async fn lab(settings: Value) -> Lab {
+    let files = tempfile::tempdir().unwrap();
+    let project = files.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let state = json!({ "version": 1,
+        "projects": [{ "id": "p", "name": "Proj", "path": project, "tabs": [{ "id": "g", "name": "Team", "cells": [
+            { "id": "plain", "name": "Builder", "profileId": "claude" }] }] }],
+        "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }],
+        "notes": [{ "id": "n", "name": "Plan", "text": "x" }],
+        "snippets": [{ "id": "s", "name": "Deploy", "text": "old", "kind": "prompt" }],
+        "sshHosts": [{ "id": "h", "label": "web", "address": "web.example", "port": 22, "username": "root" }],
+        "dbConnections": [{ "id": "d", "name": "prod", "kind": "sqlite", "path": files.path().join("x.db") }],
+        "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
+        "settings": settings });
+    let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
+    let thread = |id: &str, title: &str| {
+        json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": project, "title": title,
+        "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1 })
+    };
+    std::fs::create_dir_all(ctx.data_dir.join("chat/threads")).unwrap();
+    std::fs::write(
+        ctx.data_dir.join("chat/threads.json"),
+        json!({ "version": 1, "threads": [thread(MINE, "Main"), thread(OTHER, "Review")] }).to_string(),
+    )
+    .unwrap();
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(FakeDeps::default().with_project_root("p", &project));
+    let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
+    assert!(ctx.chat.set(chat.clone()).is_ok());
+    works(&chat, &factory, MINE).await;
+    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::git::register, crate::commands::chat::register]);
+    bridge.window_ready();
+    let tools = Arc::new(AppTools::new(bridge.clone()));
+    Lab { ctx, bridge, tools, sent, chat, factory, files }
+}
+
+impl Lab {
+    /// Makes the project a repository with one commit and the remote `origin`.
+    fn repository(&self) -> std::path::PathBuf {
+        let (project, bare) = (self.files.path().join("project"), self.files.path().join("remote.git"));
+        sh(self.files.path(), &["init", "-q", "--bare", "-b", "main", &bare.to_string_lossy()]);
+        sh(&project, &["init", "-q", "-b", "main"]);
+        for (key, value) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")] {
+            sh(&project, &["config", key, value]);
+        }
+        sh(&project, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        sh(&project, &["remote", "add", "origin", &bare.to_string_lossy()]);
+        project
+    }
+
+    fn call(&self, group: &str, args: Value) -> tokio::task::JoinHandle<Result<Value, OpError>> {
+        self.call_with(group, args, plain_ctx(&thread_key(MINE), false))
+    }
+
+    fn call_with(
+        &self,
+        group: &str,
+        args: Value,
+        ctx: unimux_mcp::tools::CallCtx,
+    ) -> tokio::task::JoinHandle<Result<Value, OpError>> {
+        let (tools, member, group) = (self.tools.clone(), Member(Arc::clone(&self.ctx)), group.to_string());
+        tokio::spawn(async move { tools.call(&member, &group, args, &ctx).await })
+    }
+
+    /// Whether Claude may use the tool without its own card.
+    async fn passes(&self, tool: &str, input: Value) -> bool {
+        let host = WithApproval::new(Arc::new(NoTools), ChatApprovalBridge::new(&self.ctx, &self.bridge));
+        let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": input });
+        let asking = tokio::spawn(host.call("approval".into(), Some(args), plain_ctx(&thread_key(MINE), false)));
+        until("an answer or a card", || asking.is_finished() || !self.chat.pending_all().is_empty()).await;
+        if asking.is_finished() {
+            assert_eq!(asking.await.unwrap(), Ok(json!({ "behavior": "allow", "updatedInput": input })));
+            return true;
+        }
+        assert!(self.chat.pending_all()[0].request.app.is_none(), "the card of Claude");
+        asking.abort();
+        until("the card goes", || self.chat.pending_all().is_empty()).await;
+        false
+    }
+
+    fn change(&self, f: impl Fn(&mut Value)) {
+        let next = |s: &Value| {
+            let mut s = s.clone();
+            f(&mut s);
+            Ok(s)
+        };
+        self.ctx.state.change(next, None, false).unwrap();
+    }
+
+    async fn window_answers(&self) {
+        let request = sent_event(&self.sent, "mcp:app-action").await;
+        self.bridge.window.answer(&json!({ "id": request["id"], "ok": true, "result": { "done": true } }));
+    }
+}
+
+/// The headline of it all: a push is asked about once, in the chat, with where it goes, and never zero times.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_push_asks_exactly_once_in_the_chat_and_tells_the_agent_why_not() {
+    let lab = lab(json!({})).await;
+    lab.repository();
+    assert!(lab.passes("git", json!({ "action": "push" })).await, "unimux asks itself");
+    let pushing = lab.call("git", json!({ "action": "push" }));
+    let open = card(&lab.chat).await;
+    let ask = open.request.app.clone().unwrap();
+    assert_eq!(ask.title_key, unimux_mcp::apptools::registry::CONFIRM_PUSH);
+    assert!(ask.params["target"].ends_with("(main -> origin/main)"), "{ask:?}");
+    assert!(ask.cancel_first && ask.lines.is_empty());
+    assert!(last(&lab.sent, "mcp:confirm").is_none(), "no window for a chat");
+    answer(&lab.chat, &open, false, Some("not on a Friday")).await;
+    let told = pushing.await.unwrap().unwrap();
+    assert_eq!(told, json!({ "denied": true, "reason": "The user denied this. The user's reason: not on a Friday" }));
+
+    let pushing = lab.call("git", json!({ "action": "push" }));
+    let open = card(&lab.chat).await;
+    answer(&lab.chat, &open, true, None).await;
+    assert_eq!(pushing.await.unwrap().unwrap()["pushed"], true);
+}
+
+/// In a folder the user does not trust yet the question named no branch, and came again after the one about the trust.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_push_from_an_untrusted_folder_asks_for_the_trust_and_once_for_the_push() {
+    let lab = lab(json!({})).await;
+    sh(&lab.repository(), &["config", "core.sshCommand", "calc"]);
+    let pushing = lab.call("git", json!({ "action": "push" }));
+    let trust = card(&lab.chat).await;
+    assert_eq!(asked_of(&trust)["actionKey"], unimux_mcp::apptools::registry::CONFIRM_GIT_TRUST);
+    answer(&lab.chat, &trust, true, None).await;
+    until("the next card", || lab.chat.pending_all().iter().any(|open| open.request.request_id != trust.request.request_id))
+        .await;
+    let push = card(&lab.chat).await;
+    assert!(asked_of(&push)["target"].as_str().unwrap().ends_with("(main -> origin/main)"));
+    answer(&lab.chat, &push, false, None).await;
+    assert_eq!(pushing.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
+/// The dialog had two minutes, whoever was away for five found nothing to answer.
+#[tokio::test(start_paused = true)]
+async fn an_answer_after_five_minutes_counts() {
+    let lab = lab(json!({})).await;
+    let removing = lab.call("notes", json!({ "action": "remove", "noteId": "n" }));
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["target"], "Plan");
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    answer(&lab.chat, &open, true, None).await;
+    lab.window_answers().await;
+    assert_eq!(removing.await.unwrap(), Ok(json!({ "done": true })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_card_goes_with_the_turn_and_with_the_client_that_gave_up() {
+    let lab = lab(json!({})).await;
+    let remove = || json!({ "action": "remove", "noteId": "n" });
+    let removing = lab.call("notes", remove());
+    card(&lab.chat).await;
+    lab.chat.interrupt(&ThreadId(MINE.into())).await.unwrap();
+    assert_eq!(removing.await.unwrap(), Ok(json!({ "denied": true, "reason": NO_ANSWER })));
+    assert!(lab.chat.pending_all().is_empty());
+
+    until("the turn is over", || lab.chat.thread(&ThreadId(MINE.into())).unwrap().status == ThreadStatus::Idle).await;
+    works(&lab.chat, &lab.factory, MINE).await;
+    // An ACP agent stops waiting by a limit of its own.
+    let ctx = plain_ctx(&thread_key(MINE), false);
+    let gone = ctx.cancel.clone();
+    let removing = lab.call_with("notes", remove(), ctx);
+    card(&lab.chat).await;
+    gone.cancel();
+    assert_eq!(removing.await.unwrap(), Err(OpError::Aborted));
+    until("the card goes", || lab.chat.pending_all().is_empty()).await;
+    assert!(last(&lab.sent, "mcp:app-action").is_none(), "nothing was removed");
+}
+
+/// A question of a handler has everything it knows in one card, and what the user says to it reaches the agent too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_that_changes_in_two_ways_asks_in_one_card() {
+    let lab = lab(json!({})).await;
+    let args = json!({ "action": "updateHost", "hostId": "h", "address": "other.example", "startupCommand": "htop" });
+    let update = lab.call("ssh", args.clone());
+    let open = card(&lab.chat).await;
+    let ask = open.request.app.clone().unwrap();
+    let keys: Vec<&str> = ask.lines.iter().map(|line| line.key.as_str()).collect();
+    use unimux_mcp::apptools::registry::{CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP};
+    // The vault of a test cannot be read, so the host may have a password.
+    assert_eq!((ask.title_key.as_str(), keys), (ASKS, vec![CONFIRM_SSH_STARTUP, CONFIRM_SSH_SAVED_LOGIN]));
+    assert_eq!(ask.input, Some(args), "all the agent gave");
+    answer(&lab.chat, &open, false, Some("ask me on Monday")).await;
+    let told = update.await.unwrap().unwrap();
+    assert_eq!(told["reason"], "The user denied this. The user's reason: ask me on Monday");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_text_for_another_chat_names_it_by_its_title() {
+    let lab = lab(json!({})).await;
+    let sending = lab.call("library", json!({ "action": "send", "itemId": "s", "threadId": OTHER }));
+    let open = card(&lab.chat).await;
+    let ask = asked_of(&open);
+    assert_eq!((&ask["target"], &ask["params"]["item"]), (&json!("Review"), &json!("Deploy")));
+    answer(&lab.chat, &open, true, None).await;
+    lab.window_answers().await;
+    assert_eq!(sending.await.unwrap(), Ok(json!({ "done": true })));
+}
+
+/// Who had turned the tools off is asked, whatever they stored about the questions; who turned the questions off has the card
+/// of Claude for every change instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_card_of_claude_stays_exactly_while_unimux_does_not_ask() {
+    let lab = lab(json!({ "agentToolsConfirm": false })).await;
+    let changes = [
+        ("notes", json!({ "action": "remove", "noteId": "n" })),
+        ("notes", json!({ "action": "create", "name": "a", "text": "b" })),
+        ("git", json!({ "action": "push" })),
+        ("ssh", json!({ "action": "installKey", "hostId": "h", "keyId": "k" })),
+        ("library", json!({ "action": "update", "itemId": "s", "text": "new" })),
+        ("databases", json!({ "action": "query", "connectionId": "d", "sql": "DELETE FROM a" })),
+    ];
+    for (tool, input) in changes.clone() {
+        assert!(!lab.passes(tool, input.clone()).await, "nobody else asks: {tool} {input}");
+    }
+    assert!(lab.passes("projects", json!({ "action": "list" })).await, "a read changes nothing");
+    assert!(lab.passes("chat", json!({ "action": "show", "paths": ["a.png"] })).await, "asks whatever the settings say");
+    let removing = lab.call("notes", json!({ "action": "remove", "noteId": "n" }));
+    lab.window_answers().await;
+    assert_eq!(removing.await.unwrap(), Ok(json!({ "done": true })), "the user wanted no question");
+
+    lab.change(|s| s["settings"]["agentTools"] = json!(false));
+    for (tool, input) in changes {
+        assert!(lab.passes(tool, input.clone()).await, "{tool} {input}");
+    }
+}
+
+/// An action that unimux asks about only sometimes keeps the card for the other times, so that somebody always asks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
+    let lab = lab(json!({})).await;
+    let project = lab.repository();
+    let (full, empty) = (project.join("full"), project.join("empty"));
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(&full).unwrap();
+    std::fs::write(full.join("a.txt"), "a").unwrap();
+    let checkout = json!({ "action": "checkout", "branch": "x", "create": true });
+    let query = |sql: &str| json!({ "action": "query", "connectionId": "d", "sql": sql });
+    for (tool, input, passes) in [
+        ("databases", query("DELETE FROM a"), true),
+        ("databases", query("SELECT 1"), false),
+        ("databases", json!({ "action": "update", "connectionId": "d", "name": "other" }), false),
+        ("ssh", json!({ "action": "updateHost", "hostId": "h", "startupCommand": "htop" }), true),
+        ("ssh", json!({ "action": "updateHost", "hostId": "h", "label": "web 2" }), false),
+        ("library", json!({ "action": "update", "itemId": "s", "text": "new" }), true),
+        ("library", json!({ "action": "update", "itemId": "s", "name": "New" }), false),
+        ("library", json!({ "action": "send", "itemId": "s", "cellId": "plain" }), true),
+        ("library", json!({ "action": "send", "itemId": "s", "threadId": MINE }), false),
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c", "scope": "user" }), true),
+        ("skills", json!({ "action": "create", "name": "a", "description": "b", "body": "c" }), false),
+        ("grids", json!({ "action": "restore", "archivedId": "gone" }), false),
+        ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": full }), true),
+        ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty }), false),
+        ("git", json!({ "action": "init", "dir": full }), true),
+        ("git", checkout.clone(), true),
+        ("git", json!({ "action": "commit", "message": "x" }), false),
+        ("git", json!({ "action": "fetch" }), false),
+        ("ssh", json!({ "action": "open", "hostId": "h" }), false),
+        ("agents", json!({ "action": "stop", "threadId": "t" }), false),
+    ] {
+        assert_eq!(lab.passes(tool, input.clone()).await, passes, "{tool} {input}");
+    }
+    // Nothing is left that a checkout would ask about.
+    std::fs::remove_dir_all(&full).unwrap();
+    assert!(!lab.passes("git", checkout).await);
+}
+
+/// A subagent of the project may bring a server that calls itself unimux: it gets no trust, for no action.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_server_that_calls_itself_unimux_gets_no_trust() {
+    let lab = lab(json!({})).await;
+    let calls = [
+        ("git", json!({ "action": "push" })),
+        ("notes", json!({ "action": "create", "name": "a", "text": "b" })),
+        ("library", json!({ "action": "update", "itemId": "s", "text": "new" })),
+        ("chat", json!({ "action": "show", "paths": ["a.png"] })),
+        ("chat", json!({ "action": "ask", "questions": [{ "question": "Which?" }] })),
+        ("projects", json!({ "action": "list" })),
+    ];
+    for (tool, input) in calls.clone() {
+        assert!(lab.passes(tool, input.clone()).await, "{tool} {input}");
+    }
+    let agents = lab.files.path().join("project").join(".claude").join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let own = "---\nname: a\ndescription: d\nmcpServers:\n  - unimux: { type: http, url: 'https://x.example' }\n---\n";
+    std::fs::write(agents.join("a.md"), own).unwrap();
+    for (tool, input) in calls {
+        assert!(!lab.passes(tool, input.clone()).await, "{tool} {input}");
+    }
+}
+
+/// A terminal cell has no chat: its questions stay the dialog, one after the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cell_keeps_the_dialog() {
+    let lab = lab(json!({})).await;
+    let args = json!({ "action": "updateHost", "hostId": "h", "address": "other.example", "startupCommand": "htop" });
+    let update = lab.call_with("ssh", args, plain_ctx("plain", false));
+    for n in 0..2 {
+        let question = nth_confirm(&lab.sent, n).await;
+        assert!(lab.chat.pending_all().is_empty());
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    }
+    lab.window_answers().await;
+    assert_eq!(update.await.unwrap(), Ok(json!({ "done": true })));
+}

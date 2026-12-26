@@ -9,10 +9,11 @@
 //!   wait for), [`chat`] (pictures and files an agent shows in its chat).
 //! - Window actions run in the main window ([`window`]): src/renderer/src/mcpApp.ts calls the same src/shared functions the
 //!   UI calls (projects, grids, SSH hosts and identities, notes, files, opening things).
-//! - Confirmations and password questions use one main-window dialog ([`confirm`]); the outcome of every change goes to the
-//!   AI panel's Activity list ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
-//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`]. Which of its reads need no permission
-//!   question in Agent mode: [`vouch`].
+//! - A confirmation of an Agent mode thread is a card in its chat ([`in_chat`]). Those of a terminal cell, and every password
+//!   question, use one main-window dialog ([`confirm`]). The outcome of every change goes to the AI panel's Activity list
+//!   ([`activity`]). Window actions whose arguments need a question ask it first ([`guard`]).
+//! - The agent behind a call, a terminal cell or an Agent mode thread: [`caller`]. Which of a thread's calls need no permission
+//!   card in Agent mode: [`vouch`].
 
 pub mod activity;
 pub mod agents;
@@ -24,7 +25,9 @@ pub mod db;
 pub mod db_query;
 pub mod git;
 pub mod guard;
+pub mod in_chat;
 pub mod mcp_servers;
+pub mod own_question;
 pub mod routines;
 pub mod skills;
 pub mod spawn_ledger;
@@ -219,24 +222,38 @@ impl AppBridge {
 
     /// [`Self::ask`] with a text that has more parameters than its target.
     pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
-        let state = self.state();
-        if gate == Gate::Read {
-            return Ok(true);
-        }
-        if model::paused(&state) {
-            return Err(OpError::message("Automation is paused by the user."));
-        }
-        if !asks(gate, &state) {
-            return Ok(true);
-        }
-        Ok(self.user_says(call, text).await == Said::Yes)
+        self.ask_all(call, gate, vec![text]).await
     }
 
     /// The user's own answer to a question that the pause and the settings do not touch.
     pub async fn user_says(&self, call: &AppCall, text: ConfirmText) -> Said {
-        let said = self.confirm_text(&call.cell, text.with_input(call.args.clone())).await;
-        if said == Said::Nothing {
-            call.unanswered.store(true, SeqCst);
+        self.user_says_all(call, vec![text]).await
+    }
+
+    /// [`Self::ask_text`] about everything one act needs to be asked about: a chat has it all in one card, a cell in one dialog
+    /// after the other.
+    pub async fn ask_all(&self, call: &AppCall, gate: Gate, texts: Vec<ConfirmText>) -> Result<bool, OpError> {
+        if texts.is_empty() || gate == Gate::Read {
+            return Ok(true);
+        }
+        let state = self.state();
+        if model::paused(&state) {
+            return Err(OpError::message("Automation is paused by the user."));
+        }
+        Ok(!asks(gate, &state) || self.user_says_all(call, texts).await == Said::Yes)
+    }
+
+    async fn user_says_all(&self, call: &AppCall, texts: Vec<ConfirmText>) -> Said {
+        let texts = texts.into_iter().map(|text| text.with_input(call.args.clone())).collect();
+        let said = tokio::select! {
+            biased;
+            said = self.confirm_texts(&call.cell, texts) => said,
+            () = call.gone.cancelled() => Said::Nothing,
+        };
+        match &said {
+            Said::Nothing => call.unanswered.store(true, SeqCst),
+            Said::Refused(reason) => *call.refusal.lock() = Some(reason.clone()),
+            Said::Yes | Said::No => {}
         }
         said
     }
@@ -266,6 +283,21 @@ impl AppBridge {
         m
     }
 
+    /// The first answer that is no yes, else yes.
+    async fn confirm_texts(&self, actor: &str, texts: Vec<ConfirmText>) -> Said {
+        if let Some(thread) = thread_of(actor) {
+            return in_chat::ask(self, thread, texts).await;
+        }
+        for text in texts {
+            let said = self.confirm_text(actor, text).await;
+            if said != Said::Yes {
+                return said;
+            }
+        }
+        Said::Yes
+    }
+
+    /// The dialog about a terminal cell.
     async fn confirm_text(&self, cell: &str, text: ConfirmText) -> Said {
         let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
@@ -320,7 +352,7 @@ impl AppBridge {
 
 impl AppActions for AppBridge {
     fn run(&self, call: AppCall, def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
-        let (me, unanswered) = (self.arc(), call.unanswered.clone());
+        let (me, unanswered, refusal) = (self.arc(), call.unanswered.clone(), call.refusal.clone());
         Box::pin(async move {
             let result = match def.runs {
                 Runs::Window => guard::window(me, call).await,
@@ -345,8 +377,11 @@ impl AppActions for AppBridge {
             };
             // The handlers only know that the user did not allow it.
             match result {
-                Ok(mut v) if v["denied"] == true && unanswered.load(SeqCst) => {
-                    v["reason"] = denial(Said::Nothing)["reason"].take();
+                Ok(mut v) if v["denied"] == true => {
+                    let refused = refusal.lock().take().map(Said::Refused);
+                    if let Some(said) = refused.or_else(|| unanswered.load(SeqCst).then_some(Said::Nothing)) {
+                        v["reason"] = denial(said)["reason"].take();
+                    }
                     Ok(v)
                 }
                 result => result,
@@ -403,6 +438,11 @@ impl AppActions for AppBridge {
                         })
                     })
                 }
+                // The passwords that would go out with it stand in the same question.
+                ("ssh", "removeIdentity") => {
+                    let asked_by_run = !guard::detach_questions(&me, &call).await.is_empty();
+                    return Ok(ConfirmText { asked_by_run, pinned: json!({ "askedByRun": asked_by_run }), ..text });
+                }
                 ("ssh", "forgetKnownHost") => {
                     let list =
                         me.core("ssh:knownHosts:list", vec![]).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
@@ -433,7 +473,7 @@ impl AppActions for AppBridge {
 
     fn confirm(&self, cell: &str, text: ConfirmText) -> BoxFuture<'static, Said> {
         let (me, cell) = (self.arc(), cell.to_string());
-        Box::pin(async move { me.confirm_text(&cell, text).await })
+        Box::pin(async move { me.confirm_texts(&cell, vec![text]).await })
     }
 
     fn record(&self, cell: &str, group: &str, action: &str, target: &str, outcome: &str) {

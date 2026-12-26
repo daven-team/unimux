@@ -181,7 +181,10 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
             // Read without asking for trust here: the handler asks for it when it needs to.
             let status = once(bridge, &at, "git:status", &json!({})).await?.ok();
             let pin = pin_of(&at, status.as_ref());
-            Ok(ConfirmText { target: push_words(&pin), ..text }.pin(pin))
+            // Without the branch (a folder the user has not trusted yet) the question would say too little: the handler asks
+            // once it knows it.
+            let asked_by_run = pin.get("local").is_none();
+            Ok(ConfirmText { target: push_words(&pin), asked_by_run, ..text }.pin(pin))
         }
         "publish" => {
             let at = place(bridge, call).await?;
@@ -597,6 +600,18 @@ fn non_empty(dir: &str) -> Option<bool> {
     std::fs::read_dir(dir).ok().map(|mut d| d.next().is_some())
 }
 
+/// Whether [`init`], [`clone`] or [`checkout`] asks the user about this call, or stops without a change.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+    if call.action == "checkout" {
+        let Ok(at) = place(bridge, call).await else { return false };
+        // A folder the user has not trusted yet: the question about that says nothing of the branch.
+        let status = once(bridge, &at, "git:status", &json!({})).await.ok().and_then(Result::ok);
+        return status.is_some_and(|s| s["files"].as_array().is_some_and(|files| !files.is_empty()));
+    }
+    let dir = str_arg(&call.args, "dir").unwrap_or_default().to_string();
+    tokio::task::spawn_blocking(move || non_empty(&dir)).await.ok().flatten() == Some(true)
+}
+
 /// `init {dir}`: the Git panel's init for a project's folder (`git:init`), the same engine call for any other folder.
 async fn init(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let dir = absolute(str_arg(&call.args, "dir").unwrap_or_default())?;
@@ -661,14 +676,12 @@ async fn clone(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if flag(&call.args, "addProject") {
         let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
         let add = AppCall {
-            cell: call.cell.clone(),
             group: "projects".into(),
             action: "create".into(),
             args: json!({ "action": "create", "name": name, "path": path }),
-            cancel: call.cancel.clone(),
             progress: None,
             pinned: Value::Null,
-            unanswered: Arc::default(),
+            ..call.clone()
         };
         match bridge.window(&add).await {
             Ok(project) => out["project"] = project,
@@ -783,7 +796,7 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
                 return changed();
             }
         } else if !bridge.ask(call, Gate::Confirm, CONFIRM_PUSH, push_words(&now)).await? {
-            // The question could not name the branch (the folder was not trusted yet): asked with it now.
+            // Nothing could name the branch before the run (the folder was not trusted yet): asked with it now.
             return Ok(denied());
         }
     }
@@ -1471,7 +1484,7 @@ mod tests {
     /// The push question could not name the branch (an untrusted folder): after the trust grant the handler asks again with
     /// the branch and its target, and a denial pushes nothing.
     #[tokio::test]
-    async fn a_push_question_without_the_branch_is_asked_again_with_it() {
+    async fn a_push_is_asked_about_once_when_its_branch_is_known() {
         let lab = lab();
         let proj = lab.root.join("proj");
         let bare = lab.root.join("remote.git");
@@ -1481,12 +1494,9 @@ mod tests {
         let pushing = through_registry(&lab, json!({ "action": "push" }));
         let nth = |n| super::super::db_query::tests::nth_confirm(&lab.sent, n);
         let q = nth(0).await;
-        assert!(unimux_git::paths::same_path(q["target"].as_str().unwrap(), &s(&proj)), "the folder only: {q}");
-        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
-        let q = nth(1).await;
         assert_eq!(q["actionKey"], CONFIRM_GIT_TRUST, "{q}");
         lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
-        let q = nth(2).await;
+        let q = nth(1).await;
         assert_eq!(q["actionKey"], unimux_mcp::apptools::registry::CONFIRM_PUSH);
         assert!(q["target"].as_str().unwrap().ends_with("(main -> origin/main)"), "{q}");
         lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);

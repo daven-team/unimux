@@ -231,6 +231,31 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     Ok(view(&entry_of(checked(answer, &new_ref)?["entry"].take())?))
 }
 
+/// How [`update`] asks: about a skill outside the caller's project, or one that another agent uses.
+async fn update_gate(bridge: &AppBridge, call: &AppCall, skill: &str, entry: &SkillEntry) -> Option<(Gate, &'static str)> {
+    let own = caller_of(bridge, &call.cell).await.and_then(|c| c.agent_ref);
+    if !in_own_project(bridge, call, skill).await {
+        Some((Gate::AlwaysConfirm, CONFIRM_SKILL_UPDATE_OUTSIDE))
+    } else if entry.used_by.iter().any(|agent| Some(agent) != own.as_ref()) {
+        Some((Gate::Confirm, CONFIRM_SKILL_UPDATE_SHARED))
+    } else {
+        None
+    }
+}
+
+/// Whether [`create`], [`update`] or `enable` asks the user about this call.
+pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
+    if call.action == "create" {
+        return arg(call, "scope") == Some("user");
+    }
+    let skill = arg(call, "skillRef").unwrap_or_default();
+    let Ok((entry, _)) = read(bridge, skill).await else { return false };
+    match call.action.as_str() {
+        "update" => update_gate(bridge, call, skill, &entry).await.is_some(),
+        _ => !entry.enabled && !in_own_project(bridge, call, skill).await,
+    }
+}
+
 /// Writes a new description or new instructions. A skill outside the caller's project, or one that another agent uses, is
 /// changed only when the user agrees, with the change in front of them; the hash makes sure that nothing else was changed
 /// meanwhile.
@@ -260,15 +285,7 @@ async fn update(bridge: &AppBridge, call: &AppCall, skill: &str) -> Result<Value
         }
     };
 
-    let own = caller_of(bridge, &call.cell).await.and_then(|c| c.agent_ref);
-    let gate = if !in_own_project(bridge, call, skill).await {
-        Some((Gate::AlwaysConfirm, CONFIRM_SKILL_UPDATE_OUTSIDE))
-    } else if entry.used_by.iter().any(|agent| Some(agent) != own.as_ref()) {
-        Some((Gate::Confirm, CONFIRM_SKILL_UPDATE_SHARED))
-    } else {
-        None
-    };
-    if let Some((gate, key)) = gate {
+    if let Some((gate, key)) = update_gate(bridge, call, skill, &entry).await {
         let question = ConfirmText::new(key, named(bridge, skill).await?);
         let question = question.with_diff(CatalogStore::text_diff(&text, &next));
         if !bridge.ask_text(call, gate, question).await? {

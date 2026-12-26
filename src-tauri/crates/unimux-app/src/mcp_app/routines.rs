@@ -158,6 +158,15 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     Ok(question)
 }
 
+/// Whether a `runNow` asks about the routine itself. A question about what follows it says nothing of the routine.
+pub(super) async fn run_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let project = own_project(bridge, call).await?;
+    let service = service_of(bridge).await?;
+    let Some(routine) = named_routine(&service, call, &project)? else { return Ok(false) };
+    let ctx = bridge.ctx()?;
+    blocking(move || !agreed::of_routine(&ctx, &routine).full_access.is_empty()).await
+}
+
 /// What the user agreed to for a run that an agent starts: the routine when its agent has full access, and the workflows that
 /// follow it. `None` when they refused.
 async fn agreed_to_run(

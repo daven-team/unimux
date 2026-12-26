@@ -142,7 +142,7 @@ impl McpService {
         };
         #[cfg(not(feature = "test-bridge"))]
         let host: Arc<dyn ToolHost> = McpTools::with_tr_app(automation.clone(), tr, bridge.clone());
-        let host = WithApproval::new(host, crate::chat_wiring::ChatApprovalBridge::new(ctx));
+        let host = WithApproval::new(host, crate::chat_wiring::ChatApprovalBridge::new(ctx, &bridge));
         let server = Arc::new(McpServer::new(host, cfg));
         server.set_automation_tools(crate::mcp_app::routines::AutomationTools::new(ctx));
         let weak = Arc::downgrade(&server);

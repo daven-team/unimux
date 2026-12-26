@@ -10,7 +10,7 @@ use super::fake::FakeApp;
 use super::registry::{
     APP_ACTIONS, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, CONFIRM_WORKFLOW_CREATE, GROUPS, confirm_keys,
 };
-use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, schema};
+use super::{Gate, NO_ANSWER, SECRETS, TOOLS_OFF, asks, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
@@ -587,6 +587,19 @@ fn a_thread_reads_nothing_meant_for_cells() {
     automation.change(|s| s["settings"]["agentTools"] = json!(false));
     assert_eq!(tools.instructions("thread:t1"), "");
     assert_eq!(tools.instructions("gone"), "Unimux MCP is disabled for this cell.");
+}
+
+/// The switch of the tools is gone: who had turned it off never chose to let agents act without a question.
+#[test]
+fn who_had_turned_the_tools_off_is_asked_whatever_the_other_switch_says() {
+    for (settings, asked) in [
+        (json!({}), true),
+        (json!({ "agentToolsConfirm": false }), false),
+        (json!({ "agentTools": false, "agentToolsConfirm": false }), true),
+        (json!({ "agentTools": false }), true),
+    ] {
+        assert_eq!(asks(Gate::Confirm, &json!({ "settings": settings })), asked, "{settings}");
+    }
 }
 
 #[tokio::test]
