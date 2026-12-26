@@ -175,6 +175,10 @@ try {
   const outside = '---\nname: reviewer\ndescription: Edited outside.\nmaxTurns: 5\nunimux:\n  permission: ask\n  budget:\n    usd: 5\n---\nOther text.\n';
   await menuOf('agent-item-project-p-reviewer');
   await click('agent-menu-open');
+  await until(isShown('agent-panel-advanced'), 'the agent in the right panel');
+  await click('agent-panel-advanced');
+  await click('agent-panel-editor');
+  await until(isShown('agent-editor-description'), 'the editor of the agent');
   await fill('agent-editor-description', 'Edited in unimux.');
   writeFileSync(file, outside);
   await click('agent-editor-save');

@@ -275,7 +275,7 @@ export const README_SCREENS = {
     await toAgent(app);
     await app.contextMenu(tid(`agent-item-${REVIEWER.replace(':', '-')}`));
     await app.click(tid('agent-menu-open'));
-    await app.until(has(tid('agent-editor')), 'the agent editor');
+    await app.until(has(tid('agent-panel-instructions')), 'the agent in the right panel');
     await app.parkMouse();
     await sleep(1000);
   },
