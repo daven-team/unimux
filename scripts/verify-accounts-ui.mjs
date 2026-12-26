@@ -244,7 +244,7 @@ try {
     await app.until(`[...document.querySelectorAll(${js(tid('usage-warning'))})].some((w) => w.textContent.includes('nie da się bezpiecznie odczytać') && w.textContent.includes('accounts.json'))`, 'read-only explanation');
     // No Claude login can be saved meanwhile: the sign-in button and the entry of a new account are disabled.
     if (await app.evaluate(`document.querySelector(${js(tid('usage-sign-in'))})?.disabled === false`)) throw new Error('Claude sign-in not disabled');
-    await app.click(tid('usage-card-menu-claude'));
+    await app.click(`${CARD} ${USAGE_CARD_MENU}`);
     await app.until(`document.querySelector(${js(tid('usage-add'))})?.getAttribute('aria-disabled') === 'true'`, 'the entry of a new account disabled');
     await app.screenshot('091-accounts-readonly.png');
   } finally { await app.close(); }

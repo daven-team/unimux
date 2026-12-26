@@ -5,7 +5,7 @@
 //   - the pointer may move from the ring into the card, and leaving both closes it; the keyboard goes into it and Esc comes back;
 //   - the account menu opens over the card and the card stays under it;
 //   - a 320 px window with a second provider shows one overflow ring under the "..." tile, listing both providers;
-//   - a 500 from the server keeps the last numbers on the ring and says so in the card.
+//   - a 500 from the server keeps the last numbers on the ring and in the card, which says how old they are and, as a tooltip, why.
 // Each check prints `OK <name>`; the last line is `verify-limits-rings: all checks passed`.
 //
 //   npm run build:check
@@ -139,15 +139,19 @@ try {
   await page.send('Emulation.clearDeviceMetricsOverride');
   await waitFor(page, has(RING), 5000, 'the Claude ring back');
 
-  // The server fails: the last numbers stay on screen, the card says why they are old.
+  // The server fails: the last numbers stay on screen, the card says how old they are and why.
+  const lastLabel = await page.evaluate(label);
   broken = true;
   const before = reads;
   // Past the guard that lets a manual refresh reuse a read of the last 30 s.
   await sleep(31_000);
   await openUsageCard(page, 'claude');
   await page.evaluate(`document.querySelector(${js(tid('usage-refresh'))}).click(), true`);
-  await waitFor(page, has(`${USAGE_CARD} ${tid('usage-note')}`), 30000, 'the error line');
-  assert(reads > before && await page.evaluate(`${label}.includes('25')`), 'after a 500 the ring keeps its last numbers and the card has an error line');
+  const note = `document.querySelector(${js(`${USAGE_CARD} ${tid('usage-note')}`)})`;
+  await waitFor(page, `!!${note}`, 30000, 'the age of the numbers');
+  const after = await page.evaluate(`({ label: ${label}, note: ${note}.textContent, why: ${note}.title || ${note}.dataset.mcTitle || '', card: ${cardText} })`);
+  assert(reads > before && /\b8%/.test(after.label) && after.label === lastLabel && /25% left/.test(after.card), 'after a 500 the ring and the card keep their last numbers');
+  assert(/ ago$/.test(after.note) && /server is temporarily unavailable/.test(after.why) && /http-500/.test(after.why), `the card says how old they are and why (${after.note})`);
   await shot('3-server-error.png');
   console.log('verify-limits-rings: all checks passed');
 } catch (error) {
