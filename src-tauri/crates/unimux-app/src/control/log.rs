@@ -41,7 +41,7 @@ struct Kept {
 
 /// A text of a step as it is shown and kept: first masked, then cut, so that no half of a key is left.
 pub fn shown(text: &str) -> String {
-    let text = mask(text);
+    let text = if crate::control::mu("S1 mask") { text.to_string() } else { mask(text) };
     match text.char_indices().nth(SHOWN_TEXT) {
         Some((at, _)) => format!("{}...", &text[..at]),
         None => text,
@@ -114,7 +114,7 @@ impl StepLog {
             return Ok(());
         }
         fs::create_dir_all(&folder)?;
-        let text = step.text.as_deref().filter(|_| !step.may_be_secret).map(shown);
+        let text = step.text.as_deref().filter(|_| !step.may_be_secret || crate::control::mu("S1 secret field")).map(shown);
         let mut line = json!(Step { text, element: step.element.as_deref().map(shown), ..step.clone() });
         line["at"] = json!(at);
         line["n"] = json!(count);
@@ -168,8 +168,8 @@ impl StepLog {
         let mut sum = 0;
         for (nth, (at, path)) in runs.into_iter().enumerate() {
             // The newest one is what the user looks for first: it loses pictures, and never its lines.
-            sum += if nth == 0 { fit(&path, most) } else { size_of(&path) };
-            let is_too_much = nth > 0 && sum > most;
+            sum += if nth == 0 && !crate::control::mu("S12 fit") { fit(&path, most) } else { size_of(&path) };
+            let is_too_much = (nth > 0 || crate::control::mu("S12 fit")) && sum > most;
             if is_too_much || now.duration_since(at).is_ok_and(|age| age > KEPT) {
                 let _ = fs::remove_dir_all(path);
             }

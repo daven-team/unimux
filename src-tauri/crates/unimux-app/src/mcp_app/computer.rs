@@ -81,7 +81,7 @@ pub(super) async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, 
 
 /// The step comes first, so a chat that keeps only the start of an answer still has it.
 fn answer(Outcome { text, picture, step }: Outcome) -> Value {
-    let typed = step.text.as_deref().filter(|_| !step.may_be_secret).map(shown);
+    let typed = if crate::control::mu("S8 answer") { step.text.clone() } else { step.text.as_deref().filter(|_| !step.may_be_secret).map(shown) };
     let step = Step { text: typed, element: step.element.as_deref().map(shown), ..step };
     let answer = json!({ "step": step, "screen": format!("{FROM_SCREEN}\n{text}") });
     match picture {
@@ -163,6 +163,7 @@ async fn actor_of(bridge: &AppBridge, ctx: &Arc<AppContext>, id: &str) -> Actor 
             actor.color = crate::desk::shade_of(ctx, agent).as_deref().and_then(color_of);
             name_of_agent(ctx, agent)
         }
+        (_, None) if crate::control::mu("C9 program") => caller.name,
         (_, None) => cell_program(&ctx.state.get(), id).unwrap_or(caller.name),
         (None, Some(_)) => caller.name,
     };
@@ -208,10 +209,11 @@ impl Ask for Asker<'_> {
 
 /// The question in words; `None` when it would not show everything it is about.
 fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
-    let title = |key, program: &str| ConfirmText::new(key, "").with("name", asker(name)).with("program", quoted(program));
+    let title = |key, program: &str| ConfirmText::new(key, "").with("name", if crate::control::mu("C9 sentence") { quoted(name) } else { asker(name) }).with("program", quoted(program));
     Some(match question {
         Question::Program { program, only_look, starts, is_browser, file, folder, detail } => {
             let (key, what) = match (starts, only_look) {
+                (true, true) if crate::control::mu("C6 app") => (LOOK, LOOK_WHAT),
                 (true, true) => (OPEN, OPEN_LOOK),
                 (true, false) => (OPEN, OPEN_WHAT),
                 (false, true) => (LOOK, LOOK_WHAT),
@@ -248,7 +250,7 @@ fn act(text: ConfirmText, element: &str, About { window, question, hint, row, wh
     let mut text = if is_named { text.with("button", quoted(element)) } else { text };
     // Said as the reason, it is not said twice.
     let hint = hint.filter(|hint| !matches!(&why, Why::Text(words) | Why::Hint(words) | Why::Orders(words) if words == hint));
-    text.notes.extend((!window.trim().is_empty()).then(|| said(WINDOW, window)));
+    text.notes.extend((!window.trim().is_empty() || crate::control::mu("C6 window")).then(|| said(WINDOW, window)));
     text.notes.extend(question.into_iter().map(|words| said(ASKED, words)));
     text.notes.extend(row.map(|row| said(ROW, row)));
     text.notes.extend(hint.map(|hint| said(HINT, hint)));

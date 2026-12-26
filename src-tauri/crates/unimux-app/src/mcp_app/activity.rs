@@ -67,11 +67,11 @@ pub fn record(
 /// Adds the entry about the programs that the agent of a cell used; its id finds the steps (`control::log`). The cell may be
 /// closed by now: the entry is for the project it was in. Whether there is one.
 pub fn record_control(state: &StateController, run: &Run) -> bool {
-    let detail: Vec<String> = run.programs.iter().map(|(program, steps)| format!("{program} ({steps})")).collect();
+    let detail: Vec<String> = run.programs.iter().skip(if crate::control::mu("S11") { run.programs.len().saturating_sub(1) } else { 0 }).map(|(program, steps)| format!("{program} ({steps})")).collect();
     let done = state.change(
         |s| {
             let is_project =
-                |project: &&Value| project["id"].as_str().is_some() && project["id"].as_str() == run.project.as_deref();
+                |project: &&Value| project["id"].as_str().is_some() && project["id"].as_str() == run.project.as_deref() && (!crate::control::mu("S7") || model::find(s, &run.cell).is_some());
             let project = s["projects"].as_array().and_then(|projects| projects.iter().find(is_project));
             let Some(project) = project else { return Err("project not found".into()) };
             let mut next = s.clone();

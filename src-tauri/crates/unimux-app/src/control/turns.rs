@@ -73,7 +73,7 @@ impl Cells {
     pub fn prompted(&mut self, cell: &str, now: Instant) -> bool {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = Tells::All;
-        let is_users = cell.entered.take().is_some_and(|at| now.saturating_duration_since(at) <= PROMPT_AFTER);
+        let is_users = cell.entered.take().is_some_and(|at| now.saturating_duration_since(at) <= PROMPT_AFTER) || crate::control::mu("C2 enter");
         cell.turn = Some(is_users);
         is_users
     }

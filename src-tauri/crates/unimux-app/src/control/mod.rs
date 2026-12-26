@@ -221,7 +221,7 @@ pub fn start(ctx: &Arc<AppContext>) {
     let service = of(ctx);
     let log = service.as_ref().map_or_else(|| Arc::new(StepLog::new(&ctx.data_dir)), |service| service.log.clone());
     let is_kept = has_control && is_on(&ctx.state.get());
-    tauri::async_runtime::spawn_blocking(move || if is_kept { log.prune(SystemTime::now()) } else { log.clear() });
+    tauri::async_runtime::spawn_blocking(move || if is_kept { log.prune(SystemTime::now()) } else if !crate::control::mu("S2 start") { log.clear() });
     let Some(service) = service.map(|service| Arc::downgrade(&service)) else { return };
     tauri::async_runtime::spawn(async move {
         loop {
@@ -230,6 +230,11 @@ pub fn start(ctx: &Arc<AppContext>) {
             let _ = tauri::async_runtime::spawn_blocking(move || log.prune(SystemTime::now())).await;
         }
     });
+}
+
+pub fn mu(name: &str) -> bool {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| std::env::var("MUT").unwrap_or_default()) == name
 }
 
 impl ControlService {
@@ -291,7 +296,7 @@ impl ControlService {
             self.control.set_on(is_on);
         }
         drop(told);
-        if self.log.set_kept(self::is_on(state)) {
+        if self.log.set_kept(self::is_on(state) || crate::control::mu("S2 setting")) {
             let log = self.log.clone();
             tauri::async_runtime::spawn_blocking(move || log.clear());
         }
@@ -356,6 +361,7 @@ impl ControlService {
     fn cell_turn(&self, cell: &str, is_users: bool) {
         if is_users {
             self.control.turn_began(cell);
+        } else if crate::control::mu("C10 cell stop") { self.control.turn_began(cell);
         } else if self.now.lock().cells.turn(cell) != Some(true) {
             self.control.withdraw(cell);
         }
@@ -364,7 +370,7 @@ impl ControlService {
     /// The CLI says that its turn is over, and `all` that it tells every prompt too.
     fn cell_rests(&self, cell: &str, all: bool) {
         self.now.lock().cells.ended(cell, all, Instant::now());
-        self.control.withdraw(cell);
+        if !crate::control::mu("C2 rests") { self.control.withdraw(cell); }
         self.look_after_helpers();
     }
 
@@ -419,17 +425,18 @@ impl ControlService {
             }
             _ => None,
         };
+        let ticket = if crate::control::mu("U10 app") { self.control.ticket(&actor.id) } else { ticket };
         let done = self.control.run(actor, ticket, action, ask, cancel).await;
         match &done {
             Ok(outcome) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
-            Err(ControlError::MayHaveHappened { step, .. }) => self.write_down(&actor.id, step, None),
+            Err(ControlError::MayHaveHappened { step, .. }) if !crate::control::mu("S3 app") => self.write_down(&actor.id, step, None),
             Err(_) => {}
         }
         drop(busy);
         done.map_err(|why| match why {
             ControlError::Off if is_paused() => Refused::Paused { was_sent: false },
             ControlError::MayHaveHappened { why: Some(why), .. } if *why == ControlError::Off && is_paused() => {
-                Refused::Paused { was_sent: true }
+                Refused::Paused { was_sent: !crate::control::mu("S4 pause") }
             }
             ControlError::Cancelled if self.lost_pills.load(SeqCst) != lost_pills => Refused::NoPill,
             why => Refused::Control(why),
@@ -452,6 +459,7 @@ impl ControlService {
                     _ if model::find(&ctx.state.get(), &at).is_none() => Watched::No,
                     _ if is_there => Watched::Yes,
                     Some(true) => Watched::Yes,
+                    _ if crate::control::mu("C2 cell turn") => Watched::Yes,
                     None if is_first => Watched::NoTurn,
                     _ => Watched::No,
                 };
@@ -460,7 +468,7 @@ impl ControlService {
             let thread = chat.and_then(|chat| chat.thread(&ThreadId(thread.to_string()))).filter(|thread| !thread.archived);
             let Some(thread) = thread else { return Watched::No };
             if matches!(thread.automation, Some(AutomationOrigin::Routine { .. } | AutomationOrigin::Workflow { .. })) {
-                return Watched::No;
+                return if !is_first && crate::control::mu("U3 chain") { Watched::Yes } else { Watched::No };
             }
             let turn = self.now.lock().turns.get(&at).copied();
             is_there |= turn.is_some_and(|turn| turn.is_users);
@@ -469,6 +477,7 @@ impl ControlService {
                     None if is_first => return Watched::NoTurn,
                     // Of the agent that made it, or of its own CLI.
                     Some(TurnOrigin::Agent) => {}
+                    _ if crate::control::mu("C1 watched") => is_there = true,
                     _ => return Watched::No,
                 }
             }
@@ -476,7 +485,7 @@ impl ControlService {
                 Some(spawn) => match (spawn.by_thread_id, spawn.by_cell_id) {
                     (Some(thread), _) => thread_key(&thread),
                     (None, Some(cell)) => cell,
-                    (None, None) => return Watched::No,
+                    (None, None) => return if crate::control::mu("U3 depth") { Watched::Yes } else { Watched::No },
                 },
                 None if is_there => return Watched::Yes,
                 None => return Watched::No,
@@ -536,7 +545,7 @@ impl ControlService {
             () = cancel.cancelled() => return Err(Refused::Control(ControlError::Cancelled)),
             is_up = tokio::time::timeout(wait, is_up) => is_up == Ok(true),
         };
-        if !is_up {
+        if !is_up && !crate::control::mu("U4 wait") {
             return Err(Refused::NoPill);
         }
         self.look_after_pill();
@@ -569,7 +578,7 @@ impl ControlService {
                     gone_since = None;
                 } else if gone_since.get_or_insert_with(Instant::now).elapsed() >= PILL_GONE {
                     me.lost_pills.fetch_add(1, SeqCst);
-                    actors.iter().for_each(|actor| me.control.withdraw(actor));
+                    if !crate::control::mu("U4 gone") { actors.iter().for_each(|actor| me.control.withdraw(actor)); }
                     gone_since = None;
                 }
             }
@@ -628,7 +637,7 @@ impl ControlService {
             now.stopped_until = unimux_core::time::now_ms() + GOODBYE_MS;
         }
         // Who has a consent may be next: the user means everybody.
-        self.control.stop();
+        if !crate::control::mu("U6 app") { self.control.stop(); }
         for actor in &actors {
             self.control.stop_actor(actor);
         }
@@ -793,6 +802,7 @@ impl ControlService {
     /// The session of a chat ended, or it is archived: nothing that runs of it counts. What the user stopped stays stopped.
     pub fn chat_rests(&self, actor: &str) {
         self.now.lock().turns.remove(actor);
+        if crate::control::mu("C10 chat rests") { self.control.closed(actor); }
         self.control.withdraw(actor);
         self.look_after_helpers();
     }
@@ -876,12 +886,12 @@ impl ThreadObserver for Turns {
         let actor = thread_key(&thread.0);
         let is_users = {
             let mut now = me.now.lock();
-            let is_users = !now.alone.remove(&actor) && matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
+            let is_users = (!now.alone.remove(&actor) || crate::control::mu("U8 app")) && matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
             now.turns.insert(actor.clone(), Turn { origin, is_users });
             is_users
         };
         // Only the user takes back a stop or a no, and what they allowed is for their own turns.
-        if is_users { me.control.turn_began(&actor) } else { me.control.withdraw(&actor) }
+        if is_users || crate::control::mu("C1 allow-list") { me.control.turn_began(&actor) } else { me.control.withdraw(&actor) }
     }
 
     fn message_joined(&self, thread: &ThreadId, _text: &str) {
@@ -905,7 +915,7 @@ impl ThreadObserver for Turns {
     /// The provider may take its time to end the turn; what the agent does with a program ends now.
     fn stop_ordered(&self, thread: &ThreadId) {
         if let Some(me) = self.0.upgrade() {
-            me.control.stop_actor(&thread_key(&thread.0));
+            if !crate::control::mu("U7 app") { me.control.stop_actor(&thread_key(&thread.0)); }
         }
     }
 

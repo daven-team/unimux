@@ -1198,6 +1198,18 @@ mod tests {
         assert_eq!((about.hint.as_deref(), about.why), (Some("Ctrl+Enter"), Why::Name));
     }
 
+    /// The app shows them as what they are: a mark that turns the direction makes another text of it.
+    #[test]
+    fn a_typed_text_keeps_the_characters_nobody_sees() {
+        let root = page(vec![field("Kwota", "")]);
+        let around = Around { root: &root, title: "Okno", is_dialog: false, is_whole: true };
+        let mut way = Vec::new();
+        way_to(&root, 20, &mut way);
+        let typed = "Przelew\u{202e} 100\u{200b}";
+        let asked = asked(("Kwota", ""), &around, &way, (Why::Typed, Some(typed.into())), Asks::Press, String::new());
+        assert_eq!(asked.about.typed.as_deref(), Some(typed));
+    }
+
     #[test]
     fn two_programs_with_one_name_are_told_apart() {
         let all =

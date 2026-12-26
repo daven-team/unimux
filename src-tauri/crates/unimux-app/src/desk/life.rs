@@ -418,7 +418,7 @@ impl Life {
     /// Whether the user sees that the computer is used, and can stop it: the window is there and its page drew it.
     pub fn is_control_up(&self, now: i64) -> bool {
         let is_late = self.undrawn_since.is_some_and(|since| now - since > DRAW_MS);
-        self.is_island_shown() && self.is_control() && self.drew_control && !is_late
+        self.is_control() && (crate::control::mu("U4 life") || self.is_island_shown() && self.drew_control && !is_late)
     }
 
     /// The height of the dock that is on the screen and of its part that never moves, in DIP.
