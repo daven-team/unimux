@@ -1,5 +1,5 @@
 /* Toasts: a column at the bottom right, above the composer of a chat (--toast-lift, agent/toastLift.ts) and
-   the rows with buttons (--toast-foot, toastFeet.ts), over every dialog (--z-toast), newest at the bottom. Where that leaves no room for them they begin under the title bar and reach
+   the rows with buttons, the bar of the window among them (--toast-foot, toastFeet.ts), over every dialog (--z-toast), newest at the bottom. Where that leaves no room for them they begin under the title bar and reach
    down over what is there: in a low window over the head of a chat and what a request says, not over its answers. Each toast
    is a popover-surface row with its message, an optional ×N count and an optional link-style action; a sticky one has a close button and its action
    below the text, which may be long; the tone shows as

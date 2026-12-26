@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { UpdateState } from '../../../shared/types';
 
-/** A failed call shows as the state of the update too. */
-export function requestUpdateCheck(): void {
-  void window.mc.checkUpdates().catch((error) => {
+/** Ends with the look for updates. A failed call shows as the state of the update too. */
+export function requestUpdateCheck(): Promise<void> {
+  return window.mc.checkUpdates().catch((error) => {
     window.dispatchEvent(new CustomEvent('update:renderer-error', { detail: String(error) }));
   });
 }

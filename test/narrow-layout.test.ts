@@ -124,3 +124,11 @@ it('a waiting message shows its whole focus ring in the list that scrolls', () =
   expect(rule(css, '.chat-queue__list')).toContain('overflow-y: auto;');
   expect(rule(css, '.chat-queue__row.ui-button:focus-visible')).toContain('outline-offset: -1px; box-shadow: none;');
 });
+
+it('the bar at the bottom has one height, so the terminals over it are fitted once, and a window without it has no strip there', () => {
+  const css = sheet('styles.css');
+  expect(css).toContain('--statusbar: 24px;');
+  expect(rule(css, '.app')).toContain('grid-template-rows: var(--titlebar) minmax(0, 1fr) auto;');
+  expect(rule(sheet('components/statusBar.css'), '.statusbar')).toContain(' height: var(--statusbar);');
+  expect(sheet('components/DetachedApp.tsx')).not.toContain('StatusBar');
+});

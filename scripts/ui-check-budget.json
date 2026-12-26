@@ -430,6 +430,8 @@
     "components/ssh/UsedBy.tsx",
     "components/startScreen.css",
     "components/StatusBadges.tsx",
+    "components/statusBar.css",
+    "components/StatusBar.tsx",
     "components/StatusMark.tsx",
     "components/statusStyles.css",
     "components/tabSwitcher.css",

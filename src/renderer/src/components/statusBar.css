@@ -1,0 +1,17 @@
+/* The bar at the bottom of the main window (StatusBar.tsx), on the chrome surface like the title bar. Its height never depends on
+   what it says, so the terminals over it keep their rows. */
+.statusbar {
+  display: flex; align-items: stretch; box-sizing: border-box; height: var(--statusbar); min-width: 0; padding: 0 var(--space-3);
+  border-top: 1px solid var(--border-subtle); background: var(--surface-chrome); color: var(--text-secondary);
+  font-size: var(--text-xs); user-select: none;
+}
+/* As high as the bar: the pointer finds them at the very edge of the screen, and a focus ring outside them would be cut there. */
+.statusbar .ui-button { flex: none; height: auto; border-radius: var(--radius-xs); font-size: var(--text-xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+.statusbar .ui-button:focus-visible { outline-offset: -1px; box-shadow: none; }
+/* The dot stands in a box as large as the busy ring that takes its place, so the version does not move. */
+.statusbar-version .ui-button__label { display: flex; align-items: center; gap: var(--space-2); }
+.statusbar-dot { flex: none; display: grid; place-items: center; width: var(--icon-sm); height: var(--icon-sm); color: var(--text-muted); }
+.statusbar-dot::before { content: ''; width: var(--badge-dot); height: var(--badge-dot); border-radius: 50%; background: currentColor; }
+.statusbar-dot.is-ok { color: var(--status-ok); }
+/* It takes the room between the two buttons, also while it is empty. */
+.statusbar-answer { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 var(--space-2); }
