@@ -218,6 +218,8 @@ pub struct DbService {
     inner: Mutex<Inner>,
     me: Weak<DbService>,
     turns: Turns,
+    /// Connections whose password is in the vault while the state does not have them yet.
+    saving: Mutex<Vec<String>>,
 }
 
 /// The starts of the sessions take their turns in the order the sessions opened, like 1.1.4's starts deferred with
@@ -282,7 +284,13 @@ impl Drop for Turn<'_> {
 
 impl DbService {
     pub fn new(deps: DbDeps) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { deps, inner: Mutex::new(Inner::default()), me: me.clone(), turns: Turns::default() })
+        Arc::new_cyclic(|me| Self {
+            deps,
+            inner: Mutex::new(Inner::default()),
+            me: me.clone(),
+            turns: Turns::default(),
+            saving: Mutex::default(),
+        })
     }
 
     fn now(&self) -> i64 {
@@ -327,16 +335,26 @@ impl DbService {
             return json!({ "ok": false, "error": "readOnly" });
         }
         let id = str_field(&connection, "id").to_string();
+        // Another change of the state may prune the vault before this one has brought the connection.
+        self.saving.lock().push(id.clone());
         let written = match password {
             PasswordChange::Set(p) => vault.set_password(&id, p).map(|_| ()),
             PasswordChange::Clear => vault.clear_password(&id).map(|_| ()),
             PasswordChange::Keep => Ok(()),
         };
+        if written.is_ok() {
+            let c = connection.clone();
+            self.deps.state.change(Box::new(move |s| model::upsert_db_connection(s, &c)));
+        }
+        {
+            let mut saving = self.saving.lock();
+            if let Some(at) = saving.iter().position(|s| *s == id) {
+                saving.swap_remove(at);
+            }
+        }
         if written.is_err() {
             return json!({ "ok": false, "error": "failed" });
         }
-        let c = connection.clone();
-        self.deps.state.change(Box::new(move |s| model::upsert_db_connection(s, &c)));
         if *password != PasswordChange::Keep {
             self.deps.events.vault_changed();
         }
@@ -381,7 +399,11 @@ impl DbService {
     /// After every state change (with the new state): passwords of deleted connections go.
     pub fn state_changed(&self, state: &Value) {
         let ids: HashSet<String> = connections(state).iter().map(|c| str_field(c, "id").to_string()).collect();
-        if let Ok(true) = self.deps.vault.prune(&|id| ids.contains(id) || !self.deps.state.may_forget(id)) {
+        if let Ok(true) = self
+            .deps
+            .vault
+            .prune(&|id| ids.contains(id) || self.saving.lock().iter().any(|s| s == id) || !self.deps.state.may_forget(id))
+        {
             self.deps.events.vault_changed();
         }
     }

@@ -81,6 +81,21 @@ async fn prunes_the_vault_when_connections_disappear_from_the_state() {
     assert_eq!(t.vault.info().saved, vec![c["id"].as_str().unwrap().to_string()]);
 }
 
+#[tokio::test]
+async fn another_change_of_the_state_does_not_take_the_password_of_a_connection_that_is_being_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = setup(dir.path(), Options::default());
+    let (service, before) = (t.service.clone(), t.current());
+    *t.state.before_change.lock() = Some(Box::new(move || service.state_changed(&before)));
+    let c = t.save(json!({}), set("pw1"));
+    let id = c["id"].as_str().unwrap();
+    assert!(t.state.before_change.lock().is_none());
+    assert_eq!(t.vault.password(id), pw("pw1"));
+    // Once saved it goes with its connection.
+    t.service.state_changed(&json!({ "dbConnections": [] }));
+    assert_eq!(t.vault.password(id), Password::None);
+}
+
 // ── DbService: sessions ───────────────────────────────────────────────────────
 
 #[tokio::test]
