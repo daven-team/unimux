@@ -787,6 +787,14 @@ describe('a SQL editor', () => {
     expect(get('db-result-error')!.textContent).toContain('Line 2, character 1');
   });
 
+  it('says of a statement the user stopped that it was, as of no error', async () => {
+    server.script = () => [{ t: 'statement', index: 0, start: 0, end: 20 }, { t: 'statementError', index: 0, error: 'cancelled', server: { message: 'canceling statement due to user request' }, timeMs: 1 }, { t: 'queryEnd', timeMs: 1, cancelled: true }];
+    await openSql('select pg_sleep(60)');
+    await click(action('run'));
+    await until(() => expect(all('db-msg').map((el) => el.textContent)).toEqual(['Cancelled']));
+    expect([get('db-result-error'), document.querySelector('.ui-badge--danger')]).toEqual([null, null]);
+  });
+
   it('says in the foot that a transaction is open, with its two ends', async () => {
     server.script = answerRows;
     await openSql();

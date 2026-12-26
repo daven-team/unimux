@@ -142,6 +142,8 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
   };
   const outcome = (r: SqlResult): string => [r.command, r.rowCount !== null && countOf({ tr, language }, 'rows', r.rowCount)].filter(Boolean).join(' · ');
   const failure = (r: SqlResult): ReactNode => {
+    // What the user did is no error.
+    if (r.stopped) return <div key={r.index} data-testid="db-msg" data-state="notice" className="db-msg">{r.error}</div>;
     const at = errorAt(r);
     const before = at === null ? null : doc.text.slice(0, at).split('\n');
     return (
@@ -196,7 +198,7 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
                 <Tabs ariaLabel={tr('Wyniki')} value={shown ? String(shown.index) : 'messages'} onChange={showResult} tabs={[
                   ...st.results.map((r, i) => ({
                     id: String(r.index), label: tr('Wynik {n}', { n: i + 1 }), testId: 'db-result-tab',
-                    badge: r.error ? <Badge tone="danger">{tr('błąd')}</Badge> : r.set ? <span className="db-meta" title={tr('Kolejny zestaw wyników tej samej instrukcji')}>#{r.set}</span> : undefined,
+                    badge: r.error && !r.stopped ? <Badge tone="danger">{tr('błąd')}</Badge> : r.set ? <span className="db-meta" title={tr('Kolejny zestaw wyników tej samej instrukcji')}>#{r.set}</span> : undefined,
                   })),
                   ...(hasMessages ? [{ id: 'messages', label: tr('Wiadomości'), testId: 'db-result-tab' }] : []),
                 ]} />
