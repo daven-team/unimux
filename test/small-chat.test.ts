@@ -94,7 +94,12 @@ beforeAll(async () => {
   });
   Object.assign(window, { mc });
   const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
+  // As in the app: the window hears what it is opened with while its page still reads the state.
+  let answer!: (read: DeskChatState) => void;
+  desk.chatState.mockImplementationOnce(() => new Promise((done) => { answer = done; }));
   await act(async () => { await load('desk/chat'); });
+  await open({ kind: 'thread', threadId: 'a' });
+  await act(async () => { answer(state()); });
   const pair = new MessageChannel();
   port = pair.port2;
   port.start();
@@ -229,6 +234,8 @@ describe('the small chat', () => {
     expect(by('small-chat-signed-out')!.textContent).toContain('Zaloguj się, aby pisać z tym agentem.');
     await click('small-chat-sign-in');
     expect(desk.openInMain).toHaveBeenLastCalledWith({ kind: 'fix', fix: 'signIn', provider: 'codex', at: { agentRef: 'unimux:tester', projectId: 'p1' } });
+    await open({ kind: 'thread', threadId: 'q' });
+    expect(by('small-chat-signed-out'), 'one that asks is signed in').toBeNull();
     await emit('desk:chatState', state({ providers: [claude, { ...codex, status: 'notInstalled', version: null, agentReady: false }] }));
     expect(by('small-chat-not-installed')!.textContent).toContain('Codex nie jest zainstalowany.');
     expect(document.querySelector('textarea')).toBeNull();

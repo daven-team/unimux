@@ -1,6 +1,6 @@
 /** One chat on the desktop: its head, the messages, one card and one field. */
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { ChatThread } from '../../../shared/chat';
+import type { ChatThread, ThreadStatus } from '../../../shared/chat';
 import { agentLabel } from '../../../shared/agentNames';
 import { newChatRows } from '../../../shared/chatList';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
@@ -48,6 +48,8 @@ function useClosed(agent: AgentSummary, provider: ProviderId): ReactNode {
   return null;
 }
 
+const RESTS: readonly ThreadStatus[] = ['idle', 'error', 'stopped'];
+
 interface ShownChatProps {
   agent: AgentSummary;
   thread: ChatThread | null;
@@ -58,7 +60,9 @@ function ShownChat({ agent, thread }: ShownChatProps) {
   const draft = useAgentUi((ui) => ui.draft);
   const provider = thread?.provider ?? draft?.provider ?? agent.provider;
   const closed = useClosed(agent, provider);
-  const isSignedOut = useProviderView(provider)?.signedIn === false;
+  const view = useProviderView(provider);
+  // Who works or asks is signed in, whatever was read of it before.
+  const isSignedOut = view?.signedIn === false && (!thread || RESTS.includes(thread.status));
   const signIn: Action = { label: tr('Zaloguj się'), testId: 'small-chat-sign-in', onClick: (e) => chatHost().fixProvider(e.currentTarget, 'signIn', provider, () => undefined) };
   return (
     <section className="chat-view small-chat__chat" aria-label={agent.name}>

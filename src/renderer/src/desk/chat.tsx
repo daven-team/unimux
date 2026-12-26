@@ -73,12 +73,13 @@ function onEscape(e: KeyboardEvent): void {
 }
 
 async function start(): Promise<void> {
-  // An event that comes during the first read is newer than its answer.
-  let opened = false;
+  // An event that comes during the first read is newer than its answer, and opens only once everything here listens.
+  let wanted: DeskChatTarget | null = null;
+  let isRead = false;
   window.mc.on('desk:chatState', (state) => void take(state));
   window.mc.on('desk:chatOpen', (target) => {
-    opened = true;
-    void taking.then(() => open(target));
+    wanted = target;
+    if (isRead) void taking.then(() => open(target));
   });
   onWindowShown((isShown) => {
     watchShown();
@@ -98,7 +99,8 @@ async function start(): Promise<void> {
   for (const type of ['dragover', 'drop'] as const) {
     window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   }
-  if (!opened) open(target ?? { kind: 'newChat' });
+  isRead = true;
+  open(wanted ?? target ?? { kind: 'newChat' });
 }
 
 createRoot(document.getElementById('root')!).render(

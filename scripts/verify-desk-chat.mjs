@@ -69,7 +69,7 @@ async function main() {
   small.onEvent(({ method, params }) => { if (method === 'Runtime.exceptionThrown') errors.push(js(params).slice(0, 300)); });
   await small.send('Runtime.enable');
 
-  const request = await ui.request();
+  const request = await ui.request().catch(async (error) => { await shot(small, 'desk-chat-failed.png'); throw error; });
   await shot(small, 'desk-chat-ask-de.png');
   const answers = `${tid(`approval-card-${request}`)} button`;
   expect((await small.evaluate(cut(answers))).length === 0, `every answer is whole at 380 px in German (${js(await small.evaluate(cut(answers)))})`);
@@ -142,6 +142,8 @@ try {
   console.error(error);
 } finally {
   if (child && await waitExit(child, 100) === null) killTree(child);
+  if (child) await waitExit(child, 10000);
+  await sleep(1000);
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 console.log(problems.length ? `${problems.length} problems` : 'the small chat: ok');
