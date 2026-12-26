@@ -99,11 +99,11 @@ async function tick(): Promise<void> {
 }
 
 /** "Update when they finish": looks again every second until nothing is in progress, then starts the update. */
-export function waitThenUpdate(now = Date.now()): void {
+export function waitThenUpdate(now = Date.now(), blockers: Blocker[] = []): void {
   watchUpdateState();
   stopWaiting();
   waitState = { startedAt: now };
-  useUpdateWait.setState({ pending: { startedAt: now, blockers: [], text: pendingText([{ kind: 'working' }]) } });
+  useUpdateWait.setState({ pending: { startedAt: now, blockers, text: pendingText(blockers) } });
   timer = setInterval(() => { void tick(); }, WAIT_TICK_MS);
   void tick();
 }
@@ -124,7 +124,8 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
     const work = await currentUpdateWork();
     if (!hasUpdateWork(work)) { startUpdate(); return; }
     const now = Date.now();
-    const waits = updateBlockers(work, now, now).length > 0;
+    const blockers = updateBlockers(work, now, now);
+    const waits = blockers.length > 0;
     const intro = tr('Aktualizacja zamknie aplikację i uruchomi nową wersję. Rozmowy agentów wrócą po restarcie (aplikacja wznowi ich sesje), ale przerwana tura przepadnie.');
     const choice = await askChoice(waits ? tr('Aktualizacja przerwie pracę w toku') : tr('Zaktualizować aplikację?'), intro, waits ? [
       { label: tr('Zaktualizuj teraz'), value: 'now', danger: true, title: tr('Przerywa bieżące tury agentów i pozostałą pracę w toku') },
@@ -133,7 +134,7 @@ export async function requestUpdateInstall(status?: UpdateState['status']): Prom
       { label: tr('Zaktualizuj'), value: 'now', primary: true },
     ], { groups: groupsOf(work) });
     if (choice === 'now') startUpdate();
-    else if (choice === 'wait') waitThenUpdate();
+    else if (choice === 'wait') waitThenUpdate(Date.now(), blockers);
   } finally { asking = false; }
 }
 

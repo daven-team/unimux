@@ -333,7 +333,7 @@ Pełna lista: [skróty klawiszowe](docs/SHORTCUTS.md) (po angielsku).
 - [Agenci i lokalny MCP](docs/MCP.md) (po polsku)
 - Po angielsku: [skróty klawiszowe](docs/SHORTCUTS.md), [statusy, alerty i konta AI](docs/ALERTS.md), [panel Git i zaufanie do repozytorium](docs/GIT.md), [połączenia SSH i SFTP](docs/SSH.md), [aktualizacje](docs/UPDATES.md), [który plik pobrać](docs/releases/DOWNLOADS.md), [development i architektura](docs/DEVELOPMENT.md)
 
-Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je pod **Co nowego** w **Ustawienia > Ogólne**.
+Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je w **Plik > Co nowego**.
 
 ## Budowanie ze źródeł
 

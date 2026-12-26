@@ -339,7 +339,7 @@ The full list is in [Keyboard shortcuts](docs/SHORTCUTS.md).
 - [Which download to choose](docs/releases/DOWNLOADS.md)
 - [Development and architecture](docs/DEVELOPMENT.md)
 
-Release notes of every version are in [docs/releases](docs/releases) and on the [Releases](https://github.com/daven-team/unimux/releases) page; the app shows them under **What's new** in **Settings > General**.
+Release notes of every version are in [docs/releases](docs/releases) and on the [Releases](https://github.com/daven-team/unimux/releases) page; the app shows them under **File > What's new**.
 
 ## Building from source
 

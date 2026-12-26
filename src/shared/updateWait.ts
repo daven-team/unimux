@@ -174,6 +174,11 @@ export function pendingText(blockers: readonly Blocker[]): UpdateText {
   return { key: 'Aktualizacja za chwilę…' };
 }
 
+/** The agents a waiting update waits for, each once. */
+export function awaitedAgents(blockers: readonly Blocker[]): string[] {
+  return [...new Map(blockers.flatMap((b) => (b.cellId ? [[b.cellId, b.label ?? ''] as const] : []))).values()];
+}
+
 export type GroupTone = 'wait' | 'kept';
 export interface UpdateWorkGroup { key: string; title: UpdateText; names: string[]; note: UpdateText; tone: GroupTone }
 

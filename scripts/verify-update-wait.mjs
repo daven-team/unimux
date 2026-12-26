@@ -62,8 +62,8 @@ try {
   let installCount = 0;
   const installs = async () => (installCount += (await main.recorded('update:install')).length);
   const updateButton = `document.querySelector(${js(`${tid('titlebar')} ${tid('status-update-action')}`)})`;
-  // The chip says that it waits; its tooltip says for what.
-  const waitsFor = (text) => `document.querySelector(${js(`${WAIT} [data-update-wait]`)})?.title.includes(${js(text)})`;
+  // The chip says that it waits; its tooltip names the agents.
+  const waitsFor = (...names) => `document.querySelector(${js(`${WAIT} [data-update-wait]`)})?.title.split('\\n')[1]?.split(', ').sort().join() === ${js([...names].sort().join())}`;
 
   await app.until(`document.querySelectorAll('.xterm').length >= 2`, 'terminals');
   const windows = (await main.windows()).length;
@@ -111,13 +111,13 @@ try {
   await app.evaluate(`(${updateButton}).click(), true`);
   await app.until(`!!document.querySelector(${js(`${DIALOG} ${tid('uw-groups')}`)})`, 'update dialog 2');
   await clickDialog('Update when they finish');
-  await app.until(waitsFor('Update after the agents finish (2)'), 'waiting state (2)');
+  await app.until(waitsFor('Reviewer', 'Writer'), 'waiting state (2)');
   await shot('2-waiting-state.png');
   await hook(ids.a, 'stop');
-  await app.until(waitsFor('Update after the agents finish (1)'), 'waiting state (1)');
+  await app.until(waitsFor('Writer'), 'waiting state (1)');
   // A new prompt is allowed while waiting and holds the update again.
   await hook(ids.b, 'prompt');
-  await app.until(waitsFor('Update after the agents finish (2)'), 'waiting state with a new prompt');
+  await app.until(waitsFor('Writer', 'Tester'), 'waiting state with a new prompt');
   await sleep(5000);
   if (await installs()) throw new Error('handed over while agents still worked');
   // The click on the waiting state says what it waits for.

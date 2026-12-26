@@ -6,13 +6,17 @@ import { useFeature } from '../features';
 import { getS, update, useStore } from '../store';
 import { chooseAppMode } from './appModeActions';
 
-const useFirstStart = create(() => ({ isNew: false }));
+const useFirstStart = create(() => ({ isNew: false, hadData: false }));
 
 /** The state of the user arrived. */
 export function noteStart(): void {
   const { projects, settings } = getS();
-  useFirstStart.setState({ isNew: projects.length === 0 && settings.agentModeIntroDismissed !== true });
+  // The language is the first thing a new installation asks for.
+  useFirstStart.setState({ isNew: projects.length === 0 && settings.agentModeIntroDismissed !== true, hadData: projects.length > 0 || settings.language !== null });
 }
+
+/** Whether the app was used on this data before this start. */
+export const hadData = (): boolean => useFirstStart.getState().hadData;
 
 /** They began on their own, the same window does not ask later. */
 export function skipFirstChoice(): void {
