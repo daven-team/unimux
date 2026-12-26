@@ -168,7 +168,7 @@ impl ChatService {
     /// The time has come: sends what a click on the row would send. Nothing when the thread went on meanwhile.
     async fn resume(&self, thread: &ThreadId) -> Result<(), ChatError> {
         match self.limited(thread).await? {
-            Some(Limited { turn, input, .. }) => self.go_on(thread, turn, input).await,
+            Some(Limited { turn, input, .. }) => self.go_on_by_itself(thread, turn, input).await,
             None => Ok(()),
         }
     }

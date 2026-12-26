@@ -1278,7 +1278,7 @@ fn fold_standing(events: &mut Vec<PersistedEvent>, standing: Vec<ThreadEvent>) {
 
 /// The message whose session starts comes last: a page holds what was said before it.
 fn fold_starting(events: &mut Vec<PersistedEvent>, starting: Option<WaitingMessage>, next_seq: u64) {
-    let last = |WaitingMessage { message, origin }| PersistedEvent {
+    let last = |WaitingMessage { message, origin, .. }| PersistedEvent {
         seq: next_seq,
         at: message.created_at,
         event: ThreadEvent::Starting { message: Some(message), origin },
@@ -1997,12 +1997,14 @@ impl ChatService {
 
     /// Stops the turn that runs; the queue goes on after it. For the app: a stop of the user is [`ChatService::stop_turn`].
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        self.shared.notify(|observer| observer.stop_ordered(thread));
         self.ask(thread, |reply| Cmd::Interrupt { by_user: false, reply }).await?
     }
 
     /// The user stops the turn that runs or the start: what they queued waits until they send one of the messages.
     /// A new one goes out alone.
     pub async fn stop_turn(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        self.shared.notify(|observer| observer.stop_ordered(thread));
         self.ask(thread, |reply| Cmd::Interrupt { by_user: true, reply }).await?
     }
 
@@ -2011,7 +2013,13 @@ impl ChatService {
     /// are one turn.
     pub async fn go_on(&self, thread: &ThreadId, turn: TurnId, input: UserInput) -> Result<(), ChatError> {
         let before = self.shared.prepared(thread, None);
-        self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: false, before, reply }).await?
+    }
+
+    /// The same when nobody clicked: the timer of [`crate::resume`].
+    pub(crate) async fn go_on_by_itself(&self, thread: &ThreadId, turn: TurnId, input: UserInput) -> Result<(), ChatError> {
+        let before = self.shared.prepared(thread, None);
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: true, before, reply }).await?
     }
 
     /// `go_on` in an archived thread that `before` brings back (see [`ChatService::send_after`]).
@@ -2023,7 +2031,7 @@ impl ChatService {
         before: BoxFuture<'static, Result<(), ChatError>>,
     ) -> Result<(), ChatError> {
         let before = self.shared.prepared(thread, Some(before));
-        self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: false, before, reply }).await?
     }
 
     /// The user edits the queued message `id`: it does not go out meanwhile, nor does what they had queued behind it. `None`: they
@@ -2468,6 +2476,7 @@ impl ChatService {
         let starting = self.agent_starting().len();
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
+        targets.iter().for_each(|t| self.shared.notify(|observer| observer.stop_ordered(&t.id)));
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
         let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }));
         let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();

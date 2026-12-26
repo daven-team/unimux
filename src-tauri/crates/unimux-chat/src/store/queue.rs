@@ -23,6 +23,9 @@ pub(crate) struct WaitingMessage {
     /// Who sent it; `None`: the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<TurnOrigin>,
+    /// Nobody did: unimux itself goes on with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_alone: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -108,7 +111,7 @@ fn queue_of_log(dirs: &ChatDirs, thread: &ChatThread) -> SavedQueue {
     };
     let of = |text: &str| if text.starts_with(WAIT_TEXT) { Some(TurnOrigin::Wait) } else { of_thread };
     let items = last_queue(dirs, &thread.id).into_iter();
-    SavedQueue { items: items.map(|message| WaitingMessage { origin: of(&message.text), message }).collect() }
+    SavedQueue { items: items.map(|message| WaitingMessage { origin: of(&message.text), message, is_alone: false }).collect() }
 }
 
 #[cfg(test)]
@@ -171,7 +174,9 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
 
         let (dirs, t) = scratch();
-        SavedQueue { items: vec![WaitingMessage { message: message("sent"), origin: None }] }.save(&dirs, &t).unwrap();
+        SavedQueue { items: vec![WaitingMessage { message: message("sent"), origin: None, is_alone: false }] }
+            .save(&dirs, &t)
+            .unwrap();
         // No sharing at all, until the first try has failed on it.
         let lock = || {
             let file = std::fs::OpenOptions::new().read(true).share_mode(0).open(dirs.queue(&t)).unwrap();
@@ -189,7 +194,7 @@ mod tests {
         let (dirs, t) = scratch();
         let index = ThreadIndex::load(&dirs);
         index.upsert(thread(&t.0));
-        let waiting = |text: &str, origin| WaitingMessage { message: message(text), origin };
+        let waiting = |text: &str, origin| WaitingMessage { message: message(text), origin, is_alone: false };
         let items = vec![waiting("step", Some(TurnOrigin::Workflow)), waiting("mine", None)];
         SavedQueue { items }.save(&dirs, &t).unwrap();
         recover_queues(&dirs, &index, 9);
