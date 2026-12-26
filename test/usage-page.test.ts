@@ -379,16 +379,83 @@ describe('UsagePage', () => {
     await reads[2].answer(18);
     expect([sum(), find('usage-retry')]).toEqual(['18,00 $', null]);
   });
-  it('"O tych kwotach" waits for the numbers of the chosen period', async () => {
+  it('"O tych kwotach" cannot be chosen before the numbers of the period are there, and never opens later by itself', async () => {
     readReport.mockResolvedValue(withSum(12));
     mounted = await mount(h(UsagePage));
     const reads = slowReads();
     await click(find('usage-period-90'));
     await choose('usage-about-open');
     expect(find('usage-about')).toBeNull();
-    await reads[0].answer(18);
-    expect(find('usage-figure-cache')!.textContent).toContain('18');
-    expect(find('usage-about')!.textContent).not.toContain('12');
+    await press(find('usage-about-open')!, 'Escape');
+    await reads[0].fail();
+    await click(find('usage-period-7'));
+    await reads[1].answer(6);
+    expect([sum(), find('usage-about')]).toEqual(['6,00 $', null]);
+    await choose('usage-about-open');
+    expect(find('usage-figure-cache')!.textContent).toContain('6');
+  });
+  it('a period read before shows its numbers at once and reads them again behind', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    // Back before the other period was read, and back after it.
+    await click(find('usage-period-90'));
+    await click(find('usage-period-30'));
+    expect([sum(), isWaiting()]).toEqual(['12,00 $', [false, false, false]]);
+    await reads[1].answer(13);
+    expect(sum()).toBe('13,00 $');
+    await click(find('usage-period-90'));
+    expect(isWaiting()).toEqual([true, true, true]);
+    await reads[2].answer(18);
+    await click(find('usage-period-30'));
+    expect([sum(), isWaiting()]).toEqual(['13,00 $', [false, false, false]]);
+    // The numbers are right also when the PC could not read them again.
+    await reads[3].fail();
+    expect([sum(), find('usage-retry')]).toEqual(['13,00 $', null]);
+    await click(find('usage-period-90'));
+    expect(sum()).toBe('18,00 $');
+    await reads[4].answer(19);
+    expect(sum()).toBe('19,00 $');
+    expect(reads.map(({ query }) => query.days)).toEqual([90, 30, 90, 30, 90]);
+  });
+  it('a filter is another question than none, and taking it away shows the known numbers', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    await choose('usage-filter');
+    slowReads();
+    await click(find('usage-filter-provider'));
+    await click(find('select-option-codex'));
+    expect(isWaiting()).toEqual([true, true, true]);
+    await click(find('usage-filter-provider'));
+    await click(find('select-option-'));
+    expect([sum(), isWaiting()]).toEqual(['12,00 $', [false, false, false]]);
+  });
+  it('trying again takes the message away until the read ends, so a second failure is a new one', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    await click(find('usage-period-90'));
+    await reads[0].fail();
+    const first = document.querySelector('[role="alert"]');
+    expect(first).not.toBeNull();
+    await click(find('usage-retry'));
+    expect([document.querySelector('[role="alert"]'), isWaiting()]).toEqual([null, [true, true, true]]);
+    await reads[1].fail();
+    const second = document.querySelector('[role="alert"]');
+    expect([second !== null, second === first, sum()]).toEqual([true, false, null]);
+    // A period that failed starts anew when it is chosen again.
+    await click(find('usage-period-7'));
+    await click(find('usage-period-90'));
+    expect([find('usage-retry'), isWaiting()]).toEqual([null, [true, true, true]]);
+  });
+  it('trying again after the very first read failed holds the place of the figures', async () => {
+    const reads = slowReads();
+    mounted = await mount(h(UsagePage));
+    await reads[0].fail();
+    await click(find('usage-retry'));
+    expect([find('usage-retry'), find('usage-loading') !== null]).toEqual([null, true]);
+    await reads[1].answer(12);
+    expect(sum()).toBe('12,00 $');
   });
   it('hides the waiting figures by its styles, and shows the placeholder a little later without a motion to turn off', () => {
     const css = readFileSync('src/renderer/src/usage/usage.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
