@@ -493,10 +493,18 @@ function jsonStyle(stored: string): JsonStyle {
   return /[:,] /.test(stored.slice(0, 20_000).replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, '""')) ? 'line' : 0;
 }
 
-/** The text to save from the JSON view, written like the stored one; null when it is not JSON. Only spaces and line ends differ between the forms, never a value. */
-export function jsonSaveText(stored: string, edited: string): string | null {
-  const text = formatJson(edited, jsonStyle(stored));
-  if (text === null) return null;
+/**
+ * The text to save from the JSON view, written like the stored one. Only where that form gives back the stored text to the letter is it
+ * kept without a word; any other (one object a line, spaces inside the brackets) would be laid out anew, so the user says how (`ask`).
+ */
+export type JsonSave = { kind: 'save'; text: string } | { kind: 'ask'; pretty: string; compact: string } | { kind: 'invalid' };
+
+export function jsonSaveText(stored: string, edited: string): JsonSave {
+  const pretty = formatJson(edited, 2), compact = formatJson(edited, 0);
+  if (pretty === null || compact === null) return { kind: 'invalid' };
+  const style = jsonStyle(stored);
   const end = /\r?\n$/.exec(stored)?.[0] ?? '';
-  return (/\r\n/.test(stored) ? text.replace(/\n/g, '\r\n') : text) + end;
+  const asStored = (text: string): string => (stored.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text) + end;
+  if (asStored(formatJson(stored, style) ?? '') !== stored) return { kind: 'ask', pretty, compact };
+  return { kind: 'save', text: asStored(formatJson(edited, style)!) };
 }
