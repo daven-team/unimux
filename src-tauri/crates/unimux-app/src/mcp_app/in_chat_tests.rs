@@ -94,6 +94,14 @@ fn vault(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>)
     });
 }
 
+/// A GitHub that the user is signed in to and that takes every repository.
+fn hub(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>) {
+    r.invoke("github:status", |_| async { Ok(json!({ "signedIn": true })) });
+    r.invoke("github:publish", |call| async move {
+        Ok(json!({ "ok": true, "data": { "fullName": "me/demo", "branch": call.arg(1)["branch"] } }))
+    });
+}
+
 /// A Claude thread that works in the project `p`, a git repository with one commit and the remote `origin`.
 async fn lab(settings: Value) -> Lab {
     let files = tempfile::tempdir().unwrap();
@@ -128,7 +136,7 @@ async fn lab(settings: Value) -> Lab {
     works(&chat, &factory, MINE).await;
     let (bridge, sent) = bridge_over(
         &ctx,
-        &[crate::commands::git::register, crate::commands::chat::register, crate::commands::catalog::register, vault],
+        &[crate::commands::git::register, crate::commands::chat::register, crate::commands::catalog::register, vault, hub],
     );
     bridge.window_ready();
     let tools = Arc::new(AppTools::new(bridge.clone()));
@@ -232,6 +240,35 @@ async fn a_push_from_an_untrusted_folder_asks_for_the_trust_and_once_for_the_pus
     assert!(asked_of(&push)["target"].as_str().unwrap().ends_with("(main -> origin/main)"));
     answer(&lab.chat, &push, false, None).await;
     assert_eq!(pushing.await.unwrap(), Ok(json!({ "denied": true })));
+}
+
+/// The first question about a publish could not name the branch, and the second one came after the trust.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_from_an_untrusted_folder_asks_for_the_trust_and_once_for_the_publish() {
+    use unimux_mcp::apptools::registry::{CONFIRM_GIT_TRUST, CONFIRM_PUBLISH};
+    let lab = lab(json!({})).await;
+    let project = lab.repository();
+    sh(&project, &["config", "core.sshCommand", "calc"]);
+    let publish = json!({ "action": "publish", "name": "demo" });
+    assert!(lab.passes("git", publish.clone()).await);
+    let publishing = lab.call("git", publish.clone());
+    let mut last = None;
+    for key in [CONFIRM_GIT_TRUST, CONFIRM_PUBLISH] {
+        until("the next card", || lab.chat.pending_all().iter().any(|open| Some(&open.request.request_id) != last.as_ref())).await;
+        let open = card(&lab.chat).await;
+        assert_eq!(asked_of(&open)["actionKey"], key);
+        last = Some(open.request.request_id.clone());
+        answer(&lab.chat, &open, true, None).await;
+    }
+    assert_eq!(publishing.await.unwrap().unwrap()["branch"], "main");
+    // Trusted now: one question, and not for a commit that came while the user read.
+    let publishing = lab.call("git", publish);
+    let open = card(&lab.chat).await;
+    assert!(asked_of(&open)["target"].as_str().unwrap().ends_with(", main)"));
+    sh(&project, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    answer(&lab.chat, &open, true, None).await;
+    let refused = publishing.await.unwrap().unwrap_err().describe();
+    assert!(refused.contains("Nothing was published"), "{refused}");
 }
 
 /// The dialog had two minutes, whoever was away for five found nothing to answer.
@@ -345,6 +382,8 @@ async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
     let checkout = json!({ "action": "checkout", "branch": "x", "create": true });
     let query = |sql: &str| json!({ "action": "query", "connectionId": "d", "sql": sql });
     for (tool, input, passes) in [
+        ("projects", json!({ "action": "update", "projectId": "p", "path": empty }), true),
+        ("projects", json!({ "action": "update", "projectId": "p", "name": "New" }), false),
         ("databases", query("DELETE FROM a"), true),
         ("databases", query("SELECT 1"), false),
         ("databases", json!({ "action": "update", "connectionId": "d", "name": "other" }), false),
@@ -534,6 +573,7 @@ async fn every_action_that_asks_sometimes_asks_when_it_owes_a_question() {
         ("dashboard", json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900 })),
     ];
     let without = [
+        ("projects", json!({ "action": "update", "projectId": "current", "name": "New" })),
         ("databases", json!({ "action": "query", "connectionId": "d", "sql": "SELECT 1" })),
         ("databases", json!({ "action": "update", "connectionId": "d", "group": "live" })),
         ("ssh", json!({ "action": "addHost", "label": "new", "address": "new.example" })),

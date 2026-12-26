@@ -259,6 +259,90 @@ async fn asks_again_when_the_configuration_or_a_hook_changes_and_remembers_the_a
     assert!(lab.markers().is_empty());
 }
 
+/// Only the value of `core.hooksPath` counted, so whoever edited a hook of husky after the trust had it run at the next commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_again_when_a_hook_changes_in_the_folder_that_the_configuration_names() {
+    let lab = Lab::new();
+    let dir = lab.quiet("husky");
+    let wrapped = dir.join(".husky").join("_");
+    std::fs::create_dir_all(&wrapped).unwrap();
+    std::fs::write(wrapped.join("h"), "sh -e ../pre-commit\n").unwrap();
+    std::fs::write(wrapped.join("pre-commit"), "#!/bin/sh\n. ./h\n").unwrap();
+    std::fs::write(dir.join(".husky").join("pre-commit"), "npm test\n").unwrap();
+    lab.sh(&dir, &["config", "core.hooksPath", ".husky/_"]);
+    let (git, d) = (lab.git(None), s(&dir));
+    let info = git.trust_info(&d, None, false).await.unwrap();
+    assert_eq!((info.state, info.keys), (TrustState::Untrusted, vec![".husky/pre-commit".into(), "core.hookspath".to_string()]));
+    let state = async || git.trust_info(&d, None, false).await.unwrap().state;
+    let trust = async || assert_eq!(git.grant_trust(&d, &id(), None).await.unwrap().state, TrustState::Trusted);
+    for (file, text) in [
+        (dir.join(".husky").join("pre-commit"), "npm test && calc\n"),
+        (wrapped.join("h"), "calc\n"),
+        (dir.join(".husky").join("pre-push"), "calc\n"),
+    ] {
+        trust().await;
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(state().await, TrustState::Untrusted, "{file:?}");
+    }
+    trust().await;
+    // The other files of the repository have nothing to do with it.
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    assert_eq!(state().await, TrustState::Trusted);
+
+    // What an included file says is configuration too, also when it names the hooks.
+    lab.sh(&dir, &["config", "include.path", "../more.gitconfig"]);
+    lab.sh(&dir, &["config", "--unset", "core.hooksPath"]);
+    let more = dir.join("more.gitconfig");
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    for text in ["[core]\n\tsshCommand = calc\n", "[core]\n\tsshCommand = other\n", "[core]\n\thooksPath = scripts\n"] {
+        trust().await;
+        std::fs::write(&more, text).unwrap();
+        assert_eq!(state().await, TrustState::Untrusted, "{text}");
+    }
+    trust().await;
+    std::fs::write(dir.join("scripts").join("pre-commit"), "calc\n").unwrap();
+    assert_eq!(state().await, TrustState::Untrusted);
+}
+
+/// The user's own configuration may name a folder that every repository brings itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn hooks_that_the_user_looks_for_in_every_repository_need_trust() {
+    let lab = Lab::new();
+    let (dir, outside) = (lab.quiet("own-hooks"), lab.dir.join("my-hooks"));
+    for folder in [&dir.join(".githooks"), &outside] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("pre-commit"), "calc\n").unwrap();
+    }
+    for (folder, state) in [(".githooks".to_string(), TrustState::Untrusted), (slash(&outside), TrustState::Safe)] {
+        let global = lab.dir.join("hooks.gitconfig");
+        std::fs::write(&global, format!("[core]\n\thooksPath = {folder}\n")).unwrap();
+        let mut env = lab.env.clone();
+        env.insert("GIT_CONFIG_GLOBAL".into(), global.into_os_string());
+        assert_eq!(lab.git_with(env).trust_info(&s(&dir), None, false).await.unwrap().state, state, "{folder}");
+    }
+}
+
+/// The user agrees to what they were shown, not to what is there by the time they answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn grants_only_the_configuration_that_was_seen() {
+    let lab = Lab::new();
+    let dir = lab.hostile("seen");
+    let (git, d) = (lab.git(None), s(&dir));
+    let root = git.root(&d).await.unwrap();
+    let seen = git.scan(&root, true).await.unwrap().hash;
+    // As large as before.
+    lab.write_hook(&dir, "pre-rebase", &"x".repeat(1024 * 1024 + 7));
+    let other = git.scan(&root, true).await.unwrap().hash;
+    lab.write_hook(&dir, "pre-rebase", &"y".repeat(1024 * 1024 + 7));
+    for hash in [seen, other] {
+        let refused = git.grant_trust_seen(&d, &id(), None, Some(&hash)).await.unwrap_err();
+        assert_eq!(refused.code, GitErrorCode::Untrusted);
+        assert_eq!(git.trust_info(&d, None, false).await.unwrap().state, TrustState::Untrusted);
+    }
+    let now = git.scan(&root, true).await.unwrap().hash;
+    assert_eq!(git.grant_trust_seen(&d, &id(), None, Some(&now)).await.unwrap().state, TrustState::Trusted);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn treats_a_repository_without_risky_configuration_as_safe() {
     let lab = Lab::new();
@@ -368,7 +452,7 @@ async fn trust_keys_and_file_round_trip_on_real_repositories() {
     let lab = Lab::new();
     // 1. the hostile repository of the TS test
     let hostile = lab.hostile("cmp-hostile");
-    // 2. extras: a big hook (hashed by its size), a sample, a folder, a non-ASCII value, a secret in a key, a per-worktree
+    // 2. extras: a big hook, a sample, a folder, a non-ASCII value, a secret in a key, a per-worktree
     //    configuration, info/attributes naming a merge driver, duplicate and odd-case keys
     let extras = lab.hostile("cmp-extras");
     lab.write_hook(&extras, "pre-rebase", &"x".repeat(1024 * 1024 + 7));

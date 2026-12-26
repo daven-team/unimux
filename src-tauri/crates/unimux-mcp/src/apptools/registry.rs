@@ -118,6 +118,8 @@ pub const CHAT_GROUP: &str = "chat";
 pub const CONFIRM_PUSH: &str = "wysłać (push) zmiany z {target}";
 /// The same with the number of commits the remote branch does not have yet (`{count}`), when it is known.
 pub const CONFIRM_PUSH_COUNT: &str = "wysłać (push) zmiany z {target}, liczba commitów: {count}";
+/// The note to both: where the remote leads, without credentials.
+pub const PUSH_ADDRESS: &str = "Zmiany trafią pod adres {address}.";
 /// `ssh installKey`; `{key}` names the key.
 pub const CONFIRM_INSTALL_KEY: &str = "dopisać klucz publiczny {key} do ~/.ssh/authorized_keys na serwerze {target}";
 /// `dashboard setRefresh` of a chat (a cell has the window of the Dashboard): `{interval}`, `{command}`.
@@ -131,6 +133,13 @@ pub const CONFIRM_CHECKOUT_DIRTY: &str = "przełączyć gałąź na {target} mim
 pub const CONFIRM_CLONE_NONEMPTY: &str = "sklonować repozytorium do niepustego folderu {target}";
 pub const CONFIRM_INIT_NONEMPTY: &str = "utworzyć repozytorium git w niepustym folderze {target}";
 pub const CONFIRM_GIT_TRUST: &str = "zaufać folderowi {target} i uruchamiać w nim git";
+/// The notes to it: the settings and hooks (`{names}`) by which git starts programs, and what the trust does not look at.
+pub const GIT_TRUST_NAMES: &str = "Git uruchomi tu programy i skrypty, które wskazują: {names}.";
+pub const GIT_TRUST_SCRIPTS: &str = "Unimux zapyta ponownie, gdy się zmienią. Nie zauważy jednak zmian w innych skryptach, które one uruchamiają.";
+/// `projects update` that gives the project another folder (`{old}`, `{new}`), and the note when other projects (`{projects}`)
+/// have a part of it.
+pub const CONFIRM_PROJECT_FOLDER: &str = "zmienić folder projektu {target} z {old} na {new}";
+pub const PROJECT_FOLDER_SHARED: &str = "W tym folderze pracuje też inny projekt: {projects}.";
 pub const CONFIRM_TEAM_CELLS: &str = "uruchomić agentów w siatce {target}";
 /// `save_preset` of a preset whose agents get a prompt when it is opened.
 pub const CONFIRM_PRESET_PROMPTS: &str = "zapisać szablon {target} z poleceniami dla agentów";
@@ -272,6 +281,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_WORKFLOW_CREATE_FULL,
         CONFIRM_WORKFLOW_RUN_FULL,
         CONFIRM_PROJECT_REMOVE_WORKING,
+        CONFIRM_PROJECT_FOLDER,
         CONFIRM_PUSH_COUNT,
         CONFIRM_CARD_REFRESH,
         CONFIRM_ANY,

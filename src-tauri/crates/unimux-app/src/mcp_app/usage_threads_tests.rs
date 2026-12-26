@@ -144,6 +144,7 @@ fn lab_with(features: &str, threads: &[Value], logs: &[(&str, Vec<Value>)]) -> L
     builder.invoke("usage:get", |_| async { Ok(accounts()) });
     // The git and database engines are not here: a folder git knows nothing about, and a file that is always made.
     builder.invoke("git:status", |_| async { Ok(json!({ "ok": false, "code": "failed", "error": "" })) });
+    builder.invoke("github:status", |_| async { Ok(json!({ "signedIn": true })) });
     builder.invoke("db:sqlite:create", |call| {
         let path = call.arg(0).clone();
         async move { Ok(json!({ "ok": true, "path": path })) }

@@ -88,6 +88,7 @@ static UNASKED: &[Unasked] = &[
     row("notes", &["create", "append", "open"], Pass::Harmless, "adds to the notes, takes nothing away"),
     row("library", &["create"], Pass::Harmless, "adds a note or a prompt; who sends it is asked with its text"),
     row("dashboard", &["add", "update", "move", "resize"], Pass::Harmless, "the agent's own cards, without a script"),
+    row("projects", &["update"], Pass::MayAsk, "another folder for the agents of the project"),
     row("projects", &["remove", "folderRemove"], Pass::AsksItself, "names the project and what works in it"),
     row("ssh", &["removeHost", "removeKey", "removeIdentity", "installKey", "forgetKnownHost"], Pass::AsksItself, "names it"),
     row("databases", &["remove"], Pass::AsksItself, "names the connection"),
@@ -198,7 +199,7 @@ mod tests {
 
     /// The actions that keep the card, and why. A new action goes here or, once its code was read, on [`UNASKED`].
     const CARDS: &[(&str, &[&str], &str)] = &[
-        ("projects", &["create", "update"], "gives agents a folder, or another one"),
+        ("projects", &["create"], "gives agents a folder"),
         (
             "ssh",
             &[

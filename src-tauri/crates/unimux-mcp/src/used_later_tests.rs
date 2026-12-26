@@ -67,13 +67,10 @@ const APPLIED: Use = (
     "unimux-mcp/src/service/snippets_tests.rs",
     "applying_a_snippet_asks_with_its_text_and_assigns_no_other",
 );
-/// It lands in the prompt of a terminal unsent, unless it sends itself, and that is asked about.
-const INSERTED: Use = (
-    "the user inserts a prompt",
-    ByHand,
-    "unimux-mcp/src/service/snippets_tests.rs",
-    "overwriting_or_auto_sending_a_snippet_asks_and_every_save_is_recorded",
-);
+/// It lands in the prompt of a terminal unsent, unless it sends itself, and that is asked about when it is made. Where every
+/// line would run by itself, the user sees all of them first.
+const INSERTED: Use =
+    ("the user inserts a prompt", ByHand, "test/snippet-lines.test.ts", "shows all of the text before a terminal runs it line by line");
 const RESTORED: Use = ("grids restore", Shown, "unimux-app/src/mcp_app/guard.rs", "restoring_an_archived_team_asks");
 const QUERIED: Use = ("databases query", Shown, "unimux-app/src/mcp_app/db_query.rs", "delete_asks_and_denied_changes_nothing");
 const INSTALLED: Use =
@@ -86,6 +83,9 @@ const TRUSTED: Use = (
     "unimux-app/src/mcp_app/agents_tests.rs",
     "an_agent_starts_nothing_in_a_folder_the_user_does_not_trust",
 );
+/// The folder may be one the user trusts already.
+const ELSEWHERE: Use =
+    ("agents start", Shown, "unimux-app/src/mcp_app/agents_tests.rs", "a_start_in_another_folder_than_the_callers_asks");
 const FOLLOWED: Use =
     ("agents start", AtMaking, "unimux-app/src/mcp_app/skills.rs", "update_in_the_own_project_asks_unless_the_questions_are_off");
 const STARTED: Use =
@@ -93,7 +93,15 @@ const STARTED: Use =
 
 static TABLE: &[Row] = &[
     row("projects", &["list", "get", "open"], NOTHING, Passes, &[]),
-    row("projects", &["create", "update"], "a project with a folder", Passes, &[TRUSTED]),
+    // An agent of another project that starts one in it is asked about, whatever its folder is.
+    row("projects", &["create"], "a project with a folder", Passes, &[TRUSTED, ELSEWHERE]),
+    row(
+        "projects",
+        &["update"],
+        "another folder of a project, also one the user trusts already",
+        Sometimes,
+        &[("agents start", AtMaking, "unimux-app/src/mcp_app/guard.rs", "a_project_gets_another_folder_only_after_a_question"), ELSEWHERE],
+    ),
     row("projects", &["folderCreate", "folderRename", "move"], "the order of the list of projects", Passes, &[]),
     row("projects", &["remove", "folderRemove"], "takes away", Asks, &[]),
     row("grids", &["list", "open"], NOTHING, Passes, &[]),

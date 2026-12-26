@@ -481,6 +481,15 @@ async fn the_dialog_names_keys_and_public_repositories() {
     let text = bridge.describe(&c, def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "web")).await.unwrap();
     assert_eq!(text.target, "web (root@10.0.0.5:2222)");
     assert_eq!(text.pinned["endpoint"], "web (root@10.0.0.5:2222)", "the run installs nowhere else");
+    ctx.saver.stop();
+    // Signed in to GitHub, as nobody else is asked about a publish.
+    let ctx = crate::chat_wiring::tests::test_context_with(Default::default(), state());
+    let (bridge, _sent) = bridge_over(
+        &ctx,
+        &[crate::commands::git::register, |r, _| {
+            r.invoke("github:status", |_| async { Ok(json!({ "signedIn": true })) });
+        }],
+    );
     let def = find("git", "publish").unwrap();
     let publish = |private: Option<bool>| {
         let mut args = json!({ "action": "publish", "projectId": "p", "name": "acme-internal" });
@@ -498,5 +507,4 @@ async fn the_dialog_names_keys_and_public_repositories() {
             bridge.describe(&publish(private), def, unimux_mcp::ConfirmText::new(def.confirm.unwrap(), "Proj")).await.unwrap();
         assert_eq!((shown.action_key, shown.target.as_str()), (def.confirm.unwrap(), "acme-internal (/p)"));
     }
-    ctx.saver.stop();
 }

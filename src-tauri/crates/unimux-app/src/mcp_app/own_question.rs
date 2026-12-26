@@ -29,7 +29,7 @@ pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
     match (call.group.as_str(), call.action.as_str()) {
         ("databases", "query") => db_query::changes(&bridge.state(), &call.args),
         ("databases", _) => db::update_asks(bridge, &call).await,
-        ("ssh" | "grids" | "library", _) => guard::asks_itself(bridge, &call).await,
+        ("projects" | "ssh" | "grids" | "library", _) => guard::asks_itself(bridge, &call).await,
         ("skills", _) => skills::asks_itself(bridge, &call).await,
         ("agents", _) => agents::asks_itself(bridge, &call).await,
         ("routines", _) => routines::run_asks(bridge, &call).await.unwrap_or(false),

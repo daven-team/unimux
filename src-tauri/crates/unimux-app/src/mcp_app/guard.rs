@@ -13,6 +13,9 @@
 //!   create_grid asks about, with what each of them is told (Settings > Agents may turn the question off), and counts against "most agents at once": their
 //!   slots are held from the check through the question until they count as started. A grid with a coordinator cell is
 //!   refused: a non-coordinator never starts a coordinator (create_grid refuses it too).
+//! - `projects update` that gives a project another folder: every agent, routine and workflow of the project works there from
+//!   then on, so it asks with both folders; always when another project has a part of the new one (Settings > Agents may turn
+//!   the question about any other folder off).
 //! - `library send`: the text becomes a prompt of an agent, so the question shows it whole and nothing but that text goes out
 //!   (Settings > Agents may turn the question off).
 //! - `library update` that replaces the text of a prompt, by a caller that is not a coordinator: a snippet the user inserts
@@ -23,9 +26,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
 use serde_json::{Value, json};
+use unimux_git::paths::{is_inside_path, resolve as resolve_path, same_path};
 use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS,
+    CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_PROJECT_FOLDER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP,
+    CONFIRM_TEAM_CELLS, PROJECT_FOLDER_SHARED,
 };
 use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
 use unimux_mcp::automation::role_in_state;
@@ -43,6 +48,7 @@ const COMMAND_SHOWN: usize = 2000;
 /// The most of a name in the questions of `library` (a prompt's name and a thread's title have no limit).
 const NAME_SHOWN: usize = 200;
 const RESTORE_CHANGED: &str = "The archived grid changed while the user was asked, so it was not restored. Call it again: the user is then asked about what is in it now.";
+const PROJECTS_CHANGED: &str = "The projects changed while the user was asked, so the folder stayed. Call it again: the user is then asked about what is there now.";
 /// The window says the same (src/renderer/src/mcpApp/library.ts).
 const SEND_CHANGED: &str =
     "The item changed while the user was asked, so nothing was sent. Call it again: the user is then asked about the new text.";
@@ -76,6 +82,7 @@ pub async fn window(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpEr
             bridge.window(&call).await
         }
         ("grids", "restore") => restore(&bridge, &call).await,
+        ("projects", "update") => project_update(&bridge, &call).await,
         ("library", "send") => library_send(&bridge, &call).await,
         ("library", "update") => library_update(&bridge, &call).await,
         ("mcpServers", "requestAdd") => {
@@ -101,6 +108,7 @@ pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> bool {
         ("grids", _) => !archived_team(&state, &call.cell, s(&call.args, "archivedId")).is_empty(),
         ("library", "send") => receiver(call).is_some() && library_item(&state, s(&call.args, "itemId")).is_some(),
         ("library", _) => overwritten(&state, call).is_some(),
+        ("projects", _) => moved_project(bridge, call).await.is_some(),
         _ => false,
     }
 }
@@ -211,6 +219,70 @@ pub async fn detach_questions(bridge: &AppBridge, call: &AppCall) -> Vec<Confirm
             ConfirmText::new(CONFIRM_SSH_SAVED_LOGIN, s(h, "label")).with("address", address)
         })
         .collect()
+}
+
+/// A project that a `projects update` gives another folder.
+#[derive(Debug, PartialEq)]
+struct ProjectMove {
+    name: String,
+    old: String,
+    new: String,
+    /// The names of the other projects that have a part of the new folder.
+    shared: Vec<String>,
+}
+
+/// The project of a `projects update` and the folder the call names, which may be the one it has.
+async fn project_folder(bridge: &AppBridge, state: &Value, call: &AppCall) -> Option<(Value, String)> {
+    let path = s(&call.args, "path").trim();
+    let id = match s(&call.args, "projectId") {
+        "current" => caller_of(bridge, &call.cell).await?.project_id?,
+        id => id.to_string(),
+    };
+    // The window refuses the rest.
+    let project = list(state, "projects").iter().find(|p| s(p, "id") == id && !path.is_empty() && !path.contains(char::is_control))?;
+    Some((project.clone(), resolve_path(s(project, "path"), path)))
+}
+
+async fn moved_project(bridge: &AppBridge, call: &AppCall) -> Option<ProjectMove> {
+    let state = bridge.state();
+    let (project, new) = project_folder(bridge, &state, call).await?;
+    let old = s(&project, "path");
+    // A link to the folder it has could be turned to another one later.
+    let is_same_text = if cfg!(windows) { old.to_lowercase() == new.to_lowercase() } else { old == new };
+    if is_same_text && same_path(old, &new) {
+        return None;
+    }
+    let others = list(&state, "projects").iter().filter(|p| s(p, "id") != s(&project, "id") && !s(p, "path").is_empty());
+    let shared = others.filter(|p| is_inside_path(s(p, "path"), &new) || is_inside_path(&new, s(p, "path")));
+    let shared = shared.map(|p| s(p, "name").to_string()).collect();
+    Some(ProjectMove { name: s(&project, "name").into(), old: old.into(), new, shared })
+}
+
+/// `projects update`: asked when the project gets another folder. The window gets the folder as the question names it.
+async fn project_update(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let moved = moved_project(bridge, call).await;
+    if let Some(moved) = moved.as_ref().filter(|moved| !std::path::Path::new(&moved.new).is_dir()) {
+        return Err(OpError::message(format!("The folder {} does not exist.", moved.new)));
+    }
+    let gate = if moved.as_ref().is_some_and(|moved| !moved.shared.is_empty()) { Gate::AlwaysConfirm } else { Gate::Confirm };
+    let question = moved.as_ref().map(|moved| {
+        let question = ConfirmText::new(CONFIRM_PROJECT_FOLDER, &moved.name).with("old", &moved.old).with("new", &moved.new);
+        match moved.shared.is_empty() {
+            true => question,
+            false => question.note(PROJECT_FOLDER_SHARED, [("projects", moved.shared.join(", "))]),
+        }
+    });
+    if !bridge.ask_if(call, gate, question).await? {
+        return Ok(json!({ "denied": true }));
+    }
+    if moved_project(bridge, call).await != moved {
+        return Err(OpError::message(PROJECTS_CHANGED));
+    }
+    let mut agreed = call.clone();
+    if let Some((_, folder)) = project_folder(bridge, &bridge.state(), call).await {
+        agreed.args["path"] = json!(folder);
+    }
+    bridge.window(&agreed).await
 }
 
 /// The archived grid with this ID and the ID of its project.
@@ -686,6 +758,74 @@ mod tests {
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         run(update(json!({ "itemId": "s1", "text": "by the lead" }))).await;
         assert_eq!(asked(), 3);
+    }
+
+    /// An agent moved its own project onto the folder of another one and started agents there: the ID was its own.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_project_gets_another_folder_only_after_a_question() {
+        let lab = lab().await;
+        let files = tempfile::tempdir().unwrap();
+        let folder = |name: &str| {
+            let dir = files.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir.to_string_lossy().into_owned()
+        };
+        let (own, shop, api, free) = (folder("own"), folder("shop"), folder(if cfg!(windows) { "shop\\api" } else { "shop/api" }), folder("free"));
+        let id = s(&lab.ctx.state.get()["projects"][0], "id").to_string();
+        let start = |st: &mut Value| {
+            st["projects"][0]["path"] = json!(own);
+            let other = json!({ "id": "other", "name": "Shop", "path": shop, "tabs": [], "archive": [] });
+            st["projects"] = json!([st["projects"][0], other]);
+        };
+        set(&lab.ctx, start);
+        lab.bridge.window_ready();
+        let moving = |path: &str, project: &str| {
+            let args = json!({ "action": "update", "projectId": project, "path": path });
+            let (bridge, call) = (lab.bridge.clone(), call("projects", "update", args));
+            tokio::spawn(async move { window(bridge, call).await })
+        };
+        // Another project has it, is in it or around it: asked whatever the settings say, also when the path only leads there.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(false));
+        let around = files.path().to_string_lossy().into_owned();
+        for (path, shown) in [(shop.as_str(), &shop), (&api, &api), (&around, &around), ("../shop", &shop)] {
+            lab.sent.lock().clear();
+            let running = moving(path, "current");
+            let question = sent_event(&lab.sent, "mcp:confirm").await;
+            assert_eq!(question["actionKey"], CONFIRM_PROJECT_FOLDER, "{path}");
+            assert_eq!(question["params"], json!({ "old": own, "new": shown }), "{path}");
+            assert_eq!(question["notes"], json!([{ "key": PROJECT_FOLDER_SHARED, "params": { "projects": "Shop" } }]));
+            lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+            assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+        }
+        // Any other folder by the settings, and the window gets the one of the question.
+        set(&lab.ctx, |st| st["settings"]["agentToolsConfirm"] = json!(true));
+        lab.sent.lock().clear();
+        let running = moving("../free", &id);
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!((&question["params"]["new"], &question["notes"]), (&json!(free), &Value::Null));
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        assert_eq!(action["args"]["path"], json!(free));
+        lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": {} }));
+        running.await.unwrap().unwrap();
+        // The project moved while the user read.
+        lab.sent.lock().clear();
+        let running = moving(&free, &id);
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        set(&lab.ctx, |st| st["projects"][1]["path"] = json!(free));
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+        assert_eq!(running.await.unwrap(), Err(OpError::message(PROJECTS_CHANGED)));
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
+        // The folder it has, and one that is not there.
+        set(&lab.ctx, start);
+        for args in [json!({ "name": "New" }), json!({ "path": own }), json!({ "path": "." })] {
+            let mut args = args;
+            args["projectId"] = json!(id);
+            assert!(!asks_itself(&lab.bridge, &call("projects", "update", args.clone())).await, "{args}");
+        }
+        let gone = moving("gone", &id).await.unwrap().unwrap_err().describe();
+        assert!(gone.contains("does not exist"), "{gone}");
+        assert!(last(&lab.sent, "mcp:app-action").is_none());
     }
 
     /// Review finding: `grids restore` let a non-coordinator start an archived team with no question.

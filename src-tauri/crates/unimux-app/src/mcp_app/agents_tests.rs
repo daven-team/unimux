@@ -29,8 +29,8 @@ struct Lab {
     factory: Arc<ScriptedFactory>,
 }
 
-fn thread(id: &str, title: &str, spawn: Value) -> Value {
-    let mut thread = json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "/p", "title": title,
+fn thread(id: &str, title: &str, cwd: &Path, spawn: Value) -> Value {
+    let mut thread = json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": cwd, "title": title,
         "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1,
         "updatedAt": 1, "archived": false, "unread": 0, "needsYou": false, "costUsd": 0.25 });
     if !spawn.is_null() {
@@ -76,9 +76,9 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     std::fs::create_dir_all(&root).unwrap();
     change(&ctx, |s| s["projects"][0]["path"] = json!(root));
     let threads = [
-        thread(MINE, "Main", Value::Null),
-        thread(CHILD, "Child", json!({ "byThreadId": MINE, "depth": 1, "at": 1 })),
-        thread(GRANDCHILD, "Grandchild", json!({ "byThreadId": CHILD, "depth": 2, "at": 1 })),
+        thread(MINE, "Main", &root, Value::Null),
+        thread(CHILD, "Child", &root, json!({ "byThreadId": MINE, "depth": 1, "at": 1 })),
+        thread(GRANDCHILD, "Grandchild", &root, json!({ "byThreadId": CHILD, "depth": 2, "at": 1 })),
     ];
     std::fs::create_dir_all(ctx.data_dir.join("chat/threads")).unwrap();
     std::fs::write(ctx.data_dir.join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string()).unwrap();
@@ -87,7 +87,7 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
     let deps = deps.with_folder_trust(Arc::new(trust(&ctx.data_dir)));
     let chat = ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat).is_ok());
-    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register]);
+    let (bridge, sent) = bridge_over(&ctx, &[crate::commands::catalog::register, crate::commands::chat::register, crate::commands::git::register]);
     let lab = Lab { ctx, bridge, sent, factory };
     write(&lab, "reviewer", REVIEWER);
     lab
@@ -519,6 +519,34 @@ async fn start_in_another_project_asks_and_shows_project_and_prompt() {
     args["projectId"] = json!("p");
     run(&lab, args).await.unwrap();
     assert!(last(&lab.sent, "mcp:confirm").is_none());
+}
+
+/// The project of the caller got another folder: what it starts there would work where it does not work itself.
+#[tokio::test]
+async fn a_start_in_another_folder_than_the_callers_asks() {
+    let lab = lab();
+    let (question, _) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
+    assert_eq!(reasons(&question), SPAWN_NON_ROOT);
+    let (own, other) = (lab.ctx.data_dir.join("project"), lab.ctx.data_dir.join("other"));
+    std::fs::create_dir(&other).unwrap();
+    change(&lab.ctx, |s| s["projects"][0]["path"] = json!(other));
+    let (question, answer) = asked(&lab, &actor(MINE), start_args("unimux:reviewer"), false).await;
+    assert_eq!(reasons(&question), SPAWN_OTHER_PROJECT);
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+
+    // A worktree of the project is in it, one of the folder before is not.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&own).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "1"]);
+    let worktree = lab.ctx.data_dir.join("project-wt-x");
+    git(&["worktree", "add", "-q", &worktree.to_string_lossy()]);
+    let caller = Caller { dir: Some(worktree.to_string_lossy().into()), ..caller_of(&lab.bridge, &actor(MINE)).await.unwrap() };
+    assert_eq!(project_around(&lab.bridge, &caller).await, None);
+    change(&lab.ctx, |s| s["projects"][0]["path"] = json!(own));
+    assert_eq!(project_around(&lab.bridge, &caller).await.as_deref(), Some("p"));
 }
 
 /// The answer holds for the provider, model and permission of the question.

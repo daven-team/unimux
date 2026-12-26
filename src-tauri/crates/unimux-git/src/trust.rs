@@ -122,6 +122,12 @@ pub fn dangerous_config_keys(entries: &[ConfigEntry]) -> Vec<String> {
     found
 }
 
+/// Whether the key takes another file into the configuration.
+pub fn takes_in(key: &str) -> bool {
+    let key = key.to_lowercase();
+    key == "include.path" || (key.starts_with("includeif.") && key.ends_with(".path"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DriverKind {
@@ -228,8 +234,7 @@ pub struct RepoScan {
 }
 
 /// The hooks part of a scan: every file in `<commonDir>/hooks` that is not a ".sample" (on POSIX only the executable ones).
-/// Like git.ts, the first file that cannot be stat'ed or read ends the walk (its key stays when only the read failed), and a
-/// folder that cannot be listed counts as none. Returns the keys (`hooks/<name>`) and the fingerprint lines.
+/// A file that cannot be read counts as one of its own kind, and a folder that cannot be listed as none. Returns the keys (`hooks/<name>`) and the fingerprint lines.
 pub fn hook_fingerprints(common_dir: &Path) -> (Vec<String>, Vec<String>) {
     let mut keys = Vec::new();
     let mut prints = Vec::new();
@@ -251,23 +256,63 @@ pub fn hook_fingerprints(common_dir: &Path) -> (Vec<String>, Vec<String>) {
             continue;
         }
         let file = hooks.join(&os_name);
-        let Ok(info) = std::fs::metadata(&file) else { break };
+        // A link to nothing runs nothing.
+        let Ok(info) = std::fs::metadata(&file) else { continue };
         if !info.is_file() || !executable(&info) {
             continue;
         }
         keys.push(format!("hooks/{name}"));
-        let size = info.len();
-        let digest = if size <= 1024 * 1024 {
-            match std::fs::read(&file) {
-                Ok(bytes) => sha256_hex(&bytes),
-                Err(_) => break,
-            }
-        } else {
-            sha256_hex(size.to_string().as_bytes())
+        let Ok(digest) = file_digest(&file) else {
+            prints.push(format!("hook:{name}:unreadable"));
+            continue;
         };
         prints.push(format!("hook:{name}:{digest}"));
     }
     (keys, prints)
+}
+
+/// The hooks of the folder `core.hooksPath` names (`folder`, `shown` as the configuration writes it). A folder `_` holds only
+/// what starts the scripts of the folder above it (husky), so those count too, unless that is the repository itself. All files,
+/// executable or not: some are read by others. A file that cannot be read counts as one of its own kind, never as none.
+pub fn configured_hooks(root: &Path, folder: &Path, shown: &str) -> (Vec<String>, Vec<String>) {
+    let (mut keys, mut prints) = (Vec::new(), Vec::new());
+    let shown = shown.replace('\\', "/");
+    let shown = shown.trim_end_matches('/');
+    let is_wrapped = folder.file_name().is_some_and(|name| name == "_");
+    let above = folder.parent().filter(|above| is_wrapped && *above != root);
+    let above = above.map(|above| (above, shown.strip_suffix("/_").unwrap_or(shown).to_string(), true));
+    for (folder, shown, is_named) in [Some((folder, shown.to_string(), above.is_none())), above].into_iter().flatten() {
+        let Ok(dir) = std::fs::read_dir(folder) else { continue };
+        for entry in dir {
+            let Ok(file) = entry.map(|entry| entry.path()) else {
+                prints.push(format!("hooksPath:{shown}/:unreadable"));
+                continue;
+            };
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if name.ends_with(".sample") || std::fs::metadata(&file).is_ok_and(|info| !info.is_file()) {
+                continue;
+            }
+            let digest = file_digest(&file).unwrap_or_else(|_| "unreadable".into());
+            prints.push(format!("hooksPath:{shown}/{name}:{digest}"));
+            if is_named {
+                keys.push(format!("{shown}/{name}"));
+            }
+        }
+    }
+    (keys, prints)
+}
+
+/// `sha256` of what is in the file, however large it is.
+fn file_digest(file: &Path) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let (mut file, mut part) = (std::fs::File::open(file)?, vec![0; 64 * 1024]);
+    loop {
+        match std::io::Read::read(&mut file, &mut part)? {
+            0 => break,
+            read => hasher.update(&part[..read]),
+        }
+    }
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 #[cfg(unix)]

@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use unimux_git::paths::{resolve as resolve_path, same_path};
 use unimux_mcp::apptools::registry::{
     CONFIRM_CHECKOUT_DIRTY, CONFIRM_CLONE_NONEMPTY, CONFIRM_GIT_TRUST, CONFIRM_INIT_NONEMPTY, CONFIRM_PUBLISH,
-    CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH, CONFIRM_PUSH_COUNT,
+    CONFIRM_PUBLISH_PUBLIC, CONFIRM_PUSH, CONFIRM_PUSH_COUNT, GIT_TRUST_NAMES, GIT_TRUST_SCRIPTS, PUSH_ADDRESS,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
@@ -35,6 +35,7 @@ const LOG_MAX: u64 = 200;
 pub const SIGN_IN_FIRST: &str = "Sign in to GitHub in unimux first (Git panel).";
 const NO_PROJECT: &str = "Your cell has no project. Give projectId (projects list).";
 const NO_FOLDER: &str = "The project has no folder.";
+const TRUST_CHANGED: &str = "The configuration or the hooks of the repository changed while the user was asked, so the trust was not given. Call it again: the user is then asked about what is there now.";
 
 /// Runs one action of the group; `call.args` are already checked against the registry (unimux-mcp apptools/registry.rs).
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
@@ -188,15 +189,20 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         }
         "publish" => {
             let at = place(bridge, call).await?;
+            // Nobody is asked about what could not be done after the answer.
+            signed_in(bridge).await?;
             let status = once(bridge, &at, "git:status", &json!({})).await?.ok();
-            Ok(publish_text(call, pin_of(&at, status.as_ref())))
+            let question = publish_text(call, pin_of(&at, status.as_ref()));
+            // As with a push.
+            let asked_by_run = question.pinned.get("local").is_none();
+            Ok(ConfirmText { asked_by_run, ..question })
         }
         _ => Ok(text),
     }
 }
 
 /// What push and publish pin ([`ConfirmText::pinned`]): the folder and, when its status could be read, its branch
-/// (`local`), the panel's push target (`remote`, `branch`, `urlId`) and how many commits the remote branch does not have
+/// (`local`), the panel's push target (`remote`, `branch`, `urlId`, and its `url` without credentials) and how many commits the remote branch does not have
 /// (`ahead`, when git knows), with the last of them (`head`).
 fn pin_of(at: &Place, status: Option<&Value>) -> Value {
     let mut pin = json!({ "folder": at.folder() });
@@ -206,7 +212,7 @@ fn pin_of(at: &Place, status: Option<&Value>) -> Value {
         pin["head"] = s["head"].clone();
     }
     if let Some(target) = s.get("push").filter(|p| p.is_object()) {
-        for k in ["remote", "branch", "urlId"] {
+        for k in ["remote", "branch", "urlId", "url"] {
             pin[k] = target.get(k).cloned().unwrap_or(Value::Null);
         }
         // Git counts against the upstream, and none also for one it has not fetched.
@@ -227,13 +233,37 @@ fn push_words(pin: &Value) -> String {
     }
 }
 
-/// The question of a push, with the number of its commits when that is known.
+/// The question of a push, with the number of its commits when that is known and the address they go to: the name of a remote
+/// says nothing of where it leads.
 fn push_text(pin: &Value) -> ConfirmText {
     let target = push_words(pin);
-    match pin.get("ahead").and_then(Value::as_u64) {
+    let question = match pin.get("ahead").and_then(Value::as_u64) {
         Some(count) => ConfirmText::new(CONFIRM_PUSH_COUNT, target).with("count", count.to_string()),
         None => ConfirmText::new(CONFIRM_PUSH, target),
+    };
+    match pin.get("url").and_then(Value::as_str) {
+        Some(url) => question.note(PUSH_ADDRESS, [("address", url.to_string())]),
+        None => question,
     }
+}
+
+/// The refusal of a push of something else than the question said.
+fn push_changed<T>(asked: &Value, now: &Value) -> Result<T, OpError> {
+    let words = |pin: &Value| match pin.get("ahead").and_then(Value::as_u64) {
+        Some(count) => format!("{} with {count} new commits", push_words(pin)),
+        None => push_words(pin),
+    };
+    let other = match () {
+        () if asked["url"] != now["url"] => format!(" at {}", now["url"].as_str().unwrap_or("another address")),
+        () if words(asked) == words(now) => " (other commits)".into(),
+        () => String::new(),
+    };
+    fail(format!(
+        "The user allowed pushing {}, but this would push {}{other}. Nothing was pushed: call push again to ask the user \
+         about it.",
+        words(asked),
+        words(now)
+    ))
 }
 
 /// The question of a publish: the repository's name, the folder and its branch (public ones with their own words).
@@ -345,6 +375,11 @@ fn git_error(e: &GitErr) -> OpError {
     OpError::message(english(e))
 }
 
+/// A refusal of the engine that was called without its command.
+fn failure(e: unimux_git::GitFailure) -> OpError {
+    git_error(&GitErr { code: e.code.as_str().to_string(), error: e.message, detail: None, url: None })
+}
+
 /// Whether a command is a change of the engine (it needs a one-use request id).
 fn is_change(channel: &str) -> bool {
     matches!(
@@ -356,7 +391,6 @@ fn is_change(channel: &str) -> bool {
             | "git:unstage"
             | "git:commit"
             | "git:checkout"
-            | "git:trustGrant"
             | "github:publish"
     )
 }
@@ -387,16 +421,28 @@ async fn git(bridge: &AppBridge, call: &AppCall, at: &Place, channel: &str, fiel
 /// (hooks, core.fsmonitor, core.sshCommand). The grant goes to Activity, also when a read (status, log) asked for it.
 async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, OpError> {
     use unimux_mcp::AppActions;
-    let info = once(bridge, at, "git:trust", &json!({})).await?.map_err(|e| git_error(&e))?;
-    let root = info.get("root").and_then(Value::as_str).unwrap_or(at.folder()).to_string();
+    let ctx = bridge.ctx()?;
+    let engine = engine(&ctx);
+    let extra = crate::commands::git::worktree_paths(&ctx, &json!(at.project_id));
+    let dir = engine.resolve_dir(&at.project_path, at.worktree.as_deref(), &extra).await.map_err(failure)?;
+    let root = engine.root(&dir).await.map_err(failure)?;
+    let seen = engine.scan(&root, true).await.map_err(failure)?;
     // It says nothing of the act, so a question that is owed about that one is still owed.
     let about_trust = AppCall { owed: Arc::default(), ..call.clone() };
-    if !bridge.ask(&about_trust, Gate::AlwaysConfirm, CONFIRM_GIT_TRUST, &root).await? {
+    let question = ConfirmText::new(CONFIRM_GIT_TRUST, &root)
+        .note(GIT_TRUST_NAMES, [("names", seen.keys.join(", "))])
+        .note(GIT_TRUST_SCRIPTS, []);
+    if !bridge.ask_text(&about_trust, Gate::AlwaysConfirm, question).await? {
         let outcome = if call.unanswered.load(SeqCst) { UNANSWERED } else { "denied" };
         bridge.record(&call.cell, "git", "trust", &root, outcome);
         return Ok(false);
     }
-    let granted = once(bridge, at, "git:trustGrant", &json!({})).await?.map_err(|e| git_error(&e));
+    // Only what the question named: it may have changed since.
+    let granted = engine.grant_trust_seen(&dir, &request_id(), Some(at.folder()), Some(&seen.hash)).await;
+    let granted = granted.map_err(|e| match e.code {
+        unimux_git::GitErrorCode::Untrusted => OpError::message(TRUST_CHANGED),
+        _ => failure(e),
+    });
     let outcome = match &granted {
         Ok(_) => "ok".to_string(),
         Err(e) => e.describe(),
@@ -583,6 +629,12 @@ async fn listed(bridge: &AppBridge, at: &Place) -> Vec<Listed> {
             })
         })
         .collect()
+}
+
+/// Whether git lists `dir` as a worktree of the project in the folder `path`.
+pub(super) async fn is_worktree_of(bridge: &AppBridge, project: &str, path: &str, dir: &str) -> bool {
+    let at = Place { project_id: project.into(), project_path: path.into(), worktree: None };
+    listed(bridge, &at).await.iter().any(|worktree| worktree.allowed && same_path(&worktree.path, dir))
 }
 
 async fn worktrees(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
@@ -799,29 +851,26 @@ async fn push(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let now = pin_of(&at, Some(&s));
     if call.pinned.is_object() {
         let pin = &call.pinned;
-        let words = |pin: &Value| match pin.get("ahead").and_then(Value::as_u64) {
-            Some(count) => format!("{} with {count} new commits", push_words(pin)),
-            None => push_words(pin),
-        };
-        let changed = || {
-            let other = if words(pin) == words(&now) { " (other commits)" } else { "" };
-            fail(format!(
-                "The user allowed pushing {}, but this would push {}{other}. Nothing was pushed: call push again to ask the user \
-                 about it.",
-                words(pin),
-                words(&now)
-            ))
-        };
         if moved_folder(pin, &at) {
-            return changed();
+            return push_changed(pin, &now);
         }
+        let is_other = |a: &Value, b: &Value| {
+            ["local", "remote", "branch", "urlId", "ahead", "head"].iter().any(|k| a.get(*k) != b.get(*k))
+        };
         if pin.get("local").is_some() {
-            if ["local", "remote", "branch", "urlId", "ahead", "head"].iter().any(|k| pin.get(*k) != now.get(*k)) {
-                return changed();
+            if is_other(pin, &now) {
+                return push_changed(pin, &now);
             }
-        } else if !bridge.ask_text(call, Gate::Confirm, push_text(&now)).await? {
+        } else {
             // Nothing could name the branch before the run (the folder was not trusted yet): asked with it now.
-            return Ok(denied());
+            if !bridge.ask_text(call, Gate::Confirm, push_text(&now)).await? {
+                return Ok(denied());
+            }
+            let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
+            let after = pin_of(&at, Some(&s));
+            if is_other(&now, &after) {
+                return push_changed(&now, &after);
+            }
         }
     }
     // `local`: the engine checks the branch again inside its write lock, so a checkout cannot slip in before the push.
@@ -886,10 +935,7 @@ async fn create_branch(bridge: &AppBridge, at: &Place, branch: &str) -> Result<V
     let ctx = bridge.ctx()?;
     let engine = crate::commands::git::engine(&ctx);
     let extra = crate::commands::git::worktree_paths(&ctx, &json!(at.project_id));
-    let fail_with = |e: unimux_git::GitFailure| {
-        OpError::message(english(&GitErr { code: e.code.as_str().to_string(), error: e.message, detail: None, url: None }))
-    };
-    let dir = engine.resolve_dir(&at.project_path, at.worktree.as_deref(), &extra).await.map_err(fail_with)?;
+    let dir = engine.resolve_dir(&at.project_path, at.worktree.as_deref(), &extra).await.map_err(failure)?;
     let scope = at.worktree.clone().unwrap_or_else(|| at.project_path.clone());
     let e = engine.clone();
     let done = engine
@@ -899,7 +945,7 @@ async fn create_branch(bridge: &AppBridge, at: &Place, branch: &str) -> Result<V
             Ok(unimux_git::ops::op_message(&out, "OK"))
         })
         .await
-        .map_err(fail_with)?;
+        .map_err(failure)?;
     Ok(json!(done.message))
 }
 
@@ -978,13 +1024,15 @@ async fn remove_worktree(bridge: &AppBridge, call: &AppCall) -> Result<Value, Op
     }
 }
 
+async fn signed_in(bridge: &AppBridge) -> Result<(), OpError> {
+    let signed = bridge.core("github:status", vec![json!({ "local": true })]).await?;
+    if signed["signedIn"] == Value::Bool(true) { Ok(()) } else { fail(SIGN_IN_FIRST) }
+}
+
 /// `publish {name, private?, description?}`: the panel's "Publish to GitHub" (a new repository, origin, push with upstream);
 /// needs the GitHub sign-in the user made in unimux, which an agent cannot start. Private unless `private: false`.
 async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let signed = bridge.core("github:status", vec![json!({ "local": true })]).await?;
-    if signed["signedIn"] != Value::Bool(true) {
-        return fail(SIGN_IN_FIRST);
-    }
+    signed_in(bridge).await?;
     let at = place(bridge, call).await?;
     let private = call.args.get("private").and_then(Value::as_bool).unwrap_or(true);
     let mut fields = json!({ "name": str_arg(&call.args, "name").unwrap_or_default(), "private": private });
@@ -993,19 +1041,22 @@ async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         if moved_folder(&call.pinned, &at) {
             return fail("The folder changed after the user allowed the publish. Nothing was published: call publish again.");
         }
-        let branch = match call.pinned.get("local").and_then(Value::as_str) {
-            Some(branch) => Some(branch.to_string()),
-            None => {
-                // The question could not name the branch (the folder was not trusted yet): asked with it now.
-                let Some(s) = read_status(bridge, call, &at).await? else { return Ok(denied()) };
-                let now = pin_of(&at, Some(&s));
-                let branch = now.get("local").and_then(Value::as_str).map(str::to_string);
-                if branch.is_some() && !bridge.ask_text(call, Gate::Confirm, publish_text(call, now)).await? {
-                    return Ok(denied());
-                }
-                branch
+        let read = async || Ok(read_status(bridge, call, &at).await?.map(|s| pin_of(&at, Some(&s))));
+        let Some(mut now) = read().await? else { return Ok(denied()) };
+        let mut asked = call.pinned.clone();
+        if asked.get("local").is_none() {
+            // The question could not name the branch (the folder was not trusted yet): asked with it now.
+            if !bridge.ask_text(call, Gate::Confirm, publish_text(call, now.clone())).await? {
+                return Ok(denied());
             }
-        };
+            asked = now;
+            let Some(after) = read().await? else { return Ok(denied()) };
+            now = after;
+        }
+        if ["local", "head"].iter().any(|k| asked.get(*k) != now.get(*k)) {
+            return fail("The branch or its commits changed after the user allowed the publish. Nothing was published: call publish again.");
+        }
+        let branch = asked.get("local").and_then(Value::as_str).map(str::to_string);
         if let Some(branch) = branch {
             fields["branch"] = json!(branch);
         }
@@ -1498,12 +1549,55 @@ mod tests {
         let r = pushing.await.unwrap().unwrap();
         assert_eq!((r["branch"].as_str(), r["remoteBranch"].as_str()), (Some("feature"), Some("feature")), "{r}");
         assert_eq!(sh(&bare, &["for-each-ref", "--format=%(refname)"]).trim(), "refs/heads/feature");
-        // publish names the branch it takes and pins it too (refused before the sign-in check when denied).
+        // Nobody is asked about a publish that the missing sign-in refuses anyway.
         let publishing = through_registry(&lab, json!({ "action": "publish", "name": "demo" }));
-        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 2).await;
-        assert!(q["target"].as_str().unwrap().starts_with("demo (") && q["target"].as_str().unwrap().ends_with(", feature)"));
-        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
-        assert_eq!(publishing.await.unwrap(), Ok(json!({ "denied": true })));
+        assert_eq!(publishing.await.unwrap(), Err(OpError::message(super::SIGN_IN_FIRST)));
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 2);
+    }
+
+    /// `origin/main` is what every remote is called: the question says where it leads.
+    #[tokio::test]
+    async fn the_push_question_shows_the_address_without_credentials() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        sh(&proj, &["remote", "add", "origin", "https://me:s3cr3t@git.example/shop.git"]);
+        let mut questions = Vec::new();
+        for (n, address) in ["git.example/shop.git", "evil.example/shop.git"].into_iter().enumerate() {
+            sh(&proj, &["remote", "set-url", "origin", &format!("https://me:s3cr3t@{address}")]);
+            let pushing = through_registry(&lab, json!({ "action": "push" }));
+            let q = super::super::db_query::tests::nth_confirm(&lab.sent, n).await;
+            let shown = q["notes"][0]["params"]["address"].as_str().unwrap();
+            assert_eq!(q["notes"][0]["key"], super::PUSH_ADDRESS);
+            assert!(shown.ends_with(address) && !q.to_string().contains("s3cr3t"), "{q}");
+            // It leads somewhere else by the time of the answer.
+            sh(&proj, &["remote", "set-url", "origin", "https://third.example/shop.git"]);
+            lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+            let refused = pushing.await.unwrap().unwrap_err().describe();
+            assert!(refused.contains("at https://third.example/shop.git"), "{refused}");
+            questions.push(q["notes"].clone());
+        }
+        assert_ne!(questions[0], questions[1]);
+    }
+
+    /// The question named the folder and nothing else, and the grant took whatever was there by then.
+    #[tokio::test]
+    async fn the_trust_question_names_what_git_starts_and_the_grant_is_for_that_only() {
+        let lab = lab();
+        let proj = lab.root.join("proj");
+        std::fs::create_dir_all(proj.join(".husky").join("_")).unwrap();
+        std::fs::write(proj.join(".husky").join("pre-commit"), "npm test\n").unwrap();
+        sh(&proj, &["config", "core.hooksPath", ".husky/_"]);
+        let running = through_registry(&lab, json!({ "action": "status" }));
+        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 0).await;
+        assert_eq!(q["notes"][0]["params"]["names"], ".husky/pre-commit, core.hookspath");
+        assert_eq!(q["notes"][1]["key"], super::GIT_TRUST_SCRIPTS);
+        std::fs::write(proj.join(".husky").join("pre-commit"), "calc\n").unwrap();
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        assert_eq!(running.await.unwrap(), Err(OpError::message(super::TRUST_CHANGED)));
+        let running = through_registry(&lab, json!({ "action": "status" }));
+        let q = super::super::db_query::tests::nth_confirm(&lab.sent, 1).await;
+        lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), true);
+        running.await.unwrap().unwrap();
     }
 
     /// The push question could not name the branch (an untrusted folder): after the trust grant the handler asks again with
