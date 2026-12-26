@@ -10,19 +10,21 @@ import { FormMore } from '../ui/DetailForm';
 import type { MenuItem } from '../ui/types';
 import { useAgents } from './agentChoice';
 import { useWakes } from './automations';
+import { showError } from './formErrors';
+import { pageWords } from './pageWords';
 import { setRoutinesOn, useRoutineData } from './routineActions';
 import { StepForm, usualTarget } from './StepForm';
 import { WakesNote } from './WakesNote';
 import {
-  formFromWorkflow, foundVariables, nextPlace, pathOf, replaceStep, scriptText, stepAt, STEP_KINDS, STEP_MENU, suggestedName, workflowFromForm, type TriggerKind, type WorkflowForm,
+  formFromWorkflow, foundVariables, nextPlace, pathOf, replaceStep, scriptText, stepAt, STEP_KINDS, STEP_MENU, suggestedName, workflowFromForm, type FormError, type TriggerKind, type WorkflowForm,
 } from './workflowForm';
 import './automations.css';
 
 const STEP_MIME = 'application/x-unimux-workflow-step';
-const NOT_SAVED: MessageKey = 'Nie udało się zapisać przepływu pracy.';
+const NOT_SAVED: MessageKey = 'Nie udało się zapisać automatyzacji.';
 const TRIGGERS: readonly { value: TriggerKind; label: MessageKey }[] = [
   { value: 'manual', label: 'Ręcznie' },
-  { value: 'routine', label: 'Po innym zadaniu' },
+  { value: 'routine', label: 'Po innej automatyzacji' },
   { value: 'wait', label: 'Po zdarzeniu' },
 ];
 
@@ -155,12 +157,13 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   const [start] = useState(() => formFromWorkflow(workflow));
   const [form, setForm] = useState(start);
   const [selectedId, setSelectedId] = useState<string | null>(start.steps[0]?.id ?? null);
-  const [error, setError] = useState<string | null>(null);
+  /** `field`: the one that shows it; without one it stands beside the steps. */
+  const [error, setError] = useState<{ error: string; field?: FormError['field']; stepId?: string } | null>(null);
   const [isBusy, setBusy] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [drop, setDrop] = useState<StepPath | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const alert = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   /** What the next change of the steps gives the focus to, as the element that had it may be gone or a new one then. */
   const nextFocus = useRef<{ stepId: string } | { endOf: StepPath } | null>(null);
 
@@ -181,7 +184,9 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       : all('[data-end-of]').find((el) => el.dataset.endOf === next.endOf.join('.'))?.querySelector('button');
     found?.focus();
   }, [steps]);
-  useEffect(() => { if (error !== null) alert.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  // Above the fields of the step it is about, once they are there.
+  useEffect(() => { if (error) showError(body.current); }, [error]);
+  const errorOf = (field: FormError['field'], stepId?: string) => (error?.field === field && error.stepId === stepId ? errorText(error.error) : undefined);
 
   const change = (part: Partial<WorkflowForm>) => {
     setForm((now) => ({ ...now, ...part }));
@@ -251,7 +256,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
     const made = workflowFromForm(form, workflow);
     if ('error' in made) {
       if (made.stepId) setSelectedId(made.stepId);
-      setError(made.error);
+      setError(made);
       return;
     }
     setBusy(true);
@@ -262,7 +267,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       return;
     }
     setBusy(false);
-    setError(answer.error ?? NOT_SAVED);
+    setError({ error: pageWords(answer.error ?? NOT_SAVED) });
   }
 
   const isChanged = JSON.stringify(form) !== JSON.stringify(start);
@@ -270,7 +275,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
   async function close(): Promise<void> {
     if (!isChanged || await confirm({
       title: tr('Odrzucić niezapisane zmiany?'),
-      message: tr('Zmiany w tym przepływie pracy nie zostały zapisane.'),
+      message: tr('Zmiany w tej automatyzacji nie zostały zapisane.'),
       confirmLabel: tr('Odrzuć zmiany'),
       tone: 'danger',
     })) onClose();
@@ -282,7 +287,7 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
       size="xl"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={form.name.trim() || suggested || tr('Nowa automatyzacja')}
+      title={(workflow.id && workflow.name) || tr('Nowa automatyzacja')}
       testId="workflow-editor"
       className="workflow-editor"
       footer={(
@@ -293,54 +298,56 @@ export function WorkflowEditor({ workflow, onSave, onClose }: WorkflowEditorProp
         </>
       )}
     >
-      <div className="workflow-editor__head">
-        <div className="automation-form__row">
-          <Field label={tr('Nazwa')}>
-            <Input value={form.name} maxLength={120} placeholder={suggested} testId="workflow-name" onChange={(name) => change({ name })} />
-          </Field>
-          <Field label={tr('Co uruchamia')}>
-            <Select value={form.trigger} testId="workflow-trigger" onChange={(e) => change({ trigger: e.target.value as TriggerKind })}>
-              {TRIGGERS.map(({ value, label }) => <option key={value} value={value}>{tr(label)}</option>)}
-            </Select>
-          </Field>
-          {form.trigger === 'routine' && (
-            <Field label={tr('Które zadanie')}>
-              <Select value={form.routineId} testId="workflow-routine" onChange={(e) => change({ routineId: e.target.value })}>
-                {!routines?.some((routine) => routine.id === form.routineId) && <option value={form.routineId}>{tr(form.routineId ? 'Usunięte zadanie' : 'Wybierz zadanie')}</option>}
-                {routines?.map((routine) => <option key={routine.id} value={routine.id}>{routine.name}</option>)}
+      <div ref={body} className="workflow-editor__body">
+        <div className="workflow-editor__head">
+          <div className="automation-form__row">
+            <Field label={tr('Nazwa')} error={errorOf('name')}>
+              <Input value={form.name} maxLength={120} placeholder={suggested} testId="workflow-name" onChange={(name) => change({ name })} />
+            </Field>
+            <Field label={tr('Co uruchamia')}>
+              <Select value={form.trigger} testId="workflow-trigger" onChange={(e) => change({ trigger: e.target.value as TriggerKind })}>
+                {TRIGGERS.map(({ value, label }) => <option key={value} value={value}>{tr(label)}</option>)}
               </Select>
             </Field>
-          )}
-          {form.trigger === 'wait' && (
-            <Field label={tr('Nazwa zdarzenia')} hint={tr('Ta, którą agent podaje, gdy zaczyna czekać na zdarzenie. Treść zdarzenia jest w zmiennej {example}.', { example: '{{payload}}' })}>
-              <Input value={form.waitName} maxLength={120} testId="workflow-wait" onChange={(waitName) => change({ waitName })} />
-            </Field>
-          )}
+            {form.trigger === 'routine' && (
+              <Field label={tr('Która automatyzacja')} error={errorOf('routine')}>
+                <Select value={form.routineId} testId="workflow-routine" onChange={(e) => change({ routineId: e.target.value })}>
+                  {!routines?.some((routine) => routine.id === form.routineId) && <option value={form.routineId}>{tr(form.routineId ? 'Usunięta automatyzacja' : 'Wybierz automatyzację')}</option>}
+                  {routines?.map((routine) => <option key={routine.id} value={routine.id}>{routine.name}</option>)}
+                </Select>
+              </Field>
+            )}
+            {form.trigger === 'wait' && (
+              <Field label={tr('Nazwa zdarzenia')} error={errorOf('wait')} hint={tr('Ta, którą agent podaje, gdy zaczyna czekać na zdarzenie. Treść zdarzenia jest w zmiennej {example}.', { example: '{{payload}}' })}>
+                <Input value={form.waitName} maxLength={120} testId="workflow-wait" onChange={(waitName) => change({ waitName })} />
+              </Field>
+            )}
+          </div>
+          <FormMore changed={start.inProjectFolder || start.inputs !== ''} testId="workflow-more">
+            {form.trigger === 'manual' && (
+              <Field label={tr('Zmienne na start (opcjonalne)')} hint={found.length > 0 ? tr('Z kroków: {names}', { names: found.join(', ') }) : tr('Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.')}>
+                <Input className="automation-form__mono" value={form.inputs} spellCheck={false} testId="workflow-inputs" onChange={(inputs) => change({ inputs })} />
+              </Field>
+            )}
+            <Checkbox
+              checked={form.inProjectFolder}
+              label={tr('Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie')}
+              testId="workflow-in-folder"
+              onChange={(inProjectFolder) => change({ inProjectFolder })}
+            />
+          </FormMore>
         </div>
-        <FormMore changed={start.inProjectFolder || start.inputs !== ''} testId="workflow-more">
-          {form.trigger === 'manual' && (
-            <Field label={tr('Zmienne na start (opcjonalne)')} hint={found.length > 0 ? tr('Z kroków: {names}', { names: found.join(', ') }) : tr('Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.')}>
-              <Input className="automation-form__mono" value={form.inputs} spellCheck={false} testId="workflow-inputs" onChange={(inputs) => change({ inputs })} />
-            </Field>
-          )}
-          <Checkbox
-            checked={form.inProjectFolder}
-            label={tr('Zawsze pracuj w folderze projektu, także gdy trwa tam inne uruchomienie')}
-            testId="workflow-in-folder"
-            onChange={(inProjectFolder) => change({ inProjectFolder })}
-          />
-        </FormMore>
-      </div>
-      <div className="workflow-editor__columns">
-        <div ref={list} className="workflow-editor__steps" onDragOver={onDragOver} onDrop={onDrop}>
-          <StepList steps={steps} path={[]} label={tr('Kroki')} addId="workflow-add" board={board} />
+        <div className="workflow-editor__columns">
+          <div ref={list} className="workflow-editor__steps" onDragOver={onDragOver} onDrop={onDrop}>
+            <StepList steps={steps} path={[]} label={tr('Kroki')} addId="workflow-add" board={board} />
+          </div>
+          <section className="workflow-editor__form" data-testid="workflow-form-step" aria-label={tr('Ustawienia kroku')}>
+            {error && !error.field && <Callout tone="danger" testId="workflow-error">{errorText(error.error)}</Callout>}
+            {selected && selectedPath
+              ? <StepForm key={selected.id} step={selected} agents={agents} whoError={errorOf('who', selected.id)} whatError={errorOf('what', selected.id)} onChange={(step) => change({ steps: replaceStep(steps, step) })} onRemove={() => void remove(selected, selectedPath)} />
+              : <p className="automation-quiet">{tr(steps.length > 0 ? 'Wybierz krok z listy.' : 'Dodaj pierwszy krok.')}</p>}
+          </section>
         </div>
-        <section className="workflow-editor__form" data-testid="workflow-form-step" aria-label={tr('Ustawienia kroku')}>
-          {error !== null && <div ref={alert}><Callout tone="danger" testId="workflow-error">{errorText(error)}</Callout></div>}
-          {selected && selectedPath
-            ? <StepForm key={selected.id} step={selected} agents={agents} onChange={(step) => change({ steps: replaceStep(steps, step) })} onRemove={() => void remove(selected, selectedPath)} />
-            : <p className="automation-quiet">{tr(steps.length > 0 ? 'Wybierz krok z listy.' : 'Dodaj pierwszy krok.')}</p>}
-        </section>
       </div>
     </Dialog>
   );

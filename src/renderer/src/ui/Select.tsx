@@ -12,6 +12,8 @@ export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChang
   testId?: string;
   /** A line above the options that says what is chosen here; it names the list. */
   heading?: string;
+  /** What the closed select says of the chosen option, where its group is not in sight. */
+  chosenLabel?: string;
 };
 type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string; group?: string };
 
@@ -25,7 +27,7 @@ const LIST_MAX_H = 260;
  * id, hint and error. The trigger keeps the `styled-select` class as a hook for the 1.2.8 layout rules in styles.css until those
  * surfaces move to the design system.
  */
-export function Select({ children, value, onChange, className, disabled, autoFocus, id: ownId, style, title, testId, heading, ...props }: SelectProps) {
+export function Select({ children, value, onChange, className, disabled, autoFocus, id: ownId, style, title, testId, heading, chosenLabel, ...props }: SelectProps) {
   const field = useFieldControl({ id: ownId, describedBy: props['aria-describedby'] });
   const id = field.id;
   const options: Option[] = [];
@@ -83,12 +85,12 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
     return () => { window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', dismiss); window.removeEventListener('blur', dismiss); document.removeEventListener('scroll', scroll, true); };
   }, [open]);
   return <>
-    <button ref={trigger} id={id} data-testid={testId ?? 'select-trigger'} type="button" className={cx('ui-select', 'styled-select', className)} style={style} disabled={disabled} title={title ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
+    <button ref={trigger} id={id} data-testid={testId ?? 'select-trigger'} type="button" className={cx('ui-select', 'styled-select', className)} style={style} disabled={disabled} title={title ?? chosenLabel ?? (typeof options[selected]?.label === 'string' ? String(options[selected].label) : undefined)}
       aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={field['aria-describedby']} aria-invalid={field['aria-invalid']}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => open ? close() : show()}
       onKeyDown={(event) => { if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(); } }}>
-      <span className="ui-select__value">{options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={12} className="ui-select__chevron" />
+      <span className="ui-select__value">{chosenLabel ?? options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={12} className="ui-select__chevron" />
     </button>
     {open && host && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-select-popup" style={position}
       aria-label={heading ?? props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? (heading ? undefined : id)} aria-activedescendant={`${listId}-${active}`}

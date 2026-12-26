@@ -9,11 +9,11 @@ import { runTime } from './runText';
 import { restoreWorkflow } from './workflowActions';
 import { variableHint } from './workflowForm';
 
-export function AskDialog({ projectId, known, onClose }: { projectId: string; known: readonly string[]; onClose: () => void }) {
+export function AskDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const { tr } = useI18n();
   return (
     <Dialog open title={tr('Nowa automatyzacja')} testId="dialog-automation-ask" onClose={onClose}>
-      <AskForm projectId={projectId} known={known} onSent={onClose} />
+      <AskForm projectId={projectId} onSent={onClose} />
     </Dialog>
   );
 }

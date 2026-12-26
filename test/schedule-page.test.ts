@@ -6,7 +6,7 @@ import type { AgentEntry } from '../src/shared/catalog';
 import { translate } from '../src/shared/i18n';
 import type { Routine, RoutineRun, RoutineView, Wait } from '../src/shared/routines';
 import type { Workflow, WorkflowRunState } from '../src/shared/workflows';
-import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -25,7 +25,8 @@ const workflows = {
   runs: vi.fn<() => Promise<WorkflowRunState[]>>(),
   save: vi.fn<(workflow: Workflow) => Promise<Answer>>(),
 };
-const listeners = new Map<string, Set<() => void>>();
+const listeners = new Map<string, Set<(value?: unknown) => void>>();
+const automation = vi.fn<(operation: string, input: object) => Promise<unknown>>();
 const entry = (agentRef: string, more: object = {}): AgentEntry =>
   ({ agentRef, scope: 'builtin', editable: false, def: { name: agentRef.split(':')[1] }, ...more }) as unknown as AgentEntry;
 const agents = [
@@ -46,7 +47,8 @@ const mc: Record<string, unknown> = {
   catalog: { list: async () => agents },
   applyStateEdit: () => new Promise(() => undefined),
   loadSnapshot: () => new Promise(() => undefined),
-  on: (channel: string, cb: () => void) => {
+  automation: (operation: string, input: object) => automation(operation, input),
+  on: (channel: string, cb: (value?: unknown) => void) => {
     const set = listeners.get(channel) ?? new Set();
     listeners.set(channel, set.add(cb));
     return () => set.delete(cb);
@@ -84,6 +86,7 @@ beforeEach(() => {
   waits.mockReset().mockResolvedValue([]);
   startRequest.mockReset().mockResolvedValue({ threadId: 't9' });
   threads = [];
+  automation.mockReset().mockResolvedValue({});
   for (const call of [routines.save, routines.remove, routines.runNow]) call.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(async () => { await mounted?.unmount(); mounted = null; toasts.clearToasts(); });
@@ -92,6 +95,11 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySel
 const click = (id: string) => act(async () => { $(id)!.click(); });
 const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id)!.querySelector('input, textarea')!) as HTMLInputElement;
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+
+const emit = async (channel: string, value?: unknown) => { await act(async () => { for (const cb of listeners.get(channel) ?? []) cb(value); }); await settle(); };
+const requests = () => [...document.querySelectorAll<HTMLElement>('.automation-request')].map((el) => el.querySelector('.automation-request__words')!.textContent);
+const said = () => $('automations-status')!.textContent;
+const setPaused = (paused: boolean) => act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })); });
 
 /** The pages of the rail need the feature. */
 async function enableAgentMode() {
@@ -247,7 +255,7 @@ describe('page of the automations', () => {
     await act(async () => { openNotice({ kind: 'routine', routineId: 'gone' });
       openNotice({ kind: 'thread', threadId: 'gone' }); });
     await settle();
-    expect(toasts.toastRows().map(({ text }: any) => text).sort()).toEqual(['This automation no longer exists.', 'This thread no longer exists.']);
+    expect(toasts.toastRows().map(({ text }: any) => text).sort()).toEqual(['This automation no longer exists.', 'This chat no longer exists.']);
     forgetWanted();
   });
 
@@ -287,7 +295,7 @@ describe('page of the automations', () => {
     await click('routine-open-r');
     await click('routine-run-r');
     expect(routines.runNow).toHaveBeenCalledWith('r');
-    expect(toasts.toastRows().at(-1).text).toBe(en('Automatyzacja jest wstrzymana.'));
+    expect(toasts.toastRows().at(-1).text).toBe('Automations are paused.');
   });
 
   it('copies a routine as one that is off, and deletes it after a question', async () => {
@@ -330,6 +338,192 @@ describe('page of the automations', () => {
     await click('routine-open-r');
     await settle();
     expect($('routine-history-run-new')!.textContent).toContain('The queue of the cell is paused: the agent asked a question.');
+  });
+});
+
+describe('requests to an agent', () => {
+  const chat = (id: string) => ({ id, agentRef: 'builtin:claude', projectId: 'p', provider: 'claude', title: id, status: 'working', createdAt: 1, updatedAt: 1, unread: 0 });
+  const ask = async (text: string, threadId: string) => {
+    threads.push(chat(threadId));
+    await emit('chat:threads', { upserts: [chat(threadId)], removed: [] });
+    startRequest.mockResolvedValueOnce({ threadId });
+    await typeInto(field('automation-ask'), text);
+    await click('automation-ask-send');
+    await settle();
+  };
+
+  it('takes away the one whose own chat made an automation', async () => {
+    await show([], {});
+    await ask('First', 't1');
+    await click('automation-new');
+    await vi.waitFor(() => expect($('automation-new-ask')).not.toBeNull(), { timeout: 20_000 });
+    await click('automation-new-ask');
+    await ask('Second', 't2');
+    expect(requests()).toEqual(['First', 'Second']);
+    // One that nobody asked for here.
+    routines.list.mockResolvedValue([view('other', { projectId: 'q' } as object)]);
+    await emit('routines:changed');
+    expect(requests()).toEqual(['First', 'Second']);
+    // The second chat is done first.
+    routines.list.mockResolvedValue([view('other'), view('b')]);
+    await emit('routines:changed', { id: 'b', threadId: 't2' });
+    expect(requests()).toEqual(['First']);
+    routines.list.mockResolvedValue([view('other'), view('b'), view('a')]);
+    await emit('routines:changed', { id: 'a', threadId: 't1' });
+    expect(requests()).toEqual([]);
+  });
+
+  it('moves the keyboard from the empty page to the row of the request, and tells what it does', async () => {
+    await show([], {});
+    field('automation-ask').focus();
+    await ask('Third', 't3');
+    expect(document.activeElement).toBe(document.querySelector('.automation-request'));
+    expect(said()).toContain('is putting the automation together...');
+    expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+    await emit('chat:threads', { upserts: [{ ...chat('t3'), status: 'idle' }], removed: [] });
+    expect(said()).toBe('No automation was made.');
+    await emit('chat:threads', { upserts: [], removed: ['t3'] });
+    expect(requests()).toEqual([]);
+  });
+
+  it('keeps what is typed when something comes, when its dialog closes and when the page does', async () => {
+    await show([], {});
+    await typeInto(field('automation-ask'), 'Every morning, look at');
+    field('automation-ask').focus();
+    waits.mockResolvedValue([{ id: 'w', name: 'deploy', status: 'open', projectId: 'p', createdAt: 0, timeoutAt: Date.now() + HOUR, owner: { kind: 'cell', cellId: 'gone' } }]);
+    await emit('waits:changed');
+    expect(document.activeElement).toBe(field('automation-ask'));
+    expect(field('automation-ask').value).toBe('Every morning, look at');
+    await mounted!.unmount();
+    await show([view('r')]);
+    expect($('automation-ask')).toBeNull();
+    for (const words of ['Every morning, look at', 'Every morning, look at my mail']) {
+      await click('automation-new');
+      await vi.waitFor(() => expect($('automation-new-ask')).not.toBeNull(), { timeout: 20_000 });
+      await click('automation-new-ask');
+      expect(field('automation-ask').value).toBe(words);
+      await typeInto(field('automation-ask'), 'Every morning, look at my mail');
+      await press(field('automation-ask'), 'Escape');
+      expect($('automation-ask')).toBeNull();
+    }
+    const { setAskDraft } = await import(/* @vite-ignore */ `${base}routines/automationRequests`);
+    act(() => setAskDraft(''));
+  });
+});
+
+describe('what a row says of a task', () => {
+  const now = Date.now();
+  const last = (id: string, more: Partial<RoutineRun>): Partial<RoutineView> => ({ lastRun: { id: `${id}1`, routineId: id, dueAt: now - 60_000, status: 'completed', ...more } });
+  const hasMark = (id: string) => $(`routine-status-${id}`)!.querySelector('[data-testid="state-mark"]') !== null;
+
+  it('that the last run was left out and why, that a cell only got the request, and that one waits in a cell', async () => {
+    await show([
+      view('missed', last('missed', { status: 'skipped', reason: 'missed' })),
+      view('cap', last('cap', { status: 'skipped', reason: 'dailyCap' })),
+      view('quiet', last('quiet', { status: 'skipped', reason: 'noWake' })),
+      view('sent', last('sent', { status: 'sent', cellId: 'c' })),
+      view('queued', last('queued', { status: 'queued', cellId: 'c' })),
+      view('starting', last('starting', { status: 'queued' })),
+    ]);
+    expect($('routine-status-missed')!.textContent).toMatch(/\d.*Skipped$/);
+    expect($('automation-note-missed')!.textContent).toBe('unimux was not running then, or the computer was asleep.');
+    expect($('automation-note-cap')!.textContent).toBe('The limit of runs per day was reached.');
+    expect($('automation-note-quiet')).toBeNull();
+    expect($('routine-status-sent')!.textContent).toMatch(/\d.*Sent$/);
+    expect($('routine-status-queued')!.textContent).toBe('Queued');
+    expect(['missed', 'sent', 'queued', 'starting'].map(hasMark)).toEqual([false, false, false, true]);
+  });
+
+  it('when it runs next, and that the time of a single one has passed', async () => {
+    const next = now + 5 * 60_000;
+    const interval = { kind: 'interval', minutes: 120, anchor: 0 } as const;
+    await show([
+      view('often', { schedule: interval, nextRuns: [now - 1000, next, next + HOUR] }),
+      view('off', { schedule: interval, enabled: false, nextRuns: [next] }),
+      view('daily', { nextRuns: [next] }),
+      view('over', { schedule: { kind: 'once', at: now - HOUR }, enabled: false }),
+      view('once', { schedule: { kind: 'once', at: now + HOUR } }),
+    ]);
+    const line = (id: string) => $(`routine-row-${id}`)!.querySelector('.automation__line')!.textContent;
+    expect(line('often')).toMatch(/^Every 2 hours \u00b7 Next: (today|tomorrow) \d/);
+    for (const id of ['off', 'daily', 'once']) expect(line(id)).not.toContain('Next');
+    expect(line('over')).toMatch(/^Its time has passed: /);
+    expect($('routine-paused-over')).toBeNull();
+    const menuOf = async (id: string) => { await click(`routine-menu-${id}`); return [$('routine-menu-pause') !== null, $('routine-menu-resume') !== null]; };
+    expect(await menuOf('over')).toEqual([false, false]);
+    expect(await menuOf('once')).toEqual([true, false]);
+    // Nothing comes next while all are paused.
+    await setPaused(true);
+    expect(line('often')).not.toContain('Next');
+    await setPaused(false);
+  });
+
+  it('that its agent works in a terminal, also in the closed choice of the form', async () => {
+    await show([view('cell', { target: { kind: 'cell', projectId: 'p', profileId: 'c1', cellMode: 'reuse' } }), view('chat')]);
+    expect($('routine-row-cell')!.textContent).toContain('Claude CLI (in a terminal)');
+    expect($('routine-row-chat')!.textContent).not.toContain('in a terminal');
+    await click('routine-menu-cell');
+    await click('routine-menu-edit');
+    await settle();
+    expect($('routine-agent')!.textContent).toBe('Claude CLI (in a terminal)');
+    expect($('dialog-routine-title')!.textContent).toBe('cell');
+    await click('routine-agent');
+    expect(document.querySelector('[role="option"][aria-selected="true"]')!.textContent).toBe('Claude CLI');
+  });
+});
+
+describe('the pause and the runs that cannot be read', () => {
+  it('pauses them all also when none starts by itself, and keeps the keyboard on the page', async () => {
+    workflows.list.mockResolvedValue([flow('hand')]);
+    await show([]);
+    $('automations-more')!.focus();
+    await click('automations-more');
+    await click('automations-pause-all');
+    expect(isOn()).toBe(false);
+    expect(document.activeElement).toBe($('automations-resume'));
+    expect(said()).toBe('Automations are paused.');
+    expect($('automations-paused-wakes')).toBeNull();
+    await click('automations-resume');
+    expect(isOn()).toBe(true);
+    expect(document.activeElement).toBe($('automations-more'));
+    expect(said()).toBe('Automations are running again.');
+  });
+
+  it('says what the subscription pays for beside the button that lets them run', async () => {
+    await show([view('r')], {});
+    expect($('automations-paused-wakes')!.textContent).toBe(WAKES);
+  });
+
+  it('shows and ends the pause of the panel of the tasks', async () => {
+    await show([view('r')]);
+    expect($('automations-paused')).toBeNull();
+    await setPaused(true);
+    expect($('automations-paused')!.textContent).toContain('Automations are paused.');
+    expect($('automations-paused-wakes')).toBeNull();
+    expect($('automations-more')).toBeNull();
+    await click('automations-resume');
+    expect(automation.mock.calls).toEqual([['set_paused', { paused: false }]]);
+    expect(isOn()).toBe(true);
+    await setPaused(false);
+    expect($('automations-paused')).toBeNull();
+    expect($('automations-more')).not.toBeNull();
+  });
+
+  it('waits for the runs, and says when they cannot be read', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    workflows.list.mockResolvedValue([flow('w')]);
+    workflows.runs.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    await show([]);
+    expect($('automations-page')!.dataset.pageState).toBe('loading');
+    await act(async () => fail(new Error('gone')));
+    await click('workflow-open-w');
+    expect(document.getElementById('automation-body-w')!.textContent).not.toContain('No runs yet');
+    expect($('automations-runs-failed')!.textContent).toContain('The runs could not be read.');
+    workflows.runs.mockResolvedValue([]);
+    await click('automations-runs-again');
+    await settle();
+    expect($('automations-runs-failed')).toBeNull();
+    expect(document.getElementById('automation-body-w')!.textContent).toContain('No runs yet');
   });
 });
 
@@ -411,7 +605,7 @@ describe('dialog of a routine', () => {
     await openTask();
     // The name is the first words of the request until the user writes one.
     await typeInto(field('routine-prompt'), 'Check the build. Then say what broke today');
-    expect($('dialog-routine-title')!.textContent).toBe('Check the build. Then say what');
+    expect($('dialog-routine-title')!.textContent).toBe('New automation');
     expect($('routine-name')).toBeNull();
     await click('routine-more');
     await typeInto(field('routine-name'), ' Build ');
@@ -490,7 +684,10 @@ describe('dialog of a routine', () => {
     routines.save.mockResolvedValue({ ok: false, error: 'Interwał musi mieć od 10 minut do 7 dni.' });
     await openTask();
     await click('routine-save');
-    expect($('routine-error')!.textContent).toContain(en('Polecenie jest wymagane.'));
+    // The field that is wrong says so and has the keyboard.
+    expect($('routine-error')).toBeNull();
+    expect($('dialog-routine')!.textContent).toContain('Say what to do.');
+    expect([field('routine-prompt').getAttribute('aria-invalid'), document.activeElement]).toEqual(['true', field('routine-prompt')]);
     await typeInto(field('routine-prompt'), 'x');
     await click('routine-save');
     await settle();
@@ -499,7 +696,8 @@ describe('dialog of a routine', () => {
     expect($('routine-error')).toBeNull();
     await typeInto(field('routine-at'), '2020-01-01T09:00');
     await click('routine-save');
-    expect($('routine-error')!.textContent).toContain('Enter a date and a time in the future.');
+    expect($('dialog-routine')!.textContent).toContain('Enter a date and a time in the future.');
+    expect(field('routine-at').getAttribute('aria-invalid')).toBe('true');
     expect(routines.save).toHaveBeenCalledOnce();
   });
 
@@ -514,7 +712,7 @@ describe('dialog of a routine', () => {
     await settle();
     // The app compares it with the time of the routine it has.
     expect(routines.save.mock.calls[0][0].updatedAt).toBe(7);
-    expect($('routine-error')!.textContent).toContain('This routine has changed in the meantime.');
+    expect($('routine-error')!.textContent).toContain('This automation has changed in the meantime.');
   });
 
   it('changes an existing routine and keeps what the form does not show', async () => {

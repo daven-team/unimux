@@ -11,17 +11,18 @@ import { Button, IconButton, openMenuAt, useConfirm } from '../ui';
 import { PageFrame, type PageState } from '../ui/PageFrame';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
-import { useAgents, usualAgent } from './agentChoice';
+import { inTerminal, useAgents, usualAgent } from './agentChoice';
 import { AskDialog, VariablesDialog, VersionsDialog } from './AutomationDialogs';
-import { settleRequests, useAutomationRequests } from './automationRequests';
+import { settleRequests, useAskDraft, useAutomationRequests } from './automationRequests';
 import { StepsRow, TaskRow } from './AutomationRow';
 import { groupAutomations, someStart, useAutomations, waitsForUser, WAKES, wakesWith, type Automation } from './automations';
 import { FlowArt } from './FlowArt';
 import { forgetWanted, useWantedRoutine, useWantedRun, useWantsNew } from './openRuns';
 import { AskForm, RequestRows } from './RequestRows';
 import { RoutineEditor } from './RoutineEditor';
-import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
+import { endPause, routineOf, setRoutineEnabled, setRoutinesOn, useAllPaused, useRoutinesOn } from './routineActions';
 import { useOpenWaits, WaitsList } from './WaitsList';
+import { WakesNote } from './WakesNote';
 import { newWorkflow, saveWorkflow, startWorkflow } from './workflowActions';
 import { WorkflowEditor } from './WorkflowEditor';
 import { triggerParts } from './workflowForm';
@@ -42,15 +43,16 @@ export function AutomationsPage() {
   // One of the list, also when the active one was just removed.
   const projectId = projects.some(({ id }) => id === activeId) ? activeId : projects[0]?.id ?? null;
   const now = useWaitClock(true);
-  const { items, routines, workflows, runs, failed, reload } = useAutomations(new Date(now).toDateString());
+  const { items, routines, workflows, runs, failed, runsFailed, reload } = useAutomations(new Date(now).toDateString());
   const waits = useOpenWaits();
   const requests = useAutomationRequests();
   const agents = useAgents(projectId ?? '');
   const nameOf = useAgentNames(routines.flatMap(({ target }) => (target.kind === 'agent' ? target.agentRef : [])), true);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const closeDialog = () => setDialog(null);
-  const known = useMemo(() => items?.map(({ id }) => id) ?? [], [items]);
-  useEffect(() => { if (items) settleRequests(known); }, [items, known, requests.length]);
+  useEffect(() => { if (items) settleRequests(items.map(({ id }) => id)); }, [items, requests]);
+  /** For screen readers: the region is always there, only its words change. */
+  const [said, setSaid] = useState('');
 
   // ---- which rows are open, and what stands first ----
 
@@ -76,7 +78,12 @@ export function AutomationsPage() {
   const wantedRun = useWantedRun();
   const wantsNew = useWantsNew();
   const wantedId = wantedRoutine ?? wantedRun?.workflowId ?? null;
-  const isEmpty = items?.length === 0 && requests.length === 0 && !waits?.length;
+  const hasNothing = items?.length === 0 && requests.length === 0 && !waits?.length;
+  // Something came while the user was writing: the field stays under the hand until the words are sent or gone.
+  const draft = useAskDraft();
+  const wasEmpty = useRef(false);
+  const isKept = wasEmpty.current && draft.trim() !== '' && requests.length === 0 && wantedId === null;
+  const isEmpty = hasNothing || isKept;
   useEffect(() => {
     if (wantsNew && items) {
       if (!isEmpty && projectId) setDialog({ kind: 'ask' });
@@ -92,6 +99,49 @@ export function AutomationsPage() {
     }
     if (!isGone) show(wantedId);
   }, [wantedId, wantedRun, wantsNew, items, runs, isEmpty, projectId]);
+
+  // ---- the pause of them all ----
+
+  const startsSome = someStart({ routines, workflows });
+  const isTeamPaused = useAllPaused();
+  /** The user paused them here, so the line says so also when none starts by itself. */
+  const [hasPaused, setHasPaused] = useState(false);
+  const isOff = !isOn && (startsSome || hasPaused);
+  const isPaused = !!items?.length && (isTeamPaused || isOff);
+  function pauseAll(): void {
+    setHasPaused(true);
+    setRoutinesOn(false);
+    moveTo.current = 'resume';
+  }
+  async function resumeAll(): Promise<void> {
+    if (isTeamPaused && !await endPause()) return;
+    if (isOff) setRoutinesOn(true);
+    setHasPaused(false);
+    setSaid(tr('Automatyzacje znów działają.'));
+    moveTo.current = 'more';
+  }
+  const wasPaused = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!items) return;
+    if (isPaused && wasPaused.current === false) setSaid(tr('Automatyzacje są wstrzymane.'));
+    wasPaused.current = isPaused;
+  }, [isPaused, items, tr]);
+
+  // ---- where the keyboard goes when its element is gone ----
+
+  const content = useRef<HTMLElement>(null);
+  const moveTo = useRef<'resume' | 'more' | null>(null);
+  useEffect(() => {
+    const target = moveTo.current;
+    if (target === null || (target === 'resume') !== isPaused) return;
+    moveTo.current = null;
+    content.current?.querySelector<HTMLElement>(target === 'resume' ? '.automation-notice--paused button' : '.ui-page__buttons > :last-child')?.focus({ preventScroll: true });
+  });
+  // The field of the empty page went with it: to what came in its place.
+  useEffect(() => {
+    if (wasEmpty.current && !isEmpty && document.activeElement === document.body) content.current?.querySelector<HTMLElement>('.automation-request:last-child, .automation__main')?.focus();
+    wasEmpty.current = isEmpty;
+  }, [isEmpty]);
 
   // ---- what the user does ----
 
@@ -141,7 +191,7 @@ export function AutomationsPage() {
     const { kind, name } = triggerParts(trigger);
     if (kind === 'manual') return tr('Ręcznie');
     if (kind === 'wait') return tr('Po zdarzeniu: {name}', { name });
-    return tr('Po zadaniu: {name}', { name: routines.find(({ id }) => id === name)?.name ?? tr('Usunięte zadanie') });
+    return tr('Po automatyzacji: {name}', { name: routines.find(({ id }) => id === name)?.name ?? tr('Usunięta automatyzacja') });
   };
   const projectName = (id: string): string => projects.find((p) => p.id === id)?.name ?? tr('Usunięty projekt');
   const row = (item: Automation, isInGroup: boolean) => {
@@ -154,8 +204,9 @@ export function AutomationsPage() {
     };
     if (item.kind === 'task') {
       const { target } = item.routine;
-      const who = target.kind === 'agent' ? nameOf(target.agentRef) : profiles.find((p) => p.id === target.profileId)?.name ?? tr('Usunięty profil');
-      return <TaskRow key={id} {...shared} routine={item.routine} who={who} onEdit={() => setDialog({ kind: 'task', routine: routineOf(item.routine) })} onResume={() => void resume(item)} />;
+      const profile = target.kind === 'cell' ? profiles.find((p) => p.id === target.profileId) : undefined;
+      const who = target.kind === 'agent' ? nameOf(target.agentRef) : profile ? inTerminal(profile.name, tr) : tr('Usunięty profil');
+      return <TaskRow key={id} {...shared} routine={item.routine} who={who} now={now} isHeld={isPaused} onEdit={() => setDialog({ kind: 'task', routine: routineOf(item.routine) })} onResume={() => void resume(item)} />;
     }
     const { workflow } = item;
     return (
@@ -164,7 +215,7 @@ export function AutomationsPage() {
         {...shared}
         workflow={workflow}
         trigger={triggerText(workflow)}
-        runs={runs?.filter(({ workflowId }) => workflowId === id) ?? []}
+        runs={runs?.filter(({ workflowId }) => workflowId === id) ?? null}
         wantedRunId={wantedRun?.workflowId === id ? wantedRun.runId : undefined}
         onRun={() => run(workflow)}
         onEdit={() => setDialog({ kind: 'steps', workflow })}
@@ -173,13 +224,12 @@ export function AutomationsPage() {
     );
   };
 
-  const startsSome = someStart({ routines, workflows });
   let state: PageState | null = null;
   if (items === null) state = failed ? { kind: 'error', onRetry: reload } : { kind: 'loading' };
   else if (isEmpty) {
     const screen = { title: tr('Niech robi się samo'), behind: <FlowArt /> };
     state = projectId
-      ? { kind: 'empty', ...screen, content: <AskForm projectId={projectId} known={known} /> }
+      ? { kind: 'empty', ...screen, content: <AskForm projectId={projectId} /> }
       : { kind: 'noProject', ...screen, action: { label: tr('Otwórz folder'), icon: 'folder', testId: 'automations-open-folder', onClick: () => void createProject() } };
   }
 
@@ -192,23 +242,32 @@ export function AutomationsPage() {
 
   return (
     <>
+      <div role="status" className="sr-only" data-testid="automations-status">{said}</div>
       <PageFrame
+        ref={content}
         title={tr('Automatyzacje')}
         width="list"
         testId="automations-page"
         state={state}
         controls={controls()}
         primary={projectId && waiting.length === 0 ? { ...newButton, label: tr('Nowa automatyzacja') } : undefined}
-        more={isOn && startsSome ? [{ id: 'pause-all', label: tr('Wstrzymaj wszystko'), icon: 'pause', testId: 'automations-pause-all', onSelect: () => setRoutinesOn(false) }] : undefined}
+        more={isOn && !isTeamPaused && items?.length ? [{ id: 'pause-all', label: tr('Wstrzymaj wszystko'), icon: 'pause', testId: 'automations-pause-all', onSelect: pauseAll }] : undefined}
         moreTestId="automations-more"
       >
-        {!isOn && startsSome && (
-          <div className="automation-paused" data-testid="automations-paused">
-            <span role="status">{tr('Automatyzacje są wstrzymane.')}</span>
-            <Button size="sm" testId="automations-resume" onClick={() => setRoutinesOn(true)}>{tr('Wznów')}</Button>
+        {isPaused && (
+          <div className="automation-notice automation-notice--paused" data-testid="automations-paused">
+            <span>{tr('Automatyzacje są wstrzymane.')}</span>
+            <Button size="sm" testId="automations-resume" onClick={() => void resumeAll()}>{tr('Wznów')}</Button>
+            {!isOn && startsSome && <WakesNote testId="automations-paused-wakes" />}
           </div>
         )}
-        <RequestRows known={known} />
+        {runsFailed && (
+          <div className="automation-notice" data-testid="automations-runs-failed">
+            <span>{tr('Nie udało się wczytać uruchomień.')}</span>
+            <Button size="sm" testId="automations-runs-again" onClick={reload}>{tr('Spróbuj ponownie')}</Button>
+          </div>
+        )}
+        <RequestRows onWords={setSaid} />
         {groups.map(({ projectId: groupId, items: inside }) => (
           <section key={groupId ?? ''} className="automation-group">
             {groupId !== null && <h2 className="automation-group__title">{projectName(groupId)}</h2>}
@@ -217,7 +276,7 @@ export function AutomationsPage() {
         ))}
         <WaitsList waits={waits} />
       </PageFrame>
-      {dialog?.kind === 'ask' && projectId && <AskDialog projectId={projectId} known={known} onClose={closeDialog} />}
+      {dialog?.kind === 'ask' && projectId && <AskDialog projectId={projectId} onClose={closeDialog} />}
       {dialog?.kind === 'task' && <RoutineEditor routine={dialog.routine} onClose={closeDialog} />}
       {dialog?.kind === 'steps' && <WorkflowEditor workflow={dialog.workflow} onSave={saveWorkflow} onClose={closeDialog} />}
       {dialog?.kind === 'run' && <VariablesDialog workflow={dialog.workflow} onStart={(vars) => start(dialog.workflow, vars)} onClose={closeDialog} />}

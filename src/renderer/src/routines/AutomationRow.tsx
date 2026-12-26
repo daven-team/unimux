@@ -13,9 +13,9 @@ import { showCellAnywhere } from '../waiting';
 import { useBroughtUp } from './openRuns';
 import { duplicateRoutine, removeRoutine, runRoutine, setRoutineEnabled, showRunThread, useRoutineData } from './routineActions';
 import { RunState } from './RunState';
-import { cellWaitText, routineRunLook, routineRunNote, workflowRunLook, type RunLook } from './runText';
-import { RunView } from './RunView';
-import { duplicateWorkflow, removeWorkflow } from './workflowActions';
+import { cellWaitText, comingTime, isOpenRun, routineRunLook, routineRunNote, runTime, workflowRunLook, type RunLook } from './runText';
+import { Approval, askingStep, RunView } from './RunView';
+import { cancelRun, duplicateWorkflow, removeWorkflow } from './workflowActions';
 
 export interface RowProps {
   /** The project, where the row stands beside those of another one. */
@@ -33,7 +33,11 @@ interface FrameProps extends Pick<RowProps, 'isOpen' | 'onToggle' | 'isWanted'> 
   icon: IconName;
   name: string;
   /** When or how it starts, who works and where. */
-  line: readonly (string | null | false)[];
+  line: readonly (string | null | false | undefined)[];
+  /** Why the last run did not work; under the line. */
+  note?: string | null;
+  /** What has the keyboard when the user came for this row; else its own button. */
+  wantedFocus?: string;
   state: ReactNode;
   isPaused?: boolean;
   /** The menu has what the open row has too, and the rest. */
@@ -41,11 +45,11 @@ interface FrameProps extends Pick<RowProps, 'isOpen' | 'onToggle' | 'isWanted'> 
   children: ReactNode;
 }
 
-function RowFrame({ kind, id, icon, name, line, state, isPaused = false, menu, isOpen, onToggle, isWanted, children }: FrameProps) {
+function RowFrame({ kind, id, icon, name, line, note, wantedFocus = '[aria-expanded="true"]', state, isPaused = false, menu, isOpen, onToggle, isWanted, children }: FrameProps) {
   const { tr } = useI18n();
   const row = useRef<HTMLLIElement>(null);
   const bodyId = `automation-body-${id}`;
-  useBroughtUp(row, isWanted, '[aria-expanded="true"]', isOpen);
+  useBroughtUp(row, isWanted, wantedFocus, isOpen);
   return (
     <li ref={row} className="automation" data-testid={kind === 'routine' ? `routine-row-${id}` : `workflow-row-${id}`} data-paused={isPaused || undefined}>
       <div className="automation__head">
@@ -54,6 +58,7 @@ function RowFrame({ kind, id, icon, name, line, state, isPaused = false, menu, i
           <span className="automation__text">
             <span className="automation__name">{name}</span>
             <span className="automation__line">{line.filter(Boolean).join(' \u00b7 ')}</span>
+            {note && <span className="automation__line" data-testid={`automation-note-${id}`}>{note}</span>}
           </span>
           {state}
         </button>
@@ -66,15 +71,19 @@ function RowFrame({ kind, id, icon, name, line, state, isPaused = false, menu, i
 
 /** What the last run says on the row: a time only beside something that is over. */
 function LastState({ look, status, at, testId }: { look: RunLook; status: string; at: number; testId: string }) {
-  return look.state === 'rest' || look.state === 'ended' ? null : <RunState look={look} status={status} at={look.state === 'done' || look.state === 'failed' ? at : undefined} testId={testId} />;
+  if (look.state === 'rest' && !look.word) return null;
+  const isOver = look.state === 'done' || look.state === 'failed' || (look.state === 'rest' && status !== 'queued');
+  return <RunState look={look} status={status} at={isOver ? at : undefined} testId={testId} />;
 }
 
-/** The two buttons of an open row. */
-function RowButtons({ kind, id, isStarting, onRun, onEdit }: { kind: FrameProps['kind']; id: string; isStarting: boolean; onRun: () => void; onEdit: () => void }) {
+/** The two buttons of an open row. `openRunId`: one that goes on, so there is no other to start. */
+function RowButtons({ kind, id, isStarting, openRunId, onRun, onEdit }: { kind: FrameProps['kind']; id: string; isStarting: boolean; openRunId?: string; onRun: () => void; onEdit: () => void }) {
   const { tr } = useI18n();
   return (
     <div className="automation__buttons">
-      <Button icon="play" loading={isStarting} testId={kind === 'routine' ? `routine-run-${id}` : `workflow-run-${id}`} onClick={onRun}>{tr('Uruchom teraz')}</Button>
+      {openRunId !== undefined
+        ? <Button icon="stop" testId={`workflow-cancel-${openRunId}`} onClick={() => void cancelRun(openRunId)}>{tr('Zatrzymaj')}</Button>
+        : <Button icon="play" loading={isStarting} testId={kind === 'routine' ? `routine-run-${id}` : `workflow-run-${id}`} onClick={onRun}>{tr('Uruchom teraz')}</Button>}
       <Button icon="edit" testId={kind === 'routine' ? `routine-edit-${id}` : `workflow-edit-${id}`} onClick={onEdit}>{tr('Edytuj')}</Button>
     </div>
   );
@@ -117,18 +126,27 @@ function History({ routine }: { routine: RoutineView }) {
   return <section data-testid={`routine-history-${routine.id}`} aria-label={tr('Historia: {name}', { name: routine.name })}>{content}</section>;
 }
 
-/** `who` runs it; `onResume` lets it start by itself again. */
-export function TaskRow({ routine, who, place, onEdit, onResume, ...open }: RowProps & { routine: RoutineView; who: string; onResume: () => void }) {
-  const { tr, language } = useI18n();
+/** `who` runs it; `onResume` lets it start by itself again. `isHeld`: all of them are paused, so there is no next time. */
+export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ...open }: RowProps & { routine: RoutineView; who: string; now: number; isHeld: boolean; onResume: () => void }) {
+  const { tr, language, errorText } = useI18n();
   const confirm = useConfirm();
   const { id, name, lastRun, enabled, timezone, schedule } = routine;
   const { isStarting, start } = useStart(() => runRoutine(id));
+  const look = lastRun && routineRunLook(lastRun);
+  const isBusy = look?.state === 'working' || look?.state === 'limit' || lastRun?.status === 'queued';
+  /** One time that has passed starts nothing any more, so there is nothing to pause. */
+  const isPast = schedule.kind === 'once' && schedule.at <= now;
+  const isPaused = !enabled && !isPast;
+  // A day and an hour are the next time already; an interval and an expression do not tell it.
+  const next = enabled && !isHeld && (schedule.kind === 'interval' || schedule.kind === 'cron') ? routine.nextRuns.find((at) => at > now) : undefined;
+  // That a check found nothing to do is no news.
+  const why = lastRun?.status === 'skipped' && lastRun.reason !== 'noWake' && !isPaused ? routineRunNote(lastRun) : null;
   const hasZone = timezone !== LOCAL_ZONE && schedule.kind !== 'interval' && schedule.kind !== 'once';
 
   async function remove(): Promise<void> {
     if (await confirm({
       title: tr('Usunąć „{name}”?', { name }),
-      message: tr('Historia uruchomień też zostanie usunięta. Wątki i komórki zostają.'),
+      message: tr('Historia uruchomień też zostanie usunięta. Czaty i komórki zostają.'),
       confirmLabel: tr('Usuń'),
       tone: 'danger',
     })) await removeRoutine(id);
@@ -137,14 +155,12 @@ export function TaskRow({ routine, who, place, onEdit, onResume, ...open }: RowP
     { id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'routine-menu-run', onSelect: start },
     { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'routine-menu-edit', onSelect: onEdit },
     { id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'routine-menu-duplicate', onSelect: () => void duplicateRoutine(routine) },
-    enabled
-      ? { id: 'pause', label: tr('Wstrzymaj'), icon: 'pause', testId: 'routine-menu-pause', onSelect: () => void setRoutineEnabled(routine, false) }
-      : { id: 'resume', label: tr('Wznów'), icon: 'play', testId: 'routine-menu-resume', onSelect: onResume },
+    ...(isPast ? [] : [enabled
+      ? { id: 'pause', label: tr('Wstrzymaj'), icon: 'pause', testId: 'routine-menu-pause', onSelect: () => void setRoutineEnabled(routine, false) } satisfies MenuItem
+      : { id: 'resume', label: tr('Wznów'), icon: 'play', testId: 'routine-menu-resume', onSelect: onResume } satisfies MenuItem]),
     { separator: true },
     { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'routine-menu-remove', onSelect: () => void remove() },
   ];
-  const look = lastRun && routineRunLook(lastRun);
-  const isBusy = look?.state === 'working' || look?.state === 'limit';
   return (
     <RowFrame
       {...open}
@@ -152,9 +168,15 @@ export function TaskRow({ routine, who, place, onEdit, onResume, ...open }: RowP
       id={id}
       icon="schedule"
       name={name}
-      line={[describeSchedule(schedule, tr, language) + (hasZone ? ` (${timezone})` : ''), who, place]}
-      isPaused={!enabled}
-      state={!enabled && !isBusy ? <span className="automation-state" data-testid={`routine-paused-${id}`}>{tr('Wstrzymane')}</span>
+      line={[
+        isPast ? tr('Termin minął: {time}', { time: runTime(schedule.at, language) }) : describeSchedule(schedule, tr, language) + (hasZone ? ` (${timezone})` : ''),
+        next !== undefined && tr('Następnie: {time}', { time: comingTime(next, now, language) }),
+        who,
+        place,
+      ]}
+      note={why && errorText(why)}
+      isPaused={isPaused}
+      state={isPaused && !isBusy ? <span className="automation-state" data-testid={`routine-paused-${id}`}>{tr('Wstrzymane')}</span>
         : look && lastRun && <LastState look={look} status={lastRun.status} at={lastRun.dueAt} testId={`routine-status-${id}`} />}
       menu={menu}
     >
@@ -166,26 +188,29 @@ export function TaskRow({ routine, who, place, onEdit, onResume, ...open }: RowP
 
 // ---- a flow with steps ----
 
-/** `runs`: the newest first. `wantedRunId`: the user came for this run. */
+/** `runs`: the newest first, or `null` when they could not be read. `wantedRunId`: the user came for this run. */
 export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, onEdit, onVersions, ...open }: RowProps & {
-  workflow: Workflow; trigger: string; runs: readonly WorkflowRunState[]; wantedRunId: string | undefined; onRun: () => Promise<void>; onVersions: () => void;
+  workflow: Workflow; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onVersions: () => void;
 }) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const { id, name, version, steps } = workflow;
   const { isStarting, start } = useStart(onRun);
-  const lastRun = runs[0];
+  const lastRun = runs?.[0];
+  const openRun = runs?.find((run) => isOpenRun(run) && !run.readOnly);
+  const asking = openRun && askingStep(openRun);
+  const isAskWanted = asking !== undefined && openRun?.runId === wantedRunId;
 
   async function remove(): Promise<void> {
     if (await confirm({
       title: tr('Usunąć „{name}”?', { name }),
-      message: tr('Starsze wersje i historia uruchomień też zostaną usunięte, a trwające uruchomienie zostanie anulowane. Wątki i komórki zostają.'),
+      message: tr('Starsze wersje i historia uruchomień też zostaną usunięte, a trwające uruchomienie zostanie anulowane. Czaty i komórki zostają.'),
       confirmLabel: tr('Usuń'),
       tone: 'danger',
     })) await removeWorkflow(id);
   }
   const menu: MenuItem[] = [
-    { id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start },
+    ...(openRun ? [] : [{ id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start } satisfies MenuItem]),
     { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'workflow-menu-edit', onSelect: onEdit },
     { id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'workflow-menu-duplicate', onSelect: () => void duplicateWorkflow(workflow) },
     ...(version > 1 ? [{ id: 'versions', label: tr('Starsze wersje'), icon: 'history', testId: 'workflow-menu-versions', onSelect: onVersions } satisfies MenuItem] : []),
@@ -195,6 +220,8 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
   return (
     <RowFrame
       {...open}
+      isWanted={open.isWanted || isAskWanted}
+      wantedFocus={isAskWanted ? '.workflow-approval__text' : undefined}
       kind="workflow"
       id={id}
       icon="workflows"
@@ -203,10 +230,11 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
       state={lastRun && <LastState look={workflowRunLook(lastRun)} status={lastRun.status} at={lastRun.startedAt} testId={`workflow-status-${id}`} />}
       menu={menu}
     >
-      <RowButtons kind="workflow" id={id} isStarting={isStarting} onRun={start} onEdit={onEdit} />
-      {runs.length === 0
-        ? <p className="automation-quiet">{tr('Nie ma jeszcze uruchomień')}</p>
-        : <ul className="automation-runs" aria-label={tr('Historia: {name}', { name })}>{runs.map((run, i) => <RunView key={run.runId} run={run} isNewest={i === 0} isWanted={run.runId === wantedRunId} />)}</ul>}
+      {openRun && asking && <Approval key={asking.step.id} run={openRun} {...asking} />}
+      <RowButtons kind="workflow" id={id} isStarting={isStarting} openRunId={openRun?.runId} onRun={start} onEdit={onEdit} />
+      {!runs?.length
+        ? <p className="automation-quiet">{tr(runs ? 'Nie ma jeszcze uruchomień' : 'Nie udało się wczytać uruchomień.')}</p>
+        : <ul className="automation-runs" aria-label={tr('Historia: {name}', { name })}>{runs.map((run, i) => <RunView key={run.runId} run={run} isNewest={i === 0} isWanted={run.runId === wantedRunId && !isAskWanted} />)}</ul>}
     </RowFrame>
   );
 }

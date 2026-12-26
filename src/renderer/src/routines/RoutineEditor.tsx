@@ -13,9 +13,11 @@ import { Button, Callout, Checkbox, Dialog, Field, Input, NumberField, Select, T
 import { FormMore } from '../ui/DetailForm';
 import { ModelLine, useAgents, usualAgent, usualProfile, WhoSelect } from './agentChoice';
 import { useWakes } from './automations';
+import { showError } from './formErrors';
+import { pageWords } from './pageWords';
 import { saveRoutine, setRoutinesOn } from './routineActions';
 import {
-  accountSwitching, formFromRoutine, isAtNight, isMoreUnusual, missedOf, nameFromPrompt, providerOf, quietOf, routineFromForm, timeZones, type RoutineForm, type ScheduleKind,
+  accountSwitching, formFromRoutine, isAtNight, isMoreUnusual, missedOf, nameFromPrompt, providerOf, quietOf, routineFromForm, timeZones, type FormError, type RoutineForm, type ScheduleKind,
 } from './routineForm';
 import { WakesNote } from './WakesNote';
 import './automations.css';
@@ -57,14 +59,16 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
   const wakes = useWakes({ id: routine?.id ?? '', startsItself: routine?.enabled ?? true });
   const suggested = nameFromPrompt(form.prompt);
   const hasProject = projects.some((p) => p.id === form.projectId);
-  const [error, setError] = useState<string | null>(null);
+  /** `field`: the one that shows it; without one it stands above the form. */
+  const [error, setError] = useState<{ error: string; field?: FormError['field'] } | null>(null);
   const [isBusy, setBusy] = useState(false);
   const fields = useRef<HTMLFormElement>(null);
   const agents = useAgents(form.projectId);
   const zones = useMemo(() => timeZones(start.timezone), [start]);
 
   // The save button is always on screen, the message may be above it.
-  useEffect(() => { if (error !== null) fields.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  useEffect(() => { if (error) showError(fields.current); }, [error]);
+  const errorOf = (field: FormError['field']) => (error?.field === field ? errorText(error.error) : undefined);
 
   const change = (part: Partial<RoutineForm>) => {
     setForm((now) => ({ ...now, ...part }));
@@ -82,7 +86,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
   const limitHint = () => {
     if (!isLimitKnown) return undefined;
     if (switching === 'never') return tr('Ten dostawca nie pozwala na automatyczną zmianę konta.');
-    if (limitPolicy === 'otherAccount' && switching === 'off') return tr('Automatyczne przełączanie kont jest wyłączone w ustawieniach, więc zadanie poczeka na reset.');
+    if (limitPolicy === 'otherAccount' && switching === 'off') return tr('Automatyczne przełączanie kont jest wyłączone w ustawieniach, więc automatyzacja poczeka na reset.');
     return undefined;
   };
 
@@ -90,7 +94,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
     if (isBusy) return;
     const made = routineFromForm({ ...form, agentRef, limitPolicy }, routine, Date.now());
     if ('error' in made) {
-      setError(made.error);
+      setError(made);
       return;
     }
     setBusy(true);
@@ -103,7 +107,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
       return;
     }
     setBusy(false);
-    setError(failure);
+    setError({ error: pageWords(failure) });
   }
 
   const isChanged = JSON.stringify(form) !== JSON.stringify(start);
@@ -111,7 +115,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
   async function close(): Promise<void> {
     if (!isChanged || await confirm({
       title: tr('Odrzucić niezapisane zmiany?'),
-      message: tr('Zmiany w tym zadaniu nie zostały zapisane.'),
+      message: tr('Zmiany w tej automatyzacji nie zostały zapisane.'),
       confirmLabel: tr('Odrzuć zmiany'),
       tone: 'danger',
     })) onClose();
@@ -129,7 +133,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
       open
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={form.name.trim() || suggested || tr('Nowa automatyzacja')}
+      title={routine?.name ?? tr('Nowa automatyzacja')}
       testId="dialog-routine"
       footer={(
         <>
@@ -140,13 +144,13 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
       )}
     >
       <form ref={fields} id="routine-form" className="automation-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {error !== null && <Callout tone="danger" testId="routine-error">{errorText(error)}</Callout>}
-        <Field label={tr('Co ma zrobić')}>
+        {error && !error.field && <Callout tone="danger" testId="routine-error">{errorText(error.error)}</Callout>}
+        <Field label={tr('Co ma zrobić')} error={errorOf('prompt')}>
           <Textarea value={form.prompt} rows={3} autoGrow maxRows={10} testId="routine-prompt" onChange={(prompt) => change({ prompt })} />
         </Field>
 
         <div className="automation-form__part">
-          <Field label={tr('Kto')}>
+          <Field label={tr('Kto')} error={errorOf('who')}>
             <WhoSelect
               agents={agents}
               value={isCell ? { kind: 'cell', profileId: form.profileId } : { kind: 'agent', agentRef }}
@@ -194,7 +198,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
               </Field>
             )}
             {form.kind === 'once' && (
-              <Field label={tr('Data i godzina')}>
+              <Field label={tr('Data i godzina')} error={errorOf('at')}>
                 <Input type="datetime-local" value={form.at} testId="routine-at" onChange={(at) => change({ at })} />
               </Field>
             )}
@@ -213,7 +217,7 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
         </div>
 
         {(projects.length > 1 || !hasProject) && (
-          <Field label={tr('Projekt')}>
+          <Field label={tr('Projekt')} error={errorOf('project')}>
             <Select
               value={form.projectId}
               testId="routine-project"

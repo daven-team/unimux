@@ -18,11 +18,14 @@ interface Props {
   step: Step;
   /** `null` until they were read. */
   agents: readonly AgentEntry[] | null;
+  /** What is wrong with the choice of the agent, and with the main field of the step. */
+  whoError?: string;
+  whatError?: string;
   onChange: (step: Step) => void;
   onRemove: () => void;
 }
 
-export function StepForm({ step, agents, onChange, onRemove }: Props) {
+export function StepForm({ step, agents, whoError, whatError, onChange, onRemove }: Props) {
   const { tr } = useI18n();
   const variable = tr('Zmienne wstawisz jako {example}.', { example: `{{${tr('zmienna')}}}` });
   let fields: ReactNode;
@@ -35,12 +38,12 @@ export function StepForm({ step, agents, onChange, onRemove }: Props) {
       fields = (
         <>
           <div className="automation-form__part">
-            <Field label={tr('Kto')}>
+            <Field label={tr('Kto')} error={whoError}>
               <WhoSelect agents={agents} value={target} testId="workflow-agent" onChange={(who) => onChange({ ...step, target: who })} />
             </Field>
             {target.kind === 'agent' && <ModelLine agent={agents?.find(({ agentRef }) => agentRef === target.agentRef)} testId="workflow-model" />}
           </div>
-          <Field label={tr('Co ma zrobić')}>
+          <Field label={tr('Co ma zrobić')} error={whatError}>
             <Textarea value={step.template} rows={5} autoGrow maxRows={14} placeholder={variable} testId="workflow-template" onChange={(template) => onChange({ ...step, template })} />
           </Field>
         </>
@@ -63,6 +66,7 @@ export function StepForm({ step, agents, onChange, onRemove }: Props) {
       fields = (
         <Field
           label={tr('Warunek')}
+          error={whatError}
           hint={`${tr(step.kind === 'condition' ? 'Gdy nie jest spełniony, uruchomienie kończy się na tym kroku.' : 'Od niego zależy, który blok kroków się wykona.')} ${tr('Operatory: {operators}. Teksty w cudzysłowie, np. {example}.', { operators: OPERATORS, example: 'risk == "high"' })}`}
         >
           <Input className="automation-form__mono" value={step.expr} spellCheck={false} testId="workflow-expr" onChange={(expr) => onChange({ ...step, expr })} />
@@ -72,14 +76,14 @@ export function StepForm({ step, agents, onChange, onRemove }: Props) {
     case 'approval':
     case 'notify':
       fields = (
-        <Field label={tr(step.kind === 'approval' ? 'O co zapytać' : 'Treść powiadomienia')}>
+        <Field label={tr(step.kind === 'approval' ? 'O co zapytać' : 'Treść powiadomienia')} error={whatError}>
           <Textarea value={step.text} rows={3} autoGrow placeholder={variable} testId="workflow-text" onChange={(text) => onChange({ ...step, text })} />
         </Field>
       );
       break;
     case 'script':
       fields = (
-        <Field label={tr('Skrypt')} hint={tr('Program i jego argumenty, każdy w osobnym wierszu. Działa w folderze projektu, za Twoją zgodą.')}>
+        <Field label={tr('Skrypt')} error={whatError} hint={tr('Program i jego argumenty, każdy w osobnym wierszu. Działa w folderze projektu, za Twoją zgodą.')}>
           <Textarea
             className="automation-form__mono"
             value={scriptText(step.script)}

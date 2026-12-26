@@ -7,5 +7,5 @@ export function ApprovalsBadge() {
   const { tr } = useI18n();
   const count = useWaitingRuns().length;
   if (!count) return null;
-  return <Badge testId="rail-badge" className="rail-badge" role="img" aria-label={tr('Przepływy pracy czekające na zatwierdzenie: {n}', { n: count })}>{count > 99 ? '99+' : count}</Badge>;
+  return <Badge testId="rail-badge" className="rail-badge" role="img" aria-label={tr('Automatyzacje czekające na Twoją zgodę: {n}', { n: count })}>{count > 99 ? '99+' : count}</Badge>;
 }

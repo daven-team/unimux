@@ -37,7 +37,7 @@ export const openNewAutomation = (): void => open({ isNew: true });
 
 export function openWorkflowRun(run: WantedRun): void {
   if (getS().projects.some((project) => project.id === run.projectId)) open({ run });
-  else toast(tr('Projekt tego przepływu pracy już nie istnieje.'), 'error');
+  else toast(tr('Projekt tej automatyzacji już nie istnieje.'), 'error');
 }
 
 /**

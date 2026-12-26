@@ -45,6 +45,9 @@ export function usualProfile(): string {
   return (usable.find((profile) => profile.id === lastProfileId) ?? usable[0])?.id ?? '';
 }
 
+/** A profile where its group is not in sight: it often has the name of an agent of a chat. */
+export const inTerminal = (name: string, tr: ReturnType<typeof useI18n>['tr']): string => tr('{name} (w terminalu)', { name });
+
 interface ChoiceProps { value: string; onChange: (value: string) => void; testId: string }
 
 export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & { agents: readonly AgentEntry[] | null }) {
@@ -82,8 +85,9 @@ export function WhoSelect({ agents, value, onChange, testId }: { agents: readonl
     const name = value.agentRef.slice(value.agentRef.lastIndexOf(':') + 1);
     unknown = !name ? tr('Wybierz agenta') : agents ? tr('{name} (niedostępny)', { name }) : name;
   }
+  const profile = value.kind === 'cell' ? profiles.find(({ id }) => id === value.profileId) : undefined;
   return (
-    <Select value={chosen} testId={testId} onChange={(e) => onChange(e.target.value.startsWith(CELL) ? { kind: 'cell', profileId: e.target.value.slice(CELL.length) } : { kind: 'agent', agentRef: e.target.value })}>
+    <Select value={chosen} chosenLabel={profile && inTerminal(profile.name, tr)} testId={testId} onChange={(e) => onChange(e.target.value.startsWith(CELL) ? { kind: 'cell', profileId: e.target.value.slice(CELL.length) } : { kind: 'agent', agentRef: e.target.value })}>
       {!isKnown && <option value={chosen}>{unknown}</option>}
       {named.length > 0 && <optgroup label={tr('Agenci')}>{named.map((agent) => <option key={agent.agentRef} value={agent.agentRef}>{agentLabel(agent, named, tr)}</option>)}</optgroup>}
       {profiles.length > 0 && <optgroup label={tr('W terminalu')}>{profiles.map(({ id, name }) => <option key={id} value={CELL + id}>{name}</option>)}</optgroup>}

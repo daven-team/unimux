@@ -93,3 +93,23 @@ it('the question about an agent says the words of the page', async () => {
   const flows: Pick<Workflow, 'trigger'>[] = [{ trigger: 'manual' }];
   expect(automations.someStart({ routines: [], workflows: flows })).toBe(false);
 });
+
+describe('the words of the page', () => {
+  it('has one name for the thing, in every language', async () => {
+    const { PAGE_WORDS, pageWords } = await import(/* @vite-ignore */ `${base}pageWords`);
+    const { translate } = await import('../src/shared/i18n');
+    const other = /harmonogram|przepływ|zadani|wątk|\btur[aęy]\b|routine|workflow|schedule|thread|\bturn\b|Routine|Ablauf|rutina|flujo|hilo|flux|tâche|rotina|fluxo|tópico/i;
+    for (const [said, words] of Object.entries(PAGE_WORDS)) {
+      expect(pageWords(said)).toBe(words);
+      for (const language of ['pl', 'en', 'de', 'es', 'fr', 'pt'] as const) expect(translate(language, words as never)).not.toMatch(other);
+    }
+    expect(pageWords('spawn EIO')).toBe('spawn EIO');
+    // Each of them is said by the engine or by a saved run.
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const sources = ['unimux-routines/src', 'unimux-app/src'].flatMap((dir) => {
+      const path = `src-tauri/crates/${dir}`;
+      return readdirSync(path, { recursive: true }).filter((file) => String(file).endsWith('.rs')).map((file) => readFileSync(`${path}/${file}`, 'utf8'));
+    }).join('\n');
+    expect(Object.keys(PAGE_WORDS).filter((said) => !sources.includes(said))).toEqual([]);
+  });
+});

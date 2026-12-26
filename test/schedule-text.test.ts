@@ -9,6 +9,7 @@ describe('schedule text', () => {
     const says = (schedule: Parameters<typeof describeSchedule>[0], language = 'pl') => describeSchedule(schedule, tr, language);
     expect(says({ kind: 'daily', time: '09:00' })).toBe('Codziennie o 09:00');
     expect(says({ kind: 'interval', minutes: 90, anchor: 0 })).toBe('Co 90 min');
+    expect([60, 120, 1440, 2880, 10_080].map((minutes) => says({ kind: 'interval', minutes, anchor: 0 }))).toEqual(['Co godzinę', 'Co 2 godziny', 'Co 24 godziny', 'Co 2 dni', 'Co 7 dni']);
     expect(says({ kind: 'cron', expr: '0 9 * * 1' })).toBe('Cron: 0 9 * * 1');
     expect(says({ kind: 'cron', expr: '*/15 9-17 * * 1-5' })).toBe('Cron: */15 9-17 * * 1-5');
     expect(says({ kind: 'hourly', minute: 5 })).toBe('Co godzinę o xx:05');

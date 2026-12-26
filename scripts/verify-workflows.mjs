@@ -150,6 +150,7 @@ async function approval(run, workflow, state) {
 }
 
 async function restart(run, workflow) {
+  await run.ui.see(tid(`workflow-run-${workflow.id}`), 'the button of a new run after the first one');
   await run.ui.click(tid(`workflow-run-${workflow.id}`));
   const before = await run.status(workflow.id, 'waitingApproval', 'the approval of the second run');
   await run.quit();
@@ -172,7 +173,7 @@ async function reject(run, workflow, state) {
   await run.ui.fill(`workflow-note-${id}`, NOTE);
   await run.ui.click(tid(`workflow-reject-${id}`));
   const done = await run.status(workflow.id, 'stopped', 'the end of the rejected run');
-  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`)))?.endsWith('Done'), 'the page has another word for a stopped run');
+  assert((await run.ui.text(tid(`workflow-status-${workflow.id}`)))?.endsWith('Rejected'), 'the page has another word for a rejected run');
   const last = done.log.at(-1);
   assert(last.status === 'rejected' && last.note === NOTE, `the approval ended as ${js(last)}`);
   assert(await run.notified(NEWS) === 0, 'the step after the approval ran');

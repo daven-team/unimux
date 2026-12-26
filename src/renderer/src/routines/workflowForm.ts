@@ -49,6 +49,11 @@ export function formFromWorkflow(workflow: Workflow): WorkflowForm {
   };
 }
 
+/** What a condition compares, without its texts in quotation marks. */
+const QUOTED = /"[^"]*"|'[^']*'/g;
+const WORD = /(?<![\w.])[A-Za-z_]\w*/g;
+/** One word in the brackets that is no name of a variable: the agent would get it as it stands here. */
+const ANY_PLACE = /\{\{ *([\p{L}\p{N}_-]+) *\}\}/gu;
 const PLACE = /\{\{ *([A-Za-z_][A-Za-z0-9_]*) *\}\}/g;
 /** Words of the language of the conditions, which cannot name a variable (`is_variable_name` in `unimux-routines/src/condition.rs`). */
 const RESERVED = new Set(['and', 'or', 'not', 'contains', 'yes', 'no', 'true', 'false']);
@@ -60,13 +65,19 @@ const answersOf = (step: Step): string[] => {
   return step.outputs.split('\n').flatMap((line) => { const name = line.split(':')[0].trim().replace(/\s*\?$/, ''); return line.includes(':') && name ? [name] : []; });
 };
 
-/** The variables that the texts of the steps want and no step before gives: a start by hand asks for them. */
+const textOf = (step: Step): string => (step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '');
+
+/** The names that a step uses, in its text or in its condition. */
+const namesIn = (step: Step): string[] => ('expr' in step
+  ? step.expr.replace(QUOTED, ' ').match(WORD) ?? []
+  : [...textOf(step).matchAll(PLACE)].map(([, name]) => name));
+
+/** The variables that the steps want and no step before gives: a start by hand asks for them. */
 export function foundVariables(steps: readonly Step[]): string[] {
   const given = new Set<string>();
   const found = new Set<string>();
   for (const { step } of allSteps(steps)) {
-    const text = step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '';
-    for (const [, name] of text.matchAll(PLACE)) if (!given.has(name) && !RESERVED.has(name.toLowerCase())) found.add(name);
+    for (const name of namesIn(step)) if (!given.has(name) && !RESERVED.has(name.toLowerCase())) found.add(name);
     for (const name of answersOf(step)) given.add(name);
   }
   return [...found];
@@ -151,38 +162,43 @@ function cleanStep(step: Step, old: readonly Step[]): Step {
   }
 }
 
-function missingIn(step: Step): MessageKey | null {
+/** What is wrong and the field that has it; `what` is the main field of a step. */
+export interface FormError { error: MessageKey; field: 'name' | 'routine' | 'wait' | 'who' | 'what'; stepId?: string }
+
+function wrongIn(step: Step): FormError | null {
+  const wrong = (error: MessageKey, field: 'who' | 'what' = 'what'): FormError => ({ error, field, stepId: step.id });
+  for (const [, name] of textOf(step).matchAll(ANY_PLACE)) {
+    if (!/^[A-Za-z_]\w*$/.test(name)) return wrong('Nazwa zmiennej zaczyna się od litery i ma tylko znaki a-z, cyfry i _.');
+    if (RESERVED.has(name.toLowerCase())) return wrong('Niepoprawna nazwa zmiennej.');
+  }
   switch (step.kind) {
     case 'prompt':
-      if (!step.template.trim()) return 'Polecenie jest wymagane.';
-      return (step.target.kind === 'agent' ? step.target.agentRef : step.target.profileId) ? null : 'Wybierz agenta albo profil CLI.';
+      if (!step.template.trim()) return wrong('Napisz, co ma zrobić.');
+      return (step.target.kind === 'agent' ? step.target.agentRef : step.target.profileId) ? null : wrong('Wybierz, kto ma to zrobić.', 'who');
     case 'condition':
-    case 'branch': return step.expr.trim() ? null : 'Niepoprawny warunek.';
-    case 'script': return step.script.argv.length > 0 ? null : 'Skrypt jest wymagany.';
+    case 'branch': return step.expr.trim() ? null : wrong('Niepoprawny warunek.');
+    case 'script': return step.script.argv.length > 0 ? null : wrong('Skrypt jest wymagany.');
     default: return null;
   }
 }
 
-/**
- * The workflow the form describes, or the message key of what is missing and the step it is missing in. The rest is checked
- * by the app when it saves.
- */
-export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow: Workflow } | { error: MessageKey; stepId?: string } {
+/** The workflow the form describes, or what is wrong and where. The rest is checked by the app when it saves. */
+export function workflowFromForm(form: WorkflowForm, old: Workflow): { workflow: Workflow } | FormError {
   const name = form.name.trim() || suggestedName(form.steps);
-  if (!name) return { error: 'Nazwa jest wymagana.' };
+  if (!name) return { error: 'Nazwa jest wymagana.', field: 'name' };
   let trigger: WorkflowTrigger = 'manual';
   if (form.trigger === 'routine') {
-    if (!form.routineId) return { error: 'Wybierz zadanie z harmonogramu.' };
+    if (!form.routineId) return { error: 'Wybierz automatyzację.', field: 'routine' };
     trigger = `routine:${form.routineId}`;
   } else if (form.trigger === 'wait') {
-    if (!form.waitName.trim()) return { error: 'Podaj nazwę oczekiwania.' };
+    if (!form.waitName.trim()) return { error: 'Podaj nazwę zdarzenia.', field: 'wait' };
     trigger = `wait:${form.waitName.trim()}`;
   }
   const saved = allSteps(old.steps).map(({ step }) => step);
   const steps = form.steps.map((step) => cleanStep(step, saved));
   for (const { step } of allSteps(steps)) {
-    const error = missingIn(step);
-    if (error) return { error, stepId: step.id };
+    const wrong = wrongIn(step);
+    if (wrong) return wrong;
   }
   const inputs = form.trigger === 'manual' ? startVariables(steps, form.inputs, old.inputs) : [];
   const { inProjectFolder: _, ...rest } = old;
@@ -201,8 +217,7 @@ const MAX_HINT = 160;
 export function variableHint(steps: readonly Step[], name: string): string | undefined {
   const place = new RegExp(`\\{\\{ *${name} *\\}\\}`, 'g');
   for (const { step } of allSteps(steps)) {
-    const text = step.kind === 'prompt' ? step.template : 'text' in step ? step.text : '';
-    const line = text.split('\n').find((part) => part.search(place) >= 0)?.trim();
+    const line = textOf(step).split('\n').find((part) => part.search(place) >= 0)?.trim();
     if (line === undefined) continue;
     const hint = line.replace(place, '...');
     if (/\p{L}/u.test(hint) && hint.length <= MAX_HINT) return hint;

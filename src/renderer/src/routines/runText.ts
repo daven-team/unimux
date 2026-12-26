@@ -9,49 +9,70 @@ import type { AppState as WorkState } from '../../../shared/stateMarks';
 import type { AppState, Cell } from '../../../shared/types';
 import type { WorkflowRunState, WorkflowRunStatus, WorkflowStepRecord } from '../../../shared/workflows';
 import type { tr as translator } from '../i18n';
+import { pageWords } from './pageWords';
 
 type Tr = typeof translator;
 
 export const runTime = (at: number, language: string): string =>
   new Date(at).toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+const clock = (at: number, language: string): string => new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+
 /** The same as a short text: only the time for one of today. */
 export const shortTime = (at: number, language: string): string =>
-  (new Date(at).toDateString() === new Date().toDateString() ? new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }) : runTime(at, language));
+  (new Date(at).toDateString() === new Date().toDateString() ? clock(at, language) : runTime(at, language));
+
+/** A time to come: today and tomorrow by their names. */
+export function comingTime(at: number, now: number, language: string): string {
+  const days = [0, 1].find((ahead) => new Date(at).toDateString() === new Date(new Date(now).setDate(new Date(now).getDate() + ahead)).toDateString());
+  return days === undefined ? runTime(at, language) : `${new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(days, 'day')} ${clock(at, language)}`;
+}
 
 /** What a run or a step does, in the one language of states (`stateMarks.ts`). */
-export interface Look {
+export interface RunLook {
   state: WorkState;
   /** Until when a limit holds. */
   until?: number;
+  /** What became of one at rest that is no success: a quiet word without a mark. */
+  word?: MessageKey;
 }
 
-/** A run that was cancelled waits for nothing: `ended` has the word of a cut one and no mark. */
-const WORKFLOW_RUN_STATE: Readonly<Record<WorkflowRunStatus, WorkState | 'ended'>> = {
-  running: 'working', waitingTurn: 'working', waitingApproval: 'permission', completed: 'done', stopped: 'done', failed: 'failed', cancelled: 'ended',
+const resting = (word?: MessageKey): RunLook => ({ state: 'rest', word });
+
+const WORKFLOW_RUN_LOOK: Readonly<Record<WorkflowRunStatus, RunLook>> = {
+  running: { state: 'working' }, waitingTurn: { state: 'working' }, waitingApproval: { state: 'permission' }, completed: { state: 'done' },
+  stopped: resting('Zatrzymano'), failed: { state: 'failed' }, cancelled: resting('Przerwane'),
 };
-const ROUTINE_RUN_STATE: Readonly<Record<RunStatus, WorkState>> = {
-  queued: 'working', running: 'working', waitingForReset: 'limit', sent: 'done', completed: 'done', noUpdate: 'done', skipped: 'rest', failed: 'failed',
+/** `sent` is no end: the cell took the prompt then, and nobody follows its work. */
+const ROUTINE_RUN_LOOK: Readonly<Record<RunStatus, RunLook>> = {
+  queued: { state: 'working' }, running: { state: 'working' }, waitingForReset: { state: 'limit' }, sent: resting('Wysłano'), completed: { state: 'done' },
+  noUpdate: { state: 'done' }, skipped: resting('Pominięto'), failed: { state: 'failed' },
 };
 /** A step the run did not come to is `pending` while the run may still come to it, then `skipped`. */
-const STEP_STATE: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', WorkState>> = {
-  running: 'working', completed: 'done', failed: 'failed', rejected: 'rest', cancelled: 'rest', pending: 'rest', skipped: 'rest',
+const STEP_LOOK: Readonly<Record<WorkflowStepRecord['status'] | 'pending' | 'skipped', RunLook>> = {
+  running: { state: 'working' }, completed: { state: 'done' }, failed: { state: 'failed' }, rejected: resting('Odrzucono'), cancelled: resting(), pending: resting(), skipped: resting(),
 };
 
-export type RunLook = Omit<Look, 'state'> & { state: WorkState | 'ended' };
-
-export function workflowRunLook({ status, waitsFor }: Pick<WorkflowRunState, 'status' | 'waitsFor'>): RunLook {
+export function workflowRunLook({ status, waitsFor, log }: Pick<WorkflowRunState, 'status' | 'waitsFor' | 'log'>): RunLook {
   if (waitsFor?.kind === 'limitReset') return { state: 'limit', until: waitsFor.at };
   // Nobody works while everything is paused; the run says so beside it.
-  return { state: waitsFor?.kind === 'pauseEnd' ? 'rest' : WORKFLOW_RUN_STATE[status] };
+  if (waitsFor?.kind === 'pauseEnd') return resting();
+  // It was stopped by the user's own no, or by a condition that was not met.
+  return status === 'stopped' && log.some((record) => record.status === 'rejected') ? resting('Odrzucono') : WORKFLOW_RUN_LOOK[status];
 }
 
-export const routineRunLook = ({ status, resumeAt }: Pick<RoutineRun, 'status' | 'resumeAt'>): RunLook => ({ state: ROUTINE_RUN_STATE[status], until: resumeAt });
+/** A queued one with a cell waits there until its agent can take the prompt; without one it is being started. */
+export const routineRunLook = ({ status, resumeAt, cellId }: Pick<RoutineRun, 'status' | 'resumeAt' | 'cellId'>): RunLook =>
+  (status === 'queued' && cellId ? resting('W kolejce') : { ...ROUTINE_RUN_LOOK[status], until: resumeAt });
 
-export const stepState = (status: keyof typeof STEP_STATE): WorkState => STEP_STATE[status];
+export const stepLook = (status: keyof typeof STEP_LOOK): RunLook => STEP_LOOK[status];
 
 /** Why a run of a task did not go through, or what it waits for; a key or what the system said, for `errorText`. */
-export const routineRunNote = (run: Pick<RoutineRun, 'status' | 'reason'>): string | null => (run.status === 'noUpdate' ? 'Nic nowego' satisfies MessageKey : runReason(run));
+export function routineRunNote(run: Pick<RoutineRun, 'status' | 'reason'>): string | null {
+  if (run.status === 'noUpdate') return 'Nic nowego' satisfies MessageKey;
+  const reason = runReason(run);
+  return reason && pageWords(reason);
+}
 
 export const isOpenRun = ({ status }: WorkflowRunState): boolean => status === 'running' || status === 'waitingTurn' || status === 'waitingApproval';
 

@@ -13,11 +13,11 @@ interface Props {
   testId?: string;
 }
 
-/** Nothing at rest: a word that says nothing is only noise. */
-export function RunState({ look: { state, until }, status, at, testId }: Props) {
+/** Nothing at rest without a word of its own: a word that says nothing is only noise. */
+export function RunState({ look: { state, until, word: own }, status, at, testId }: Props) {
   const { tr, language } = useI18n();
-  const word = wordOf(state === 'ended' ? 'cutOff' : state, { time: until !== undefined && until > Date.now() ? shortTime(until, language) : undefined });
-  const mark = state === 'ended' ? null : markOf(state, 'cell');
+  const word = own ? { key: own, params: undefined } : wordOf(state, { time: until !== undefined && until > Date.now() ? shortTime(until, language) : undefined });
+  const mark = markOf(state, 'cell');
   const time = at === undefined ? '' : shortTime(at, language);
   return (
     <span className="automation-state" data-status={status} data-testid={testId}>

@@ -144,16 +144,19 @@ function scriptOf(form: RoutineForm, old: Routine | null): ScriptRef | undefined
   return argv.length > 0 ? { argv, projectId } : undefined;
 }
 
-/** The routine the form describes, or the message key of what is missing. The rest is checked by the app when it saves. */
-export function routineFromForm(form: RoutineForm, old: Routine | null, now: number): { routine: Routine } | { error: MessageKey } {
+/** What is missing and the field that wants it. */
+export interface FormError { error: MessageKey; field: 'prompt' | 'who' | 'project' | 'at' }
+
+/** The routine the form describes, or what is missing. The rest is checked by the app when it saves. */
+export function routineFromForm(form: RoutineForm, old: Routine | null, now: number): { routine: Routine } | FormError {
   const { projectId, agentRef, profileId, cellMode } = form;
-  if (!form.prompt.trim()) return { error: 'Polecenie jest wymagane.' };
-  if (!projectId) return { error: 'Najpierw dodaj projekt' };
-  if (!(form.target === 'agent' ? agentRef : profileId)) return { error: 'Wybierz agenta albo profil CLI.' };
+  if (!form.prompt.trim()) return { error: 'Napisz, co ma zrobić.', field: 'prompt' };
+  if (!projectId) return { error: 'Najpierw dodaj projekt', field: 'project' };
+  if (!(form.target === 'agent' ? agentRef : profileId)) return { error: 'Wybierz, kto ma to zrobić.', field: 'who' };
   const schedule = scheduleOf(form, old?.schedule, now);
-  if (!schedule) return { error: 'Podaj datę i godzinę.' };
+  if (!schedule) return { error: 'Podaj datę i godzinę.', field: 'at' };
   const isMoved = schedule.kind === 'once' && !(old?.schedule.kind === 'once' && old.schedule.at === schedule.at);
-  if (isMoved && schedule.at <= now) return { error: 'Podaj datę i godzinę w przyszłości.' };
+  if (isMoved && schedule.at <= now) return { error: 'Podaj datę i godzinę w przyszłości.', field: 'at' };
   const checkScript = scriptOf(form, old);
   return {
     routine: {

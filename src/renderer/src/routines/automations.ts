@@ -54,18 +54,24 @@ export function groupAutomations(items: readonly Automation[], first: ReadonlySe
   ].filter((group) => group.items.length > 0);
 }
 
-/** Everything the page shows; `null` until it was read. */
-export function useAutomations(day: string): { items: readonly Automation[] | null; routines: readonly RoutineView[]; workflows: readonly Workflow[]; runs: readonly WorkflowRunState[] | null; failed: boolean; reload: () => void } {
+/**
+ * Everything the page shows; `null` until it was read. The list waits for the runs too: they say which row stands first. When
+ * only they cannot be read (`runsFailed`), it comes without them.
+ */
+export function useAutomations(day: string): { items: readonly Automation[] | null; routines: readonly RoutineView[]; workflows: readonly Workflow[]; runs: readonly WorkflowRunState[] | null; failed: boolean; runsFailed: boolean; reload: () => void } {
   const tasks = useRoutineData(() => window.mc.routines.list(), day);
   const flows = useRoutineData(() => window.mc.workflows.list(), '');
   const runs = useRoutineData(() => window.mc.workflows.runs(), '', 'workflows:run');
-  const items = useMemo((): readonly Automation[] | null => tasks.data && flows.data && [
+  const runsFailed = runs.data === null && runs.failed;
+  const isRead = runs.data !== null || runsFailed;
+  const items = useMemo((): readonly Automation[] | null => (!isRead || !tasks.data || !flows.data ? null : [
     ...tasks.data.map((routine): Automation => ({ kind: 'task', id: routine.id, projectId: routine.target.projectId, routine })),
     ...flows.data.map((workflow): Automation => ({ kind: 'steps', id: workflow.id, projectId: workflow.projectId, workflow })),
-  ], [tasks.data, flows.data]);
+  ]), [isRead, tasks.data, flows.data]);
   return {
     items, routines: tasks.data ?? [], workflows: flows.data ?? [], runs: runs.data,
     failed: (tasks.data === null && tasks.failed) || (flows.data === null && flows.failed),
-    reload: () => { tasks.reload(); flows.reload(); },
+    runsFailed,
+    reload: () => { tasks.reload(); flows.reload(); runs.reload(); },
   };
 }

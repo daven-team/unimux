@@ -1,5 +1,5 @@
 /** The field that asks an agent for an automation, and the rows of what was asked. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName } from '../../../shared/providers';
 import { agentStatus } from '../agent/agentDirectory';
@@ -13,31 +13,29 @@ import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { Button, IconButton, Textarea } from '../ui';
 import { ExampleList } from '../ui/ExampleRow';
-import { askForAutomation, dropRequest, useAutomationRequests, type AutomationRequest } from './automationRequests';
+import { askForAutomation, dropRequest, setAskDraft, useAskDraft, useAutomationRequests, type AutomationRequest } from './automationRequests';
 import { showRunThread } from './routineActions';
 
 const EXAMPLES: readonly MessageKey[] = [
   'Codziennie rano streść wczorajsze zmiany',
   'W piątek przygotuj podsumowanie tygodnia',
-  'Przed commitem sprawdź moje zmiany i zapytaj, czy je poprawić',
+  'Co godzinę sprawdź, czy testy przechodzą, i napisz, gdy coś nie działa',
 ];
 
 interface AskProps {
   projectId: string;
-  /** The ids of the automations there are now. */
-  known: readonly string[];
   onSent?: () => void;
 }
 
-/** One field, its button and three examples. */
-export function AskForm({ projectId, known, onSent }: AskProps) {
+/** One field, its button and three examples. What is typed stays until it is sent, also when the field goes. */
+export function AskForm({ projectId, onSent }: AskProps) {
   const { tr } = useI18n();
-  const [text, setText] = useState('');
+  const text = useAskDraft();
   const field = useRef<HTMLTextAreaElement>(null);
   const send = (words: string): void => {
     if (!words.trim()) return;
-    void askForAutomation(words.trim(), projectId, known);
-    setText('');
+    void askForAutomation(words.trim(), projectId);
+    setAskDraft('');
     onSent?.();
   };
   return (
@@ -52,7 +50,7 @@ export function AskForm({ projectId, known, onSent }: AskProps) {
           placeholder={tr('Napisz, co i kiedy')}
           aria-label={tr('Napisz, co i kiedy')}
           testId="automation-ask"
-          onChange={setText}
+          onChange={setAskDraft}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
             e.preventDefault();
@@ -68,7 +66,7 @@ export function AskForm({ projectId, known, onSent }: AskProps) {
         testId="automation-examples"
         rowTestId={(i) => `automation-example-${i}`}
         onSend={send}
-        onFill={(words) => { setText(words); field.current?.focus(); }}
+        onFill={(words) => { setAskDraft(words); field.current?.focus(); }}
       />
     </div>
   );
@@ -76,7 +74,7 @@ export function AskForm({ projectId, known, onSent }: AskProps) {
 
 const FIX: Readonly<Record<Fix, MessageKey>> = { signIn: 'Zaloguj się', update: 'Zaktualizuj', install: 'Zainstaluj' };
 
-function RequestRow({ request, known }: { request: AutomationRequest; known: readonly string[] }) {
+function RequestRow({ request, onWords }: { request: AutomationRequest; onWords: (words: string) => void }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const { id, text, projectId, threadId, failure } = request;
@@ -85,8 +83,6 @@ function RequestRow({ request, known }: { request: AutomationRequest; known: rea
   // Its chat was deleted, so there is nothing left to show or to wait for.
   const isGone = threadId !== undefined && thread === undefined && index === 'read';
   useEffect(() => { if (isGone) dropRequest(id); }, [isGone, id]);
-  if (isGone) return null;
-
   const status = thread && !isStarting(thread) ? agentStatus([thread]) : 'working';
   const name = thread ? providerDisplayName(thread.provider, settings) : tr('Agent');
   const open = (label: MessageKey) => threadId !== undefined && <Button size="sm" testId={`automation-request-open-${id}`} onClick={() => void showRunThread(threadId)}>{tr(label)}</Button>;
@@ -100,7 +96,7 @@ function RequestRow({ request, known }: { request: AutomationRequest; known: rea
     action = (
       <>
         {fix && <Button size="sm" testId={`automation-request-fix-${id}`} onClick={() => openSettings('providers')}>{tr(FIX[fix])}</Button>}
-        <Button size="sm" testId={`automation-request-again-${id}`} onClick={() => { dropRequest(id); void askForAutomation(text, projectId, known); }}>{tr('Spróbuj ponownie')}</Button>
+        <Button size="sm" testId={`automation-request-again-${id}`} onClick={() => { dropRequest(id); void askForAutomation(text, projectId); }}>{tr('Spróbuj ponownie')}</Button>
       </>
     );
   } else if (status === 'needsYou') {
@@ -112,11 +108,13 @@ function RequestRow({ request, known }: { request: AutomationRequest; known: rea
     words = tr('Automatyzacja nie powstała.');
     action = open('Zobacz odpowiedź');
   }
+  useEffect(() => { if (!isGone) onWords(words); }, [words, isGone, onWords]);
+  if (isGone) return null;
   return (
-    <li className="automation-request" data-testid={`automation-request-${id}`} data-state={failure ? 'failed' : status}>
+    <li className="automation-request" tabIndex={-1} data-testid={`automation-request-${id}`} data-state={failure ? 'failed' : status}>
       <StatusMark kind={mark} />
       <span className="automation-request__text">
-        <span role="status">{words}</span>
+        <span>{words}</span>
         <span className="automation-request__words" title={text}>{text}</span>
       </span>
       {action}
@@ -125,11 +123,12 @@ function RequestRow({ request, known }: { request: AutomationRequest; known: rea
   );
 }
 
-export function RequestRows({ known }: { known: readonly string[] }) {
+/** `onWords` hears what a request does, each time that changes. */
+export function RequestRows({ onWords }: { onWords: (words: string) => void }) {
   const { tr } = useI18n();
   const requests = useAutomationRequests();
   const hasAny = requests.length > 0;
   useEffect(() => { if (hasAny) initThreadIndex().catch(() => undefined); }, [hasAny]);
   if (!hasAny) return null;
-  return <ul className="automation-requests" aria-label={tr('Prośby do agenta')}>{requests.map((request) => <RequestRow key={request.id} request={request} known={known} />)}</ul>;
+  return <ul className="automation-requests" aria-label={tr('Prośby do agenta')}>{requests.map((request) => <RequestRow key={request.id} request={request} onWords={onWords} />)}</ul>;
 }

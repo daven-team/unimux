@@ -153,13 +153,29 @@ describe('form of a workflow', () => {
   it('finds the variables that no earlier step gives, and keeps the order of the saved ones', () => {
     const ask = (id: string, template: string, outputs = ''): Step => ({ kind: 'prompt', id, title: '', template, outputs, target: { kind: 'agent', agentRef: 'x' } });
     const script: Step = { kind: 'script', id: 's', title: '', script: { argv: ['node'], projectId: 'p' }, output: 'count' };
-    const steps = [ask('a', 'Look at {{branch}}, {{ risk }} and {{not}} {{ 1x }}.', 'risk: low|high\nsummary?: text'), script, branch('b', [notify('c', '{{risk}} {{summary}} {{count}} {{who}}')])];
-    expect(form.foundVariables(steps)).toEqual(['branch', 'risk', 'who']);
+    const steps = [ask('a', 'Look at {{branch}}, {{ risk }} and {{ github.sha }}.', 'risk: low|high\nsummary?: text'), script, branch('b', [notify('c', '{{risk}} {{summary}} {{count}} {{who}}')])];
+    expect(form.foundVariables(steps)).toEqual(['branch', 'risk', 'ok', 'who']);
     const { workflow: saved } = made({ steps, inputs: ['old', 'who', 'gone'] }, { inputs: 'old, extra' });
-    expect(saved.inputs).toEqual(['old', 'who', 'branch', 'risk', 'extra']);
+    expect(saved.inputs).toEqual(['old', 'who', 'branch', 'risk', 'ok', 'extra']);
     // Untouched, the ones that no step says stay too.
     expect(form.formFromWorkflow(workflow({ steps, inputs: ['old', 'who'] })).inputs).toBe('old');
-    expect(made({ steps, inputs: ['who', 'old', 'risk', 'branch'] }).workflow.inputs).toEqual(['who', 'old', 'risk', 'branch']);
+    expect(made({ steps, inputs: ['who', 'old', 'ok', 'risk', 'branch'] }).workflow.inputs).toEqual(['who', 'old', 'ok', 'risk', 'branch']);
+  });
+  it('keeps a start variable that only a condition still wants', () => {
+    const check: Step = { kind: 'condition', id: 'c', title: '', expr: "env == 'prod' and not (count > 1.5e3) or \"dev x\" contains env" };
+    const script: Step = { kind: 'script', id: 's', title: '', script: { argv: ['node'], projectId: 'p' }, output: 'count' };
+    const old = { inputs: ['env'], steps: [script, notify('n', 'To {{env}}'), check] };
+    expect(form.foundVariables(old.steps)).toEqual(['env']);
+    expect(form.formFromWorkflow(workflow(old)).inputs).toBe('');
+    // The text says it no more.
+    expect(made(old, { steps: [script, notify('n', 'Go.'), check] }).workflow.inputs).toEqual(['env']);
+  });
+  it('does not save a name in the brackets that no variable can have', () => {
+    const wrong = { error: 'Nazwa zmiennej zaczyna się od litery i ma tylko znaki a-z, cyfry i _.', field: 'what', stepId: 'n' };
+    for (const text of ['Build {{gałąź}}.', '{{ 1x }}', '{{my-branch}}']) expect(made({ steps: [branch('b', [notify('n', text)])] })).toEqual(wrong);
+    expect(made({ steps: [notify('n', '{{not}}')] })).toEqual({ ...wrong, error: 'Niepoprawna nazwa zmiennej.' });
+    // What belongs to another program is only text.
+    expect(made({ steps: [notify('n', '${{ github.sha }} {{ a b }}')] }).error).toBeUndefined();
   });
   it('takes its name from the first request when it has none', () => {
     expect(made({ name: '', steps: [{ kind: 'prompt', id: 'a', title: '', template: 'review my changes, please', outputs: '', target: { kind: 'agent', agentRef: 'x' } }] }).workflow.name).toBe('Review my changes, please');
@@ -170,9 +186,9 @@ describe('form of a workflow', () => {
   });
   it('says what is missing and in which step', () => {
     expect(made({ name: ' ' }).error).toBe('Nazwa jest wymagana.');
-    expect(made({}, { trigger: 'routine' }).error).toBe('Wybierz zadanie z harmonogramu.');
-    expect(made({}, { trigger: 'wait' }).error).toBe('Podaj nazwę oczekiwania.');
-    expect(made({ steps: [branch('b', [], [{ kind: 'condition', id: 'c', title: '', expr: ' ' }])] })).toEqual({ error: 'Niepoprawny warunek.', stepId: 'c' });
+    expect(made({}, { trigger: 'routine' }).error).toBe('Wybierz automatyzację.');
+    expect(made({}, { trigger: 'wait' }).error).toBe('Podaj nazwę zdarzenia.');
+    expect(made({ steps: [branch('b', [], [{ kind: 'condition', id: 'c', title: '', expr: ' ' }])] })).toEqual({ error: 'Niepoprawny warunek.', field: 'what', stepId: 'c' });
   });
 });
 
@@ -293,9 +309,13 @@ describe('workflow editor', () => {
     await click('workflow-save');
     expect(onSave).not.toHaveBeenCalled();
     expect($('workflow-step-c')!.getAttribute('aria-current')).toBe('true');
-    expect($('workflow-error')!.textContent).toContain(en('Niepoprawny warunek.'));
-    await typeInto(field('workflow-expr'), 'x >');
+    // The field that is wrong says so and has the keyboard.
     expect($('workflow-error')).toBeNull();
+    expect($('workflow-form-step')!.textContent).toContain(en('Niepoprawny warunek.'));
+    expect([field('workflow-expr').getAttribute('aria-invalid'), document.activeElement]).toEqual(['true', field('workflow-expr')]);
+    expect($('dialog-workflow-title') ?? $('workflow-editor')!.querySelector('h2')).toHaveProperty('textContent', 'Release');
+    await typeInto(field('workflow-expr'), 'x >');
+    expect(field('workflow-expr').getAttribute('aria-invalid')).toBeNull();
     onSave.mockResolvedValue({ ok: false, error: 'Niepoprawny warunek.' });
     await saved();
     expect($('workflow-error')!.textContent).toContain(en('Niepoprawny warunek.'));
@@ -355,7 +375,9 @@ describe('flows on the page of the automations', () => {
     expect($('workflow-row-w')!.textContent).toContain('Manual \u00b7 Steps: 2');
     expect($('workflow-row-v')!.textContent).toContain('After: Nightly');
     expect($('workflow-row-u')!.textContent).toContain('After the event: ci');
-    expect($('workflow-status-w')!.textContent).toContain(en('Gotowe'));
+    // A condition that was not met ended it: that is no success, so it has no mark.
+    expect($('workflow-status-w')!.textContent).toContain('Stopped');
+    expect($('workflow-status-w')!.querySelector('[data-testid="state-mark"]')).toBeNull();
     expect($('workflow-status-v')).toBeNull();
     expect($('automations-paused')).not.toBeNull();
     await click('workflow-open-w');
@@ -376,7 +398,7 @@ describe('flows on the page of the automations', () => {
     await click('workflow-start');
     await settle();
     expect(workflows.run).toHaveBeenLastCalledWith('w', { branch: 'main' });
-    expect(toasts.toastRows().at(-1).text).toBe(en('Ten przepływ pracy już działa.'));
+    expect(toasts.toastRows().at(-1).text).toBe('This automation is already running.');
     expect($('dialog-workflow-vars')).not.toBeNull();
     workflows.run.mockResolvedValue({ ok: true, runId: 'x' });
     await click('workflow-start');
@@ -399,23 +421,41 @@ describe('flows on the page of the automations', () => {
     const step = (id: string) => $(`workflow-run-step-x-${id}`);
     expect(step('p')!.textContent).toContain('risk: high');
     expect(step('p')!.textContent).toContain('files: a, b');
-    expect(step('q')!.textContent).toContain('Risk high?');
-    // The step says what the run says: it waits for the user, it does not work.
-    expect(step('q')!.querySelector('.automation-state')!.textContent).toBe(en('Czeka na zgodę'));
-    expect(step('q')!.querySelector<HTMLElement>('[data-testid="state-mark"]')!.dataset.state).toBe('ask');
+    // The row asks, right under its name, and says once that it waits.
+    const row = $('workflow-row-w')!;
+    expect(row.querySelector('.automation__body')!.firstElementChild).toBe($('workflow-approval-x-q'));
+    expect($('workflow-approval-x-q')!.textContent).toContain('Risk high?');
+    expect(row.textContent!.split('Risk high?')).toHaveLength(2);
+    expect(row.textContent!.split(en('Czeka na zgodę'))).toHaveLength(2);
+    expect($('workflow-status-w')!.querySelector<HTMLElement>('[data-testid="state-mark"]')!.dataset.state).toBe('ask');
+    expect(row.querySelector('.ui-card')).toBeNull();
+    // It goes on, so there is no other one to start.
+    expect($('workflow-run-w')).toBeNull();
+    expect($('workflow-cancel-x')!.textContent).toBe('Stop');
+    await click('workflow-menu-w');
+    expect([$('workflow-menu-run'), $('workflow-menu-edit') !== null]).toEqual([null, true]);
+    await press($('workflow-menu-edit')!, 'Escape');
     expect(step('never')).toBeNull();
     expect(step('n')!.dataset.status).toBe('pending');
     expect($('workflow-thread-x-p')).not.toBeNull();
     expect(await axeViolations(mounted!.container)).toEqual([]);
-    expect($('workflow-reject-x-q')!.textContent).toBe('Reject');
+    expect([$('workflow-reject-x-q'), $('workflow-approve-x-q')].map((button) => button!.textContent)).toEqual(['Deny', 'Allow']);
     await typeInto(field('workflow-note-x-q'), 'not today');
+    $('workflow-reject-x-q')!.focus();
     await click('workflow-reject-x-q');
     expect(workflows.answerApproval).toHaveBeenCalledWith('x', 'q', false, 'not today');
 
     workflows.runs.mockResolvedValue([{ ...waiting, status: 'stopped', endedAt: 9, log: [...waiting.log.slice(0, 2), { ...waiting.log[2], status: 'rejected', note: 'not today' }] }]);
     await announce('workflows:run');
     expect($('workflow-approve-x-q')).toBeNull();
+    expect(document.activeElement).toBe($('workflow-open-w'));
+    expect($('workflow-run-w')).not.toBeNull();
     expect(step('q')!.textContent).toContain('not today');
+    // The user said no: nothing was done.
+    for (const id of ['workflow-status-w', 'workflow-run-status-x']) {
+      expect($(id)!.textContent).toContain('Rejected');
+      expect($(id)!.querySelector('[data-testid="state-mark"]')).toBeNull();
+    }
     expect(step('n')!.dataset.status).toBe('skipped');
   });
 
@@ -456,7 +496,7 @@ describe('flows on the page of the automations', () => {
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'p', workflowId: 'w', runId: 'gone' }); });
     expect(toasts.toastRows().at(-1).text).toBe('This run no longer exists.');
     await act(async () => { openNotice({ kind: 'workflow', projectId: 'gone', workflowId: 'w' }); });
-    expect(toasts.toastRows().at(-1).text).toBe(en('Projekt tego przepływu pracy już nie istnieje.'));
+    expect(toasts.toastRows().at(-1).text).toBe('The project of this automation no longer exists.');
     // A dialog that is open keeps the keyboard.
     const dialog = await mount(h(ui.Dialog, { open: true, title: 'Form', onClose: () => undefined }, h('input', { 'data-testid': 'form-field' })));
     $('form-field')!.focus();
@@ -516,14 +556,14 @@ describe('flows on the page of the automations', () => {
 
   it('says that a run waits for the end of the pause or for the reset of a limit', async () => {
     const at = Date.now() + 3_600_000;
-    await show([workflow()], [
+    await show([workflow(), workflow({ id: 'v' })], [
       runOf({ runId: 'limited', status: 'waitingTurn', waitsFor: { kind: 'limitReset', at } }),
-      runOf({ runId: 'paused', status: 'running', waitsFor: { kind: 'pauseEnd' } }),
+      runOf({ runId: 'paused', workflowId: 'v', status: 'running', waitsFor: { kind: 'pauseEnd' } }),
     ]);
-    await click('workflow-open-w');
-    expect($('workflow-run-status-limited')!.textContent).toMatch(/Limit until /);
+    await click('workflow-open-v');
+    expect($('workflow-status-w')!.textContent).toMatch(/Limit until /);
     // Nobody works on the other one.
-    expect($('workflow-run-status-paused')!.querySelector('[data-testid="state-mark"]')).toBeNull();
+    expect($('workflow-row-v')!.querySelector('[data-testid="state-mark"]')).toBeNull();
     expect($('workflow-run-row-paused')!.textContent).toContain('Waiting for the automation pause to end');
     await click('workflow-cancel-paused');
     expect(workflows.cancel).toHaveBeenCalledWith('paused');

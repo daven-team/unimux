@@ -9,9 +9,9 @@ export const newWorkflow = (projectId: string): Workflow =>
   ({ id: '', name: '', projectId, version: 0, steps: [], trigger: 'manual', inputs: [], updatedAt: 0 });
 
 export const saveWorkflow = (workflow: Workflow): Promise<SaveAnswer> =>
-  window.mc.workflows.save(workflow).catch(() => ({ ok: false, error: 'Nie udało się zapisać przepływu pracy.' }));
+  window.mc.workflows.save(workflow).catch(() => ({ ok: false, error: 'Nie udało się zapisać automatyzacji.' }));
 
-const saved = (workflow: Workflow): Promise<boolean> => told(errorOf(() => saveWorkflow(workflow), 'Nie udało się zapisać przepływu pracy.'));
+const saved = (workflow: Workflow): Promise<boolean> => told(errorOf(() => saveWorkflow(workflow), 'Nie udało się zapisać automatyzacji.'));
 
 /** A copy that the user starts, so that one trigger does not do the same work twice. */
 export const duplicateWorkflow = (workflow: Workflow): Promise<boolean> =>
@@ -20,10 +20,10 @@ export const duplicateWorkflow = (workflow: Workflow): Promise<boolean> =>
 /** Saves an older version again: it becomes the newest one. */
 export const restoreWorkflow = (older: Workflow): Promise<boolean> => saved(older);
 
-export const removeWorkflow = (id: string): Promise<boolean> => told(errorOf(() => window.mc.workflows.remove(id), 'Nie udało się usunąć przepływu pracy.'));
+export const removeWorkflow = (id: string): Promise<boolean> => told(errorOf(() => window.mc.workflows.remove(id), 'Nie udało się usunąć automatyzacji.'));
 
 export const startWorkflow = (id: string, vars: Record<string, string>): Promise<boolean> =>
-  told(errorOf(() => window.mc.workflows.run(id, vars), 'Nie udało się uruchomić przepływu pracy.'));
+  told(errorOf(() => window.mc.workflows.run(id, vars), 'Nie udało się uruchomić automatyzacji.'));
 
 export const cancelRun = (runId: string): Promise<boolean> => told(errorOf(() => window.mc.workflows.cancel(runId), 'To uruchomienie już się zakończyło.'));
 
