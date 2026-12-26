@@ -113,6 +113,8 @@ export async function checkCosts(page, { home }) {
   await click('mode-switch-agent');
 
   const live = await start('opencode');
+  // The ledger starts three seconds after the first paint and is not told about turns that ended before; this call waits for it.
+  await page.evaluate(`window.mc.ledger.costs({ threadIds: [${js(live)}] }).then(() => true)`);
   const liveTurns = await turn(live, 1);
   // Written with the event of the turn, not by a later scan.
   const liveCost = await ledgerCost(live, 2000);

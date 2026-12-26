@@ -28,6 +28,20 @@ export function seedTrust(dataDir, ...folders) {
   writeFileSync(join(dataDir, 'trusted-folders.json'), js({ version: 1, folders: folders.map((folder) => realpathSync.native(folder)) }));
 }
 
+/** A made-up login of Claude in the scratch home; the app has to run with `NO_LIMITS`. */
+export function seedClaudeLogin(home) {
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude', '.credentials.json'), js({
+    claudeAiOauth: { accessToken: 'fake-access-chat', refreshToken: 'fake-refresh-chat', expiresAt: Date.now() + 24 * 3_600_000, scopes: ['user:inference'], subscriptionType: 'max' },
+  }));
+  writeFileSync(join(home, '.claude.json'), js({
+    oauthAccount: { emailAddress: 'chat@example.com', organizationName: 'Chat', accountUuid: 'fake-uuid-chat', organizationUuid: 'fake-org-chat' }, projects: {},
+  }));
+}
+
+/** Nobody answers here: the limits of the made-up login are never asked for at the vendor. */
+export const NO_LIMITS = { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
+
 /** The Markdown of the message at `index`; every tenth has a code block. */
 function answerText(index) {
   const text = `Answer ${index}: the **parser** reads \`src/lines.ts\` once and keeps\n\n- the first part\n- the second part\n`;

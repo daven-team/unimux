@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { standInClis } from './app-env.mjs';
-import { seedState, seedTrust } from './chat-seed.mjs';
+import { NO_LIMITS, seedClaudeLogin, seedState, seedTrust } from './chat-seed.mjs';
 import { fakeProvidersDir } from './fake-providers.mjs';
 import { ensureShots } from './real-app.mjs';
 import { connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
@@ -25,23 +25,9 @@ export function seedChatApp(scratch, { agentMode = {}, settings = {}, trusted = 
   mkdirSync(project, { recursive: true });
   const { projectId } = seedState(dataDir, { projectPath: project, settings: { ...settings, agentMode } });
   if (trusted) seedTrust(dataDir, project);
-  seedLogin(join(scratch, 'home'));
+  seedClaudeLogin(join(scratch, 'home'));
   return { scratch, dataDir, project, projectId };
 }
-
-/** A made-up login of Claude; `startChatApp` keeps it away from the vendor. */
-function seedLogin(home) {
-  mkdirSync(join(home, '.claude'), { recursive: true });
-  writeFileSync(join(home, '.claude', '.credentials.json'), js({
-    claudeAiOauth: { accessToken: 'fake-access-chat', refreshToken: 'fake-refresh-chat', expiresAt: Date.now() + 24 * 3_600_000, scopes: ['user:inference'], subscriptionType: 'max' },
-  }));
-  writeFileSync(join(home, '.claude.json'), js({
-    oauthAccount: { emailAddress: 'chat@example.com', organizationName: 'Chat', accountUuid: 'fake-uuid-chat', organizationUuid: 'fake-org-chat' }, projects: {},
-  }));
-}
-
-/** Nobody answers here: the limits of the made-up login are never asked for at the vendor. */
-const NO_LIMITS = { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
 
 /**
  * The scenario `name` of the fake Claude at `rate` words a second, as a file for `UNIMUX_FAKE_SCENARIO_FILE`, and the text of

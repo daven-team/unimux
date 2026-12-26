@@ -22,6 +22,7 @@ import { delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { cutPath, removeScratch } from './app-env.mjs';
+import { NO_LIMITS, seedClaudeLogin } from './chat-seed.mjs';
 import { ensureShots, killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { connectPage, freePort, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
@@ -36,6 +37,8 @@ const dataDir = join(scratch, 'data');
 const project = join(scratch, 'zażółć projekt');
 const bin = join(scratch, 'bin');
 for (const dir of [dataDir, project, bin]) mkdirSync(dir, { recursive: true });
+// Without a login the middle asks to sign in instead of showing the empty chat of a new agent.
+seedClaudeLogin(join(scratch, 'home'));
 writeFileSync(join(dataDir, 'state.json'), js({
   version: 1, activeProjectId: 'p',
   projects: [{ id: 'p', name: 'Agents', path: project, color: '#3b82f6', archive: [], activeTabId: null, tabs: [] }],
@@ -137,7 +140,7 @@ const shot = async (name) => {
 let failed = false;
 try {
   const port = await freePort();
-  child = launchApp({ dataDir, scratch, port, extraEnv: { ...PATHS, MC_TRASH_DIR: join(scratch, 'trash'), PSExecutionPolicyPreference: 'Bypass', MC_FEATURES: 'agentMode=on' } });
+  child = launchApp({ dataDir, scratch, port, extraEnv: { ...PATHS, ...NO_LIMITS, MC_TRASH_DIR: join(scratch, 'trash'), PSExecutionPolicyPreference: 'Bypass', MC_FEATURES: 'agentMode=on' } });
   page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable').catch(() => undefined);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -225,7 +228,7 @@ try {
   await menuOf('agent-item-unimux-reviewer');
   await click('agent-menu-cell');
   const first = await nextStart(1);
-  assert(first.instructions === 'You review changes.', 'the cell started with --append-system-prompt', js(first));
+  assert(first.instructions === 'Reviews diffs before merge.', 'the cell started with the sentence of the agent as --append-system-prompt', js(first));
   await until(isShown(`cell-menu-${first.cell}`), 'the cell in CLI mode');
   ok('the window shows the new cell');
   const lines = 'Line one.\n\n\tSay "hi there" to $HOME, 100% of the time; don\u2019t stop\\';
@@ -269,6 +272,7 @@ try {
   console.log('verify-agent-defs: all checks passed');
 } catch (error) {
   failed = true;
+  await shot('agent-defs-failed').catch(() => undefined);
   console.error(error instanceof Error ? error.message : String(error));
 } finally {
   await client?.close().catch(() => undefined);

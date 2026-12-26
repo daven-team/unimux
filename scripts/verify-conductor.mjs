@@ -12,6 +12,7 @@
 //   8. cleanup: archiving a member removes its worktree but not what a `node_modules` link in it leads to; a worktree with work
 //      in it stays, and its card removes it after two questions;
 //   9. nothing new in the real profile.
+// Pictures: conductor-*.png, and conductor-failed.png of the window when a check fails.
 // Prints `ok   <check>` for each and `verify-conductor: ok` at the end. Exit code 1 at the first check that fails.
 //
 //   npm run build:check && node scripts/verify-conductor.mjs        (--keep leaves the scratch folder for inspection)
@@ -87,6 +88,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await ui.click(tid('channel-lead'));
   await ui.see(tid('channel-lead-builtin-claude'), 'Claude among those that can lead');
   await ui.click(tid('channel-lead-builtin-claude'));
+  await ui.shot('conductor-dialog');
   await ui.click(tid('channel-save'));
   await ui.gone(tid('dialog-channel'), 'dialog of the channel');
   const [channel, ...others] = await page.evaluate(`window.mc.chat.channels.list(${js(projectId)})`);
@@ -132,6 +134,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await line('Passing on to: reviewer, tester, writer');
   const delivered = (await requests(channel.id)).at(-1);
   assert.equal(Object.keys(delivered.tasks).length, 3, js(delivered));
+  await ui.shot('conductor-group');
   ok('parallel: two members at once, the third got its task when there was a place');
 
   // 6. the digest
@@ -148,6 +151,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await line('Passing on to: reviewer');
   await ui.click(tid('conductor-correct'));
   await ui.see(tid('conductor-reroute'), 'the choice of members');
+  await ui.shot('conductor-correct');
   await ui.click(tid('conductor-pick-unimux-reviewer'));
   await ui.click(tid('conductor-pick-unimux-writer'));
   await ui.click(tid('conductor-reroute-send'));
@@ -186,6 +190,7 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   await idle(tester.id);
   await chat.call('archive', tester.id, true);
   await ui.see(tidStart('worktree-card-'), 'the card of the worktree that stayed');
+  await ui.shot('conductor-worktree');
   assert.ok(existsSync(join(tester.worktree.path, 'work.txt')), 'the work is gone');
   await ui.click(tid(`worktree-remove-${tester.id}`));
   for (const answer of ['remove', 'force']) {
