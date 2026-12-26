@@ -60,8 +60,8 @@ pub const GOES_ON_ALREADY: &str = "Ten czat działa już dalej.";
 pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.";
 /// A project's file never gives full access; the copy is the user's own choice.
 pub const PROJECT_AGENT_ASKS_NOBODY: &str = "Ten agent pochodzi z plików projektu, a jego dostawca nie pyta o zgodę, więc miałby pełny dostęp. Jeśli mu ufasz, zduplikuj go do swoich agentów i uruchom kopię.";
-/// `{provider}`: its permission prompts go through the unimux MCP server.
-pub const CANNOT_ASK: &str = "Serwer MCP unimux nie działa, więc {provider} nie może zapytać Cię o zgodę: działania, które jej wymagają, zostaną odrzucone. Uruchom serwer w panelu Zespół AI i zacznij nowy wątek.";
+/// The permission prompts of this provider go through the unimux MCP server, which did not run when the session started.
+pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrzucam wszystko, co jej wymaga. Spróbuj w nowym czacie.";
 
 /// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
 pub const WORKTREE_KEPT: &str = "Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
