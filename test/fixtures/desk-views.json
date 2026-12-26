@@ -25,6 +25,15 @@
       "terminals": null,
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
     },
+    "peekTerminals": {
+      "edge": "right",
+      "tucked": true,
+      "peek": "terminals",
+      "seats": [{ "key": "1", "face": "cat", "color": "#a9a4f0", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "more": 0,
+      "terminals": { "waiting": 1, "working": 0, "label": "Terminale czekają na Ciebie: 1" },
+      "labels": { "plus": "Nowy czat", "menu": "Więcej" }
+    },
     "leaving": {
       "edge": "left",
       "tucked": true,

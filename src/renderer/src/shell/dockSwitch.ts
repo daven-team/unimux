@@ -6,12 +6,10 @@ import { toast } from '../store';
 /** Whether this computer can show it: a dock is there only for those who write with agents. */
 export const hasDock = (): boolean => featureOn('desk') && featureOn('agentMode');
 
+/** Rust knows whether a dock is on the screen: a click never switches off one that is not there. */
 export async function toggleDock(): Promise<void> {
   try {
-    const { dock, dockNoticeSeen } = await window.mc.behaviour.get();
-    const isOn = dock?.on !== false;
-    // Before its first time it waits for the user to go elsewhere; somebody who looks for it gets it now.
-    await window.mc.behaviour.set(isOn && !dockNoticeSeen ? { dockNoticeSeen: true } : { dock: { on: isOn ? false : null } });
+    if (await window.mc.desk.toggleDock() === 'noChats') toast(tr('Dok pojawi się z pierwszym czatem'));
   } catch {
     toast(tr('Coś poszło nie tak'), 'error');
   }

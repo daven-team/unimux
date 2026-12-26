@@ -108,6 +108,8 @@ enum Note {
     BrowserGone,
     /// Another window came to the front, moved or was minimized.
     Front,
+    /// The user looks for the dock.
+    AskDock,
     #[cfg(windows)]
     Told(super::life::Kind, super::window::Tale),
     #[cfg(all(windows, feature = "test-bridge"))]
@@ -120,6 +122,7 @@ pub struct DeskService {
     notes: Mutex<Vec<Note>>,
     bell: Condvar,
     runs: AtomicBool,
+    is_dock_shown: AtomicBool,
     /// Check build only: the views a script holds instead of the models, and the words its pages said.
     #[cfg(all(windows, feature = "test-bridge"))]
     pub test: super::test::Test,
@@ -132,6 +135,7 @@ impl DeskService {
             notes: Mutex::default(),
             bell: Condvar::new(),
             runs: AtomicBool::new(false),
+            is_dock_shown: AtomicBool::new(false),
             #[cfg(all(windows, feature = "test-bridge"))]
             test: Default::default(),
         })
@@ -153,6 +157,28 @@ impl DeskService {
     pub fn agents_changed(&self) {
         self.note(Note::Agents);
         self.note(Note::Changed);
+    }
+
+    /// The dock is on the screen now.
+    pub fn is_dock_shown(&self) -> bool {
+        self.is_dock_shown.load(Ordering::Acquire)
+    }
+
+    /// The windows of the dock came or went.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn dock_is(&self, is_shown: Option<bool>) {
+        if let Some(is_shown) = is_shown {
+            self.is_dock_shown.store(is_shown, Ordering::Release);
+        }
+    }
+
+    /// The user deleted this agent: its pin goes too. One that is only away keeps it.
+    pub fn agent_deleted(&self, agent_ref: &str) {
+        let Some(mut pins) = self.store.behaviour().dock.pins else { return };
+        if pins.iter().any(|pin| pin == agent_ref) {
+            pins.retain(|pin| pin != agent_ref);
+            let _ = self.store.set(&json!({ "dock": { "pins": pins } }));
+        }
     }
 
     /// The main window is on the screen: the time of the first window on the desktop counts from here.
@@ -191,6 +217,26 @@ impl DeskService {
         }
         std::mem::take(&mut *notes)
     }
+}
+
+/// The row of the menu bar and of the palette: hides a dock that is on the screen and brings one that is not. `noChats`: there
+/// is nobody to show yet, so nothing is hidden, and it comes with the first chat.
+pub fn toggle_dock(ctx: &Arc<AppContext>) -> Result<&'static str, String> {
+    let desk = &ctx.desk;
+    // The last words of a dock that was just hidden stand there too.
+    if desk.is_dock_shown() && desk.store.behaviour().dock.on {
+        desk.store.set(&json!({ "dock": { "on": false } }))?;
+        return Ok("hidden");
+    }
+    // After a start in CLI mode nobody has read the chats yet. Without any on the disk there is no service to start.
+    if ctx.features.on(FeatureId::AgentMode) && ctx.data_dir.join("chat/threads.json").is_file() {
+        crate::chat_wiring::ensure_chat(ctx);
+        crate::catalog_wiring::ensure_catalog(ctx);
+    }
+    desk.store.set(&json!({ "dock": { "on": null } }))?;
+    desk.note(Note::AskDock);
+    let has_somebody = super::dock_model::has_somebody(&collect(ctx, desk.store.behaviour(), true, None));
+    Ok(if has_somebody { "shown" } else { "noChats" })
 }
 
 /// Whether this run may have windows on the desktop.
@@ -412,6 +458,21 @@ mod run {
         }
     }
 
+    /// Whether the dock is on the screen after `order`, if that changes it.
+    fn dock_after(order: &Order) -> Option<bool> {
+        match order {
+            Order::Show(Kind::Dock, _) => Some(true),
+            Order::Hide(Kind::Dock) | Order::Destroy(Kind::Dock) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The same after what a window told: nobody orders its end then.
+    pub(super) fn dock_after_tale(kind: Kind, tale: &Tale) -> Option<bool> {
+        let is_gone = matches!(tale, Tale::BrowserGone) || kind == Kind::Dock && matches!(tale, Tale::Died(_));
+        is_gone.then_some(false)
+    }
+
     /// The shape of a window in pixels, kept while neither the shape nor the scale changes: it takes some milliseconds.
     type Region = (Shape, f64, Arc<Vec<[i32; 4]>>);
 
@@ -503,6 +564,10 @@ mod run {
                         self.on_ui(|| Kind::ALL.into_iter().for_each(window::raise));
                     }
                 }
+                Note::AskDock => {
+                    self.life.try_again(Kind::Dock);
+                    self.dock.ask();
+                }
                 Note::Told(kind, tale) => self.told(ctx, kind, tale),
                 #[cfg(all(windows, feature = "test-bridge"))]
                 Note::Held => {}
@@ -511,6 +576,7 @@ mod run {
         }
 
         fn told(&mut self, ctx: &Arc<AppContext>, kind: Kind, tale: Tale) {
+            ctx.desk.dock_is(dock_after_tale(kind, &tale));
             match tale {
                 Tale::Word(word) => {
                     #[cfg(all(windows, feature = "test-bridge"))]
@@ -692,6 +758,7 @@ mod run {
         fn order(&mut self, ctx: &Arc<AppContext>, order: Order) {
             #[cfg(all(windows, feature = "test-bridge"))]
             ctx.desk.test.ordered(&order);
+            ctx.desk.dock_is(dock_after(&order));
             match order {
                 Order::Build(kind, place) => match self.app.get_webview_window(crate::windows::MAIN) {
                     Some(main) => {
@@ -826,6 +893,55 @@ mod tests {
         facts.as_mut().unwrap().agents.truncate(1);
         assert_eq!(refresh(&mut facts, &ctx, Look::Chats, &behaviour, false).agents.len(), 1);
         assert_eq!(refresh(&mut facts, &ctx, Look::Everything, &behaviour, false).agents.len(), known_len);
+    }
+
+    /// The one deed of the row in the menu bar: it never switches off a dock that nobody sees.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_row_of_the_dock_hides_only_one_that_is_there() {
+        let saved = |threads: Value| {
+            let state = json!({ "projects": [], "settings": { "language": "pl" } });
+            let (dir, ctx, _router) = crate::cells::test_ctx_with(DevOverrides::default(), state);
+            if !threads.is_null() {
+                std::fs::create_dir_all(dir.path().join("chat")).unwrap();
+                std::fs::write(dir.path().join("chat/threads.json"), json!({ "version": 1, "threads": threads }).to_string())
+                    .unwrap();
+            }
+            (dir, ctx)
+        };
+        // Nobody to show: nothing is written, however often it is clicked, and nothing is started for it.
+        let (dir, ctx) = saved(Value::Null);
+        for _ in 0..2 {
+            assert_eq!(toggle_dock(&ctx), Ok("noChats"));
+        }
+        assert_eq!(ctx.desk.store.chosen(), json!({}));
+        assert!(ctx.chat.get().is_none() && !dir.path().join("chat").exists());
+        // Chats of the last run that nobody has read yet: they are read, and the dock is asked for.
+        let thread = json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p", "cwd": "C:/p", "title": "t", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            "unread": 0, "needsYou": false,
+        });
+        let (_dir, ctx) = saved(json!([thread]));
+        ctx.desk.runs.store(true, Ordering::Release);
+        assert_eq!(toggle_dock(&ctx), Ok("shown"));
+        assert_eq!(ctx.desk.store.chosen(), json!({}), "the line of its first time comes with it");
+        assert!(ctx.desk.notes.lock().iter().any(|note| matches!(note, Note::AskDock)));
+        ctx.desk.dock_is(Some(true));
+        assert_eq!(toggle_dock(&ctx), Ok("hidden"));
+        assert!(!ctx.desk.store.behaviour().dock.on);
+        // Its last words may still stand there.
+        assert_eq!(toggle_dock(&ctx), Ok("shown"));
+        assert!(ctx.desk.store.behaviour().dock.on);
+    }
+
+    #[test]
+    fn only_a_deleted_agent_loses_its_pin() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        ctx.desk.agent_deleted("unimux:a");
+        assert_eq!(ctx.desk.store.chosen(), json!({}), "nobody pinned anything yet");
+        ctx.desk.store.set(&json!({ "dock": { "pins": ["unimux:a", "unimux:b"] } })).unwrap();
+        ctx.desk.agent_deleted("unimux:a");
+        assert_eq!(ctx.desk.store.behaviour().dock.pins, Some(vec!["unimux:b".into()]));
     }
 
     #[test]

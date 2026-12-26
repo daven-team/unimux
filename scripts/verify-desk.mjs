@@ -82,6 +82,60 @@ async function behindAWindow(run, page) {
   expect(front.hasFocus && front.lost === 0, `the program in front kept the keyboard (${js(front)})`);
 }
 
+/** The row of the View menu, while a window covers the place of the dock. */
+async function switched(run, page) {
+  const toggle = () => run.page.evaluate('window.mc.desk.toggleDock()');
+  await run.desktop.ask('come', 'wide');
+  await until(() => modeOf(page), (mode) => mode === 'handle', 6000);
+  page.close();
+  expect(await toggle() === 'hidden' && !(await run.look((l) => !l.dock?.visible, 9000)).dock?.visible, 'the row of the View menu hides the dock');
+  expect(await toggle() === 'shown', 'and asks for it again');
+  const next = await run.pageOf('desk-dock.html');
+  expect(await until(() => modeOf(next), (mode) => mode === 'out', 9000) === 'out', 'then it stands over the window that covers its place');
+  expect(await until(() => modeOf(next), (mode) => mode === 'handle', 12000) === 'handle', 'and goes to its handle after a moment');
+  const { dock } = await run.desk({ look: true });
+  const buttons = await run.desktop.ask('buttons', dock.window);
+  expect(buttons.length === 4, `a screen reader finds all of it there (${js(buttons)})`);
+  await run.desktop.ask('come');
+  await until(() => modeOf(next), (mode) => mode === 'out', 6000);
+  return next;
+}
+
+/** The menu of the system itself: it lies over the dock, whatever comes to the front meanwhile. */
+async function realMenu(run, page, edge) {
+  const { desktop } = run;
+  const MENU = '#32768';
+  const { dock } = await run.desk({ look: true });
+  const [left, top, width] = dock.rect;
+  const [x, y] = (await page.evaluate(seat(0)));
+  const over = (dx, dy) => desktop.ask('over', left + x + dx, top + y + dy);
+  // Towards the middle of the screen the menu leaves the dock, so the point is one that both have.
+  const at = [edge === 'left' ? 4 : -4, 4];
+  const close = async () => {
+    await desktop.ask('post', dock.window, 0x1f, 0, 0);
+    return until(() => over(...at), (name) => name !== MENU, 5000);
+  };
+  await desktop.ask('click', dock.window, x, y, 'right');
+  const opened = await until(() => over(...at), (name) => name === MENU, 5000);
+  expect(opened === MENU, `the menu of a face opens over the dock at the ${edge} edge (${opened})`);
+  await desktop.ask('stir');
+  await run.page.evaluate(`window.mc.behaviour.set({ dock: { offset: 0.51 } })`);
+  await sleep(700);
+  expect(await over(...at) === MENU, 'and stays over it when another window comes to the front and the dock changes');
+  expect(await close() !== MENU, 'it closes');
+  await run.page.evaluate(`window.mc.behaviour.set({ dock: { offset: null } })`);
+  await sleep(300);
+  const buttons = await desktop.ask('buttons', dock.window);
+  await desktop.ask('press', dock.window, buttons.length - 1);
+  const panel = await page.evaluate(`document.getElementById('view').getBoundingClientRect().width * devicePixelRatio`);
+  const beside = () => desktop.ask('over', edge === 'left' ? left + panel + 12 : left + width - panel - 12, top + 16 * dock.scale + 12);
+  expect(await until(beside, (name) => name === MENU, 5000) === MENU, 'one that a screen reader asked for opens beside the dock');
+  await desktop.ask('post', dock.window, 0x1f, 0, 0);
+  await until(beside, (name) => name !== MENU, 5000);
+  const front = await desktop.ask('front');
+  expect(front.hasFocus, `and the program in front has the keyboard again (${js(front)})`);
+}
+
 async function menus(run, page) {
   const { desktop } = run;
   const { dock } = await run.desk({ look: true });
@@ -149,7 +203,10 @@ async function pulled(run, page) {
   await shot(page, 'dock-left.png');
   ({ dock } = await run.desk({ look: true }));
   expect(await desktop.ask('hit', dock.rect[0] + 28 * scale, dock.rect[1] + Math.round(height / 2)) === w, 'where the pointer finds it');
+  await realMenu(run, page, 'left');
   await run.page.evaluate('window.mc.behaviour.set({ dock: { edge: null, offset: null, screen: null } })');
+  await run.look((l) => l.dock.rect[0] > 200, 5000);
+  await realMenu(run, page, 'right');
 }
 
 async function scales(run) {
@@ -195,7 +252,7 @@ const PARTS = {
     try {
       const first = await firstTime(run);
       await behindAWindow(run, first);
-      const page = await menus(run, first);
+      const page = await menus(run, await switched(run, first));
       await pulled(run, page);
       await scales(run);
       page.close();

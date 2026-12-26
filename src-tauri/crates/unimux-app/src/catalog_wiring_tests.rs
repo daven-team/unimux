@@ -85,7 +85,9 @@ async fn catalog_save_read_conflict_over_ipc() {
     let list = invoke(&r, "catalog:list", vec![json!("p1")]).await;
     assert_eq!(refs(list), ["builtin:claude", "builtin:codex", "unimux:r", "project:p1:r2"]);
 
+    ctx.desk.store.set(&json!({ "dock": { "pins": ["unimux:r"] } })).unwrap();
     let gone = invoke(&r, "catalog:remove", vec![json!("unimux:r"), saved["entry"]["hash"].clone()]).await;
+    assert_eq!(ctx.desk.store.behaviour().dock.pins, Some(vec![]), "its pin on the dock goes with it");
     assert_eq!(gone, json!({ "ok": true }));
     assert_eq!(invoke(&r, "catalog:read", vec![json!("unimux:r")]).await, json!({ "ok": false, "code": "notFound" }));
     let builtin = invoke(&r, "catalog:remove", vec![json!("builtin:claude"), json!("builtin")]).await;

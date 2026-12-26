@@ -11,7 +11,7 @@ use unimux_platform::screen::Monitor;
 use super::outline::{self, Outline};
 use super::place::{self, Place, Seen};
 use super::store::{Behaviour, Edge};
-use super::view::{DockView, IslandKind, IslandView};
+use super::view::{DockView, IslandKind, IslandView, TERMINALS};
 use crate::lifecycle::renderer::ReloadLimiter;
 
 /// Out of sight this long, a window goes.
@@ -91,6 +91,12 @@ fn dock_size(view: Option<&DockView>) -> (f64, f64) {
     (DOCK_WIDTH + NOTE_GAP + NOTE.0, height)
 }
 
+/// The height of the pinned faces and the plus alone, by which the dock has its place.
+fn dock_base(view: Option<&DockView>) -> f64 {
+    let pinned = |view: &DockView| view.seats.iter().filter(|seat| seat.pinned).count().max(view.pins).min(view.seats.len());
+    2.0 * (DOCK_EAR + DOCK_PAD) + SEAT * (view.map_or(0, pinned) + 1) as f64
+}
+
 fn places(view: &DockView) -> usize {
     view.seats.len() + usize::from(view.more > 0) + usize::from(view.terminals.is_some()) + 1
 }
@@ -135,14 +141,19 @@ fn dock_shape(view: &DockView) -> Shape {
     let (width, height) = size;
     let grown = |depth, ends| outline::dock(size, depth, ends, DOCK_CORNER, DOCK_EAR, view.edge);
     if view.tucked && !view.leaving {
-        let peek = view.peek.as_ref().and_then(|key| view.seats.iter().position(|seat| seat.key == *key));
+        let terminals = || view.terminals.as_ref().map(|_| view.seats.len() + usize::from(view.more > 0));
+        let peek = view.peek.as_ref().and_then(|key| match key.as_str() {
+            TERMINALS => terminals(),
+            key => view.seats.iter().position(|seat| seat.key == key),
+        });
         if let Some(at) = peek {
             let top = seat_top(view, at) - PEEK_PAD;
             let tall = SEAT + 2.0 * PEEK_PAD;
             let outline = grown(PEEK, (top - DOCK_EAR, top + tall + DOCK_EAR));
             return Shape { outline, spot: [at_edge(width, PEEK, view.edge), top, PEEK, tall] };
         }
-        let spot = [at_edge(width, HANDLE.0, view.edge), (height - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
+        // Beside the pinned faces, so it stays where it is when others come and go behind it.
+        let spot = [at_edge(width, HANDLE.0, view.edge), (dock_base(Some(view)) - HANDLE.1) / 2.0, HANDLE.0, HANDLE.1];
         return Shape { outline: outline::boxed(size, spot, HANDLE.0 / 2.0), spot };
     }
     let beside = |from_edge: f64| {
@@ -274,6 +285,8 @@ pub struct Life {
     gate: Gate,
     dock: Surface,
     island: Surface,
+    /// The part of the dock that never moves ([`dock_base`]), as it was shown last.
+    base: f64,
     /// The island as it was sent last, its number and the size its page asked for.
     view: Option<IslandView>,
     v: u64,
@@ -287,6 +300,7 @@ impl Default for Life {
             gate: Gate::Start { shown: None, booted: None },
             dock: Surface::new(),
             island: Surface::new(),
+            base: dock_base(None),
             view: None,
             v: 0,
             size: None,
@@ -357,10 +371,19 @@ impl Life {
         self.v
     }
 
-    /// The height of the dock that is on the screen, in DIP.
+    /// The height of the dock that is on the screen and of its part that never moves, in DIP.
     #[cfg_attr(not(windows), allow(dead_code, reason = "read while the dock is dragged"))]
-    pub fn dock_height(&self) -> Option<f64> {
-        self.dock.shown.as_ref().map(|sight| sight.shape.outline.height)
+    pub fn dock_height(&self) -> Option<(f64, f64)> {
+        self.dock.shown.as_ref().map(|sight| (sight.shape.outline.height, self.base))
+    }
+
+    /// The user asks for the window of something that is switched on: a page that died too often gets another try.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "the switch of the dock"))]
+    pub fn try_again(&mut self, kind: Kind) {
+        let surface = self.surface(kind);
+        if surface.gave_up {
+            *surface = Surface::new();
+        }
     }
 
     pub fn is_shown(&self) -> bool {
@@ -390,7 +413,8 @@ impl Life {
             Kind::Dock => {
                 let size =
                     self.dock.shown.as_ref().map_or_else(|| dock_size(None), |s| (s.shape.outline.width, s.shape.outline.height));
-                (place::dock(&sky.monitors, &behaviour.dock, size), dock_panel(size, behaviour.dock.edge))
+                let base = if self.dock.shown.is_some() { self.base } else { dock_base(None) };
+                (place::dock(&sky.monitors, &behaviour.dock, size, base), dock_panel(size, behaviour.dock.edge))
             }
             Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
         };
@@ -426,7 +450,8 @@ impl Life {
         self.count_view(views.island);
         let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
             let view = fitted(view, dock_spot.room.max(1));
-            let place = place::dock(&sky.monitors, &behaviour.dock, dock_size(Some(&view)))?;
+            self.base = dock_base(Some(&view));
+            let place = place::dock(&sky.monitors, &behaviour.dock, dock_size(Some(&view)), self.base)?;
             let shape = dock_shape(&view);
             Some(sight(Kind::Dock, place, shape, json!(view)))
         });

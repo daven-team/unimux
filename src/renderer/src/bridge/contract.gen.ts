@@ -135,6 +135,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "db:vault:info": "invoke",
   "desk:chatState": "invoke",
   "desk:openAttention": "invoke",
+  "desk:toggleDock": "invoke",
   "detach:attach": "invoke",
   "detach:dismiss": "invoke",
   "detach:dropOutside": "invoke",

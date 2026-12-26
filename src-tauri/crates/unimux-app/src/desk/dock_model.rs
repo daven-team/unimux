@@ -7,6 +7,8 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
+use unimux_accounts::localtime::local_fields;
+use unimux_accounts::notice_text::{locale_day, locale_time};
 use unimux_chat::attention::{Seen, ThreadState, of_thread};
 use unimux_chat::{AskKind, ChatThread, FailKind, Standstill, ThreadId, ThreadStatus};
 use unimux_core::i18n::translate;
@@ -16,7 +18,7 @@ use super::life::Spotted;
 use super::place;
 use super::service::{Agent, Deed, Facts};
 use super::store::DockChoice;
-use super::view::{DockView, DockWord, Face, Labels, Mood, Note, Seat, State, Terminals};
+use super::view::{DockView, DockWord, Face, Labels, Mood, Note, Seat, State, TERMINALS, Terminals};
 use crate::commands::os::NoticeTarget;
 
 /// More faces than this are a number.
@@ -33,6 +35,8 @@ const SLIDE_MS: i64 = 160;
 /// The line beside a dock that shows up for the first time, and the one in the place of a dock the user has just hidden.
 const FIRST_MS: i64 = 6_000;
 const GOODBYE_MS: i64 = 4_000;
+/// The dock the user has just asked for stays so long over a window, so they see where it goes.
+const ASKED_MS: i64 = 5_000;
 
 /// An agent that has something on the dock: its chats, and those of its helpers that wait for the user.
 struct Group<'a> {
@@ -72,16 +76,27 @@ fn state_of(thread: &ChatThread) -> State {
     }
 }
 
-/// The most urgent first (`urgency` of chatList.ts).
+/// The most urgent first (`urgency` of chatList.ts). A limit passes by itself and may stand in one chat for days: it hides
+/// nothing that another chat has to say.
 fn urgency(state: State) -> u8 {
     match state {
         State::Question | State::Permission => 0,
         State::Failed => 1,
         State::Working => 2,
-        State::Missed | State::CutOff | State::Limit => 3,
+        State::Missed | State::CutOff => 3,
         State::Done => 4,
-        State::Rest => 5,
+        State::Limit => 5,
+        State::Rest => 6,
     }
+}
+
+/// One thing a chat has to say: its state, how many answers nobody read, and since when it waits for the user.
+type News = (ThreadId, State, u32, i64);
+
+fn news_of(thread: &ChatThread) -> Option<News> {
+    let state = state_of(thread);
+    let since = if needs(thread, Seen::default()) { waits_since(thread) } else { 0 };
+    (!matches!(state, State::Rest | State::Limit)).then(|| (thread.id.clone(), state, thread.unread, since))
 }
 
 fn mood_of(state: State) -> Mood {
@@ -102,14 +117,19 @@ impl<'a> Group<'a> {
         self.chats.iter().chain(&self.helpers).filter(waits).min_by_key(|thread| waits_since(thread)).copied()
     }
 
-    fn state(&self) -> State {
-        let waiting = self.longest_wait(&HashSet::new()).map(state_of);
-        waiting.or_else(|| self.chats.iter().map(|t| state_of(t)).min_by_key(|s| urgency(*s))).unwrap_or(State::Rest)
+    /// The chat whose state is that of the agent.
+    fn spoken_for(&self) -> Option<&'a ChatThread> {
+        let urgent = || self.chats.iter().min_by_key(|t| (urgency(state_of(t)), std::cmp::Reverse(t.ordered_at()))).copied();
+        self.longest_wait(&HashSet::new()).or_else(urgent)
     }
 
-    /// It is on the dock without a pin.
-    fn has_news(&self) -> bool {
-        !matches!(self.state(), State::Rest | State::Limit)
+    fn state(&self) -> State {
+        self.spoken_for().map_or(State::Rest, state_of)
+    }
+
+    /// With something of it the agent is on the dock without a pin.
+    fn news(&self) -> Vec<News> {
+        self.chats.iter().chain(&self.helpers).filter_map(|thread| news_of(thread)).collect()
     }
 
     fn unread(&self) -> u32 {
@@ -232,12 +252,20 @@ pub struct Dock {
     pulled: Option<DockChoice>,
     /// The user has just changed the seats: that counts under the pointer too.
     is_changed: bool,
+    /// What those had to say whom the user took off the dock. Until they have something else to say they stay away.
+    removed: HashMap<String, Vec<News>>,
     /// The chats the user looked at in this run, the latest first.
     shown: Vec<ThreadId>,
     /// Since when the cells wait.
     cells: HashMap<String, i64>,
+    /// The cell a click on their seat opens, also while the seat only stands on for its last seconds.
+    cell: Option<String>,
     /// Until when the first line stands beside the dock.
     first: Option<i64>,
+    /// It was switched off when it was looked at last. The user asked for it, and until when it stays out because of that.
+    was_off: bool,
+    is_asked: bool,
+    asked: Option<i64>,
     goodbye: Option<i64>,
     waits: bool,
     due: Option<i64>,
@@ -250,10 +278,13 @@ impl Dock {
         (self.due, self.waits) = (None, false);
         self.remember(facts);
         if !spot.shown {
-            // Nothing says any more that the pointer left it.
-            (self.over, self.left) = (None, None);
+            // Nothing says any more that the pointer left it, that its button is up or that its menu closed.
+            (self.over, self.left, self.is_dragged, self.pulled) = (None, None, false, None);
+            self.menu.clear();
         }
         let choice = &facts.behaviour.dock;
+        self.is_asked |= choice.on && self.was_off;
+        self.was_off = !choice.on;
         if choice.on {
             self.goodbye = None;
         }
@@ -271,7 +302,7 @@ impl Dock {
         // The first time it comes while the user is elsewhere, never into their work here.
         let is_first = !facts.behaviour.dock_notice_seen && self.first.is_none();
         self.waits = is_first;
-        if is_first && facts.is_in_front {
+        if is_first && facts.is_in_front && !self.is_asked {
             return None;
         }
         if is_first && spot.shown {
@@ -285,8 +316,15 @@ impl Dock {
         if let Some(until) = self.first.filter(|_| has_note) {
             self.ask_again(until);
         }
+        if spot.shown && std::mem::take(&mut self.is_asked) {
+            self.asked = Some(facts.now + ASKED_MS);
+        }
+        self.asked = self.asked.filter(|until| facts.now < *until);
+        if let Some(until) = self.asked {
+            self.ask_again(until);
+        }
         self.settle(facts, &groups, &pins, spot.room);
-        self.tuck(facts.now, spot, has_note);
+        self.tuck(facts.now, spot, has_note || self.is_asked || self.asked.is_some());
 
         let mut view = self.compose(facts, &groups);
         view.note = has_note.then(|| Note {
@@ -300,6 +338,11 @@ impl Dock {
             self.peek(facts, &groups, &mut view);
         }
         Some(view)
+    }
+
+    /// The user wants to see it now, also over a window that covers its place.
+    pub fn ask(&mut self) {
+        self.is_asked = true;
     }
 
     /// The first time waits for the user to go elsewhere: the windows of other programs are watched for that.
@@ -345,11 +388,27 @@ impl Dock {
         for cell in facts.cells.iter().filter(|cell| cell.waits) {
             self.cells.entry(cell.id.clone()).or_insert(facts.now);
         }
+        let longest = self.cells.iter().min_by_key(|(id, since)| (**since, id.as_str())).map(|(id, _)| id);
+        if let Some(id) = longest.or_else(|| facts.cells.first().map(|cell| &cell.id)) {
+            self.cell = Some(id.clone());
+        }
+    }
+
+    /// It is on the dock without a pin.
+    fn has_news(&self, group: &Group) -> bool {
+        let known = self.removed.get(&group.agent.agent_ref);
+        group.news().iter().any(|one| !known.is_some_and(|known| known.contains(one)))
     }
 
     /// Who has a seat now.
     fn settle(&mut self, facts: &Facts, groups: &[Group], pins: &[String], room: usize) {
         let now = facts.now;
+        let group_of = |key: &str| groups.iter().find(|group| group.agent.agent_ref == key);
+        self.removed.retain(|key, known| {
+            let news = group_of(key).map(Group::news).unwrap_or_default();
+            known.retain(|one| news.contains(one));
+            !known.is_empty()
+        });
         self.all.retain(|held| agent_of(facts, &held.key).is_some());
         self.seated.retain(|key| agent_of(facts, key).is_some());
         let is_held = self.over.is_some() || !self.menu.is_empty() || self.is_dragged;
@@ -357,15 +416,14 @@ impl Dock {
         if is_held && !is_changed && !self.all.is_empty() {
             return;
         }
-        let group_of = |key: &str| groups.iter().find(|group| group.agent.agent_ref == key);
         let mut next: Vec<Held> = pins.iter().map(|key| Held { key: key.clone(), is_pinned: true, leaves: None }).collect();
         for held in std::mem::take(&mut self.all) {
             if pins.contains(&held.key) {
                 continue;
             }
-            let leaves = if group_of(&held.key).is_some_and(Group::has_news) {
+            let leaves = if group_of(&held.key).is_some_and(|group| self.has_news(group)) {
                 None
-            } else if held.is_pinned {
+            } else if held.is_pinned || self.removed.contains_key(&held.key) {
                 continue;
             } else {
                 // Never later than the whole time from now: the clock of the computer may be set back.
@@ -376,7 +434,7 @@ impl Dock {
             }
         }
         let mut come: Vec<&Group> =
-            groups.iter().filter(|g| g.has_news() && !next.iter().any(|held| held.key == g.agent.agent_ref)).collect();
+            groups.iter().filter(|g| self.has_news(g) && !next.iter().any(|held| held.key == g.agent.agent_ref)).collect();
         come.sort_by_key(|group| group.used_at());
         next.extend(come.iter().map(|g| Held { key: g.agent.agent_ref.clone(), is_pinned: false, leaves: None }));
         self.all = next;
@@ -406,8 +464,9 @@ impl Dock {
         self.seated = seats.into_iter().map(|(_, held)| held.key.clone()).collect();
     }
 
-    fn tuck(&mut self, now: i64, spot: Spotted, has_note: bool) {
-        let is_kept = !self.menu.is_empty() || self.is_dragged || has_note;
+    /// `is_wanted`: it has something to say itself, or the user asked for it.
+    fn tuck(&mut self, now: i64, spot: Spotted, is_wanted: bool) {
+        let is_kept = !self.menu.is_empty() || self.is_dragged || is_wanted;
         let left = self.left.map(|at| at + AWAY_MS).filter(|at| now < *at);
         self.tuck = match self.tuck {
             Tuck::New if spot.covered && !is_kept => Tuck::In,
@@ -437,21 +496,30 @@ impl Dock {
         }
     }
 
-    /// Behind the edge the one that waits the longest looks out; a chat the user has in front of them does not count. It says
-    /// the same once the pointer has brought the dock back over the window.
+    /// Behind the edge the one that waits the longest looks out, an agent or the seat of the terminals; a chat the user has in
+    /// front of them does not count. It says the same once the pointer has brought the dock back over the window.
     fn peek(&self, facts: &Facts, groups: &[Group], view: &mut DockView) {
+        let is_here = |group: &&Group| self.all.iter().any(|held| held.key == group.agent.agent_ref);
         let mut waiting: Vec<(i64, &str)> = groups
             .iter()
+            .filter(is_here)
             .filter_map(|group| Some((waits_since(group.longest_wait(&facts.watched)?), group.agent.agent_ref.as_str())))
             .collect();
+        let cells = self.cells.values().min().filter(|_| view.terminals.is_some());
+        waiting.extend(cells.map(|since| (*since, TERMINALS)));
         waiting.sort();
-        let Some(seat) = waiting.first().and_then(|(_, key)| view.seats.iter_mut().find(|seat| seat.key == *key)) else {
+        for (_, key) in &waiting {
+            let label = match &mut view.terminals {
+                Some(terminals) if *key == TERMINALS => Some(&mut terminals.label),
+                _ => view.seats.iter_mut().find(|seat| seat.key == *key).map(|seat| &mut seat.label),
+            };
+            let Some(label) = label else { continue };
+            if waiting.len() > 1 {
+                *label = format!("{label}, +{}", waiting.len() - 1);
+            }
+            view.peek = view.tucked.then(|| key.to_string());
             return;
-        };
-        if waiting.len() > 1 {
-            seat.label = format!("{}, +{}", seat.label, waiting.len() - 1);
         }
-        view.peek = view.tucked.then(|| seat.key.clone());
     }
 
     fn compose(&self, facts: &Facts, groups: &[Group]) -> DockView {
@@ -469,7 +537,7 @@ impl Dock {
                 pinned: self.all.iter().any(|held| held.key == *key && held.is_pinned),
                 state,
                 count: group.map(Group::unread).filter(|unread| state == State::Done && *unread > 0),
-                label: label_of(facts, &name, state, is_waiting),
+                label: label_of(facts, &name, group.and_then(Group::spoken_for), is_waiting),
                 name,
             })
         };
@@ -478,6 +546,7 @@ impl Dock {
         let without: Vec<String> = without.filter_map(|held| Some(name_among(agent_of(facts, &held.key)?, &names))).collect();
         let mut view = empty(facts);
         view.seats = seats;
+        view.pins = self.all.iter().filter(|held| held.is_pinned).count();
         view.more = without.len() as u32;
         view.labels.more = (!without.is_empty()).then(|| without.join(", "));
         view.terminals = self.has_terminals.then(|| terminals(facts));
@@ -495,9 +564,8 @@ impl Dock {
             DockWord::Open { key } => self.chat_of(facts, &key).map(Deed::Open),
             DockWord::New => Some(Deed::Open(NoticeTarget::NewChat { agent_ref: None, project_id: None })),
             DockWord::Terminals => {
-                let longest = self.cells.iter().min_by_key(|(id, since)| (**since, id.as_str())).map(|(id, _)| id);
-                let cell_id = longest.or_else(|| facts.cells.first().map(|cell| &cell.id))?;
-                Some(Deed::Open(NoticeTarget::Cell { cell_id: cell_id.clone() }))
+                let cell = self.cell.clone().map(|cell_id| NoticeTarget::Cell { cell_id });
+                Some(Deed::Open(cell.unwrap_or(NoticeTarget::Window)))
             }
             DockWord::More => {
                 let names: Vec<&Agent> = self.all.iter().filter_map(|held| agent_of(facts, &held.key)).collect();
@@ -561,18 +629,21 @@ impl Dock {
             Choice::NewChat(key) => {
                 let groups = groups(facts);
                 let chat = groups.iter().find(|g| g.agent.agent_ref == key).and_then(|g| g.chat_to_open(&self.shown));
-                let project_id = chat.map(|chat| chat.project_id.clone());
-                Some(Deed::Open(NoticeTarget::NewChat { agent_ref: Some(key), project_id }))
+                Some(Deed::Open(new_chat(key, chat)))
             }
             Choice::Pin(key) => {
                 let mut pins = self.pins_now(facts);
                 pins.retain(|pin| *pin != key);
+                self.removed.remove(&key);
                 pins.push(key);
                 Some(self.pin(pins))
             }
             Choice::Unpin(key) => {
                 let mut pins = self.pins_now(facts);
                 pins.retain(|pin| *pin != key);
+                if let Some(group) = groups(facts).iter().find(|group| group.agent.agent_ref == key) {
+                    self.removed.insert(key, group.news());
+                }
                 Some(self.pin(pins))
             }
             Choice::Hide => Some(self.hide(facts)),
@@ -580,8 +651,9 @@ impl Dock {
         }
     }
 
-    /// The pointer pulls the dock: it is at the nearer edge under it. `at` in pixels, `grab`: how far down it was taken.
-    pub fn dragged(&mut self, monitors: &[Monitor], at: (f64, f64), grab: f64, height: f64, choice: &DockChoice) {
+    /// The pointer pulls the dock: it is at the nearer edge under it. `at` in pixels, `grab`: how far down it was taken,
+    /// `height`: its own and that of its part that never moves.
+    pub fn dragged(&mut self, monitors: &[Monitor], at: (f64, f64), grab: f64, height: (f64, f64), choice: &DockChoice) {
         if self.is_dragged {
             self.pulled = place::dragged(monitors, at, grab, height, choice).or(self.pulled.take());
         }
@@ -601,7 +673,7 @@ impl Dock {
         let chat = groups.iter().find(|group| group.agent.agent_ref == key).and_then(|group| group.chat_to_open(&self.shown));
         Some(match chat {
             Some(chat) => NoticeTarget::Thread { thread_id: chat.id.0.clone() },
-            None => NoticeTarget::NewChat { agent_ref: Some(key.into()), project_id: None },
+            None => new_chat(key.into(), None),
         })
     }
 
@@ -615,8 +687,12 @@ impl Dock {
         Some(Deed::Menu(texts))
     }
 
-    /// The pins the user sees now, those that did not get a seat too.
+    /// The pins as the user chose them, also of an agent that is away for a moment (its file is on another branch). Before
+    /// the first choice those they see now.
     fn pins_now(&self, facts: &Facts) -> Vec<String> {
+        if let Some(pins) = &facts.behaviour.dock.pins {
+            return pins.clone();
+        }
         let held: Vec<String> = self.all.iter().filter(|held| held.is_pinned).map(|held| held.key.clone()).collect();
         if held.is_empty() { pins_of(facts, &groups(facts)) } else { held }
     }
@@ -636,7 +712,20 @@ fn agent_of<'a>(facts: &'a Facts, key: &str) -> Option<&'a Agent> {
     facts.agents.iter().find(|agent| agent.agent_ref == key)
 }
 
-/// Those with a fixed seat, in their order. An agent that is gone takes its pin with it.
+/// A new chat with an agent: one of a project works there, any other where its chats are.
+fn new_chat(agent_ref: String, beside: Option<&ChatThread>) -> NoticeTarget {
+    let own = agent_ref.strip_prefix("project:").and_then(|rest| rest.rsplit_once(':')).map(|(project, _)| project.to_string());
+    let project_id = own.or_else(|| beside.map(|chat| chat.project_id.clone()));
+    NoticeTarget::NewChat { agent_ref: Some(agent_ref), project_id }
+}
+
+/// There is somebody to show: without a chat and without a pin there is no dock.
+pub fn has_somebody(facts: &Facts) -> bool {
+    let groups = groups(facts);
+    !groups.is_empty() || !pins_of(facts, &groups).is_empty()
+}
+
+/// Those with a fixed seat, in their order. The pin of an agent that is not there now waits for it.
 fn pins_of(facts: &Facts, groups: &[Group]) -> Vec<String> {
     if let Some(pins) = &facts.behaviour.dock.pins {
         return pins.iter().filter(|key| agent_of(facts, key).is_some()).cloned().collect();
@@ -663,17 +752,46 @@ fn say(facts: &Facts, key: &str) -> String {
     translate(&facts.language, key, &[])
 }
 
-fn label_of(facts: &Facts, name: &str, state: State, is_waiting: bool) -> String {
-    let word = match state {
-        _ if is_waiting => return translate(&facts.language, "{name} czeka na Ciebie", &[("name", name)]),
-        State::Done => return translate(&facts.language, "Gotowe: {name}", &[("name", name)]),
-        State::Working => "Pracuje",
-        State::Failed => "Błąd",
-        State::Limit => "Osiągnięto limit użycia",
+/// `failText` of src/shared/chatList.ts.
+fn fail_text(kind: FailKind) -> &'static str {
+    match kind {
+        FailKind::ProcessExited => "Agent niespodziewanie się zamknął",
+        FailKind::Limit => "Osiągnięto limit użycia",
+        FailKind::Auth => "Wymagane logowanie u dostawcy",
+        FailKind::Version => "Ta wersja dostawcy nie działa w trybie Agent",
+        FailKind::Protocol | FailKind::Provider => "Błąd dostawcy",
+    }
+}
+
+/// A time as the list of agents has it (`limitTimeText`): with its day when that is another one.
+fn time_text(facts: &Facts, at: i64) -> String {
+    let (at, now) = (at as f64, facts.now as f64);
+    let time = locale_time(at, &facts.language);
+    if local_fields(at).same_day(&local_fields(now)) {
+        return time;
+    }
+    format!("{}, {time}", locale_day(at, &facts.language))
+}
+
+/// The words of a seat, those of the list of agents (`lineOf` of chatList.ts). `chat`: the one that gives the state.
+fn label_of(facts: &Facts, name: &str, chat: Option<&ChatThread>, is_waiting: bool) -> String {
+    let with = |key: &str, param: &str, value: &str| translate(&facts.language, key, &[(param, value)]);
+    if is_waiting {
+        return with("{name} czeka na Ciebie", "name", name);
+    }
+    let Some(chat) = chat else { return name.into() };
+    let word = match state_of(chat) {
+        State::Done => return with("Gotowe: {name}", "name", name),
+        State::Working => say(facts, "Pracuje"),
+        State::Failed => say(facts, chat.unseen_failure.map_or("Błąd", fail_text)),
+        State::Limit => match chat.resume_at {
+            Some(at) => with("Limit do {time}", "time", &time_text(facts, at)),
+            None => say(facts, "Osiągnięto limit użycia"),
+        },
         // They wait for the user, so they are above.
         State::Question | State::Permission | State::Missed | State::CutOff | State::Rest => return name.into(),
     };
-    translate(&facts.language, "{name}: {state}", &[("name", name), ("state", &say(facts, word))])
+    translate(&facts.language, "{name}: {state}", &[("name", name), ("state", &word)])
 }
 
 fn terminals(facts: &Facts) -> Terminals {
@@ -698,6 +816,7 @@ fn empty(facts: &Facts) -> DockView {
         more: 0,
         terminals: None,
         note: None,
+        pins: 0,
         labels: Labels { plus: say(facts, "Nowy czat"), more: None, menu: say(facts, "Więcej") },
     }
 }

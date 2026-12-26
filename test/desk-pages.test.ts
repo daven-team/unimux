@@ -151,6 +151,8 @@ describe('the pages of the dock and the island', () => {
     said = [];
     click(page.querySelector('[data-peeking]'));
     expect(said).toEqual([{ what: 'open', key: '2' }] satisfies DockWord[]);
+    post(dock(views.dock.peekTerminals));
+    expect([mode(), ...[...page.querySelectorAll<HTMLElement>('[data-peeking]')].map((node) => node.dataset.testid)]).toEqual(['peek', 'desk-terminals']);
     // At the left edge it goes to the left, and to a face only so far that the face looks out.
     post(dock({ ...views.dock.peek, edge: 'left', leaving: true }));
     expect(panel.style.transform).toBe('translateX(-24px)');

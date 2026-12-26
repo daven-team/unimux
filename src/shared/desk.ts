@@ -44,7 +44,7 @@ export interface DeskDock {
   tucked: boolean;
   /** On its way behind the edge. */
   leaving?: true;
-  /** The seat whose agent waits for the user and looks out from the edge. */
+  /** The seat that waits for the user and looks out from the edge: the key of an agent, or `terminals`. */
   peek?: string;
   /** In their order, at most 8: the pinned ones first. */
   seats: DeskSeat[];
@@ -160,6 +160,8 @@ export interface DeskChatState {
 export interface DeskApi {
   chatState(): Promise<DeskChatState>;
   openAttention(target: AttentionTarget): Promise<void>;
+  /** Hides a dock that is on the screen and brings one that is not; `noChats`: it comes with the first chat. */
+  toggleDock(): Promise<'shown' | 'hidden' | 'noChats'>;
 }
 
 // ---- between Rust and the pages of the dock and the island ----

@@ -66,6 +66,9 @@ pub struct Terminals {
     pub label: String,
 }
 
+/// The seat of the terminals in [`DockView::peek`]; the ref of an agent always has a colon.
+pub const TERMINALS: &str = "terminals";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DockView {
     pub edge: Edge,
@@ -73,7 +76,7 @@ pub struct DockView {
     pub tucked: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub leaving: bool,
-    /// The seat whose agent looks out from the edge while the dock is tucked.
+    /// The seat that looks out from the edge while the dock is tucked: the key of an agent, or [`TERMINALS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peek: Option<String>,
     pub seats: Vec<Seat>,
@@ -82,6 +85,9 @@ pub struct DockView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Note>,
     pub labels: Labels,
+    /// Those with a pin, also without a seat: their part of the dock never moves. Not for the page.
+    #[serde(skip)]
+    pub pins: usize,
 }
 
 impl DockView {

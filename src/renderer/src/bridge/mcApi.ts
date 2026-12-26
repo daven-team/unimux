@@ -453,6 +453,7 @@ export function createMcApi(t: McTransport): McApi {
     desk: {
       chatState: () => t.invoke('desk:chatState'),
       openAttention: (target) => t.invoke('desk:openAttention', target),
+      toggleDock: () => t.invoke('desk:toggleDock'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),

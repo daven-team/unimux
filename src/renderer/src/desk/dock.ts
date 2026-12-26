@@ -258,7 +258,7 @@ function draw(view: DeskDock): void {
   document.body.classList.toggle('is-left', view.edge === 'left');
   root.hidden = view.note?.alone === true;
   if (!root.hidden) arrange(parts(view));
-  const seatNode = nodes.get(`seat ${view.peek}`)?.node ?? null;
+  const seatNode = nodes.get(view.peek === 'terminals' ? 'desk-terminals' : `seat ${view.peek}`)?.node ?? null;
   for (const { node } of nodes.values()) node.toggleAttribute('data-peeking', node === seatNode);
   slide(modeOf(view), seatNode);
   peeking = seatNode;

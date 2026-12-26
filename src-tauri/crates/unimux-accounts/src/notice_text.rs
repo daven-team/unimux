@@ -54,6 +54,108 @@ pub fn locale_short_date(ms: f64, language: &str) -> String {
     }
 }
 
+/// Names of the months as they stand in a date, per language.
+fn months(language: &str) -> [&'static str; 12] {
+    match language {
+        "en" => [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+        "de" => [
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
+            "Dezember",
+        ],
+        "es" => [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ],
+        "fr" => [
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ],
+        "pt" => [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+        ],
+        _ => [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ],
+    }
+}
+
+/// `toLocaleDateString(language, { day: 'numeric', month: 'long' })` in the OS time zone.
+pub fn locale_day(ms: f64, language: &str) -> String {
+    let t = local_fields(ms);
+    let (d, month) = (t.day, months(language)[(t.month as usize + 11) % 12]);
+    match language {
+        "en" => format!("{month} {d}"),
+        "de" => format!("{d}. {month}"),
+        "es" | "pt" => format!("{d} de {month}"),
+        _ => format!("{d} {month}"),
+    }
+}
+
 /// `toDateString()` equality in the OS time zone.
 fn same_local_day(a_ms: f64, b_ms: f64) -> bool {
     local_fields(a_ms).same_day(&local_fields(b_ms))
@@ -300,6 +402,47 @@ mod tests {
             }
             got.push(locale_short_date(local(2026, 12, 25, 21, 30), lang));
             assert_eq!(got, want, "{lang}");
+        }
+    }
+
+    #[test]
+    fn days_with_their_month_match_node_intl() {
+        // Node 26 (ICU 78): `new Date(2027, m, m ? m + 9 : 1).toLocaleDateString(l, { day: 'numeric', month: 'long' })`.
+        let expected = [
+            (
+                "pl",
+                "1 stycznia, 10 lutego, 11 marca, 12 kwietnia, 13 maja, 14 czerwca, 15 lipca, 16 sierpnia, 17 września, \
+                 18 października, 19 listopada, 20 grudnia",
+            ),
+            (
+                "en",
+                "January 1, February 10, March 11, April 12, May 13, June 14, July 15, August 16, September 17, October 18, \
+                 November 19, December 20",
+            ),
+            (
+                "de",
+                "1. Januar, 10. Februar, 11. März, 12. April, 13. Mai, 14. Juni, 15. Juli, 16. August, 17. September, \
+                 18. Oktober, 19. November, 20. Dezember",
+            ),
+            (
+                "es",
+                "1 de enero, 10 de febrero, 11 de marzo, 12 de abril, 13 de mayo, 14 de junio, 15 de julio, 16 de agosto, \
+                 17 de septiembre, 18 de octubre, 19 de noviembre, 20 de diciembre",
+            ),
+            (
+                "fr",
+                "1 janvier, 10 février, 11 mars, 12 avril, 13 mai, 14 juin, 15 juillet, 16 août, 17 septembre, 18 octobre, \
+                 19 novembre, 20 décembre",
+            ),
+            (
+                "pt",
+                "1 de janeiro, 10 de fevereiro, 11 de março, 12 de abril, 13 de maio, 14 de junho, 15 de julho, \
+                 16 de agosto, 17 de setembro, 18 de outubro, 19 de novembro, 20 de dezembro",
+            ),
+        ];
+        for (language, want) in expected {
+            let day = |m: u32| locale_day(local(2027, m, if m == 1 { 1 } else { m + 8 }, 12, 0), language);
+            assert_eq!((1..=12).map(day).collect::<Vec<_>>().join(", "), want, "{language}");
         }
     }
 
