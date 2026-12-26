@@ -4,7 +4,7 @@
 // Checks: a restart with a 1.1.0 usage cache shows the expired and switched-out cards as "Sign-in expired" at once (never
 // their old numbers) and reads every account right away although the last reads were a minute ago; the refresh button reads
 // at once and spins until the reads are back; crossing the 5-hour threshold gives exactly one notification (not again on the
-// next read nor after a restart); a click on it opens the limits card. Screenshots of the settings group (Settings > Konta i limity since 1.1.2) and the card.
+// next read nor after a restart); a click on it opens the limits card. Screenshots of the settings group (Settings > Dostawcy i konta > Konta i limity) and the card.
 // Run: npm run build:check && node scripts/verify-limits-ui.mjs [shots dir]   (default: <tmp>/unimux-limits-shots)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -181,10 +181,12 @@ try {
     ok('a click on the notification opens the limits card');
     await closeUsageCard(app);
 
-    // 5. Settings: the group in the "Konta i limity" section (1.1.2; the thresholds are sliders), screenshot.
+    // 5. Settings: the group on the page "Konta i limity" of the providers (the thresholds are sliders), screenshot.
     await app.click(tid('titlebar-settings'));
     await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
     await app.click(tid('settings-section-providers'));
+    await app.until(`!!document.querySelector('[data-settings-row="providers.accounts"] button')`, 'the row of the page');
+    await app.click('[data-settings-row="providers.accounts"] button');
     await app.until(`!!document.querySelector('#settings-limits-enabled')`, 'limit settings');
     const group = `[...document.querySelectorAll(${js(tid('settings-group'))})].find((g) => g.querySelector('#settings-limits-enabled'))`;
     const values = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', five: document.querySelector('#settings-limit-fiveHour-percent').value, seven: document.querySelector('#settings-limit-sevenDay-percent').value, kind: document.querySelector('#settings-limit-fiveHour-percent').type, resets: document.querySelector('#settings-limits-resets').getAttribute('aria-checked') === 'true' })`);

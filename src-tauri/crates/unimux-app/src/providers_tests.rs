@@ -378,6 +378,26 @@ fn versions_are_looked_up_for_enabled_providers_and_shown() {
     assert_eq!(serde_json::to_value(row("antigravity")).unwrap().get("updatable"), None, "the vendor's page only");
 }
 
+/// The page says "newest" from this answer, so it must not come before the lookup.
+#[test]
+fn a_check_of_the_user_waits_for_the_lookup() {
+    use crate::chat_wiring::tests::test_context_with;
+    use unimux_core::dev_overrides::DevOverrides;
+
+    let _one = crate::commands::REGISTER_LOCK.lock();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("versions.json");
+    std::fs::write(&file, r#"{"gemini":"0.9.0"}"#).unwrap();
+    let state = json!({ "version": 1, "projects": [], "settings": { "providers": { "gemini": { "enabled": true } } } });
+    let ctx = test_context_with(DevOverrides { provider_versions_file: Some(file), ..Default::default() }, state);
+    ctx.main_shown.store(true, std::sync::atomic::Ordering::SeqCst);
+    let service = ProviderService::get(&ctx);
+    let started = unimux_core::time::now_ms();
+    let found = tauri::async_runtime::block_on(service.check_latest(Some("gemini")));
+    assert_eq!((found.len(), found["gemini"].version.as_deref()), (1, Some("0.9.0")));
+    assert!(found["gemini"].checked_at >= started);
+}
+
 /// A data folder of another computer, or a Keychain the user refused: the agent starts without the secret, and the user hears it.
 #[test]
 fn a_provider_secret_that_cannot_be_read_is_told() {

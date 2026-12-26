@@ -5,7 +5,6 @@ import type { Language } from '../../../shared/languages';
 import type { ProviderId, ProviderView } from '../../../shared/providers';
 import { setCatalogAgents, useDirectory } from '../agent/agentDirectory';
 import { useAgentUi } from '../agent/agentUi';
-import { chatProviders, whyNotReady } from '../agent/providerReady';
 import { tr } from '../i18n';
 import { forgetChoice } from '../models/choice';
 import { frameNow } from '../shell/rightPanelStore';
@@ -17,12 +16,6 @@ import { fileNameOf, newAgentDefinition, type NewAgent } from './newAgent';
 import { finishNewAgent, useNewAgent } from './newAgentStore';
 import { ERRORS } from './problemText';
 import { SKILL_ERRORS } from './skillActions';
-
-/** The provider of an agent nobody chose a model for: the default one, else the first that can work now, else the default again. */
-export function usualProvider(views: readonly ProviderView[], usual: ProviderId = 'claude'): ProviderId {
-  const able = chatProviders(views).filter((view) => whyNotReady(view) === null).map(({ id }) => id);
-  return able.includes(usual) ? usual : able[0] ?? usual;
-}
 
 /** The list knows it at once: its chat opens before the files are read again. */
 function noteAgent(entry: AgentEntry, views: readonly ProviderView[]): void {

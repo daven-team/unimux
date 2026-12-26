@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 394,
-  "invokeMethods": 342,
+  "methods": 395,
+  "invokeMethods": 343,
   "sendMethods": 49,
   "syncMembers": 3,
-  "channels": 360,
-  "invokeChannels": 312,
+  "channels": 361,
+  "invokeChannels": 313,
   "sendChannels": 48,
   "events": 73
  },
@@ -1794,6 +1794,13 @@
    "domain": "providers",
    "methods": [
     "providers.list"
+   ]
+  },
+  "providers:onDisk": {
+   "kind": "invoke",
+   "domain": "providers",
+   "methods": [
+    "providers.onDisk"
    ]
   },
   "providers:secret:names": {
@@ -5631,6 +5638,15 @@
    "params": [],
    "returns": "Promise<BlockEntry[]>",
    "call": "t.invoke('providers:blocklist')"
+  },
+  {
+   "path": "providers.onDisk",
+   "kind": "invoke",
+   "channel": "providers:onDisk",
+   "domain": "providers",
+   "params": [],
+   "returns": "Promise<ProviderId[]>",
+   "call": "t.invoke('providers:onDisk')"
   },
   {
    "path": "providers.setSecret",

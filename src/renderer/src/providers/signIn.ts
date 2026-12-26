@@ -9,7 +9,7 @@ import { openMenuAt } from '../ui';
 
 const keyListeners = new Set<(provider: ProviderId) => void>();
 
-/** Tells of every key that was saved as a sign-in: no event of the app does. Answers how to stop. */
+/** Tells of every API key that was saved or removed: no event of the app does. Answers how to stop. */
 export function onKeySaved(listener: (provider: ProviderId) => void): () => void {
   keyListeners.add(listener);
   return () => { keyListeners.delete(listener); };
@@ -39,16 +39,20 @@ export function signInChoices(methods: readonly ProviderSignInMethod[]): Array<{
     .sort((a, b) => rank(methods[a.index]) - rank(methods[b.index]));
 }
 
-/** Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. `onOpen`: its window is open. */
-export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], onOpen: () => void = () => {}): void {
+/**
+ * Starts the only sign-in method, or asks for one in a menu under `el`; Claude and Codex have their account window. `onOpen`: its
+ * window is open. `hasKeyRow`: the page has a row of its own for the API key, so that is no choice here.
+ */
+export function startProviderSignIn(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], onOpen: () => void = () => {}, hasKeyRow = false): void {
+  const choices = signInChoices(methods).filter(({ index }) => !hasKeyRow || methods[index].kind !== 'apiKey');
   if (provider === 'claude' || provider === 'codex') {
     setUi({ modal: { kind: 'auth', provider, target: { type: 'main' } } });
     onOpen();
-  } else if (methods.length === 1) {
-    openProviderSignIn(provider, 0);
+  } else if (choices.length === 1) {
+    openProviderSignIn(provider, choices[0].index);
     onOpen();
   } else {
-    openMenuAt(el, signInChoices(methods).map(({ index, label, command }) => ({
+    openMenuAt(el, choices.map(({ index, label, command }) => ({
       id: String(index),
       label: tr(label),
       shortcut: command,

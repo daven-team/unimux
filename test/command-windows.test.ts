@@ -10,14 +10,15 @@ import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/d
 const COMMAND = 'npm.cmd install -g @openai/codex';
 const TYPED = typedInstallCommand(COMMAND, 'powershell');
 const providers = { update: vi.fn(), signIn: vi.fn(), cancelSignIn: vi.fn(), list: async () => [], secretNames: async () => [] };
-const calls = { startInstall: vi.fn(), cancelInstall: vi.fn(), installOptions: vi.fn(), startLogin: vi.fn(), cancelLogin: vi.fn(), openExternal: vi.fn(), clipboardWrite: vi.fn() };
+const calls = {
+  makeMainAccount: vi.fn(), startInstall: vi.fn(), cancelInstall: vi.fn(), installOptions: vi.fn(), startLogin: vi.fn(), cancelLogin: vi.fn(), openExternal: vi.fn(), clipboardWrite: vi.fn() };
 const listeners = new Map<string, Set<(arg: never) => void>>();
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
 let h: any; let store: any; let terminals: any; let Modals: any;
 let mounted: Mounted | null = null;
-let focus: any; let paste: any;
+let focus: any; let paste: any; let ui: any;
 
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
@@ -34,6 +35,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   h = (await import('react')).createElement;
   store = await import(/* @vite-ignore */ `${base}store`);
+  ui = await import(/* @vite-ignore */ `${base}ui`);
   ({ terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`));
   ({ Modals } = await import(/* @vite-ignore */ `${base}components/Modals`));
 }, 60000);
@@ -223,6 +225,53 @@ describe('the window of a Claude or Codex sign-in', () => {
     expect(tid('auth-terminal')).toBeNull();
     vi.useRealTimers(); // axe waits with them
     expect(await axeViolations(tid('dialog-auth')!)).toEqual([]);
+  });
+
+  it('a program that is not there yet is a first step with its button, and the sign-in follows the install by itself', async () => {
+    calls.startLogin.mockResolvedValue({ ok: false, error: 'cliMissing' });
+    await claude();
+    expect(text('dialog-auth-status')).toBe('Najpierw zainstaluj Claude Code.');
+    expect(tid('dialog-auth')!.querySelectorAll('.ui-callout, [role="alert"]')).toHaveLength(0);
+    calls.installOptions.mockResolvedValue({ cli: 'claude', options: [{ method: 'npm', command: COMMAND }] });
+    calls.startLogin.mockResolvedValue({ ok: true, sessionId: 'l', ptyId: 'auth:l' });
+    await click('dialog-auth-install');
+    await run(0);
+    await click('dialog-install-install');
+    await emit('install:state', { sessionId: 'i', status: 'succeeded', version: '2.1.0' });
+    expect(text('dialog-install')).toContain('Za chwilę uruchomi się logowanie…');
+    // It starts by itself: no button beside it says the opposite.
+    expect(tid('dialog-install-login')).toBeNull();
+    await run(1500);
+    expect(tid('dialog-install')).toBeNull();
+    expect(text('dialog-auth-status')).toBe('Uruchamiam logowanie…');
+  });
+
+  it('asks in plain words whether Claude Code should use the account that was added', async () => {
+    await open({ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } });
+    await emit('auth:state', { sessionId: 'l', status: 'success', email: 'new@example.com', offerMain: true, recordId: 'r' });
+    expect(text('dialog-auth-status')).toBe('Dodano konto new@example.com. Używać go w Claude Code?');
+    expect([text('dialog-auth-make-main'), text('dialog-auth-cancel')]).toEqual(['Używaj tego konta', 'Nie teraz']);
+    // What follows the click speaks the same way, never of a "main" account.
+    const said = () => ui.toastRows().at(-1).text;
+    const answers: [object, string][] = [
+      [{ ok: false, error: 'invalid' }, 'Nie udało się zmienić konta w Claude Code.'],
+      [{ ok: false, error: 'sameAccount' }, 'Claude Code już używa tego konta (new@example.com).'],
+      [{ ok: false, error: 'locked' }, 'Claude Code właśnie odnawia logowanie. Spróbuj ponownie za kilka sekund.'],
+      [{ ok: false, error: 'dead' }, 'Logowanie konta new@example.com wygasło. Zaloguj się do niego ponownie przez jego kartę.'],
+      [{ ok: true, email: 'new@example.com' }, 'Claude Code używa teraz konta new@example.com'],
+    ];
+    for (const [answer, words] of answers) {
+      calls.makeMainAccount.mockResolvedValueOnce(answer);
+      await click('dialog-auth-make-main');
+      expect(said()).toBe(words);
+    }
+    expect(store.getUi().modal).toBeNull();
+  });
+
+  it('names the account that Claude Code uses already', async () => {
+    await claude();
+    await emit('auth:state', { sessionId: 'l', status: 'duplicate', email: 'a@example.com', duplicateOf: 'main' });
+    expect(text('dialog-auth-status')).toBe('Claude Code już używa tego konta (a@example.com).');
   });
 
   it('says at once that the command ended, and takes no code any more', async () => {

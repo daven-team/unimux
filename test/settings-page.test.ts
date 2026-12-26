@@ -326,3 +326,17 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     expect($('[data-testid="settings-content"]')!.textContent).toContain('Nic nie znaleziono.');
   });
 });
+
+describe('the accounts and limits, a page of the providers', { timeout: 60_000 }, () => {
+  it('opens from the last row and goes back to it, and from the search and the links at their row', async () => {
+    await act(async () => open.openSettings('providers', { row: 'accounts' }));
+    await until(() => title() === 'Konta i limity');
+    await until(() => !!row('providers.switch-enabled'));
+    expect(row('providers.connected')).toBeNull();
+    await act(async () => $('[data-testid="settings-back"]')!.click());
+    await until(() => title() === 'Dostawcy i konta' && !!row('providers.accounts')?.contains(document.activeElement));
+    expect(row('providers.switch-enabled')).toBeNull();
+    await act(async () => open.openSettings('providers', { row: 'limits-enabled' }));
+    await until(() => title() === 'Konta i limity' && document.activeElement?.id === 'settings-limits-enabled');
+  });
+});

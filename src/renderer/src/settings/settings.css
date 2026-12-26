@@ -40,9 +40,6 @@
 .settings-group { min-width: 0; margin: 0; }
 .settings-group-title { margin: 0 0 var(--space-4); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .settings-group-desc { max-width: 720px; margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
-/* A heading over the cards that follow it. */
-.settings-group-head > :last-child { margin-bottom: 0; }
-.settings-group-head + .settings-group { margin-top: calc(-1 * var(--space-5)); }
 .settings-rows { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-6); }
 .settings-rows > * { margin: 0; padding: var(--space-4) 0; }
 .settings-rows > .ui-empty-state { margin-inline: auto; }

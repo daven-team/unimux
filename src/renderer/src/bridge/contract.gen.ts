@@ -249,6 +249,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "providers:diagnostics": "invoke",
   "providers:latest": "invoke",
   "providers:list": "invoke",
+  "providers:onDisk": "invoke",
   "providers:secret:names": "invoke",
   "providers:secret:set": "invoke",
   "providers:signIn": "invoke",

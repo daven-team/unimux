@@ -89,15 +89,18 @@ const dialog = async (id: string, method?: number) => {
 describe('the buttons of the detail page', () => {
   it('a provider with one method signs in at once, one with several asks in a menu', async () => {
     await detail('qwen', { signedIn: false, status: 'signInNeeded' });
-    expect(tid('provider-signin-qwen')!.textContent).toBe('Zaloguj');
+    expect(tid('provider-signin-qwen')!.textContent).toBe('Zaloguj się');
     await click(tid('provider-signin-qwen'));
     expect(signIn.mock.calls).toEqual([['qwen', 0]]);
     await act(async () => store.closeModal());
     expect(onChecked).toHaveBeenCalled();
     await detail('grok', { signedIn: true });
+    expect(tid('provider-signin-grok')).toBeNull();
+    await click(tid('provider-more'));
     expect(tid('provider-signin-grok')!.textContent).toBe('Zaloguj ponownie');
     await click(tid('provider-signin-grok'));
-    expect([0, 1, 2].map((i) => tid(`provider-signin-method-${i}`)!.textContent)).toEqual(['Logowanie w przeglądarce', 'Logowanie kodem w przeglądarce', 'Klucz API']);
+    // The key has a row of its own on the page.
+    expect([0, 1, 2].map((i) => tid(`provider-signin-method-${i}`)?.textContent)).toEqual(['Logowanie w przeglądarce', 'Logowanie kodem w przeglądarce', undefined]);
     await click(tid('provider-signin-method-1'));
     expect(signIn).toHaveBeenLastCalledWith('grok', 1);
   });
@@ -123,7 +126,7 @@ describe('the buttons of the detail page', () => {
     expect(store.getUi().modal).toEqual({ kind: 'auth', provider: 'claude', target: { type: 'main' } });
   });
 
-  it('signs out only after a confirmation, a stored key counts as a sign-in', async () => {
+  it('signs out only after a confirmation, and a stored key takes the place of the account', async () => {
     await detail('cursor', { signedIn: true });
     await click(tid('provider-signout-cursor'));
     expect(document.body.textContent).toContain('Wylogować z cursor?');
@@ -136,12 +139,15 @@ describe('the buttons of the detail page', () => {
     expect(toasts()).toEqual(['Wylogowano z cursor']);
 
     secretNames.mockResolvedValue(['XAI_API_KEY']);
-    signOut.mockResolvedValue({ ok: false, error: 'vault' });
     await detail('grok', { signedIn: true });
-    await click(tid('provider-signout-grok'));
-    expect(document.body.textContent).toContain('Zapisany klucz API zostanie usunięty.');
+    expect(tid('provider-account')!.textContent).toBe('KontoNieużywane');
+    expect(tid('provider-key-row')!.textContent).toContain('Klucz działa zamiast konta.');
+    secretNames.mockResolvedValue([]);
+    signOut.mockResolvedValue({ ok: false, error: 'failed' });
+    await detail('cursor', { signedIn: true });
+    await click(tid('provider-signout-cursor'));
     await click(tid('confirm-ok'));
-    expect(toasts()).toContain('Nie udało się wylogować z grok');
+    expect(toasts()).toContain('Nie udało się wylogować z cursor');
   });
 });
 

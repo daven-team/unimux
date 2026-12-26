@@ -30,7 +30,7 @@ export function CustomProviderForm({ provider, onSaved, onClose }: { provider?: 
     <Dialog
       open
       onClose={onClose}
-      title={tr(provider ? 'Edytuj polecenie' : 'Dodaj własne polecenie')}
+      title={tr(provider ? 'Edytuj polecenie' : 'Własne polecenie')}
       testId="dialog-provider-custom"
       footer={<>
         <Button onClick={onClose}>{tr('Anuluj')}</Button>

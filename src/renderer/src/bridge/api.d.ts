@@ -453,6 +453,8 @@ export interface McApi {
     diagnostics(id: ProviderId): Promise<string>;
     /** The CLI versions known to be broken. */
     blocklist(): Promise<BlockEntry[]>;
+    /** 1.3.0: the built-in providers whose program lies on this disk, on or off; nothing is started to find out. */
+    onDisk(): Promise<ProviderId[]>;
     /** Saves (`value` a string) or removes (`null`) a secret env variable of the provider in the encrypted vault. */
     setSecret(id: ProviderId, name: string, value: string | null): Promise<{ ok: boolean; error?: 'reserved' | 'vault' }>;
     /** The names of the provider's secrets (never the values). */

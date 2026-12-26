@@ -605,28 +605,42 @@ impl ProviderService {
     }
 
     /// The newest published versions known now, of one provider or of all that are looked up. The versions older than 6
-    /// hours (`force`: all asked for) are looked up in the background; `providers:versions` tells when one changed.
-    pub fn latest(self: &Arc<Self>, id: Option<&str>, force: bool) -> BTreeMap<String, LatestVersion> {
-        let all = looked_up(&self.state.get(), &self.detector.snapshot(), self.providers_on);
-        let ids: Vec<String> = all.iter().filter(|i| id.is_none_or(|id| id == i.as_str())).cloned().collect();
+    /// hours are looked up in the background; `providers:versions` tells when one changed.
+    pub fn latest(self: &Arc<Self>, id: Option<&str>) -> BTreeMap<String, LatestVersion> {
+        let ids = self.looked_up_now(id);
         let known = self.versions.cached(&ids);
         if !ids.is_empty() {
             let me = self.clone();
-            tauri::async_runtime::spawn(async move {
-                (me.first_paint)().await;
-                // Which package OpenCode comes from depends on the version found.
-                let wait_ms = CLI_WAIT_MS + FORM_TIMEOUT_MS;
-                for id in ids.iter().filter(|id| program_id(id) == "opencode").filter_map(|id| ProviderId::new(id)) {
-                    me.detector.get_provider(&id, GetOptions { wait_ms, force: false }).await;
-                }
-                let before = me.versions.versions();
-                me.versions.latest(&ids, force, unimux_core::time::now_ms()).await;
-                if me.versions.versions() != before {
-                    me.events.send("providers:versions", vec![json!(me.versions.cached(&all))]);
-                }
-            });
+            tauri::async_runtime::spawn(async move { me.look_up(&ids, false).await });
         }
         known
+    }
+
+    /// The check of the user: like [`Self::latest`], but all asked for are looked up and the answer waits for it. One that
+    /// could not be looked up keeps its last value with the old `checked_at`.
+    pub async fn check_latest(&self, id: Option<&str>) -> BTreeMap<String, LatestVersion> {
+        self.look_up(&self.looked_up_now(id), true).await
+    }
+
+    fn looked_up_now(&self, id: Option<&str>) -> Vec<String> {
+        let mut ids = looked_up(&self.state.get(), &self.detector.snapshot(), self.providers_on);
+        ids.retain(|i| id.is_none_or(|id| id == i.as_str()));
+        ids
+    }
+
+    async fn look_up(&self, ids: &[String], force: bool) -> BTreeMap<String, LatestVersion> {
+        (self.first_paint)().await;
+        // Which package OpenCode comes from depends on the version found.
+        let wait_ms = CLI_WAIT_MS + FORM_TIMEOUT_MS;
+        for id in ids.iter().filter(|id| program_id(id) == "opencode").filter_map(|id| ProviderId::new(id)) {
+            self.detector.get_provider(&id, GetOptions { wait_ms, force: false }).await;
+        }
+        let before = self.versions.versions();
+        let found = self.versions.latest(ids, force, unimux_core::time::now_ms()).await;
+        if self.versions.versions() != before {
+            self.events.send("providers:versions", vec![json!(self.versions.cached(&self.looked_up_now(None)))]);
+        }
+        found
     }
 
     /// Updates the provider in the install terminal, only ever on the user's click: with the vendor's own update command,

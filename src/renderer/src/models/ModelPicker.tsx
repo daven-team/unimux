@@ -23,7 +23,7 @@ import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
 import { useUsage } from '../usage';
 import { useWaitClock } from '../waitClock';
-import { effortOf, rowOf, runningModel, useOwnDefault, withModel } from './choice';
+import { effortOf, NO_CHOICE, rowOf, runningModel, useOwnDefault, withModel } from './choice';
 import { effortName, modelLook, modelName, withVersion, type ModelLook } from './modelNames';
 import { modelsOf, readModels, useModelList } from './useModelList';
 import './ModelPicker.css';
@@ -48,6 +48,10 @@ export interface ModelPickerProps {
   isReady?: boolean;
   /** The providers to offer beside `provider`; without it there is only that one. */
   offers?: (provider: ProviderId) => boolean;
+  /** The list starts with "Model domyślny": no model and no effort of the user. */
+  canReset?: boolean;
+  /** What the choice is for, said before the model: for a row that does not name it. */
+  owner?: string;
   disabled?: boolean;
   /** What `openModelPicker` calls it by. */
   openKey?: string;
@@ -69,7 +73,7 @@ export function useModelWords(provider: ProviderId, choice: ModelChoice, reporte
   return { name: id === null ? tr('Model domyślny') : modelName(provider, id, label), effort: effort && effortName(effort), running };
 }
 
-export function ModelPicker({ form, provider, choice, reported = null, isReady = false, offers, disabled = false, openKey, testId = 'chat-model', onChange }: ModelPickerProps) {
+export function ModelPicker({ form, provider, choice, reported = null, isReady = false, offers, canReset = false, owner, disabled = false, openKey, testId = 'chat-model', onChange }: ModelPickerProps) {
   const { tr } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
   const [isOpen, setOpen] = useState(false);
@@ -85,7 +89,8 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
     setOpen(false);
     if (isBack) trigger.current?.focus();
   };
-  const label = running === null ? name : effort ? tr('Model: {name}, wysiłek: {effort}', { name, effort }) : tr('Model: {name}', { name });
+  const words = running === null ? name : effort ? tr('Model: {name}, wysiłek: {effort}', { name, effort }) : tr('Model: {name}', { name });
+  const label = owner ? `${owner}, ${words}` : words;
   const value = (
     <>
       <ProviderIcon provider={provider} size={14} />
@@ -113,7 +118,7 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
         {value}
       </Button>
       <Popover open={isOpen} anchor={trigger.current} placement={form === 'pill' ? 'bottom-end' : 'bottom-start'} ariaLabel={tr('Wybór modelu')} className="model-picker" testId="model-picker" onClose={() => close(!!document.activeElement?.closest('.model-picker'))}>
-        {isOpen && <PickerBody provider={provider} choice={choice} running={running} offers={offers} onChange={onChange} onDone={() => close(true)} />}
+        {isOpen && <PickerBody provider={provider} choice={choice} running={running} offers={offers} canReset={canReset} onChange={onChange} onDone={() => close(true)} />}
       </Popover>
     </>
   );
@@ -126,9 +131,9 @@ interface Tab {
   isOff: boolean;
 }
 
-type BodyProps = Pick<ModelPickerProps, 'provider' | 'choice' | 'offers' | 'onChange'> & { running: string | null; onDone: () => void };
+type BodyProps = Pick<ModelPickerProps, 'provider' | 'choice' | 'offers' | 'canReset' | 'onChange'> & { running: string | null; onDone: () => void };
 
-function PickerBody({ provider, choice, running, offers, onChange, onDone }: BodyProps) {
+function PickerBody({ provider, choice, running, offers, canReset = false, onChange, onDone }: BodyProps) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const views = useProviderViews();
@@ -185,6 +190,7 @@ function PickerBody({ provider, choice, running, offers, onChange, onDone }: Bod
           provider={shown}
           choice={shown === provider ? choice : null}
           running={shown === provider ? running : null}
+          canReset={canReset}
           takesFocus={shown === provider && !document.activeElement?.closest('.model-picker__rail')}
           onChange={(next) => onChange(next, shown)}
           onDone={onDone}
@@ -201,6 +207,8 @@ interface Row {
   isLost: boolean;
 }
 
+/** The id of the row that takes the choice back; no model has it. */
+const NO_MODEL = '';
 const rowFor = (provider: ProviderId, model: ModelInfo, isLost = false): Row => ({ model, look: modelLook(provider, model), isLost });
 
 interface ModelListProps {
@@ -208,12 +216,13 @@ interface ModelListProps {
   /** What the chat has; `null` while another provider is looked at. */
   choice: ModelChoice | null;
   running: string | null;
+  canReset: boolean;
   takesFocus: boolean;
   onChange: (choice: ModelChoice) => void;
   onDone: () => void;
 }
 
-function ModelList({ provider, choice, running, takesFocus, onChange, onDone }: ModelListProps) {
+function ModelList({ provider, choice, running, canReset, takesFocus, onChange, onDone }: ModelListProps) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const state = useModelList(provider, { isOpen: true });
@@ -229,7 +238,7 @@ function ModelList({ provider, choice, running, takesFocus, onChange, onDone }: 
   const chosen = rowOf(models, choice?.model ?? null, running);
   const wanted = foldText(query.trim());
   const { groups, rows, isCut } = useMemo(() => {
-    const own: Row[] = [];
+    const own: Row[] = canReset ? [{ model: { id: NO_MODEL, label: '' }, look: { name: tr('Model domyślny'), house: null, isFree: false }, isLost: false }] : [];
     // Never switched behind the back of the user: it stands first and stays chosen.
     if (choice?.model && !chosen) own.push(rowFor(provider, { id: choice.model, label: choice.model }, models.length > 0));
     const offered = models.filter((m) => !m.hidden || m === chosen).map((model) => rowFor(provider, model));
@@ -239,8 +248,8 @@ function ModelList({ provider, choice, running, takesFocus, onChange, onDone }: 
     const all = houses.map((house) => ({ house, rows: found.filter(({ look }) => look.house === house) }));
     const rows = all.flatMap((group) => group.rows);
     return { groups: all, rows: rows.slice(0, MAX_ROWS), isCut: rows.length > MAX_ROWS };
-  }, [models, chosen, choice?.model, wanted, provider]);
-  const isChosen = ({ model }: Row): boolean => (chosen ? model === chosen : model.id === choice?.model);
+  }, [models, chosen, choice?.model, wanted, provider, canReset, tr]);
+  const isChosen = ({ model }: Row): boolean => (canReset && choice?.model === null ? model.id === NO_MODEL : chosen ? model === chosen : model.id === choice?.model);
   const typed = query.trim();
   const canType = typed !== '' && isChatModel(typed) && !rows.some(({ model }) => model.id === typed) && (isUnread || rows.length === 0);
   const optionCount = rows.length + (canType ? 1 : 0);
@@ -270,7 +279,8 @@ function ModelList({ provider, choice, running, takesFocus, onChange, onDone }: 
 
   function pick(index: number): void {
     const row = rows[index];
-    if (row) onChange(withModel(row.model, choice?.effort ?? null));
+    if (row?.model.id === NO_MODEL) onChange(NO_CHOICE);
+    else if (row) onChange(withModel(row.model, choice?.effort ?? null));
     else if (canType) onChange({ model: typed, effort: null });
   }
 
@@ -298,7 +308,7 @@ function ModelList({ provider, choice, running, takesFocus, onChange, onDone }: 
     if (index < 0) return null;
     const word = isLost ? tr('niedostępny na liście') : isFree ? tr('Darmowy') : model.default ? tr('domyślny') : null;
     return (
-      <Option key={model.id} id={`${id}-${index}`} title={model.id} testId={`model-option-${model.id}`} isChosen={isChosen(row)} isActive={index === at} onEnter={() => setActive(index)} onPick={() => { setActive(index); pick(index); }}>
+      <Option key={model.id} id={`${id}-${index}`} title={model.id || undefined} testId={`model-option-${model.id || 'default'}`} isChosen={isChosen(row)} isActive={index === at} onEnter={() => setActive(index)} onPick={() => { setActive(index); pick(index); }}>
         <span className="model-option__name">{name}</span>
         {word && <span className="model-option__word">{word}</span>}
       </Option>

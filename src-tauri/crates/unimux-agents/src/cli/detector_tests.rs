@@ -1466,3 +1466,38 @@ async fn the_version_of_a_script_is_read_with_the_login_shell_path() {
     assert_eq!((status.version.as_deref(), status.reason), (Some("2.1.211"), None));
     assert_eq!(t.calls().len(), 3);
 }
+
+// ── a look at the disk without starting anything ─────────────────────────────
+
+#[tokio::test]
+async fn on_disk_names_the_programs_that_are_there_without_starting_one() {
+    let t = plain(World {
+        files: set(&[
+            "C:\\Users\\a\\AppData\\Roaming\\npm\\gemini.cmd",
+            "C:\\Tools\\qwen.exe",
+            "C:\\Users\\a\\AppData\\Local\\cursor-agent\\cursor-agent.cmd",
+        ]),
+        env: env(&[
+            ("Path", "C:\\Windows;C:\\Tools"),
+            ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+            ("APPDATA", "C:\\Users\\a\\AppData\\Roaming"),
+            ("LOCALAPPDATA", "C:\\Users\\a\\AppData\\Local"),
+        ]),
+        ..win()
+    });
+    // Turned off, all of them: they are found all the same.
+    t.d.set_enabled_providers(BTreeSet::new());
+    assert_eq!(t.d.on_disk().await, ["cursor", "gemini", "qwen"]);
+    assert!(t.calls().is_empty());
+}
+
+#[tokio::test]
+async fn on_disk_looks_only_at_the_file_the_user_named() {
+    let t = plain(World { files: set(&["/Users/a/.local/bin/gemini", "/opt/qwen"]), ..world() });
+    assert_eq!(t.d.on_disk().await, ["gemini"]);
+    t.d.set_binary_overrides(BTreeMap::from([
+        ("gemini".to_string(), "/gone/gemini".to_string()),
+        ("qwen".to_string(), "/opt/qwen".to_string()),
+    ]));
+    assert_eq!(t.d.on_disk().await, ["qwen"]);
+}

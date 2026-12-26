@@ -82,10 +82,13 @@ it('the toasts stand above the composer of a chat, and where there is no room th
   expect(css).toContain('.ui-toast-host > * { flex: none; }');
 });
 
-it('the button and the search field above the providers go to two lines before one of them is cut', () => {
+it('a row of a provider puts its words under its name before one of them is cut, and its button stays at the right', () => {
   const css = sheet('providers/providers.css');
-  expect(rule(css, '.providers-actions.providers-tools')).not.toContain('nowrap');
-  expect(rule(css, '.providers-actions.providers-tools')).toContain('min-width: min-content');
+  expect(rule(css, '.providers-head')).toContain('flex-wrap: wrap');
+  const narrow = css.slice(css.indexOf('@container (max-width: 560px)')).split('\n}')[0];
+  expect(rule(narrow, '  .provider-line')).toContain('grid-template-columns: minmax(0, 1fr) auto');
+  expect(rule(narrow, '  .provider-line__value')).toContain('grid-row: 2');
+  expect(rule(narrow, '  .provider-line__action')).toContain('grid-column: 2');
 });
 
 it('a choice in Settings keeps one row while the text beside it can wrap', () => {

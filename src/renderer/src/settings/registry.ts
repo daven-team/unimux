@@ -19,7 +19,7 @@ import { serviceShown, type ServiceId } from './services';
 export type { SettingsSectionId } from '../../../shared/settingsPlaces';
 
 /** The lists that open on a page of their own. */
-export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'trustedLinks' | 'scripts' | 'sqlAsk' | 'usage';
+export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'trustedLinks' | 'scripts' | 'sqlAsk' | 'usage' | 'accounts';
 
 /** What decides which rows there are. */
 export interface SettingsNow {
@@ -65,6 +65,7 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: Message
   trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
   scripts: { row: 'scripts', titleKey: 'Skrypty kart', component: lazy(() => import('./sections/DashboardSection').then((m) => ({ default: m.DashboardSection }))) },
   sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazy(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
+  accounts: { row: 'accounts', titleKey: 'Konta i limity', component: lazy(() => import('../components/AccountsSettings').then((m) => ({ default: m.AccountsSettings }))) },
   usage: { row: 'usage', titleKey: 'Historia użycia', component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))) },
 };
 
@@ -113,33 +114,34 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     rows: SHORTCUT_DEFS.map((d) => ({ id: d.id, titleKey: d.label, ...(d.feature ? { feature: d.feature } : {}) })),
   },
   {
-    // The providers, with the accounts, the account switcher and the limit warnings below them.
+    // The providers; the account switcher and the limit warnings are on the page of the last row.
     id: 'providers', titleKey: 'Dostawcy i konta', icon: 'plug', group: 'app',
     component: lazy(() => import('../providers/ProvidersSection')),
     rows: [
-      { id: 'default', titleKey: 'Domyślny dostawca', descriptionKey: 'Nowe komórki i nowi agenci zaczynają od tego dostawcy.', keywords: ['Model'] },
-      { id: 'connected', titleKey: 'Włączeni' },
-      { id: 'others', titleKey: 'Inni dostawcy' },
-      { id: 'custom', titleKey: 'Własne polecenia i punkty końcowe' },
-      { id: 'ai-usage', titleKey: 'Pokazuj pierścienie limitów', descriptionKey: 'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.', keywords: ['Konta i limity'] },
-      { id: 'usage-interval', titleKey: 'Odświeżanie limitów', descriptionKey: 'Jak często odświeżać zużycie limitów.' },
-      { id: 'switch-enabled', titleKey: 'Przełączaj konto Claude automatycznie', keywords: ['Switcher kont'] },
-      { id: 'switch-fiveHour', titleKey: 'Limit 5-godzinny', keywords: ['Switcher kont'] },
-      { id: 'switch-sevenDay', titleKey: 'Limit 7-dniowy', keywords: ['Switcher kont'] },
-      { id: 'switch-mode', titleKey: 'Gdy jest konto z zapasem', keywords: ['Switcher kont'] },
-      { id: 'switch-strategy', titleKey: 'Wybór konta', descriptionKey: 'Dotyczy kont Claude i Codex, gdy kilka ma zapas. Najwcześniejszy reset tygodniowy najpierw zużywa limit, który i tak by przepadł (konto z co najmniej 10 punktami zapasu do progów ma pierwszeństwo). Konto wybrane w „Przełączaj na” zawsze wygrywa. Gdy konto główne wyczerpie limit, a wszystkie konta są ponad progami, aplikacja przełącza na konto z największym zapasem (co najmniej 3 punkty).', keywords: ['Switcher kont'] },
-      { id: 'switch-target-claude', titleKey: 'Przełączaj na', keywords: ['Switcher kont'] },
-      { id: 'switch-primary-claude', titleKey: 'Konto podstawowe', keywords: ['Switcher kont'] },
-      { id: 'switch-return', titleKey: 'Wracaj na konto podstawowe po resecie', descriptionKey: 'Gdy konto podstawowe opuszczone z powodu limitu znowu jest poniżej progów po swoim resecie.', keywords: ['Switcher kont'] },
-      { id: 'switch-cooldown', titleKey: 'Najwyżej jedno przełączenie na', keywords: ['Switcher kont'] },
-      { id: 'switch-codex', titleKey: 'Także konta Codex', descriptionKey: 'Konta Codex zapisane w aplikacji. Otwarte sesje Codex mogą korzystać z poprzedniego konta, dopóki nie uruchomisz ich ponownie.', keywords: ['Switcher kont'] },
-      { id: 'switch-target-codex', titleKey: 'Przełączaj na', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
-      { id: 'switch-primary-codex', titleKey: 'Konto podstawowe', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
-      { id: 'login-resume', titleKey: 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code', descriptionKey: 'Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.' },
-      { id: 'limits-enabled', titleKey: 'Ostrzeżenia o limitach', descriptionKey: 'Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia”.', keywords: ['Ostrzeżenia o limitach i Switcher kont'] },
-      { id: 'limit-fiveHour', titleKey: 'Limit 5-godzinny', keywords: ['Ostrzeżenia o limitach'] },
-      { id: 'limit-sevenDay', titleKey: 'Limit 7-dniowy', keywords: ['Ostrzeżenia o limitach'] },
-      { id: 'limits-resets', titleKey: 'Powiadom, gdy limit znowu jest dostępny', descriptionKey: 'Po resecie okna, które przekroczyło próg.', keywords: ['Ostrzeżenia o limitach'] },
+      { id: 'default', titleKey: 'Nowi agenci, czaty i komórki', keywords: ['Domyślny dostawca', 'Model'] },
+      { id: 'connected', titleKey: 'Twoi dostawcy', keywords: ['Włączeni'] },
+      { id: 'others', titleKey: 'Dodaj dostawcę', keywords: ['Inni dostawcy'] },
+      { id: 'custom', titleKey: 'Własne polecenie', keywords: ['Własny adres API', 'Własne polecenia i punkty końcowe'] },
+      { id: 'accounts', page: 'accounts', titleKey: 'Konta i limity', keywords: ['Switcher kont', 'Ostrzeżenia o limitach'] },
+      { id: 'ai-usage', page: 'accounts', titleKey: 'Pokazuj pierścienie limitów', descriptionKey: 'Ile zostało z limitów podłączonych dostawców, na pasku po lewej stronie okna.' },
+      { id: 'usage-interval', page: 'accounts', titleKey: 'Odświeżanie limitów', descriptionKey: 'Jak często odświeżać zużycie limitów.' },
+      { id: 'switch-enabled', page: 'accounts', titleKey: 'Przełączaj konto Claude automatycznie', keywords: ['Switcher kont'] },
+      { id: 'switch-fiveHour', page: 'accounts', titleKey: 'Limit 5-godzinny', keywords: ['Switcher kont'] },
+      { id: 'switch-sevenDay', page: 'accounts', titleKey: 'Limit 7-dniowy', keywords: ['Switcher kont'] },
+      { id: 'switch-mode', page: 'accounts', titleKey: 'Gdy jest konto z zapasem', keywords: ['Switcher kont'] },
+      { id: 'switch-strategy', page: 'accounts', titleKey: 'Wybór konta', descriptionKey: 'Dotyczy kont Claude i Codex, gdy kilka ma zapas. Najwcześniejszy reset tygodniowy najpierw zużywa limit, który i tak by przepadł (konto z co najmniej 10 punktami zapasu do progów ma pierwszeństwo). Konto wybrane w „Przełączaj na” zawsze wygrywa. Gdy konto główne wyczerpie limit, a wszystkie konta są ponad progami, aplikacja przełącza na konto z największym zapasem (co najmniej 3 punkty).', keywords: ['Switcher kont'] },
+      { id: 'switch-target-claude', page: 'accounts', titleKey: 'Przełączaj na', keywords: ['Switcher kont'] },
+      { id: 'switch-primary-claude', page: 'accounts', titleKey: 'Konto podstawowe', keywords: ['Switcher kont'] },
+      { id: 'switch-return', page: 'accounts', titleKey: 'Wracaj na konto podstawowe po resecie', descriptionKey: 'Gdy konto podstawowe opuszczone z powodu limitu znowu jest poniżej progów po swoim resecie.', keywords: ['Switcher kont'] },
+      { id: 'switch-cooldown', page: 'accounts', titleKey: 'Najwyżej jedno przełączenie na', keywords: ['Switcher kont'] },
+      { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', descriptionKey: 'Konta Codex zapisane w aplikacji. Otwarte sesje Codex mogą korzystać z poprzedniego konta, dopóki nie uruchomisz ich ponownie.', keywords: ['Switcher kont'] },
+      { id: 'switch-target-codex', page: 'accounts', titleKey: 'Przełączaj na', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
+      { id: 'switch-primary-codex', page: 'accounts', titleKey: 'Konto podstawowe', descriptionKey: 'Także konta Codex', keywords: ['Switcher kont'] },
+      { id: 'login-resume', page: 'accounts', titleKey: 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code', descriptionKey: 'Gdy konto główne Claude zmieni się na konto z zapasem, aplikacja wyśle „continue” do sesji zatrzymanych na limicie: także gdy Claude Code pyta, czy czekać na reset limitu (aplikacja zamyka to pytanie klawiszem Esc), i gdy przerwał automatyczne wznowienie. Tylko gdy w sesji nic nie wpisano i nie czeka inne pytanie.' },
+      { id: 'limits-enabled', page: 'accounts', titleKey: 'Ostrzeżenia o limitach', descriptionKey: 'Powiadomienie systemowe, gdy konto Claude lub Codex wykorzysta wybraną część limitu: raz na konto, okno i okres limitu, także po ponownym uruchomieniu aplikacji. Nie dotyczy kont z wygasłym logowaniem. Kliknięcie otwiera kartę limitów. Obowiązują główny przełącznik i godziny ciszy z sekcji „Powiadomienia”.', keywords: ['Ostrzeżenia o limitach i Switcher kont'] },
+      { id: 'limit-fiveHour', page: 'accounts', titleKey: 'Limit 5-godzinny', keywords: ['Ostrzeżenia o limitach'] },
+      { id: 'limit-sevenDay', page: 'accounts', titleKey: 'Limit 7-dniowy', keywords: ['Ostrzeżenia o limitach'] },
+      { id: 'limits-resets', page: 'accounts', titleKey: 'Powiadom, gdy limit znowu jest dostępny', descriptionKey: 'Po resecie okna, które przekroczyło próg.', keywords: ['Ostrzeżenia o limitach'] },
     ],
   },
   {

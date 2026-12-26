@@ -1,11 +1,11 @@
 // Real-app check (1.1.2) of the first Claude login on a machine that had only Claude Desktop (Windows):
 // A) Claude Desktop left an identity in ~/.claude.json without any Claude login, and 1.1.1 had adopted it as a hidden card.
-//    "Dodaj konto" on the Claude Code page of Settings (no account, so no limit ring) signs in with a fake `claude` CLI (it prints the paste prompt, waits
-//    for the pasted code and writes fake credentials into CLAUDE_CONFIG_DIR): the account is added (no "already added"),
-//    offered as main, made main, and its limits show.
-// B) No `claude` anywhere: the login offers the install, the install (a fake command copying the fake CLI into
-//    ~/.local/bin) succeeds and the login starts by itself. Without ~/.claude.json nothing could be made main afterwards, so
-//    it signs Claude Code itself in: no offer, the page says connected.
+//    The Claude Code page of Settings (no account, so no limit ring) has "Zaloguj się" and no second account to add. Adding one
+//    is then opened from the store, for the sake of the leftover: a fake `claude` CLI prints the paste prompt, waits for the
+//    pasted code and writes fake credentials into CLAUDE_CONFIG_DIR; the account is added (no "already added"), offered as
+//    main, made main, and its limits show.
+// B) No `claude` anywhere: the page has only "Zainstaluj". The install (a fake command copying the fake CLI into ~/.local/bin)
+//    succeeds, its window goes on to the sign-in of Claude Code itself, and the page then names the account.
 // Fake home, fake tokens, a local fake usage endpoint, cmd as the shell, PATH without the real CLI, MC_CLI_NO_REGISTRY=1.
 // Run: npm run build:check && node scripts/verify-first-login-ui.mjs [shots dir]   (default: <tmp>/unimux-first-login-shots)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -98,8 +98,8 @@ async function pasteCode(app, viaKeys = false) {
   else await app.click(tid('signin-code-send'));
 }
 
-/** No account, no ring: the first login starts from the provider's page in Settings. */
-async function addClaudeAccount(app, shot) {
+/** No account, no ring: the first step is on the provider's page in Settings, and it is the only one there. */
+async function openClaude(app, button, shot, press = true) {
   await app.until(`!!document.querySelector(${js(tid('rail-more'))})`, 'the rail');
   if (await app.evaluate(`!!document.querySelector(${js(tidStart('usage-ring-'))})`)) throw new Error('a limit ring without an account');
   await app.click(tid('titlebar-settings'));
@@ -107,9 +107,11 @@ async function addClaudeAccount(app, shot) {
   await app.click(tid('settings-section-providers'));
   await app.until(`!!document.querySelector(${js(tid('provider-open-claude'))})`, 'the provider list');
   await app.click(tid('provider-open-claude'));
-  await app.until(`document.querySelector(${js(tid('provider-accounts'))})?.textContent.includes('Brak podłączonych kont')`, 'the empty account list');
-  if (shot) await shoot(app, shot);
-  await app.click(tid('provider-account-add'));
+  await app.until(`!!document.querySelector(${js(tid(button))})`, `the button ${button}`, 30_000);
+  // A second account makes no sense before the first one, and red is for what went wrong.
+  if (await app.evaluate(`!!document.querySelector(${js(`${tid('provider-account-add')}, ${tid('provider-detail-claude')} .ui-callout`)})`)) throw new Error('more than the first step on the page');
+  await shoot(app, shot);
+  if (press) await app.click(tid(button));
 }
 
 const card = (name) => `[...document.querySelectorAll(${js(USAGE_CARD)})].find((c) => c.textContent.includes('${name}'))`;
@@ -130,7 +132,8 @@ try {
   writeFileSync(join(data, 'accounts', 'accounts.json'), JSON.stringify({ version: 2, claude: [{ id: adopted, addedAt: 1, email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', custody: 'live', family: 'live' }], live: { email: EMAIL, org: 'Org', accountUuid: 'fake-uuid-maksy', organizationUuid: 'fake-org-1', recordId: adopted } }));
   const app = await launch(rootA, [join(rootA, 'fakebin')]);
   try {
-    await addClaudeAccount(app, 'A1-no-accounts.png');
+    await openClaude(app, 'provider-signin-claude', 'A1-signed-out.png', false);
+    await app.evaluate(`(window.__mc.useStore.getState().setUi({ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } }), true)`);
     await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude'`, 'add account dialog');
     await pasteCode(app);
     await shoot(app, 'A2-code-pasted.png');
@@ -145,7 +148,7 @@ try {
     if (await app.evaluate(`document.body.textContent.includes('już dodane')`)) throw new Error('"already added" shown');
     await shoot(app, 'A3-added-offer-main.png');
     await app.click(tid('dialog-auth-make-main'));
-    await app.until(`document.body.textContent.includes('Konto główne: ${EMAIL}')`, 'made main', 30_000);
+    await app.until(`document.body.textContent.includes('Claude Code używa teraz konta ${EMAIL}')`, 'made main', 30_000);
     await openUsageCard(app, 'claude');
     await app.until(`!!${card(EMAIL)}?.textContent.includes('23%')`, 'limits of the new main account', 30_000);
     await shoot(app, 'A4-main-with-limits.png');
@@ -168,25 +171,22 @@ try {
   writeFileSync(join(rootB, 'fakesrc', 'claude.cmd'), FAKE_CLAUDE);
   const app = await launch(rootB, []);
   try {
-    await addClaudeAccount(app);
-    await app.until(`!!document.querySelector(${js(tid('dialog-auth-install'))})`, 'install offered', 30_000);
-    if (await app.evaluate(`!!document.querySelector(${js(`${tid('dialog-auth')} ${tid('auth-terminal')}`)})`)) throw new Error('a login terminal was opened');
-    await shoot(app, 'B1-install-offered.png');
-    await app.click(tid('dialog-auth-install'));
+    await openClaude(app, 'provider-install-claude', 'B1-install-offered.png');
     await app.until(`!!document.querySelector(${js(tid('dialog-install-install'))}) && !document.querySelector(${js(tid('dialog-install-install'))}).disabled`, 'install window');
     await shoot(app, 'B2-install-window.png');
     await app.click(tid('dialog-install-install'));
-    await app.until(`document.querySelector(${js(tid('dialog-install'))})?.textContent.includes('Za chwilę uruchomi się logowanie')`, 'install succeeded, login follows', 60_000);
-    await shoot(app, 'B3-installed-login-follows.png');
-    await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Dodaj konto Claude' && !document.querySelector(${js(tid('dialog-install'))})`, 'login started by itself', 15_000);
+    await app.until(`!!document.querySelector(${js(tid('dialog-install-login'))})`, 'install succeeded, login offered', 60_000);
+    await shoot(app, 'B3-installed.png');
+    await app.click(tid('dialog-install-login'));
+    await app.until(`document.querySelector(${js(tid('dialog-auth-title'))})?.textContent === 'Zaloguj się do Claude' && !document.querySelector(${js(tid('dialog-install'))})`, 'the login of Claude Code itself', 15_000);
     await pasteCode(app, true);
     await app.until(`!document.querySelector(${js(tid('dialog-auth'))})`, 'signed in, the window closed', 30_000);
-    await app.until(`document.querySelector(${js(tid('provider-detail-claude'))})?.querySelector('header')?.textContent.includes('Połączony')`, 'the page says connected', 30_000);
+    await app.until(`document.querySelector(${js(tid('provider-detail-claude'))})?.textContent.includes('${EMAIL}')`, 'the page names the account', 30_000);
     await shoot(app, 'B4-signed-in-after-install.png');
   } finally { await app.close(); }
   const main = JSON.parse(readFileSync(join(home, '.claude', '.credentials.json'), 'utf8'));
   if (main.claudeAiOauth?.refreshToken !== 'fake-refresh-maksy') throw new Error('Claude Code itself is not signed in');
-  console.log('OK B: install offered and the login continued');
+  console.log('OK B: installed from the page and signed in');
 } catch (error) { failed = true; console.error('FAIL B:', error.message); } finally { removeScratch(rootB); server.close(); }
 
 if (seen.some((r) => r.path !== '/usage')) { failed = true; console.error(`unexpected request: ${seen.map((r) => r.path).join(', ')}`); }

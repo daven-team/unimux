@@ -251,7 +251,6 @@ describe('the ids of earlier versions', () => {
   });
 
   it('every page is opened by a row of its section', () => {
-    const advanced = SETTINGS_SECTIONS.find((s) => s.id === 'advanced')!;
-    for (const [id, { row }] of Object.entries(SETTINGS_PAGES)) expect(advanced.rows.find((r) => r.id === row)?.page, id).toBe(id);
+    for (const [id, { row }] of Object.entries(SETTINGS_PAGES)) expect(SETTINGS_SECTIONS.flatMap((s) => s.rows).find((r) => r.id === row && r.page)?.page, id).toBe(id);
   });
 });

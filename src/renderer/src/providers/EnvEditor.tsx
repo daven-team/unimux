@@ -2,12 +2,13 @@
 // vault. A secret's value is write-only: it leaves React state as soon as the app answered and is never read back.
 import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
-import { applyEnvPreset, envNameError, envPresetsFor, type EnvPresetId, type EnvRow } from '../../../shared/providerEnv';
+import { applyEnvPreset, envNameError, envPresetsFor, goesToGateway, type EnvPresetId, type EnvRow } from '../../../shared/providerEnv';
 import { MAX_ENV_VALUE, type ProviderId } from '../../../shared/providers';
 import { updateProviderPrefs } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { getS, update } from '../store';
-import { Button, Callout, Checkbox, IconButton, Input } from '../ui';
+import { Button, Callout, Checkbox, IconButton, Input, toast, useConfirm } from '../ui';
+import { removalQuestion } from './ApiKeyRow';
 
 type Row = EnvRow & {
   key: number;
@@ -26,8 +27,8 @@ const withKeys = (rows: EnvRow[]): Row[] => rows.map((row) => ({ ...row, key: ++
 /** Keeps the focus where it is when a row's own control is pressed: leaving the row would save it half done. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-/** `secretNames`: secrets the provider needs (the key of an endpoint); they are listed even while they are not set. */
-export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: ProviderId; secretNames?: readonly string[]; /** The app saved or removed a secret. */ onSecretsChanged?: () => void }) {
+/** `secretNames`: secrets the provider needs; they are listed even while they are not set. `keyName`: the API key, which has a row of its own on the page; `isKeySaved`: the vault has it. */
+export function EnvEditor({ id, secretNames = [], keyName = null, isKeySaved = false, onRemoveKey, onSecretsChanged }: { id: ProviderId; secretNames?: readonly string[]; keyName?: string | null; isKeySaved?: boolean; onRemoveKey: () => Promise<boolean>; /** The app saved or removed a secret. */ onSecretsChanged?: () => void }) {
   const { tr } = useI18n();
   const baseId = useId();
   const [rows, setRows] = useState<Row[]>(() => withKeys([
@@ -55,7 +56,7 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
     mustRead.current = names === null;
     setUnread(names === null);
     if (names === null) return;
-    const set = new Set(names);
+    const set = new Set(names.filter((name) => name !== keyName));
     change((list) => [
       ...list.map((row) => (row.secret && set.delete(row.name) ? { ...row, isSet: true } : row)),
       ...withKeys([...set].map((name) => ({ name, value: '', secret: true, isSet: true }))),
@@ -73,7 +74,8 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
   const nameError = (row: Row): MessageKey | null => {
     if (row.isSet || (!row.name && !row.value)) return null;
     const before = latest.current.slice(0, latest.current.findIndex((r) => r.key === row.key));
-    return envNameError(row.name, id, before.map((r) => r.name));
+    // The saved key would win over a variable of its name.
+    return envNameError(row.name, id, [...before.map((r) => r.name), ...(keyName && isKeySaved ? [keyName] : [])]);
   };
   const usable = (row: Row) => row.name !== '' && nameError(row) === null;
 
@@ -141,18 +143,32 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
 
   const add = () => change((list) => [...list, ...withKeys([{ name: '', value: '', secret: false }])]);
   const addPreset = (preset: EnvPresetId) => change((list) => {
-    const next = applyEnvPreset(list, preset);
+    const next = applyEnvPreset(list, preset, isKeySaved ? keyName : null);
     return [...list, ...withKeys(next.slice(list.length))];
   });
+
+  const confirm = useConfirm();
+  const [removingKey, setRemovingKey] = useState(false);
+  /** The gateway gets no key then, as its preset has it. `onRemoveKey` has written that empty one already. */
+  const removeKey = async () => {
+    if (!keyName || !(await confirm(removalQuestion(tr)))) return;
+    setRemovingKey(true);
+    const ok = await onRemoveKey();
+    setRemovingKey(false);
+    if (!ok) { toast({ tone: 'danger', text: tr('Nie udało się usunąć klucza. Spróbuj ponownie.') }); return; }
+    change((list) => (list.some((row) => row.name.toUpperCase() === keyName) ? list : [...list, ...withKeys([{ name: keyName, value: '', secret: false }])]));
+  };
 
   /** Leaving a row saves it; moving between its own fields does not. */
   const leave = (key: number) => (e: FocusEvent<HTMLDivElement>) => {
     if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) save(key);
   };
 
+  const sharesKey = isKeySaved && goesToGateway(keyName, rows.map(({ name }) => ({ name })));
+
   return (
     <div className="providers-env" data-testid="provider-env">
-      <Callout tone="info">{tr('Agent może odczytać swoje zmienne środowiskowe, także sekrety. Dodawaj tylko te, których potrzebuje.')}</Callout>
+      <p className="providers-note">{tr('Agent może odczytać swoje zmienne środowiskowe, także sekrety. Dodawaj tylko te, których potrzebuje.')}</p>
       {id === 'codex' && <p className="providers-note">{tr('Codex łączy się z bramką przez ustawienia -c, które unimux dodaje sam.')}</p>}
       {unread && <Callout tone="danger">{tr('Nie udało się odczytać listy sekretów.')}</Callout>}
       {rows.length > 0 && (
@@ -209,6 +225,11 @@ export function EnvEditor({ id, secretNames = [], onSecretsChanged }: { id: Prov
             );
           })}
         </div>
+      )}
+      {sharesKey && (
+        <Callout tone="info" testId="provider-env-key" actions={<Button size="sm" loading={removingKey} testId="provider-env-key-remove" onClick={() => void removeKey()}>{tr('Usuń klucz')}</Button>}>
+          {tr('Do bramki trafi też zapisany klucz API.')}
+        </Callout>
       )}
       <div className="providers-actions">
         <Button icon="plus" size="sm" testId="provider-env-add" onClick={add}>{tr('Dodaj zmienną')}</Button>

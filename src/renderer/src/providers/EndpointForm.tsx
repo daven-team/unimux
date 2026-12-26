@@ -37,7 +37,7 @@ export function EndpointForm({ endpoint, onSaved, onClose }: { endpoint?: Endpoi
     <Dialog
       open
       onClose={onClose}
-      title={tr(endpoint ? 'Edytuj punkt końcowy' : 'Dodaj punkt końcowy')}
+      title={tr(endpoint ? 'Edytuj adres API' : 'Własny adres API')}
       testId="dialog-provider-endpoint"
       footer={<>
         <Button onClick={onClose}>{tr('Anuluj')}</Button>
@@ -65,7 +65,7 @@ export function EndpointForm({ endpoint, onSaved, onClose }: { endpoint?: Endpoi
         </Field>
         <Field
           label={tr('Zmienna z kluczem API')}
-          hint={tr('Klucz wpiszesz potem w sekcji „Środowisko”. Zostaw puste, gdy klucz nie jest potrzebny.')}
+          hint={tr('Klucz dodasz za chwilę. Zostaw puste, gdy nie jest potrzebny.')}
           error={sent && keyError ? tr(keyError) : null}
         >
           <Input value={keyName} testId="provider-form-key" onChange={setKeyName} />

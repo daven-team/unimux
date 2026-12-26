@@ -8,17 +8,14 @@ export const providerMessages = {
   '{name} (niedostępny)': ['{name} (unavailable)', '{name} (nicht verfügbar)', '{name} (no disponible)', '{name} (indisponible)', '{name} (indisponível)'],
   // The Providers page of Settings (Task PR-3d).
   'Domyślny dostawca': ['Default provider', 'Standardanbieter', 'Proveedor predeterminado', 'Fournisseur par défaut', 'Fornecedor predefinido'],
-  'Nowe komórki i nowi agenci zaczynają od tego dostawcy.': ['New cells and new agents start with this provider.', 'Neue Zellen und neue Agenten starten mit diesem Anbieter.', 'Las celdas y los agentes nuevos empiezan con este proveedor.', 'Les nouvelles cellules et les nouveaux agents démarrent avec ce fournisseur.', 'As novas células e os novos agentes começam com este fornecedor.'],
   'Dostawca': ['Provider', 'Anbieter', 'Proveedor', 'Fournisseur', 'Fornecedor'],
   'Model': ['Model', 'Modell', 'Modelo', 'Modèle', 'Modelo'],
-  'Domyślny model dostawcy': ["The provider's default model", 'Standardmodell des Anbieters', 'Modelo predeterminado del proveedor', 'Modèle par défaut du fournisseur', 'Modelo predefinido do fornecedor'],
   'Nieprawidłowa nazwa modelu': ['Invalid model name', 'Ungültiger Modellname', 'Nombre de modelo no válido', 'Nom de modèle non valide', 'Nome de modelo inválido'],
   'Włączeni': ['Enabled', 'Aktiviert', 'Activados', 'Activés', 'Ativados'],
   'Inni dostawcy': ['Other providers', 'Andere Anbieter', 'Otros proveedores', 'Autres fournisseurs', 'Outros fornecedores'],
   'Własne polecenia i punkty końcowe': ['Custom commands and endpoints', 'Eigene Befehle und Endpunkte', 'Comandos y puntos de conexión propios', 'Commandes et points de terminaison personnalisés', 'Comandos e pontos de extremidade próprios'],
   'Szukaj dostawcy': ['Search providers', 'Anbieter suchen', 'Buscar proveedor', 'Rechercher un fournisseur', 'Procurar fornecedor'],
   'Nie ma tu jeszcze żadnego dostawcy': ['There are no providers here yet', 'Hier sind noch keine Anbieter', 'Aún no hay proveedores aquí', "Il n'y a pas encore de fournisseur ici", 'Ainda não há fornecedores aqui'],
-  'Włącz dostawcę z listy poniżej.': ['Turn on a provider from the list below.', 'Schalte einen Anbieter aus der Liste unten ein.', 'Activa un proveedor de la lista de abajo.', 'Activez un fournisseur dans la liste ci-dessous.', 'Ative um fornecedor da lista abaixo.'],
   'Brak wyników dla „{query}”': ['No results for “{query}”', 'Keine Treffer für „{query}“', 'Sin resultados para «{query}»', 'Aucun résultat pour « {query} »', 'Sem resultados para “{query}”'],
   'Nie udało się wczytać dostawców.': ['Could not load the providers.', 'Die Anbieter konnten nicht geladen werden.', 'No se pudieron cargar los proveedores.', "Impossible de charger les fournisseurs.", 'Não foi possível carregar os fornecedores.'],
   'Włącz {name}': ['Turn on {name}', '{name} einschalten', 'Activar {name}', 'Activer {name}', 'Ativar {name}'],
@@ -27,14 +24,11 @@ export const providerMessages = {
   'Połączony': ['Connected', 'Verbunden', 'Conectado', 'Connecté', 'Ligado'],
   // Installed, and nobody knows whether it is signed in.
   'Zainstalowany': ['Installed', 'Installiert', 'Instalado', 'Installé', 'Instalado'],
-  'Łączenie': ['Connecting', 'Verbindung wird hergestellt', 'Conectando', 'Connexion en cours', 'A ligar'],
-  'Wymaga logowania': ['Sign-in needed', 'Anmeldung nötig', 'Requiere iniciar sesión', 'Connexion requise', 'Requer início de sessão'],
   'Nie zainstalowano': ['Not installed', 'Nicht installiert', 'No instalado', 'Non installé', 'Não instalado'],
   'Dostępna aktualizacja': ['Update available', 'Update verfügbar', 'Actualización disponible', 'Mise à jour disponible', 'Atualização disponível'],
   'Wymagana aktualizacja': ['Update required', 'Update erforderlich', 'Actualización necesaria', 'Mise à jour requise', 'Atualização necessária'],
   // The detail page of a provider (Task PR-3e).
   'Wróć do listy dostawców': ['Back to the providers', 'Zurück zu den Anbietern', 'Volver a los proveedores', 'Retour aux fournisseurs', 'Voltar aos fornecedores'],
-  'Sprawdź teraz': ['Check now', 'Jetzt prüfen', 'Comprobar ahora', 'Vérifier maintenant', 'Verificar agora'],
   'Instrukcja': ['Documentation', 'Anleitung', 'Documentación', 'Documentation', 'Documentação'],
   'Najnowsza: {version}': ['Latest: {version}', 'Neueste: {version}', 'Última: {version}', 'Dernière : {version}', 'Mais recente: {version}'],
   'Nie udało się sprawdzić dostawcy.': ['Could not check the provider.', 'Der Anbieter konnte nicht geprüft werden.', 'No se pudo comprobar el proveedor.', 'Impossible de vérifier le fournisseur.', 'Não foi possível verificar o fornecedor.'],
@@ -42,15 +36,7 @@ export const providerMessages = {
   'Tryb agenta wymaga wersji {version} lub nowszej. Tryb terminala działa.': ['Agent mode needs version {version} or newer. Terminal mode works.', 'Der Agentenmodus braucht Version {version} oder neuer. Der Terminalmodus funktioniert.', 'El modo agente necesita la versión {version} o posterior. El modo terminal funciona.', 'Le mode agent demande la version {version} ou plus récente. Le mode terminal fonctionne.', 'O modo agente precisa da versão {version} ou mais recente. O modo terminal funciona.'],
   'Działa w: {name}': ['Runs in: {name}', 'Läuft in: {name}', 'Se ejecuta en: {name}', "S'exécute dans : {name}", 'Funciona em: {name}'],
   'Konta': ['Accounts', 'Konten', 'Cuentas', 'Comptes', 'Contas'],
-  'Modele': ['Models', 'Modelle', 'Modelos', 'Modèles', 'Modelos'],
-  'Domyślny model': ['Default model', 'Standardmodell', 'Modelo predeterminado', 'Modèle par défaut', 'Modelo predefinido'],
-  'Widoczne modele': ['Visible models', 'Sichtbare Modelle', 'Modelos visibles', 'Modèles visibles', 'Modelos visíveis'],
-  'Odznaczone modele nie pokazują się na listach wyboru.': ['Unchecked models do not show in the model lists.', 'Nicht markierte Modelle erscheinen nicht in den Auswahllisten.', 'Los modelos desmarcados no aparecen en las listas.', "Les modèles décochés n'apparaissent pas dans les listes.", 'Os modelos desmarcados não aparecem nas listas.'],
   'Kto aktualizuje program': ['Who updates the program', 'Wer das Programm aktualisiert', 'Quién actualiza el programa', 'Qui met à jour le programme', 'Quem atualiza o programa'],
-  'Przez CLI': ['By the CLI', 'Durch die CLI', 'Por la CLI', 'Par la CLI', 'Pela CLI'],
-  'Przez unimux': ['By unimux', 'Durch unimux', 'Por unimux', 'Par unimux', 'Pelo unimux'],
-  'Program aktualizuje się sam.': ['The program updates itself.', 'Das Programm aktualisiert sich selbst.', 'El programa se actualiza solo.', 'Le programme se met à jour lui-même.', 'O programa atualiza-se sozinho.'],
-  'Program nie aktualizuje się sam. Nowe wersje instalujesz w unimux.': ['The program does not update itself. You install new versions in unimux.', 'Das Programm aktualisiert sich nicht selbst. Neue Versionen installierst du in unimux.', 'El programa no se actualiza solo. Instalas las versiones nuevas en unimux.', 'Le programme ne se met pas à jour lui-même. Vous installez les nouvelles versions dans unimux.', 'O programa não se atualiza sozinho. As novas versões instalam-se no unimux.'],
   'Ścieżka programu': ['Program path', 'Programmpfad', 'Ruta del programa', 'Chemin du programme', 'Caminho do programa'],
   'Puste pole: unimux sam znajduje program.': ['Empty: unimux finds the program by itself.', 'Leer: unimux findet das Programm selbst.', 'Vacío: unimux encuentra el programa por sí mismo.', 'Vide : unimux trouve le programme lui-même.', 'Vazio: o unimux encontra o programa sozinho.'],
   'Podaj pełną ścieżkę do programu': ['Enter the full path of the program', 'Gib den vollständigen Pfad des Programms ein', 'Indica la ruta completa del programa', 'Indiquez le chemin complet du programme', 'Indique o caminho completo do programa'],
@@ -130,7 +116,6 @@ export const providerMessages = {
   'Producent nie podaje polecenia instalacji. Zainstaluj program według jego strony, potem wróć do unimux.': ['The vendor gives no install command. Install the program as its page says, then come back to unimux.', 'Der Hersteller nennt keinen Installationsbefehl. Installiere das Programm nach der Anleitung auf seiner Seite und kehre dann zu unimux zurück.', 'El fabricante no ofrece un comando de instalación. Instala el programa según su página y vuelve a unimux.', "L'éditeur ne fournit pas de commande d'installation. Installez le programme en suivant sa page, puis revenez dans unimux.", 'O fabricante não indica um comando de instalação. Instale o programa seguindo a página dele e volte ao unimux.'],
   // Updates of the programs (Task PR-4b).
   'Aktualizuj': ['Update', 'Aktualisieren', 'Actualizar', 'Mettre à jour', 'Atualizar'],
-  'Aktualizuj wszystkie': ['Update all', 'Alle aktualisieren', 'Actualizar todos', 'Tout mettre à jour', 'Atualizar todos'],
   'Zatrzymaj działające sesje {name} ({count}), aby zaktualizować.': [
     'Stop the running sessions of {name} ({count}) to update.',
     'Beende die laufenden Sitzungen von {name} ({count}), um zu aktualisieren.',
@@ -152,7 +137,6 @@ export const providerMessages = {
   'Nie udało się zaktualizować: {name}': ['Could not update: {name}', 'Konnte nicht aktualisiert werden: {name}', 'No se pudo actualizar: {name}', 'Échec de la mise à jour : {name}', 'Não foi possível atualizar: {name}'],
   'Nie udało się uruchomić aktualizacji.': ['The update could not be started.', 'Das Update konnte nicht gestartet werden.', 'No se pudo iniciar la actualización.', "La mise à jour n'a pas pu démarrer.", 'Não foi possível iniciar a atualização.'],
   // Sign-in and sign-out (Task PR-4c).
-  'Zaloguj': ['Sign in', 'Anmelden', 'Iniciar sesión', 'Se connecter', 'Iniciar sessão'],
   'Wyloguj': ['Sign out', 'Abmelden', 'Cerrar sesión', 'Se déconnecter', 'Terminar sessão'],
   'Wylogować z {name}?': ['Sign out of {name}?', 'Bei {name} abmelden?', '¿Cerrar la sesión de {name}?', 'Se déconnecter de {name} ?', 'Terminar a sessão em {name}?'],
   'To samo logowanie działa w terminalu, więc {name} wyloguje się także tam.': ['The terminal uses the same sign-in, so {name} is signed out there too.', 'Das Terminal nutzt dieselbe Anmeldung, {name} wird also auch dort abgemeldet.', 'El terminal usa el mismo inicio de sesión, así que {name} también cerrará la sesión allí.', 'Le terminal utilise la même connexion : {name} y sera donc aussi déconnecté.', 'O terminal usa o mesmo início de sessão, por isso {name} também termina a sessão lá.'],
@@ -171,10 +155,7 @@ export const providerMessages = {
   'Zapisano klucz API': ['API key saved', 'API-Schlüssel gespeichert', 'Clave de API guardada', "Clé d'API enregistrée", 'Chave de API guardada'],
   'Trafia do sejfu unimux. Program dostaje go w zmiennej {name}.': ['It goes to the unimux vault. The program gets it in the variable {name}.', 'Er kommt in den Tresor von unimux. Das Programm erhält ihn in der Variable {name}.', 'Va al almacén seguro de unimux. El programa la recibe en la variable {name}.', 'Elle est placée dans le coffre de unimux. Le programme la reçoit dans la variable {name}.', 'Vai para o cofre do unimux. O programa recebe-a na variável {name}.'],
   // The user's own commands and endpoints.
-  'Dodaj własne polecenie': ['Add your own command', 'Eigenen Befehl hinzufügen', 'Añadir un comando propio', 'Ajouter votre commande', 'Adicionar um comando próprio'],
-  'Dodaj punkt końcowy': ['Add an endpoint', 'Endpunkt hinzufügen', 'Añadir un punto de conexión', 'Ajouter un point de terminaison', 'Adicionar um ponto de extremidade'],
   'Edytuj polecenie': ['Edit the command', 'Befehl bearbeiten', 'Editar el comando', 'Modifier la commande', 'Editar o comando'],
-  'Edytuj punkt końcowy': ['Edit the endpoint', 'Endpunkt bearbeiten', 'Editar el punto de conexión', 'Modifier le point de terminaison', 'Editar o ponto de extremidade'],
   'Podaj nazwę': ['Enter a name', 'Gib einen Namen ein', 'Indica un nombre', 'Indiquez un nom', 'Indique um nome'],
   'Podaj polecenie': ['Enter a command', 'Gib einen Befehl ein', 'Indica un comando', 'Indiquez une commande', 'Indique um comando'],
   'Nazwa programu, który uruchamiasz też w terminalu (jest w PATH), albo pełna ścieżka do niego.': ['The name of a program you can also run in a terminal (it is in PATH), or its full path.', 'Der Name eines Programms, das du auch im Terminal starten kannst (es steht in PATH), oder sein vollständiger Pfad.', 'El nombre de un programa que también puedes ejecutar en un terminal (está en el PATH) o su ruta completa.', 'Le nom d’un programme que vous pouvez aussi lancer dans un terminal (il est dans le PATH), ou son chemin complet.', 'O nome de um programa que também pode executar num terminal (está no PATH) ou o caminho completo dele.'],
@@ -191,7 +172,6 @@ export const providerMessages = {
   'Zgodne z OpenAI': ['OpenAI-compatible', 'OpenAI-kompatibel', 'Compatible con OpenAI', 'Compatible OpenAI', 'Compatível com OpenAI'],
   'Zgodne z Anthropic': ['Anthropic-compatible', 'Anthropic-kompatibel', 'Compatible con Anthropic', 'Compatible Anthropic', 'Compatível com Anthropic'],
   'Zmienna z kluczem API': ['Variable with the API key', 'Variable mit dem API-Schlüssel', 'Variable con la clave de API', "Variable avec la clé d'API", 'Variável com a chave de API'],
-  'Klucz wpiszesz potem w sekcji „Środowisko”. Zostaw puste, gdy klucz nie jest potrzebny.': ['You enter the key later under “Environment”. Leave empty when no key is needed.', 'Den Schlüssel gibst du danach unter „Umgebung“ ein. Leer lassen, wenn kein Schlüssel nötig ist.', 'La clave se indica después en «Entorno». Déjalo vacío si no hace falta clave.', "Vous indiquerez la clé ensuite dans « Environnement ». Laissez vide si aucune clé n'est nécessaire.", 'A chave indica-se depois em “Ambiente”. Deixe vazio se não for precisa uma chave.'],
   // The approximate status of provider TUIs (agent track).
   'Stan przybliżony: ten dostawca nie zgłasza końca pracy.': [
     'Approximate status: this provider does not report when it finishes.',
