@@ -1,4 +1,4 @@
-// node scripts/verify-sftp-ui.mjs - real-app check of the SFTP view (0.9.8) against the local test server only
+// node scripts/verify-sftp-ui.mjs - real-app check of the SFTP tab (0.9.8) against the local test server only
 // (scripts/ssh-test-server.mjs --sftp-root <scratch>). Never a real host, never the user's data dir, home or ~/.ssh.
 // Needs `npm run build:check` first. Screenshots go to D:\Projekty\_shots\098-sftp-*.png.
 //
@@ -75,9 +75,15 @@ try {
   const hasRow = (side, name) => `${rowsOf(side)}.includes(${JSON.stringify(name)})`;
   const clickRow = (side, name, mods = {}) => ev(`(() => { const r = [...document.querySelectorAll('[data-testid="sftp-pane-${side}"] [data-testid="sftp-list"] [data-testid^="sftp-row-"]')].find((x) => x.dataset.name === ${JSON.stringify(name)}); if (!r) throw new Error('no row ${name}'); r.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: ${!!mods.ctrl}, shiftKey: ${!!mods.shift} })); return true; })()`);
   const menu = async (side, label) => {
-    await app.click(`[data-testid="sftp-pane-${side}"] [data-testid="sftp-actions"]`);
+    await app.click(`[data-testid="sftp-pane-${side}"] [data-testid="sftp-more"]`);
     await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'actions menu');
-    await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => (e.firstChild?.textContent ?? e.textContent).trim() === ${JSON.stringify(label)}); if (!el) throw new Error('menu item ${label}'); el.click(); return true; })()`);
+    await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => [e, ...e.children].some((part) => part.textContent.trim() === ${JSON.stringify(label)})); if (!el) throw new Error('menu item ${label}'); el.click(); return true; })()`);
+  };
+  /** One item of the right-click menu of the row `name`. */
+  const rowMenu = async (side, name, label) => {
+    await ev(`(() => { const r = [...document.querySelectorAll('[data-testid="sftp-pane-${side}"] [data-testid="sftp-list"] [data-testid^="sftp-row-"]')].find((x) => x.dataset.name === ${JSON.stringify(name)}); if (!r) throw new Error('no row ${name}'); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 60, clientY: b.top + 8 })); return true; })()`);
+    await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'menu of a row');
+    await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => [e, ...e.children].some((part) => part.textContent.trim() === ${JSON.stringify(label)})); if (!el) throw new Error('menu item ${label}'); el.click(); return true; })()`);
   };
   /** The labels of a right-click menu on the row `name` (or on the empty list), without the shortcut hints; the menu closes again. */
   const contextLabels = async (side, name) => {
@@ -148,25 +154,30 @@ try {
   };
   const toastText = `[...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent).join('|')`;
   const allDone = `(() => { const t = ${sftp}.transfers; return t.length > 0 && t.every((i) => ['done', 'failed', 'cancelled'].includes(i.state)); })()`;
-  const clearDone = async () => { await app.click('[data-testid="sftp-transfers-head"] button', 'Wyczyść zakończone'); await app.until(`${sftp}.transfers.length === 0`, 'queue cleared'); };
+  /** The list of transfers opens from the foot and stays open for this run. */
+  const openTransfers = async () => {
+    await app.until(`!!document.querySelector('[data-testid="sftp-transfers-toggle"]')`, 'transfers in the foot');
+    if (!(await ev(`!!document.querySelector('[data-testid="sftp-transfers-head"]')`))) await app.click('[data-testid="sftp-transfers-toggle"]');
+    await app.until(`!!document.querySelector('[data-testid="sftp-transfers-head"]')`, 'list of transfers');
+  };
+  const clearDone = async () => { await openTransfers(); await app.click('[data-testid="sftp-transfers-head"] button', 'Wyczyść zakończone'); await app.until(`${sftp}.transfers.length === 0`, 'queue cleared'); };
 
-  // 1. The SFTP entry of the SSH mode navigation opens the view with the empty state.
+  // 1. SFTP opens as a tab with the list of hosts in the place of the server.
   await openSftp(app);
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]') && document.querySelector('[data-testid="sftp-connect"] [class~="ui-empty-state__title"]').textContent === 'Połącz z hostem'`, 'empty state');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-picker"]') && document.querySelector('[data-testid="sftp-host-name"]').textContent === 'Wybierz host'`, 'list of hosts');
   await app.until(hasRow('local', 'a.txt') + ` && ${hasRow('local', 'site')}`, 'local pane in the remembered folder');
   const localOrder = await ev(rowsOf('local'));
   if (localOrder[0] !== 'site') throw new Error(`folders first: ${localOrder}`);
   await shot(app, 'empty');
-  log('empty state and local pane OK');
+  log('list of hosts and local pane OK');
 
-  // 2. Select host lists the saved hosts (with the group); the key host asks for the host key in the view.
+  // 2. The list holds the saved hosts (with the group); the key host asks for the host key in the view.
   const imported = await ev(`window.mc.ssh.draftFromText({ privateKey: ${JSON.stringify(pair.private)} }).then((d) => d.ok ? window.mc.ssh.commitDraft({ draftId: d.draftId, label: 'check-key', savePassphrase: false }) : d)`);
   if (!imported.ok) throw new Error(`key import failed: ${JSON.stringify(imported)}`);
   await ev(`(() => { window.__mc.useStore.getState().update((s) => ({ ...s, sshHosts: s.sshHosts.map((h) => h.id === ${JSON.stringify(keyHost.id)} ? { ...h, keyId: ${JSON.stringify(imported.key.id)} } : h) })); return true; })()`);
-  await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
   await app.until(`document.querySelectorAll('[data-testid="sftp-picker"] [data-testid="sftp-host-option"]').length === 2 && document.querySelector('[data-testid="sftp-picker-group-name"]')?.textContent === 'lab'`, 'host picker');
   await shot(app, 'picker');
-  if (await ev(`!!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-actions"], [data-testid="sftp-pane-remote"] [data-testid="sftp-filter"]')`)) throw new Error('file actions shown before a host is connected');
+  if (await ev(`!!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-more"], [data-testid="sftp-pane-remote"] [data-testid="sftp-filter"]')`)) throw new Error('file actions shown before a host is connected');
   await app.click('[data-testid="sftp-host-option"]', 'vps-key');
   await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] [data-testid="ssh-fingerprint"]')`, 'host key prompt in the view');
   if (!(await ev(`document.querySelector('[data-testid="sftp-prompt"] [data-testid="ssh-fingerprint"]').textContent.includes(${JSON.stringify(server.fingerprint)})`))) throw new Error('fingerprint mismatch');
@@ -176,12 +187,14 @@ try {
   const crumbs = await ev(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"]')].map((b) => b.textContent).join('|')`);
   if (crumbs !== '/|home|alice') throw new Error(`remote crumbs: ${crumbs}`);
   const cols = await ev(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-columns"] [data-testid^="sftp-col-"]')].map((c) => c.textContent).join('|')`);
-  if (!cols.includes('Uprawnienia') || !cols.includes('Właściciel')) throw new Error(`remote columns: ${cols}`);
-  // At 1440x900 every column is on screen in both panes, and no column is cut off by the pane edge.
+  if (cols !== 'Nazwa|Zmieniono|Rozmiar') throw new Error(`remote columns: ${cols}`);
+  // The other columns come from the "..."; at 1440x900 all of them have room, and none is cut off by the pane edge.
+  for (const column of ['Rodzaj', 'Uprawnienia', 'Właściciel']) await menu('remote', column);
+  await app.until(`!!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-col-owner"]')`, 'the added columns');
   const shown = (side) => ev(`[...document.querySelectorAll('[data-testid="sftp-pane-${side}"] [data-testid="sftp-columns"] [data-testid^="sftp-col-"]')].filter((c) => getComputedStyle(c).display !== 'none').map((c) => c.textContent).join('|')`);
   const remoteShown = await shown('remote'), localShown = await shown('local');
-  if (remoteShown !== 'Nazwa|Data modyfikacji|Rozmiar|Rodzaj|Uprawnienia|Właściciel') throw new Error(`remote columns on screen: ${remoteShown}`);
-  if (localShown !== 'Nazwa|Data modyfikacji|Rozmiar|Rodzaj') throw new Error(`local columns on screen: ${localShown}`);
+  if (remoteShown !== 'Nazwa|Zmieniono|Rozmiar|Rodzaj|Uprawnienia|Właściciel') throw new Error(`remote columns on screen: ${remoteShown}`);
+  if (localShown !== 'Nazwa|Zmieniono|Rozmiar') throw new Error(`local columns on screen: ${localShown}`);
   const overflow = await ev(`[...document.querySelectorAll('[data-testid^="sftp-pane-"] [data-testid="sftp-columns"]')].some((r) => r.scrollWidth > r.clientWidth + 1)`);
   if (overflow) throw new Error('a column row overflows its pane');
   const heads = await ev(`[...document.querySelectorAll('[data-testid="sftp-pane-head"]')].map((h) => h.offsetHeight).join('|')`);
@@ -245,9 +258,8 @@ try {
   // 6. Conflicts: Overwrite, Skip, Keep both, then "do the same for the rest" with two files.
   writeFileSync(join(local, 'a.txt'), 'local a v2\n');
   const upload = (names) => ev(`(async () => { const s = ${sftp}; const r = await window.mc.sftp.enqueue(s.sessionId, { direction: 'upload', sources: ${JSON.stringify(names.map((n) => join(local, n)))}, targetDir: '/home/alice' }); return r.ok; })()`);
-  // Upload from the Actions menu with a selection.
-  await clickRow('local', 'a.txt');
-  await menu('local', 'Wyślij na serwer');
+  // Upload from the menu of an entry.
+  await rowMenu('local', 'a.txt', 'Wyślij na serwer');
   await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Konflikt nazw'`, 'conflict question');
   await shot(app, 'conflict');
   await dialogChoose('Zastąp');
@@ -276,6 +288,7 @@ try {
   // 7. Progress, then Cancel: no part file stays.
   await upload(['big.bin']);
   await app.until(`(() => { const i = ${sftp}.transfers[0]; return i?.state === 'running' && i.bytesDone > 0; })()`, 'big upload running');
+  await openTransfers();
   await app.until(`!!document.querySelector('[data-testid^="sftp-transfer-"][data-state="running"]') && parseInt(document.querySelector('[data-testid="sftp-transfers-head"] [data-testid="sftp-percent"]').textContent) >= 0`, 'progress row');
   await sleep(400);
   await shot(app, 'progress');
@@ -312,26 +325,20 @@ try {
   await clearDone();
   log('OS drop OK');
 
-  // 9b. Refresh (toolbar button, F5): the icon turns at least ~400 ms and until the listing came; the old rows stay meanwhile.
+  // 9b. Refresh (F5): the list says that it loads, and the old rows stay until the new ones came.
   const refresh = await ev(`(async () => {
-    const btn = document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-refresh"]');
-    const rowsBefore = document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-list"] [data-testid^="sftp-row-"]').length;
-    const t0 = performance.now();
-    btn.click();
-    await new Promise((r) => setTimeout(r, 40));
-    const spun = !!btn.querySelector('[data-testid="refresh-icon"][data-state="spinning"]');
-    const rowsDuring = document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-list"] [data-testid^="sftp-row-"]').length;
-    let held = -1;
-    while (performance.now() - t0 < 5000) { await new Promise((r) => setTimeout(r, 15)); if (!btn.querySelector('[data-testid="refresh-icon"][data-state="spinning"]')) { held = performance.now() - t0; break; } }
-    return { spun, rowsBefore, rowsDuring, held };
+    const list = document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-list"]');
+    const rows = () => list.querySelectorAll('[data-testid^="sftp-row-"]').length;
+    const before = rows(), during = [];
+    const watch = new MutationObserver(() => { if (list.getAttribute('aria-busy') === 'true') during.push(rows()); });
+    watch.observe(list, { attributes: true, attributeFilter: ['aria-busy'] });
+    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true }));
+    for (const end = performance.now() + 5000; performance.now() < end && (!during.length || list.getAttribute('aria-busy') === 'true');) await new Promise((r) => setTimeout(r, 15));
+    watch.disconnect();
+    return { before, during, isDone: list.getAttribute('aria-busy') !== 'true' };
   })()`);
-  if (!refresh.spun || refresh.rowsDuring !== refresh.rowsBefore || refresh.held < 380) throw new Error(`refresh feedback: ${JSON.stringify(refresh)}`);
-  await key('remote', 'F5', 'F5', 116);
-  await sleep(60);
-  if (!(await ev(`!!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-refresh"] [data-testid="refresh-icon"][data-state="spinning"]')`))) throw new Error('F5 did not refresh');
-  await shot99('refresh');
-  await app.until(`!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-refresh"] [data-testid="refresh-icon"][data-state="spinning"]')`, 'refresh ended');
-  log(`refresh turns ${Math.round(refresh.held)} ms, rows kept, F5 OK`);
+  if (!refresh.isDone || !refresh.during.length || refresh.during.some((n) => n !== refresh.before)) throw new Error(`refresh: ${JSON.stringify(refresh)}`);
+  log('F5 lists the folder again with the old rows kept');
 
   // 9c. Moves by a drag inside each pane: onto a folder row, onto a path segment, onto "..".
   mkdirSync(join(home, 'box', 'inner'), { recursive: true });
@@ -364,7 +371,7 @@ try {
   await clearDone();
   log('moves by drag (folder row, path segment, "..", local pane) OK');
 
-  // 9d. Cut and Paste (Ctrl+X / Ctrl+V and the Actions menu); a folder into itself is refused with a message.
+  // 9d. Cut and Paste (Ctrl+X / Ctrl+V and the menus); a folder into itself is refused with a message.
   await app.click('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"]', 'alice');
   await app.until(hasRow('remote', 'mv1.txt'), 'back in alice');
   await clickRow('remote', 'mv1.txt');
@@ -378,8 +385,7 @@ try {
   await clearDone();
   await app.click('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"]', 'alice');
   await app.until(hasRow('remote', 'box'), 'alice again');
-  await clickRow('remote', 'box');
-  await menu('remote', 'Wytnij');
+  await rowMenu('remote', 'box', 'Wytnij');
   await openFolder('remote', 'box');
   await menu('remote', 'Wklej');
   await app.until(`${toastText}.includes('Nie można przenieść folderu do niego samego')`, 'folder into itself refused');
@@ -390,24 +396,21 @@ try {
   log('cut and paste, folder into itself refused OK');
 
   // 9e. Permissions: digits, checkboxes, then a folder recursively with one value for folders and one for files.
-  await clickRow('remote', 'readme.txt');
-  await menu('remote', 'Uprawnienia…');
+  await rowMenu('remote', 'readme.txt', 'Uprawnienia…');
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"]')`, 'permissions dialog');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=octal]', '600');
   await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=symbolic]').textContent === 'rw-------' && !document.querySelector('[data-testid="dialog-sftp-permissions"] tr[data-who=group] [role="checkbox"]').matches('[aria-checked="true"]')`, 'grid follows the digits');
   await shot99('perms-digits');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
   await app.until(`!document.querySelector('[data-testid="dialog-sftp-permissions"]') && ${permOf('remote', 'readme.txt')} === '-rw-------'`, 'chmod 600');
-  await clickRow('remote', 'readme.txt');
-  await menu('remote', 'Uprawnienia…');
+  await rowMenu('remote', 'readme.txt', 'Uprawnienia…');
   await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] input[data-field=octal]')?.value === '600'`, 'dialog shows 600');
   await app.click('[data-testid="dialog-sftp-permissions"] tr[data-who=group] td:nth-of-type(1) [role="checkbox"]');
   await app.until(`document.querySelector('[data-testid="dialog-sftp-permissions"] input[data-field=octal]').value === '640'`, 'digits follow the grid');
   await shot99('perms-grid');
   await app.click('[data-testid="dialog-sftp-permissions-apply"]');
   await app.until(`!document.querySelector('[data-testid="dialog-sftp-permissions"]') && ${permOf('remote', 'readme.txt')} === '-rw-r-----'`, 'chmod by checkbox');
-  await clickRow('remote', 'box');
-  await menu('remote', 'Uprawnienia…');
+  await rowMenu('remote', 'box', 'Uprawnienia…');
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=recursive]')`, 'recursive option for a folder');
   await app.click('[data-testid="dialog-sftp-permissions"] [data-field=recursive]');
   if (await ev(`!!document.querySelector('[data-testid="dialog-sftp-permissions"] [data-testid="sftp-perms-main"]')`)) throw new Error('the main grid is shown in recursive mode');
@@ -431,7 +434,7 @@ try {
   // 10. Switching host while a transfer runs asks first; then the password host signs in with a prompt in the view.
   await upload(['big.bin']);
   await app.until(`${sftp}.transfers[0]?.state === 'running'`, 'running before the switch');
-  await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-host-chip"]');
+  await menu('remote', 'Zmień host');
   await app.until(`!!document.querySelector('[data-testid="sftp-picker"]')`, 'picker over the session');
   await app.click('[data-testid="sftp-host-option"]', 'vps-password');
   await app.until(`document.querySelector('[data-testid="dialog-confirm-title"]')?.textContent === 'Przerwać transfery i zmienić host?'`, 'switch question');
@@ -459,13 +462,12 @@ try {
   await app.until(`window.__mc.terminals.remoteCwd(${JSON.stringify(cellId)}) === '/home/alice/proj x'`, 'OSC 7 folder noted');
   await app.click('[data-testid^="cell-head-"] [data-testid="ssh-host"]');
   await app.click('[data-testid="context-menu"] [data-testid="context-menu-item"]', 'Otwórz SFTP tutaj');
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"]') && getComputedStyle(document.querySelector('[data-testid="sftp-host"]')).display !== 'none' && ${hasRow('remote', 'inside.txt')} && document.querySelector('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"][aria-current="true"]')?.textContent === 'proj x'`, 'SFTP opened in the cell folder');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"]') && getComputedStyle(document.querySelector('[data-testid="sftp-workspace"]')).display !== 'none' && ${hasRow('remote', 'inside.txt')} && document.querySelector('[data-testid="sftp-pane-remote"] [data-testid^="sftp-crumb-"][aria-current="true"]')?.textContent === 'proj x'`, 'SFTP opened in the cell folder');
   await shot(app, 'open-here');
   log('Otwórz SFTP tutaj with OSC 7 OK');
 
   // 12. Local delete goes to the (scratch) trash; the palette entry opens the picker.
-  await clickRow('local', 'back');
-  await menu('local', 'Przenieś do kosza');
+  await rowMenu('local', 'back', 'Przenieś do kosza');
   await dialogChoose('Przenieś do kosza');
   await app.until(`!${hasRow('local', 'back')}`, 'local trash');
   if (existsSync(join(local, 'back'))) throw new Error('local trash left the folder');
@@ -485,9 +487,9 @@ try {
   const sudoPwHost = testHost(sudoPwServer.port, { label: 'vps-sudo-pw', group: 'lab', sftpSudo: true });
   await ev(`(() => { window.__mc.useStore.getState().update((s) => ({ ...s, sshHosts: [...s.sshHosts, ${JSON.stringify(sudoHost)}, ${JSON.stringify(sudoPwHost)}] })); return true; })()`);
   /** Picks the host whose label is exactly `label` ("vps-sudo" is also a part of "vps-sudo-pw"). */
-  const pickHost = (label) => ev(`(() => { const o = [...document.querySelectorAll('[data-testid="sftp-host-option"]')].find((x) => x.querySelector('[data-testid="sftp-host-label"]')?.textContent === ${JSON.stringify(label)}); if (!o) throw new Error('no host ${label}'); o.click(); return true; })()`);
+  const pickHost = (label) => ev(`(() => { const o = [...document.querySelectorAll('[data-testid="sftp-host-option"]')].find((x) => window.__mc.useStore.getState().s.sshHosts.some((h) => h.id === x.dataset.hostId && h.label === ${JSON.stringify(label)})); if (!o) throw new Error('no host ${label}'); o.click(); return true; })()`);
   const loginTo = async (label, srv) => {
-    await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-host-chip"]');
+    await menu('remote', 'Zmień host');
     await app.until(`!!document.querySelector('[data-testid="sftp-picker"]')`, 'picker');
     await pickHost(label);
     await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] [data-testid="ssh-fingerprint"]') || !!document.querySelector('[data-testid="sftp-prompt"] input[type=password]')`, `${label}: first prompt`);
@@ -505,8 +507,7 @@ try {
   await app.until(`${sftp}.session?.state === 'connected' && !!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-sudo-badge"]') && ${hasRow('remote', 'readme.txt')}`, 'sudo without a password, badge');
   await shot99('sudo-badge');
   // This server has no lsetstat: a recursive change as root is refused in the dialog.
-  await clickRow('remote', 'box');
-  await menu('remote', 'Uprawnienia…');
+  await rowMenu('remote', 'box', 'Uprawnienia…');
   await app.click('[data-testid="dialog-sftp-permissions"] [data-field=recursive]');
   await app.until(`!!document.querySelector('[data-testid="dialog-sftp-permissions"] [data-field=unsafe]') && document.querySelector('[data-testid="dialog-sftp-permissions-apply"]').disabled`, 'recursive chmod as root without lsetstat refused');
   await shot99('perms-sudo-unsafe');
@@ -533,8 +534,7 @@ try {
   await app.until(`${sftp}.session?.state === 'connected' && !!document.querySelector('[data-testid="sftp-pane-remote"] [data-testid="sftp-sudo-badge"]') && ${hasRow('remote', 'readme.txt')}`, 'sudo with a password');
   log('SFTP through sudo with a password, Polish sudo without LC_ALL=C (wrong, then right) OK');
   // With lsetstat a recursive change as root works; setuid in the file value asks first.
-  await clickRow('remote', 'box');
-  await menu('remote', 'Uprawnienia…');
+  await rowMenu('remote', 'box', 'Uprawnienia…');
   await app.click('[data-testid="dialog-sftp-permissions"] [data-field=recursive]');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=dirMode]', '755');
   await app.setValue('[data-testid="dialog-sftp-permissions"] input[data-field=fileMode]', '4755');
@@ -551,7 +551,6 @@ try {
   // Disconnect and connect again for the three wrong passwords.
   await menu('remote', 'Rozłącz');
   await app.until(`!${sftp}.sessionId`, 'disconnected');
-  await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
   await pickHost('vps-sudo-pw');
   await app.until(`(document.querySelector('[data-testid="sftp-prompt"] [data-testid="ssh-card-title"]')?.textContent ?? '').startsWith('Hasło dla')`, 'login password again');
   await app.setValue('[data-testid="sftp-prompt"] input[type=password]', sudoPwServer.password);

@@ -86,20 +86,19 @@ try {
     for (const type of ['keyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, modifiers });
   };
   const openSftpView = async () => {
-    await app.click('[data-testid="rail-tile-ssh"]');
-    await app.until(`!!document.querySelector('[data-testid="sftp-view"]') && document.querySelector('[data-testid="sftp-view"]').offsetParent !== null`, 'SFTP view shown');
+    await app.click('[data-testid="workspace-tab-sftp"]');
+    await app.until(`!!document.querySelector('[data-testid="sftp-view"]') && document.querySelector('[data-testid="sftp-view"]').offsetParent !== null`, 'SFTP tab shown');
   };
 
-  // 1. Connect the SFTP view (password in the view; the host key is known).
+  // 1. Connect the SFTP tab (password in the tab; the host key is known).
   await openSftp(app);
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state');
-  await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-picker"]')`, 'list of hosts');
   await app.click('[data-testid="sftp-host-option"]', 'vps');
   await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] input[type=password]')`, 'password prompt in the view');
   await app.setValue('[data-testid="sftp-prompt"] input[type=password]', server.password);
   await app.click('[data-testid="sftp-prompt"] button[type=submit]');
   await app.until(`${sftp}.session?.state === 'connected' && ${hasRow('remote', 'notes.txt')}`, 'connected');
-  log('SFTP view connected');
+  log('SFTP tab connected');
 
   // 2. Double click opens the remote text file in a tab at the top: file name, host badge, "host:/path" tooltip.
   const modeBefore = statSync(notes).mode & 0o7777;
@@ -150,7 +149,7 @@ try {
   // 5. A clean tab follows a change on the server when it gets focus again (no polling).
   writeFileSync(notes, 'server side update\n');
   await sleep(3200); // at most one check per few seconds
-  await app.click('[data-testid="rail-tile-ssh"]');
+  await openSftpView();
   await app.click('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="file"]', 'notes.txt');
   await app.until(`${editorText}.includes('server side update')`, 'clean tab reloaded on focus', 15000);
   log('a clean tab reloaded the server change on focus');
@@ -183,7 +182,7 @@ try {
 
   // 8. After a disconnect, Ctrl+S logs in again (the password question inside the tab) and saves.
   await openSftpView();
-  await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-actions"]');
+  await app.click('[data-testid="sftp-pane-remote"] [data-testid="sftp-more"]');
   await app.until(`!!document.querySelector('[data-testid="context-menu"]')`, 'actions menu');
   await ev(`(() => { const el = [...document.querySelectorAll('[data-testid="context-menu"] [data-testid="context-menu-item"]')].find((e) => e.textContent.trim() === 'Rozłącz'); el.click(); return true; })()`);
   await app.until(`!${sftp}.sessionId`, 'disconnected');
@@ -234,8 +233,7 @@ try {
   mkdirSync(join(local, 'ldest'), { recursive: true });
   writeFileSync(join(local, 'loc-move.txt'), 'local move me\n');
   await openSftp(app);
-  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-connect"]')`, 'SFTP empty state after the reload');
-  await app.click('[data-testid="sftp-connect"] button', 'Wybierz host');
+  await app.until(`!!document.querySelector('[data-testid="sftp-view"] [data-testid="sftp-picker"]')`, 'list of hosts after the reload');
   await app.click('[data-testid="sftp-host-option"]', 'vps');
   await app.until(`!!document.querySelector('[data-testid="sftp-prompt"] input[type=password]')`, 'password prompt in the view again');
   await app.setValue('[data-testid="sftp-prompt"] input[type=password]', server.password);

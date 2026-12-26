@@ -723,17 +723,30 @@ export async function closeRight(app) {
   await seen(app, `!${shown}`, 'the right panel closed');
 }
 
-/** Shows the SSH view on one of its lists: hosts, keys or knownHosts. */
+/** Shows the SSH panel on the left with one of its lists: hosts or keys. */
 export async function openSshList(app, section = 'hosts') {
-  const nav = tid(`ssh-nav-${section}`);
-  if (!(await app.evaluate(isThere(tid('ssh-nav'))))) await press(app, tid('rail-tile-ssh'));
-  await seen(app, `${isThere(nav)} && !document.querySelector(${js(nav)}).disabled`, `the SSH view with ${section}`);
-  await press(app, nav);
-  await seen(app, `document.querySelector(${js(nav)})?.getAttribute('aria-selected') === 'true'`, `the SSH list ${section}`);
+  const word = tid(`ssh-section-${section}`);
+  if (!(await app.evaluate(isThere(tid('ssh-panel'))))) await press(app, tid('rail-tile-ssh'));
+  await seen(app, isThere(word), 'the SSH panel');
+  await press(app, word);
+  await seen(app, `document.querySelector(${js(word)})?.getAttribute('aria-checked') === 'true'`, `the SSH list ${section}`);
 }
 
-/** Shows the files of a host beside those of this computer. */
-export const openSftp = (app) => openSshList(app, 'sftp');
+/** Shows the SFTP tab: the files of this computer beside those of a host, or the list of hosts until one is connected. */
+export async function openSftp(app) {
+  const tab = tid('workspace-tab-sftp');
+  if (await app.evaluate(isThere(tab))) await press(app, tab);
+  else {
+    // Without a host it opens from the palette.
+    const entry = `[...document.querySelectorAll(${js(tid('palette-item'))})].map((e) => e.querySelector('[role="option"]') ?? e).find((e) => /SFTP/.test(e.textContent))`;
+    await press(app, tid('titlebar-search'));
+    await seen(app, isThere(tid('palette-input')), 'the palette');
+    await app.evaluate(`(() => { const input = document.querySelector(${js(tid('palette-input'))}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'SFTP'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await seen(app, `!!(${entry})`, 'SFTP in the palette');
+    await app.evaluate(`((${entry}).click(), true)`);
+  }
+  await seen(app, `document.querySelector(${js(tab)})?.getAttribute('aria-selected') === 'true' && ${isThere(tid('sftp-pane-remote'))}`, 'the SFTP tab');
+}
 
 /** The main grid again: the Agents grid with the project list, no menu, dialog, palette, Settings or side panel in front. */
 export async function resetView(app) {
