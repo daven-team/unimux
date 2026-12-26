@@ -9,6 +9,8 @@ import { agentMenu, goneMenu, KEPT_IN } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { removeAgent, removeFromList } from '../catalog/agentRemoval';
+import { displayNameOf } from '../catalog/newAgent';
+import { openNewAgent, useFreeName, useNewAgent } from '../catalog/newAgentStore';
 import { useI18n } from '../i18n';
 import { ChannelDialog } from '../routines/ChannelDialog';
 import { openChannel, removeChannel, useChannels } from '../routines/conductorStore';
@@ -252,6 +254,25 @@ function GroupRow({ row: { channel, chats }, threads, now }: { row: Extract<Row,
   );
 }
 
+/** The agent that is being made: how it will look here. */
+function NewAgentRow({ now }: { now: number }) {
+  const form = useNewAgent((s) => s.form);
+  const freeName = useFreeName(form?.face ?? 'cat');
+  if (!form) return null;
+  return (
+    <ListRow
+      aria-level={1}
+      testId="list-making-agent"
+      media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: form.face, color: form.color }} size="md" />}
+      name={displayNameOf(form.name, freeName, [])}
+      line={form.purpose.trim() ? { text: form.purpose } : null}
+      now={now}
+      selected
+      onClick={() => document.querySelector<HTMLElement>('[data-testid="agent-new-name"]')?.focus()}
+    />
+  );
+}
+
 /** True once `isOn` holds for a while: a wait nobody notices shows nothing. */
 function useAfter(ms: number, isOn: boolean): boolean {
   const [isLong, setLong] = useState(false);
@@ -333,7 +354,8 @@ function ProjectAgents({ projectId }: { projectId: string }) {
         onOpen={() => setOpen({})}
       />
     )));
-  const isFirst = isAll && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
+  const isMaking = useAgentUi((ui) => ui.newAgentIn === projectId);
+  const isFirst = isAll && !isMaking && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
 
   return (
     <div className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} {...stillProps}>
@@ -374,8 +396,9 @@ function ProjectAgents({ projectId }: { projectId: string }) {
           {tr('Nie udało się wczytać czatów')}
         </Problem>
       )}
-      {isAll && hasRows && (
+      {isAll && (hasRows || isMaking) && (
         <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">
+          {isMaking && <NewAgentRow now={now} />}
           <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
           {agentRows}
           {isFirst && (
@@ -386,7 +409,7 @@ function ProjectAgents({ projectId }: { projectId: string }) {
               media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: 'cat', color: 'var(--text-muted)' }} mood="asleep" size="md" />}
               name={tr('Utwórz pierwszego agenta')}
               now={now}
-              onClick={() => openAgentEditor({ projectId })}
+              onClick={() => openNewAgent(projectId)}
             />
           )}
         </PanelList>

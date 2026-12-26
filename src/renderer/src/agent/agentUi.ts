@@ -26,6 +26,8 @@ export interface AgentUi {
   visibleThreadId: string | null;
   /** The thread that starts with the first message, while no thread is shown. */
   draft: DraftThread | null;
+  /** The project whose new agent is being made in the place of the chat (`catalog/newAgentStore.ts`). */
+  newAgentIn: string | null;
   /** The agent a new thread is for. */
   selectedAgentRef: string | null;
   /** A chat was opened and the right panel has not made room for it yet. */
@@ -37,7 +39,7 @@ export interface AgentUi {
 }
 
 export const useAgentUi = create<AgentUi>(() => ({
-  visibleThreadId: null, draft: null, selectedAgentRef: null, isChatWanted: false, composerSeed: null, leavingAgents: [],
+  visibleThreadId: null, draft: null, newAgentIn: null, selectedAgentRef: null, isChatWanted: false, composerSeed: null, leavingAgents: [],
 }));
 
 function changeTabs(change: (open: readonly string[]) => string[]): void {
@@ -52,7 +54,7 @@ function changeTabs(change: (open: readonly string[]) => string[]): void {
 /** Puts a thread in the chat and remembers it as the one the user left last; `AgentMain` tells the service once it is really on the screen. */
 function show(id: string): void {
   const selectedAgentRef = getThread(id)?.agentRef ?? useAgentUi.getState().selectedAgentRef;
-  useAgentUi.setState({ visibleThreadId: id, draft: null, selectedAgentRef });
+  useAgentUi.setState({ visibleThreadId: id, draft: null, newAgentIn: null, selectedAgentRef });
   update((st) => {
     const agentMode = agentModeSettingsOf(st.settings);
     const before = shownThreadsOf(agentMode);
@@ -76,7 +78,7 @@ export function openThread(id: string): void {
 export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
   if (!projectId) return;
   showTerminalTabs();
-  useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, selectedAgentRef: agentRef, isChatWanted: true });
+  useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, newAgentIn: null, selectedAgentRef: agentRef, isChatWanted: true });
 }
 
 /** The level a draft starts with; null while the file of its agent was not read yet. */
@@ -202,8 +204,8 @@ export async function branchThread(threadId: string, fromItemId?: string): Promi
 
 /** Keeps the chat in the active project: anything from another one gives way to the tab of this project the user left last, without one to the tab that changed last. */
 export function followProject(projectId: string | null): void {
-  const { visibleThreadId, draft } = useAgentUi.getState();
-  if (projectId !== null && (draft?.projectId ?? (visibleThreadId && getThread(visibleThreadId)?.projectId)) === projectId) return;
+  const { visibleThreadId, draft, newAgentIn } = useAgentUi.getState();
+  if (projectId !== null && (newAgentIn ?? draft?.projectId ?? (visibleThreadId && getThread(visibleThreadId)?.projectId)) === projectId) return;
   const agentMode = agentModeSettingsOf(getS().settings);
   const tabs = agentMode.openThreads
     .flatMap((id) => getThread(id) ?? [])
@@ -214,7 +216,7 @@ export function followProject(projectId: string | null): void {
   if (last) {
     show(last.id);
     useAgentUi.setState({ isChatWanted: true });
-  } else useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
+  } else useAgentUi.setState({ visibleThreadId: null, draft: null, newAgentIn: null, selectedAgentRef: null });
 }
 
 /** Removes a tab; the thread itself goes on. */

@@ -1,8 +1,8 @@
 // Real-app check of the agent definitions (1.3.0, AD-1.4, AD-1.5) on the `check` build with Agent mode switched on: a scratch data
 // dir and home, and one project in a folder with a space and Polish letters; the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
-//   1. a copy of the built-in Claude agent gets a file of its own; "+", "New agent" writes <data>/agents/reviewer.md and the
-//      agent shows in the list;
+//   1. a copy of the built-in Claude agent gets a file of its own; "+", "New agent" shows it in the list while it is made, writes
+//      <data>/agents/reviewer.md from a name and a sentence, without a model, and opens its empty chat with the focus in the field;
 //   2. the menu of its editor copies it to the two Claude folders after the note;
 //   3. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
 //      and the next save keeps the keys unimux does not know, inside the unimux block too;
@@ -13,7 +13,7 @@
 //   7. an agent creates an agent with an MCP server and changes the instructions of one over MCP: the window asks with the
 //      diff, Allow writes the file, Deny leaves it as it is;
 //   8. nothing new in the real profile.
-// Screenshots: agent-editor.png, agent-list.png, agent-cell.png.
+// Screenshots: new-agent.png, agent-editor.png, agent-list.png, agent-cell.png.
 //
 //   npm run build:check && node scripts/verify-agent-defs.mjs        (--keep leaves the scratch dir for inspection)
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -143,17 +143,18 @@ try {
   assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
   await click('list-new');
   await click('list-new-agent');
-  await fill('agent-editor-name', 'reviewer');
-  await fill('agent-editor-description', 'Reviews diffs before merge.');
-  const instructions = `${tid('agent-editor')} .cm-content`;
-  await until(`!!document.querySelector(${js(instructions)})`, 'the instructions editor');
-  await page.evaluate(`(document.querySelector(${js(instructions)}).focus(), true)`);
-  await page.send('Input.insertText', { text: 'You review changes.' });
-  await shot('agent-editor');
-  await click('agent-editor-save');
-  await closed();
+  await click('face-owl');
+  await until(`${isShown('agent-new-name')} && document.querySelector(${js(tid('agent-new-name'))}).placeholder === 'Owl'`, 'the name of the face in the empty field');
+  await fill('agent-new-name', 'reviewer');
+  await fill('agent-new-purpose', 'Reviews diffs before merge.');
+  await until(`document.querySelector(${js(tid('list-making-agent'))})?.textContent.includes('reviewer')`, 'the agent in the list while it is made');
+  await shot('new-agent');
+  await click('agent-new-create');
+  await until(`!(${isShown('agent-new')})`, 'the page to close');
   const own = read(join(OWN, 'reviewer.md'));
-  assert(own.startsWith('---\nname: reviewer\n') && own.endsWith('---\nYou review changes.'), 'a new agent is written to the unimux folder', own);
+  assert(own.startsWith('---\nname: reviewer\ndescription: Reviews diffs before merge.\n') && own.endsWith('---\nReviews diffs before merge.'), 'a new agent is written to the unimux folder', own);
+  assert(/\n {2}displayName: reviewer\n/.test(own) && /\n {2}icon: owl\n/.test(own) && !/\n *(?:model|effort|permission):/.test(own), 'it has its name and its face, and no choice nobody made', own);
+  await until(`${isShown('chat-composer')} && document.querySelector(${js(tid('chat-composer'))}).contains(document.activeElement)`, 'the empty chat with the focus in the field');
   await until(isShown('agent-item-unimux-reviewer'), 'the new agent in the list');
   ok('the new agent shows in the list');
 
@@ -161,6 +162,8 @@ try {
   for (const [where, dir, note] of [['user', FOR_ME, 'in all your sessions'], ['project', IN_PROJECT, 'in every session in this project']]) {
     await menuOf('agent-item-unimux-reviewer');
     await click('agent-menu-open');
+    await until(isShown('agent-editor-menu'), 'the editor');
+    if (where === 'user') await shot('agent-editor');
     await click('agent-editor-menu');
     await click(`agent-menu-save-${where}`);
     await until(isShown('confirm-ok'), 'the note about Claude Code');

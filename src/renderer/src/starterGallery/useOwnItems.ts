@@ -6,7 +6,7 @@ import type { SkillEntry, SkillScope } from '../../../shared/skills';
 import type { Workflow } from '../../../shared/workflows';
 import { agentName } from '../catalog/agentForm';
 import { withSkillName } from '../catalog/skillsView';
-import { STARTER_SKILLS } from './content';
+import { STARTER_SKILLS } from './content/skills';
 import type { StarterSkill } from './types';
 
 export interface OwnSkill { entry: SkillEntry; text: string }

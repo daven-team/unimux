@@ -3,11 +3,11 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { translate, type MessageKey } from '../src/shared/i18n';
-import { LANGUAGES } from '../src/shared/languages';
+import { LANGUAGES, type Language } from '../src/shared/languages';
 import { normalizeWorkflow } from '../src/shared/workflows';
 import { jobOf, faceColor, startersOf } from '../src/renderer/src/agent/agentFace';
 import { formProblems, formFromEntry } from '../src/renderer/src/catalog/agentForm';
-import type { AgentEntry } from '../src/shared/catalog';
+import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 
 interface Item { id: string; title: string; about: string }
 interface Agent extends Item { description: string; instructions: string; skills: string[]; face: string; color: string; job: MessageKey; starters: MessageKey[] }
@@ -18,14 +18,22 @@ interface Flow extends Item {
   flow: { inputs: { name: string; about: string }[]; steps: FlowStep[]; texts: Record<string, Record<string, { title: string; text?: string }>> };
 }
 interface Content {
-  STARTER_AGENTS: Agent[]; STARTER_SKILLS: Skill[]; STARTER_PROMPTS: Prompt[]; STARTER_WORKFLOWS: Flow[]; starterSkill: (name: string) => Skill | undefined;
+  STARTER_SKILLS: Skill[]; STARTER_PROMPTS: Prompt[]; STARTER_WORKFLOWS: Flow[];
 }
 
 /** Outside the node TypeScript project, so it is imported through a computed path. */
 const src = '../src/renderer/src/';
-const { STARTER_AGENTS, STARTER_SKILLS, STARTER_PROMPTS, STARTER_WORKFLOWS, starterSkill } = await import(/* @vite-ignore */ `${src}starterGallery/content/index`) as Content;
-const { agentDefinition, workflowDraft } = await import(/* @vite-ignore */ `${src}starterGallery/drafts`);
+const { STARTER_SKILLS, STARTER_PROMPTS, STARTER_WORKFLOWS } = await import(/* @vite-ignore */ `${src}starterGallery/content/index`) as Content;
+const { STARTER_AGENTS } = await import(/* @vite-ignore */ `${src}starterGallery/content/agents`) as { STARTER_AGENTS: Agent[] };
+const { starterSkill } = await import(/* @vite-ignore */ `${src}starterGallery/content/skills`) as { starterSkill: (name: string) => Skill | undefined };
+const { emptyAgent, newAgentDefinition, withBase } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
+const { addedAgent, workflowDraft } = await import(/* @vite-ignore */ `${src}starterGallery/drafts`);
 const { workflowFromForm, formFromWorkflow } = await import(/* @vite-ignore */ `${src}routines/workflowForm`);
+
+/** What the page of a new agent writes for a card nobody changed. */
+const agentDefinition = (item: Agent, provider: string, language: Language): AgentDefinition => (
+  newAgentDefinition(withBase(emptyAgent({ face: 'cat', color: '#dda68c' }), item, language), { fileName: item.id, displayName: item.title, provider, item, language })
+);
 
 const CONTENT = join(__dirname, '../src/renderer/src/starterGallery/content');
 const files = (folder: string): string[] => readdirSync(join(CONTENT, folder)).map((file) => file.replace(/\.md$/, '')).sort();
@@ -52,7 +60,7 @@ describe('the content of the gallery', () => {
 
   it('has agents that the agent editor would save: they ask, and name only skills of the gallery', () => {
     for (const item of STARTER_AGENTS) {
-      const def = agentDefinition(item, item.id, item.title, 'codex', 'en');
+      const def = agentDefinition(item, 'codex', 'en');
       const form = formFromEntry({ agentRef: `unimux:${item.id}`, scope: 'unimux', def } as AgentEntry, { provider: 'claude', permission: 'full' });
       expect(formProblems(form, []), item.id).toEqual([]);
       expect(form).toMatchObject({ name: item.id, provider: 'codex', permission: 'ask', model: '', claudeModel: '', tools: '' });
@@ -69,7 +77,7 @@ describe('the content of the gallery', () => {
     expect(new Set(STARTER_AGENTS.map(({ color }) => color)).size).toBe(STARTER_AGENTS.length);
     for (const item of STARTER_AGENTS) {
       for (const language of languages) {
-        const { unimux } = agentDefinition(item, item.id, item.title, 'claude', language);
+        const { unimux } = agentDefinition(item, 'claude', language);
         const face = unimux!;
         expect(face).toMatchObject({ displayName: item.title, icon: item.face, color: item.color, title: translate(language, item.job), starters: item.starters.map((text) => translate(language, text)) });
         expect(face.color, item.id).toBe(faceColor(face.color, null, item.id));
@@ -77,6 +85,16 @@ describe('the content of the gallery', () => {
         expect([jobOf(face.title, ''), startersOf(face.starters)], `${item.id} ${language}`).toEqual([face.title, face.starters]);
       }
     }
+  });
+
+  it('counts only an agent of the user that has nothing the card does not show', () => {
+    const item = STARTER_AGENTS[0];
+    const def = agentDefinition(item, 'codex', 'en');
+    const entry = (part: Partial<AgentDefinition> = {}, scope = 'unimux') => ({ agentRef: 'unimux:mine', scope, def: { ...def, ...part } }) as AgentEntry;
+    expect(addedAgent(item, [entry()])).toBeDefined();
+    expect(addedAgent(item, [entry({}, 'user')])).toBeDefined();
+    const more = [{ mcpServers: ['db'] }, { subagents: ['x'] }, { strictMcp: true }].map((own) => entry({ unimux: { ...def.unimux!, ...own } }));
+    for (const other of [entry({}, 'project'), entry({ tools: ['Bash'] }), ...more]) expect(addedAgent(item, [other])).toBeUndefined();
   });
 
   it('has skills whose front names their folder and says when to use them', () => {
@@ -164,7 +182,7 @@ describe('the content of the gallery', () => {
   it('has no long dashes, no line that ends in spaces and no Windows line ends', () => {
     const texts = [
       ...['agents', 'skills'].flatMap((folder) => readdirSync(join(CONTENT, folder)).map((file) => join(CONTENT, folder, file))),
-      ...['prompts.ts', 'workflows.ts', 'index.ts'].map((file) => join(CONTENT, file)),
+      ...['agents.ts', 'skills.ts', 'prompts.ts', 'workflows.ts', 'index.ts'].map((file) => join(CONTENT, file)),
     ].map((file) => readFileSync(file, 'utf8'));
     for (const text of texts) expect(text).not.toMatch(/[\u2013\u2014]|[ \t]\n/);
   });

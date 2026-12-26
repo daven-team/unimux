@@ -174,12 +174,10 @@ describe('drafts of the composers', () => {
     const key = 'draft:builtin:claude:p';
     localStorage.setItem(KEY, JSON.stringify({ [key]: { text: 'half a message', attachments: [picture], at: 1 } }));
     vi.resetModules();
-    const { askForAgent } = await load('../starterGallery/galleryActions');
-    askForAgent('a tester', 'builtin:claude', 'p');
-    const { useAgentUi } = await load('agentUi');
-    expect(useAgentUi.getState().composerSeed).toEqual({ key, text: expect.stringMatching(/^half a message\n\n[^]*a tester/) });
+    const early = await load('composerContent');
+    expect(early.contentOf(key).text).toBe('half a message');
     // Written before the drafts are followed: it is saved all the same.
-    (await load('composerContent')).changeContent('t1', { text: 'early' });
+    early.changeContent('t1', { text: 'early' });
     await load('composerDrafts');
     expect(saved()).toMatchObject({ [key]: { text: 'half a message', attachments: [picture] }, t1: { text: 'early' } });
   });
