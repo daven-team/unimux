@@ -3,7 +3,7 @@
 // answers `--version` (the newest one the skill folders are known for); the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
 //   1. "New skill" writes <project>/.claude/skills/deploy/SKILL.md and its copy where Codex reads skills;
-//   2. a copy edited on disk shows in the row, and "Keep" keeps it, also after the skill is saved again;
+//   2. a copy edited on disk shows in the row, and "Leave it changed" keeps it, also after the skill is saved again;
 //   3. "Disable" moves the folder to .unimux-disabled-skills and "Enable" moves it back;
 //   4. "Delete" asks first, then removes the folder; the kept copy stays;
 //   5. a skill of the user is copied into the project under a name of its own;
@@ -88,15 +88,13 @@ const fill = async (testId, value) => {
     return true;
   })()`);
 };
-/** Types at the end of the text of the open skill. */
+/** Types at the end of what the open skill teaches. */
 const write = async (text) => {
-  const field = `${tid('skill-editor')} .cm-content`;
-  await until(`!!document.querySelector(${js(field)})`, 'the text of the skill');
+  await until(isShown('skill-editor-text'), 'the words of the skill');
   await page.evaluate(`(() => {
-    const el = document.querySelector(${js(field)});
+    const el = document.querySelector(${js(tid('skill-editor-text'))});
     el.focus();
-    getSelection().selectAllChildren(el);
-    getSelection().collapseToEnd();
+    el.setSelectionRange(el.value.length, el.value.length);
     return true;
   })()`);
   await sleep(100);
@@ -157,9 +155,9 @@ try {
   await click(`skill-look-${ROW}`);
   await click(`skill-copy-keep-${ROW}-codex`);
   await until(`!(${isShown('skill-look')}) && !(${isShown(`skill-look-${ROW}`)})`, 'the row without a question');
-  assert(read(COPY) === edited, '"Keep" leaves the copy as it is');
+  assert(read(COPY) === edited, '"Leave it changed" leaves the copy as it is');
   await click(`skill-row-${ROW}`);
-  await until(isShown(`skill-copy-replace-${ROW}`), 'the kept copy in the editor');
+  await until(isShown(`skill-look-kept-${ROW}`), 'the kept copy in the editor');
   await write('Tell the team.');
   await save();
   assert(read(join(SOURCE, 'SKILL.md')).includes('Tell the team.') && read(COPY) === edited, 'a later save leaves the kept copy alone');

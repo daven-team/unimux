@@ -186,7 +186,7 @@ function SkillsRow({ agentRef, form, entry, projectId }: { agentRef: string; for
     const off = window.mc.on('skills:changed', read);
     return () => { last = -1; off(); };
   }, [isOpen, projectId, tries]);
-  const { options, notes } = skillChoice(form, entry, skills ?? []);
+  const { options, notes, nameOf } = skillChoice(form, entry, skills ?? []);
 
   /** Only what the user did: the row may be older than the file while an earlier change is on its way. */
   function choose(names: readonly string[]): void {
@@ -206,7 +206,7 @@ function SkillsRow({ agentRef, form, entry, projectId }: { agentRef: string; for
       <Row ref={row} label={tr('Umiejętności')} value={String(form.skills.length)} testId="agent-panel-skills" isOpen={isOpen} controls={isOpen ? id : undefined} onClick={() => setOpen(!isOpen)} />
       {isOpen && (
         <div ref={part} id={id} className="agent-panel__open" role="group" aria-label={tr('Umiejętności')}>
-          <NameChoice names={form.skills} options={options} ariaLabel={tr('Umiejętności')} testId="agent-panel-skill" onChange={choose} onEmptied={() => row.current?.focus()} />
+          <NameChoice names={form.skills} options={options} nameOf={nameOf} ariaLabel={tr('Umiejętności')} testId="agent-panel-skill" onChange={choose} onEmptied={() => row.current?.focus()} />
           {isFailed && <Problem testId="agent-panel-skills-error" action={{ label: tr('Spróbuj ponownie'), onClick: retry }}>{tr('Nie udało się odczytać ani zapisać plików umiejętności.')}</Problem>}
           {skills && options.length === 0 && form.skills.length === 0 && <p className="agent-panel__note">{tr('Nie ma jeszcze umiejętności')}</p>}
           {/* Until the list was read, none of them would seem to be here. */}

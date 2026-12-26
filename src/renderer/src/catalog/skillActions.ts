@@ -9,6 +9,7 @@ import { getS, toast } from '../store';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
 import { moveToBin, request } from './agentActions';
 import { ERRORS, problemText } from './problemText';
+import { missingCopies } from './skillsView';
 import { readAgentNames } from './useAgentNames';
 
 export const SKILL_ERRORS: Record<CatalogErrorCode, MessageKey> = {
@@ -64,6 +65,19 @@ export async function applyToSkill<T>(call: () => Promise<CatalogResult<T>>): Pr
   if (result.ok) return result;
   saySkillError(result.code);
   return null;
+}
+
+/** Names the providers whose copy could not be written: a change brings the copies up to date, so right after one a missing copy failed. */
+export function sayFailedCopies(skill: SkillEntry): void {
+  const providers = missingCopies(skill).flatMap((copy) => copy.providers).map((id) => providerDisplayName(id, getS().settings));
+  if (providers.length > 0) toast(tr('Nie udało się zapisać kopii tej umiejętności dla {providers}. Otwórz ją, żeby spróbować ponownie.', { providers: providers.join(', ') }), 'error');
+}
+
+/** Turns a skill on or off. */
+export async function setSkillEnabled({ skillRef }: SkillEntry, isEnabled: boolean): Promise<void> {
+  if (!await applyToSkill(() => window.mc.skills.setEnabled(skillRef, isEnabled)) || !isEnabled) return;
+  const now = await request(() => window.mc.skills.read(skillRef));
+  if (now.ok) sayFailedCopies(now.entry);
 }
 
 /** Moves the folder of a skill to the bin, once the user agreed; whether it is gone. `name`: what the user knows it by. */

@@ -11,6 +11,8 @@ export interface NameChoiceProps {
   /** What there is to choose from. */
   options: readonly string[];
   onChange: (names: string[]) => void;
+  /** What the user calls it; else the name itself. */
+  nameOf?: (name: string) => string;
   testId: string;
   /** Names the list to add from where no label stands over it. */
   ariaLabel?: string;
@@ -18,7 +20,7 @@ export interface NameChoiceProps {
   onEmptied?: () => void;
 }
 
-export function NameChoice({ names, options, onChange, testId, ariaLabel, onEmptied }: NameChoiceProps) {
+export function NameChoice({ names, options, onChange, nameOf = (name) => name, testId, ariaLabel, onEmptied }: NameChoiceProps) {
   const { tr } = useI18n();
   const left = options.filter((name) => !names.includes(name));
   const box = useRef<HTMLDivElement>(null);
@@ -45,10 +47,10 @@ export function NameChoice({ names, options, onChange, testId, ariaLabel, onEmpt
                 key={name}
                 tone={isKnown ? 'neutral' : 'warning'}
                 title={isKnown ? undefined : tr('Nie znaleziono: {name}', { name })}
-                removeLabel={tr('Usuń: {name}', { name })}
+                removeLabel={tr('Usuń: {name}', { name: nameOf(name) })}
                 onRemove={() => { removed.current = { name, at }; onChange(names.filter((n) => n !== name)); }}
               >
-                {name}
+                {nameOf(name)}
               </Chip>
             );
           })}
@@ -57,7 +59,7 @@ export function NameChoice({ names, options, onChange, testId, ariaLabel, onEmpt
       {left.length > 0 && (
         <Select value="" aria-label={ariaLabel} onChange={(e) => onChange([...names, e.target.value])} testId={`${testId}-add`}>
           <option value="" disabled>{tr('Dodaj…')}</option>
-          {left.map((name) => <option key={name} value={name}>{name}</option>)}
+          {left.map((name) => <option key={name} value={name}>{nameOf(name)}</option>)}
         </Select>
       )}
     </div>

@@ -1,21 +1,17 @@
-/** One ready skill to read and to add: for every project or for this one, under a name of its own. */
+/** One ready skill to read and to add: for every project or for this one. */
 import { useMemo, useState } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
-import { providerDisplayName } from '../../../shared/providers';
 import type { SkillEntry, SkillScope } from '../../../shared/skills';
-import { NAME_PROBLEM } from '../catalog/agentForm';
 import { SKILL_ERRORS } from '../catalog/skillActions';
-import { isSkillName } from '../catalog/skillsView';
 import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
-import { Button, Callout, Field, Input, SegmentedControl } from '../ui';
+import { Button, Callout, SegmentedControl } from '../ui';
 import { readStarterFile } from './content/starterFile';
 import { freeAgentName } from './drafts';
 import { addSkill } from './galleryActions';
 import { PreviewFrame, type PreviewProps } from './PreviewFrame';
 import type { StarterSkill } from './types';
-import { agentProviders, copyProviders, useOwnItems, type OwnItems } from './useOwnItems';
 
 /** The text comes from this gallery; it is drawn the way the notes and files are. */
 function MarkdownText({ text }: { text: string }) {
@@ -41,48 +37,39 @@ const folderOf = (path: string | null | undefined, parts: number, fallback: stri
 };
 const inFolder = (folder: string, ...parts: string[]): string => [folder, ...parts].join(folder.includes('\\') ? '\\' : '/');
 
-/** Saving one skill brings the copies of all of them up to date (`sync_mirrors` of unimux-catalog). */
-function SkillCopies({ own }: { own: OwnItems }) {
-  const { tr } = useI18n();
-  const settings = useStore((st) => st.s.settings);
-  const providers = copyProviders(agentProviders(own.agents)).map((id) => providerDisplayName(id, settings));
-  if (providers.length === 0) return null;
-  return (
-    <span className="starter-preview__muted" data-testid="gallery-copies">
-      {tr('unimux zapisze też kopie wszystkich Twoich umiejętności dla {providers}, także w folderach projektów, które mają własne umiejętności.', { providers: providers.join(', ') })}
-    </span>
-  );
-}
-
 /** Where a skill goes: next to those of the same place, if there is one that the CLIs read. */
-function skillPath(own: OwnItems, scope: SkillScope, projectPath: string | null, name: string): string {
-  const neighbour = own.skills.find((entry) => entry.scope === scope && entry.enabled)?.path;
+function skillPath(skills: readonly SkillEntry[], scope: SkillScope, projectPath: string | null, name: string): string {
+  const neighbour = skills.find((entry) => entry.scope === scope && entry.enabled)?.path;
   const fallback = projectPath === null ? '~/.claude/skills' : inFolder(projectPath, '.claude', 'skills');
   return inFolder(folderOf(neighbour, 2, fallback), name, 'SKILL.md');
 }
 
-interface SkillPreviewProps extends PreviewProps<StarterSkill> { onEdit: (skillRef: string) => void }
+interface SkillPreviewProps extends PreviewProps<StarterSkill> {
+  /** The skills there are. */
+  skills: readonly SkillEntry[];
+  onAdded: (entry: SkillEntry) => void;
+  onEdit: (skillRef: string) => void;
+}
 
-function LoadedPreview({ item, own, projectId, onClose, onEdit }: SkillPreviewProps & { own: OwnItems }) {
+export function SkillPreview({ item, skills, projectId, onAdded, onClose, onEdit }: SkillPreviewProps) {
   const { tr } = useI18n();
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
   const [scope, setScope] = useState<SkillScope>('user');
-  const [typed, setTyped] = useState<string | null>(null);
   const [isBusy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SkillEntry | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
 
-  const taken = own.skills.filter((entry) => entry.scope === scope).map((entry) => entry.name);
-  const name = typed ?? freeAgentName(item.id, taken);
-  const nameError = !isSkillName(name) ? NAME_PROBLEM : taken.includes(name) ? SKILL_ERRORS.exists : null;
+  const name = freeAgentName(item.id, skills.filter((entry) => entry.scope === scope).map((entry) => entry.name));
 
   async function add(): Promise<void> {
-    if (isBusy || nameError) return;
+    if (isBusy) return;
     setBusy(true);
     const result = await addSkill(item, name, scope === 'project' ? projectId : null);
     setBusy(false);
-    if (result.ok) setSaved(result.entry);
-    else setError(SKILL_ERRORS[result.code]);
+    if (result.ok) {
+      setSaved(result.entry);
+      onAdded(result.entry);
+    } else setError(SKILL_ERRORS[result.code]);
   }
 
   return (
@@ -94,10 +81,10 @@ function LoadedPreview({ item, own, projectId, onClose, onEdit }: SkillPreviewPr
       notice={!saved && error && <Callout tone="danger" testId="gallery-failure">{tr(error)}</Callout>}
       actions={saved
         ? <Button variant="primary" testId="gallery-edit" onClick={() => { onClose(); onEdit(saved.skillRef); }}>{tr('Edytuj')}</Button>
-        : <Button variant="primary" loading={isBusy} disabled={nameError !== null} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
+        : <Button variant="primary" loading={isBusy} testId="gallery-add" onClick={() => void add()}>{tr('Dodaj')}</Button>}
       facts={[
         { label: 'Uprawnienia', value: tr('To same instrukcje, bez skryptów. Agent ma dalej tylko swoje uprawnienia.') },
-        ...(saved ? [] : [{ label: 'Miejsce' as const, value: <><span className="starter-preview__path">{skillPath(own, scope, scope === 'project' ? projectPath : null, name)}</span><SkillCopies own={own} /></> }]),
+        ...(saved ? [] : [{ label: 'Miejsce' as const, value: <span className="starter-preview__path">{skillPath(skills, scope, scope === 'project' ? projectPath : null, name)}</span> }]),
       ]}
       textTitle="Instrukcje"
       text={<><ForAgents description={item.description} /><MarkdownText text={readStarterFile(item.text).body} /></>}
@@ -112,16 +99,6 @@ function LoadedPreview({ item, own, projectId, onClose, onEdit }: SkillPreviewPr
           onChange={setScope}
         />
       )}
-    >
-      <Field label={tr('Nazwa')} error={nameError && tr(nameError)} hint={typed === null && name !== item.id ? tr('Nazwa {name} jest zajęta, więc ta jest inna.', { name: item.id }) : undefined}>
-        <Input value={name} onChange={setTyped} disabled={isBusy} testId="gallery-name" />
-      </Field>
-    </PreviewFrame>
+    />
   );
-}
-
-/** What the user has is read when a skill is looked at: only then does it matter. */
-export function SkillPreview(props: SkillPreviewProps) {
-  const own = useOwnItems(props.projectId);
-  return own && <LoadedPreview {...props} own={own} />;
 }

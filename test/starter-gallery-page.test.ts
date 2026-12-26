@@ -165,21 +165,31 @@ describe('the ready things', () => {
     expect(await axeViolations(q('gallery-preview'))).toEqual([]);
   });
 
-  it('says for which CLIs a new skill makes unimux copy the skills, and nothing when there are none', async () => {
-    await show('skills', 'bug-report');
-    expect(q('gallery-copies').textContent).toContain('copies of all your skills for Codex');
-    providers = ['claude', 'opencode'];
-    await show('skills', 'bug-report');
-    expect(q('gallery-copies')).toBeNull();
+  it('opens a ready skill at once, whatever is still being read', async () => {
+    const list = vi.spyOn(window.mc.catalog, 'list').mockReturnValue(new Promise(() => undefined));
+    await click('starter-bug-report');
+    expect([q('gallery-text') !== null, (q('gallery-add') as HTMLButtonElement).disabled]).toEqual([true, false]);
+    list.mockRestore();
+  });
+
+  it('goes on at the next ready skill when one was added in its preview', async () => {
+    const shown = () => [...document.querySelectorAll('[data-testid^="starter-add-"]')];
+    const next = shown()[1].getAttribute('data-testid')!;
+    const first = shown()[0].getAttribute('data-testid')!.slice('starter-add-'.length);
+    q(`starter-${first}`).focus();
+    await click(`starter-${first}`);
+    await click('gallery-add');
+    await click('gallery-close');
+    expect(document.activeElement).toBe(q(next));
+    expect(document.querySelector('[role="status"].sr-only')!.textContent).toMatch(/^Skill added: /);
   });
 
   it('adds a skill for every project or for this one, under a free name that its file has too', async () => {
     await page.unmount();
     skills.set('project:p:bug-report', { entry: skillEntry('project:p:bug-report', 'mine'), text: 'mine' });
     await show('skills', 'bug-report');
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report');
+    expect(path()).toBe('~/.claude/skills/bug-report/SKILL.md');
     await click('gallery-scope-project');
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
     expect(path()).toBe('C:\\project\\skills\\bug-report-2\\SKILL.md');
     await click('gallery-add');
     const [ref, text] = saveSkill.mock.calls[0];
@@ -198,14 +208,15 @@ describe('the ready things', () => {
     skills.set('project:p:mine', { entry: skillEntry('project:p:mine', text), text });
     await show('skills');
     expect(on(), 'the same one under another name').toBe(false);
-    skills = new Map([['user:bug-report', { entry: skillEntry('user:bug-report', 'changed', false), text: 'changed' }]]);
+    const other = text.replace(/^description: .*$/m, 'description: Mine');
+    skills = new Map([['user:bug-report', { entry: skillEntry('user:bug-report', other, false), text: other }]]);
     await show('skills');
     expect([on(), q('skill-row-user-bug-report') !== null], 'changed and turned off').toEqual([false, true]);
     // Behind a link that leads out of the project.
     skills = new Map([['project:p:bug-report', { entry: { ...skillEntry('project:p:bug-report', text), problems: [{ code: 'leadsOutside', field: null, detail: 'C:\\other' }] }, text }]]);
     await show('skills', 'bug-report');
     await click('gallery-scope-project');
-    expect((q('gallery-name') as HTMLInputElement).value).toBe('bug-report-2');
+    expect(path()).toBe('C:\\project\\skills\\bug-report-2\\SKILL.md');
   });
 
   it('adds a prompt that only another project has', async () => {

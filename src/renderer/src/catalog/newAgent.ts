@@ -110,12 +110,16 @@ export function plainName(name: string): string {
   return plain.replace(/[^a-z0-9]+/g, '-').slice(0, MAX_FILE_NAME).replace(/^-+|-+$/g, '');
 }
 
-/** The name of the file for the name people read, one no agent has yet. */
-export function fileNameOf(name: string, taken: readonly string[]): string {
-  const words = plainName(name) || 'agent';
-  const file = DEVICE.test(words) ? `agent-${words}` : words;
+/** The name of the file for the name people read, one that is not `taken`. `kind`: the word for one without a usable letter. */
+export function fileNameOf(name: string, taken: readonly string[], kind = 'agent'): string {
+  const words = plainName(name) || kind;
+  const file = DEVICE.test(words) ? `${kind}-${words}` : words;
   return taken.includes(file) ? copyName(file, taken) : file;
 }
+
+/** The name of the folder of a skill for what the user typed: only one without a usable letter gets a word of ours, and that one is free. Empty while nothing is typed. */
+export const skillNameOf = (typed: string, taken: readonly string[]): string =>
+  (typed.trim() === '' ? '' : fileNameOf(typed, plainName(typed) === '' ? taken : [], 'skill'));
 
 const MAX_DESCRIPTION = 1024;
 

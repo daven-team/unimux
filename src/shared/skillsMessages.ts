@@ -10,9 +10,7 @@ export const skillsMessages = {
   'Akcje umiejętności {name}': ['Actions for the skill {name}', 'Aktionen für den Skill {name}', 'Acciones de la habilidad {name}', 'Actions de la compétence {name}', 'Ações da habilidade {name}'],
 
   // The copies for CLIs that do not read the Claude folder.
-  'Kopia dla {providers} zostaje w Twojej wersji i nie jest aktualizowana.': ['The copy for {providers} stays in your version and is not updated.', 'Die Kopie für {providers} bleibt in deiner Version und wird nicht aktualisiert.', 'La copia para {providers} se queda en tu versión y no se actualiza.', 'La copie pour {providers} reste dans votre version et n\'est pas mise à jour.', 'A cópia para {providers} fica na sua versão e não é atualizada.'],
   'Nie ma aktualnej kopii dla {providers}.': ['There is no current copy for {providers}.', 'Es gibt keine aktuelle Kopie für {providers}.', 'No hay una copia actual para {providers}.', 'Il n\'y a pas de copie à jour pour {providers}.', 'Não há uma cópia atual para {providers}.'],
-  'Zachowaj': ['Keep', 'Behalten', 'Conservar', 'Conserver', 'Manter'],
   'Utwórz kopię': ['Create the copy', 'Kopie erstellen', 'Crear la copia', 'Créer la copie', 'Criar a cópia'],
 
   // The editor and the questions.

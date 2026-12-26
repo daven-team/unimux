@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedCopies, copiesOf, descriptionFrom, editableSkill, newSkillText, realProblems, shownSkills, withSkillName } from '../src/renderer/src/catalog/skillsView';
+import { changedCopies, copiesOf, descriptionFrom, editableSkill, newSkillText, projectVersionName, realProblems, shownSkills, skillFileOf, withSkillName, writtenIn } from '../src/renderer/src/catalog/skillsView';
 import { parseSkillRef, skillRefSlug, type SkillEntry } from '../src/shared/skills';
 
 const skill = (skillRef: string, o: Partial<SkillEntry> = {}): SkillEntry => {
@@ -63,6 +63,28 @@ describe('the text of a skill', () => {
   });
   it('writes a description YAML would trip over as a quoted text', () => {
     expect(newSkillText('lint', ' Use when: "x"\nor y ', 'Run it.')).toBe('---\nname: lint\ndescription: "Use when: \\"x\\"\\nor y"\n---\n\nRun it.\n');
+  });
+  it('takes a whole pasted file with its own description and keys', () => {
+    expect(skillFileOf('forms', '---\r\nname: pdf\r\ndescription: Fill PDF forms.\r\nlicense: MIT\r\n---\r\n\r\n# PDF\r\n\r\nDo it.')).toBe('---\nname: forms\ndescription: Fill PDF forms.\nlicense: MIT\n---\n\n# PDF\n\nDo it.\n');
+    expect(skillFileOf('forms', '---\ndescription: >\n  Fill PDF\n  forms.\n---\nDo it.')).toBe('---\nname: forms\ndescription: >\n  Fill PDF\n  forms.\n---\n\nDo it.\n');
+    expect(skillFileOf('forms', '---\nname: pdf\ndescription:\nlicense: MIT\n---\nDo it.')).toBe('---\nname: forms\ndescription: "Do it."\nlicense: MIT\n---\n\nDo it.\n');
+    // Two rules are no head.
+    expect(skillFileOf('forms', '---\nFirst.\n---\nThen.')).toBe('---\nname: forms\ndescription: "--- First. --- Then."\n---\n\n---\nFirst.\n---\nThen.\n');
+    expect([skillFileOf('forms', ' \n'), skillFileOf('forms', '---\nname: pdf\n---\n')]).toEqual([null, null]);
+  });
+  it('gives back what the user wrote only when the head says nothing else', () => {
+    const written = '# Tests\n\nUse when: "testing"\n\nRun it.';
+    expect(writtenIn(skillFileOf('a', written)!)).toBe(written);
+    expect(writtenIn('---\nname: a\ndescription: Run it.\n---\nRun it.\n')).toBe('Run it.');
+    for (const other of ['---\nname: a\ndescription: Other.\n---\nRun it.\n', '---\nname: a\ndescription: Run it.\nlicense: MIT\n---\nRun it.\n', 'Run it.']) expect(writtenIn(other)).toBeNull();
+  });
+  it('knows the name unimux gives the version for a project', () => {
+    // The cases of project_skill_name in unimux-catalog.
+    expect(projectVersionName('lint', 'C:\\a\\Zażółć 2_x')).toBe('lint-za-2-x');
+    expect(projectVersionName('lint', '/a/ąę/')).toBe('lint-project');
+    expect(projectVersionName('a'.repeat(64), '/abc-def')).toBe(`${'a'.repeat(56)}-abc-def`);
+    expect(projectVersionName('a'.repeat(64), `/${'b'.repeat(80)}`)).toHaveLength(64);
+    expect(projectVersionName(`${'a'.repeat(56)}-abc-def`, '/abc-def')).toBe(`${'a'.repeat(55)}-abc-def`);
   });
   it('renames only the name in the frontmatter', () => {
     const text = '---\nname: a\ndescription: d\nmeta:\n  name: inner\n---\nname: body\n';

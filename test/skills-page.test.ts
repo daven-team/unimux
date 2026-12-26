@@ -25,12 +25,15 @@ const load = (path: string) => import(/* @vite-ignore */ src + path);
 let React: any; let store: any; let parts: any[];
 let mounted: Mounted;
 let skills: SkillEntry[] = [];
+/** What a file says, where that matters. */
+let texts: Record<string, string> = {};
 const listeners: Array<() => void> = [];
 const api = { save: vi.fn(), setEnabled: vi.fn(), remove: vi.fn(), overrideForProject: vi.fn(), resolveMirror: vi.fn() };
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (testId: string) => act(async () => { q(testId).click(); });
 const field = (testId: string) => q(testId) as HTMLInputElement;
+const toasts = () => document.querySelector('.ui-toast-host')?.textContent ?? '';
 const changed = () => act(async () => { for (const cb of [...listeners]) cb(); });
 const menuOf = async (slug: string) => {
   await click(`skill-menu-${slug}`);
@@ -47,7 +50,7 @@ beforeAll(async () => {
       on: (_channel: string, cb: () => void) => { listeners.push(cb); return () => { listeners.splice(listeners.indexOf(cb), 1); }; },
       skills: {
         list: async () => skills,
-        read: async (ref: string) => { const entry = skills.find((s) => s.skillRef === ref); return entry ? { ok: true, entry, text: `---\nname: ${entry.name}\ndescription: d\n---\nBody\n` } : { ok: false, code: 'notFound' }; },
+        read: async (ref: string) => { const entry = skills.find((s) => s.skillRef === ref); return entry ? { ok: true, entry, text: texts[ref] ?? `---\nname: ${entry.name}\ndescription: d\n---\nBody\n` } : { ok: false, code: 'notFound' }; },
         ...api,
       },
       // Agent mode was not opened, so nothing has read the names of the agents.
@@ -57,11 +60,12 @@ beforeAll(async () => {
   });
   React = await import('react');
   store = await load('store');
-  parts = [(await load('catalog/SkillsPage')).SkillsPage, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost];
+  parts = [(await load('catalog/SkillsPage')).SkillsPage, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost];
 });
 
 beforeEach(async () => {
   for (const f of Object.values(api)) f.mockReset().mockResolvedValue({ ok: true, entry: skill('user:lint') });
+  texts = {};
   skills = [
     skill('user:lint', { readBy: ['claude', 'codex', 'gemini'], usedBy: ['unimux:reviewer'], mirrors: [{ provider: 'codex', dir: 'C:\\a\\lint', status: 'modifiedLocally' }, { provider: 'gemini', dir: 'C:\\a\\lint', status: 'modifiedLocally' }] }),
     skill('project:p:deploy', { enabled: false, readBy: [] }),
@@ -157,14 +161,116 @@ describe('the skills page', () => {
     skills = [skill('user:lint', { readBy: ['claude'], mirrors: [{ provider: 'codex', dir: 'C:\\c\\lint', status: 'missing' }, { provider: 'cursor', dir: 'C:\\a\\lint', status: 'missing' }, { provider: 'gemini', dir: 'C:\\a\\lint', status: 'missing' }] })];
     await changed();
     await click('skill-row-user-lint');
-    expect(q('skill-editor-readers').textContent).toContain('Read by: Claude');
+    expect(q('skill-editor-readers').textContent).toContain('Available to: Claude');
     await click('skill-copy-make-user-lint');
     expect(api.resolveMirror.mock.calls).toEqual([['user:lint', 'codex', 'overwrite'], ['user:lint', 'cursor', 'overwrite']]);
-    skills = [skill('user:lint', { mirrors: [{ provider: 'codex', dir: 'C:\\c\\lint', status: 'kept' }] })];
-    await changed();
-    await click('skill-copy-replace-user-lint');
-    expect(api.resolveMirror.mock.calls.slice(2)).toEqual([['user:lint', 'codex', 'overwrite']]);
     await click('skill-editor-cancel');
+  });
+
+  it('writes over one kept copy at a time, and says what that deletes', async () => {
+    const codex = { provider: 'codex', dir: 'C:\\c\\lint', status: 'kept' } as const;
+    const gemini = { provider: 'gemini', dir: 'C:\\a\\lint', status: 'kept' } as const;
+    skills = [skill('user:lint', { mirrors: [codex, gemini] })];
+    await changed();
+    await click('skill-row-user-lint');
+    q('skill-look-kept-user-lint').focus();
+    await click('skill-look-kept-user-lint');
+    expect(q('skill-look').textContent).toContain('deletes the changes in the copy for good');
+    expect(['C:\\c\\lint', 'C:\\a\\lint'].every((dir) => q('skill-look').textContent!.includes(dir))).toBe(true);
+    expect(await axeViolations(q('skill-look'))).toEqual([]);
+    await click('skill-copy-overwrite-user-lint-codex');
+    expect(api.resolveMirror.mock.calls).toEqual([['user:lint', 'codex', 'overwrite']]);
+    skills = [skill('user:lint', { mirrors: [gemini] })];
+    await act(async () => { (document.activeElement as HTMLElement).blur(); });
+    await changed();
+    expect([q('skill-copy-overwrite-user-lint-codex'), document.activeElement]).toEqual([null, q('skill-look')]);
+    await click('skill-look-close');
+    expect(document.activeElement).toBe(q('skill-look-kept-user-lint'));
+    await click('skill-editor-cancel');
+  });
+
+  it('keeps the focus and what was typed in the editor a copy is settled from', async () => {
+    await click('skill-row-user-lint');
+    await typeInto(field('text'), 'MY LONG EDIT');
+    q('skill-look-copy-user-lint').focus();
+    await click('skill-look-copy-user-lint');
+    await click('skill-copy-keep-user-lint-codex');
+    skills = [skill('user:lint', { mirrors: [{ provider: 'codex', dir: 'C:\\a\\lint', status: 'kept' }] })];
+    await changed();
+    expect([q('skill-look'), document.activeElement]).toEqual([null, q('skill-editor')]);
+    // A row under the editor opens nothing over what is typed.
+    await click('skill-row-user-lint');
+    expect(field('text').value).toBe('MY LONG EDIT');
+  });
+
+  it('says which copy could not be made after a skill was saved, added or turned on', async () => {
+    const failed = [{ provider: 'codex', dir: 'x', status: 'missing' }] as const;
+    api.save.mockImplementation(async (ref: string) => ({ ok: true, entry: skill(ref, { mirrors: [...failed] }) }));
+    const said = (n: string) => expect(toasts()).toContain(`The copy of this skill for Codex could not be saved. Open the skill to try again.${n}`);
+    await click('skill-row-user-lint');
+    await click('skill-editor-save');
+    said('');
+    await click('starter-add-bug-report');
+    said('×2');
+    skills = [skill('project:p:deploy', { mirrors: [...failed] })];
+    await changed();
+    skills = [skill('project:p:deploy', { enabled: false, mirrors: [...failed] })];
+    await changed();
+    await menuOf('project-p-deploy');
+    skills = [skill('project:p:deploy', { mirrors: [...failed] })];
+    await click('skill-menu-enabled');
+    said('×3');
+  });
+
+  it('adds every ready skill that was pressed while another is still being written', async () => {
+    const answers: Array<() => void> = [];
+    api.save.mockImplementation((ref: string) => new Promise((resolve) => { answers.push(() => resolve({ ok: true, entry: skill(ref) })); }));
+    await click('starter-add-bug-report');
+    await click('starter-add-commit-message');
+    expect(api.save.mock.calls.map(([ref]) => ref)).toEqual(['user:bug-report', 'user:commit-message']);
+    expect(['bug-report', 'commit-message', 'test-design'].map((id) => q(`starter-add-${id}`).getAttribute('aria-busy'))).toEqual(['true', 'true', null]);
+    await act(async () => { for (const answer of answers) answer(); });
+    expect(q('starter-add-commit-message').getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('offers a ready skill beside another skill of that name, and not beside its own with other words', async () => {
+    const { starterSkill } = await load('starterGallery/content/skills');
+    const { text } = starterSkill('commit-message');
+    skills = [skill('user:commit-message', { description: 'My very own thing' }), skill('user:bug-report', { description: 'Mine' })];
+    texts = { 'user:commit-message': '---\nname: commit-message\ndescription: My very own thing\n---\nOther.\n', 'user:bug-report': starterSkill('bug-report').text.replace(/^description: .*$/m, 'description: Mine') };
+    await changed();
+    expect([q('starter-commit-message') !== null, q('starter-bug-report')]).toEqual([true, null]);
+    expect(q('skill-row-user-commit-message').textContent).toContain('commit-messageMy very own thing');
+    await click('starter-add-commit-message');
+    expect(api.save).toHaveBeenCalledWith('user:commit-message-2', text.replace('name: commit-message', 'name: commit-message-2'), null);
+  });
+
+  it('calls a duplicate and the version for the project like the ready skill they are made of', async () => {
+    const { description } = (await load('starterGallery/content/skills')).starterSkill('bug-report');
+    const path = 'C:\\p\\.claude\\skills\\bug-report-p\\SKILL.md';
+    skills = [skill('user:bug-report', { description }), skill('user:bug-report-2', { description }), skill('user:bug-report-js', { description }), skill('project:p:bug-report-p', { description, path })];
+    await changed();
+    const titles = [...document.querySelectorAll('[data-testid^="skill-row-"] .ui-item-title')].map((el) => el.textContent);
+    expect(titles).toEqual(['Bug report', 'Bug report', 'Bug report 2', 'bug-report-js']);
+    await click('skill-row-project-p-bug-report-p');
+    expect(q('skill-editor-title').textContent).toBe('Bug report (This project)');
+    await click('skill-editor-cancel');
+    // The project has its version: nothing is made a second time.
+    expect(await menuOf('user-bug-report')).toEqual(['duplicate', 'version', 'enabled', 'reveal', 'remove']);
+    await click('skill-menu-version');
+    expect([q('skill-editor-title').textContent, api.overrideForProject.mock.calls]).toEqual(['Bug report (This project)', []]);
+  });
+
+  it('gives the focus to the next row when a skill is deleted, and to the button when it was the last', async () => {
+    for (const [slug, next] of [['project-p-deploy', 'skill-row-user-lint'], ['user-lint', 'skill-new']]) {
+      q(`skill-menu-${slug}`).focus();
+      await menuOf(slug);
+      await click('skill-menu-remove');
+      await click('confirm-ok');
+      skills = skills.filter(({ skillRef }) => skillRef.replaceAll(':', '-') !== slug);
+      await changed();
+      expect(document.activeElement).toBe(q(next));
+    }
   });
 
   it('asks once about a copy two providers read, and is back at the row when it is settled', async () => {
@@ -197,13 +303,43 @@ describe('the skills page', () => {
     await click('skill-editor-save');
     expect([api.save.mock.calls.length, document.activeElement]).toEqual([0, q('skill-editor-name')]);
     await typeInto(field('skill-editor-name'), 'Łódź: testy!');
-    expect(q('skill-editor').textContent).toContain('lodz-testy');
+    expect(q('skill-editor').textContent).toContain('Agents will see it as: lodz-testy');
     await click('skill-editor-save');
     expect([api.save.mock.calls.length, document.activeElement]).toEqual([0, q('skill-editor-text')]);
     await typeInto(field('skill-editor-text'), '# Tests\n\nUse when: testing\n\nRun it.');
     await click('skill-editor-save');
     expect(api.save).toHaveBeenCalledWith('user:lodz-testy', '---\nname: lodz-testy\ndescription: "Use when: testing"\n---\n\n# Tests\n\nUse when: testing\n\nRun it.\n', null);
     expect(q('skill-editor')).toBeNull();
+  });
+
+  it('finds a free name for one without a letter agents can read', async () => {
+    skills = [skill('user:skill')];
+    await changed();
+    await click('skill-new');
+    await typeInto(field('skill-editor-name'), 'Проверка кода');
+    expect(q('skill-editor').textContent).toContain('Agents will see it as: skill-2');
+    await typeInto(field('skill-editor-text'), 'Read the changes.');
+    await click('skill-editor-save');
+    expect(api.save.mock.calls[0][0]).toBe('user:skill-2');
+  });
+
+  it('opens what was written in plain words as those words, and describes the skill anew', async () => {
+    texts = { 'user:lint': '---\nname: lint\ndescription: "Look at the tests."\n---\n\nLook at the tests.\n\nThen the rest.\n' };
+    await click('skill-row-user-lint');
+    expect([field('skill-editor-text').value, q('text')]).toEqual(['Look at the tests.\n\nThen the rest.', null]);
+    expect(await axeViolations(q('skill-editor'))).toEqual([]);
+    await typeInto(field('skill-editor-text'), 'Look at the names.\n\nThen the rest.');
+    await click('skill-editor-file');
+    const file = '---\nname: lint\ndescription: "Look at the names."\n---\n\nLook at the names.\n\nThen the rest.\n';
+    expect([field('text').value, q('skill-editor-text'), document.activeElement]).toEqual([file, null, q('skill-editor')]);
+    await click('skill-editor-save');
+    expect(api.save).toHaveBeenCalledWith('user:lint', file, 'lint#1');
+    // A duplicate begins with the same words.
+    await menuOf('user-lint');
+    await click('skill-menu-duplicate');
+    expect(field('skill-editor-text').value).toBe('Look at the tests.\n\nThen the rest.');
+    await click('skill-editor-save');
+    expect(api.save).toHaveBeenLastCalledWith('user:lint-2', texts['user:lint'].replace('name: lint', 'name: lint-2'), null);
   });
 
   it('keeps the editor open while it loads the file again behind another page', async () => {

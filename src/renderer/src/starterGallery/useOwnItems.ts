@@ -1,9 +1,8 @@
 /** What the user already has of what the gallery offers, in step with the app. */
 import { useEffect, useState } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
-import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import type { SkillEntry } from '../../../shared/skills';
-import { agentName } from '../catalog/agentForm';
+import { bodyOf } from '../catalog/skillsView';
 import { STARTER_SKILLS } from './content/skills';
 import type { StarterSkill } from './types';
 
@@ -18,18 +17,36 @@ export interface OwnItems {
 
 const maybeOurs = (entry: SkillEntry): boolean => STARTER_SKILLS.some((item) => item.id === entry.name);
 
-/** For the same thing, whatever its name, or one of the user under the name of the ready one, whatever they changed in it. */
-const isMadeOf = (item: StarterSkill, { scope, name, description }: SkillEntry): boolean => description === item.description || (scope === 'user' && name === item.id);
+/** Their instructions of a skill under the name of a ready one, with what they were read of; `null` when they cannot be read. */
+type OwnTexts = Readonly<Record<string, { hash: string; body: string | null }>>;
 
-/** The ready skills the user does not have yet, on or off. No agent is told about one that a link leads out of its project. */
-export const readySkills = (skills: readonly SkillEntry[]): StarterSkill[] => {
+/**
+ * The ready skills the user does not have yet, on or off: neither the same thing under any name, nor one with other words in
+ * its head. What only has the name of a ready one is another skill. No agent is told about one that a link leads out of its project.
+ */
+export function useReadySkills(skills: readonly SkillEntry[]): StarterSkill[] {
   const own = skills.filter(({ problems }) => problems.every(({ code }) => code !== 'leadsOutside'));
-  return STARTER_SKILLS.filter((item) => !own.some((entry) => isMadeOf(item, entry)));
-};
-
-/** The ready skill this one still is by its name and its description, which are for the agent and in English. */
-export const starterOf = (entry: SkillEntry): StarterSkill | undefined =>
-  STARTER_SKILLS.find((item) => item.id === entry.name && item.description === entry.description);
+  const isSame = (item: StarterSkill) => own.some(({ description }) => description === item.description);
+  const namesakes = own.filter(({ scope, name }) => scope === 'user' && STARTER_SKILLS.some((item) => item.id === name && !isSame(item)));
+  const [texts, setTexts] = useState<OwnTexts>({});
+  useEffect(() => {
+    let isLive = true;
+    for (const { skillRef, hash } of namesakes) {
+      if (texts[skillRef]?.hash === hash) continue;
+      const note = (body: string | null) => { if (isLive) setTexts((now) => ({ ...now, [skillRef]: { hash, body } })); };
+      window.mc.skills.read(skillRef).then((file) => note(file.ok ? bodyOf(file.text) : null), () => note(null));
+    }
+    return () => { isLive = false; };
+  }, [namesakes.map(({ skillRef, hash }) => `${skillRef} ${hash}`).join()]);
+  return STARTER_SKILLS.filter((item) => {
+    if (isSame(item)) return false;
+    const namesake = namesakes.find(({ name }) => name === item.id);
+    if (!namesake) return true;
+    const read = texts[namesake.skillRef];
+    // Until it was read it may be the same.
+    return read?.hash === namesake.hash && read.body !== bodyOf(item.text);
+  });
+}
 
 async function readSkills(projectId: string | null): Promise<Pick<OwnItems, 'skills' | 'skillTexts'>> {
   const skills = await window.mc.skills.list(projectId ?? undefined);
@@ -75,11 +92,3 @@ export function neededSkill(item: StarterSkill, own: OwnItems): NeededSkill {
   if (!entry.enabled) return 'disabled';
   return own.skillTexts.some((skill) => skill.entry === entry && skill.text.trim() === item.text.trim()) ? 'same' : 'own';
 }
-
-/** The providers an agent may run on: those the user turned on that have an Agent mode. */
-export const agentProviders = (agents: readonly AgentEntry[]): string[] => agents
-  .filter(({ scope }) => scope === 'builtin').map(agentName)
-  .filter((id) => PROVIDER_REGISTRY.every((p) => p.id !== id || p.agentTransport));
-
-/** Those of `providers` for which unimux copies the skills, because they do not read the Claude folder. */
-export const copyProviders = (providers: readonly string[]): string[] => providers.filter((id) => PROVIDER_REGISTRY.some((p) => p.id === id && p.copiesSkills));
