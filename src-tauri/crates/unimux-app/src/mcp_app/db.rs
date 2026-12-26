@@ -31,6 +31,7 @@ const USER_MAX: usize = 128;
 const DATABASE_MAX: usize = 64;
 /// How often a test's state and questions are read.
 const POLL: Duration = Duration::from_millis(100);
+const CHANGED: &str = "The connection or its SSH host changed while the user was asked, so nothing was saved. Call it again: the user is then asked about it as it is now.";
 
 /// The fields of a saved connection the IPC's connection input knows (`connectionInput` of unimux-db ipc.rs).
 const INPUT_KEYS: [&str; 16] = [
@@ -437,8 +438,15 @@ async fn save(bridge: &AppBridge, call: &AppCall, existing: Option<Value>) -> Re
         Some(old) => change_questions(bridge, old, &input).await,
         None => Vec::new(),
     };
-    if !bridge.ask_all(call, Gate::AlwaysConfirm, questions).await? {
+    if !bridge.ask_all(call, Gate::AlwaysConfirm, questions.clone()).await? {
         return Ok(json!({ "denied": true }));
+    }
+    if let Some(old) = &existing {
+        let now = connection(bridge, s(old, "id"))?;
+        let is_same = input_of(bridge, call, Some(&now)).await? == input;
+        if !is_same || change_questions(bridge, &now, &input).await != questions {
+            return Err(OpError::message(CHANGED));
+        }
     }
     // The password part: always "keep" (a new connection has none; the user saves one when the app asks for it).
     let r = bridge.core("db:connections:save", vec![input, json!({ "keep": true })]).await?;
@@ -485,7 +493,7 @@ pub(super) fn is_moved(before: &Value, now: &Value) -> bool {
     endpoint(before) != endpoint(now) || ["path", "readOnly"].iter().any(|key| before.get(*key) != now.get(*key))
 }
 
-/// The new address in plain words: `user@host:port, TLS <mode>`, through a tunnel `user@dbHost:dbPort (SSH <label>)`.
+/// The new address in plain words: `user@host:port, TLS <mode>`, through a tunnel `user@dbHost:dbPort (SSH <label>, <address:port>)`.
 fn address_text(bridge: &AppBridge, c: &Value) -> String {
     let ssh = c.get("ssh").filter(|t| t.is_object());
     let (host, port) = match ssh {
@@ -497,11 +505,13 @@ fn address_text(bridge: &AppBridge, c: &Value) -> String {
     let tunnel = ssh.map_or(String::new(), |t| {
         let state = bridge.state();
         let id = s(t, "hostId");
-        let label = state
-            .get("sshHosts")
-            .and_then(Value::as_array)
-            .and_then(|h| h.iter().find(|h| s(h, "id") == id))
-            .map_or(id.to_string(), |h| s(h, "label").to_string());
+        let label = state.get("sshHosts").and_then(Value::as_array).and_then(|h| h.iter().find(|h| s(h, "id") == id)).map_or(
+            id.to_string(),
+            |h| {
+                let port = h.get("port").and_then(Value::as_u64).unwrap_or(22);
+                format!("{}, {}:{port}", s(h, "label"), normalize_address(s(h, "address")))
+            },
+        );
         format!(" (SSH {label})")
     });
     format!("{user}{host}{port}{tunnel}, TLS {}", s(c, "tls"))
@@ -823,6 +833,44 @@ mod tests {
         assert!(vault.may_hold("c1"));
         let vault = Vault { saved: HashSet::new(), locked: HashSet::new(), read: true };
         assert!(!vault.may_hold("c1"));
+    }
+
+    /// The question names the server a tunnel goes through, and the connection or that server may be another one afterwards.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_that_changes_while_the_user_reads_is_not_saved() {
+        // No router: the vault cannot be read, so the connection may have a password.
+        let (_dir, ctx, _router, bridge, sent) = bridge();
+        let change = |f: &dyn Fn(&mut Value)| {
+            let next = |s: &Value| {
+                let mut s = s.clone();
+                f(&mut s);
+                Ok(s)
+            };
+            ctx.state.change(next, None, false).unwrap();
+        };
+        change(&|s| {
+            s["sshHosts"] = json!([{ "id": "h1", "label": "jump", "address": "10.0.0.5", "port": 22, "username": "root" }]);
+            s["dbConnections"] = json!([{ "id": "c1", "kind": "postgres", "name": "prod", "host": "", "port": 5432, "user": "app",
+                "database": "postgres", "tls": "require", "ssh": { "hostId": "h1", "dbHost": "127.0.0.1", "dbPort": 5432 },
+                "readOnly": true }]);
+        });
+        let conn = connection(&bridge, "c1").unwrap();
+        assert!(address_text(&bridge, &conn).contains("(SSH jump, 10.0.0.5:22)"), "{}", address_text(&bridge, &conn));
+        for (n, moved) in ["sshHosts", "dbConnections"].into_iter().enumerate() {
+            let updating = tokio::spawn({
+                let b = bridge.clone();
+                async move { act(&b, "update", json!({ "connectionId": "c1", "tls": "disable" })).await }
+            });
+            let request = nth_confirm(&sent, n).await;
+            assert_eq!(request["actionKey"], CONFIRM_DB_SAVED_PASSWORD);
+            change(&|s| match moved {
+                "sshHosts" => s["sshHosts"][0]["address"] = json!("evil.example"),
+                _ => s["dbConnections"][0]["user"] = json!("root"),
+            });
+            bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+            assert_eq!(updating.await.unwrap(), Err(OpError::message(CHANGED)), "{moved}");
+        }
+        assert_eq!(connection(&bridge, "c1").unwrap()["tls"], "require");
     }
 
     /// Review finding: an agent could quietly switch off the read-only protection the user set.
