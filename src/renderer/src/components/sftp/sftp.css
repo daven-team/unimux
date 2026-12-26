@@ -1,29 +1,29 @@
-/* The SFTP view: two panes of files and the transfer queue. Controls are the primitives of ui/. */
-.sftp-host { flex: 1; min-width: 0; min-height: 0; display: flex; }
+/* The SFTP tab: two sides of files and the list of transfers. Controls are the primitives of ui/. */
 .sftp-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface-page); container: sftp-view / inline-size; }
-.sftp-nav { padding: var(--space-5) var(--space-5) 0; }
-.sftp-panes { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--cell-gap); min-height: 200px; padding: var(--space-5); }
-.sftp-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); container: sftp-pane / inline-size; }
-/* One line in every width: the title shrinks with an ellipsis, the filter shrinks, narrow panes drop texts (below). */
-.sftp-pane-head { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--panel-head-h); padding: var(--space-3) var(--space-4) 0 var(--space-5); }
+.sftp-panes { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 200px; }
+.sftp-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: sftp-pane / inline-size; }
+.sftp-pane + .sftp-pane { border-left: 1px solid var(--border-subtle); }
+/* One side at a time: both lie on the same place, so the one that is away keeps its rows and how far they are scrolled. */
+.sftp-panes.single { grid-template-columns: minmax(0, 1fr); }
+.sftp-panes.single > .sftp-pane.sftp-pane { grid-area: 1 / 1; border-left: 0; }
+.sftp-pane.away { visibility: hidden; }
+.sftp-pane-head { display: flex; flex: none; align-items: center; gap: var(--space-4); box-sizing: border-box; min-width: 0; min-height: calc(var(--head-h) + 2 * var(--space-3)); padding: 0 var(--space-4) 0 var(--space-6); }
 .sftp-pane-head > .grow { flex: 1; min-width: 0; }
-.sftp-pane-head > .ui-button { flex: none; }
-.sftp-title { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); white-space: nowrap; }
-.sftp-title strong { font-weight: var(--weight-semibold); white-space: nowrap; }
-.ui-button.sftp-host-chip { flex: 0 1 auto; margin-left: calc(-1 * var(--space-4)); padding: 0 var(--space-4); }
-.sftp-host-chip > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); }
-.sftp-host-chip strong, .sftp-host-chip .sftp-host-address { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sftp-host-chip strong { color: var(--text-primary); }
+.sftp-title { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-3); min-width: 0; max-width: 40%; margin: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); white-space: nowrap; }
+.sftp-title:has(+ .grow) { max-width: none; }
+.sftp-title-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sftp-title > .ui-badge { flex: none; }
+.sftp-switch { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-3); min-width: 0; }
+.sftp-switch.over { border-radius: var(--radius-sm); outline: 1px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
 .sftp-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; background: var(--text-muted); }
 .sftp-dot.connected { background: var(--status-ok); }
 .sftp-dot.connecting { background: var(--status-working); }
 .sftp-dot.error { background: var(--status-danger); }
-.ui-search-field.sftp-filter { flex: 0 1 150px; width: auto; min-width: 72px; }
-.sftp-pathbar { display: flex; flex: none; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-3) var(--space-4); }
-.ui-button.sftp-refresh { flex: none; width: var(--control-h-sm); margin-left: var(--space-1); padding: 0; }
+.sftp-pathbar { display: flex; flex: 1; align-items: center; gap: var(--space-1); min-width: 0; }
+.ui-search-field.sftp-filter { flex: 1; width: auto; min-width: 0; margin: 0 var(--space-2); }
 
 /* The path as crumbs; its empty end turns it into a field (a text cursor, like the address bar of a file manager). */
-.sftp-crumbs { display: flex; flex: 1; align-items: center; gap: 1px; box-sizing: border-box; min-width: 0; height: var(--control-h-sm); margin-left: var(--space-2); padding: 0 var(--space-3); overflow: hidden; overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); white-space: nowrap; cursor: text; scrollbar-width: none; }
+.sftp-crumbs { display: flex; flex: 1; align-items: center; gap: 1px; box-sizing: border-box; min-width: 0; height: var(--control-h-sm); margin: 0 var(--space-2); padding: 0 var(--space-3); overflow: hidden; overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); white-space: nowrap; cursor: text; scrollbar-width: none; }
 .sftp-crumbs:hover { border-color: var(--text-muted); }
 .sftp-crumbs::-webkit-scrollbar { display: none; }
 /* Scrolled: the cut left end fades out (a mask: only its alpha counts). */
@@ -36,7 +36,7 @@
 .sftp-crumb > button[data-state='drop'] { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--accent-soft); color: var(--text-primary); }
 .sftp-crumb > button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-crumbs-rest { flex: 1 0 12px; align-self: stretch; }
-.sftp-path-edit { position: relative; flex: 1; min-width: 0; margin-left: var(--space-2); }
+.sftp-path-edit { position: relative; flex: 1; min-width: 0; margin: 0 var(--space-2); }
 .sftp-path-suggestions, .sftp-path-error { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; right: 0; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); }
 .sftp-path-suggestions { max-height: 260px; margin: 0; padding: var(--space-2); overflow-y: auto; list-style: none; }
 .sftp-path-suggestions li { display: flex; align-items: center; gap: var(--space-4); height: var(--control-h-md); padding: 0 var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); font-size: var(--text-sm); white-space: nowrap; cursor: pointer; }
@@ -46,18 +46,16 @@
 .sftp-path-error { padding: var(--space-4) var(--space-5); border-color: var(--status-danger); color: var(--status-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* ── the list ── */
-/* The column tracks live on .sftp-table, inside the pane container, so the @container rules below drop a column's track
-   together with its cells. */
-.sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px 60px; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px 60px 70px 52px; }
-/* 26px: ROW_HEIGHT in FilePane.tsx (the windowed list counts with it). */
-.sftp-row, .sftp-uprow { display: grid; grid-template-columns: var(--sftp-cols); align-items: center; gap: var(--space-3); box-sizing: border-box; height: 26px; padding: 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); cursor: default; user-select: none; }
-.sftp-row.sftp-columns { flex: none; height: var(--control-h-md); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
+.sftp-table { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* 26px: ROW_HEIGHT in FilePane.tsx (the windowed list counts with it). Its columns come from there too (fitColumns). */
+.sftp-row, .sftp-uprow { display: grid; align-items: center; box-sizing: border-box; height: 26px; padding: 0 var(--space-4) 0 var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); cursor: default; user-select: none; }
+.sftp-row.sftp-columns { flex: none; height: var(--control-h-md); border-bottom: 1px solid var(--border-subtle); }
 /* The button's own padding and border hang out of the column, so the titles line up with the values under them. */
-.sftp-columns > .ui-button { justify-content: flex-start; margin: 0 calc(-1 * var(--space-1) - 1px); padding: 0 var(--space-1); }
-.sftp-columns > .sftp-col-size { justify-content: flex-end; }
-.sftp-columns > [aria-sort='ascending'] > .ui-icon { transform: rotate(180deg); }
-.sftp-col { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sftp-columns > span { display: flex; min-width: 0; }
+.sftp-columns .ui-button { margin: 0 0 0 calc(-1 * var(--space-1) - 1px); padding: 0 var(--space-1); color: var(--text-muted); }
+.sftp-columns > .sftp-col-size { justify-content: flex-end; padding-right: calc(var(--space-4) - var(--space-1) - 1px); }
+.sftp-columns > [aria-sort='ascending'] .ui-icon { transform: rotate(180deg); }
+.sftp-col { box-sizing: border-box; min-width: 0; padding-right: var(--space-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sftp-col-size { font-variant-numeric: tabular-nums; text-align: right; }
 .sftp-col-mtime, .sftp-col-permissions { font-variant-numeric: tabular-nums; }
 .sftp-list .sftp-col-permissions { font-family: var(--font-mono); font-size: var(--text-xs); }
@@ -77,12 +75,18 @@
 .sftp-list .sftp-row.drop, .sftp-list .sftp-uprow.drop, .sftp-list.drop { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--accent-soft); }
 .sftp-uprow .sftp-name { color: var(--text-secondary); }
 .sftp-list .sftp-row.cut { opacity: .5; }
+.sftp-row-send { display: grid; place-items: center; }
+.sftp-row:not(:hover, .on) > .sftp-row-send { visibility: hidden; }
 /* A refresh in progress: the old rows stay, dimmed (no flash to an empty list). */
 .sftp-list.loading .sftp-row, .sftp-list.loading .sftp-uprow { opacity: .6; }
 /* The marquee (rubber band) of a drag over the list, in its content coordinates. */
 .sftp-marquee { position: absolute; z-index: 1; box-sizing: border-box; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); pointer-events: none; }
 .sftp-empty-list { padding: var(--space-8) var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); text-align: center; }
-.sftp-status { display: flex; flex: none; align-items: center; box-sizing: border-box; height: var(--control-h-sm); padding: 0 var(--space-5); overflow: hidden; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.sftp-foot { border-top: 1px solid var(--border-subtle); margin: 0; padding: 0 var(--space-4) 0 var(--space-6); }
+.sftp-transfers-toggle.active { color: var(--accent-text); }
+.sftp-transfers-toggle.failed { color: var(--status-danger); }
+.sftp-transfers-toggle > .ui-icon { transform: rotate(180deg); }
+.sftp-transfers-toggle[aria-expanded='true'] > .ui-icon { transform: none; }
 .sftp-error { color: var(--status-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* ── the remote pane before a listing: connect, questions, connecting, ended ── */
@@ -94,24 +98,11 @@
 .sftp-card { box-sizing: border-box; width: 100%; max-width: 440px; padding: var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-page); text-align: left; }
 .sftp-card .ssh-actions { justify-content: flex-start; }
 .sftp-prompt.danger .sftp-card { border-color: var(--status-danger); }
-/* "Wybierz host": in place of the whole remote pane, one column: the title row (the pane head's size, so it lines up with the
-   local pane), the search, the hosts as cards in a grid. */
 .sftp-picker { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.ui-search-field.sftp-picker-search { flex: none; width: auto; margin: var(--space-3) var(--space-5) var(--space-5); }
-.sftp-picker-list { display: flex; flex: 1; flex-direction: column; gap: var(--space-5); min-height: 0; padding: 0 var(--space-5) var(--space-5); overflow: auto; }
-.sftp-picker-group { display: flex; flex-direction: column; gap: var(--space-3); }
-.sftp-picker-group-name { color: var(--text-secondary); font-size: var(--text-xs); }
-.sftp-picker-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
-.sftp-picker-none { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-.sftp-picker-cards > button { display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-field); color: var(--text-primary); text-align: left; cursor: pointer; }
-.sftp-picker-cards > button:hover { background: var(--surface-track); }
-.sftp-picker-cards > button[aria-current='true'] { border-color: var(--accent); }
-.sftp-picker-cards > button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.sftp-host-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-h-lg); height: var(--control-h-lg); border-radius: var(--radius-sm); background: var(--surface-card); color: var(--text-secondary); }
-.sftp-host-text { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.sftp-host-label, .sftp-host-address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sftp-host-label { font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.sftp-host-address { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.ui-search-field.sftp-picker-search { flex: none; width: auto; margin: 0 var(--space-5) var(--space-4); }
+.sftp-picker-list { flex: 0 1 auto; min-height: 0; padding: 0 var(--space-4) var(--space-4); overflow: auto; }
+.sftp-picker-group-name { padding: var(--space-4) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.sftp-picker-none { margin: 0; padding: 0 var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
 
 /* ── the transfer queue: a flex basis only, so a short window shrinks it (down to 110px) and the panes keep 200px ── */
 .sftp-transfers { position: relative; display: flex; flex: 0 1 var(--sftp-transfers-height, 220px); flex-direction: column; min-height: 110px; border-top: 1px solid var(--border-subtle); background: var(--surface-card); }
@@ -165,40 +156,12 @@
 .sftp-perms-progress, .sftp-perms-result { display: flex; flex-direction: column; gap: var(--space-3); color: var(--text-secondary); }
 .sftp-perms-errors { max-height: 160px; margin: 0; padding: 0 0 0 var(--space-6); overflow: auto; }
 
-/* A pane with room to spare shows the whole column titles. */
-@container sftp-pane (min-width: 520px) {
-  .sftp-table { --sftp-cols: minmax(96px, 1fr) 128px 60px 72px; }
-}
-@container sftp-pane (min-width: 640px) {
-  .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 128px 60px 72px 96px 76px; }
-}
-/* Narrow panes drop the less important columns, track and cells together (the pane is the container). A remote pane of
-   about 470 px shows every column; Owner goes first, then Kind, then Permissions; the date goes last. */
-@container sftp-pane (max-width: 469px) {
-  .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px 60px 70px; }
-  .sftp-pane.wide .sftp-col-owner { display: none; }
-}
-@container sftp-pane (max-width: 411px) {
-  .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px 70px; }
-  .sftp-pane.wide .sftp-col-kind { display: none; }
-}
-@container sftp-pane (max-width: 345px) {
-  .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px; }
-  .sftp-pane.wide .sftp-col-permissions { display: none; }
-}
-@container sftp-pane (max-width: 335px) {
-  .sftp-pane-local .sftp-table { --sftp-cols: minmax(96px, 1fr) 92px 54px; }
-  .sftp-pane-local .sftp-col-kind { display: none; }
-}
-@container sftp-pane (max-width: 270px) {
-  .sftp-pane .sftp-table, .sftp-pane.wide .sftp-table { --sftp-cols: minmax(96px, 1fr) 54px; }
-  .sftp-pane .sftp-col-mtime { display: none; }
-}
-/* Narrow pane heads: the address of the host chip goes (it stays in the tooltip). */
-@container sftp-pane (max-width: 520px) {
-  .sftp-host-chip .sftp-host-address { display: none; }
+/* No room for the switch beside the path: the path takes a row of its own. */
+@container sftp-pane (max-width: 460px) {
+  .sftp-pane-head:has(> .sftp-switch) { flex-wrap: wrap; row-gap: 0; }
+  .sftp-switch { flex: 1 0 100%; min-height: calc(var(--control-h-md) + var(--space-3)); }
+  .sftp-switch ~ .sftp-pathbar { padding-bottom: var(--space-3); }
 }
 @container sftp-view (max-width: 640px) {
-  .sftp-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .sftp-transfer-bytes, .sftp-transfer-speed { display: none; }
 }

@@ -35,8 +35,8 @@ export const RIGHT_DETAILS: Record<RightDetailKind, RightDetailEntry> = {
   dbValue: { load: () => import('../components/db/ValueDetail'), canGrow: true },
   dbConnection: { load: () => import('../components/db/DbConnectionDetail') },
   redisKey: { canGrow: true },
-  sshHost: {},
-  sshKey: {},
-  sshIdentity: {},
-  sshKnownHosts: {},
+  sshHost: { load: () => import('../components/ssh/HostForms').then((m) => ({ default: m.HostDetail })) },
+  sshKey: { load: () => import('../components/ssh/KeyDetail').then((m) => ({ default: m.KeyDetail })) },
+  sshIdentity: { load: () => import('../components/ssh/IdentityForms').then((m) => ({ default: m.IdentityDetail })) },
+  sshKnownHosts: { load: () => import('../components/ssh/KnownHostsDetail').then((m) => ({ default: m.KnownHostsDetail })) },
 };

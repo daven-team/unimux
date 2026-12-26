@@ -5,7 +5,7 @@ import {
   hostsUsingIdentity, identitiesUsingKey, identityCredential, identityCredentialText, identityFormDirty, identityToDraft, matchIdentities,
   removeKeyQuestion, removeSshIdentity, upsertSshIdentity, validateIdentityDraft, type SshIdentity,
 } from '../src/shared/sshIdentity';
-import { cardKeyConnects, ctrlPick, detailKey, hostCardDetail, liveDetail, paneDetail, sectionForDetail } from '../src/shared/sshView';
+import { ctrlPick } from '../src/shared/sshView';
 import { addSshHost, defaultState } from '../src/shared/state';
 import type { AppState } from '../src/shared/types';
 
@@ -128,8 +128,8 @@ describe('host form with an identity', () => {
   });
 });
 
-describe('host cards and the keychain pane', () => {
-  it('picks one card with a plain click and starts a Ctrl+click selection from it', () => {
+describe('picking hosts', () => {
+  it('picks one host with a plain click and starts a Ctrl+click selection from it', () => {
     const shown = ['a', 'b', 'c', 'z'];
     expect(ctrlPick([], 'a', 'b', shown)).toEqual({ selected: ['a', 'b'], picked: 'b' });
     expect(ctrlPick([], null, 'b', shown)).toEqual({ selected: ['b'], picked: 'b' });
@@ -137,36 +137,15 @@ describe('host cards and the keychain pane', () => {
     expect(ctrlPick(['a'], 'z', 'b', shown)).toEqual({ selected: ['a', 'b'], picked: 'b' });
   });
 
-  it('never starts a selection from a hidden pick and drops the pick of a card Ctrl+clicked out of the selection', () => {
-    // Click A, search A away, Ctrl+click B: only B ("Otwórz jako siatkę" never counts a host that is not shown).
+  it('never starts a selection from a hidden pick and drops the pick of a host Ctrl+clicked out of the selection', () => {
+    // Click A, search A away, Ctrl+click B: only B ("Otwórz siatkę" never counts a host that is not shown).
     expect(ctrlPick([], 'a', 'b', ['b', 'c'])).toEqual({ selected: ['b'], picked: 'b' });
-    // A card in a folded group is not shown either.
+    // A host in a folded group is not shown either.
     expect(ctrlPick([], 'a', 'b', [])).toEqual({ selected: ['b'], picked: 'b' });
     // Ctrl+click A again in [A, C]: A leaves the selection and is not picked (it would look selected).
     expect(ctrlPick(['a', 'c'], 'a', 'a', ['a', 'c'])).toEqual({ selected: ['c'], picked: null });
     expect(ctrlPick(['a', 'c'], 'z', 'c', ['a', 'c', 'z'])).toEqual({ selected: ['a'], picked: null });
     // After "Wyczyść zaznaczenie" (the pick is cleared with it) a Ctrl+click starts afresh.
     expect(ctrlPick([], null, 'c', ['a', 'b', 'c'])).toEqual({ selected: ['c'], picked: 'c' });
-  });
-
-  it('shows "ssh, user, tags" under the label and connects on a plain Enter only', () => {
-    expect(hostCardDetail(host(1, { tags: ['hetzner', 'prod'] }))).toBe('ssh, deploy, hetzner, prod');
-    expect(hostCardDetail(host(1))).toBe('ssh, deploy');
-    const key = (k: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
-    expect(cardKeyConnects(key('Enter'))).toBe(true);
-    expect(cardKeyConnects(key('Enter', { ctrlKey: true }))).toBe(false);
-    expect(cardKeyConnects(key('Enter', { shiftKey: true }))).toBe(false);
-    expect(cardKeyConnects(key(' '))).toBe(false);
-  });
-
-  it('keys, sections and forgets identity panes like key panes', () => {
-    expect(detailKey({ kind: 'identity' })).toBe('identity:new');
-    expect(detailKey({ kind: 'identity', identityId: ID(101) })).toBe(`identity:${ID(101)}`);
-    expect(sectionForDetail({ kind: 'identity' })).toBe('keys');
-    expect(paneDetail('keys', { kind: 'identity' })).toEqual({ kind: 'identity' });
-    expect(paneDetail('hosts', { kind: 'identity' })).toBeNull();
-    expect(liveDetail({ kind: 'identity', identityId: ID(101) }, [], [], [ID(101)])).toEqual({ kind: 'identity', identityId: ID(101) });
-    expect(liveDetail({ kind: 'identity', identityId: ID(101) }, [], [])).toBeNull();
-    expect(liveDetail({ kind: 'identity' }, [], [])).toEqual({ kind: 'identity' });
   });
 });

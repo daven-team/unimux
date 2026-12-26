@@ -87,7 +87,7 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'grid.new': if (project) setUi({ modal: { kind: 'grid', projectId: project.id } }); break;
     case 'conversations.search': setUi((ui) => ({ modal: ui.modal?.kind === 'conversations' ? null : { kind: 'conversations' } })); break;
     case 'history.open': if (project) setUi({ modal: { kind: 'history', projectId: project.id } }); break;
-    // The tab in front, whatever its kind: with a file or the SSH view in front this never closes the grid behind it.
+    // The tab in front, whatever its kind: with a file or SFTP in front this never closes the grid behind it.
     case 'tab.close': closeFrontTab(); break;
     // 1.3.0: the Library is a tab of the right panel; the notes key opens it on the notes (or closes it there).
     case 'library.toggle': showLibrary(null, true); break;

@@ -1,0 +1,2 @@
+.ssh-host-icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); color: var(--text-primary); }
+.ssh-host-icon.uncolored { background: var(--surface-track); color: var(--text-secondary); }

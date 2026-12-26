@@ -7,7 +7,7 @@
 .ui-popover.shell-mode-intro { width: 300px; padding: 0; }
 .shell-mode-intro .ui-callout { border-radius: var(--radius-lg); }
 
-/* SH-1.2: the Agent workspace and the rail views fill the main area like Settings and the SSH view; App.tsx sets their
+/* SH-1.2: the Agent workspace and the rail views fill the main area like Settings and SFTP; App.tsx sets their
    display (flex while in front, none while hidden), so the Agent workspace keeps its state in the background. */
 .shell-agent-workspace, .shell-rail-view-host { flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .shell-rail-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--surface-page); }

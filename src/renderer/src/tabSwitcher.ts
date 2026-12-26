@@ -5,7 +5,8 @@
 import { create } from 'zustand';
 import { mruOrder, stepIndex, switchHeld, touchMru, type HeldModifiers } from '../../shared/tabMru';
 import { useFileStore } from './files';
-import { useSshStore } from './sshStore';
+import { useForms } from './shell/formStore';
+import { useSftpStore } from './sftpStore';
 import { useStore } from './store';
 import { activateWorkspaceKey, currentStrip, frontKey } from './workspaceStrip';
 
@@ -38,7 +39,7 @@ export function startTabTracking(): () => void {
   if (tracking) return () => undefined;
   tracking = true;
   record();
-  const unsubs = [useStore.subscribe(record), useFileStore.subscribe(record), useSshStore.subscribe(record)];
+  const unsubs = [useStore.subscribe(record), useFileStore.subscribe(record), useSftpStore.subscribe(record), useForms.subscribe(record)];
   return () => { tracking = false; unsubs.forEach((u) => u()); };
 }
 
@@ -75,7 +76,7 @@ export function stepTabSwitch(dir: 1 | -1, keys: { ctrlKey: boolean; altKey: boo
   }
   const { shown, active } = currentStrip();
   const order = mruOrder(mru, shown, active);
-  // With the SSH view in front no tab of the strip is: the first step goes to the most recent tab itself.
+  // With a page in front no tab of the strip is: the first step goes to the most recent tab itself.
   const base = active && order[0] === active ? 1 : 0;
   if (order.length <= base) return;
   const first = dir === 1 ? base % order.length : order.length - 1;

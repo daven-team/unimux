@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99 } from '../src/shared/remoteCwd';
 import type { TransferItem } from '../src/shared/sftp';
 import {
-  canRetry, cardStep, clickSelect, deleteNames, DRIVES, dropRequest, EMPTY_HISTORY, EMPTY_SELECTION, filterEntries, forgetRemotePlace, formatBytes, goBack, goForward,
-  kindLabel, liveSelection, localBasename, localCrumbs, localJoin, localParent, MAX_REMOTE_PLACES, mergeSnapshot, moveSelect, normalizeSftpPlaces,
-  outsideFolder, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, sortEntries, toggleSort,
+  canRetry, clickSelect, deleteNames, DRIVES, dropRequest, EMPTY_HISTORY, EMPTY_SELECTION, filterEntries, fitColumns, forgetRemotePlace, formatBytes, goBack, goForward,
+  itemsText, kindLabel, liveSelection, localBasename, localCrumbs, localJoin, localParent, MAX_REMOTE_PLACES, mergeSnapshot, moveSelect, normalizeSftpPlaces,
+  outsideFolder, parseColumns, percentOf, resolveDrop, pushHistory, reenqueueRequest, rememberLocalPath, rememberRemotePath, remoteCrumbs, selectAll, selectedText, sortEntries, toggleColumn, toggleSort, transfersText,
   validLocalPath, type PaneEntry,
 } from '../src/shared/sftpView';
 import { addSshHost, defaultState, normalizeState, removeSshHost } from '../src/shared/state';
@@ -112,41 +112,44 @@ describe('selection', () => {
   });
 });
 
-describe('host picker cards', () => {
-  // Two groups: three cards in a row of a 3-column grid and one more below, then a group heading and two cards.
-  const box = (left: number, top: number) => ({ left, top, width: 200, height: 48 });
-  const cards = [box(0, 0), box(206, 0), box(412, 0), box(0, 54), box(0, 140), box(206, 140)];
-
-  it('goes by rows with Up and Down, to the nearest card of the next row (also of the next group)', () => {
-    expect(cardStep(cards, 1, 'ArrowDown')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowDown')).toBe(4);
-    expect(cardStep(cards, 2, 'ArrowDown')).toBe(3);
-    expect(cardStep(cards, 5, 'ArrowUp')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowUp')).toBe(0);
-    expect(cardStep(cards, 4, 'ArrowDown')).toBeNull();
+describe('columns', () => {
+  const names = (extra: Parameters<typeof fitColumns>[0], width: number) => fitColumns(extra, width).columns;
+  it('shows name, date and size, and the others only when chosen', () => {
+    expect(names([], 600)).toEqual(['name', 'mtime', 'size']);
+    expect(names(['owner', 'kind'], 600)).toEqual(['name', 'mtime', 'size', 'kind', 'owner']);
+    expect(fitColumns([], 600).tracks).toBe('minmax(0, 1fr) 112px 68px');
   });
-
-  it('goes by one card with Left and Right, stopping at the ends', () => {
-    expect(cardStep(cards, 0, 'ArrowRight')).toBe(1);
-    expect(cardStep(cards, 2, 'ArrowRight')).toBe(3);
-    expect(cardStep(cards, 3, 'ArrowLeft')).toBe(2);
-    expect(cardStep(cards, 0, 'ArrowLeft')).toBeNull();
-    expect(cardStep(cards, 5, 'ArrowRight')).toBeNull();
+  it('gives up the least important ones first where the names have no room, never the name', () => {
+    expect(names(['kind', 'permissions', 'owner'], 500)).toEqual(['name', 'mtime', 'size', 'permissions']);
+    expect(names(['kind', 'permissions', 'owner'], 330)).toEqual(['name', 'mtime', 'size']);
+    expect(names([], 250)).toEqual(['name', 'size']);
+    expect(names([], 100)).toEqual(['name']);
+    // Not measured yet: nothing is dropped.
+    expect(names(['owner'], 0)).toEqual(['name', 'mtime', 'size', 'owner']);
   });
-
-  it('enters the cards from the search with Down and goes back to it from the top row with Up', () => {
-    expect(cardStep(cards, -1, 'ArrowDown')).toBe(0);
-    expect(cardStep(cards, -1, 'ArrowUp')).toBeNull();
-    expect(cardStep(cards, -1, 'ArrowLeft')).toBeNull();
-    expect(cardStep(cards, 2, 'ArrowUp')).toBe(-1);
-    expect(cardStep([], -1, 'ArrowDown')).toBeNull();
+  it('reads the stored choice of a side, and nothing it does not have', () => {
+    expect(parseColumns('["owner","kind","junk"]', 'remote')).toEqual(['kind', 'owner']);
+    expect(parseColumns('["owner","kind"]', 'local')).toEqual(['kind']);
+    for (const raw of [null, '', '{', '7', '{"kind":true}']) expect(parseColumns(raw, 'remote')).toEqual([]);
+    expect(toggleColumn(['kind'], 'owner')).toEqual(['kind', 'owner']);
+    expect(toggleColumn(['kind', 'owner'], 'kind')).toEqual(['owner']);
   });
+});
 
-  it('treats a subpixel difference in the tops as one row', () => {
-    const uneven = [box(0, 0), box(206, 0.4), box(0, 54.3), box(206, 53.8)];
-    expect(cardStep(uneven, 1, 'ArrowDown')).toBe(3);
-    expect(cardStep(uneven, 0, 'ArrowUp')).toBe(-1);
-    expect(cardStep(uneven, 1, 'ArrowUp')).toBe(-1);
+describe('the foot', () => {
+  const T = (state: TransferItem['state'], direction: TransferItem['direction'] = 'upload') => ({ state, direction });
+  it('counts in words that fit the number', () => {
+    expect([1, 3, 7].map((n) => itemsText(n).key)).toEqual(['{count} element', '{count} elementy', '{count} elementów']);
+    expect([1, 2, 5].map((n) => selectedText(n).key)).toEqual(['{count} zaznaczony', '{count} zaznaczone', '{count} zaznaczonych']);
+  });
+  it('says how far the transfers are, which way they go, and what failed', () => {
+    expect(transfersText([], 0)).toBeNull();
+    expect(transfersText([T('done'), T('done'), T('running'), T('queued'), T('conflict')], 0)).toEqual({ key: 'wysyłam {done} z {files}', params: { done: 2, files: 5 }, state: 'active' });
+    expect(transfersText([T('done'), T('running', 'download')], 0)?.key).toBe('pobieram {done} z {files}');
+    expect(transfersText([T('running'), T('queued', 'download')], 0)?.key).toBe('transfery: {done} z {files}');
+    expect(transfersText([], 4)).toMatchObject({ params: { count: 4 }, state: 'active' });
+    expect(transfersText([T('done'), T('failed')], 0)).toEqual({ key: 'nieudane: {count}', params: { count: 1 }, state: 'failed' });
+    expect(transfersText([T('done'), T('cancelled')], 0)).toMatchObject({ key: 'Transfery', state: 'done' });
   });
 });
 

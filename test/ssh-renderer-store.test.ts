@@ -25,7 +25,7 @@ describe('useSshStore', () => {
   });
 });
 
-describe('SSH mode section (0.9.2)', () => {
+describe('the SSH panel', () => {
   it('starts on Hosty for the app session', () => {
     expect(store.useSshStore.getState().section).toBe('hosts');
   });
@@ -46,16 +46,5 @@ describe('createInitGate (M7)', () => {
     expect(useSshStore.getState().sessions.m7.phase).toBe('connected');
     onSession(s('m7', 'closed'));
     expect(useSshStore.getState().sessions.m7.phase).toBe('closed');
-  });
-});
-
-describe('SSH view state (W3)', () => {
-  it('starts closed, with no detail and no selection', () => {
-    const { useSshStore } = store;
-    const st = useSshStore.getState();
-    expect(st.viewOpen).toBe(false);
-    expect(st.viewActive).toBe(false);
-    expect(st.detail).toBeNull();
-    expect(st.selectedHosts).toEqual([]);
   });
 });

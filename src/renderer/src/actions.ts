@@ -796,7 +796,7 @@ export async function createProjectFolder(): Promise<string | null> {
   const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
   if (!name) return null;
   showSidePanel();
-  leaveMainViews(); // a page keeps the panel aside, and the SSH view shows its own list there
+  leaveMainViews(); // a page keeps the panel aside
   setUi({ sidebarView: 'projects' });
   let id = '';
   update((s) => { const r = addFolder(s, name); id = r.folderId; return r.state; });

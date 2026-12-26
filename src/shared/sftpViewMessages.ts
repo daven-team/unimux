@@ -1,37 +1,22 @@
-// Texts of the SFTP view (0.9.8): panes, host picker, transfers, entry points. Each row: English, German, Spanish, French,
+// Texts of SFTP: panes, list of hosts, transfers, entry points. Each row: English, German, Spanish, French,
 // Portuguese. Polish is the key.
 export const sftpViewMessages = {
   // entry points
-  'Otwórz SFTP': ['Open SFTP', 'SFTP öffnen', 'Abrir SFTP', 'Ouvrir SFTP', 'Abrir SFTP'],
   'Otwórz SFTP tutaj': ['Open SFTP here', 'SFTP hier öffnen', 'Abrir SFTP aquí', 'Ouvrir SFTP ici', 'Abrir SFTP aqui'],
   'SFTP: połącz z hostem…': ['SFTP: connect to host…', 'SFTP: mit Host verbinden…', 'SFTP: conectar con un host…', 'SFTP : se connecter à un hôte…', 'SFTP: ligar a um anfitrião…'],
   // remote pane states and the host picker
-  'Połącz z hostem': ['Connect to host', 'Mit Host verbinden', 'Conectar con un host', 'Se connecter à un hôte', 'Ligar a um anfitrião'],
-  'Zacznij od połączenia z zapisanym hostem, aby zarządzać plikami przez SFTP': [
-    'Start by connecting to a saved host to manage your files with SFTP',
-    'Verbinde dich zuerst mit einem gespeicherten Host, um deine Dateien per SFTP zu verwalten',
-    'Empieza conectándote a un host guardado para gestionar tus archivos por SFTP',
-    'Commencez par vous connecter à un hôte enregistré pour gérer vos fichiers via SFTP',
-    'Comece por ligar a um anfitrião guardado para gerir os seus ficheiros por SFTP',
-  ],
   'Wybierz host': ['Select host', 'Host auswählen', 'Seleccionar host', 'Choisir un hôte', 'Selecionar anfitrião'],
   'Zmień host': ['Change host', 'Host wechseln', 'Cambiar de host', 'Changer d\'hôte', 'Mudar de anfitrião'],
-  'Szukaj hostów': ['Search hosts', 'Hosts suchen', 'Buscar hosts', 'Rechercher des hôtes', 'Pesquisar anfitriões'],
-  'Brak zapisanych hostów SSH': ['No saved SSH hosts', 'Keine gespeicherten SSH-Hosts', 'No hay hosts SSH guardados', 'Aucun hôte SSH enregistré', 'Sem anfitriões SSH guardados'],
-  'Brak hostów pasujących do wyszukiwania': ['No hosts match the search', 'Keine Hosts passen zur Suche', 'Ningún host coincide con la búsqueda', 'Aucun hôte ne correspond à la recherche', 'Nenhum anfitrião corresponde à pesquisa'],
   'Łączenie z {host}…': ['Connecting to {host}…', 'Verbindung mit {host}…', 'Conectando con {host}…', 'Connexion à {host}…', 'A ligar a {host}…'],
   'Nie udało się połączyć': ['Could not connect', 'Verbindung fehlgeschlagen', 'No se pudo conectar', 'Connexion impossible', 'Não foi possível ligar'],
   'Rozłączono': ['Disconnected', 'Getrennt', 'Desconectado', 'Déconnecté', 'Desligado'],
   'Serwer': ['Server', 'Server', 'Servidor', 'Serveur', 'Servidor'],
   'Pliki na serwerze': ['Files on the server', 'Dateien auf dem Server', 'Archivos en el servidor', 'Fichiers sur le serveur', 'Ficheiros no servidor'],
-  'Lokalne': ['Local', 'Lokal', 'Local', 'Local', 'Local'],
-  'Lokalne pliki': ['Local files', 'Lokale Dateien', 'Archivos locales', 'Fichiers locaux', 'Ficheiros locais'],
   'Folder domowy': ['Home folder', 'Benutzerordner', 'Carpeta personal', 'Dossier personnel', 'Pasta pessoal'],
   'Dyski': ['Drives', 'Laufwerke', 'Unidades', 'Lecteurs', 'Unidades'],
   'Wszystkie dyski': ['All drives', 'Alle Laufwerke', 'Todas las unidades', 'Tous les lecteurs', 'Todas as unidades'],
   // path bar, columns, list
   'Wstecz': ['Back', 'Zurück', 'Atrás', 'Précédent', 'Voltar'],
-  'Do przodu': ['Forward', 'Vorwärts', 'Adelante', 'Suivant', 'Avançar'],
   'W górę': ['Up', 'Nach oben', 'Arriba', 'Dossier parent', 'Para cima'],
   'Ścieżka': ['Path', 'Pfad', 'Ruta', 'Chemin', 'Caminho'],
   // 1.0.8: a typed path
@@ -41,8 +26,6 @@ export const sftpViewMessages = {
   'Skopiowano ścieżkę': ['Path copied', 'Pfad kopiert', 'Ruta copiada', 'Chemin copié', 'Caminho copiado'],
   'Pasujące foldery': ['Matching folders', 'Passende Ordner', 'Carpetas coincidentes', 'Dossiers correspondants', 'Pastas correspondentes'],
   'Filtruj': ['Filter', 'Filtern', 'Filtrar', 'Filtrer', 'Filtrar'],
-  'Akcje': ['Actions', 'Aktionen', 'Acciones', 'Actions', 'Ações'],
-  'Data modyfikacji': ['Date modified', 'Änderungsdatum', 'Fecha de modificación', 'Date de modification', 'Data de modificação'],
   'Rodzaj': ['Kind', 'Art', 'Tipo', 'Type', 'Tipo'],
   'Uprawnienia': ['Permissions', 'Berechtigungen', 'Permisos', 'Autorisations', 'Permissões'],
   'Właściciel': ['Owner', 'Besitzer', 'Propietario', 'Propriétaire', 'Proprietário'],
@@ -54,8 +37,6 @@ export const sftpViewMessages = {
   'Plik {ext}': ['{ext} file', '{ext}-Datei', 'Archivo {ext}', 'Fichier {ext}', 'Ficheiro {ext}'],
   'Folder jest pusty': ['This folder is empty', 'Dieser Ordner ist leer', 'Esta carpeta está vacía', 'Ce dossier est vide', 'Esta pasta está vazia'],
   'Brak wyników dla filtra': ['Nothing matches the filter', 'Nichts passt zum Filter', 'Nada coincide con el filtro', 'Rien ne correspond au filtre', 'Nada corresponde ao filtro'],
-  'Elementy: {count}': ['Items: {count}', 'Elemente: {count}', 'Elementos: {count}', 'Éléments : {count}', 'Itens: {count}'],
-  'Zaznaczone: {count}': ['Selected: {count}', 'Ausgewählt: {count}', 'Seleccionados: {count}', 'Sélectionnés : {count}', 'Selecionados: {count}'],
   'Lista jest niepełna (za dużo elementów)': ['The list is incomplete (too many items)', 'Die Liste ist unvollständig (zu viele Elemente)', 'La lista está incompleta (demasiados elementos)', 'La liste est incomplète (trop d\'éléments)', 'A lista está incompleta (demasiados itens)'],
   // actions
   'Otwórz w Eksploratorze': ['Open in Explorer', 'Im Explorer öffnen', 'Abrir en el Explorador', 'Ouvrir dans l\'Explorateur', 'Abrir no Explorador'],

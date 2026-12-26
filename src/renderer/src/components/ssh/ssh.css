@@ -1,5 +1,5 @@
-/* The SSH view, its host, identity and key editors, the login questions and the broadcast dialog. Controls are the primitives
-   of ui/; this file lays them out and draws the tiles. */
+/* The questions of a connection (host key, password, passphrase) in a cell, in SFTP and in a login, the broadcast dialog and the
+   table of Settings > SSH. Controls are the primitives of ui/; this file lays them out. */
 .ssh-dim, .ssh-card-text, .ssh-card-hint { color: var(--text-secondary); }
 .ssh-card-text, .ssh-card-hint { margin: 0; font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ssh-error { color: var(--status-danger); font-size: var(--text-sm); }
@@ -8,9 +8,6 @@
 .ssh-actions > .grow { flex: 1; min-width: 0; }
 .ssh-row { display: flex; align-items: flex-start; gap: var(--space-4); }
 .ssh-row > .grow { flex: 1; min-width: 0; }
-.ssh-row-wrap { flex-wrap: wrap; }
-/* Fields side by side stay level when the label of one wraps. */
-.ssh-row-level { align-items: flex-end; }
 .ui-input.ssh-mono-input { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 /* ── the connecting card over an SSH cell (SshConnectCard: sshConnect.css) and the questions in it ── */
@@ -21,96 +18,6 @@
 .ssh-card-title.danger { color: var(--status-danger); }
 .ssh-kv { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* ── the view: a workspace tab with one section at a time and an optional details pane ── */
-.ssh-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; background: var(--surface-page); }
-.ssh-view { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
-.ssh-view-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-6); min-width: 0; padding: var(--space-7) var(--space-8) var(--space-8); overflow-x: hidden; overflow-y: auto; }
-.ssh-view-body { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
-.ssh-view-titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); }
-.ssh-view-title { flex: 1; min-width: 0; margin: 0; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
-.ssh-view-description { max-width: 760px; margin: calc(-1 * var(--space-4)) 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
-.ssh-view-subtitle { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.ssh-view-none { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-/* The search takes the row; on a narrow view the buttons go to one wrapping row under it. */
-.ssh-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
-.ssh-view-head > .ssh-search { flex: 1 1 260px; width: auto; }
-.ssh-view-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.ssh-view-selection { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
-.ssh-view-section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-
-/* The group filter: a row of toggles. */
-.ssh-group-tiles { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.ssh-group-tiles > button {
-  display: inline-flex; align-items: center; gap: var(--space-4); box-sizing: border-box; max-width: 240px; height: var(--control-h-md); margin: 0; padding: 0 var(--space-4) 0 var(--space-5);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-sm); cursor: pointer;
-}
-.ssh-group-tiles > button:hover { background: var(--surface-field); color: var(--text-primary); }
-.ssh-group-tiles > button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
-.ssh-group-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-group-tile-count { flex: none; color: var(--text-secondary); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-
-/* The head of a host group: a fold button and "Otwórz jako siatkę", which stays quiet until the group is pointed at. */
-.ssh-view-group + .ssh-view-group { margin-top: var(--space-5); }
-.ssh-group-bar { display: flex; align-items: center; gap: var(--space-3); margin-left: calc(-1 * var(--space-2)); }
-.ssh-group-bar > button[aria-expanded] {
-  display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-1) var(--space-2);
-  border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font-size: var(--text-sm); text-align: left; cursor: pointer;
-}
-.ssh-group-bar > button[aria-expanded]:hover { background: var(--surface-hover); color: var(--text-primary); }
-.ssh-group-bar > button[aria-expanded] > svg { flex: none; }
-.ssh-group-bar > button[aria-expanded] > [data-testid='ssh-group-name'] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-group-bar > .ssh-group-open { opacity: .55; }
-.ssh-group-bar:hover > .ssh-group-open, .ssh-group-bar > .ssh-group-open:focus-visible { opacity: 1; }
-
-/* Tiles: hosts, identities and keys. The picked card (Enter connects it) and the multi-selection get the full accent frame;
-   the item shown in the editor only an accent border, so the two stay apart. */
-.ssh-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: var(--space-4); margin: var(--space-2) 0 0; }
-.ssh-host-cards { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
-.ssh-host-card { position: relative; min-width: 0; }
-.ssh-tiles > button, .ssh-host-card > [data-host-id] {
-  display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-primary); text-align: left; cursor: pointer;
-}
-.ssh-host-card > [data-host-id] { min-height: 58px; padding-right: calc(var(--control-h-sm) + var(--space-6)); }
-.ssh-key-tiles > button { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.ssh-tiles > button:hover, .ssh-host-card > [data-host-id]:hover { background: var(--surface-field); }
-.ssh-tiles > button[aria-current='true'], .ssh-host-card > [data-host-id][aria-current='true'] { border-color: var(--accent); }
-.ssh-host-card > [data-host-id][data-state='picked'], .ssh-host-card > [data-host-id][aria-pressed='true'] { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
-.ssh-host-card > [data-host-id][aria-pressed='true'] { background: var(--accent-soft); }
-.ssh-tiles > button:focus-visible, .ssh-host-card > [data-host-id]:focus-visible, .ssh-group-tiles > button:focus-visible, .ssh-group-bar > button[aria-expanded]:focus-visible {
-  outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
-}
-.ssh-host-text { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.ssh-tile-name, .ssh-tile-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-tile-name { font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.ssh-tile-detail { color: var(--text-secondary); font-size: var(--text-sm); }
-.ssh-key-tiles .ssh-tile-detail { font-family: var(--font-mono); font-size: var(--text-xs); }
-.ssh-key-type { margin-right: var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); text-transform: lowercase; }
-/* The icon tile in the host's colour with the state of its connection on the corner, cut out by a ring of the card's colour. */
-.ssh-host-icon { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-sm); color: var(--text-primary); }
-.ssh-host-icon.uncolored, .ssh-identity-icon { background: var(--surface-track); color: var(--text-secondary); }
-.ssh-identity-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-lg); height: var(--control-h-lg); border-radius: var(--radius-sm); }
-.ssh-state { position: absolute; right: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1)); box-sizing: content-box; width: var(--swatch-size); height: var(--swatch-size); border: var(--space-1) solid var(--surface-card); border-radius: 50%; }
-.ssh-host-card > [data-host-id]:hover .ssh-state { border-color: var(--surface-field); }
-.ssh-state.connected { background: var(--status-ok); }
-.ssh-state.connecting { background: var(--status-working); }
-.ssh-state.error { background: var(--status-danger); }
-.ssh-state.idle { display: none; }
-.ssh-host-card > .ssh-host-edit { position: absolute; top: calc(50% - var(--control-h-sm) / 2); right: var(--space-4); opacity: 0; }
-.ssh-host-card:hover > .ssh-host-edit, .ssh-host-card > [data-state='picked'] + .ssh-host-edit, .ssh-host-card > .ssh-host-edit:focus-visible { opacity: 1; }
-
-/* A host, a key or an identity in the right panel. */
-.ssh-view-detail { flex: 1; box-sizing: border-box; min-height: 0; padding: var(--space-5) var(--space-6) var(--space-8); overflow: auto; }
-.ssh-detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-6); }
-
-/* Known hosts. */
-.ssh-known-list { display: flex; flex-direction: column; gap: var(--space-3); max-width: var(--dialog-w-xl); margin: 0; padding: 0; list-style: none; }
-.ssh-known-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
-.ssh-known-row > .ui-button { grid-column: 2; grid-row: 1 / span 2; }
-.ssh-known-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); min-width: 0; }
-.ssh-known-main > .ssh-key-type { margin: 0; }
-.ssh-known-host { min-width: 0; color: var(--text-primary); font-size: var(--text-md); overflow-wrap: anywhere; }
-.ssh-known-date { color: var(--text-secondary); font-size: var(--text-xs); }
 /* Settings > SSH: one entry per grid row (host, type, date and the button, the fingerprint across the whole width below). */
 .ssh-known { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .ssh-known tbody { display: block; }
@@ -118,77 +25,6 @@
 .ssh-known tr:last-child { border-bottom: 0; }
 .ssh-known td { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .ssh-known td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; padding-top: 0; }
-
-/* A narrow view (a small window with a side panel): less padding, so the host column keeps its room. */
-@container (max-width: 640px) {
-  .ssh-view-main { padding: var(--space-5) var(--space-5) var(--space-8); }
-  /* The search on its own line, the three buttons under it in one wrapping row. */
-  .ssh-view-head { flex-direction: column; align-items: stretch; }
-  .ssh-view-head > .ssh-search { flex: none; width: 100%; }
-  .ssh-view-head > .ssh-view-actions { width: 100%; }
-}
-/* ── editors: cards with a heading ── */
-.ssh-editor { display: flex; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 680px; height: max-content; }
-.ssh-view-detail .ssh-editor { max-width: none; }
-.ssh-section, .ssh-he-card { position: relative; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
-.ssh-he-card { gap: var(--space-4); }
-.ssh-he-card > h3 { margin: 0 0 var(--space-1); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.ssh-section .ui-checkbox, .ssh-he-more-body .ui-checkbox { align-self: flex-start; }
-.ssh-field { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.ssh-field-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
-.ssh-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-3) var(--space-6); margin: 0; font-size: var(--text-sm); }
-.ssh-facts dt { color: var(--text-secondary); }
-.ssh-facts dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
-.ssh-public { margin: 0; padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; word-break: break-all; user-select: text; }
-.ssh-list { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.ssh-private-text { min-height: 120px; user-select: text; }
-.ssh-key-modes { min-width: 0; margin: 0; padding: 0; border: 0; }
-.ssh-key-modes:disabled { opacity: .45; }
-.ssh-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); padding: var(--space-8); border: 1px dashed var(--text-muted); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-sm); text-align: center; }
-.ssh-drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); }
-
-/* A field with an icon on its left and buttons on its right. */
-.ssh-he-row { display: flex; align-items: center; gap: var(--space-4); }
-.ssh-he-row > .ui-input { flex: 1; }
-.ssh-he-input { position: relative; display: flex; align-items: center; min-width: 0; }
-.ssh-he-input > .ui-input { flex: 1; padding-left: calc(var(--space-4) + var(--icon-md) + var(--space-4)); }
-.ssh-he-input:has(> .ssh-he-trail) > .ui-input { padding-right: calc(2 * var(--control-h-sm) + var(--space-3)); }
-.ssh-he-lead { position: absolute; top: 50%; left: var(--space-4); display: inline-flex; color: var(--text-secondary); pointer-events: none; transform: translateY(-50%); }
-.ssh-he-trail { position: absolute; top: 50%; right: var(--space-1); display: inline-flex; gap: var(--space-1); transform: translateY(-50%); }
-/* Tags: the chips and the input share one field that grows a line at a time. */
-.ssh-he-input.ssh-he-tags { flex-wrap: wrap; gap: var(--space-2); box-sizing: border-box; min-height: var(--control-h-md); padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-4) + var(--icon-md) + var(--space-4)); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); }
-.ssh-he-tags:hover { border-color: var(--text-muted); }
-.ssh-he-tags:has(> input:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.ssh-he-tags > .ssh-he-lead { top: calc(var(--control-h-md) / 2 - 1px); }
-.ssh-he-tags > .ui-chip { height: calc(var(--control-h-sm) - var(--space-1)); background: var(--surface-track); }
-.ssh-he-tags > input { flex: 1; box-sizing: border-box; min-width: 100px; height: calc(var(--control-h-sm) - var(--space-1)); margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
-.ssh-he-tags > input::placeholder { color: var(--text-muted); opacity: 1; }
-.ssh-he-port { display: flex; align-items: center; gap: var(--space-4); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.ssh-he-port > .ui-input { flex: none; width: 76px; text-align: center; }
-.ssh-he-sep { height: 1px; margin: var(--space-2) 0; background: var(--border-subtle); }
-/* A picked identity or key in place of its fields. */
-.ssh-he-chip { position: relative; display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: var(--control-h-md); padding: 0 var(--space-1) 0 calc(var(--space-4) + var(--icon-md) + var(--space-4)); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-size: var(--text-md); }
-.ssh-he-chip-text { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-.ssh-he-chip-meta { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
-.ssh-he-chip > .ui-icon-button { margin-left: auto; }
-.ssh-he-add, .ssh-he-more { align-self: flex-start; }
-.ssh-he-more[aria-expanded='true'] > .ui-icon { transform: rotate(180deg); }
-.ssh-he-more-body { display: flex; flex-direction: column; gap: var(--space-4); }
-/* The identities that match the user name; the input keeps the focus. */
-.ssh-he-combo { position: relative; }
-.ssh-he-suggest { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); right: 0; left: 0; max-height: 240px; margin: 0; padding: var(--space-2); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); list-style: none; }
-.ssh-he-suggest li { position: relative; display: flex; align-items: center; min-height: 40px; padding: var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + var(--icon-md) + var(--space-4)); border-radius: var(--radius-xs); cursor: pointer; }
-.ssh-he-suggest li[aria-selected='true'] { background: var(--surface-active); }
-.ssh-he-suggest-text { display: flex; flex-direction: column; min-width: 0; }
-.ssh-he-suggest-name, .ssh-he-suggest-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-he-suggest-name { color: var(--text-primary); font-size: var(--text-md); }
-.ssh-he-suggest-meta { color: var(--text-secondary); font-size: var(--text-sm); }
-/* The icon tile of the Adres card is the colour picker of the host (ColorPicker with a trigger of its own). Without a colour
-   the neutral fill covers the colour the palette starts with. */
-.color-swatch.ssh-icon-tile { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); }
-.color-swatch.ssh-icon-tile:hover { transform: none; }
-.color-swatch.ssh-icon-tile.uncolored { color: var(--text-secondary); }
-.color-swatch.ssh-icon-tile.uncolored::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--surface-track); }
 
 /* ── broadcast dialog ── */
 .ssh-broadcast { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-5); }

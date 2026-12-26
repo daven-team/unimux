@@ -79,9 +79,9 @@ export function swapSplitSides(): void {
   try { localStorage.setItem(swappedKey, swapped ? '1' : '0'); } catch { /* kept for this run only */ }
 }
 
-/** The grid is hidden behind another view (Settings, SSH, a tab in front without the split): SSH prompts then announce themselves. */
-export function gridCovered(settingsActive: boolean, sshViewActive: boolean): boolean {
-  return settingsActive || sshViewActive || !sidesNow().grid;
+/** The grid is hidden behind another view (Settings, a page, SFTP, a tab in front without the split): SSH prompts then announce themselves. */
+export function gridCovered(settingsActive: boolean, viewActive: boolean): boolean {
+  return settingsActive || viewActive || !sidesNow().grid;
 }
 
 /** The tab on screen: the one in front, or in the split the one beside the grid. A string or null, so typing does not re-render. */

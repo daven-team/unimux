@@ -11,10 +11,12 @@ it('moves files across grids and settings in either direction', () => {
   expect(reorderWorkspace(cards, 'grid:b', 'grid:a', false)).toEqual(['grid:b', 'grid:a', 'file:a', 'settings']);
   expect(reorderWorkspace(cards, 'missing', 'grid:a', false)).toBe(cards);
 });
-it('picks the visible workspace: settings, then a file, then the grid; with the SSH view in front no strip tab is', () => {
-  const base = { settingsActive: false, sshActive: false, fileId: null, gridId: null };
-  expect(activeWorkspaceKey({ ...base, settingsActive: true, sshActive: true, fileId: 'f', gridId: 'g' })).toBe('settings');
-  expect(activeWorkspaceKey({ ...base, sshActive: true, fileId: 'f', gridId: 'g' })).toBeNull();
+it('picks the visible workspace: settings, then a file, SFTP, then the grid; with a page in front no strip tab is', () => {
+  const base = { settingsActive: false, pageActive: false, fileId: null, gridId: null };
+  expect(activeWorkspaceKey({ ...base, settingsActive: true, pageActive: true, sftpActive: true, fileId: 'f', gridId: 'g' })).toBe('settings');
+  expect(activeWorkspaceKey({ ...base, pageActive: true, sftpActive: true, fileId: 'f', gridId: 'g' })).toBeNull();
+  expect(activeWorkspaceKey({ ...base, sftpActive: true, fileId: 'f', gridId: 'g' })).toBe('sftp');
+  expect(activeWorkspaceKey({ ...base, sftpActive: true, form: 'sshHost', gridId: 'g' })).toBe('form:sshHost');
   expect(activeWorkspaceKey({ ...base, fileId: 'f', gridId: 'g' })).toBe('file:f');
   expect(activeWorkspaceKey({ ...base, gridId: 'g' })).toBe('grid:g');
   expect(activeWorkspaceKey(base)).toBeNull();

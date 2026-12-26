@@ -14,7 +14,8 @@ import { tr } from '../i18n';
 import { openQueue } from '../promptQueue';
 import { openSftp } from '../sftp';
 import { shortcutText } from '../shortcuts';
-import { disconnectCell, openSshView, reconnectCell } from '../ssh';
+import { disconnectCell, reconnectCell } from '../ssh';
+import { openSshDetail } from '../sshDetails';
 import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update } from '../store';
 import { terminals } from '../terminals/TerminalManager';
@@ -77,7 +78,7 @@ function pathModeItems(cell: Cell): MenuItem[] {
   ];
 }
 
-/** An SSH cell's own part: also the menu of its avatar. */
+/** An SSH cell's own part: also the menu of its avatar. SFTP is a tab of the main window. */
 export function sshCellItems(cell: Cell): MenuItem[] {
   const host = getS().sshHosts.find((h) => h.id === cell.ssh?.hostId);
   const phase = useSshStore.getState().sessions[cell.id]?.phase;
@@ -86,9 +87,9 @@ export function sshCellItems(cell: Cell): MenuItem[] {
     { id: 'ssh-reconnect', label: isLive ? tr('Połącz ponownie') : tr('Połącz'), disabled: !host, onSelect: () => void reconnectCell(cell.id) },
     ...(isLive ? [{ id: 'ssh-disconnect', label: tr('Rozłącz'), onSelect: () => disconnectCell(cell.id) }] : []),
     // The folder the shell last reported (OSC 7 / 9;9), else the login folder.
-    ...(host && phase === 'connected' ? [{ id: 'ssh-sftp', label: tr('Otwórz SFTP tutaj'), onSelect: () => openSftp({ hostId: host.id, path: terminals.remoteCwd(cell.id) }) }] : []),
+    ...(host && phase === 'connected' && detachedId === null ? [{ id: 'ssh-sftp', label: tr('Otwórz SFTP tutaj'), onSelect: () => openSftp({ hostId: host.id, path: terminals.remoteCwd(cell.id) }) }] : []),
     ...(host ? [
-      { id: 'ssh-edit-host', label: tr('Edytuj host'), onSelect: () => openSshView({ kind: 'host', hostId: host.id }) },
+      { id: 'ssh-edit-host', label: tr('Edytuj host'), onSelect: () => void openSshDetail({ kind: 'sshHost', id: host.id }) },
       { id: 'ssh-copy-address', label: tr('Kopiuj adres'), onSelect: () => window.mc.clipboardWrite(userAtEndpoint(host)) },
     ] : []),
   ];

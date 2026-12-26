@@ -8,6 +8,7 @@ import { stripTabColor } from '../../../shared/tabStrip';
 import { describeLayout } from '../../../shared/layout';
 import { useFileStore } from '../files';
 import { useI18n } from '../i18n';
+import { sftpTitle } from '../sftp';
 import { useStore } from '../store';
 import { cancelTabSwitch, commitTabSwitch, startTabTracking, useTabSwitcher } from '../tabSwitcher';
 import { FileIcon } from './FileIcon';
@@ -33,6 +34,7 @@ export function TabSwitcher() {
   const rows = order.map((key) => {
     const target = parseWorkspaceKey(key);
     if (target?.kind === 'settings') return { key, icon: <Icon name="settings" />, name: tr('Ustawienia'), place: '', color: null };
+    if (target?.kind === 'sftp') return { key, icon: <Icon name="server" />, name: sftpTitle(), place: '', color: null };
     if (target?.kind === 'form') return { key, icon: <Icon name="plus" />, name: tr(NEW_FORMS[target.id as NewFormKind].title), place: '', color: null };
     if (target?.kind === 'grid') {
       const project = projects.find((p) => p.tabs.some((t) => t.id === target.id));

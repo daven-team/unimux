@@ -144,7 +144,7 @@ async function open(a: Args, ctx: McpAppContext) {
     const project = getS().projects.find((p) => p.id === ctx.projectId);
     if (!project) throw new Error('Your cell has no project here: pass gridId.');
     const before = new Set(project.tabs.map((t) => t.id));
-    // The SSH view's "Open in a new grid": openTab marks the cell to connect when it mounts and shows the grid.
+    // "Open in a new grid" of the SSH tool: openTab marks the cell to connect when it mounts and shows the grid.
     await openSshTab(project.id, [host.id], host.label);
     cellId = getS().projects.find((p) => p.id === project.id)?.tabs.find((t) => !before.has(t.id))?.cells[0]?.id;
     if (!cellId) throw new Error('unimux could not open the grid.');

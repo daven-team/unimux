@@ -17,7 +17,7 @@ export function panelContext(): PanelContext {
 }
 
 /**
- * Shows the panel (ending SSH mode and any rail view, unfolding the sidebar when it is folded); a panel that cannot be
+ * Shows the panel (ending any rail view, unfolding the sidebar when it is folded); a panel that cannot be
  * opened now says why in a toast. A panel of the other app mode only (Monitor, Waiting in Agent mode) switches the mode
  * first. Returns whether it opened.
  */
@@ -37,7 +37,7 @@ export function openSidebarPanel(id: string): boolean {
     if (reason) toast(tr(reason), 'error');
     return false;
   }
-  // The side panel shows the SSH navigation while the SSH view is in front and steps aside for a page: opening a panel ends both.
+  // The side panel steps aside for a page: opening a panel ends it.
   showTool(id);
   return true;
 }

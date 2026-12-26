@@ -1,68 +1,72 @@
-// "Wybierz host" of the SFTP view: the saved SSH hosts by group with their address, a search field (fuzzy, like the SSH view).
-// One compact column in place of the whole remote pane: the title row (in line with the head of the local pane), the search,
-// then the hosts as cards (icon, label, user@host:port; the connected one with a green dot). The arrow keys move through the
-// card grid by rows and columns (shared/sftpView.ts cardStep).
+// The list of hosts in the place of the server's files: the saved hosts by group with a search. The focus stays in the search:
+// the arrow keys move through the rows, Enter connects.
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { filterHosts, groupHosts, userAtEndpoint, type SshHost } from '../../../../shared/ssh';
-import { cardStep } from '../../../../shared/sftpView';
+import { userAtEndpoint, type SshHost } from '../../../../shared/ssh';
+import { hostRows, type HostRow } from '../../../../shared/sshView';
 import { useI18n } from '../../i18n';
-import { openSshView } from '../../ssh';
-import { Button, EmptyState, Icon, SearchField } from '../../ui';
+import { openNewForm } from '../../shell/formStore';
+import { Button, EmptyState, SearchField } from '../../ui';
+import { TreeRow } from '../../ui/TreeRow';
+import { HostIcon } from '../ssh/HostIcon';
 
 export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: SshHost[]; currentHostId: string | null; onPick(hostId: string): void; onCancel?: () => void }) {
   const { tr } = useI18n();
   const [query, setQuery] = useState('');
+  const [active, setActive] = useState(-1);
   const list = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const shown = useMemo(() => (query.trim() ? filterHosts(hosts, query) : hosts), [hosts, query]);
-  const groups = useMemo(() => groupHosts(shown, !query.trim()), [shown, query]);
-  const headings = hosts.some((h) => !!h.group);
-  const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-testid="sftp-host-option"]') ?? []);
+  const rows = useMemo(() => hostRows(hosts, query, []), [hosts, query]);
+  const shown = rows.flatMap((row) => (row.type === 'host' ? [row.host] : []));
+  if (!hosts.length) {
+    return (
+      <EmptyState testId="sftp-picker" className="sftp-center" icon="server" title={tr('Nie masz jeszcze hostów')}
+        actions={<Button variant="primary" onClick={() => openNewForm('sshHost')}>{tr('Nowy host')}</Button>} />
+    );
+  }
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && onCancel) { e.preventDefault(); e.stopPropagation(); onCancel(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    // The cards sit in a grid: Up/Down go by rows (the nearest card above/below), Left/Right by one card.
-    const all = buttons();
-    const next = cardStep(all.map((b) => b.getBoundingClientRect()), all.indexOf(document.activeElement as HTMLButtonElement), e.key);
-    if (next === null) return;
+    if (e.key === 'Enter' && shown.length) { e.preventDefault(); onPick(shown[Math.max(0, active)].id); return; }
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !shown.length) return;
     e.preventDefault();
-    (next < 0 ? search.current : all[next])?.focus();
+    const next = Math.max(0, Math.min(shown.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
+    setActive(next);
+    list.current?.querySelector(`[data-host-id="${CSS.escape(shown[next].id)}"]`)?.scrollIntoView?.({ block: 'nearest' });
   };
+  const option = (host: SshHost) => (
+    <TreeRow key={host.id} id={`sftp-host-${host.id}`} testId="sftp-host-option" data-host-id={host.id} name={host.label} second={userAtEndpoint(host)} icon={<HostIcon host={host} />}
+      selected={shown[active]?.id === host.id} state={host.id === currentHostId ? <span className="sftp-dot connected" role="img" aria-label={tr('połączono')} /> : undefined}
+      onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(host.id)} />
+  );
   return (
-    <div data-testid="sftp-picker" className="sftp-picker" role="group" aria-label={tr('Wybierz host')} onKeyDown={onKeyDown}>
-      <div data-testid="sftp-picker-head" className="sftp-pane-head sftp-picker-head">
-        <h3 className="sftp-title">{tr('Wybierz host')}</h3>
-        <span className="grow" />
-        {onCancel && <Button size="sm" onClick={onCancel}>{tr('Anuluj')}</Button>}
-      </div>
-      {hosts.length > 0 && (
-        <SearchField testId="sftp-picker-search" className="sftp-picker-search" ref={search} autoFocus value={query} placeholder={tr('Szukaj hostów')} aria-label={tr('Szukaj hostów')}
-          onChange={setQuery} onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); onPick(shown[0].id); } }} />
-      )}
-      <div ref={list} className="sftp-picker-list">
-        {!hosts.length && (
-          <EmptyState icon="server" title={tr('Brak zapisanych hostów SSH')}
-            actions={<Button variant="primary" onClick={() => openSshView({ kind: 'host' })}>{tr('Dodaj host SSH…')}</Button>} />
-        )}
-        {hosts.length > 0 && !shown.length && <p className="sftp-picker-none">{tr('Brak hostów pasujących do wyszukiwania')}</p>}
-        {groups.map((g) => (
-          <div key={g.name ?? ''} className="sftp-picker-group">
-            {headings && <div data-testid="sftp-picker-group-name" className="sftp-picker-group-name">{g.name ?? tr('Bez grupy')}</div>}
-            <div className="sftp-picker-cards">
-              {g.hosts.map((h) => (
-                <button key={h.id} type="button" data-testid="sftp-host-option" aria-current={h.id === currentHostId || undefined} data-host-id={h.id} title={`${h.label} · ${userAtEndpoint(h)}`} onClick={() => onPick(h.id)}>
-                  <span className="sftp-host-icon" data-user-color={h.color ? '' : undefined} style={h.color ? { color: h.color } : undefined}><Icon name="server" /></span>
-                  <span className="sftp-host-text">
-                    <span data-testid="sftp-host-label" className="sftp-host-label">{h.label}</span>
-                    <span className="sftp-host-address">{userAtEndpoint(h)}</span>
-                  </span>
-                  {h.id === currentHostId && <span className="sftp-dot connected" role="img" aria-label={tr('połączono')} />}
-                </button>
-              ))}
+    <div data-testid="sftp-picker" className="sftp-picker">
+      <SearchField testId="sftp-picker-search" className="sftp-picker-search" autoFocus value={query} placeholder={tr('Szukaj')} aria-label={tr('Szukaj')}
+        role="combobox" aria-haspopup="tree" aria-expanded={shown.length > 0} aria-controls="sftp-hosts" aria-activedescendant={shown[active] ? `sftp-host-${shown[active].id}` : undefined}
+        onChange={(value) => { setQuery(value); setActive(value.trim() ? 0 : -1); }} onKeyDown={onKeyDown} />
+      <div ref={list} id="sftp-hosts" role="tree" aria-label={tr('Hosty')} className="sftp-picker-list">
+        {byGroup(rows).map((group) => {
+          const name = group.head ? group.head.name ?? tr('Bez grupy') : undefined;
+          return (
+            <div key={group.head?.key ?? ''} role={name ? 'group' : 'presentation'} aria-label={name}>
+              {name && <div data-testid="sftp-picker-group-name" className="sftp-picker-group-name" aria-hidden>{name}</div>}
+              {group.hosts.map(option)}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+      {!shown.length && <p className="sftp-picker-none">{tr('Nic nie pasuje')}</p>}
     </div>
   );
+}
+
+type Head = Extract<HostRow, { type: 'group' }>;
+/** The rows of the panel as groups: hosts under their heading, or all of them without one. */
+function byGroup(rows: readonly HostRow[]): Array<{ head: Head | null; hosts: SshHost[] }> {
+  const groups: Array<{ head: Head | null; hosts: SshHost[] }> = [];
+  for (const row of rows) {
+    if (row.type === 'group') groups.push({ head: row, hosts: [] });
+    else {
+      if (!groups.length) groups.push({ head: null, hosts: [] });
+      groups[groups.length - 1].hosts.push(row.host);
+    }
+  }
+  return groups;
 }

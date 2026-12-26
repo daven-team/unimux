@@ -5,7 +5,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-const TOOLS = ['projects', 'agents', 'files', 'git', 'db', 'monitor'];
+const TOOLS = ['projects', 'agents', 'files', 'git', 'db', 'ssh', 'monitor'];
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }), statusLog: { size: 0 },
 }));
@@ -21,14 +21,10 @@ vi.mock('../src/renderer/src/panelRegistry', async (original) => {
     ...(entry.component && { component: field(entry.id) }), ...(entry.view && { view: entry.id === 'mcpServers' ? form : field(entry.id) }),
   })) };
 });
-vi.mock('../src/renderer/src/components/ssh/SshNav', async () => {
-  const { createElement } = await import('react');
-  return { SshNav: () => createElement('div', { 'data-testid': 'ssh-nav' }) };
-});
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let h: any; let store: any; let ssh: any; let view: any; let pins: any; let Window: any; let actions: any; let shortcuts: any; let modes: any; let right: any;
+let h: any; let store: any; let sftp: any; let strip: any; let view: any; let pins: any; let Window: any; let actions: any; let shortcuts: any; let modes: any; let right: any;
 let mounted: Mounted | null = null;
 
 beforeAll(async () => {
@@ -40,7 +36,8 @@ beforeAll(async () => {
   const domain = new Proxy({}, { get: () => never });
   vi.stubGlobal('mc', new Proxy(known, { get: (all, key: string) => all[key] ?? new Proxy(never, { get: (_f, name) => Reflect.get(domain, name) }) }));
   store = await load('store');
-  ssh = (await load('sshStore')).useSshStore;
+  sftp = (await load('sftpStore')).useSftpStore;
+  strip = await load('workspaceStrip');
   view = await load('shell/railView');
   pins = await load('shell/railPins');
   actions = await load('actions');
@@ -59,7 +56,7 @@ beforeAll(async () => {
 
 const PINS = { cli: { usage: true, workflows: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
 beforeEach(async () => {
-  ssh.setState({ viewActive: false, viewOpen: false });
+  sftp.setState({ isOpen: false, isFront: false });
   store.setUi({ ...view.NO_PAGE, settingsActive: false, settingsTabOpen: false, sidebarView: 'files', palette: false, automationOpen: false });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, activeProjectId: 'p', sidebarCollapsed: false, libraryOpen: false,
@@ -129,15 +126,15 @@ describe('a page takes the whole width', () => {
     expect([page(), shownPanel(), store.getS().settings.appMode]).toEqual([null, 'files', 'cli']);
   });
 
-  it('goes back to SSH or Settings when it was opened there, also over another page', async () => {
-    await click('rail-tile-ssh');
-    expect([lit(), !!$('ssh-nav')]).toEqual([['rail-tile-ssh'], true]);
+  it('goes back to SFTP or Settings when it was opened there, also over another page', async () => {
+    await run(() => sftp.setState({ isOpen: true, isFront: true }));
+    expect(strip.frontKey()).toBe('sftp');
     await click('rail-tile-usage');
-    expect($('ssh-nav')).toBeNull();
+    expect(strip.frontKey()).toBeNull();
     await click('rail-tile-workflows');
     await click('rail-tile-workflows');
-    expect([page(), ssh.getState().viewActive, lit(), !!$('ssh-nav')]).toEqual([null, true, ['rail-tile-ssh'], true]);
-    await run(() => { ssh.setState({ viewActive: false }); store.setUi({ settingsTabOpen: true, settingsActive: true }); });
+    expect([page(), strip.frontKey(), shownPanel()]).toEqual([null, 'sftp', 'files']);
+    await run(() => { sftp.setState({ isFront: false }); store.setUi({ settingsTabOpen: true, settingsActive: true }); });
     await run(() => view.openRailView('usage'));
     expect(store.getUi().settingsActive).toBe(false);
     await click('rail-tile-usage');
@@ -177,13 +174,13 @@ describe('a page takes the whole width', () => {
     expect(at()).toEqual(['skills', 'agent', null]);
     await click('rail-tile-skills');
     expect(at()).toEqual([null, 'cli', 'files']);
-    // Over other pages it is the mode of before the first one, and SSH comes back too.
+    // Over other pages it is the mode of before the first one, and the panel comes back too.
     await click('rail-tile-ssh');
     await run(() => { pins.openRailPage('usage'); pins.openRailPage('skills'); pins.openRailPage('gallery'); });
     expect(at()).toEqual(['gallery', 'agent', null]);
     await click('rail-more');
     await click('rail-more-gallery');
-    expect([at(), ssh.getState().viewActive]).toEqual([[null, 'cli', null], true]);
+    expect(at()).toEqual([null, 'cli', 'ssh']);
     // The mode the user chooses on the page stays, also for the next page.
     await run(() => { pins.openRailPage('skills'); });
     await click('rail-tile-files');
@@ -234,15 +231,6 @@ describe('a page without a tile', () => {
     expect($('rail-more-monitor')!.textContent).toContain('Click again to collapse the panel');
     await click('rail-more-monitor');
     expect([shownPanel(), store.getS().sidebarCollapsed, lit()]).toEqual([null, true, []]);
-    // SSH stays in front and its list folds, so with the list folded there is nothing to collapse.
-    await run(() => pins.setRailPinned('cli', 'ssh', false));
-    for (const [hint, list] of [[false, true], [true, false]]) {
-      if (!ssh.getState().viewActive) { await click('rail-more'); await click('rail-more-ssh'); }
-      await click('rail-more');
-      expect($('rail-more-ssh')!.textContent!.includes('Click again')).toBe(hint);
-      await click('rail-more-ssh');
-      expect([ssh.getState().viewActive, !!$('ssh-nav')]).toEqual([true, list]);
-    }
   });
 });
 
@@ -494,7 +482,7 @@ describe('the two groups', () => {
     expect($('rail-tile-usage')!.title).toBe('Usage · Click again to go back');
     expect(await axeViolations($('sidebar')!)).toEqual([]);
     await click('rail-tile-ssh');
-    expect([$('rail-tile-ssh')!.getAttribute('aria-selected'), $('rail-tile-ssh')!.getAttribute('aria-controls')]).toEqual(['true', 'sidebar-ssh']);
+    expect([page(), shownPanel(), $('rail-tile-ssh')!.getAttribute('aria-selected')]).toEqual([null, 'ssh', 'true']);
     expect(await axeViolations($('sidebar')!)).toEqual([]);
   });
 

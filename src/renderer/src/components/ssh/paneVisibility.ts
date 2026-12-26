@@ -1,35 +1,18 @@
-// Whether the details pane of the SSH view is on screen. The view stays mounted while its tab is open (SshView), so a hidden
-// pane would keep what was typed into it; secrets must not wait there (D4).
-import { createContext, useContext, useEffect, useId, useRef } from 'react';
+// Whether a form of the SSH tool is on the screen. It can stay mounted without being seen (a new thing in a tab at the back, a
+// detail under a page), and what must not lie around typed must not wait there: secrets go at once (D4).
+import { useEffect, useRef } from 'react';
+import { ANY_WORK, type NewFormKind } from '../../../../shared/rightPanel';
+import { useFrame } from '../../shell/rightPanelStore';
 
-export const PaneActive = createContext(true);
+/** Whether the detail that was opened from the left panel is on the screen. */
+export const useDetailShown = (): boolean => useFrame((frame) => frame.right > 0 && frame.view.detail?.owner === ANY_WORK);
 
-/** Editors of the pane report unsaved changes here, so closing the pane (Esc, X, a second click) asks first. */
-export const PaneDirty = createContext<(id: string, dirty: boolean) => void>(() => undefined);
+/** Whether the form of a new thing is the work on the screen. */
+export const useFormShown = (kind: NewFormKind): boolean => useFrame(({ surface, workKey }) => surface === 'form' && workKey === `form:${kind}`);
 
-/** Reports whether this editor has unsaved changes while it is mounted (cleared when it unmounts). */
-export function useReportDirty(dirty: boolean): void {
-  const report = useContext(PaneDirty);
-  const id = useId();
-  useEffect(() => { report(id, dirty); }, [report, id, dirty]);
-  useEffect(() => () => report(id, false), [report, id]);
-}
-
-/** D4: when the pane goes hidden, `clear` drops typed secrets (passwords, passphrases, a pasted private key); other fields stay. */
-export function useClearWhenHidden(clear: () => void): void {
-  const active = useContext(PaneActive);
+/** D4: when the form goes out of sight, `clear` drops typed secrets (passwords, passphrases, a pasted private key); other fields stay. */
+export function useClearWhenHidden(isShown: boolean, clear: () => void): void {
   const latest = useRef(clear);
   latest.current = clear;
-  useEffect(() => { if (!active) latest.current(); }, [active]);
+  useEffect(() => { if (!isShown) latest.current(); }, [isShown]);
 }
-
-let unguarded = 0;
-/**
- * Runs a change of the pane's item that must not ask about unsaved edits (0.9.3): the editor saved or removed its item, or the
- * user already chose "Odrzuć zmiany".
- */
-export function withoutPaneGuard(fn: () => void): void {
-  unguarded++;
-  try { fn(); } finally { unguarded--; }
-}
-export const paneGuardOff = (): boolean => unguarded > 0;

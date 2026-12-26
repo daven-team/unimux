@@ -19,7 +19,7 @@ export interface DispatchContext {
   paletteOpen: boolean;
   settingsActive: boolean;
   hasProject: boolean;
-  /** A tab of the strip is in front (a grid, a file, the SSH view or Settings). */
+  /** A tab of the strip is in front (a grid, a file, SFTP or Settings). */
   hasTab: boolean;
   /** What has the focus: the terminal, a text field (input, textarea, editor), or something else. */
   target: 'terminal' | 'input' | 'other';
@@ -47,7 +47,7 @@ export function decideShortcut(event: DispatchEvent, ctx: DispatchContext): stri
     if (def.terminalOnly && ctx.target !== 'terminal') continue;
     if (def.notInTerminal && ctx.target === 'terminal' && event.ctrlKey) continue;
     if (def.id === 'tab.close') {
-      // It closes the tab in front of the strip (Settings, the SSH view, a file or a grid), if there is one.
+      // It closes the tab in front of the strip (Settings, SFTP, a file or a grid), if there is one.
       if (ctx.settingsActive || ctx.hasTab) return def.id;
       continue;
     }

@@ -2,7 +2,7 @@ import { shortcutText, titleWithShortcut, useShortcutText } from '../shortcuts';
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
+import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, SFTP_TAB, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
 import { readLegacyOrders } from '../workspaceStrip';
 import type { Project } from '../../../shared/types';
 import { describeLayout } from '../../../shared/layout';
@@ -38,7 +38,9 @@ import { viewLabel } from '../redis/redisClient';
 import type { DbTabRef } from '../../../shared/dbTabs';
 import { revealScroll, scrollEdges, stepScroll, stripTabColor, wheelScroll } from '../../../shared/tabStrip';
 import { dbConnectionColor } from '../../../shared/db';
-import { useSshStore } from '../sshStore';
+import { openSftp, sftpTitle } from '../sftp';
+import { useSftpStore } from '../sftpStore';
+import { SftpTab } from './sftp/SftpTab';
 import { reconnectAllSsh, reconnectAllTargetsOf, sshHostMenuItems } from '../ssh';
 import { canDetachKey, detachKey, requestAttach } from '../detach';
 import { detachedGridIds, detachedList, targetKey } from '../../../shared/detached';
@@ -121,8 +123,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
   const settingsActive = useStore((st) => st.ui.settingsActive);
   const forms = useForms();
-  // The SSH view has no tab (1.0.4), nor has a rail view (1.3.0); while one is in front no tab of the strip is.
-  const sshActive = useSshStore((st) => st.viewActive);
+  const isSftpOpen = useSftpStore((st) => st.isOpen);
+  const isSftpFront = useSftpStore((st) => st.isFront);
+  // A rail view has no tab (1.3.0); while one is in front no tab of the strip is.
   const railView = useRailView();
   // 1.3.0: Agent mode shows no grids in the strip (they keep running in CLI mode); its own tabs come first.
   const mode = useAppMode();
@@ -245,7 +248,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
   }, []);
-  const activeKey = activeWorkspaceKey({ settingsActive, sshActive: sshActive || railView !== null, form: forms.front, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
+  const activeKey = activeWorkspaceKey({ settingsActive, pageActive: railView !== null, form: forms.front, sftpActive: isSftpFront, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
   useEffect(() => {
     const el = stripRef.current;
     if (!el || !activeKey) return;
@@ -264,6 +267,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     const item = (key: string) => {
       const hint = key === activeKey ? '✓' : undefined;
       if (key === 'settings') return [{ id: key, label: tr('Ustawienia'), shortcut: hint, onSelect: () => setUi({ settingsActive: true }) }];
+      if (key === SFTP_TAB) return [{ id: key, label: sftpTitle(), shortcut: hint, onSelect: () => openSftp() }];
       const form = forms.open.find((f) => formTabKey(f.kind) === key);
       if (form) return [{ id: key, label: tr(NEW_FORMS[form.kind].title), shortcut: hint, onSelect: () => openNewForm(form.kind) }];
       const owner = gridProject.get(key);
@@ -276,7 +280,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     };
     // Grouped by project: Settings and files outside the projects first, then each project with its grids and files.
     const projectOf = (key: string) => gridProject.get(key)?.id ?? (documents.find((d) => `file:${d.id}` === key)?.projectId || null);
-    const groups = groupWorkspaceKeys([...shown, ...forms.open.map((f) => formTabKey(f.kind))], projectOf, projects.map((p) => p.id));
+    const groups = groupWorkspaceKeys([...shown, ...(isSftpOpen ? [SFTP_TAB] : []), ...forms.open.map((f) => formTabKey(f.kind))], projectOf, projects.map((p) => p.id));
     openMenuAt(el, [
       { header: tr('Wszystkie karty') },
       ...groups.flatMap((group) => [
@@ -399,6 +403,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="settings" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr('Ustawienia')}</span>
         {closeButton(() => setUi({ settingsTabOpen: false, settingsActive: false }))}
       </div>}
+      {isSftpOpen && <SftpTab isActive={activeKey === SFTP_TAB} order={order.length} />}
       {/* The forms of new things: at the end, out of the stored order. */}
       {forms.open.map(({ kind }) => {
         const key = formTabKey(kind);

@@ -1,4 +1,4 @@
-// The transfer queue at the bottom of the SFTP view (0.9.8): overall progress, then one row per file with direction, bytes,
+// The list of transfers under the panes, opened from their foot (and by a transfer that fails): overall progress, then one row per file with direction, bytes,
 // percent, speed and Cancel / Retry / the conflict question. Resizable like the AI team panel: the saved height is only a
 // flex basis (a short window shrinks the panel, the panes keep MIN_PANES), drag the top edge or use the arrow keys.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -8,7 +8,7 @@ import { rowSlots, rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
 import { askConflict, cancelBatch, cancelTransfer, clearFinishedTransfers, retryTransfer } from '../../sftp';
 import { useSftpStore } from '../../sftpStore';
-import { Button, Icon, Meter, Spinner, type Tone } from '../../ui';
+import { Button, Icon, IconButton, Meter, Spinner, type Tone } from '../../ui';
 
 const HEIGHT_KEY = 'mc-sftp-transfers-height-v1';
 export const MIN_PANEL = 110;
@@ -30,6 +30,7 @@ export function TransferPanel() {
   const { tr, language } = useI18n();
   const items = useSftpStore((st) => st.transfers);
   const preparing = useSftpStore((st) => st.preparing);
+  const isOpen = useSftpStore((st) => st.transfersOpen);
   const [height, setHeight] = useState<number | null>(readHeight);
   const section = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -44,8 +45,8 @@ export function TransferPanel() {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [items.length > 0]);
-  if (!items.length && !preparing.length) return null;
+  }, [isOpen && items.length > 0]);
+  if (!isOpen || (!items.length && !preparing.length)) return null;
   const percent = total.total > 0 ? Math.floor((total.done / total.total) * 100) : total.finished === total.files ? 100 : 0;
   const slots = rowSlots(rowWindow(view.top, view.height, ROW, items.length), items.length);
   const changeHeight = (next: number, save: boolean) => {
@@ -62,6 +63,7 @@ export function TransferPanel() {
         <span data-testid="sftp-percent" className="sftp-percent">{percent}%</span>
         <span className="grow" />
         <Button size="sm" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</Button>
+        <IconButton icon="close" size="sm" testId="sftp-transfers-close" label={tr('Zamknij')} onClick={() => useSftpStore.setState({ transfersOpen: false })} />
       </div>
       {preparing.map((b) => (
         <div key={b.batchId} className="sftp-transfer preparing" data-batch-id={b.batchId}>

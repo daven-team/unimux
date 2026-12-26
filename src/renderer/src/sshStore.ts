@@ -1,21 +1,13 @@
-// Renderer SSH state (R1): vault info, session states and open prompts per cell, the SSH view (W3). No imports of actions, files or terminals.
+// Renderer SSH state (R1): vault info, session states and open prompts per cell, the list the SSH panel shows. No imports of actions, files or terminals.
 import { create } from 'zustand';
 import { applySshSnapshot, type SshPrompt, type SshSessionState, type SshSessionsSnapshot, type SshVaultInfo } from '../../shared/ssh';
-import { DEFAULT_SSH_SECTION, type SshDetail, type SshSection } from '../../shared/sshView';
+import type { SshSection } from '../../shared/sshView';
 
 interface SshStore {
   vault: SshVaultInfo | null;
   sessions: Record<string, SshSessionState>;
   prompts: Record<string, SshPrompt>;
-  /** The SSH workspace tab exists (W3); it stays mounted while open, also when another tab is in front. */
-  viewOpen: boolean;
-  /** The SSH view is the workspace on screen (Settings still wins, see activeWorkspaceKey). */
-  viewActive: boolean;
-  /** What its details pane shows. */
-  detail: SshDetail | null;
-  /** Ctrl/Cmd+click selection of host tiles. */
-  selectedHosts: string[];
-  /** The section of the view chosen in the SSH mode navigation (kept for this app session, like the other UI state). */
+  /** What the SSH panel lists (kept for this run of the app, like the other UI state). */
   section: SshSection;
   setVault(vault: SshVaultInfo): void;
   setSession(state: SshSessionState): void;
@@ -25,7 +17,7 @@ interface SshStore {
 }
 
 export const useSshStore = create<SshStore>((set) => ({
-  vault: null, sessions: {}, prompts: {}, viewOpen: false, viewActive: false, detail: null, selectedHosts: [], section: DEFAULT_SSH_SECTION,
+  vault: null, sessions: {}, prompts: {}, section: 'hosts',
   setVault: (vault) => set({ vault }),
   setSession: (state) => set((st) => ({ sessions: { ...st.sessions, [state.cellId]: state } })),
   setPrompt: (cellId, prompt) => set((st) => {
