@@ -723,7 +723,12 @@ mod tests {
         }
         assert!(!fits(&plain, &[ApprovalKind::Command, ApprovalKind::Plan]));
         assert!(fits(&chat_thread(json!({ "failure": "limit", "status": "error" })), &[]), "a limit");
-        for more in [json!({ "failure": "auth" }), json!({ "unseenFailure": "version" }), json!({ "archived": true })] {
+        for more in [
+            json!({ "failure": "auth" }),
+            json!({ "unseenFailure": "version" }),
+            json!({ "archived": true }),
+            json!({ "channelId": "c" }),
+        ] {
             assert!(!fits(&chat_thread(more.clone()), &[]), "{more}");
         }
     }

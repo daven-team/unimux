@@ -15,7 +15,7 @@ import { changeContent, contentOf, draftKey, isEmptyContent, whenAdded, type Dra
 import { flushComposerDrafts } from '../agent/composerDrafts';
 import { startThread } from '../agent/draftStart';
 import { noteProviderViews } from '../agent/providerReady';
-import { getThread, listThreads } from '../agent/threadIndex';
+import { listThreads } from '../agent/threadIndex';
 import { applyAppearance } from '../appearance';
 import { hexColor } from '../catalog/agentForm';
 import { tr } from '../i18n';
@@ -180,10 +180,4 @@ export function openShownInMain(): void {
   if (key === null) return;
   const place = placeOf(key);
   void toMain('threadId' in place ? { kind: 'thread', ...place } : { kind: 'draft', ...place }, key);
-}
-
-/** The agent of the chat on the screen. */
-export function shownAgentRef(): string | null {
-  const { visibleThreadId, draft } = useAgentUi.getState();
-  return visibleThreadId ? getThread(visibleThreadId)?.agentRef ?? null : draft?.agentRef ?? null;
 }
