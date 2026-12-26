@@ -27,19 +27,18 @@ function Frame({ width, children }: { width: number; children: ReactNode }) {
 
 function Heads() {
   const [filter, setFilter] = useState('');
+  const filterOf = (label: string) => ({ label, isSet: filter !== '', field: <SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label={label} /> });
   return (
     <>
       <Frame width={860}>
-        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas (local)', onClick: noop }, 'products']} state="Read only" action={{ label: 'Row', icon: 'plus', onClick: noop }} more={more}>
-          <SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Filter rows" />
-        </WorkHead>
+        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas (local)', onClick: noop }, 'products']} state="Read only" filter={filterOf('Filter rows')} action={{ label: 'Row', icon: 'plus', onClick: noop }} more={more} />
         <div style={{ height: 40 }} />
         <FootBar count="1-100 of about 2,400"><IconButton icon="chevron-left" label="Previous page" size="sm" disabled /><IconButton icon="chevron-right" label="Next page" size="sm" /></FootBar>
       </Frame>
       <Frame width={860}>
         <WorkHead mark="database" path={['atlas (local)', 'postgres']} action={{ label: 'Run', icon: 'play', primary: true, onClick: noop }} more={more} />
         <div style={{ height: 40 }} />
-        <FootBar count="3 changes"><Button size="sm" variant="ghost">Show SQL</Button><Button size="sm" variant="ghost">Undo</Button><Button size="sm" variant="primary">Save changes</Button></FootBar>
+        <FootBar tall count="3 changes"><Button variant="ghost">Show SQL</Button><Button variant="ghost">Undo</Button><Button variant="primary">Save changes</Button></FootBar>
       </Frame>
       <Frame width={NARROW}>
         <WorkHead mark={{ dot: 'var(--face-4)' }} path={[{ label: 'Kundenverwaltung (Produktivsystem)', onClick: noop }, 'rechnungspositionen_archiv_2026']} state="Schreibgeschützt" action={{ label: 'Zeile hinzufügen', icon: 'plus', onClick: noop }} more={more} />
@@ -49,10 +48,11 @@ function Heads() {
       <Frame width={NARROW}>
         <WorkHead mark="file" path={['Benutzereinstellungen.de.json']} />
         <div style={{ height: 40 }} />
-        <FootBar count="3 nicht gespeicherte Änderungen"><Button size="sm" variant="ghost">Rückgängig</Button><Button size="sm" variant="primary">Änderungen speichern</Button></FootBar>
+        <FootBar tall count="3 nicht gespeicherte Änderungen"><Button variant="ghost">Rückgängig</Button><Button variant="primary">Änderungen speichern</Button></FootBar>
       </Frame>
       <Frame width={NARROW}>
         <WorkHead mark="server" path={[{ label: 'server-prod', onClick: noop }, { label: 'kunden', onClick: noop }, 'public', 'rechnungspositionen']} state="Verbunden" action={{ label: 'Hochladen', icon: 'plus', onClick: noop }} more={more} />
+        <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, 'products']} state="Schreibgeschützt" filter={filterOf('Zeilen filtern (schmal)')} more={more} />
         <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, { label: 'public', onClick: noop }, 'products']} action={{ label: 'Zeile hinzufügen', icon: 'plus', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen filtern" /></WorkHead>
         <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, 'products']} state="Schreibgeschützt" action={{ label: 'Zeile hinzufügen', icon: 'plus', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen durchsuchen" /></WorkHead>
         <WorkHead mark={{ dot: 'var(--face-7)' }} path={[{ label: 'atlas', onClick: noop }, 'products']} action={{ label: 'Zeile hinzufügen', onClick: noop }} more={more}><SearchField value={filter} onChange={setFilter} placeholder="price > 100" aria-label="Zeilen suchen" /></WorkHead>

@@ -16,6 +16,7 @@ export type TreeRowProps = CommonProps & NativeDivProps & {
   open?: boolean;
   /** A click on the chevron alone (two quick ones are no double click of the row); without it that is a click on the row. */
   onToggle?: () => void;
+  toggleTestId?: string;
   icon?: ReactNode;
   /** Said quietly after the name (a type, a count, a folder). */
   remark?: ReactNode;
@@ -35,13 +36,16 @@ export type TreeRowProps = CommonProps & NativeDivProps & {
   ref?: Ref<HTMLDivElement>;
 };
 
+/** 16 px a level, less from the sixth on, so a deep tree keeps room for its names. */
+const LEVELS = { base: 4, step: 16, cap: 5, small: 6, compressed: 8 } as const;
+
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
 /**
  * One row of a tree or a flat list, as drawn: the tree around it keeps the keys, the focus and which rows exist, and passes
  * roles and handlers of its own through. ROW_H and ROW_H_2 (theme/tokens.ts) are its heights.
  */
-export function TreeRow({ name, depth, open, onToggle, icon, remark, second, state, actions, selected = false, focused = false, dimmed = false, style, testId, className, ref, ...rest }: TreeRowProps) {
+export function TreeRow({ name, depth, open, onToggle, toggleTestId, icon, remark, second, state, actions, selected = false, focused = false, dimmed = false, style, testId, className, ref, ...rest }: TreeRowProps) {
   return (
     <div
       role="treeitem"
@@ -51,11 +55,11 @@ export function TreeRow({ name, depth, open, onToggle, icon, remark, second, sta
       {...rest}
       ref={ref}
       className={cx('ui-tree-row', second != null && 'ui-tree-row--two', selected && 'is-selected', focused && 'is-focus', dimmed && 'is-dimmed', className)}
-      style={depth === undefined ? style : { ...style, paddingLeft: indentFor(depth) }}
+      style={depth === undefined ? style : { ...style, paddingLeft: indentFor(depth, LEVELS) }}
       data-testid={testId}
     >
       {depth === undefined ? null : (
-        <span className="ui-tree-row__chevron" aria-hidden="true" onClick={open !== undefined && onToggle ? (e) => { e.stopPropagation(); onToggle(); } : undefined} onDoubleClick={open !== undefined && onToggle ? stop : undefined}>
+        <span className="ui-tree-row__chevron" aria-hidden="true" data-testid={open === undefined ? undefined : toggleTestId} onClick={open !== undefined && onToggle ? (e) => { e.stopPropagation(); onToggle(); } : undefined} onDoubleClick={open !== undefined && onToggle ? stop : undefined}>
           {open === undefined ? null : <Icon name="chevron-right" size={12} className={open ? 'is-open' : undefined} />}
         </span>
       )}
