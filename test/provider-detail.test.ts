@@ -466,10 +466,12 @@ describe('provider detail page', () => {
       account('claude:main', { active: true, managed: false, plan: 'Max', windows: [{ id: '5h', usedPercent: 82, resetsAt: in2h }, { id: '7d', usedPercent: 40, resetsAt: in2h }] }),
       account('claude:other', { windows: [{ id: '5h', usedPercent: 5, resetsAt: in2h }] }),
       account('claude:ended', { status: 'expired' }),
+      account('claude:unread', { status: 'error', error: 'http-500', source: 'cache', plan: 'Max' }),
+      account('claude:lapsed', { status: 'lapsed' }),
     ] });
     const { container, unmount } = await openDetail('claude');
     const words = (id: string) => find(`provider-account-claude:${id}`).textContent;
-    expect([words('main'), words('other'), words('ended')]).toEqual(['main@example.comZostało 18% · Maxw użyciu', 'other@example.comZostało 95%Przełącz', 'ended@example.comLogowanie wygasłoZaloguj ponownie']);
+    expect([words('main'), words('other'), words('ended'), words('unread'), words('lapsed')]).toEqual(['main@example.comZostało 18% · Maxw użyciu', 'other@example.comZostało 95%Przełącz', 'ended@example.comLogowanie wygasłoZaloguj ponownie', 'unread@example.com? · MaxPrzełącz', 'lapsed@example.comSubskrypcja wygasłaUsuń konto']);
     expect(await axeViolations(container)).toEqual([]);
     await click('provider-account-use-claude:other');
     expect(store.getUi().dialog.title).toBe('Przełączyć na other@example.com?');

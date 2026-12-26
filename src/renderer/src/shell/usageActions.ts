@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { LoginTarget } from '../../../shared/accounts';
 import type { ProviderId } from '../../../shared/providers';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
-import { effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
+import { cardState, effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
 import { useI18n } from '../i18n';
 import { askChoice, getS, setUi, toast } from '../store';
 import { useHoldBusy } from '../ui/Spinner';
@@ -20,8 +20,8 @@ export const ADOPT_LABEL = 'Odświeżaj tę kopię w unimuxie';
 const ADOPT_BODY = 'Od teraz unimux będzie sam odnawiać logowanie tego konta.\n\nJeśli tego samego logowania używa też inny program, może on poprosić o ponowne zalogowanie.';
 const ADOPT_FAILED = 'Nie udało się zmienić sposobu odnawiania tej kopii.';
 const ADOPT_LIVE = 'To konto jest teraz zalogowane w Claude Code - jego logowanie odnawia Claude Code, nie unimux.';
-const ADOPT_READ_ONLY = 'Nie można teraz zmieniać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły w panelu limitów).';
-const READ_ONLY_REMOVE = 'Nie można teraz usuwać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły w panelu limitów).';
+const ADOPT_READ_ONLY = 'Nie można teraz zmieniać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły na stronie Użycie).';
+const READ_ONLY_REMOVE = 'Nie można teraz usuwać kont: pliku kont aplikacji nie da się bezpiecznie odczytać (szczegóły na stronie Użycie).';
 const LIVE_REMOVE = 'Nie można usunąć konta, które jest w użyciu. Najpierw przełącz na inne.';
 /** The record id of a saved card (`claude:<id>` / `codex:<id>`). */
 export const recordId = (usage: ProviderUsage) => usage.accountId.replace(/^(claude|codex):/, '');
@@ -51,8 +51,31 @@ async function removeSaved(id: string, tr: Tr, provider: UsageProvider = 'claude
 const toastSwitched = (provider: UsageProvider, email: string | undefined, tr: Tr): void =>
   void toast(email ? tr('{program} używa teraz konta {email}', { program: PROGRAMS[provider], email }) : tr('{program} używa teraz tego konta', { program: PROGRAMS[provider] }));
 
+/** The account whose swap is running, or null. One for the whole window: every view with accounts shows it and locks its buttons. */
+const useSwap = create<{ swapping: string | null }>(() => ({ swapping: null }));
+
+/** Runs one swap at a time; `accountId` is the account that shows it. */
+async function runSwap(accountId: string, act: () => Promise<void>): Promise<void> {
+  if (useSwap.getState().swapping !== null) return;
+  useSwap.setState({ swapping: accountId });
+  try { await act(); } finally { useSwap.setState({ swapping: null }); }
+}
+
+/** Uses one account from now on, and tells how that went. */
+const swapTo = (accountId: string, provider: UsageProvider, email: string | undefined, act: () => Promise<{ ok: boolean; error?: string; email?: string }>, tr: Tr): Promise<void> => runSwap(accountId, async () => {
+  try {
+    const result = await act();
+    // The texts name the account: the e-mail of the answer, else the card's.
+    if (result.ok) { toastSwitched(provider, result.email ?? email, tr); return; }
+    const text = swapErrorText({ error: result.error, email: result.email ?? email });
+    toast(tr(text.key, text.params), 'error');
+  } catch {
+    toast(tr('Nie udało się zmienić konta.'), 'error');
+  }
+});
+
 /** 1.1.2: "switch now to the account with the most left" (account menu and palette); the outcome is told in a toast. */
-export async function switchToBest(provider: UsageProvider, tr: Tr): Promise<void> {
+export const switchToBest = (provider: UsageProvider, tr: Tr, shownAt = `${provider}:best`): Promise<void> => runSwap(shownAt, async () => {
   try {
     const result = await window.mc.switchToBest(provider);
     if (result.ok) toastSwitched(provider, result.email, tr);
@@ -61,7 +84,7 @@ export async function switchToBest(provider: UsageProvider, tr: Tr): Promise<voi
   } catch {
     toast(tr('Nie udało się zmienić konta.'), 'error');
   }
-}
+});
 
 export const openAuth = (provider: UsageProvider, target: LoginTarget) => setUi({ modal: { kind: 'auth', provider, target } });
 
@@ -127,7 +150,7 @@ export function useAccountActions(): AccountActions {
   const { providers, switchOffer } = state;
   const [refreshing, setRefreshing] = useState(false);
   const spinning = useHoldBusy(refreshing, 700);
-  const [swapping, setSwapping] = useState<string | null>(null);
+  const swapping = useSwap((s) => s.swapping);
   const [swapPending, setSwapPending] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -164,68 +187,27 @@ export function useAccountActions(): AccountActions {
   };
   const makeMain = async (target: ProviderUsage): Promise<void> => {
     if (swapping !== null) return;
-    if (target.provider === 'codex') { await makeMainCodex(target); return; }
-    const main = providers.find((usage) => usage.provider === 'claude' && usage.active);
+    const isClaude = target.provider === 'claude';
+    const main = providers.find((usage) => usage.provider === target.provider && usage.active);
     const current = main?.email || tr('obecnego konta');
-    const name = target.email || ACCOUNT_NAMES.claude;
-    const exhausted = target.windows.some((window) => effectivePercent(window, Date.now()) >= 100);
-    // The main sign-in expired or is gone: there is nothing to save, the swap simply puts the chosen account in its place.
-    const noMainLogin = !main || main.status === 'expired' || main.status === 'signedOut';
-    const body = (noMainLogin
-      ? tr('Claude Code będzie używać tego konta. Logowanie {current} wygasło, więc nie zostanie zapisane.\n\nOtwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.', { current })
-      : tr('Claude Code będzie używać tego konta. Logowanie {current} zostanie zapisane.\n\nOtwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.', { current }))
-      + (exhausted ? `\n\n${tr('Na tym koncie nic nie zostało z limitu, więc sesje mogą nie działać do resetu.')}` : '');
+    const name = target.email || ACCOUNT_NAMES[target.provider];
+    // What happens to the sign-in in use: it is saved, unless it expired. With nobody signed in there is nothing to tell.
+    const saved = !main || main.status === 'signedOut' ? null : isClaude && main.status === 'expired'
+      ? tr('Logowanie {current} wygasło, więc nie zostanie zapisane.', { current })
+      : tr('Logowanie {current} zostanie zapisane.', { current });
+    const body = [
+      [tr('{program} będzie używać tego konta.', { program: PROGRAMS[target.provider] }), saved].filter(Boolean).join(' '),
+      tr(isClaude ? 'Otwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.' : 'Otwarte sesje Codex zostają na poprzednim koncie, dopóki nie uruchomisz ich ponownie.'),
+      isClaude && target.windows.some((window) => effectivePercent(window, Date.now()) >= 100) && tr('Na tym koncie nic nie zostało z limitu, więc sesje mogą nie działać do resetu.'),
+      cardState(target) === 'denied' && tr('Serwer odmawia teraz temu kontu dostępu, więc sesje mogą nie działać.'),
+    ].filter(Boolean).join('\n\n');
     const choice = await askChoice(tr('Przełączyć na {name}?', { name }), body, [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
     if (choice !== 'yes') return;
-    setSwapping(target.accountId);
-    try {
-      const result = await window.mc.makeMainAccount(target.accountId.replace(/^claude:/, ''));
-      if (result.ok) toastSwitched(target.provider, result.email, tr);
-      // The texts name the account: the main process' e-mail, else the card's.
-      else { const text = swapErrorText({ error: result.error, email: result.email ?? target.email }); toast(tr(text.key, text.params), 'error'); }
-    } catch {
-      toast(tr('Nie udało się zmienić konta.'), 'error');
-    } finally {
-      if (alive.current) setSwapping(null);
-    }
+    await swapTo(target.accountId, target.provider, target.email, () => (isClaude ? window.mc.makeMainAccount(recordId(target)) : window.mc.makeMainCodexAccount(recordId(target))), tr);
   };
-  const makeMainCodex = async (target: ProviderUsage) => {
-    const main = providers.find((usage) => usage.provider === 'codex' && usage.active);
-    const current = main?.email || tr('obecnego konta');
-    const name = target.email || ACCOUNT_NAMES.codex;
-    const choice = await askChoice(tr('Przełączyć na {name}?', { name }),
-      tr('Codex będzie używać tego konta. Logowanie {current} zostanie zapisane.\n\nOtwarte sesje Codex zostają na poprzednim koncie, dopóki nie uruchomisz ich ponownie.', { current }),
-      [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
-    if (choice !== 'yes') return;
-    setSwapping(target.accountId);
-    try {
-      const result = await window.mc.makeMainCodexAccount(recordId(target));
-      if (result.ok) toastSwitched(target.provider, result.email, tr);
-      else { const text = swapErrorText({ error: result.error, email: result.email ?? target.email }); toast(tr(text.key, text.params), 'error'); }
-    } catch {
-      toast(tr('Nie udało się zmienić konta.'), 'error');
-    } finally {
-      if (alive.current) setSwapping(null);
-    }
-  };
-  const switchBest = async (provider: UsageProvider): Promise<void> => {
-    if (swapping !== null) return;
-    const main = providers.find((usage) => usage.provider === provider && usage.active);
-    setSwapping(main?.accountId ?? `${provider}:best`);
-    try { await switchToBest(provider, tr); } finally { if (alive.current) setSwapping(null); }
-  };
+  const switchBest = (provider: UsageProvider): Promise<void> => switchToBest(provider, tr, providers.find((usage) => usage.provider === provider && usage.active)?.accountId);
   const acceptOffer = async (): Promise<void> => {
-    if (swapping !== null || !switchOffer) return;
-    setSwapping(switchOffer.to);
-    try {
-      const result = await window.mc.acceptSwitchOffer();
-      if (result.ok) toastSwitched(switchOffer.provider, result.email ?? switchOffer.toEmail, tr);
-      else { const text = swapErrorText({ error: result.error, email: result.email ?? switchOffer.toEmail }); toast(tr(text.key, text.params), 'error'); }
-    } catch {
-      toast(tr('Nie udało się zmienić konta.'), 'error');
-    } finally {
-      if (alive.current) setSwapping(null);
-    }
+    if (switchOffer) await swapTo(switchOffer.to, switchOffer.provider, switchOffer.toEmail, () => window.mc.acceptSwitchOffer(), tr);
   };
   const removeCard = (u: ProviderUsage): void => {
     void (async () => {
@@ -233,7 +215,7 @@ export function useAccountActions(): AccountActions {
         tr('Usunąć konto {name}?', { name: u.email || ACCOUNT_NAMES[u.provider] }),
         // 1.2.5: an expired main login (Claude Code's or Codex CLI's own) offers "Usuń konto" too: its card goes.
         u.managed ? tr('Logowanie zostanie usunięte z aplikacji. Samo konto pozostaje bez zmian.')
-          : tr('Karta zniknie z panelu. Samo logowanie pozostaje bez zmian, a karta wróci, gdy zalogujesz się ponownie.'),
+          : tr('Konto zniknie z listy limitów. Samo logowanie pozostaje bez zmian, a konto wróci, gdy zalogujesz się ponownie.'),
         [{ label: tr('Usuń konto'), value: 'yes', danger: true }],
       );
       if (choice !== 'yes') return;

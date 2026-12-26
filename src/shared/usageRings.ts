@@ -16,14 +16,14 @@ export interface RingModel {
   accountId: string | null;
   /** Remaining percent of the shortest window, or of the credits when nothing else is reported; null = unknown. */
   outer: number | null;
-  /** Remaining percent of the weekly window (else the next longer one); null = unknown or none. */
+  /** Remaining percent of the week (else of the next longer window); of several weeks the one with the least left; null = unknown or none. */
   inner: number | null;
   outerKind: UsageWindowKind | null;
   innerKind: UsageWindowKind | null;
   tone: RingTone;
   /** Where the outer arc would be at an even rate until the reset, 0 to 100; null without a length or a reset. */
   pace: number | null;
-  /** The lower of `outer` and `inner`; null when both are unknown. */
+  /** The lowest of all windows with a length, or the credits when nothing else is reported; null when none is known. */
   critical: number | null;
   notices: number;
 }
@@ -69,23 +69,6 @@ export function ringAccount(cards: readonly ProviderUsage[]): ProviderUsage | nu
   return best;
 }
 
-/** The shortest window, and the weekly one (else the next longer one) for the inner arc. Without any timed one the credits alone. */
-function pickWindows(windows: readonly LimitWindow[]): { outer: LimitWindow | null; inner: LimitWindow | null } {
-  const timed = timedWindows(windows);
-  let outer: LimitWindow | null = null;
-  for (const w of timed) if (outer === null || WINDOW_MINUTES[w.kind]! < WINDOW_MINUTES[outer.kind]!) outer = w;
-  if (outer === null) return { outer: windows.find((w) => w.kind === 'credits') ?? null, inner: null };
-  const outerLength = WINDOW_MINUTES[outer.kind]!;
-  const weekly = outer.kind === '7d' ? undefined : timed.find((w) => w.kind === '7d');
-  if (weekly) return { outer, inner: weekly };
-  let inner: LimitWindow | null = null;
-  for (const w of timed) {
-    const length = WINDOW_MINUTES[w.kind]!;
-    if (length > outerLength && (inner === null || length < WINDOW_MINUTES[inner.kind]!)) inner = w;
-  }
-  return { outer, inner };
-}
-
 /**
  * Remaining percent of a window, or null when it is not known: a non-number reading, or (per `windowUnknown`) a reset that
  * passed while the card could not be read again. Windows reported by sessions have no card: a passed reset is unknown too.
@@ -98,13 +81,20 @@ function remainingOf(w: LimitWindow, card: ProviderUsage | null, nowMs: number):
   return 100 - effectivePercent(asWindow, nowMs);
 }
 
-/** The numbers of a ring: remaining percents of the shortest and the weekly window, and the lower of the two. */
+/**
+ * The numbers of a ring: what is left of the shortest window and of the week (else of the next longer one), and the lowest of all.
+ * Of windows with the same length (the weeks of single models) the one with the least left counts. Without a length: the credits.
+ */
 function readWindows(windows: readonly LimitWindow[], card: ProviderUsage | null, nowMs: number) {
-  const { outer, inner } = pickWindows(windows);
-  const outerLeft = outer ? remainingOf(outer, card, nowMs) : null;
-  const innerLeft = inner ? remainingOf(inner, card, nowMs) : null;
-  const known = [outerLeft, innerLeft].filter((v): v is number => v !== null);
-  return { outer, inner, outerLeft, innerLeft, critical: known.length ? Math.min(...known) : null };
+  const timed = timedWindows(windows);
+  const counted = (timed.length ? timed : windows.filter((w) => w.kind === 'credits').slice(0, 1)).map((window) => ({ window, minutes: WINDOW_MINUTES[window.kind] ?? 0, left: remainingOf(window, card, nowMs) }));
+  const least = (rows: typeof counted) => rows.reduce<(typeof counted)[number] | null>((low, row) => (low === null || (row.left ?? Infinity) < (low.left ?? Infinity) ? row : low), null);
+  const lengths = [...new Set(counted.map((row) => row.minutes))].sort((a, b) => a - b);
+  const longer = lengths.slice(1);
+  const second = longer.find((minutes) => minutes === WINDOW_MINUTES['7d']) ?? longer[0];
+  const outer = least(counted.filter((row) => row.minutes === lengths[0]));
+  const inner = least(counted.filter((row) => row.minutes === second));
+  return { outer: outer?.window ?? null, inner: inner?.window ?? null, outerLeft: outer?.left ?? null, innerLeft: inner?.left ?? null, critical: least(counted)?.left ?? null };
 }
 
 /** The whole percent a ring or an account in one line names, from its lowest remaining percent; null = unknown. */

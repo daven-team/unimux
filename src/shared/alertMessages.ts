@@ -42,7 +42,6 @@ export const alertMessages = {
   'Liczba agentów czekających na Ciebie': ['Number of agents waiting for you', 'Anzahl der Agenten, die auf dich warten', 'Número de agentes que te esperan', 'Nombre d’agents qui vous attendent', 'Número de agentes à sua espera'],
   // 1.1.1: limit warnings of the AI accounts.
   'Ostrzeżenia o limitach': ['Limit warnings', 'Limitwarnungen', 'Avisos de límite', 'Alertes de limite', 'Avisos de limite'],
-  'Działa tylko przy włączonych pierścieniach limitów.': ['Works only while the limit rings are shown.', 'Funktioniert nur, wenn die Limit-Ringe angezeigt werden.', 'Solo funciona con los anillos de límites activados.', 'Fonctionne uniquement lorsque les anneaux de limites sont affichés.', 'Só funciona com os anéis de limites ativados.'],
   'Powiadomienia są wyłączone, więc ostrzeżenia się nie pokażą.': ['Notifications are off, so the warnings will not show.', 'Benachrichtigungen sind ausgeschaltet, daher erscheinen die Warnungen nicht.', 'Las notificaciones están desactivadas, así que los avisos no se mostrarán.', 'Les notifications sont désactivées, les alertes ne s’afficheront donc pas.', 'As notificações estão desligadas, por isso os avisos não serão mostrados.'],
   'Limit 5-godzinny': ['5-hour limit', '5-Stunden-Limit', 'Límite de 5 horas', 'Limite de 5 heures', 'Limite de 5 horas'],
   'Limit 7-dniowy': ['7-day limit', '7-Tage-Limit', 'Límite de 7 días', 'Limite de 7 jours', 'Limite de 7 dias'],

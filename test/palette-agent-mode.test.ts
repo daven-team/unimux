@@ -189,7 +189,7 @@ describe('the palette in 1.3.0', () => {
     await act(async () => { store.setUi({ palette: true }); });
     await search('limit 5 godz');
     const about = rows().map((el) => el.textContent).filter((t) => t!.startsWith('Limit 5 godzin'));
-    expect(about).toEqual([expect.stringContaining('Dostawcy i konta · Przełączaj, gdy zostanie mniej niż'), expect.stringContaining('Dostawcy i konta · Ostrzegaj, gdy zostanie mniej niż')]);
+    expect(about).toEqual([expect.stringContaining('Dostawcy i konta · Przełączanie'), expect.stringContaining('Dostawcy i konta · Ostrzeżenia')]);
     await search('skróty');
     await press(input(), 'Enter');
     expect(store.getUi().settingsSection).toMatchObject({ section: 'shortcuts' });

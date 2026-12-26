@@ -13,7 +13,7 @@ type Tr = ReturnType<typeof useI18n>['tr'];
 /** Whether accounts of this provider can be exchanged here: on macOS Claude keeps its tokens in the Keychain. */
 export const canExchange = (provider: ProviderId): boolean => provider === 'codex' || (provider === 'claude' && claudeLoginActions(window.mc.platform, true).managedAccounts);
 
-/** Whether "Przełącz" stands on this account. Without a sign-in and a config of Claude Code the exchange is refused. */
+/** Whether this account can be switched to. Without a sign-in and a config of Claude Code the exchange is refused. */
 export const switchOffered = (usage: ProviderUsage, state: UsageState): boolean =>
   (makeMainOffered(usage) && canExchange('claude') && !state.noClaudeConfig) || codexMakeMainOffered(usage);
 
@@ -63,6 +63,8 @@ export function accountMenu(usage: ProviderUsage, actions: AccountActions, tr: T
   };
   return [
     ...(canSwitchBest ? [{ id: 'best', label: tr('Przełącz na konto, na którym zostało najwięcej'), testId: 'switcher-best', disabled: isBusy, onSelect: () => void actions.switchBest(provider) }] : []),
+    // Refused by its server, it has another button in its row: this one is not hidden, only not in front.
+    ...(state === 'denied' && switchOffered(usage, actions.usage) ? [{ id: 'switch', label: tr('Przełącz na {to}', { to: usage.email || tr('to konto') }), testId: `usage-menu-switch-${usage.accountId}`, disabled: isBusy, onSelect: () => { away(); void actions.makeMain(usage); } }] : []),
     ...(adoptCopyOffered(usage) && canExchange('claude') ? [{ id: 'adopt', label: tr(ADOPT_LABEL), disabled: isBusy, onSelect: () => { away(); void actions.adoptCopy(usage); } }] : []),
     ...(canRelogin ? [{ id: 'relogin', label: tr('Zaloguj ponownie to konto'), disabled: isBusy, onSelect: () => { away(); actions.relogin(usage); } }] : []),
     { id: 'diagnostics', label: tr('Skopiuj diagnostykę'), onSelect: copyDiagnostics },

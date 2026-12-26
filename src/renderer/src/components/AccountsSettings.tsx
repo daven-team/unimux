@@ -1,16 +1,18 @@
 // The accounts of Claude and Codex: the page "Konta i limity" of Settings, and the list on the page of a provider. The settings
 // keep how much of a limit was used; what is left shows, like everywhere (percentLeft).
 import { useContext, useId, useState, type ReactNode } from 'react';
-import { SettingRow, SettingsCard, SettingsGroup, SettingsTargetContext } from './SettingRow';
+import { SettingRow, SettingsCard, SettingsGroup, SettingsHomeContext, SettingsTargetContext } from './SettingRow';
 import { PercentSlider } from './PercentSlider';
 import { THRESHOLD_MAX, THRESHOLD_MIN, type LimitAlertSettings, type LimitWindowAlert } from '../../../shared/alerts';
-import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
-import { cardState, orgTag, unpaidSubscription, claudeLoginActions, USAGE_INTERVALS_MINUTES, type ProviderUsage, type UsageProvider } from '../../../shared/usage';
+import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, isCodexLeftOut, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
+import { cardState, claudeLoginActions, formatAge, orgTag, unpaidSubscription, USAGE_INTERVALS_MINUTES, type ProviderUsage, type UsageProvider } from '../../../shared/usage';
 import { accountLeft } from '../../../shared/usageRings';
 import { loginResumeOn } from '../../../shared/loginResume';
 import { updateSettings } from '../../../shared/state';
 import { useUsage } from '../usage';
 import { accountMenu, canExchange, switchOffered } from '../usage/accountMenu';
+import { RingsOff } from '../usage/RingsOff';
+import { needsWayOut, WayOutButton } from '../usage/WayOutButton';
 import { openAccountSettings, switchAccounts } from './UsageAutoSwitch';
 import { useI18n } from '../i18n';
 import { DetailRow } from '../providers/DetailRow';
@@ -22,6 +24,12 @@ import { Badge, Button, Icon, Item, PanelList, Select, Switch } from '../ui';
 import { MoreButton } from '../ui/MoreButton';
 
 type Window = 'fiveHour' | 'sevenDay';
+const WINDOWS: readonly Window[] = ['fiveHour', 'sevenDay'];
+
+/** A switch over two limits that are both left out does nothing: it shows as off, and turning it on takes both. */
+const isOnAnywhere = (group: { enabled: boolean } & Record<Window, LimitWindowAlert>): boolean => group.enabled && WINDOWS.some((id) => group[id].enabled);
+const withWindows = (group: Record<Window, LimitWindowAlert>): Partial<Record<Window, LimitWindowAlert>> =>
+  (WINDOWS.some((id) => group[id].enabled) ? {} : { fiveHour: { ...group.fiveHour, enabled: true }, sevenDay: { ...group.sevenDay, enabled: true } });
 
 /** The whole page, or with `provider` (the provider's own page) only that provider's accounts. */
 export function AccountsSettings({ provider }: { provider?: UsageProvider } = {}) {
@@ -57,15 +65,16 @@ function Advanced({ children }: { children: ReactNode }) {
 
 function AllAccountsSettings() {
   const { tr } = useI18n();
+  const focusHome = useContext(SettingsHomeContext);
   const settings = useStore((st) => st.s.settings);
   const showAiUsage = settings.showAiUsage;
   const alertsOn = settings.alerts.enabled;
   const limits = settings.alerts.limits;
   const autoSwitch = settings.accountSwitch;
   const { providers: usageCards } = useUsage();
-  // Until 1.3.0 the accounts of Codex had a switch of their own. Who left it off keeps that, and the row stays while the page is
-  // open, so it does not vanish under the pointer.
-  const isCodexApart = autoSwitch.enabled && !autoSwitch.codex;
+  // Until 1.3.0 the accounts of Codex had a switch of their own. Who left it off keeps that, whatever happens to the main one, and
+  // the row stays while the page is open, so it does not vanish under the pointer.
+  const isCodexApart = isCodexLeftOut(autoSwitch);
   const [hasCodexRow, setCodexRow] = useState(isCodexApart);
   if (isCodexApart && !hasCodexRow) setCodexRow(true);
 
@@ -75,12 +84,18 @@ function AllAccountsSettings() {
   const setAutoSwitch = (change: (current: AutoSwitchSettings) => Partial<AutoSwitchSettings>) =>
     update((st) => updateSettings(st, { accountSwitch: { ...st.settings.accountSwitch, ...change(st.settings.accountSwitch) } }));
   const autoPick = strategyOf(autoSwitch) === 'weekly-first' ? tr('Konto z najbliższym resetem tygodniowym') : tr('Konto, na którym zostało najwięcej');
-  const notAvailable = showAiUsage ? undefined : tr('Działa tylko przy włączonych pierścieniach limitów.');
   /** A threshold as what is left. */
   const slider = { min: 100 - THRESHOLD_MAX, max: 100 - THRESHOLD_MIN };
   const titleOf = (id: Window) => tr(id === 'fiveHour' ? 'Limit 5 godzin' : 'Limit 7 dni');
-  const isSame = limits.fiveHour.percent === limits.sevenDay.percent;
-  const left = { fiveHour: 100 - limits.fiveHour.percent, sevenDay: 100 - limits.sevenDay.percent };
+  const thresholdTitle = (id: Window) => tr(id === 'fiveHour' ? 'Limit 5 godzin: mniej niż' : 'Limit 7 dni: mniej niż');
+  const isSwitching = isOnAnywhere(autoSwitch);
+  const isWarning = isOnAnywhere(limits);
+  /** The limits the warnings watch: only their numbers count in the one row. */
+  const watched = WINDOWS.filter((id) => limits[id].enabled);
+  const left = (id: Window) => 100 - limits[id].percent;
+  /** One of two numbers with its limit, which stay on one line. */
+  const leftWords = (id: Window) => `${left(id)}% (${tr(id === 'fiveHour' ? '5 godzin' : '7 dni')})`.replaceAll(' ', '\u00a0');
+  const isApart = watched.length === 2 && left('fiveHour') !== left('sevenDay');
 
   /** The controls of one threshold row (`settings-<kind>-<id>`): the slider (any whole percent) and the window's own switch. */
   const thresholdControls = (kind: 'limit' | 'switch', id: Window) => {
@@ -117,9 +132,10 @@ function AllAccountsSettings() {
     {/* The switcher has its own settings key and is not silenced by the alerts master switch; the warnings are notifications: that
         switch and the quiet hours still silence them. */}
     <SettingsCard>
-      <SettingRow rowId="switch-enabled" title={tr('Przełączaj konta, gdy skończy się limit')} htmlFor="settings-switch-enabled" hint={notAvailable}>
-        <Switch id="settings-switch-enabled" label={tr('Przełączaj konta, gdy skończy się limit')} checked={autoSwitch.enabled}
-          onChange={(on) => setAutoSwitch((current) => (on ? { ...enableAutoSwitch(current, usageCards), codex: true } : { enabled: false }))} />
+      {!showAiUsage && <div className="setting-row"><RingsOff className="settings-note" onTurnedOn={focusHome} /></div>}
+      <SettingRow rowId="switch-enabled" title={tr('Przełączaj konta, gdy skończy się limit')} htmlFor="settings-switch-enabled">
+        <Switch id="settings-switch-enabled" label={tr('Przełączaj konta, gdy skończy się limit')} checked={isSwitching}
+          onChange={(on) => setAutoSwitch((current) => (on ? { ...enableAutoSwitch(current, usageCards), ...withWindows(current), codex: current.codex || !hasCodexRow } : { enabled: false }))} />
       </SettingRow>
       {hasCodexRow && <SettingRow rowId="switch-codex" title={tr('Także konta Codex')} htmlFor="settings-switch-codex">
         <Switch id="settings-switch-codex" label={tr('Także konta Codex')} checked={autoSwitch.codex} onChange={(codex) => setAutoSwitch(() => ({ codex }))} />
@@ -131,18 +147,27 @@ function AllAccountsSettings() {
         </Select>
       </SettingRow>
       <SettingRow rowId="limits-enabled" title={tr('Ostrzegaj, gdy zostanie mniej niż')} htmlFor="settings-limits-enabled"
-        hint={!alertsOn ? <>{tr('Powiadomienia są wyłączone, więc ostrzeżenia się nie pokażą.')} <Button variant="link" size="sm" onClick={() => openSettings('alerts', { row: 'alerts-enabled' })}>{tr('Otwórz ustawienia powiadomień')}</Button></> : notAvailable}>
-        {/* One number for both limits; two that differ (the first ones do) both show, until the slider is moved. */}
-        <PercentSlider id="settings-limits-percent" label={tr('Ostrzegaj, gdy zostanie mniej niż')} value={left.fiveHour} {...slider} disabled={!limits.enabled}
-          text={isSame ? undefined : { shown: `${Math.min(left.fiveHour, left.sevenDay)}-${Math.max(left.fiveHour, left.sevenDay)}%`, heard: `${titleOf('fiveHour')}: ${left.fiveHour}%, ${titleOf('sevenDay')}: ${left.sevenDay}%` }}
-          onCommit={(percent) => setLimits((current) => ({ fiveHour: { ...current.fiveHour, percent: 100 - percent }, sevenDay: { ...current.sevenDay, percent: 100 - percent } }))} />
-        <Switch id="settings-limits-enabled" label={tr('Ostrzegaj, gdy zostanie mniej niż')} checked={limits.enabled} onChange={(enabled) => setLimits(() => ({ enabled }))} />
+        hint={!alertsOn ? <>{tr('Powiadomienia są wyłączone, więc ostrzeżenia się nie pokażą.')} <Button variant="link" size="sm" onClick={() => openSettings('alerts', { row: 'alerts-enabled' })}>{tr('Otwórz ustawienia powiadomień')}</Button></> : undefined}>
+        {/* One number for the limits it watches; two that differ (the first ones do) both show in words, until the slider is moved. */}
+        <PercentSlider id="settings-limits-percent" label={tr('Ostrzegaj, gdy zostanie mniej niż')} value={left(watched[0] ?? 'fiveHour')} {...slider} disabled={!isWarning}
+          text={isApart ? { shown: `${leftWords('fiveHour')}, ${leftWords('sevenDay')}`, heard: `${titleOf('fiveHour')}: ${left('fiveHour')}%, ${titleOf('sevenDay')}: ${left('sevenDay')}%` } : undefined}
+          onCommit={(percent) => setLimits((current) => Object.fromEntries(WINDOWS.filter((id) => current[id].enabled).map((id) => [id, { ...current[id], percent: 100 - percent }])))} />
+        <Switch id="settings-limits-enabled" label={tr('Ostrzegaj, gdy zostanie mniej niż')} checked={isWarning}
+          onChange={(on) => setLimits((current) => (on ? { enabled: true, ...withWindows(current) } : { enabled: false }))} />
       </SettingRow>
     </SettingsCard>
     <Advanced>
-      <SettingsGroup title={tr('Przełączaj, gdy zostanie mniej niż')}>
-        <SettingRow rowId="switch-fiveHour" title={titleOf('fiveHour')} htmlFor="settings-switch-fiveHour">{thresholdControls('switch', 'fiveHour')}</SettingRow>
-        <SettingRow rowId="switch-sevenDay" title={titleOf('sevenDay')} htmlFor="settings-switch-sevenDay">{thresholdControls('switch', 'sevenDay')}</SettingRow>
+      <SettingsGroup title={tr('Przełączanie')}>
+        <SettingRow rowId="switch-fiveHour" title={thresholdTitle('fiveHour')} htmlFor="settings-switch-fiveHour">{thresholdControls('switch', 'fiveHour')}</SettingRow>
+        <SettingRow rowId="switch-sevenDay" title={thresholdTitle('sevenDay')} htmlFor="settings-switch-sevenDay">{thresholdControls('switch', 'sevenDay')}</SettingRow>
+        <SettingRow rowId="switch-cooldown" title={tr('Najwyżej jedno przełączenie na')} htmlFor="settings-switch-cooldown">
+          <Select id="settings-switch-cooldown" value={String(autoSwitch.cooldownMinutes)} onChange={(e) => { const cooldownMinutes = Number(e.target.value); setAutoSwitch(() => ({ cooldownMinutes })); }}>
+            {AUTO_SWITCH_COOLDOWNS.map((minutes) => <option key={minutes} value={String(minutes)}>{tr('{minutes} min', { minutes })}</option>)}
+          </Select>
+        </SettingRow>
+        <SettingRow rowId="login-resume" title={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} htmlFor="settings-login-resume">
+          <Switch id="settings-login-resume" label={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} checked={loginResumeOn(settings)} onChange={(resumeAfterLoginChange) => update((st) => updateSettings(st, { resumeAfterLoginChange }))} />
+        </SettingRow>
       </SettingsGroup>
       <SettingsGroup title={tr('Na jakie konto przełączać')}>
         {/* 1.2.6: one choice for Claude and Codex; the account with the most left is the default and is not written. */}
@@ -159,22 +184,14 @@ function AllAccountsSettings() {
         <SettingRow rowId="switch-return" title={tr('Wracaj na konto podstawowe po resecie')} htmlFor="settings-switch-return">
           <Switch id="settings-switch-return" label={tr('Wracaj na konto podstawowe po resecie')} checked={autoSwitch.returnHome} onChange={(returnHome) => setAutoSwitch(() => ({ returnHome }))} />
         </SettingRow>
-        <SettingRow rowId="switch-cooldown" title={tr('Najwyżej jedno przełączenie na')} htmlFor="settings-switch-cooldown">
-          <Select id="settings-switch-cooldown" value={String(autoSwitch.cooldownMinutes)} onChange={(e) => { const cooldownMinutes = Number(e.target.value); setAutoSwitch(() => ({ cooldownMinutes })); }}>
-            {AUTO_SWITCH_COOLDOWNS.map((minutes) => <option key={minutes} value={String(minutes)}>{tr('{minutes} min', { minutes })}</option>)}
-          </Select>
-        </SettingRow>
-        <SettingRow rowId="login-resume" title={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} htmlFor="settings-login-resume">
-          <Switch id="settings-login-resume" label={tr('Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code')} checked={loginResumeOn(settings)} onChange={(resumeAfterLoginChange) => update((st) => updateSettings(st, { resumeAfterLoginChange }))} />
-        </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title={tr('Ostrzegaj, gdy zostanie mniej niż')}>
-        <SettingRow rowId="limit-fiveHour" title={titleOf('fiveHour')} htmlFor="settings-limit-fiveHour">{thresholdControls('limit', 'fiveHour')}</SettingRow>
-        <SettingRow rowId="limit-sevenDay" title={titleOf('sevenDay')} htmlFor="settings-limit-sevenDay">{thresholdControls('limit', 'sevenDay')}</SettingRow>
+      <SettingsGroup title={tr('Ostrzeżenia')}>
+        <SettingRow rowId="limit-fiveHour" title={thresholdTitle('fiveHour')} htmlFor="settings-limit-fiveHour">{thresholdControls('limit', 'fiveHour')}</SettingRow>
+        <SettingRow rowId="limit-sevenDay" title={thresholdTitle('sevenDay')} htmlFor="settings-limit-sevenDay">{thresholdControls('limit', 'sevenDay')}</SettingRow>
         <SettingRow rowId="limits-resets" title={tr('Powiadom, gdy limit znowu jest dostępny')} htmlFor="settings-limits-resets">
           <Switch id="settings-limits-resets" label={tr('Powiadom, gdy limit znowu jest dostępny')} checked={limits.resets} onChange={(resets) => setLimits(() => ({ resets }))} />
         </SettingRow>
-        <div className="setting-row"><Button size="sm" testId="alert-test" disabled={!limits.enabled || !alertsOn} onClick={() => window.mc.testLimitAlert()}>{tr('Pokaż przykładowe ostrzeżenie')}</Button></div>
+        <div className="setting-row"><Button size="sm" testId="alert-test" disabled={!isWarning || !alertsOn} onClick={() => window.mc.testLimitAlert()}>{tr('Pokaż przykładowe ostrzeżenie')}</Button></div>
       </SettingsGroup>
       <SettingsGroup title={tr('Pierścienie limitów')}>
         <SettingRow rowId="ai-usage" title={tr('Pokazuj pierścienie limitów')} htmlFor="settings-ai-usage">
@@ -196,6 +213,7 @@ const nothing = () => undefined;
 /** The accounts of one provider on its page: what is left on each, the one way out when there is nothing to show, and its menu. */
 function ProviderAccounts({ provider }: { provider: UsageProvider }) {
   const { tr } = useI18n();
+  const focusHome = useContext(SettingsHomeContext);
   const isOn = useStore((st) => st.s.settings.showAiUsage);
   const actions = useAccountActions();
   const now = useWaitClock(isOn);
@@ -213,15 +231,15 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
     if (state === 'denied') return tr(unpaidSubscription(usage) ? 'Subskrypcja nieopłacona' : 'Odmowa dostępu (HTTP 403)');
     if (state === 'apiKey') return tr('Codex: logowanie kluczem API, brak limitów.');
     const left = accountLeft(usage, now);
-    return left === null ? '' : tr('Zostało {percent}%', { percent: left });
+    if (left === null) return '?';
+    const words = tr('Zostało {percent}%', { percent: left });
+    // An older number never passes as a current one.
+    return state === 'stale' || usage.source === 'log' ? `${words}, ${tr('sprzed {age}', { age: formatAge(now - usage.fetchedAt) })}` : words;
   };
   /** The one button of a row, as in the limits card. */
   const buttonOf = (usage: ProviderUsage): ReactNode => {
-    const state = cardState(usage);
     const name = usage.email ?? '';
-    const pay = usage.paymentUrl;
-    if (state === 'denied' && unpaidSubscription(usage)) return pay ? <Button size="sm" onClick={() => window.mc.openExternal(pay)}>{tr('Opłać')}</Button> : null;
-    if (state === 'expired' || state === 'denied') return <Button size="sm" aria-label={`${tr('Zaloguj ponownie')}: ${name}`} onClick={() => actions.relogin(usage)}>{tr('Zaloguj ponownie')}</Button>;
+    if (needsWayOut(usage)) return <WayOutButton usage={usage} actions={actions} />;
     if (!switchOffered(usage, actions.usage)) return null;
     return <Button size="sm" loading={actions.swapping === usage.accountId} disabled={actions.swapping !== null} testId={`provider-account-use-${usage.accountId}`} aria-label={tr('Przełącz na {to}', { to: name || tr('to konto') })} onClick={() => void actions.makeMain(usage)}>{tr('Przełącz')}</Button>;
   };
@@ -232,7 +250,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
   return (
     <DetailRow title={tr('Konta')} action={addAccount || undefined} testId="provider-accounts">
       <div className="providers-form">
-        {!isOn && <p className="providers-note">{tr('Działa tylko przy włączonych pierścieniach limitów.')}</p>}
+        {!isOn && <RingsOff className="providers-note" onTurnedOn={focusHome} />}
         {isOn && !accounts.length && <p className="providers-note">{tr('Zaloguj się, aby widzieć limity.')}</p>}
         {accounts.length > 0 && (
           <PanelList ariaLabel={tr('Konta')}>

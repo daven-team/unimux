@@ -120,6 +120,12 @@ export function enableAutoSwitch(settings: AutoSwitchSettings, providers: Provid
   return { ...settings, enabled: true, primary };
 }
 
+/**
+ * Whether the user left the accounts of Codex out: until 1.3.0 they had a switch of their own. A switch that was on once has saved
+ * a primary account; before that nobody has decided anything, and the first turning on takes both.
+ */
+export const isCodexLeftOut = ({ enabled, codex, primary }: AutoSwitchSettings): boolean => !codex && (enabled || !!primary.claude || !!primary.codex);
+
 /** An account the app switched away from because of a limit: not a target again until that limit period ends. */
 export interface LeftMark { provider: UsageProvider; key: string; window: UsageWindow['id']; resetsAt: number }
 /** A limit period already told about (an offer, "all accounts over the threshold"): not told again in that period. */
@@ -522,7 +528,7 @@ export interface SwitchOffer {
   fromEmail?: string;
   window?: UsageWindow['id'];
   percent?: number;
-  /** `escape`: the proposed account's room (0-100, rounded). */
+  /** `escape`: what is left on the proposed account, the number every place shows (`percentLeft`). */
   room?: number;
 }
 
@@ -542,7 +548,7 @@ export interface SwitchNotice {
   resetsAt?: number;
   /** `exhausted` with a chosen target account (only that account was looked at). */
   targetOnly?: boolean;
-  /** `escaped` / `escapeOffer`: the room of the account switched to. */
+  /** `escaped` / `escapeOffer`: what is left on the account switched to. */
   room?: number;
   /** `deadSwitched` / `deadOffer`: why the main account cannot work. */
   dead?: DeadCause;

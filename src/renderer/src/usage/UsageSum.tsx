@@ -4,11 +4,13 @@ import type { UsageReport } from '../../../shared/usageLedger';
 import { Button } from '../ui/Button';
 import { uiLanguage, useUiText } from '../ui/text';
 
-export function UsageSum({ report, metric, onChoosePlan }: { report: UsageReport; metric: UsageMetric; onChoosePlan?: () => void }) {
+export function UsageSum({ report, metric, onChoosePlan, onAbout }: { report: UsageReport; metric: UsageMetric; onChoosePlan?: () => void; onAbout: () => void }) {
   const tr = useUiText();
   const value = usageSums(report, uiLanguage());
   // Without a known price the tokens are all there is to add up.
   const isCost = metric === 'cost' && value.api !== null;
+  // Models without a price and turns without tokens are in no number here: which ones, "O tych kwotach" says.
+  const hasGaps = report.missingUsage.length > 0 || (value.api !== null && report.unpriced.length > 0);
   const needsPlan = !!report.unknownPlans?.length && onChoosePlan;
   return (
     <div className="usage-sum" data-testid="usage-hero">
@@ -22,6 +24,7 @@ export function UsageSum({ report, metric, onChoosePlan }: { report: UsageReport
           : value.api !== null && <span data-testid="usage-figure-api">{tr('{cost} według cen API', { cost: value.api })}</span>}
         {needsPlan ? <Button variant="link" size="sm" testId="usage-choose-plan" onClick={onChoosePlan}>{tr('Ustaw swój plan')}</Button>
           : value.paid !== null && <span data-testid="usage-figure-paid">{tr('Płacisz {cost}', { cost: value.paid })}</span>}
+        {hasGaps && <Button variant="link" size="sm" testId="usage-gaps" onClick={onAbout}>{tr('Suma nie obejmuje wszystkiego')}</Button>}
       </p>
     </div>
   );

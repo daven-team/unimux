@@ -84,7 +84,7 @@ describe('UsagePageView', () => {
     expect(words()).toMatch(/ tokenów7,50 \$ według cen API/);
     // No sum of money is known: the tokens, never a zero.
     await mounted.rerender(h(UsagePageView, { ...props, report: { ...report, totals: { ...report.totals, apiUsd: null, paidUsd: null } } }));
-    expect(words()).toMatch(/ tokenów$/);
+    expect(words()).toMatch(/ tokenówSuma nie obejmuje wszystkiego$/);
     expect(words()).not.toContain('$');
   });
   it('a first run says what will be here, without a period to choose', () => {
@@ -128,6 +128,23 @@ describe('UsagePageView', () => {
     expect(names.map((el) => el.title)).toEqual(byModel.map(({ key }) => key));
     await choose('usage-about-open');
     expect(find('usage-about')!.textContent).toContain('Niektóre modele nie mają cen (Opus 5.6)');
+  });
+  it('a sum that leaves something out says so, with the way to what it is', async () => {
+    const gaps = async (patch: object, metric = 'cost') => {
+      mounted = await mount(h(UsagePageView, { ...props, metric, report: { ...report, missingUsage: [], unpriced: [], ...patch } }));
+      const link = find('usage-gaps');
+      if (!link) { await mounted.unmount(); return null; }
+      await click(link);
+      const about = find('usage-about')!.textContent!;
+      await mounted.unmount();
+      return about;
+    };
+    const unpriced = [{ provider: 'claude', model: 'glm-9', tokens: 5 }];
+    expect(await gaps({})).toBeNull();
+    expect(await gaps({ unpriced })).toContain('Niektóre modele nie mają cen');
+    expect(await gaps({ missingUsage: [{ provider: 'opencode', turns: 3 }] }, 'tokens')).toContain('nie mają danych o tokenach');
+    // Only tokens to show: a price is missing in no number.
+    expect(await gaps({ unpriced, totals: { ...report.totals, apiUsd: null } }, 'tokens')).toBeNull();
   });
   it('renders the chart and three tables, the others on request', async () => {
     const html = render(UsagePageView, props);

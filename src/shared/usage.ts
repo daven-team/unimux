@@ -165,6 +165,9 @@ export function formatDuration(seconds: number): string {
   return minutes > 0 ? `${minutes} min` : '<1 min';
 }
 
+/** How old a reading is, in its largest unit: "3 d", "2 h", "12 min", "<1 min". */
+export const formatAge = (ms: number): string => formatDuration(ms / 1000).split(' ').slice(0, 2).join(' ');
+
 /** Compact countdown for tight spots: "4h 2m", "5d 13h", "12m", "<1m". */
 export function shortDuration(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));

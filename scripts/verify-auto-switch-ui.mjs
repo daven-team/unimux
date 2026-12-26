@@ -218,7 +218,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.click(tid('accounts-advanced'));
     await app.until(`!!document.querySelector('#settings-switch-fiveHour-percent')`, 'the rows behind "Zaawansowane"');
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
-    if (titles.join('|') !== 'Przełączaj, gdy zostanie mniej niż|Na jakie konto przełączać|Ostrzegaj, gdy zostanie mniej niż|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
+    if (titles.join('|') !== 'Przełączanie|Na jakie konto przełączać|Ostrzeżenia|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
     ok(`three rows in the open, behind "Zaawansowane": ${titles.join(' | ')}`);
     const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
     const expectSliders = ['settings-limits-percent=20 [0-99/1]', 'settings-switch-fiveHour-percent=5 [0-99/1]', 'settings-switch-sevenDay-percent=2 [0-99/1]', 'settings-limit-fiveHour-percent=20 [0-99/1]', 'settings-limit-sevenDay-percent=10 [0-99/1]'];

@@ -5,7 +5,7 @@ import { switchOfferText } from '../../../shared/autoSwitch';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { cardState, effectivePercent, formatDuration, limitWindowsOf, loginEndNotice, orgTag, percentLeft, unpaidSubscription, usageErrorKind, windowUnknown, type ExtraUsage, type LimitWindow, type ProviderUsage, type UsageWindowKind } from '../../../shared/usage';
+import { cardState, effectivePercent, formatAge, formatDuration, limitWindowsOf, loginEndNotice, orgTag, percentLeft, unpaidSubscription, usageErrorKind, windowUnknown, type ExtraUsage, type LimitWindow, type ProviderUsage, type UsageWindowKind } from '../../../shared/usage';
 import { cswapNoteText, noticeText, setAsideText, usageErrorKey } from '../../../shared/usageMessages';
 import { accountLeft, type RingModel } from '../../../shared/usageRings';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -23,6 +23,7 @@ import { Skeleton } from '../ui/Skeleton';
 import { BusyRing } from '../ui/Spinner';
 import type { MenuItem } from '../ui/types';
 import { accountMenu, providerMenu, switchOffered } from './accountMenu';
+import { needsWayOut, WayOutButton } from './WayOutButton';
 
 /** The owner of the menus opened from the card (the card stays open under them). */
 export const USAGE_MENU_OWNER = 'usage-card';
@@ -34,7 +35,7 @@ const HELD_NOTE = {
 } as const;
 const DORMANT_SHORT = 'Limity wrócą po następnej wiadomości w Claude.';
 const UNKNOWN_NOTE = 'Limit się odnowił, a nowego odczytu jeszcze nie ma.';
-const FORBIDDEN_NOTE = 'Odmowa dostępu (HTTP 403), np. wygasła lub wstrzymana subskrypcja. Zaloguj się ponownie; jeśli to nie pomoże, usuń konto w menu karty.';
+const FORBIDDEN_NOTE = 'Odmowa dostępu (HTTP 403), np. wygasła lub wstrzymana subskrypcja. Zaloguj się ponownie; jeśli to nie pomoże, usuń konto.';
 const FORBIDDEN_SHORT = 'Odmowa dostępu (HTTP 403)';
 const UNPAID_NOTE = 'Subskrypcja tego konta jest nieopłacona, więc serwer odmawia limitów. Po opłaceniu faktury limity wrócą same (aplikacja sprawdza co pół godziny). Możesz też usunąć konto.';
 const LAPSED_NOTE = 'Subskrypcja tego konta wygasła, więc nie ma limitów do pokazania. Aplikacja sprawdza ją co kilka godzin - po odnowieniu limity wrócą same. Możesz też usunąć konto.';
@@ -229,7 +230,7 @@ function ExtraRows({ provider, extra }: { provider: ProviderId; extra: ExtraUsag
   );
 }
 
-/** One line and at most one button: the same row for every state without numbers. */
+/** One line and at most one button (WayOutButton): the same row for every state without numbers. */
 const StateRow = ({ text, title, children }: { text: string; title?: string; children?: ReactNode }) => (
   <div data-testid="usage-expired" className="shell-usage-state" title={title}>
     <span data-testid="usage-note">{text}</span>
@@ -253,7 +254,8 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
   const state = cardState(usage);
   const isDormant = usage.status === 'dormant';
   // Its line and its button are all there is to see: they never hide behind a click.
-  const needsUser = isSignedOut || state === 'expired' || state === 'lapsed' || state === 'denied';
+  const needsUser = isSignedOut || needsWayOut(usage);
+  const canSwitch = !needsUser && switchOffered(usage, actions.usage);
   const isLine = place === 'card' && !isFirst && !needsUser;
   const isOpen = !isLine || isChosen;
   // 1.2.6: the stored Claude login ends within a week (or ended and the card does not say so yet).
@@ -261,7 +263,6 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
   const org = orgTag(usage, [...cards]);
   const isOneOfMany = cards.filter((u) => u.status !== 'signedOut').length > 1;
 
-  const relogin = () => { onAway(); actions.relogin(usage); };
   const kind = usageErrorKind(usage.error);
   const retry = usage.retryAt !== undefined && usage.retryAt > now ? tr('za {time}', { time: formatDuration((usage.retryAt - now) / 1000) }) : tr('wkrótce');
   const failureText = tr(usageErrorKey(kind, provider), { name: ACCOUNT_NAMES[provider], retry });
@@ -270,32 +271,30 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
   const heldTitle = provider === 'codex' && usage.heldBy ? tr(CODEX_OUTDATED)
     : usage.heldBy === 'cswap' ? tr(cswapNoteText(usage.status) ?? OTHER_PROGRAM_NOTE) : usage.heldBy ? tr(HELD_NOTE[usage.heldBy]) : undefined;
 
-  // Numbers that were not read just now say how old they are, beside the name; why is the tooltip.
+  // Numbers that were not read just now say how old they are, also in the one line; why is the tooltip.
   const hasNumbers = !isSignedOut && (state === 'ok' || state === 'stale');
   const isOld = hasNumbers && (state === 'stale' || usage.source === 'log');
-  const age = formatDuration((now - usage.fetchedAt) / 1000);
-  const oldNote = isOld && isOpen && (
+  const age = formatAge(now - usage.fetchedAt);
+  const oldNote = isOld && (
     <span data-testid="usage-note" className="shell-usage-age"
       title={usage.status === 'error' ? [failureText, reasonTitle].filter(Boolean).join('\n') : isDormant ? tr(DORMANT_NOTE) : usage.source === 'log' ? tr('stan z ostatniej sesji, sprzed {age}', { age }) : heldTitle}>
       {tr('sprzed {age}', { age })}
     </span>
   );
 
+  const wayOut = <WayOutButton usage={usage} actions={actions} away={onAway} />;
   let body: ReactNode;
   if (isSignedOut) {
-    body = <SignIn provider={provider} actions={actions} onClick={relogin} />;
+    body = <SignIn provider={provider} actions={actions} onClick={() => { onAway(); actions.relogin(usage); }} />;
   } else if (state === 'expired') {
     // The same row for every expired sign-in (a rejected renewal, a dead login in use, a dead or outdated copy).
-    body = <StateRow text={tr('Logowanie wygasło')} title={heldTitle ?? reasonTitle}><Button size="sm" onClick={relogin}>{tr('Zaloguj ponownie')}</Button></StateRow>;
+    body = <StateRow text={tr('Logowanie wygasło')} title={heldTitle ?? reasonTitle}>{wayOut}</StateRow>;
   } else if (state === 'denied' && unpaidSubscription(usage)) {
-    // 1.2.7: an unpaid subscription: signing in again would not help; the button opens claude.ai's page for the overdue invoice.
-    const pay = usage.paymentUrl;
-    body = <StateRow text={tr('Subskrypcja nieopłacona')} title={tr(UNPAID_NOTE)}>{pay && <Button size="sm" onClick={() => window.mc.openExternal(pay)}>{tr('Opłać')}</Button>}</StateRow>;
+    body = <StateRow text={tr('Subskrypcja nieopłacona')} title={tr(UNPAID_NOTE)}>{wayOut}</StateRow>;
   } else if (state === 'denied') {
-    body = <StateRow text={tr(FORBIDDEN_SHORT)} title={tr(FORBIDDEN_NOTE)}><Button size="sm" onClick={relogin}>{tr('Zaloguj ponownie')}</Button></StateRow>;
+    body = <StateRow text={tr(FORBIDDEN_SHORT)} title={tr(FORBIDDEN_NOTE)}>{wayOut}</StateRow>;
   } else if (state === 'lapsed') {
-    // The remove action of the account menu, on the card itself: a saved account goes, the card of a login in use leaves the limits.
-    body = <StateRow text={tr('Subskrypcja wygasła')} title={tr(LAPSED_NOTE)}><Button size="sm" disabled={!!usage.managed && swapping !== null} onClick={() => { onAway(); actions.removeCard(usage); }}>{tr('Usuń konto')}</Button></StateRow>;
+    body = <StateRow text={tr('Subskrypcja wygasła')} title={tr(LAPSED_NOTE)}>{wayOut}</StateRow>;
   } else if (state === 'apiKey') {
     body = <p data-testid="usage-note" className="shell-usage-note">{tr('Codex: logowanie kluczem API, brak limitów.')}</p>;
   } else if (state === 'unavailable') {
@@ -322,11 +321,11 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
     ...(isFirst ? providerMenu(provider, actions, tr, onAway) : []),
   ];
   const buttons = <>
-    {switchOffered(usage, actions.usage) && (
+    {canSwitch && (
       <Button size="sm" loading={isSwapping} disabled={swapping !== null && !isSwapping} testId={`usage-switch-to-${usage.accountId}`} aria-label={tr('Przełącz na {to}', { to: name })}
         onClick={() => { onAway(); void actions.makeMain(usage); }}>{tr('Przełącz')}</Button>
     )}
-    {isSwapping && !switchOffered(usage, actions.usage) && <span className="shell-usage-swapping" role="status" aria-label={tr('Przełączam konto…')} title={tr('Przełączam konto…')}><BusyRing className="shell-usage-spinner" /></span>}
+    {isSwapping && !canSwitch && <span className="shell-usage-swapping" role="status" aria-label={tr('Przełączam konto…')} title={tr('Przełączam konto…')}><BusyRing className="shell-usage-spinner" /></span>}
   </>;
   const more = <MoreItems label={isFirst ? tr('Menu konta') : `${tr('Menu konta')}: ${name}`} testId={`usage-card-menu-${usage.accountId}`} items={items} />;
   // In the card the name of the provider is the head of its accounts; on the page every account stands for itself.
@@ -341,8 +340,7 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
           <Button variant="ghost" size="sm" className="shell-usage-other" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} testId={`usage-other-${usage.accountId}`} onClick={() => setChosen(!isOpen)}>
             <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />
             <span className="shell-usage-name" title={[name, details].filter(Boolean).join(' · ')}>{org ? `${name} · ${org}` : name}</span>
-            {!isOpen && <span className="shell-usage-short">{left === null ? '?' : tr('zostało {percent}%', { percent: left })}</span>}
-            {oldNote}
+            {isOpen ? oldNote : <span className="shell-usage-short">{left === null ? '?' : <>{tr('zostało {percent}%', { percent: left })}{oldNote && <> {oldNote}</>}</>}</span>}
           </Button>
           <div className="shell-usage-tools">{buttons}{isOpen && more}</div>
         </div>

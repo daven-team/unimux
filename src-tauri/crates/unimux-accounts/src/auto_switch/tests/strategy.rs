@@ -131,6 +131,15 @@ fn at_limit_escapes_to_the_account_with_the_most_room_when_all_are_over_the_thre
 }
 
 #[tokio::test]
+async fn an_escape_offer_names_the_number_every_place_shows() {
+    // 96.5 % used is 3 % left on the ring and the card.
+    let providers = vec![main_card_of("a@x.com", 100.0, 40.0), card("b@x.com", 96.5, 10.0, P::default())];
+    let t = setup(AutoSwitchSettings { mode: Mode::Ask, ..on() }, providers.clone(), &[], false);
+    t.switcher.on_state(providers).await;
+    assert_eq!(t.switcher.current_offer().unwrap().room, Some(3.0));
+}
+
+#[tokio::test]
 async fn an_escape_offer_can_be_accepted() {
     let providers = vec![main_card_of("a@x.com", 100.0, 40.0), card("b@x.com", 96.0, 10.0, P::default())];
     let t = setup(AutoSwitchSettings { mode: Mode::Ask, ..on() }, providers.clone(), &[], false);

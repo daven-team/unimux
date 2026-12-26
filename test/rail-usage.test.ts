@@ -66,7 +66,7 @@ describe('RailUsage', () => {
   it('draws one ring per provider with its mark, the lowest percent left in its name and the tone', async () => {
     await rail({ providers: [claude()] });
     const ring = get('usage-ring-claude')!;
-    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code: zostało 25%', 'warning', '']);
+    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code: zostało 8%', 'danger', '']);
     expect(ring.querySelector('[data-provider-icon="claude"]')).not.toBeNull();
     expect(onCount).toHaveBeenLastCalledWith(1);
   });

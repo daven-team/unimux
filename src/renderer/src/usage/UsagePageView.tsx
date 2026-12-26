@@ -108,7 +108,7 @@ export function UsagePageView({ limits, report, onRetry, status, query, metric, 
     }
     if (isEmpty) return <p className="usage-none" data-testid="usage-page-empty">{tr('Brak danych o użyciu w tym okresie')}</p>;
     return <>
-      <UsageSum report={report} metric={metric} onChoosePlan={onChoosePlan} />
+      <UsageSum report={report} metric={metric} onChoosePlan={onChoosePlan} onAbout={() => setAbout(true)} />
       <UsageChart report={report} metric={metric} providerName={providerName} isData={isData} />
       <UsageTables report={report} metric={metric} providerName={providerName} rowLabel={rowLabel} hasMore={hasMore} />
     </>;

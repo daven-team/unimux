@@ -56,7 +56,9 @@
 .shell-usage-other > .ui-button__label { display: flex; flex: 1; align-items: center; gap: var(--space-3); }
 .shell-usage-other .shell-usage-name { flex: 0 1 auto; font-weight: var(--weight-regular); }
 .shell-usage-other .ui-icon { flex: none; color: var(--text-muted); }
-.shell-usage-short { flex: none; margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.shell-usage-short { display: flex; flex: none; flex-direction: column; align-items: flex-end; margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; line-height: 1.35; }
+/* An older number says so under it, so the name keeps its room. */
+.ui-button.shell-usage-other:has(.shell-usage-short > .shell-usage-age) { height: auto; padding-block: var(--space-1); }
 .shell-usage-windows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4) var(--space-7); min-width: 0; }
 .shell-usage-account[data-state="dormant"] .shell-usage-windows { opacity: .7; }
 .shell-usage-row { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
@@ -65,9 +67,9 @@
 .shell-usage-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
 .shell-usage-reset { flex: none; margin-left: auto; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 /* On the page the limits of an account stand beside its name, two in a row. */
-.shell-usage-provider[data-place="page"] { container-type: inline-size; }
+.shell-usage-provider[data-place="page"] { container-type: inline-size; gap: var(--space-6); }
 @container (min-width: 720px) {
-  .shell-usage-provider[data-place="page"] .shell-usage-account { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-8); }
+  .shell-usage-provider[data-place="page"] .shell-usage-account { display: grid; grid-template-columns: minmax(0, min(380px, 40%)) minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-8); }
   .shell-usage-provider[data-place="page"] .shell-usage-windows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shell-usage-provider[data-place="page"] .shell-usage-account > .shell-usage-note { grid-column: 2; }
 }

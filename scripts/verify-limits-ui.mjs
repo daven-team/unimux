@@ -189,8 +189,8 @@ try {
     await app.until(`!!document.querySelector('[data-settings-row="providers.accounts"] button')`, 'the row of the page');
     await app.click('[data-settings-row="providers.accounts"] button');
     await app.until(`!!document.querySelector('#settings-limits-enabled')`, 'limit settings');
-    const open = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', shown: document.querySelector('#settings-limits-percent').closest(${js(tid('threshold-slider'))}).textContent, five: !!document.querySelector('#settings-limit-fiveHour-percent') })`);
-    if (JSON.stringify(open) !== JSON.stringify({ on: true, shown: '10-20%', five: false })) throw new Error(`the row of the warnings: ${JSON.stringify(open)}`);
+    const open = await app.evaluate(`({ on: document.querySelector('#settings-limits-enabled').getAttribute('aria-checked') === 'true', shown: document.querySelector('#settings-limits-percent').closest(${js(tid('threshold-slider'))}).textContent.replace(/\\s/g, ' '), five: !!document.querySelector('#settings-limit-fiveHour-percent') })`);
+    if (JSON.stringify(open) !== JSON.stringify({ on: true, shown: '20% (5 godzin), 10% (7 dni)', five: false })) throw new Error(`the row of the warnings: ${JSON.stringify(open)}`);
     await shoot(app, '4-settings-accounts.png', null);
     await app.click(tid('accounts-advanced'));
     await app.until(`!!document.querySelector('#settings-limits-resets')`, 'the rows behind "Zaawansowane"');
