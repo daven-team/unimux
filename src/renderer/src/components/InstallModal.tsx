@@ -180,9 +180,9 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
   const chooseAnother = () => { dropSession(); loadOptions(); };
 
   /** The login windows are for Claude and Codex accounts. */
-  const loginOf = then?.provider ?? (isCliId(cli) ? cli : null);
-  const needsLogin = !!loginOf && !providers.some((usage) => usage.provider === cli && usage.status !== 'signedOut');
-  const login = () => { if (loginOf) setUi({ install: null, modal: { kind: 'auth', provider: loginOf, target: then?.target ?? { type: 'main' } } }); };
+  const loginOf = isCliId(cli) ? cli : null;
+  const needsLogin = !!loginOf && !then && !providers.some((usage) => usage.provider === cli && usage.status !== 'signedOut');
+  const login = () => { if (loginOf) setUi({ install: null, modal: { kind: 'auth', provider: loginOf, target: { type: 'main' } } }); };
   const recheck = async () => {
     await recheckCli(cli);
     if (getUi().cliStatus[cli]?.state === 'found') { toast(tr('Wykryto: {name}', { name })); closeInstall(); }
@@ -276,7 +276,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
         {live?.status === 'succeeded' && (
           <>
             <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Zamknij')}</Button>
-            {(needsLogin || !!then) && <Button variant="primary" testId="dialog-install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</Button>}
+            {needsLogin && <Button variant="primary" testId="dialog-install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</Button>}
             {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
           </>
         )}

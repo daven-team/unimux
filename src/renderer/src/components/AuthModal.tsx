@@ -116,14 +116,15 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
   /** `restore` refusal: the set-aside card the login was for, named when its e-mail is known. */
   const parkedEmail = target.type === 'account' ? setAside.find((card) => card.recordId === target.id)?.email : undefined;
 
+  const isFirstStep = refusal === 'cliMissing';
   let line = '';
   if (offerMain) line = email
-    ? tr('Dodano konto {email}. Claude Code nie ma teraz głównego logowania - możesz ustawić to konto jako główne.', { email })
-    : tr('Dodano konto. Claude Code nie ma teraz głównego logowania - możesz ustawić to konto jako główne.');
+    ? tr('Dodano konto {email}. Używać go w Claude Code?', { email })
+    : tr('Dodano konto. Używać go w Claude Code?');
   else if (status === 'success') line = email ? tr('Zalogowano jako {email}', { email }) : tr('Zalogowano.');
   else if (status === 'duplicate' && email && current?.duplicateOf === 'main') line = tr('To konto jest już zalogowane w Claude Code jako konto główne ({email}).', { email });
   else if (status === 'duplicate' && email) line = tr('To konto jest już dodane ({email}).', { email });
-  else if (startFailed && refusal === 'cliMissing') line = tr('{name} nie jest zainstalowany. Zainstaluj go w aplikacji, a logowanie uruchomi się samo po instalacji.', { name: cliName });
+  else if (startFailed && refusal === 'cliMissing') line = tr('Najpierw zainstaluj {name}.', { name: cliName });
   else if (status === 'mismatch' && email && current?.expected) line = tr('Zalogowano jako {email}, a ta karta należy do {expected}. Nic nie zmieniono.', { email, expected: current.expected });
   else if (status === 'mismatch' && current?.expected) line = tr('Zalogowano na inne konto niż {expected}. Nic nie zmieniono.', { expected: current.expected });
   else if (startFailed && refusal === 'readOnly') line = tr('Nie można zapisać nowego logowania: pliku kont aplikacji nie da się bezpiecznie odczytać. Napraw albo usuń ten plik (szczegóły w panelu limitów) i uruchom aplikację ponownie.');
@@ -157,17 +158,18 @@ export function AuthModal({ provider, target }: { provider: 'claude' | 'codex'; 
       testId="dialog-auth"
       className="auth-dialog"
       footer={<>
-        <Button testId="dialog-auth-cancel" onClick={closeModal}>{waiting ? tr('Anuluj') : tr('Zamknij')}</Button>
+        <Button testId="dialog-auth-cancel" onClick={closeModal}>{waiting ? tr('Anuluj') : offerMain ? tr('Nie teraz') : tr('Zamknij')}</Button>
         {status === 'failed' && refusal !== 'cliMissing' && refusal !== 'readOnly' && <Button testId="dialog-auth-retry" variant="primary" onClick={() => setAttempt((n) => n + 1)}>{tr('Spróbuj ponownie')}</Button>}
         {refusal === 'cliMissing' && <Button testId="dialog-auth-install" variant="primary" onClick={install}>{tr('Zainstaluj {name}', { name: cliName })}</Button>}
-        {offerMain && <Button testId="dialog-auth-make-main" variant="primary" loading={makingMain} onClick={() => void makeMain()}>{tr('Ustaw jako główne')}</Button>}
+        {offerMain && <Button testId="dialog-auth-make-main" variant="primary" loading={makingMain} onClick={() => void makeMain()}>{tr('Używaj tego konta')}</Button>}
         {status === 'mismatch' && !!current?.expected && <Button testId="dialog-auth-add-new" variant="primary" onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: 'new' } } })}>{tr('Dodaj jako nowe konto')}</Button>}
       </>}
     >
       {/* Refused up front: nothing runs, so the reason is all there is. */}
       <SignInScreen
         provider={provider} ptyId={ptyId} command={loginCommand(provider, target)} isWaiting={waiting} takesCode={provider === 'claude'}
-        result={<Callout tone={status === 'success' ? 'ok' : 'danger'}>{line}</Callout>} isFailure={status !== 'success'}
+        // A program that is not there yet is a step to make, not a failure.
+        result={isFirstStep ? <strong>{line}</strong> : <Callout tone={status === 'success' ? 'ok' : 'danger'}>{line}</Callout>} isFailure={status !== 'success' && !isFirstStep}
         status={{ 'data-testid': 'dialog-auth-status', 'data-state': waiting ? 'wait' : status === 'success' ? 'ok' : 'bad' }} terminalTestId="auth-terminal"
       />
     </Dialog>

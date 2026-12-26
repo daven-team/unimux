@@ -225,6 +225,32 @@ describe('the window of a Claude or Codex sign-in', () => {
     expect(await axeViolations(tid('dialog-auth')!)).toEqual([]);
   });
 
+  it('a program that is not there yet is a first step with its button, and the sign-in follows the install by itself', async () => {
+    calls.startLogin.mockResolvedValue({ ok: false, error: 'cliMissing' });
+    await claude();
+    expect(text('dialog-auth-status')).toBe('Najpierw zainstaluj Claude Code.');
+    expect(tid('dialog-auth')!.querySelectorAll('.ui-callout, [role="alert"]')).toHaveLength(0);
+    calls.installOptions.mockResolvedValue({ cli: 'claude', options: [{ method: 'npm', command: COMMAND }] });
+    calls.startLogin.mockResolvedValue({ ok: true, sessionId: 'l', ptyId: 'auth:l' });
+    await click('dialog-auth-install');
+    await run(0);
+    await click('dialog-install-install');
+    await emit('install:state', { sessionId: 'i', status: 'succeeded', version: '2.1.0' });
+    expect(text('dialog-install')).toContain('Za chwilę uruchomi się logowanie…');
+    // It starts by itself: no button beside it says the opposite.
+    expect(tid('dialog-install-login')).toBeNull();
+    await run(1500);
+    expect(tid('dialog-install')).toBeNull();
+    expect(text('dialog-auth-status')).toBe('Uruchamiam logowanie…');
+  });
+
+  it('asks in plain words whether Claude Code should use the account that was added', async () => {
+    await open({ modal: { kind: 'auth', provider: 'claude', target: { type: 'new' } } });
+    await emit('auth:state', { sessionId: 'l', status: 'success', email: 'new@example.com', offerMain: true, recordId: 'r' });
+    expect(text('dialog-auth-status')).toBe('Dodano konto new@example.com. Używać go w Claude Code?');
+    expect([text('dialog-auth-make-main'), text('dialog-auth-cancel')]).toEqual(['Używaj tego konta', 'Nie teraz']);
+  });
+
   it('says at once that the command ended, and takes no code any more', async () => {
     await claude();
     await prints('auth:l', OUTPUT);
