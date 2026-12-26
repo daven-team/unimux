@@ -134,6 +134,11 @@ async fn becoming_a_lead_asks_with_the_questions_turned_off_too() {
         let e = s.service.execute_scoped("create_grid", work(), MEMBER, scope).await.unwrap_err();
         assert_eq!(e.describe(), LEAD_NEEDS_CONFIRM);
     }
+    // Nor is it for agents in another project, which it does not lead: its CLI asks nothing about this tool.
+    let there = json!({ "name": "There", "projectId": OTHER, "cells": [{ "profileId": "claude", "prompt": "look" }] });
+    let asked = s.asked();
+    assert_eq!(s.ok(MEMBER, "create_grid", there).await, json!({ "denied": true }));
+    assert_eq!(s.asked(), asked + 1);
     s.app.allow(true);
     let grid = s.ok(MEMBER, "create_grid", work()).await["gridId"].clone();
     let asked = s.asked();
