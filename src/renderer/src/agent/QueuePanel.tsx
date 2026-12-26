@@ -13,7 +13,7 @@ import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
 import { chatHost } from './chatHost';
 import { fileName } from './chatText';
-import { changeContent, returnToContent } from './composerContent';
+import { changeContent, returnToContent, useComposerContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
@@ -70,8 +70,9 @@ function useQueueTitle(threadId: string, count: number): string {
 function QueueLine({ threadId, open }: { threadId: string; open: () => void }) {
   const { tr } = useI18n();
   const count = useThreadValue(threadId, (m) => m.queue.length);
+  const { leaving } = useComposerContent(threadId);
   if (count === 0) return null;
-  return <Button variant="ghost" size="sm" iconRight="chevron-right" className="chat-queue-line" testId="chat-queue-line" onClick={open}>{tr('W kolejce: {count}', { count })}</Button>;
+  return <Button variant="ghost" size="sm" iconRight="chevron-right" loading={leaving !== undefined} className="chat-queue-line" testId="chat-queue-line" onClick={open}>{tr('W kolejce: {count}', { count })}</Button>;
 }
 
 export function QueuePanel({ threadId }: { threadId: string }) {

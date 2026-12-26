@@ -86,6 +86,18 @@ describe('the first message', () => {
     await settle();
   };
 
+  it('that the small chat sent asks here what comes first and goes out by itself, once', async () => {
+    ui.openDraft('builtin:claude', 'p');
+    contents.changeContent(KEY, { text: 'From the desktop', goes: true });
+    const Chat = () => React.createElement(Conversation, { thread: null, draft: ui.useAgentUi((s: any) => s.draft), onFirstSend: ui.startFromDraft });
+    mounted = await mount(React.createElement(Chat));
+    await settle();
+    expect(contents.contentOf(KEY).goes).toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
+    await answer('first-send-ok');
+    expect(texts()).toEqual(['From the desktop']);
+  });
+
   it('stands in the chat while one card asks about the folder and the account, and goes out by itself, once', async () => {
     folderToTrust.mockResolvedValue(folder);
     await send();

@@ -23,6 +23,8 @@ export interface ChatHost {
   /** A file on the disk, by its whole path. */
   openFile(path: string): Promise<void>;
   openLink(url: string): Promise<void>;
+  /** Takes over a link of an answer to a file outside the project. Without it the user is asked right here, and the file is shown in its folder. */
+  openOutside?(threadId: string, address: string): Promise<void>;
   openPicture(owner: MediaOwner, items: readonly ChatMedia[], at: number): void;
   openModelPicker(threadId: string): void;
   /** Signs in (`then` runs once that worked), updates or installs a provider. `from`: the button that asked. */
@@ -31,8 +33,9 @@ export interface ChatHost {
   withFirstSteps<T>(send: FirstSend, call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
   /** Runs a request that may start an agent, again after each folder the user says yes to. */
   withFolderTrust<T>(call: () => Promise<ChatResult<T>>): Promise<ChatResult<T>>;
-  /** Shows what has no room here in the main window, with what is written in the composer of `key`. */
-  toMain?(key: string): Omit<Action, 'onClick'> & { onClick(): void };
+  /** Shows what has no room here in the main window, with what is written in the composer of `key`. `goes`: the user sent that
+   *  already, so the main window sends it once it asked what comes first. */
+  toMain?(key: string, goes?: boolean): Omit<Action, 'onClick'> & { onClick(): void };
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

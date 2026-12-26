@@ -1,6 +1,6 @@
 /** What is written in the composer while a card waits above it: the answer to the question on screen, or the refusal of what the
  *  agent wants to do. The card on screen says here what it takes, the composer asks before it sends a message. */
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { composerField } from './composerField';
 import { changeContent, contentOf, useComposerContent, useContents, type ComposerContent } from './composerContent';
@@ -134,6 +134,16 @@ export function noteAnswer(threadId: string): () => void {
 
 export const noteShownCard = (threadId: string, shown: string | null): void => change(threadId, { shown });
 export const useShownCard = (threadId: string): string | null => useCards((all) => all[threadId]?.shown ?? null);
+
+/** The cards of the chat on screen with an answer that did not go out: picked, or written in the card. */
+export const useBegunCards = create<{ keys: readonly string[] }>(() => ({ keys: [] }));
+export function useNoteBegun(key: string, isBegun: boolean): void {
+  useEffect(() => {
+    if (!isBegun) return undefined;
+    useBegunCards.setState(({ keys }) => ({ keys: [...keys, key] }));
+    return () => useBegunCards.setState(({ keys }) => ({ keys: keys.filter((k) => k !== key) }));
+  }, [key, isBegun]);
+}
 
 /** Gives the text to the card it is for. */
 export async function takeText(threadId: string, text: string): Promise<Taken> {

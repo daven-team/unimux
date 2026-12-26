@@ -155,6 +155,8 @@ export interface DeskAgent {
   claudeColor?: string;
   /** Its file cannot be read. */
   broken?: true;
+  /** Its file lets it do everything without asking. */
+  fullAccess?: true;
 }
 
 export type DeskProvider = Pick<ProviderView, 'id' | 'status' | 'agentReady' | 'signedIn'> & { name: string; version: string | null };
@@ -186,12 +188,24 @@ export interface DeskChatSays {
   busy: boolean;
 }
 
+/** How far the user came with the questions of an agent (`QuestionsDraft` of agent/questionDraft.ts). */
+export interface DeskAnswers {
+  step: number;
+  answers: Readonly<Record<string, { picked: readonly string[]; own: string; isOwn: boolean }>>;
+}
+
 /** What was typed and not sent. */
 export interface DeskUnsent {
   text: string;
   attachments: Attachment[];
   quotes?: string[];
+  /** The user sent it: it goes out by itself, once what comes before a first message is asked. */
+  goes?: true;
+  /** Picked and written answers, by the key of their questions. Never of questions that ask for a secret. */
+  answers?: Readonly<Record<string, DeskAnswers>>;
 }
+
+type DeskPlace = { threadId: string } | { agentRef: string; projectId: string };
 
 /** What the small chat has no room for, with what was typed in it. */
 export type DeskHandover = (
@@ -199,9 +213,12 @@ export type DeskHandover = (
   | { kind: 'draft'; agentRef: string; projectId: string }
   | { kind: 'file'; threadId: string; path: string }
   | { kind: 'model'; threadId: string }
+  /** A link of an answer to a file outside the project: the main window finds the file itself and asks. */
+  | { kind: 'link'; threadId: string; address: string }
   /** Signs in, updates or installs the provider. */
-  | { kind: 'fix'; fix: 'signIn' | 'update' | 'install'; provider: ProviderId; at: { threadId: string } | { agentRef: string; projectId: string } }
-  | { kind: 'chats'; agentRef: string }
+  | { kind: 'fix'; fix: 'signIn' | 'update' | 'install'; provider: ProviderId; at: DeskPlace }
+  /** The chat on the screen, with its agent unfolded in the list. */
+  | { kind: 'chats'; agentRef: string; at: DeskPlace }
   | { kind: 'newAgent' }
   | { kind: 'newGroup' }
   /** Only the window. */

@@ -41,6 +41,10 @@ export interface ComposerContent extends ComposerMessage {
   starting?: boolean;
   /** What was sent here from elsewhere while the message was `due` or `starting`: it comes behind it, or goes to its thread. */
   later?: string;
+  /** What the other window is about to take, the main one from the small chat. Until it says so it is only here. */
+  leaving?: ComposerMessage;
+  /** The user sent the text in the small chat, which could not: it goes out as soon as this composer is there. */
+  goes?: boolean;
   /** Why the last message did not go out. */
   failure?: ChatFailure;
 }
@@ -101,8 +105,8 @@ export const contentOf = (key: string): ComposerContent => useContents.getState(
 
 /** Whether nothing is written in a composer, on its way from it or about to come into it. */
 export function isEmptyContent(key: string): boolean {
-  const { text, attachments, quotes = [], sending, starting } = contentOf(key);
-  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !isAdding(contentOf(key));
+  const { text, attachments, quotes = [], sending, starting, leaving } = contentOf(key);
+  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
 }
 
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);
@@ -115,9 +119,12 @@ export function changeContent(key: string, change: Partial<ComposerContent>): vo
 export const isAdding = ({ adding = 0, reading = 0 }: ComposerContent): boolean => adding + reading > 0;
 
 /** Resolves once nothing is being added to the message any more. */
-export function whenAdded(key: string): Promise<void> {
+export const whenAdded = (key: string): Promise<void> => whenContent(key, (now) => !isAdding(now));
+
+/** Resolves once `holds` is true for a composer. */
+export function whenContent(key: string, holds: (now: ComposerContent) => boolean): Promise<void> {
   return new Promise((resolve) => {
-    const check = (): boolean => !isAdding(contentOf(key));
+    const check = (): boolean => holds(contentOf(key));
     if (check()) return resolve();
     const stop = useContents.subscribe(() => {
       if (!check()) return;

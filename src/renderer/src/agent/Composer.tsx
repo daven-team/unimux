@@ -123,7 +123,7 @@ const SEND: Record<FieldCard['kind'], MessageKey> = { question: 'Odpowiedz', per
 function MessageBox({ id, field, place, threadId, provider, caps = null, isInChannel = false, placeholder, canWait = false, stop, card = null, onSend }: MessageBoxProps) {
   const { tr } = useI18n();
   const content = useComposerContent(id);
-  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later } = content;
+  const { text, attachments, quotes = [], starting = false, due = false, adding = 0, later, goes = false } = content;
   const waits = isAdding(content);
   const transport = provider === null ? null : agentTransportOf(provider);
   const sees = seesPictures(transport, caps);
@@ -188,6 +188,11 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
 
   const latestSend = useRef(send);
   latestSend.current = send;
+  useEffect(() => {
+    if (!goes || isLocked) return;
+    changeContent(id, { goes: undefined });
+    latestSend.current();
+  }, [id, goes, isLocked]);
 
   /** Adds something to the message; `work` answers whether all of it is there. A message that is short of something waits for the user. */
   const add = (work: () => Promise<boolean>): Promise<void> => whileReading(id, async () => {

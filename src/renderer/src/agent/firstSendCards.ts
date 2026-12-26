@@ -14,7 +14,5 @@ export interface FirstSendCard {
 export const useFirstSendCards = create<Readonly<Record<string, FirstSendCard | undefined>>>(() => ({}));
 
 export const NOT_NOW = { ok: false, code: 'refused', message: 'not now' } as const;
-/** The small chat has no room for what the user is asked first: the message stays in its field, with a button to the main window. */
-export const IN_MAIN = { ok: false, code: 'refused', message: '', key: 'Pierwszą wiadomość wyślij w głównym oknie.' } as const;
 /** The user went back to writing: that is no failure. */
 export const isNotNow = ({ code, message }: ChatFailure): boolean => code === NOT_NOW.code && message === NOT_NOW.message;

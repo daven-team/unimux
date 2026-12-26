@@ -26,7 +26,7 @@ const REFUSED: Partial<Record<RefuseReason, MessageKey>> = {
 };
 
 /** Opens the file a link of an answer names. The service finds it; one outside the project is only shown in its folder, after a question. */
-async function followLocalLink(threadId: string, address: string): Promise<void> {
+export async function followLocalLink(threadId: string, address: string): Promise<void> {
   try {
     const result = await window.mc.chat.resolveLink(threadId, address);
     if (!result.ok) {
@@ -36,6 +36,7 @@ async function followLocalLink(threadId: string, address: string): Promise<void>
     const { target } = result;
     if (target.kind === 'inside') await chatHost().openFile(target.path);
     else if (target.kind === 'refused') toast(tr(REFUSED[target.reason] ?? 'Ta ścieżka nie prowadzi do pliku.'), 'error');
+    else if (chatHost().openOutside) await chatHost().openOutside!(threadId, address);
     else if (await requestConfirm({ title: tr('Ten plik leży poza projektem'), message: target.path, confirmLabel: tr('Pokaż w menedżerze plików'), cautious: true })) {
       window.mc.revealPath(target.path);
     }

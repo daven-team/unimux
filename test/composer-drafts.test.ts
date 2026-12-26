@@ -44,6 +44,16 @@ beforeEach(async () => {
   await start();
 });
 
+it('keeps what is on its way to the other window until that one has it', async () => {
+  content.changeContent('t9', { text: 'added', leaving: { text: 'on its way', attachments: [] } });
+  expect(content.isEmptyContent('t9')).toBe(false);
+  drafts.flushComposerDrafts();
+  expect(saved().t9.text).toBe('on its way\nadded');
+  content.changeContent('t9', { text: '', leaving: undefined });
+  drafts.flushComposerDrafts();
+  expect(saved().t9).toBeUndefined();
+});
+
 describe('drafts of the two windows', () => {
   const SMALL = 'unimux.composerDrafts.small';
   const draftWith = (text: string, draft: string) => ({ text, attachments: [{ ...picture, draft }], at: 1 });

@@ -8,6 +8,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
 const waiting: object[] = [];
+const [resolveLink, revealPath] = [vi.fn(), vi.fn()];
 const thread = (id: string, projectId = 'p1') => ({ id, agentRef: 'builtin:claude', projectId, cwd: '', title: id, provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0 });
 let ui: any; let content: any; let store: any; let host: any; let openHandover: () => Promise<void>;
 
@@ -15,7 +16,8 @@ beforeAll(async () => {
   const never = () => new Promise(() => undefined);
   const known: Record<string, unknown> = {
     platform: 'win32', features: async () => ({ agentMode: true }), on: () => () => undefined,
-    chat: { visible: vi.fn(), draftThreads: async () => undefined, list: async () => [thread('t1'), thread('t2', 'p2')] },
+    revealPath,
+    chat: { visible: vi.fn(), resolveLink, onEvents: vi.fn(), draftThreads: async () => undefined, list: async () => [thread('t1'), thread('t2', 'p2')] },
     desk: { takeHandover: async () => waiting.splice(0) },
   };
   vi.stubGlobal('mc', new Proxy(known, { get: (all, key: string) => all[key] ?? new Proxy(never, { get: () => never }) }));
@@ -58,9 +60,38 @@ it('does what the small window has no room for', async () => {
   expect(fixProvider).toHaveBeenCalledWith(expect.anything(), 'signIn', 'claude', expect.any(Function));
 });
 
-it('shows the chats of an agent, and the dialog of a new group', async () => {
-  await take({ kind: 'chats', agentRef: 'builtin:claude' });
-  expect(ui.getState()).toMatchObject({ visibleThreadId: 't1', selectedAgentRef: 'builtin:claude' });
+it('shows the chats of an agent beside the one the user was in, with its text, and the dialog of a new group', async () => {
+  await take({ kind: 'chats', agentRef: 'builtin:claude', at: { threadId: 't2' }, unsent: { text: 'dalej', attachments: [] } });
+  expect(ui.getState()).toMatchObject({ visibleThreadId: 't2', selectedAgentRef: 'builtin:claude' });
+  expect(content.contentOf('t2').text).toContain('dalej');
   await take({ kind: 'newGroup' });
-  expect((await load('agent/agentListUi')).useAgentListUi.getState().group).toEqual({ projectId: 'p1', channel: undefined });
+  expect((await load('agent/agentListUi')).useAgentListUi.getState().group).toMatchObject({ channel: undefined });
+});
+
+it('sends what was sent there, but nothing that would take along what was begun here', async () => {
+  await take({ kind: 'draft', agentRef: 'builtin:codex', projectId: 'p1', unsent: { ...unsent, goes: true } });
+  expect(content.contentOf('draft:builtin:codex:p1')).toMatchObject({ text: 'nie wysłane', goes: true });
+  content.changeContent('draft:builtin:gemini:p1', { text: 'moje' });
+  await take({ kind: 'draft', agentRef: 'builtin:gemini', projectId: 'p1', unsent: { ...unsent, goes: true } });
+  expect(content.contentOf('draft:builtin:gemini:p1').goes).toBeUndefined();
+  expect(content.contentOf('draft:builtin:gemini:p1').text).toBe('nie wysłane\nmoje');
+});
+
+it('finds a linked file itself and asks before it shows one outside the project', async () => {
+  resolveLink.mockResolvedValueOnce({ ok: true, target: { kind: 'outside', path: 'C:/inny/a.txt' } });
+  const confirm = vi.spyOn(await load('ui/ConfirmDialog'), 'requestConfirm').mockResolvedValue(true);
+  await take({ kind: 'link', threadId: 't1', address: '../inny/a.txt' });
+  expect(resolveLink).toHaveBeenCalledWith('t1', '../inny/a.txt');
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(revealPath).toHaveBeenCalledWith('C:/inny/a.txt');
+});
+
+it('takes over the answers that were begun there and keeps those of here to other questions', async () => {
+  const drafts = await load('agent/questionDraft');
+  const questions = [{ id: 'one', text: 'A?' }, { id: 'two', text: 'B?' }];
+  const key = drafts.draftKey('t1', questions);
+  const answer = (own: string) => ({ picked: [], own, isOwn: true });
+  drafts.keepDraft(key, questions, { step: 0, answers: { two: answer('stąd') } });
+  await take({ kind: 'thread', threadId: 't1', unsent: { text: '', attachments: [], answers: { [key]: { step: 1, answers: { one: answer('stamtąd') } } } } });
+  expect(drafts.draftFor(key)).toEqual({ step: 1, answers: { one: answer('stamtąd'), two: answer('stąd') } });
 });

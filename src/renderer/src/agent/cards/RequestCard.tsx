@@ -84,7 +84,9 @@ export function holdAnswers(ms: number): void {
   heldUntil = performance.now() + ms;
 }
 
-const isJustUp = (el: Element | null): boolean => performance.now() < heldUntil || el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
+export const isAnswerHeld = (): boolean => performance.now() < heldUntil;
+
+const isJustUp = (el: Element | null): boolean => isAnswerHeld() || el !== null && performance.now() - (cameUp.get(el) ?? -Infinity) < TWICE_MS;
 
 const ANSWER_KEY = /^(Enter|Escape)$/;
 

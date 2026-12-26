@@ -86,13 +86,39 @@ export function digitPick(q: ApprovalQuestion, key: string): { choice: string } 
   return at === choices.length && takesOwn(q) ? 'own' : null;
 }
 
-/** Drafts of cards that are not on screen now. In memory only, and never one of a set that asks for a secret. */
+/** Whether anything is picked or written. */
+export const hasAnswer = ({ answers }: QuestionsDraft): boolean => Object.values(answers).some(({ picked, own }) => picked.length > 0 || own.trim() !== '');
+
+/** Drafts of cards that are not on screen now. In memory (the small chat saves them, `desk/smallAnswers.ts`), and never one of a
+ *  set that asks for a secret. */
 const drafts = new Map<string, QuestionsDraft>();
 const MAX_DRAFTS = 50;
+
+export type QuestionDrafts = Readonly<Record<string, QuestionsDraft>>;
+/** Hear of every change; `isPut`: the draft came from elsewhere, so a card on screen has to take it over. */
+const listeners = new Set<(key: string, draft: QuestionsDraft, isPut: boolean) => void>();
+export function onDraft(listener: (key: string, draft: QuestionsDraft, isPut: boolean) => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+const tell = (key: string, isPut = false): void => { for (const listener of [...listeners]) listener(key, draftFor(key), isPut); };
 
 /** The same for a request and for the open question it turns into, so nothing typed is lost when the time is up. */
 export const draftKey = (threadId: string, questions: readonly ApprovalQuestion[]): string =>
   JSON.stringify([threadId, ...questions.map((q) => [q.id, q.text])]);
+
+/** The thread of such a key. */
+export function threadOfDraft(key: string): string | null {
+  try {
+    const [threadId] = JSON.parse(key) as unknown[];
+    return typeof threadId === 'string' ? threadId : null;
+  } catch { return null; }
+}
+
+export const allDrafts = (): QuestionDrafts => Object.fromEntries(drafts);
+/** What was answered so far in the questions of a thread and not sent. */
+export const draftsOf = (threadId: string): QuestionDrafts =>
+  Object.fromEntries([...drafts].filter(([key, draft]) => threadOfDraft(key) === threadId && hasAnswer(draft)));
 
 export const draftFor = (key: string): QuestionsDraft => drafts.get(key) ?? NOTHING;
 
@@ -108,13 +134,36 @@ function dropSettled(threadId: string, events: readonly ThreadEvent[]): void {
     if (event.type !== 'itemCompleted' || event.item.kind !== 'question') continue;
     const key = draftKey(threadId, event.item.questions);
     const isAskedAgain = events.some((e) => { const asked = askedBy(e); return asked !== undefined && draftKey(threadId, asked) === key; });
-    if (!isAskedAgain) drafts.delete(key);
+    if (!isAskedAgain) dropDraft(key);
   }
 }
 let watching = false;
 
 export function keepDraft(key: string, questions: readonly ApprovalQuestion[], draft: QuestionsDraft): void {
   if (isSecretSet(questions)) return;
+  keep(key, draft);
+  tell(key);
+}
+
+/** Takes over what was answered elsewhere; what is answered here to other questions of the set stays. */
+export function putDrafts(all: QuestionDrafts): void {
+  for (const [key, { step, answers }] of Object.entries(all)) {
+    keep(key, { step, answers: { ...draftFor(key).answers, ...answers } });
+    tell(key, true);
+  }
+}
+
+/** Forgets what another window took over, also in the cards on screen. */
+export function takeBackDrafts(all: QuestionDrafts): void {
+  for (const [key, draft] of Object.entries(all)) {
+    // Answered further meanwhile: that stays.
+    if (drafts.get(key) !== draft) continue;
+    drafts.delete(key);
+    tell(key, true);
+  }
+}
+
+function keep(key: string, draft: QuestionsDraft): void {
   if (!watching) chatWire().onEvents(dropSettled);
   watching = true;
   drafts.delete(key);
@@ -122,4 +171,4 @@ export function keepDraft(key: string, questions: readonly ApprovalQuestion[], d
   if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value!);
 }
 
-export const dropDraft = (key: string): void => { drafts.delete(key); };
+export const dropDraft = (key: string): void => { if (drafts.delete(key)) tell(key); };
