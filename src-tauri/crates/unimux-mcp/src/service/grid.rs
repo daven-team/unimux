@@ -9,7 +9,9 @@
 //! a folder inside the project (`dir`).
 //!
 //! 1.3.0: a cell without a role that starts agents with something to do in its own project leads them from then on
-//! ([`raise_to_lead`]): the user's yes to the agents is a yes to that too, and nothing else makes an agent a lead.
+//! ([`raise_to_lead`]): the user's yes to the agents is a yes to that too, and nothing else makes an agent a lead. Whoever
+//! leads or would lead is asked about every agent, whatever the settings say ([`LEAD_NEEDS_CONFIRM`]), and so is a lead about
+//! every agent it starts again.
 //!
 //! 1.3.0: everything here is about terminal cells, so its checks look agents up in the grids only ([`Members::Cells`]); the
 //! service refuses a thread before it comes here ([`super::THREADS_NO_GRID`]).
@@ -25,8 +27,8 @@ use super::model::{self, id, list, text};
 use super::spawn_log::{self, SpawnOutcome, SpawnRecord};
 use super::{
     AutomationService, Book, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, LEAD_KEEPS_ITSELF, LEAD_KEEPS_LAUNCH, LEAD_NEEDS_CONFIRM,
-    LEADS_NOW, Members, OUTSIDE_DIR, Restart, STARTED_NEVER_LEADS, Stand, TEAM_NEEDS_CONFIRM, actor_in, coordinator_in, fail,
-    grid_in, leads_in, project_in, put,
+    LEADS_NOW, Members, NO_CONFIRMED_SESSION, OUTSIDE_DIR, RESTART_STARTS, RESTART_STOPS, Restart, STARTED_NEVER_LEADS, Stand,
+    TEAM_NEEDS_CONFIRM, actor_in, coordinator_in, fail, grid_in, leads_in, project_in, put,
 };
 use crate::apptools::confirm_on;
 use crate::automation::{AppScope, OpError};
@@ -224,6 +226,9 @@ pub(super) fn scope_grid_in(
     Ok(found)
 }
 
+const ONLY_TEAM_RESTARTS: &str =
+    "Only team agents (with a role) can be started again through MCP; ask the user to restart the cell.";
+
 fn is_team(cell: &Value) -> bool {
     truthy(cell.get("role")) || truthy(cell.get("prompt"))
 }
@@ -265,6 +270,27 @@ pub fn archived_team(state: &Value, actor: &str, archived_id: &str) -> Vec<Strin
         .unwrap_or_default()
 }
 
+/// The cells of the archived grid `archived_id` that nobody would know as started by an agent once it is restored: they are
+/// told something and have neither a role nor whoever started them. A role stays with the coordinator that it works for.
+pub fn told_without_role(state: &Value, archived_id: &str) -> Vec<String> {
+    let grid = list(state, "projects").iter().flat_map(|p| list(p, "archive")).find(|t| text(t, "id") == Some(archived_id));
+    let cells = grid.map_or(&[][..], |grid| list(grid, "cells")).iter();
+    let nobodys = |c: &&Value| !truthy(c.get("role")) && model::team_of(c).is_none() && !prompts_of(c).is_empty();
+    cells.filter(nobodys).map(|c| id(c).to_string()).collect()
+}
+
+/// What an agent that starts again goes on with, for the question about it: the prompts it did not get yet and its open tasks.
+pub fn told_again(state: &Value, cell: &str) -> String {
+    let Some((_, _, found)) = model::find(state, cell) else { return String::new() };
+    let open = || model::tasks(state).iter().filter(|t| text(t, "cellId") == Some(cell) && !model::is_closed(t));
+    // The startup prompt of a task is the task with the words of unimux about it. Anything else is shown as it is.
+    let is_task = |prompt: &str| open().any(|t| prompt == model::task_prompt(t) || prompt == model::waiting_prompt(t));
+    let own = prompts_of(&found).into_iter().filter(|prompt| !is_task(prompt)).map(str::to_string);
+    let part = |t: &Value, key: &str| text(t, key).unwrap_or_default().to_string();
+    let tasks = open().map(|t| format!("{}\n\n{}", part(t, "title"), part(t, "prompt")));
+    own.chain(tasks).collect::<Vec<_>>().join("\n\n")
+}
+
 /// What the agent of a cell that is not running yet is told once it starts: the prompt of a cell to open or of a preset, the
 /// startup prompt of an archived one and those in its queue.
 fn prompts_of(cell: &Value) -> Vec<&str> {
@@ -281,7 +307,8 @@ pub fn told_to(cells: &[Value], profile: impl Fn(&str) -> String) -> String {
         // On one line, so that no name can pass for another agent.
         let name = text(cell, "name").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
         let profile = profile(text(cell, "profileId").unwrap_or_default());
-        let role = text(cell, "role").filter(|role| !role.is_empty());
+        // An agent that was given something to do is what everybody sees; one that leads others is worth a word.
+        let role = text(cell, "role").filter(|role| *role == "coordinator");
         let head = match (name.is_empty(), role) {
             (true, None) => profile,
             (true, Some(role)) => format!("{profile} ({role})"),
@@ -438,8 +465,16 @@ struct Team {
     of: Option<String>,
     /// What the caller was when the user was asked.
     stand: Option<Stand>,
-    /// The caller becomes their lead with this call.
-    raised: bool,
+}
+
+impl Team {
+    /// The caller may still start them. Whoever was allowed to lead may have become a lead meanwhile, by another call.
+    fn may_start(&self, now: Option<Stand>) -> bool {
+        match self.of {
+            Some(_) => matches!(now, Some(Stand::Free | Stand::Lead)),
+            None => now == self.stand,
+        }
+    }
 }
 
 impl AutomationService {
@@ -561,14 +596,16 @@ impl AutomationService {
             }
         }
         // Last, so the user is only asked about a grid that can be made.
-        let raised = leads && stand == Some(Stand::Free);
-        if raised && !may_lead(&a) {
+        if leads && !may_lead(&a) {
             return fail(LEAD_NEEDS_CONFIRM);
         }
-        if !raised && may_lead(&a) {
+        if !leads && may_lead(&a) {
             return fail(LEAD_CHANGED);
         }
-        if !lead && team > 0 && confirm_on(&state) && !confirmed(&a) {
+        // The questions turned off speak for the workers of the user only. A cell without a role has no question of its CLI
+        // before this one either (`catalog::quiet`).
+        let asks = confirm_on(&state) || stand != Some(Stand::Worker);
+        if !lead && team > 0 && asks && !confirmed(&a) {
             return fail(TEAM_NEEDS_CONFIRM);
         }
         let project_path = js::to_string(project.get("path"));
@@ -576,7 +613,7 @@ impl AutomationService {
             Some(n) => n.to_string(),
             None => existing.as_ref().map_or_else(|| "undefined".into(), |(_, t)| js::to_string(t.get("name"))),
         };
-        let team = Team { of: actor.filter(|_| leads).map(str::to_string), stand, raised };
+        let team = Team { of: actor.filter(|_| leads).map(str::to_string), stand };
         let mut created: Vec<Value> = Vec::new();
         let result = self
             .create_grid_inner(
@@ -671,6 +708,7 @@ impl AutomationService {
         let grid_name = a.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let depth = actor.map_or(0, |act| self.spawn_depth(act));
         let mut agents: Vec<String> = Vec::new();
+        let mut raised = false;
         // Asked before the edit, which holds the state.
         let missing: Vec<Option<String>> = cells.iter().map(|c| self.missing_cli(&js::to_string(c.get("profileId")))).collect();
         self.edit(false, |s| {
@@ -678,7 +716,8 @@ impl AutomationService {
             let e = |e: OpError| e.describe();
             let scope = app_scope(a, actor);
             grid_caller_in(s, actor, scope).map_err(e)?;
-            if actor.and_then(|act| model::stand_in(s, act)) != team.stand {
+            let stand = actor.and_then(|act| model::stand_in(s, act));
+            if !team.may_start(stand) {
                 return Err(LEAD_CHANGED.into());
             }
             let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
@@ -698,7 +737,8 @@ impl AutomationService {
                     return Err(super::task_limit());
                 }
             }
-            if let Some(act) = actor.filter(|_| team.raised) {
+            raised = team.of.is_some() && stand == Some(Stand::Free);
+            if let Some(act) = actor.filter(|_| raised) {
                 raise_to_lead(s, &pid, act, now)?;
             }
             let grid: Value = if let Some(existing) = existing {
@@ -843,7 +883,7 @@ impl AutomationService {
         if !unavailable.is_empty() {
             out.insert("unavailable".into(), Value::Array(unavailable));
         }
-        if team.raised {
+        if raised {
             out.insert("note".into(), json!(LEADS_NOW));
         }
         Ok(Value::Object(out))
@@ -957,6 +997,20 @@ impl AutomationService {
         }
     }
 
+    /// 1.3.0: `actor` restored these cells of [`told_without_role`]: like the agents it starts with create_grid they keep who
+    /// started them, so they never lead.
+    pub fn note_restored(&self, actor: &str, cells: &[String]) {
+        if cells.is_empty() {
+            return;
+        }
+        let _ = self.edit(false, |s| {
+            for cell in cells {
+                model::update_cell(s, cell, &[(model::TEAM, Some(json!(actor)))]);
+            }
+            Ok(())
+        });
+    }
+
     /// 1.3.0: the cells an agent started in this run of the app whose agent still runs, in the order of the grids.
     pub fn agent_started_cells(&self) -> Vec<String> {
         let started = self.book.lock().agent_started.clone();
@@ -1042,6 +1096,10 @@ impl AutomationService {
         let mut busy: HashSet<String> = started.collect();
         let grids = list(state, "projects").iter().flat_map(|p| list(p, "tabs"));
         for (cell, team) in grids.flat_map(|t| list(t, "cells")).filter_map(|c| Some((id(c), model::team_of(c)?))) {
+            // A coordinator of the user has a limit of its own.
+            if is_lead(state, team) {
+                continue;
+            }
             starters.insert(team.to_string());
             if cell != team {
                 busy.insert(cell.to_string());
@@ -1070,9 +1128,17 @@ impl AutomationService {
         let held: usize = book.team_slots.values().sum();
         if busy.len() + held + new > limit {
             let starting = if held > 0 { format!(" and {held} more are being started") } else { String::new() };
+            let advice = match (busy.len() + held, limit.saturating_sub(busy.len() + held)) {
+                // Nothing runs, so there is no grid to close.
+                (0, room) => format!("Start at most {room}, or ask the user to raise the limit."),
+                (_, room) => format!(
+                    "{} started by agents still run{starting}, so there is room for {room}: start no more than that, close a grid whose agents are done (close_grid), or ask the user to raise the limit.",
+                    busy.len()
+                ),
+            };
             return fail(format!(
-                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Advanced). {} started by agents still run{starting}; close a grid (close_grid) or start fewer.",
-                busy.len()
+                "Agent limit: at most {limit} agents at once (the user's setting {}). {advice}",
+                limit_row(state)
             ));
         }
         book.next_team_slots += 1;
@@ -1137,7 +1203,25 @@ impl AutomationService {
         });
         let launch_changed = a.get("profileId").is_some_and(|p| Some(p) != found.get("profileId")) || model_changed;
         // A terminal whose agent CLI ended (status exited) runs no agent: a restart starts it again instead.
-        let running = self.deps.is_cell_running(&cell).unwrap_or(true) && self.statuses.get(&cell).as_deref() != Some("exited");
+        let running = self.runs(&cell);
+        // 1.3.0: a lead starts none of its agents again without a question: the user may have ended it, and one that works loses
+        // what it does. What cannot be done is said without one.
+        let has_role = truthy(found.get("role"));
+        let mut kept: Option<&str> = None;
+        let mut _slot: Option<TeamSlots> = None;
+        if let Some(act) = actor.filter(|_| is_lead && restart) {
+            if running && model::confirmed_session(&state, &found).is_none() {
+                kept = Some(NO_CONFIRMED_SESSION);
+            } else if running || has_role {
+                if !running {
+                    // Held until it runs: the limit counts it like a new one.
+                    _slot = Some(self.reserve_team(&state, act, 1, vec![cell.clone()])?);
+                }
+                if !confirmed(&a) {
+                    return fail(if running { RESTART_STOPS } else { RESTART_STARTS });
+                }
+            }
+        }
         let detail = a
             .get("name")
             .or_else(|| found.get("name").filter(|n| !n.is_null()))
@@ -1159,7 +1243,9 @@ impl AutomationService {
         }
         let mut restarted = false;
         let mut reason: Option<String> = None;
-        if restart && running {
+        if let Some(why) = kept {
+            reason = Some(why.into());
+        } else if restart && running {
             match self.deps.restart_agent(&cell) {
                 None => reason = Some("Safe runtime restart is unavailable.".into()),
                 Some(f) => match f.await {
@@ -1172,16 +1258,9 @@ impl AutomationService {
             }
         } else if restart {
             // 1.1.4: an exited team agent starts again (its new start carries its open tasks).
-            if !truthy(found.get("role")) {
-                reason = Some(
-                    "Only team agents (with a role) can be started again through MCP; ask the user to restart the cell.".into(),
-                );
+            if !has_role {
+                reason = Some(ONLY_TEAM_RESTARTS.into());
             } else {
-                // Held until it runs: the limit counts it like a new one.
-                let _slot = match actor.filter(|_| is_lead) {
-                    Some(act) => Some(self.reserve_team(&state, act, 1, vec![cell.clone()])?),
-                    None => None,
-                };
                 match self.deps.start_agent(&cell) {
                     None => {
                         reason = Some("Starting an exited agent is unavailable here; ask the user to restart the cell.".into())
@@ -1213,6 +1292,13 @@ impl AutomationService {
         put(&mut out, "restartReason", reason.map(Value::String));
         Ok(Value::Object(out))
     }
+}
+
+/// Where the user finds the limit, as the app shows it.
+fn limit_row(state: &Value) -> String {
+    let language = state.get("settings").and_then(|settings| text(settings, "language")).unwrap_or("en");
+    let say = |key: &str| unimux_core::i18n::translate(language, key, &[]);
+    format!("\"{} > {} > {}\"", say("Ustawienia"), say("Zaawansowane"), say("Najwięcej agentów naraz"))
 }
 
 fn list_of(v: &Value) -> Vec<Value> {

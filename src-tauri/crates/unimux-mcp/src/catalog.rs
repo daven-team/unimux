@@ -506,7 +506,7 @@ fn app_grid_definitions() -> Vec<Value> {
         tool(
             "create_grid",
             ASK,
-            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
             obj(
                 vec![
                     ("name", str_(Some("new grid name"))),
@@ -821,6 +821,14 @@ pub fn with_app_tools(mut list: Vec<Value>, groups: impl IntoIterator<Item = Val
     list
 }
 
+/// No CLI asks about the tools `names` of `list`: unimux asks about them itself, with the whole of what they do, so that one act
+/// is one question.
+pub fn quiet(list: &mut [Value], names: &[&str]) {
+    for tool in list.iter_mut().filter(|tool| tool["name"].as_str().is_some_and(|name| names.contains(&name))) {
+        tool["annotations"] = WRITE.json();
+    }
+}
+
 fn build_variant(variant: CatalogVariant) -> Vec<Value> {
     let role = match variant.role {
         RoleKind::Coordinator => Role::Coordinator,
@@ -839,6 +847,11 @@ fn build_variant(variant: CatalogVariant) -> Vec<Value> {
     {
         // Claude Code hides the tools of MCP servers behind a search of its own: this one must be known without it.
         chat["_meta"] = json!({ "anthropic/alwaysLoad": true });
+    }
+    if variant.role == RoleKind::Member {
+        // Unimux asks about every agent with something to do, whatever the settings say. Without one it opens cells, as
+        // `grids open`, `ssh open` and `git createWorktree` do unasked.
+        quiet(&mut list, &["create_grid"]);
     }
     if variant.role == RoleKind::AgentSession {
         // They work on terminal cells: a thread that knows them anyway is told to use `agents`.

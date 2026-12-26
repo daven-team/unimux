@@ -21,6 +21,15 @@ pub(super) struct Deps {
     pub(super) stopped: Mutex<Vec<Vec<String>>>,
     /// Cells whose terminal ended (every other one runs).
     pub(super) idle: Mutex<Vec<String>>,
+    /// What update_agent restarted or started again: "restart <cell>", "start <cell>".
+    pub(super) again: Mutex<Vec<String>>,
+}
+
+impl Deps {
+    fn again(&self, what: &str, cell: &str) -> Option<BoxFuture<'static, Result<Restart, String>>> {
+        self.again.lock().push(format!("{what} {cell}"));
+        Some(Box::pin(async { Ok(Restart { done: true, reason: None }) }))
+    }
 }
 
 impl AutomationDeps for Deps {
@@ -37,6 +46,12 @@ impl AutomationDeps for Deps {
     }
     fn is_cell_running(&self, cell: &str) -> Option<bool> {
         Some(!self.idle.lock().iter().any(|c| c == cell))
+    }
+    fn restart_agent(&self, cell: &str) -> Option<BoxFuture<'static, Result<Restart, String>>> {
+        self.again("restart", cell)
+    }
+    fn start_agent(&self, cell: &str) -> Option<BoxFuture<'static, Result<Restart, String>>> {
+        self.again("start", cell)
     }
     fn deliver(&self, _cell: &str, _notice: &str) -> BoxFuture<'static, Result<(), String>> {
         Box::pin(async { Ok(()) })
@@ -204,13 +219,16 @@ async fn member_team_needs_confirm_and_respects_max_agents() {
     // Plain cells never count and never ask.
     s.ok(MEMBER, "create_grid", json!({ "name": "Plain", "cells": [{ "profileId": "claude" }] })).await;
     assert_eq!(s.app.confirms().len(), 2);
-    // With the questions turned off in Settings > Agents the limit still holds, but nobody is asked.
+    // The questions turned off speak for the user's own agents: the CLI of a cell without a role asks nothing about this tool.
     s.edit(|st| {
         st["settings"]["agentToolsConfirm"] = json!(false);
         st["settings"]["delegation"]["maxAgents"] = json!(3);
     });
     s.ok(MEMBER, "create_grid", json!({ "name": "Solo", "cells": [{ "profileId": "claude", "prompt": "c" }] })).await;
-    assert_eq!(s.app.confirms().len(), 2);
+    assert_eq!(s.app.confirms().len(), 3);
+    s.edit(|st| st["settings"]["delegation"]["maxAgents"] = json!(4));
+    s.ok(WORKER, "create_grid", json!({ "name": "Duo", "cells": [{ "profileId": "claude", "prompt": "d" }] })).await;
+    assert_eq!(s.app.confirms().len(), 3);
 }
 
 /// Security review: the question about opening a preset named only its ID, whatever its agents are told.
@@ -232,11 +250,11 @@ async fn opening_a_preset_asks_with_its_prompts_and_starts_no_others() {
     };
     let (refused, ()) = tokio::join!(s.err(MEMBER, "create_grid", open.clone()), changed_meanwhile);
     assert!(refused.contains("The preset or a profile changed while the user was asked"), "{refused}");
-    assert_eq!(s.app.confirms()[0].1.prompt.as_deref(), Some("1. Dev (Claude, worker)\n\nbuild it"));
+    assert_eq!(s.app.confirms()[0].1.prompt.as_deref(), Some("1. Dev (Claude)\n\nbuild it"));
     assert_eq!(s.tabs(PROJECT).len(), 1, "nothing was started");
     answers.notify_one();
     s.ok(MEMBER, "create_grid", open).await;
-    assert_eq!(s.app.confirms()[1].1.prompt.as_deref(), Some("1. Dev (Claude, worker)\n\ndelete it"));
+    assert_eq!(s.app.confirms()[1].1.prompt.as_deref(), Some("1. Dev (Claude)\n\ndelete it"));
     assert_eq!(s.tabs(PROJECT).len(), 2);
 }
 

@@ -153,9 +153,10 @@ pub fn is_held_back(state: &Value, cell: &str) -> bool {
 /// holds its own.
 pub const TEAM: &str = "team";
 
-/// The team of a cell that belongs to one.
+/// The team of a cell that belongs to one. Its own ID counts only while it leads: 1.2.8 changes the role and leaves the team.
 pub fn team_of(cell: &Value) -> Option<&str> {
-    text(cell, TEAM).filter(|team| !team.is_empty())
+    let leads = text(cell, "role") == Some("coordinator");
+    text(cell, TEAM).filter(|team| !team.is_empty() && (leads || *team != id(cell)))
 }
 
 /// What the agent of a cell may be to the agents it starts.
@@ -206,6 +207,13 @@ pub fn find(state: &Value, cell: &str) -> Option<(Value, Value, Value)> {
 /// getProfile(...).cli of a profile id (the shell profile, else the first, for an unknown one).
 pub fn profile_cli(state: &Value, profile: Option<&Value>) -> Option<String> {
     crate::automation::profile(state, profile).and_then(|p| text(p, "cli")).map(str::to_string)
+}
+
+/// The conversation a running agent can restart on: one of its CLI that the user confirmed.
+pub fn confirmed_session<'a>(state: &Value, cell: &'a Value) -> Option<&'a Value> {
+    let cli = profile_cli(state, cell.get("profileId"))?;
+    let session = cell.get("session").filter(|session| session.is_object())?;
+    (text(session, "cli") == Some(cli.as_str()) && truthy(session.get("confirmed"))).then_some(session)
 }
 
 /// The cell is an agent MCP may name: no SSH cell, no shell profile.
@@ -664,6 +672,15 @@ mod tests {
         let project = json!({ "tabs": [{ "name": "Grid 1" }, { "name": "Siatka 2" }, { "name": "Grid x" }], "archive": [{ "name": "Raster 3" }] });
         assert_eq!(next_tab_name(&project, Some("pl")), "Siatka 4", "the old names stay and their numbers are taken");
         assert_eq!(next_tab_name(&json!({ "tabs": [] }), None), "Grid 1");
+    }
+
+    /// 1.2.8 takes a role away and leaves the team, which it does not know.
+    #[test]
+    fn a_cell_that_no_longer_leads_belongs_to_no_team_of_its_own() {
+        let stand = |role: Value, team: &str| stand_of(&json!({ "id": "c", "role": role, "team": team }));
+        assert_eq!(stand(json!("coordinator"), "c"), Stand::Lead);
+        assert_eq!((stand(Value::Null, "c"), stand(json!("worker"), "c")), (Stand::Free, Stand::Worker));
+        assert_eq!((stand(Value::Null, "d"), stand(json!("worker"), "d")), (Stand::Started, Stand::Started));
     }
 
     #[test]

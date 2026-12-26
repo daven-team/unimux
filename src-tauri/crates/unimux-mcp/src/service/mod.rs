@@ -44,7 +44,7 @@ use crate::catalog::Role;
 use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
-pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal, told_to};
+pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal, told_again, told_to, told_without_role};
 use model::{Stand, TaskIndex, id, is_closed, list, text};
 pub use status::{Report, StatusMap};
 
@@ -167,7 +167,7 @@ pub(crate) const STARTED_NEVER_LEADS: &str = "Another agent started you, so you 
 const LEAD_KEEPS_LAUNCH: &str =
     "The profile and the model of an agent are the user's to change. Start an agent with another profile through create_grid.";
 const LEAD_KEEPS_ITSELF: &str = "You cannot restart yourself: ask the user to restart the cell.";
-const LEAD_SAVES_NO_PRESET: &str =
+pub(crate) const LEAD_SAVES_NO_PRESET: &str =
     "Leading agents does not include saving templates: ask the user to save the grid as a template.";
 /// 1.3.0: what the lead of new agents reads once.
 const LEADS_NOW: &str = "You lead these agents now. Your team tools run through unimux_more {action:\"call\", name, arguments}: wait_for {taskIds}, create_task, send_message, get_tasks, update_task, list_agents, read_inbox, update_agent. describe shows their fields.";
@@ -192,6 +192,8 @@ const MEMBER_OPS: [&str; 5] = ["get_context", "list_library", "get_snippet", "sa
 const GRID_OPS: [&str; 4] = ["create_grid", "add_agents", "update_grid", "close_grid"];
 /// 1.3.0: what works on terminal cells only (see [`grid`]); a thread gets [`THREADS_NO_GRID`].
 const CELL_OPS: [&str; 5] = ["create_grid", "add_agents", "update_grid", "close_grid", "update_agent"];
+/// 1.3.0: the operations that wait for a yes of the user, which only the MCP host passes on ([`grid::APP_MARK`]).
+const ASKED_OPS: [&str; 5] = ["create_grid", "add_agents", "update_grid", "close_grid", "update_agent"];
 /// What the service answers a non-coordinator's team cells (role or prompt) the user has not allowed yet: the MCP host asks
 /// the user and calls again (see [`grid`]).
 pub(crate) const TEAM_NEEDS_CONFIRM: &str =
@@ -199,6 +201,13 @@ pub(crate) const TEAM_NEEDS_CONFIRM: &str =
 /// 1.3.0: the same when the caller will lead the agents: the question says so, and it is asked whatever the settings say.
 pub(crate) const LEAD_NEEDS_CONFIRM: &str =
     "Starting agents that you will lead needs the user's OK in the unimux window; nothing was created. Call it again.";
+/// 1.3.0: the same for a lead that restarts one of its agents, which works right now or may ...
+pub(crate) const RESTART_STOPS: &str =
+    "Restarting an agent that runs needs the user's OK in the unimux window; nothing was restarted.";
+/// ... and for one that ended: the user may have ended it.
+pub(crate) const RESTART_STARTS: &str = "Starting an agent again needs the user's OK in the unimux window; nothing was started.";
+/// Why a running agent cannot restart.
+pub const NO_CONFIRMED_SESSION: &str = "Choose a compatible conversation from History before restarting through MCP.";
 /// The same for closing a grid whose cells still run (agents, shells, SSH sessions).
 pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
     "Closing a grid whose cells still run (agents, terminals, SSH) needs the user's OK in the unimux window; nothing was closed.";
@@ -322,10 +331,12 @@ pub(crate) fn no_team(cell: &Value) -> &'static str {
 }
 
 /// 1.3.0: whether both belong to the same team, or both to none: the agents that an agent leads with the user's yes and those
-/// of the project's coordinators have nothing to do with each other. The user reaches everybody.
+/// of the project's coordinators have nothing to do with each other. Whoever started an agent has to do with it. The user
+/// reaches everybody.
 fn same_team(state: &Value, actor: Option<&str>, cell: &Value) -> bool {
     let team = |act: &str| model::find(state, act).and_then(|(_, _, own)| model::team_of(&own).map(str::to_string));
-    actor.is_none_or(|act| team(act).as_deref() == model::team_of(cell))
+    let theirs = model::team_of(cell);
+    actor.is_none_or(|act| theirs == Some(act) || team(act).as_deref() == theirs)
 }
 
 /// 1.3.0: [`coordinator_in`] for what `actor` does to the agent `agent` or its task `task`. A lead has only its own agents, and
@@ -632,7 +643,7 @@ impl AutomationService {
         let mut a = schema.parse(&input).map_err(OpError::Invalid)?;
         // The app tools' scope comes only from the MCP host's own call ([`Self::execute_scoped`]): the schemas refuse an
         // `app` key in the input, so the marker below is never an agent's.
-        if let Some(scope) = scope.filter(|_| actor.is_some() && GRID_OPS.contains(&op.as_str()))
+        if let Some(scope) = scope.filter(|_| actor.is_some() && ASKED_OPS.contains(&op.as_str()))
             && let Some(m) = a.as_object_mut()
         {
             m.insert(grid::APP_MARK.into(), json!(scope.mark()));
@@ -1122,8 +1133,13 @@ impl AutomationService {
                 }
                 let detail = role.as_str().unwrap_or("disabled").to_string();
                 self.edit(false, |s| {
-                    // What the user chooses replaces what an agent was allowed once.
-                    model::update_cell(s, &cell, &[("role", (!role.is_null()).then(|| role.clone())), (model::TEAM, None)]);
+                    let had = model::find(s, &cell).and_then(|(_, _, c)| c.get("role").filter(|r| truthy(Some(r))).cloned());
+                    let role = (!role.is_null()).then(|| role.clone());
+                    // What the user chooses replaces what an agent was allowed once. The role it has is no choice: that is the
+                    // button that starts an agent of a team again.
+                    if had != role {
+                        model::update_cell(s, &cell, &[("role", role), (model::TEAM, None)]);
+                    }
                     model::log(s, id(&project), "role", &detail, Some(&cell), now);
                     Ok(())
                 })?;

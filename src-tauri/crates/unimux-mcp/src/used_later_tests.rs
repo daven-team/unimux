@@ -104,7 +104,7 @@ const LED_TASK: Use =
 const LED_MESSAGE: Use =
     ("unimux_more send_message", AtMaking, LED, "a_text_for_an_agent_that_may_do_more_is_asked_about_with_the_whole_text");
 const LED_MOVE: Use = ("unimux_more update_task", AtMaking, LED, "a_lead_does_unasked_only_what_the_question_said");
-const LED_RESTART: Use = ("unimux_more update_agent", AtMaking, LED, "a_lead_starts_an_exited_agent_again_only_within_the_limit");
+const LED_RESTART: Use = ("unimux_more update_agent", Shown, LED, "a_lead_starts_an_agent_again_only_after_a_question");
 
 static TABLE: &[Row] = &[
     row("projects", &["list", "get", "open"], NOTHING, Passes, &[]),
@@ -241,7 +241,7 @@ static TABLE: &[Row] = &[
     row(MORE_TOOL, &["wait_for", "get_tasks", "list_agents", "read_inbox"], NOTHING, Passes, &[]),
     row(MORE_TOOL, &["create_task", "send_message"], "a text for an agent of the lead", Sometimes, &[]),
     row(MORE_TOOL, &["update_task"], "another agent of the lead for its task", Sometimes, &[]),
-    row(MORE_TOOL, &["update_agent"], "a name, or an agent of the lead that starts again", Passes, &[]),
+    row(MORE_TOOL, &["update_agent"], "a name, or an agent of the lead that starts again", Sometimes, &[]),
     row(APPROVAL_TOOL, &[], "is itself the question", Passes, &[]),
     row(ROUTINE_NO_UPDATE_TOOL, &[], NOTHING, Passes, &[]),
     row(
@@ -267,11 +267,13 @@ static TABLE: &[Row] = &[
     row("deliver_task", &[], "tells an agent of its task", Passes, &[]),
     row("deliver_message", &[], "tells an agent of its message", Passes, &[]),
     row("update_agent", &[], "the profile and the model of a cell", Cli, &[]),
+    // Unimux asks about every agent that is told something, whatever the settings say, unless the CLI does: that of a worker and
+    // of the user's coordinator. Cells without a word to do pass, as `ssh open`, `grids open` and `git createWorktree` do.
     row(
         "create_grid",
         &[],
         "agents with prompts, and their lead",
-        Cli,
+        Sometimes,
         &[RESTORED, LED_TASK, LED_MESSAGE, LED_MOVE, LED_RESTART],
     ),
     row("add_agents", &[], "agents with prompts", Sometimes, &[RESTORED]),

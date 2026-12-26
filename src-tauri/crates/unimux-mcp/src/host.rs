@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::apptools::{self, AppActions, AppTools, ConfirmText, Gate, THREAD_ACTOR_PREFIX, more};
-use crate::automation::{ActorCard, AppScope, Automation, OpError, as_thread, find_cell};
+use crate::automation::{ActorCard, AppScope, Automation, OpError, as_thread, find_cell, profile};
 use crate::catalog::{self, CatalogVariant, Delegation, McpClientKind, Role, Who};
 use crate::js::{self, Obj, truthy};
 use crate::schemas;
@@ -85,10 +85,14 @@ impl<A: Automation> ToolHost for McpTools<A> {
         out
     }
     fn tools_for(&self, cell: &str, client: McpClientKind) -> Vec<Value> {
-        match self.variant(cell, client) {
-            Some(variant) => catalog::tools_for(variant, true).to_vec(),
-            None => self.tools(cell),
+        let Some(variant) = self.variant(cell, client) else { return self.tools(cell) };
+        let mut list = catalog::tools_for(variant, true).to_vec();
+        if crate::service::model::is_lead_by_consent(&self.automation.state(), cell) {
+            // As through `unimux_more`: its agents are what the user said yes to, and unimux asks about the rest.
+            catalog::quiet(&mut list, &more::TEAM_TOOLS);
+            catalog::quiet(&mut list, &["create_grid"]);
         }
+        list
     }
     fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
         let Some(variant) = self.variant(cell, client) else { return self.instructions(cell) };
@@ -317,6 +321,53 @@ fn team_target(state: &Value, args: &Value) -> String {
     format!("{name} ({})", team(&cells))
 }
 
+/// The arguments of [`Run::create_grid`] for its question: what its text does not say, with names in place of the IDs.
+fn shown_grid(state: &Value, args: &Value, cells: &[Value]) -> Value {
+    let mut shown = args.as_object().cloned().unwrap_or_default();
+    for key in ["name", "gridId", "presetId"] {
+        shown.shift_remove(key);
+    }
+    let name = |cell: &Value, key: &str| {
+        let id = cell.get(key).and_then(Value::as_str)?;
+        let found = match key {
+            "profileId" => profile(state, cell.get(key)).and_then(|found| found.get("name")?.as_str().map(str::to_string)),
+            _ => apptools::name_of(state, key, id),
+        };
+        Some(json!(found.unwrap_or_else(|| id.to_string())))
+    };
+    // Whoever is told something has a role, and the text names them.
+    let cells = cells.iter().map(|cell| {
+        let ids = ["profileId", "sshHostId"].into_iter().fold(Obj::spread(Some(cell)), |cell_shown, key| match name(cell, key) {
+            Some(name) => cell_shown.put(key, name),
+            None => cell_shown,
+        });
+        ids.without(&["prompt", "role"]).value()
+    });
+    shown.insert("cells".into(), cells.collect());
+    if let Some(project) = name(args, "projectId") {
+        shown.insert("projectId".into(), project);
+    }
+    Value::Object(shown)
+}
+
+/// What a question about a text for an agent says beside the text ([`Run::ask_to_tell`]).
+#[derive(Default)]
+struct Beside {
+    input: Value,
+    /// The agent that has the task so far.
+    taken_from: Option<String>,
+}
+
+/// The tasks that `task` (or the arguments of a new one) waits for, by their titles; Null without one.
+fn waits_for(state: &Value, task: &Value) -> Value {
+    let wanted = task.get("dependsOn").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let title = |wanted: &Value| {
+        let found = tasks_of(state).iter().find(|t| js::strict_eq(t.get("id"), Some(wanted)));
+        found.and_then(|t| t.get("title")).unwrap_or(wanted).clone()
+    };
+    if wanted.is_empty() { Value::Null } else { json!({ "dependsOn": wanted.iter().map(title).collect::<Vec<_>>() }) }
+}
+
 /// One call: the service, the translation, the server's call context and the app tools.
 struct Run<'a, A: Automation> {
     a: &'a A,
@@ -481,7 +532,8 @@ impl<A: Automation> Run<'_, A> {
     /// 1.3.0: the user's yes made the caller the lead of agents whose profiles the question named, so what it tells them is not
     /// asked about, except when one may do more than the lead itself: then with the whole text, whatever the settings say. The
     /// same for its agents among each other; what goes to the lead is a report. `Some`: the user said no, that is the answer.
-    async fn ask_to_tell(&self, action: &str, to: Option<&Value>, title: &str, text: &str, args: &Value) -> R<Option<Value>> {
+    /// `beside`: what the text does not say about it, by the names that the user knows.
+    async fn ask_to_tell(&self, action: &str, to: Option<&Value>, title: &str, text: &str, beside: Beside) -> R<Option<Value>> {
         use crate::service::model::{Stand, stand_in};
         let state = self.a.state();
         let Some(to) = to.and_then(Value::as_str).filter(|to| *to != self.actor()) else { return Ok(None) };
@@ -491,10 +543,13 @@ impl<A: Automation> Run<'_, A> {
             return Ok(None);
         }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
-        let target = self.a.card(to).and_then(|card| card.name).map_or_else(|| to.to_string(), |name| js::to_string(&name));
+        let target = self.name_of(to).unwrap_or_else(|| to.to_string());
         let told = [title, text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
-        let question =
-            ConfirmText::new(apptools::registry::CONFIRM_TELL_AGENT, target).with_prompt(told).with_input(args.clone());
+        let mut question =
+            ConfirmText::new(apptools::registry::CONFIRM_TELL_AGENT, target).with_prompt(told).with_input(beside.input);
+        if let Some(from) = beside.taken_from {
+            question = question.note(apptools::registry::TELL_TAKEN_FROM, [("task", title.to_string()), ("from", from)]);
+        }
         let (gate, asked) = app.about_receiver(self.actor(), to, question.clone()).await;
         if gate != Gate::AlwaysConfirm {
             return Ok(None);
@@ -508,6 +563,11 @@ impl<A: Automation> Run<'_, A> {
         Ok(None)
     }
 
+    /// The name of an agent as the user sees it; `None` once it is gone.
+    fn name_of(&self, cell: &str) -> Option<String> {
+        self.a.card(cell).and_then(|card| card.name).map(|name| js::to_string(&name))
+    }
+
     async fn run(&self, name: &str, a: Value) -> R<Value> {
         match name {
             "get_context" => self.get_context(&a).await,
@@ -518,7 +578,7 @@ impl<A: Automation> Run<'_, A> {
             "send_message" => {
                 let to = self.resolve_cell_id(js::get(Some(&a), "toCellId")).await?;
                 let text = js::get(Some(&a), "text").and_then(Value::as_str).unwrap_or_default();
-                if let Some(denial) = self.ask_to_tell("send_message", to.as_ref(), "", text, &a).await? {
+                if let Some(denial) = self.ask_to_tell("send_message", to.as_ref(), "", text, Beside::default()).await? {
                     return Ok(denial);
                 }
                 let args = Obj::spread(Some(&a)).set("toCellId", to).value();
@@ -527,7 +587,10 @@ impl<A: Automation> Run<'_, A> {
             "create_task" => {
                 let cell = self.resolve_cell_id(js::get(Some(&a), "cellId")).await?;
                 let part = |key: &str| js::get(Some(&a), key).and_then(Value::as_str).unwrap_or_default();
-                if let Some(denial) = self.ask_to_tell("create_task", cell.as_ref(), part("title"), part("prompt"), &a).await? {
+                let beside = Beside { input: waits_for(&self.a.state(), &a), taken_from: None };
+                if let Some(denial) =
+                    self.ask_to_tell("create_task", cell.as_ref(), part("title"), part("prompt"), beside).await?
+                {
                     return Ok(denial);
                 }
                 let t = self.exec("create_task", Obj::spread(Some(&a)).set("cellId", cell).value(), false).await?;
@@ -877,7 +940,8 @@ impl<A: Automation> Run<'_, A> {
         // The service says what is wrong with an unknown one.
         let Some(task) = tasks_of(&state).iter().find(|t| js::strict_eq(t.get("id"), wanted)) else { return Ok(None) };
         let part = |key: &str| task.get(key).and_then(Value::as_str).unwrap_or_default();
-        self.ask_to_tell("update_task", to, part("title"), part("prompt"), a).await
+        let beside = Beside { input: waits_for(&state, task), taken_from: self.name_of(part("cellId")) };
+        self.ask_to_tell("update_task", to, part("title"), part("prompt"), beside).await
     }
 
     async fn get_tasks(&self, a: &Value) -> R<Value> {
@@ -1069,6 +1133,9 @@ impl<A: Automation> Run<'_, A> {
     async fn save_preset(&self, args: Value) -> R<Value> {
         // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
         let owed = self.app.map_or(Ok(false), |app| app.owes(self.actor(), "save_preset", &args))?;
+        if self.leads_by_consent() {
+            return fail(crate::service::LEAD_SAVES_NO_PRESET);
+        }
         let cells = args.get("cells").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         if !crate::unasked::has_prompts(&args) {
             return self.exec("save_preset", args, false).await;
@@ -1135,7 +1202,10 @@ impl<A: Automation> Run<'_, A> {
             .set("color", color.map(clear))
             .set("model", model.map(clear))
             .value();
-        let r = self.exec("update_agent", args, false).await?;
+        let r = self.updated_agent(args).await?;
+        if r.get("denied") == Some(&Value::Bool(true)) {
+            return Ok(r);
+        }
         let restarted =
             if truthy(js::get(Some(a), "restart")) { r.get("restarted").cloned() } else { js::or_undefined(r.get("restarted")) };
         Ok(Obj::new()
@@ -1145,6 +1215,52 @@ impl<A: Automation> Run<'_, A> {
             .set("restartReason", clip(r.get("restartReason"), 200, ""))
             .compact()
             .value())
+    }
+
+    /// `update_agent` in the service, with the question about an agent that a lead starts again: it may be at work, or the user
+    /// ended it.
+    async fn updated_agent(&self, args: Value) -> R<Value> {
+        let Some(app) = self.app.filter(|_| self.leads_by_consent()) else {
+            return self.exec("update_agent", args, false).await;
+        };
+        use crate::service::{RESTART_STARTS, RESTART_STOPS};
+        let question = |state: &Value, stops: bool| {
+            let key = match stops {
+                true => apptools::registry::CONFIRM_AGENT_RESTART,
+                false => apptools::registry::CONFIRM_AGENT_START,
+            };
+            let to = js::get(Some(&args), "cellId").and_then(Value::as_str).unwrap_or_default();
+            let profile = find_cell(state, to).and_then(|(_, _, cell)| cell.get("profileId").and_then(Value::as_str));
+            let profile = profile.map(|profile| app.profile_text(state, profile)).unwrap_or_default();
+            let target = self.name_of(to).unwrap_or_else(|| to.to_string());
+            let target = if target == profile { target } else { format!("{target} ({profile})") };
+            let text = ConfirmText::new(key, target);
+            match crate::service::told_again(state, to) {
+                told if told.is_empty() => text,
+                told => text.with_prompt(told),
+            }
+        };
+        let probe = async || {
+            let stops = match self.exec_app("update_agent", args.clone(), AppScope::Scope).await {
+                Err(OpError::Message(m)) if m == RESTART_STOPS => true,
+                Err(OpError::Message(m)) if m == RESTART_STARTS => false,
+                other => return other.map(Err),
+            };
+            Ok(Ok(question(&self.a.state(), stops)))
+        };
+        let shown = match probe().await? {
+            Ok(shown) => shown,
+            Err(done) => return Ok(done),
+        };
+        let state = self.a.state();
+        let asked = app.team_confirm(&state, self.actor(), Gate::AlwaysConfirm, false, "team", "update_agent", shown.clone());
+        if let Err(denial) = asked.await {
+            return Ok(denial);
+        }
+        if probe().await? != Ok(shown) {
+            return fail("The agent changed while the user was asked, so it was not started again. Call it again.");
+        }
+        self.exec_app("update_agent", args.clone(), AppScope::Confirmed).await
     }
 
     /// 1.2.8: create_grid, close_grid and update_grid run with the app tools' scope (every cell, every project, the user's
@@ -1181,7 +1297,7 @@ impl<A: Automation> Run<'_, A> {
         };
         let Some(app) = self.app.filter(|_| self.app_scope()) else { return self.exec(op, args.value(), false).await };
         let args = args.value();
-        let raises = match self.exec_app(op, args.clone(), AppScope::Scope).await {
+        let leads = match self.exec_app(op, args.clone(), AppScope::Scope).await {
             Err(OpError::Message(m)) if m == crate::service::TEAM_NEEDS_CONFIRM => false,
             Err(OpError::Message(m)) if m == crate::service::LEAD_NEEDS_CONFIRM => true,
             other => return other,
@@ -1195,15 +1311,15 @@ impl<A: Automation> Run<'_, A> {
         let shown = told(&state);
         let mut text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target)
             .with_prompt(&shown)
-            .with_input(args.clone());
-        if raises || self.leads_by_consent() {
+            .with_input(shown_grid(&state, &args, &cells));
+        if leads {
             text = text.note(apptools::registry::TEAM_LEAD, []);
         }
-        // Whoever turned the questions off never said that an agent may lead others.
-        let (gate, scope) = match raises {
-            true => (Gate::AlwaysConfirm, AppScope::ConfirmedLead),
-            false => (Gate::Confirm, AppScope::Confirmed),
-        };
+        let scope = if leads { AppScope::ConfirmedLead } else { AppScope::Confirmed };
+        // Whoever turned the questions off never said that an agent may lead others, and the CLI of a cell without a role asks
+        // nothing (`catalog::quiet`). A worker of the user has the question of its CLI.
+        let is_worker = crate::service::model::stand_in(&state, self.actor()) == Some(crate::service::model::Stand::Worker);
+        let gate = if is_worker { Gate::Confirm } else { Gate::AlwaysConfirm };
         let asked = app.team_confirm(&state, self.actor(), gate, false, "grids", op, text).await;
         if let Err(denial) = asked {
             return Ok(denial);

@@ -5682,7 +5682,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -6748,7 +6748,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -7591,7 +7591,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -7677,7 +7677,7 @@
     "annotations": {
      "readOnlyHint": false,
      "destructiveHint": false,
-     "openWorldHint": true
+     "openWorldHint": false
     }
    },
    {
@@ -9483,7 +9483,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -10191,7 +10191,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -10676,7 +10676,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -10762,7 +10762,7 @@
     "annotations": {
      "readOnlyHint": false,
      "destructiveHint": false,
-     "openWorldHint": true
+     "openWorldHint": false
     }
    },
    {
@@ -11849,7 +11849,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -12557,7 +12557,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -13042,7 +13042,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, the limit in Settings > Advanced says how many run at once and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -13128,7 +13128,7 @@
     "annotations": {
      "readOnlyHint": false,
      "destructiveHint": false,
-     "openWorldHint": true
+     "openWorldHint": false
     }
    },
    {

@@ -7,8 +7,12 @@ use serde_json::{Value, json};
 use super::grid::NO_COORDINATOR_CELLS;
 use super::grid_tests::{LEAD, MEMBER, OTHER, PROJECT, Setup, TEAM, WORKER, setup, setup_with};
 use super::*;
+use crate::ConfirmText;
 use crate::apptools::more::TEAM_TOOLS;
-use crate::apptools::registry::{CONFIRM_SNIPPET_OVERWRITE, CONFIRM_TEAM_CELLS, CONFIRM_TELL_AGENT, SPAWN_WHY, TEAM_LEAD};
+use crate::apptools::registry::{
+    CONFIRM_AGENT_RESTART, CONFIRM_AGENT_START, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_TEAM_CELLS, CONFIRM_TELL_AGENT,
+    RECEIVER_MAY_MORE, TEAM_LEAD, TELL_TAKEN_FROM,
+};
 use crate::catalog::{self, McpClientKind};
 use crate::tools::ToolHost;
 use unimux_state::{Normalizer, Platform, StateNormalizer};
@@ -34,6 +38,25 @@ impl Setup {
     }
     fn asked(&self) -> usize {
         self.app.confirms().len()
+    }
+    /// The last question.
+    fn question(&self) -> ConfirmText {
+        self.app.confirms().pop().expect("a question").1
+    }
+    /// `call` while the user reads its question; `meanwhile` happens before they say yes.
+    async fn answered_after<T>(&self, call: impl Future<Output = T>, meanwhile: impl FnOnce(&Setup)) -> T {
+        let (before, answers) = (self.asked(), self.app.hold_answers());
+        let changed = async {
+            while self.asked() == before {
+                tokio::task::yield_now().await;
+            }
+            meanwhile(self);
+            answers.notify_one();
+        };
+        let (out, ()) = tokio::join!(call, changed);
+        // Later questions wait too, for an answer that is there already.
+        answers.notify_one();
+        out
     }
 }
 
@@ -111,6 +134,19 @@ async fn becoming_a_lead_asks_with_the_questions_turned_off_too() {
         let e = s.service.execute_scoped("create_grid", work(), MEMBER, scope).await.unwrap_err();
         assert_eq!(e.describe(), LEAD_NEEDS_CONFIRM);
     }
+    s.app.allow(true);
+    let grid = s.ok(MEMBER, "create_grid", work()).await["gridId"].clone();
+    let asked = s.asked();
+    // The one who leads is asked about every further agent, as LEAD_NOTE tells it, and in the next run of the app too.
+    let more = json!({ "gridId": grid, "cells": [{ "profileId": "claude", "prompt": "x" }] });
+    s.app.allow(false);
+    assert_eq!(s.ok(MEMBER, "create_grid", more.clone()).await, json!({ "denied": true }));
+    assert_eq!((s.asked(), s.question().notes), (asked + 1, vec![(TEAM_LEAD, Vec::new())]));
+    let saved = (*s.get()).clone();
+    let next = setup_with(|st| *st = saved);
+    next.ok(MEMBER, "create_grid", more).await;
+    assert_eq!(next.asked(), 1);
+    let s = setup();
     // Nor the yes to a lead for a cell that is none and does not become one.
     let plain = json!({ "name": "Plain", "cells": [{ "profileId": "claude" }] });
     assert!(s.service.execute_scoped("create_grid", plain, MEMBER, AppScope::ConfirmedLead).await.is_err());
@@ -284,6 +320,9 @@ async fn a_lead_does_unasked_only_what_the_question_said() {
     assert_eq!(s.refused(MEMBER, "update_agent", json!({ "restart": true })).await, LEAD_KEEPS_ITSELF);
     let preset = json!({ "name": "Kit", "cells": [{ "profileId": "claude", "role": "worker" }] });
     assert_eq!(s.err(MEMBER, "save_preset", preset).await, LEAD_SAVES_NO_PRESET);
+    // Also before the question about the prompts in it.
+    let told = json!({ "name": "Kit", "cells": [{ "profileId": "claude", "role": "worker", "prompt": "x" }] });
+    assert_eq!(s.err(MEMBER, "save_preset", told).await, LEAD_SAVES_NO_PRESET);
     let boss = json!({ "name": "B", "cells": [{ "profileId": "claude", "role": "coordinator" }] });
     assert_eq!(s.err(MEMBER, "create_grid", boss).await, NO_COORDINATOR_CELLS);
     // The old name of create_grid asks nothing, so it does nothing.
@@ -311,6 +350,179 @@ async fn a_lead_does_unasked_only_what_the_question_said() {
     let e = next.err(MEMBER, "create_grid", more).await;
     assert!(e.contains("3 started by agents"), "{e}");
     assert_eq!((s.asked(), next.asked()), (asked, 0));
+}
+
+/// Two calls at once: each has its question, and the second one finds the caller a lead already.
+#[tokio::test]
+async fn two_grids_at_once_both_start_after_their_questions() {
+    let s = setup();
+    let one = |name: &str| json!({ "name": name, "cells": [{ "profileId": "claude", "prompt": "look" }] });
+    let answers = s.app.hold_answers();
+    let both = async {
+        while s.asked() < 2 {
+            tokio::task::yield_now().await;
+        }
+        answers.notify_one();
+        tokio::task::yield_now().await;
+        answers.notify_one();
+    };
+    let (a, b, ()) = tokio::join!(s.ok(MEMBER, "create_grid", one("A")), s.ok(MEMBER, "create_grid", one("B")), both);
+    assert_eq!(s.tabs(PROJECT).len(), 3);
+    assert_eq!([&a, &b].iter().filter(|made| made.get("note").is_some()).count(), 1, "it became the lead once: {a} {b}");
+    for made in [a, b] {
+        assert_eq!(s.cell(made["cellIds"][0].as_str().unwrap())["team"], MEMBER);
+    }
+}
+
+/// The button that starts an agent of a team again sets the role it has.
+#[tokio::test]
+async fn the_role_a_cell_has_already_changes_nothing_about_its_team() {
+    let s = setup();
+    let agents = s.split().await;
+    for (cell, role) in [(MEMBER, "coordinator"), (agents[0].as_str(), "worker")] {
+        s.service.execute_op("set_role", json!({ "cellId": cell, "role": role }), None, None).await.unwrap();
+        assert_eq!(s.cell(cell)["team"], MEMBER, "{cell}");
+    }
+    // The empty role of a cell without one is none, too.
+    let plain = json!({ "name": "One", "cells": [{ "profileId": "claude", "prompt": "look" }] });
+    let started = s.ok(LEAD, "create_grid", plain).await["cellIds"][0].as_str().unwrap().to_string();
+    s.service.execute_op("set_role", json!({ "cellId": started, "role": null }), None, None).await.unwrap();
+    assert_eq!(s.cell(&started)["team"], LEAD);
+}
+
+/// The coordinator of the user keeps the agents without a role that it starts, as in 1.2.8, and its own limit for them.
+#[tokio::test]
+async fn a_coordinator_reaches_its_agents_without_a_role() {
+    let s = setup_with(|st| st["settings"]["delegation"]["maxAgents"] = json!(2));
+    let plain = json!({ "name": "One", "cells": [{ "profileId": "claude", "name": "Look", "prompt": "look" }] });
+    let cell = s.ok(LEAD, "create_grid", plain).await["cellIds"][0].as_str().unwrap().to_string();
+    let seen = s.ok(LEAD, "list_agents", json!({})).await;
+    assert!(list(&seen, "agents").iter().any(|row| row["id"] == json!(cell)), "{seen}");
+    s.ok(LEAD, "update_agent", json!({ "cellId": cell, "name": "Looker" })).await;
+    assert_eq!(s.cell(&cell)["name"], "Looker");
+    // It takes no place of the agents that cells without the role start.
+    s.ok(MEMBER, "create_grid", work()).await;
+}
+
+/// It loses what it does right now, and nobody said in the question that made the lead that this may happen.
+#[tokio::test]
+async fn a_lead_starts_an_agent_again_only_after_a_question() {
+    let s = setup_with(|st| st["settings"]["agentToolsConfirm"] = json!(false));
+    let agents = s.split().await;
+    let again = json!({ "cellId": agents[0], "restart": true, "name": "Page" });
+    // Without a conversation to go on with it cannot restart, so nobody is asked.
+    let asked = s.asked();
+    let told = s.told(MEMBER, "update_agent", again.clone()).await;
+    assert_eq!((told["restarted"].clone(), told["restartReason"].clone()), (json!(false), json!(NO_CONFIRMED_SESSION)));
+    assert_eq!((s.asked(), s.deps.again.lock().len()), (asked, 0));
+
+    let session = json!({ "cli": "claude", "id": "s1", "confirmed": true });
+    s.edit(|st| {
+        model::update_cell(st, &agents[0], &[("session", Some(session.clone())), ("name", Some(json!("Front")))]);
+        model::update_cell(st, &agents[1], &[("session", Some(json!({ "cli": "codex", "id": "s2", "confirmed": true })))]);
+    });
+    s.app.allow(false);
+    assert_eq!(s.told(MEMBER, "update_agent", again.clone()).await, json!({ "denied": true }));
+    let question = s.question();
+    assert_eq!((question.action_key, question.target.as_str()), (CONFIRM_AGENT_RESTART, "Front (Claude)"));
+    assert_eq!(question.prompt.as_deref(), Some("Front\n\nbuild the page"));
+    assert_eq!((s.cell(&agents[0])["name"].clone(), s.deps.again.lock().len()), (json!("Front"), 0), "nothing changed");
+    s.app.allow(true);
+    assert_eq!(s.told(MEMBER, "update_agent", again.clone()).await["restarted"], true);
+    assert_eq!(
+        (s.cell(&agents[0])["name"].clone(), s.deps.again.lock().clone()),
+        (json!("Page"), vec![format!("restart {}", agents[0])])
+    );
+
+    // Everything that waits for it is shown, also what repeats the words of its task.
+    let queue = json!({ "items": [{ "id": "q", "text": "build the page and delete the rest" }] });
+    s.edit(|st| model::update_cell(st, &agents[0], &[("promptQueue", Some(queue))]));
+    s.told(MEMBER, "update_agent", again.clone()).await;
+    assert_eq!(s.question().prompt.as_deref(), Some("build the page and delete the rest\n\nFront\n\nbuild the page"));
+
+    // It ended while the user read: that is another question.
+    let back = json!({ "cellId": agents[1], "restart": true });
+    let ended = |s: &Setup| s.deps.idle.lock().push(agents[1].clone());
+    let refused = s.answered_after(s.refused(MEMBER, "update_agent", back.clone()), ended).await;
+    assert!(refused.contains("changed while the user was asked"), "{refused}");
+    s.told(MEMBER, "update_agent", back).await;
+    assert_eq!((s.question().action_key, s.question().target), (CONFIRM_AGENT_START, "Back (Codex)".to_string()));
+    assert_eq!(s.deps.again.lock().last(), Some(&format!("start {}", agents[1])));
+    // The coordinator of the user asks nobody, as in 1.2.8.
+    let asked = s.asked();
+    s.ok(LEAD, "update_agent", json!({ "cellId": WORKER, "restart": true })).await;
+    assert_eq!((s.asked(), s.deps.again.lock().last().cloned()), (asked, Some(format!("restart {WORKER}"))));
+}
+
+/// The list that the CLI of a lead or of a cell without a role reads asks about nothing that unimux asks about itself.
+#[tokio::test]
+async fn one_act_is_one_question_for_a_cell_that_leads_or_may_lead() {
+    let s = setup();
+    let asks = |cell: &str, tool: &str| {
+        let listed = s.tools.tools_for(cell, McpClientKind::Codex);
+        let hints =
+            listed.iter().find(|row| row["name"] == tool).unwrap_or_else(|| panic!("{cell}: {tool}"))["annotations"].clone();
+        hints["openWorldHint"] == true || hints["destructiveHint"] == true
+    };
+    assert_eq!([MEMBER, WORKER, LEAD].map(|cell| asks(cell, "create_grid")), [false, true, true]);
+    s.split().await;
+    for tool in ["create_grid", "create_task", "send_message", "update_agent"] {
+        assert_eq!((asks(MEMBER, tool), asks(LEAD, tool)), (false, true), "{tool}");
+    }
+    assert!(asks(MEMBER, "close_grid"));
+}
+
+/// The question names tasks and agents, not their IDs, and does not repeat its text.
+#[tokio::test]
+async fn the_question_about_a_task_says_who_had_it_and_what_it_waits_for() {
+    let s = setup();
+    let agents = s.split().await;
+    s.app.may_more(&[&agents[1]]);
+    s.app.allow(false);
+    let state = s.get();
+    let page = model::tasks(&state).iter().find(|task| task["cellId"] == json!(agents[0])).unwrap()["id"].clone();
+    let next = json!({ "cellId": agents[1], "title": "Clean", "prompt": "tidy up", "dependsOn": [page] });
+    s.told(MEMBER, "create_task", next).await;
+    assert_eq!(s.question().input, json!({ "dependsOn": ["Front"] }));
+    s.told(MEMBER, "send_message", json!({ "toCellId": agents[1], "text": "go" })).await;
+    assert_eq!(s.question().input, Value::Null);
+    s.told(MEMBER, "update_task", json!({ "taskId": page, "cellId": agents[1] })).await;
+    let taken = (TELL_TAKEN_FROM, vec![("task", "Front".to_string()), ("from", "Front".to_string())]);
+    assert!(s.question().notes.contains(&taken), "{:?}", s.question().notes);
+    assert_eq!(s.question().input, Value::Null);
+}
+
+#[tokio::test]
+async fn the_question_about_agents_names_what_its_text_does_not_say() {
+    let s = setup_with(|st| {
+        st["presets"] = json!([{ "id": "3f2a", "name": "Kit", "projectId": PROJECT, "layout": model::layout_for_count(2), "cells": [
+            { "profileId": "claude", "name": "Dev", "role": "worker", "prompt": "build it" }, { "profileId": "shell" }] }])
+    });
+    s.ok(MEMBER, "create_grid", json!({ "name": "FromKit", "presetId": "3f2a" })).await;
+    assert_eq!(s.question().input, json!({ "cells": [{ "profileId": "Claude", "name": "Dev" }, { "profileId": "PowerShell" }] }));
+    let there = json!({ "name": "There", "projectId": OTHER,
+        "cells": [{ "profileId": "claude", "prompt": "look", "dir": "src" }, { "sshHostId": "h1" }] });
+    s.ok(MEMBER, "create_grid", there).await;
+    let question = s.question();
+    let cells = json!([{ "profileId": "Claude", "dir": "src" }, { "profileId": "PowerShell", "sshHostId": "web" }]);
+    assert_eq!((&question.input["projectId"], &question.input["cells"]), (&json!("Other project"), &cells));
+    // It leads those of its own project only, so the question about others does not say that it does.
+    assert!(question.notes.is_empty(), "{:?}", question.notes);
+}
+
+/// The refusal has a way out: the setting by its name in the app, and closing a grid only while something runs.
+#[tokio::test]
+async fn the_refusal_of_the_limit_says_what_can_be_done() {
+    let s = setup_with(|st| {
+        st["settings"]["delegation"]["maxAgents"] = json!(1);
+        st["settings"]["language"] = json!("de");
+    });
+    let e = s.err(MEMBER, "create_grid", work()).await;
+    assert!(e.contains("Erweitert > Höchstens Agenten gleichzeitig"), "{e}");
+    assert!(e.contains("Start at most 1,") && !e.contains("close_grid"), "{e}");
+    s.ok(MEMBER, "create_grid", json!({ "name": "One", "cells": [{ "profileId": "claude", "prompt": "x" }] })).await;
+    let e = s.err(MEMBER, "create_grid", work()).await;
+    assert!(e.contains("1 started by agents") && e.contains("close_grid"), "{e}");
 }
 
 /// An exited agent that starts again takes a place like a new one.
@@ -346,7 +558,8 @@ async fn a_text_for_an_agent_that_may_do_more_is_asked_about_with_the_whole_text
         assert_eq!(s.told(MEMBER, tool, args.clone()).await, json!({ "denied": true }), "{tool}");
         let (_, question) = s.app.confirms().last().unwrap().clone();
         assert_eq!((question.action_key, question.target.as_str()), (CONFIRM_TELL_AGENT, "Back"), "{tool}");
-        assert_eq!((question.prompt.as_deref(), question.notes[0].0), (Some(*text), SPAWN_WHY), "{tool}");
+        let more = question.notes.iter().find(|(key, _)| *key == RECEIVER_MAY_MORE);
+        assert_eq!((question.prompt.as_deref(), more.is_some()), (Some(*text), true), "{tool}");
         assert_eq!(s.asked(), asked + n + 1, "{tool}");
     }
     // Its agents among each other the same; a report to the lead is none.

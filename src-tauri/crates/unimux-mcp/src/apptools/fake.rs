@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
-use super::registry::{SPAWN_HIGHER_PERMISSION, SPAWN_WHY};
+use super::registry::RECEIVER_MAY_MORE;
 use super::{ActionDef, AppActions, AppCall, ConfirmText, Gate, Said};
 use crate::automation::OpError;
 use crate::tools::BoxFuture;
@@ -156,7 +156,10 @@ impl AppActions for FakeApp {
     fn about_receiver(&self, _from: &str, to: &str, question: ConfirmText) -> BoxFuture<'static, (Gate, ConfirmText)> {
         let may_more = self.may_more.lock().iter().any(|agent| agent == to);
         let answer = match may_more {
-            true => (Gate::AlwaysConfirm, question.note(SPAWN_WHY, [("reasons", SPAWN_HIGHER_PERMISSION.to_string())])),
+            true => (Gate::AlwaysConfirm, {
+                let target = question.target.clone();
+                question.note(RECEIVER_MAY_MORE, [("target", target)])
+            }),
             false => (Gate::Confirm, question),
         };
         Box::pin(async move { answer })

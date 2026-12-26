@@ -32,13 +32,13 @@ use unimux_git::paths::{is_inside_path, resolve as resolve_path, same_path};
 use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::registry::{
     CONFIRM_LIBRARY_SEND_OTHER, CONFIRM_PROJECT_FOLDER, CONFIRM_SNIPPET_OVERWRITE, CONFIRM_SNIPPET_RENAME,
-    CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS, PROJECT_FOLDER_SHARED, SNIPPET_NEW_NAME,
-    SNIPPET_SENDS_ITSELF, SPAWN_HIGHER_PERMISSION, SPAWN_OTHER_PROJECT, SPAWN_WHY,
+    CONFIRM_SSH_SAVED_LOGIN, CONFIRM_SSH_STARTUP, CONFIRM_TEAM_CELLS, PROJECT_FOLDER_SHARED, RECEIVER_MAY_MORE, SNIPPET_NEW_NAME,
+    SNIPPET_SENDS_ITSELF, SPAWN_OTHER_PROJECT, SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
 use unimux_mcp::service::model::{Stand, stand_in};
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
-use unimux_mcp::service::{archived_team, restore_refusal, told_to};
+use unimux_mcp::service::{archived_team, restore_refusal, told_to, told_without_role};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::normalize_address;
 
@@ -364,6 +364,7 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let starts = |profile: &str| automation.as_ref().is_none_or(|a| a.missing_cli(profile).is_none());
     let agents = archived.map(|(_, grid)| spawned_cells(&state, list(grid, "cells"), starts)).unwrap_or_default();
     let caller = caller_of(bridge, &call.cell).await;
+    let nobodys = told_without_role(&state, id);
     let out = bridge.window(call).await?;
     if let Some(slots) = slots {
         slots.commit(team);
@@ -383,6 +384,7 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     }
     if let Some(automation) = automation {
         automation.note_agent_started(agents.ids);
+        automation.note_restored(&call.cell, &nobodys);
     }
     Ok(out)
 }
@@ -473,13 +475,14 @@ pub(super) async fn about_receiver(bridge: &AppBridge, from: &str, to: &str, que
         question.target = format!("{} ({})", question.target, tells.join(", "));
     }
 
-    let why = [(is_elsewhere, SPAWN_OTHER_PROJECT), (is_higher, SPAWN_HIGHER_PERMISSION)];
-    let why: Vec<String> =
-        why.into_iter().filter(|(holds, _)| *holds).map(|(_, key)| translate(&language(&state), key, &[])).collect();
-    if why.is_empty() {
-        return (Gate::Confirm, question);
+    if is_elsewhere {
+        question = question.note(SPAWN_WHY, [("reasons", translate(&language(&state), SPAWN_OTHER_PROJECT, &[]))]);
     }
-    (Gate::AlwaysConfirm, question.note(SPAWN_WHY, [("reasons", why.join(", "))]))
+    if is_higher {
+        let target = question.target.clone();
+        question = question.note(RECEIVER_MAY_MORE, [("target", target)]);
+    }
+    (if is_elsewhere || is_higher { Gate::AlwaysConfirm } else { Gate::Confirm }, question)
 }
 
 /// The question of a `library send` with all of the text. A target or an item nobody knows is refused.
@@ -833,14 +836,14 @@ mod tests {
             let (b, args) = (lab.bridge.clone(), json!({ "action": "send", "itemId": "s1", "cellId": cell }));
             tokio::spawn(async move { window(b, call("library", "send", args)).await })
         };
-        let (other, higher) = (translate("en", SPAWN_OTHER_PROJECT, &[]), translate("en", SPAWN_HIGHER_PERMISSION, &[]));
-        for (n, (cell, target, why)) in
-            [("free-cell", "Root", higher.clone()), ("far", "Far (Away)", format!("{other}, {higher}"))].into_iter().enumerate()
-        {
+        let other = json!({ "key": SPAWN_WHY, "params": { "reasons": translate("en", SPAWN_OTHER_PROJECT, &[]) } });
+        let higher = |target: &str| json!({ "key": RECEIVER_MAY_MORE, "params": { "target": target } });
+        let asked = [("free-cell", "Root", json!([higher("Root")])), ("far", "Far (Away)", json!([other, higher("Far (Away)")]))];
+        for (n, (cell, target, why)) in asked.into_iter().enumerate() {
             let sending = send(cell);
             let request = nth_confirm(&lab.sent, n).await;
             assert_eq!((&request["target"], &request["prompt"]), (&json!(target), &json!("Review it")));
-            assert_eq!(request["notes"], json!([{ "key": SPAWN_WHY, "params": { "reasons": why } }]));
+            assert_eq!(request["notes"], why);
             lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
             assert_eq!(sending.await.unwrap(), Ok(json!({ "denied": true })));
         }
@@ -1046,6 +1049,7 @@ mod tests {
         set(&lab.ctx, |st| {
             let free = json!({ "id": "free", "name": "Free", "cli": "claude", "args": "--dangerously-skip-permissions" });
             st["profiles"].as_array_mut().unwrap().push(free);
+            st["settings"]["language"] = json!("en");
             st["projects"][0]["archive"] = json!([
                 { "id": "g-team", "name": "Old team", "closedAt": 1, "cells": [
                     { "id": "o-lead", "profileId": "claude", "role": "worker" },
@@ -1071,10 +1075,7 @@ mod tests {
         assert_eq!(request["actionKey"], CONFIRM_TEAM_CELLS);
         assert_eq!(request["target"], "Old team");
         // Everything that they are told: whoever put it there was not asked.
-        assert_eq!(
-            request["prompt"],
-            "1. Claude (worker)\n\n2. Second (Free, full access, worker)\n\nbuild it\n\n3. Claude\n\nqueued before"
-        );
+        assert_eq!(request["prompt"], "1. Claude\n\n2. Second (Free, Full access)\n\nbuild it\n\n3. Claude\n\nqueued before");
         lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
         assert_eq!(denied.await.unwrap(), Ok(json!({ "denied": true })));
         assert!(last(&lab.sent, "mcp:app-action").is_none());
@@ -1111,5 +1112,37 @@ mod tests {
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());
         assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 3);
+    }
+
+    /// Who started an agent is what keeps it from leading a team of its own, and a restored one was started by nobody.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restored_agent_without_a_role_never_leads() {
+        let lab = lab().await;
+        set(&lab.ctx, |st| {
+            st["projects"][0]["archive"] = json!([{ "id": "g-old", "name": "Old", "closedAt": 1, "cells": [
+                { "id": "o-role", "profileId": "claude", "role": "worker", "startupPrompt": "build it" },
+                { "id": "o-told", "profileId": "claude", "startupPrompt": "split it" },
+                { "id": "o-none", "profileId": "claude" }] }]);
+        });
+        // The one of the app has the service, which knows who started an agent.
+        let (automation, sent) = (crate::commands::automation::create(&lab.ctx), lab.sent.clone());
+        let emit = Arc::new(move |event: &str, payload| sent.lock().push((event.to_string(), payload)));
+        let bridge = AppBridge::new(&lab.ctx, Some(&automation), emit, Arc::new(|_| {}));
+        bridge.window_ready();
+        let (b, c) = (bridge.clone(), call("grids", "restore", json!({ "action": "restore", "archivedId": "g-old" })));
+        let restored = tokio::spawn(async move { window(b, c).await });
+        let request = nth_confirm(&lab.sent, 0).await;
+        bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        let action = sent_event(&lab.sent, "mcp:app-action").await;
+        set(&lab.ctx, |st| {
+            let old = st["projects"][0]["archive"].as_array_mut().unwrap().remove(0);
+            st["projects"][0]["tabs"].as_array_mut().unwrap().push(old);
+        });
+        bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": {} }));
+        restored.await.unwrap().unwrap();
+        let state = bridge.state();
+        // A role stays with the coordinator that it works for, and a cell nobody told anything is the user's.
+        let stands = ["o-role", "o-told", "o-none"].map(|cell| stand_in(&state, cell));
+        assert_eq!(stands, [Some(Stand::Worker), Some(Stand::Started), Some(Stand::Free)]);
     }
 }

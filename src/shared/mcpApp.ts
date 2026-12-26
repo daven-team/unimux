@@ -5,6 +5,12 @@
 import type { DbPrompt } from './db';
 import type { McpConfirmKey } from './mcpAppMessages';
 
+/** The questions about more than one agent, each with a task of its own in the text. */
+const ABOUT_AGENTS: readonly string[] = ['uruchomić agentów w siatce {target}', 'zapisać szablon {target} z poleceniami dla agentów'] satisfies McpConfirmKey[];
+
+/** The heading of what agents will be told. */
+export const toldHeading = (actionKey: string): 'Zadania' | 'Zadanie dla agenta' => (ABOUT_AGENTS.includes(actionKey) ? 'Zadania' : 'Zadanie dla agenta');
+
 /** An app action for the main window (`mcp:app-action`). `projectId` is the calling cell's project. */
 export interface McpAppRequest {
   id: string;
