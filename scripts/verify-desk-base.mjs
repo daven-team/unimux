@@ -4,7 +4,8 @@
 //
 //   npm run build:check
 //   node scripts/verify-desk-base.mjs
-//   node scripts/verify-desk-base.mjs --numbers       what the windows cost instead (8 minutes)
+//   node scripts/verify-desk-base.mjs --numbers       what the windows cost instead (10 to 20 minutes)
+//   node scripts/verify-desk-base.mjs --starts        only the time of the start
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -189,10 +190,16 @@ async function panels(run) {
   expect(end.hasFocus && end.lost === 0, `the program in front never lost the keyboard (${js(end)})`);
 }
 
-async function smallChat(run) {
+/** The page of the small chat once it knows the state. */
+async function openChat(run) {
   await run.desk({ chat: true });
   const chat = await run.pageOf('desk-chat.html');
   await waitFor(chat, `document.querySelector('[data-testid="desk-chat"]')?.getAttribute('aria-busy') === 'false'`, 15000, 'the state of the small chat');
+  return chat;
+}
+
+async function smallChat(run) {
+  let chat = await openChat(run);
   const state = await chat.evaluate('window.mc.desk.chatState()');
   expect(state.projects.length === 1 && Object.keys(state.projects[0]).join() === 'id,name', `the small chat knows the project by name (${js(state).slice(0, 200)})`);
   const refused = await chat.evaluate(`Promise.all(['loadSnapshot', 'listSessions', 'getUsage'].map((name) => window.mc[name]('x').then(() => name, (e) => e.code ?? 'refused')))`);
@@ -204,6 +211,34 @@ async function smallChat(run) {
   const heard = await until(() => chat.evaluate('window.__states'), (all) => all.length > 0, 5000);
   expect(js(heard) === js([other]), `it hears of a change without the state (${js(heard)})`);
   expect(await chat.evaluate(`window.open('https://example.invalid/') === null`), 'it opens no window');
+
+  const file = join(run.root, 'plik \u0105 1.txt');
+  writeFileSync(file, 'x');
+  const { result } = await chat.send('Runtime.evaluate', { expression: `Object.assign(document.createElement('input'), { type: 'file' })` });
+  await chat.send('DOM.setFileInputFiles', { files: [file], objectId: result.objectId });
+  const given = await chat.send('Runtime.callFunctionOn', {
+    objectId: result.objectId, awaitPromise: true, returnByValue: true,
+    functionDeclaration: 'async function () { const from = performance.now(); const paths = await window.mc.pathsForFiles([...this.files]); return { paths, ms: Math.round(performance.now() - from) }; }',
+  });
+  expect(js(given.result.value?.paths) === js([file]) && given.result.value.ms < 1000, `it gets the path of a file at once (${js(given.result.value)})`);
+
+  // Three times its page comes back by itself; after that the window goes, and the next one asked for works.
+  for (let n = 1; n <= 4; n++) {
+    await chat.evaluate('window.__dies = true');
+    chat.send('Page.crash').catch(() => undefined);
+    await sleep(1000);
+    chat.close();
+    if (n < 4) {
+      chat = await openChat(run);
+      expect(await chat.evaluate('window.__dies === undefined'), `its dead page is loaded again (${n})`);
+    }
+  }
+  const pages = await until(async () => (await fetch(`http://127.0.0.1:${run.port}/json/list`)).json(), (all) => !all.some((t) => t.url.includes('desk-chat.html')));
+  expect(!pages.some((t) => t.url.includes('desk-chat.html')), 'a page that keeps dying is given up');
+  chat = await openChat(run);
+  expect(Array.isArray(await chat.evaluate('window.mc.chat.list()')), 'and the next small chat works');
+  const deaths = readFileSync(join(run.root, 'data', 'crash.log'), 'utf8').match(/small chat renderer gone/g) ?? [];
+  expect(deaths.length === 4, `crash.log has each of them (${deaths.length})`);
   chat.close();
   await run.desk({ chat: false });
 }
@@ -267,27 +302,39 @@ async function numbers(run) {
   expect(Math.max(...builds) - calm <= 100, `a build held the UI thread for at most ${builds.join(' and ')} ms (${calm} ms without one)`);
 }
 
-/** The time from the start of the process until its page runs (startup.log), with and without the desktop, in turn. */
+/**
+ * The time from the start of the process until its page runs (startup.log), with and without the desktop, in turn. Programs
+ * beside it make single starts seconds slower, so the middle one counts, and only once enough starts make it a steady one:
+ * how many depends on their spread, never on the answer.
+ */
 async function starts(run) {
+  const BATCH = 8;
+  const MOST = 40;
+  const STEADY_MS = 15;
   const times = { on: [], off: [] };
   const log = join(run.root, 'data', 'startup.log');
-  for (let i = 0; i < 8; i++) {
-    for (const way of i % 2 ? ['off', 'on'] : ['on', 'off']) {
-      await run.start({ env: { MC_FEATURES: `desk=${way}` } });
-      const boot = await until(() => /renderer-boot=(\d+)/.exec(readFileSync(log, 'utf8').trim().split('\n').at(-1))?.[1], Boolean, 5000);
-      times[way].push(Number(boot));
-      await run.end();
+  const at = (all, part) => all.toSorted((x, y) => x - y)[Math.floor((all.length - 1) * part)];
+  const isSteady = (all) => (at(all, 0.75) - at(all, 0.25)) / Math.sqrt(all.length) <= STEADY_MS;
+  const areSteady = () => isSteady(times.on) && isSteady(times.off);
+  do {
+    for (let i = 0; i < BATCH; i++) {
+      for (const way of i % 2 ? ['off', 'on'] : ['on', 'off']) {
+        await run.start({ env: { MC_FEATURES: `desk=${way}` } });
+        const boot = await until(() => /renderer-boot=(\d+)/.exec(readFileSync(log, 'utf8').trim().split('\n').at(-1))?.[1], Boolean, 5000);
+        times[way].push(Number(boot));
+        await run.end();
+      }
     }
-  }
-  // Programs beside it make single starts seconds slower. A slower app is slower in its fastest start and in the middle one.
-  const sorted = (all) => all.toSorted((x, y) => x - y);
-  const [on, off] = [times.on, times.off].map((all) => [sorted(all)[0], sorted(all)[4]]);
-  expect(on[0] - off[0] <= 50 || on[1] - off[1] <= 50, `the start: ${on.join(' and ')} ms, without the desktop ${off.join(' and ')} ms, the fastest and the middle one of 8`);
+  } while (!areSteady() && times.on.length < MOST);
+  const said = (all) => `${at(all, 0.5)} ms (${at(all, 0.25)} to ${at(all, 0.75)})`;
+  expect(areSteady(), `${times.on.length} starts of each kind say enough; if not, the computer was too busy to tell`);
+  expect(at(times.on, 0.5) - at(times.off, 0.5) <= 50, `the middle start: ${said(times.on)}, without the desktop ${said(times.off)}`);
 }
 
 async function main() {
   const run = new Run();
   try {
+    if (process.argv.includes('--starts')) return await starts(run);
     if (process.argv.includes('--numbers')) {
       await run.start();
       await numbers(run);
