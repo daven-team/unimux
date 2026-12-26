@@ -83,7 +83,7 @@ pub struct Written<'a> {
     pub claude_color: Option<&'a str>,
 }
 
-fn known<'a, T: Copy>(table: &[(&'a str, T)], key: &str) -> Option<T> {
+fn known<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
     table.iter().find(|(name, _)| *name == key).map(|(_, value)| *value)
 }
 

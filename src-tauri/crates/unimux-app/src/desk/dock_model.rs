@@ -296,7 +296,7 @@ impl Dock {
         });
         view.tucked = matches!(self.tuck, Tuck::In | Tuck::Leaving { .. });
         view.leaving = matches!(self.tuck, Tuck::Leaving { .. });
-        if view.tucked {
+        if view.tucked || spot.covered {
             self.peek(facts, &groups, &mut view);
         }
         Some(view)
@@ -437,7 +437,8 @@ impl Dock {
         }
     }
 
-    /// Behind the edge the one that waits the longest looks out; a chat the user has in front of them does not count.
+    /// Behind the edge the one that waits the longest looks out; a chat the user has in front of them does not count. It says
+    /// the same once the pointer has brought the dock back over the window.
     fn peek(&self, facts: &Facts, groups: &[Group], view: &mut DockView) {
         let mut waiting: Vec<(i64, &str)> = groups
             .iter()
@@ -450,7 +451,7 @@ impl Dock {
         if waiting.len() > 1 {
             seat.label = format!("{}, +{}", seat.label, waiting.len() - 1);
         }
-        view.peek = Some(seat.key.clone());
+        view.peek = view.tucked.then(|| seat.key.clone());
     }
 
     fn compose(&self, facts: &Facts, groups: &[Group]) -> DockView {
@@ -536,7 +537,7 @@ impl Dock {
                     return None;
                 }
                 pins.retain(|pin| *pin != key);
-                let last = self.all.iter().filter(pinned).next_back().and_then(|held| pins.iter().position(|p| *p == held.key));
+                let last = self.all.iter().rfind(pinned).and_then(|held| pins.iter().position(|p| *p == held.key));
                 let at = before.and_then(|before| pins.iter().position(|pin| *pin == before)).or(last.map(|at| at + 1));
                 pins.insert(at.unwrap_or(pins.len()), key);
                 Some(self.pin(pins))

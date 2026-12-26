@@ -383,6 +383,16 @@ fn behind_a_window_who_waits_the_longest_looks_out_until_it_is_answered() {
     assert_eq!(view.seats.iter().find(|seat| seat.key == "unimux:anna").unwrap().label, "anna czeka na Ciebie, +1");
     lab.wait(3_600_000);
     assert!(lab.view().peek.is_some(), "it stays");
+    // A pointer that rests on it brings the whole dock, and the words under the pointer stay.
+    lab.hover(true);
+    lab.wait(REST_MS);
+    let view = lab.view();
+    assert_eq!((view.tucked, view.peek.is_none()), (false, true));
+    assert_eq!(view.seats.iter().find(|seat| seat.key == "unimux:anna").unwrap().label, "anna czeka na Ciebie, +1");
+    lab.hover(false);
+    lab.wait(AWAY_MS);
+    assert!(lab.view().leaving);
+    lab.wait(SLIDE_MS);
     // The user has the chat in front of them: it does not call for them over it.
     lab.facts.watched = ["b", "c", "d"].map(|id| ThreadId(id.into())).into();
     assert_eq!(lab.view().peek, None);
