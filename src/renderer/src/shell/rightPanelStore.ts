@@ -11,6 +11,7 @@ import {
   type RightDetail, type RightState, type RightTab, type RightView, type RightWork,
 } from '../../../shared/rightPanel';
 import { sidePanelFolded } from '../../../shared/sidebarPanels';
+import { splitFits } from '../../../shared/splitView';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
@@ -99,7 +100,7 @@ export function frameNow(): FrameNow {
   const fileId = getShownFileId();
   const sshActive = useSshStore.getState().viewActive;
   const form = useForms.getState().front;
-  const surface = mainSurface({
+  let surface = mainSurface({
     mode, settingsActive: ui.settingsActive, sshActive, railView: ui.railView, formOpen: form !== null, fileOpen: fileId !== null, split: useSplitStore.getState().on,
   });
   const page = pageOnScreen();
@@ -112,20 +113,39 @@ export function frameNow(): FrameNow {
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
   const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
-  const frame = fitFrame({
+  const fit = (isDivided: boolean): Frame => fitFrame({
     available: st.available,
     left: detachedId === null && isLeftOpen ? st.live.sidebar ?? s.sidebarWidth : null,
     right: view.isOpen ? st.live.snippets ?? s.snippetsWidth : null,
     last: page === null ? st.last : st.pageLast,
     rail: RAIL,
-    // A page often has a list of its own, SFTP has two sides, and the team panel under the work a list and a detail.
-    isDivided: surface === 'split' || page !== null || ui.automationOpen || (surface === 'ssh' && useSshStore.getState().section === 'sftp'),
+    isDivided,
   });
+  let frame = fit(
+    // A page often has a list of its own, SFTP has two sides, and the team panel under the work a list and a detail.
+    surface === 'split' || page !== null || ui.automationOpen || (surface === 'ssh' && useSshStore.getState().section === 'sftp'),
+  );
+  // A panel that was opened beside the split stays, and the split is back when it closes.
+  if (surface === 'split' && !splitFits(workWidth(frame, st.available))) {
+    surface = useFileStore.getState().activeFileId === fileId ? 'file' : 'grid';
+    frame = fit(false);
+  }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
   const next: FrameNow = { ...frame, surface, page, work, workKey, view };
   const key = JSON.stringify(next);
   if (current === null || key !== currentKey) [current, currentKey] = [next, key];
   return current;
+}
+
+/** What the panels leave to the work. */
+const workWidth = ({ left, right, over }: Frame, available: number): number => available - RAIL - left - (over ? 0 : right);
+
+/** Opens the split view: the panels it has no room beside are put away, the right one first. */
+export function makeSplitRoom(): void {
+  const isWaiting = (): boolean => { const { surface, page } = frameNow(); return page === null && surface === 'file' && useSplitStore.getState().on && getAppMode() === 'cli'; };
+  if (!isWaiting() || !splitFits(useRightPanel.getState().available - RAIL)) return;
+  if (frameNow().right > 0) hideRight();
+  if (isWaiting() && frameNow().left > 0) update((s) => ({ ...s, sidebarCollapsed: true }));
 }
 
 function subscribeFrame(listener: () => void): () => void {

@@ -1275,7 +1275,7 @@ export const SURFACES = [
         const colours = new Set([...tab.querySelectorAll('.cm-line span')].map((el) => getComputedStyle(el).color));
         for (const name of ['--syntax-keyword', '--syntax-string', '--syntax-literal', '--syntax-comment', '--syntax-type']) if (!colours.has(token(name))) out.push('no text in ' + name);
         const bar = tab.querySelector(${js(tid('file-editor-toolbar'))});
-        const middles = [...bar.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+        const middles = [...bar.firstElementChild.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
         if (Math.max(...middles) - Math.min(...middles) >= 1) out.push('the toolbar is not in one line');
         return out;
       })()`);

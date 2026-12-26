@@ -96,7 +96,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   assert.equal(await evaluate(`!!document.querySelector(${js(`${GRID_TAB} ${tid('tab-type-icon')} svg`)}) && !!document.querySelector(${js(`${FILE_TAB} ${tid('tab-type-icon')} svg`)})`), true);
   assert.ok(await evaluate('[...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].some(el => el.textContent === "1")'), 'line numbers');
   assert.ok(await evaluate('new Set([...document.querySelectorAll(".cm-line span")].map(el => getComputedStyle(el).color)).size >= 3'), 'syntax colors');
-  assert.ok(await evaluate(`(() => { const toolbar = document.querySelector(${js(tid('file-editor-toolbar'))}); const centers = [...toolbar.children].map(el => { const r = el.getBoundingClientRect(); return r.y+r.height/2; }); return Math.max(...centers)-Math.min(...centers) < 1; })()`), 'aligned editor toolbar');
+  assert.ok(await evaluate(`(() => { const toolbar = document.querySelector(${js(tid('file-editor-toolbar'))}); const centers = [...toolbar.firstElementChild.children].map(el => { const r = el.getBoundingClientRect(); return r.y+r.height/2; }); return Math.max(...centers)-Math.min(...centers) < 1; })()`), 'aligned editor toolbar');
   const openSettings = async () => {
     await click(tid('titlebar-settings'));
     await until(() => evaluate(`!!document.querySelector(${js(`${SETTINGS_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(tid('settings-page'))})`), 'settings workspace tab');
@@ -236,7 +236,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await until(() => evaluate(`document.querySelector(${js(tid('file-editor'))})?.getAttribute("aria-label") === "src/catalog.mjs" && !!document.querySelector(".cm-content")`), 'relative Markdown link opens project source');
   await click(README_TAB);
   await until(() => evaluate(`!!document.querySelector(${js(tid('markdown-preview'))})`), 'return to Markdown preview');
-  await click(`${tid('markdown-view-toggle')} button`, 'Edit source');
+  await click(`${tid('markdown-view-toggle')} button`, 'Source');
   await until(() => evaluate(`!!document.querySelector(${js(EDITOR_CM)})`), 'Markdown source toggle');
   await screenshot('markdown-source');
   const readmePath = join(project, 'README.md');

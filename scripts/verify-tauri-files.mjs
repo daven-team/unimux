@@ -18,7 +18,7 @@ const js = JSON.stringify;
 const rowAt = (path) => tid(`explorer-row-${path}`);
 const ROWS = `${tid('explorer-tree')} ${tidStart('explorer-row-')}`;
 const EDITOR = tid('file-editor');
-const DIRTY = `${EDITOR} ${tid('file-save')}[data-state="dirty"]`;
+const DIRTY = `${EDITOR} ${tid('editor-save-status')}[data-state="dirty"]`;
 const IMAGE = `${tid('image-stage')} img`;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');

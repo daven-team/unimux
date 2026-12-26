@@ -332,13 +332,15 @@ step('split', async () => {
   await openPanel(app, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-README.md'))})`, 'README in the tree');
   await click(tid('explorer-row-README.md'));
-  await until('!!document.querySelector("[data-action=split-view]")', 'file header');
+  await until(`!!document.querySelector(${js(tid('file-more'))})`, 'file header');
+  await click(tid('file-more'));
+  await until('!!document.querySelector("[data-action=split-view]")', 'file menu');
   await click('[data-action=split-view]');
   await evaluate(`${store}.update((st) => ({ ...st, sidebarCollapsed: true }))`);
   await sleep(1500);
   await parkMouse();
   await screenshot('split');
-  await click('[data-action=split-view]');
+  await click(tid('split-close'));
   await closeFileTabs(app);
   await evaluate(`${store}.update((st) => ({ ...st, sidebarCollapsed: false }))`);
 });
