@@ -105,7 +105,7 @@ describe('Settings sections on the primitives', () => {
     expect([settings().fontSize, settings().scrollbackLines]).toEqual([18, 5000]);
     // A toast that is gone takes its changes with it.
     clearToasts();
-    const { sayNotSaved } = await load('settings/notSaved');
+    const { sayNotSaved } = await load('notSaved');
     const once = vi.fn();
     sayNotSaved((key: string) => key, once);
     await act(async () => toastRows()[0].action.onClick());
@@ -114,7 +114,7 @@ describe('Settings sections on the primitives', () => {
   });
 
   it('a state that is not on the disk is told once, tried again at once and told gone', async () => {
-    const { followUnsavedState } = await load('settings/notSaved');
+    const { followUnsavedState } = await load('notSaved');
     const { mc } = window as any;
     let tell!: (isUnsaved: boolean) => void;
     const on = mc.on;

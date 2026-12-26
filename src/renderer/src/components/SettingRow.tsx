@@ -27,7 +27,7 @@ export function SettingRow({ rowId, title, hint, htmlFor, children }: { rowId: s
   const marks = useSettingsRowAttrs(rowId);
   return <div data-testid="setting-row" {...marks} className="setting-row">
     <div className="setting-copy">
-      <label htmlFor={htmlFor}>{title}</label>
+      <label data-testid="setting-name" htmlFor={htmlFor}>{title}</label>
       {hint && <div className="setting-hint">{hint}</div>}
     </div>
     <div className="setting-control">{children}</div>
@@ -55,7 +55,7 @@ export function SettingLink({ rowId, title, value, page, onOpen }: { rowId: stri
   const openPage = useContext(SettingsPageContext);
   return <div {...marks} className="setting-link">
     <Button variant="ghost" iconRight="chevron-right" onClick={() => (page ? openPage(page) : onOpen?.())}>
-      <span className="setting-link-title">{title}</span>
+      <span data-testid="setting-name" className="setting-link-title">{title}</span>
       {value !== undefined && value !== '' && <span className="setting-link-value">{value}</span>}
     </Button>
   </div>;

@@ -33,7 +33,7 @@ import { useShortcuts } from './shortcuts';
 import { useAppliedAppearance } from './appearanceHooks';
 import { TabSwitcher } from './components/TabSwitcher';
 import { getS, getUi, setUi, toast, update, useStore } from './store';
-import { followUnsavedState } from './settings/notSaved';
+import { followUnsavedState } from './notSaved';
 import { followFontSize } from './terminals/fontSize';
 import { terminals } from './terminals/TerminalManager';
 import { isPermissionAnswer } from '../../shared/permissionAction';

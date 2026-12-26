@@ -45,7 +45,7 @@ const cut = (selector) => `[...document.querySelectorAll(${js(selector)})].filte
 }).map((el) => el.dataset.testid)`;
 
 async function main() {
-  const seed = seedChatApp(root, { settings: { language: 'de', agentModeNoticeSeen: true } });
+  const seed = seedChatApp(root, { settings: { language: 'de', agentModeIntroDismissed: true, agentModeNoticeSeen: true } });
   const app = await startChatApp(seed, { env: { MC_DESK: '1', UNIMUX_FAKE_SCENARIO: 'approval' }, onChild: (c) => { child = c; } });
   const { page } = app;
   const targets = async () => (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json();

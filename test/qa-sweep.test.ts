@@ -21,8 +21,12 @@ const IMPORTANT_ALLOWED: string[] = [
   // Every animation pauses in a hidden window, whatever its own rule says (GPU cost).
   'styles.css|html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, html[data-window-shown="false"] *::after',
 ];
-/** Selectors of xterm and CodeMirror internals, and the message field of a chat: it has the focus nearly all the time, so its caret says it. */
-const FOCUS_ALLOWED = ['.xterm', '.cm-', '.chat-composer:has(.chat-composer__field:focus-visible)'];
+/** Selectors of xterm and CodeMirror internals, and the message field of a chat: it has the focus nearly all the time, so its caret says it.
+    The rows of the waiting messages and the table of a database draw the line inside: what scrolls would cut or cover the ring. */
+const FOCUS_ALLOWED = [
+  '.xterm', '.cm-', '.chat-composer:has(.chat-composer__field:focus-visible)',
+  '.chat-queue__row.ui-button:focus-visible', '.db-grid-box:has(> .db-grid:focus-visible)::after',
+];
 
 interface Rule { selector: string; body: string; line: number }
 /** The innermost rules of a sheet: what stands before a block, its declarations and the line it starts on. */

@@ -16,7 +16,7 @@ import type { ProviderId } from '../../shared/providers';
 import type { ConvExportSource } from '../../shared/convExport';
 import { toast as showToast } from './ui/Toast';
 import { tr } from './i18n';
-import { sayNotSaved } from './settings/notSaved';
+import { sayNotSaved } from './notSaved';
 import type { SettingsSectionId } from '../../shared/settingsPlaces';
 
 /** What the install window does once the CLI is installed: the login it was opened for starts by itself. */

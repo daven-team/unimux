@@ -12,7 +12,7 @@ import { useAppMode } from '../shell/appModeActions';
 import { useAccountActions } from '../shell/usageActions';
 import { getS, toast, useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
-import { branchThread, openThread, useSeenThreadId } from './agentUi';
+import { branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
 import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
@@ -57,6 +57,7 @@ async function copyDiagnostics(threadId: string): Promise<void> {
 setChatHost({
   isSmall: false,
   openThread,
+  openDraft,
   branchThread,
   openFile: openLocalFile,
   openLink: confirmTerminalLink,

@@ -577,7 +577,8 @@ const checkSettings = (page, section) => page.evaluate(`(() => {
     if (isWide) out.push(row.dataset.settingsRow + ' is wider than its card');
   }
   for (const card of root.querySelectorAll(${js(tid('settings-card'))})) {
-    const names = [...card.querySelectorAll('.settings-rows > .setting-row > .setting-copy > label, .settings-rows > .setting-link .setting-link-title')].filter((el) => el.getClientRects().length > 0);
+    const names = [...card.querySelectorAll(${js(tid('setting-name'))})]
+      .filter((el) => el.closest('[data-settings-row]')?.parentElement.parentElement === card && el.getClientRects().length > 0);
     const lefts = names.map((el) => el.getBoundingClientRect().left);
     if (Math.max(...lefts) - Math.min(...lefts) > 0.5) out.push('the names of the settings are not in one line: ' + names.map((el, i) => el.textContent + ' ' + lefts[i]).join(', '));
   }

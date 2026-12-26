@@ -5,10 +5,9 @@ import { useI18n } from '../../i18n';
 import { getS } from '../../store';
 import { Button } from '../../ui/Button';
 import { AgentAvatar } from '../AgentAvatar';
-import { useAgent } from '../agentUi';
-import { goToThread } from '../ChatRows';
-import { newChat } from '../newChatMenu';
+import { chatHost } from '../chatHost';
 import { getThread, listThreads } from '../threadIndex';
+import { useAgent } from '../useAgent';
 
 export function MadeAgentCard({ agentRef, threadId }: { agentRef: string; threadId: string }) {
   const { tr } = useI18n();
@@ -18,8 +17,8 @@ export function MadeAgentCard({ agentRef, threadId }: { agentRef: string; thread
     const projectId = getThread(threadId)?.projectId ?? getS().activeProjectId;
     if (projectId === null) return;
     const chat = chatToOpen(listThreads({ agentRef, projectId }), shownThreadsOf(agentModeSettingsOf(getS().settings)));
-    if (chat) goToThread(chat.id);
-    else newChat(agentRef, projectId);
+    if (chat) chatHost().openThread(chat.id);
+    else chatHost().openDraft(agentRef, projectId);
   }
 
   return (

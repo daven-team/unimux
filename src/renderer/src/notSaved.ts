@@ -1,6 +1,6 @@
 // One sentence and one button for a change that could not be saved.
-import type { MessageKey } from '../../../shared/i18n';
-import { dismissToast, toast, toastRows } from '../ui/Toast';
+import type { MessageKey } from '../../shared/i18n';
+import { dismissToast, toast, toastRows } from './ui/Toast';
 
 type Tr = (key: MessageKey) => string;
 

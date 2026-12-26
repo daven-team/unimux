@@ -27,7 +27,7 @@ import { initAgentPrompt } from '../agentPrompt';
 import { followCells } from '../statusFollow';
 import { useSshStore } from '../sshStore';
 import { getS, setStateOverlay, setUi, toast, useStore } from '../store';
-import { followUnsavedState } from '../settings/notSaved';
+import { followUnsavedState } from '../notSaved';
 import { followFontSize } from '../terminals/fontSize';
 import { terminals } from '../terminals/TerminalManager';
 import { isPermissionAnswer } from '../../../shared/permissionAction';

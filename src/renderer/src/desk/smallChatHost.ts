@@ -21,6 +21,7 @@ const openLink = createTerminalLinkOpener({
 setChatHost({
   isSmall: true,
   openThread: (threadId) => show({ kind: 'thread', threadId }),
+  openDraft: (agentRef, projectId) => show({ kind: 'newChat', agentRef, projectId }),
   // A branch opens at its place in the chat it leaves.
   branchThread: (threadId) => toMain({ kind: 'thread', threadId }, threadId),
   openFile: async (path) => {

@@ -49,6 +49,7 @@ export const SCRIPTS = [
   // A6: the GitHub sign-in with 1.1.4's token.json (a stand-in gh, never the user's sign-in).
   { file: 'verify-tauri-github.mjs', only: 'tauri', windowsOnly: true },
   { file: 'verify-desk-base.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
+  { file: 'verify-desk-chat.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },

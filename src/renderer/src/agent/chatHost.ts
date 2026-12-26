@@ -20,6 +20,8 @@ export interface ChatHost {
   /** The small window: its composer has no skills and prompts, and the queue is one line that leads to the main window. */
   isSmall: boolean;
   openThread(threadId: string): void;
+  /** An empty chat with an agent. */
+  openDraft(agentRef: string, projectId: string): void;
   branchThread(threadId: string, fromItemId: string): Promise<void>;
   /** A file on the disk, by its whole path. */
   openFile(path: string): Promise<void>;

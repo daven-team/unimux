@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import type { ComputerNow } from '../../../shared/computer';
 import type { Behaviour, BehaviourPatch } from '../../../shared/desk';
 import { tr } from '../i18n';
-import { sayNotSaved } from './notSaved';
+import { sayNotSaved } from '../notSaved';
 
 interface Shown<Now> { now: Now | null; isFailed: boolean }
 
