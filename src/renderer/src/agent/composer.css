@@ -34,6 +34,8 @@
 .chat-queue__item.is-over { background: var(--accent-soft); }
 .chat-queue__row.ui-button { flex: 1; justify-content: flex-start; height: auto; min-height: 34px; padding: 0 var(--space-4); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; cursor: text; }
 .chat-queue__row.ui-button:hover:not(:disabled) { background: none; }
+/* Inside the row: the list scrolls and would cut the ring. */
+.chat-queue__row.ui-button:focus-visible { outline-offset: -1px; box-shadow: none; }
 .chat-queue__row > .ui-button__label { flex: 1; }
 .chat-queue__text { min-width: 0; overflow: hidden; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 /* There for the keyboard and for screen readers all the time, for the eye once the user is at the row. */
