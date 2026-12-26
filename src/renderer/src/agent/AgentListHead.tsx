@@ -1,4 +1,5 @@
 /** The head of the list of agents: the project, which is also where to change it, and the plus. In the main bundle, as the panel brings them before its content. */
+import { useEffect, useRef } from 'react';
 import { createProject, switchProject } from '../actions';
 import { useI18n } from '../i18n';
 import { toast, useStore } from '../store';
@@ -6,6 +7,7 @@ import { Button } from '../ui/Button';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import { useNeeds } from './needsFeed';
+import { forgetNewChat, useNewChatWanted } from './wantedNewChat';
 import './agentListHead.css';
 
 export function AgentListTitle() {
@@ -41,18 +43,27 @@ export function AgentListTitle() {
 export function AgentListActions() {
   const { tr } = useI18n();
   const projectId = useStore((st) => st.s.activeProjectId);
+  const isWanted = useNewChatWanted();
+  const plus = useRef<HTMLButtonElement>(null);
+  const open = (button: HTMLElement, id: string) => {
+    import('./newChatMenu').then(({ openNewChatMenu }) => openNewChatMenu(button, id), () => toast(tr('Coś poszło nie tak'), 'error'));
+  };
+  useEffect(() => {
+    const button = plus.current;
+    if (!isWanted || !button || projectId === null) return;
+    forgetNewChat();
+    open(button, projectId);
+  });
   if (projectId === null) return null;
   return (
     <IconButton
+      ref={plus}
       icon="plus"
       size="sm"
       label={tr('Nowy czat')}
       testId="list-new"
       aria-haspopup="menu"
-      onClick={(e) => {
-        const button = e.currentTarget;
-        import('./newChatMenu').then(({ openNewChatMenu }) => openNewChatMenu(button, projectId), () => toast(tr('Coś poszło nie tak'), 'error'));
-      }}
+      onClick={(e) => open(e.currentTarget, projectId)}
     />
   );
 }
