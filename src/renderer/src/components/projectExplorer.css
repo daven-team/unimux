@@ -1,11 +1,11 @@
-/* The Files panel's explorer (ProjectExplorer.tsx): the head with the project's name and four icon buttons, the rows of the
+/* The Files panel's explorer (ProjectExplorer.tsx): the head with the project's name (ExplorerHead.tsx), the rows of the
    virtual tree (their height and offsets are inline) and the copy progress. The twistie slots, the indent guides and the pinned
    folders are in file-workspace.css. */
 .project-explorer { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.ui-panel-toolbar.explorer-head { flex-wrap: nowrap; min-height: var(--control-h-md); padding: 0 var(--space-3) var(--space-2) var(--space-6); }
+.explorer-head { display: flex; flex: none; align-items: center; gap: var(--space-3); min-height: var(--head-h); padding: 0 var(--space-4) 0 var(--space-6); }
 .explorer-head-name {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-semibold);
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-medium);
 }
 .explorer-head-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
 
@@ -13,7 +13,7 @@
 .explorer-tree.drop-root { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 .file-entry {
-  display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 0 var(--space-5) 0 0; border: 0; background: transparent;
+  display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 0 var(--space-4) 0 0; border: 0; border-radius: var(--radius-sm); background: transparent;
   color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); text-align: left; cursor: pointer;
 }
 .file-entry:hover { background: var(--surface-hover); color: var(--text-primary); }
@@ -33,7 +33,7 @@
 }
 .file-rename[aria-invalid="true"] { border-color: var(--status-danger); }
 .file-rename-error {
-  position: absolute; z-index: 1; max-width: 220px; margin-top: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--status-danger);
+  position: absolute; z-index: 1; max-width: 220px; margin-top: 48px; padding: var(--space-1) var(--space-3); border: 1px solid var(--status-danger);
   border-radius: var(--radius-xs); background: var(--surface-popover); color: var(--status-danger); font-size: var(--text-xs);
 }
 

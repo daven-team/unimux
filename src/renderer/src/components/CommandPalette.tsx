@@ -257,11 +257,11 @@ function PaletteInner() {
       toast(tr('Skopiowano dziennik statusów. Wpisów: {count}', { count: statusLog.size }));
     } });
 
-    // Redis connections (1.0.0): the key browser, the console, Pub/Sub and the server views of each saved connection.
+    // Redis connections (1.0.0): the keys, the console, Pub/Sub and the server views of each saved connection.
     for (const c of s.dbConnections ?? []) {
       if (c.kind !== 'redis') continue;
       for (const view of ['keys', 'console', 'pubsub', 'info'] as const) {
-        out.push({ kind: 'Redis', title: view === 'keys' ? tr('Otwórz przeglądarkę Redis: {name}', { name: c.name }) : `${c.name}: ${viewLabel(view)}`, desc: dbEndpoint(c), run: () => { openRedisTab(c.id, view); } });
+        out.push({ kind: 'Redis', title: `${c.name}: ${viewLabel(view)}`, desc: dbEndpoint(c), run: () => { openRedisTab(c.id, view); } });
       }
     }
     // 1.0.7: notes of the project on screen and the global ones; Enter opens one in the panel, Shift+Enter in a tab.

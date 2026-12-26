@@ -10,7 +10,7 @@ import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let h: any; let store: any; let git: any; let turns: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any;
+let h: any; let store: any; let git: any; let turns: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any; let toastRows: any;
 // The marks of the file tree ask for the status of the project too, 400 ms after an operation: into a later test, whose `statusOf`
 // would then name the wrong folder.
 vi.mock('../src/renderer/src/git/gitBadges', async (original) => ({ ...await original<object>(), refreshGitBadges: () => undefined }));
@@ -23,7 +23,7 @@ const commit = (hash: string, parents: string[], refs: object[] = []) => ({ hash
 const DIFF = '--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n';
 let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
 let worktreesAnswer: ((prefer?: string) => Promise<unknown>) | null = null; let commitAnswer: Promise<unknown> | null = null; let statusReads = 0;
-let pullAnswer: unknown;
+let pullAnswer: unknown; let fetched: (() => unknown) | null = null; let pushAnswer: unknown;
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
@@ -38,7 +38,9 @@ beforeAll(async () => {
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
     diff: async () => ok(diff),
     clone: (...args: unknown[]) => { calls.push(['clone', ...args]); return cloneResult; },
-    pull: async () => pullAnswer,
+    pull: async (...args: unknown[]) => { calls.push(['pull', ...args]); return typeof pullAnswer === 'function' ? pullAnswer() : pullAnswer; },
+    push: async (...args: unknown[]) => { calls.push(['push', ...args]); return pushAnswer; },
+    fetch: async (...args: unknown[]) => { calls.push(['fetch', ...args]); return fetched?.() ?? ok({ message: 'done' }); },
     commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
@@ -59,15 +61,18 @@ beforeAll(async () => {
   ({ GitPanel } = await import(/* @vite-ignore */ `${base}components/GitPanel`));
   ({ GitCloneDialog } = await import(/* @vite-ignore */ `${base}components/GitClone`));
   ({ default: GitDiffView } = await import(/* @vite-ignore */ `${base}components/GitDiffView`));
+  toastRows = await import(/* @vite-ignore */ `${base}ui/Toast`);
   ({ ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`));
 }, 60000);
 
 beforeEach(() => act(async () => {
   calls.length = 0;
   worktrees = [];
-  worktreesAnswer = commitAnswer = null;
+  worktreesAnswer = commitAnswer = fetched = null;
+  pushAnswer = ok({ message: 'done' });
   statusOf = undefined;
   localStorage.clear();
+  toastRows.clearToasts();
   trust = { state: 'safe', keys: [] };
   status = {
     root: 'C:/p', parent: false, projectRelation: '', branch: 'main', head: 'c3', upstream: null, ahead: 0, behind: 0, initial: false, hasRemote: false, push: null, truncated: false,
@@ -242,12 +247,19 @@ describe('the Git panel', () => {
     const group = tid('git-change-src/a.ts')!.parentElement!.querySelector('button[aria-expanded]')!;
     await click(group);
     expect([group.getAttribute('aria-expanded'), !!tid('git-change-src/a.ts')]).toEqual(['false', false]);
-    for (const [head, section] of [['git-changes-head', 'git-changes'], ['git-history-head', 'git-history']]) {
-      const toggle = tid(head)!.querySelector('button[aria-expanded]')!;
-      expect(toggle.textContent, head).not.toBe('');
-      await click(toggle);
-      expect([toggle.getAttribute('aria-expanded'), tid(section)!.dataset.state], head).toEqual(['false', 'collapsed']);
-    }
+    const toggle = tid('git-history-head')!.querySelector('button[aria-expanded]')!;
+    expect(toggle.textContent).not.toBe('');
+    await click(toggle);
+    expect([toggle.getAttribute('aria-expanded'), tid('git-history')!.dataset.state]).toEqual(['false', 'collapsed']);
+  });
+
+  it('shows the changes to who had folded them away in 1.2.8, where a head stayed to open them', async () => {
+    localStorage.setItem('mc-git-changes-v1', JSON.stringify({ view: 'tree', sort: 'name', collapsed: true }));
+    await openPanel();
+    await until(() => tid('git-change-src/a.ts'));
+    expect([tid('git-message-box'), tid('git-submit')]).not.toContain(null);
+    // What else was chosen there still holds.
+    expect(tid('git-dir')).not.toBeNull();
   });
 
   it('shows the refs of a commit and opens its details and back', async () => {
@@ -266,7 +278,32 @@ describe('the Git panel', () => {
 
   it('draws the graph as high as a row', async () => {
     const { GRAPH_ROW } = await import(/* @vite-ignore */ `${base}components/GitGraph`);
-    expect(`${GRAPH_ROW}px`).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'))['--control-h-sm']);
+    expect(`${GRAPH_ROW}px`).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'))['--row-h']);
+  });
+
+  it('opens the search of the history from its icon, and Escape gives the keyboard back to it', async () => {
+    await openPanel();
+    await until(() => tid('git-search-open'));
+    expect(tid('git-search')).toBeNull();
+    await click(tid('git-search-open')!);
+    const field = () => document.querySelector<HTMLInputElement>('[data-testid="git-search"] input, input[data-testid="git-search"]');
+    await until(field);
+    expect(document.activeElement).toBe(field());
+    await press(field()!, 'Escape');
+    await until(() => !field());
+    expect(document.activeElement).toBe(tid('git-search-open'));
+  });
+
+  it('keeps the name of the current branch readable in a narrow history', async () => {
+    await openPanel();
+    await until(() => tid('git-commit-c3'));
+    const chips = [...tid('git-commit-c3')!.querySelectorAll('.is-current')];
+    expect(chips.map((el) => el.textContent)).toEqual(['main']);
+    // It does not shrink, and its limit is a share of the row: in a wide panel a long name shows whole.
+    const css = readFileSync('src/renderer/src/components/gitPanel.css', 'utf8');
+    const rule = css.match(/\.git-ref\.is-current \{([^}]*)\}/)![1];
+    expect(rule).toContain('flex: none');
+    expect(Number(rule.match(/max-width: (\d+)%/)![1])).toBeGreaterThanOrEqual(50);
   });
 
   it('announces a repository that can start programs and folds the note', async () => {
@@ -281,7 +318,156 @@ describe('the Git panel', () => {
   });
 });
 
+describe('the one button of the server', () => {
+  const push = { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false };
+  const start = async (ahead: number, behind: number) => {
+    status = { ...status, upstream: 'origin/main', hasRemote: true, ahead, behind, push };
+    pullAnswer = ok({ message: 'done' });
+    await openPanel();
+    await until(() => tid('git-sync') && !(tid('git-sync') as HTMLButtonElement).disabled);
+  };
+  const done = () => calls.map(([name]) => name);
+  const dialog = () => store.getUi().dialog;
+  const toasts = (): string[] => toastRows.toastRows().map((toast: { text: string }) => toast.text);
+
+  it('looks for news when there is nothing to do', async () => {
+    await start(0, 0);
+    expect(tid('git-sync')!.textContent).toContain('Sync');
+    await click(tid('git-sync')!);
+    await until(() => toasts().length);
+    expect([done(), toasts()]).toEqual([['fetch'], [expect.stringContaining('fetch')]]);
+  });
+
+  it('pulls without a question and never merges for that', async () => {
+    await start(0, 2);
+    await click(tid('git-sync')!);
+    await until(() => done().includes('pull'));
+    expect([done(), (calls[1][2] as { merge?: boolean }).merge, dialog()]).toEqual([['fetch', 'pull'], undefined, null]);
+  });
+
+  it('pulls first and pushes only after the answer, counted anew', async () => {
+    await start(1, 2);
+    expect(tid('git-sync')!.getAttribute('aria-label')).toContain('Pull 2, push 1');
+    // The pull made a commit that joins both sides: the question keeps the number of the button and says what else goes.
+    pullAnswer = () => { status = { ...status, ahead: 2, behind: 0 }; return ok({ message: 'done', summary: { kind: 'pulled', commits: 2, files: 1, merged: true } }); };
+    await click(tid('git-sync')!);
+    await until(dialog);
+    expect([done(), (calls[1][2] as { merge?: boolean }).merge]).toEqual([['fetch', 'pull'], true]);
+    expect(dialog().title).toBe('Push 1 commit?');
+    expect(dialog().body).toContain('A new commit that joins both sides goes with them.');
+    expect(dialog().body).toContain('origin/main');
+    expect(toasts().at(-1)).toContain('Commits pulled: 2');
+    await act(async () => dialog().onChoose(null));
+    expect(done()).toEqual(['fetch', 'pull']);
+    await until(() => !(tid('git-sync') as HTMLButtonElement).disabled);
+    await click(tid('git-sync')!);
+    await until(dialog);
+    await act(async () => dialog().onChoose('push'));
+    await until(() => done().includes('push'));
+    expect(calls.at(-1)![2]).toMatchObject({ remote: 'origin', branch: 'main', urlId: push.urlId });
+  });
+
+  it('does not push when the pull failed', async () => {
+    await start(1, 2);
+    pullAnswer = { ok: false, code: 'failed', error: 'no' };
+    await click(tid('git-sync')!);
+    await until(() => done().includes('pull') && !(tid('git-sync') as HTMLButtonElement).disabled);
+    expect([done(), dialog()]).toEqual([['fetch', 'pull'], null]);
+  });
+
+  it('gets out of a push that the server refuses for a commit nobody has fetched', async () => {
+    // Somebody else pushed: the panel still says "1 to send". The server refuses a push until their commit is here.
+    let isHere = false;
+    await start(1, 0);
+    fetched = () => { if (!isHere) status = { ...status, behind: 1 }; return ok({ message: 'done' }); };
+    pullAnswer = () => { isHere = true; status = { ...status, ahead: 2, behind: 0 }; return ok({ message: 'done', summary: { kind: 'pulled', commits: 1, files: 1, merged: true } }); };
+    await click(tid('git-sync')!);
+    await until(dialog);
+    expect(done()).toEqual(['fetch', 'pull']);
+    await act(async () => dialog().onChoose('push'));
+    await until(() => done().includes('push'));
+
+    // They were faster while the question stood there: the next press asks the server again, not only for the same push.
+    await until(() => !(tid('git-sync') as HTMLButtonElement).disabled);
+    calls.length = 0;
+    isHere = false;
+    await click(tid('git-sync')!);
+    await until(dialog);
+    expect(done()).toEqual(['fetch', 'pull']);
+    await act(async () => dialog().onChoose(null));
+  });
+
+  it('sends nothing when the server does not answer', async () => {
+    await start(1, 0);
+    fetched = () => ({ ok: false, code: 'failed', error: 'fatal: no network' });
+    await click(tid('git-sync')!);
+    await until(() => done().length && !(tid('git-sync') as HTMLButtonElement).disabled);
+    expect([done(), dialog()]).toEqual([['fetch'], null]);
+    expect(toasts().at(-1)).toContain('no network');
+  });
+
+  it('names the acts in its menu as the button does, and has a sign of its own', async () => {
+    await start(1, 1);
+    await click(tid('git-more')!);
+    const item = (id: string) => document.querySelector(`[role^="menuitem"][data-action="${id}"]`);
+    await until(() => item('pull'));
+    expect(['pull', 'push', 'refresh'].map((id) => item(id)!.textContent)).toEqual(['Pull', 'Push', 'Refresh']);
+    expect(tid('git-sync')!.querySelector('svg')!.innerHTML).not.toBe(item('refresh')!.querySelector('svg')!.innerHTML);
+    expect(item('show-changes')).toBeNull();
+  });
+
+  it('keeps its word while the name of the branch can be read, whatever the width of the panel is', async () => {
+    const width = { full: 0, room: 0 };
+    const size = (key: 'scrollWidth' | 'clientWidth', value: () => number) => Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get(this: HTMLElement) { return this.matches('.git-branch > *') ? value() : 0; } });
+    const before = ['scrollWidth', 'clientWidth'].map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)] as const);
+    size('scrollWidth', () => width.full);
+    size('clientWidth', () => width.room);
+    try {
+      const isTight = async (full: number, room: number) => {
+        Object.assign(width, { full, room });
+        await mounted?.unmount();
+        await start(0, 0);
+        return tid('git-bar')!.classList.contains('is-tight');
+      };
+      expect(await isTight(30, 30)).toBe(false);
+      expect(await isTight(200, 100)).toBe(false);
+      expect(await isTight(200, 40)).toBe(true);
+      expect(await isTight(60, 40)).toBe(true);
+    } finally {
+      for (const [key, was] of before) if (was) Object.defineProperty(HTMLElement.prototype, key, was); else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+    }
+  });
+});
+
 describe('the diff of a file', () => {
+  it('has one head with what is compared, and goes from change to change', async () => {
+    diff = { text: '--- a/a.ts\n+++ b/a.ts\n@@ -1,4 +1,4 @@\n-old\n+new\n same\n+more\n', truncated: false, binary: false };
+    mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'commit', hash: '53ff56b0c1', path: 'src/a.ts' }));
+    await until(() => tid('git-diff'));
+    expect(document.querySelectorAll('.ui-work-head')).toHaveLength(1);
+    expect(tid('file-editor-toolbar')!.textContent).toContain('a.ts');
+    expect(tid('file-editor-toolbar')!.textContent).toContain('53ff56b');
+    const at = () => tid('git-diff-at')!.textContent;
+    await click(tid('git-diff-next')!);
+    expect(at()).toBe('1/2');
+    await click(tid('git-diff-next')!);
+    expect(at()).toBe('2/2');
+    await click(tid('git-diff-previous')!);
+    expect(at()).toBe('1/2');
+  });
+
+  it('names a moved file once and says where it was in words', async () => {
+    const head = async (oldPath: string, path: string) => {
+      await mounted?.unmount();
+      mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'staged', path, oldPath }));
+      const step = document.querySelector('.ui-work-head__step')!;
+      return [document.querySelector('.ui-work-head h2')!.textContent, document.querySelector('.ui-work-head__state')!.textContent, step.getAttribute('title')];
+    };
+    expect(await head('src/db/Old.tsx', 'src/db/New.tsx')).toEqual(['New.tsx', 'Before: Old.tsx', 'src/db/New.tsx\nBefore: src/db/Old.tsx\nStaged']);
+    // Only the folder is another one.
+    expect((await head('src/a/index.ts', 'src/b/index.ts')).slice(0, 2)).toEqual(['index.ts', 'Before: src/a/index.ts']);
+  });
+
   it('marks added and removed lines, and says when only the start is shown', async () => {
     diff = { text: DIFF, truncated: true, binary: false };
     mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'working', path: 'a.ts' }));

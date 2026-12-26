@@ -10,7 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use unimux_files::fileops::{
-    OpOptions, TrashFn, create_project_entry, delete_project_entries, rename_project_entry, transfer_project_entries,
+    Bin, LARGE_COPY_ENTRIES, OpOptions, TrashFn, create_project_entry, delete_project_entries, rename_project_entry,
+    transfer_project_entries,
 };
 use unimux_files::fserr::FsError;
 use unimux_files::fsx::{self, LinkType};
@@ -89,7 +90,16 @@ impl Fx {
         rename_project_entry(&self.r(), &json!(path), &json!(name), LocalPlatform::native())
     }
     fn delete(&self, paths: Value) -> Value {
-        delete_project_entries(&self.r(), &paths, &*self.trash())
+        delete_project_entries(&self.r(), &paths, &*self.trash(), None)
+    }
+    /// A delete the user has not been asked about; `room`: what the bin of the drive takes, None without a bin.
+    fn delete_unasked(&self, paths: Value, room: Option<u64>) -> Value {
+        delete_project_entries(
+            &self.r(),
+            &paths,
+            &*self.trash(),
+            Some(&move |_: &str| room.map(|room| Bin { drive: "C".into(), room })),
+        )
     }
     /// A folder link (a junction on Windows, a symlink elsewhere); false where it cannot be made.
     fn link_dir(&self, target: &Path, link: &Path) -> bool {
@@ -546,10 +556,62 @@ fn collapses_nested_selections_and_reports_failures_per_item() {
     assert_eq!(fx.trashed().len(), 1);
     let failing = |_: &str| Err(FsError::plain("no bin"));
     assert_eq!(
-        delete_project_entries(&fx.r(), &json!(["a.txt"]), &failing),
+        delete_project_entries(&fx.r(), &json!(["a.txt"]), &failing, None),
         json!({ "ok": true, "trashed": [], "failed": [{ "path": "a.txt", "error": "no bin" }] })
     );
     assert_eq!(fx.read("a.txt"), "A");
+}
+
+/// The bin takes a delete back, so it needs no question; without one, or with a repository or many items in it, it does.
+#[test]
+fn a_delete_asks_only_when_the_bin_does_not_make_it_safe() {
+    let fx = fixture();
+    let ask = |reason: &str, paths: &[&str]| json!({ "ok": false, "code": "ask", "reason": reason, "paths": paths });
+    let room = Some(u64::MAX);
+    assert_eq!(fx.delete_unasked(json!(["a.txt"]), None), ask("noBin", &["a.txt"]));
+    assert_eq!(fx.delete_unasked(json!(["a.txt"]), Some(0)), ask("noBin", &["a.txt"]), "larger than the bin");
+    fs::create_dir_all(fx.p("work/inner/.git")).unwrap();
+    fs::write(fx.p("work/inner/code.ts"), "x").unwrap();
+    assert_eq!(fx.delete_unasked(json!(["work", "a.txt"]), room), ask("repo", &["work"]));
+    assert_eq!(fx.delete_unasked(json!(["work/inner/.git"]), room), ask("repo", &["work/inner/.git"]));
+    let many: Vec<String> = (0..21).map(|i| format!("m{i}.txt")).collect();
+    many.iter().for_each(|name| fs::write(fx.p(name), "m").unwrap());
+    let all: Vec<&str> = many.iter().map(String::as_str).collect();
+    assert_eq!(fx.delete_unasked(json!(many), room), ask("many", &all));
+    assert!(fx.trashed().is_empty(), "nothing goes before the answer");
+    assert_matches(&fx.delete_unasked(json!(many[1..]), room), json!({ "ok": true, "failed": [] }));
+    assert_matches(&fx.delete_unasked(json!(["a.txt", "src"]), room), json!({ "ok": true, "trashed": ["a.txt", "src"] }));
+    assert_eq!(fx.trashed().len(), 22);
+    assert_matches(&fx.delete(json!(["work"])), json!({ "ok": true, "trashed": ["work"] }));
+}
+
+/// What goes together shares the bin, and only what it cannot take is named; how much there is in a folder never hides its size.
+#[test]
+fn a_delete_asks_when_the_bin_is_too_small_for_all_of_it() {
+    let fx = fixture();
+    let ask = |reason: &str, paths: &[&str]| json!({ "ok": false, "code": "ask", "reason": reason, "paths": paths });
+    for name in ["x1.bin", "x2.bin"] {
+        fs::write(fx.p(name), "123456").unwrap();
+    }
+    fs::write(fx.p("film.iso"), "x".repeat(50)).unwrap();
+    assert_eq!(fx.delete_unasked(json!(["x1.bin", "x2.bin"]), Some(10)), ask("noBin", &["x1.bin", "x2.bin"]));
+    assert_eq!(fx.delete_unasked(json!(["x1.bin", "film.iso"]), Some(10)), ask("noBin", &["film.iso"]));
+    // Two drives, two bins.
+    let own = |path: &str| Some(Bin { drive: path.to_string(), room: 10 });
+    assert_matches(
+        &delete_project_entries(&fx.r(), &json!(["x1.bin", "x2.bin"]), &*fx.trash(), Some(&own)),
+        json!({ "ok": true, "trashed": ["x1.bin", "x2.bin"] }),
+    );
+
+    fs::create_dir_all(fx.p("heap")).unwrap();
+    for i in 0..=LARGE_COPY_ENTRIES {
+        fs::write(fx.p(&format!("heap/{i}")), "").unwrap();
+    }
+    fs::write(fx.p("heap/zz.bin"), "x".repeat(5000)).unwrap();
+    fs::write(fx.p("heap/0"), "x".repeat(5000)).unwrap();
+    assert_eq!(fx.delete_unasked(json!(["heap"]), Some(9000)), ask("noBin", &["heap"]));
+    assert_eq!(fx.delete_unasked(json!(["heap", "a.txt"]), Some(100_000)), ask("large", &["heap"]));
+    assert_eq!(fx.delete_unasked(json!(["heap"]), Some(u64::MAX)), ask("large", &["heap"]));
 }
 
 // file-ops: refuses the project root, outside paths and empty selections

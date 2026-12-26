@@ -1,6 +1,7 @@
 // Small pieces of the Git panel that its components share (labels and classes of the status letters, path pieces, refs).
-import type { MessageKey } from './i18n';
-import type { GitFileChange, GitRef } from './git';
+import type { MessageKey, MessageParams } from './i18n';
+import { polishPlural } from './teamPanel';
+import type { DiffLine, GitFileChange, GitRef, GitStatus } from './git';
 
 export const newRequestId = (): string => crypto.randomUUID();
 
@@ -28,17 +29,16 @@ export function letterOf(code: string): Letter {
 
 export const CONFLICT_LETTER: Letter = { letter: '!', cls: 'del', title: 'Konflikt scalania' };
 
-export type ChangeGroup = 'conflict' | 'staged' | 'unstaged' | 'untracked';
+export type ChangeGroup = 'conflict' | 'staged' | 'changed';
 
-/** The rows of the Changes section: a file with both staged and unstaged changes shows up in both groups. */
+/** The rows of the Changes section: what the commit takes, and what it does not (a new file too: its letter says so). A file with both shows up in both. */
 export function groupChanges(files: readonly GitFileChange[]): Record<ChangeGroup, GitFileChange[]> {
-  const groups: Record<ChangeGroup, GitFileChange[]> = { conflict: [], staged: [], unstaged: [], untracked: [] };
+  const groups: Record<ChangeGroup, GitFileChange[]> = { conflict: [], staged: [], changed: [] };
   for (const file of files) {
     if (file.conflict) groups.conflict.push(file);
-    else if (file.untracked) groups.untracked.push(file);
     else {
       if (file.staged) groups.staged.push(file);
-      if (file.unstaged) groups.unstaged.push(file);
+      if (file.unstaged || file.untracked) groups.changed.push(file);
     }
   }
   return groups;
@@ -53,7 +53,7 @@ export function chipRefs(refs: readonly GitRef[], max = 3): { shown: GitRef[]; m
 
 /** Whether the Commit button has anything to work with: staged files, or changes it can stage (conflicts alone cannot be committed). */
 export const hasCommittable = (groups: Record<ChangeGroup, readonly GitFileChange[]>): boolean =>
-  groups.staged.length + groups.unstaged.length + groups.untracked.length > 0;
+  groups.staged.length + groups.changed.length > 0;
 
 /**
  * What the Commit button (and its shortcut) does now: `conflicts` to resolve first (git refuses a commit with unmerged files, and
@@ -106,4 +106,49 @@ export function buildChangeTree(files: readonly GitFileChange[]): ChangeNode[] {
   };
   order(root.children);
   return root.children;
+}
+
+type Tr = (key: MessageKey, params?: MessageParams) => string;
+type SyncStatus = Pick<GitStatus, 'upstream' | 'ahead' | 'behind' | 'push'>;
+
+export type SyncStep = 'look' | 'pull' | 'push';
+/**
+ * What the one button "Synchronizuj" does: takes what is new there, then sends what is new here (always after its question; a
+ * branch that is not there yet too). With nothing known to be new it only looks.
+ */
+export function syncPlan({ upstream, ahead, behind, push }: SyncStatus): SyncStep[] {
+  const steps: SyncStep[] = [];
+  if (upstream && behind > 0) steps.push('pull');
+  if (push && (ahead > 0 || push.setUpstream)) steps.push('push');
+  return steps.length ? steps : ['look'];
+}
+
+/** What there is to do, in words; null when nothing new is known. */
+export function syncText(tr: Tr, status: SyncStatus): string | null {
+  const { ahead, behind } = status;
+  const steps = syncPlan(status);
+  const isPull = steps.includes('pull');
+  if (isPull && ahead > 0 && steps.includes('push')) return tr('Pobierz {behind}, wyślij {ahead}', { behind, ahead });
+  if (isPull) return tr('Pobierz {behind}', { behind });
+  if (!steps.includes('push')) return null;
+  return ahead > 0 ? tr('Wyślij {ahead}', { ahead }) : tr('Wyślij gałąź');
+}
+
+/**
+ * The question before every push: how many commits, from which branch and where to. `merged`: unimux has just made one of them to
+ * join both sides; the title counts the ones of the user, as the button did, and the body names that one.
+ */
+export function pushQuestion(tr: Tr, status: Pick<GitStatus, 'branch' | 'ahead'>, target: { remote: string; branch: string; url: string }, merged = false): { title: string; body: string } {
+  const count: Record<ReturnType<typeof polishPlural>, MessageKey> = { one: 'Wysłać 1 commit?', few: 'Wysłać {n} commity?', many: 'Wysłać {n} commitów?' };
+  const own = merged && status.ahead > 1 ? status.ahead - 1 : status.ahead;
+  return {
+    title: own ? tr(count[polishPlural(own)], { n: own }) : tr('Wysłać gałąź?'),
+    body: (own < status.ahead ? `${tr('Razem z nimi idzie nowy commit, który łączy obie strony.')}\n` : '') + tr('Gałąź {branch} trafi do {target} ({url}).', { branch: status.branch ?? '', target: `${target.remote}/${target.branch}`, url: target.url }),
+  };
+}
+
+/** The first line of every change of a diff (added and removed lines that follow each other are one change). */
+export function changeStarts(lines: readonly Pick<DiffLine, 'kind'>[]): number[] {
+  const isChange = (line?: Pick<DiffLine, 'kind'>): boolean => line?.kind === 'add' || line?.kind === 'del';
+  return lines.flatMap((line, i) => (isChange(line) && !isChange(lines[i - 1]) ? [i] : []));
 }

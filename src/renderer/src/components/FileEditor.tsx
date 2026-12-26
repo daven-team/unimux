@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeEditor } from './CodeEditor';
-import { checkFileOnDisk, closeFile, editFile, fileErrorLabel, fileLabel, isFileDirty, loadDiskText, overwriteFileOnDisk, reloadFileFromDisk, retryFile, saveFile, saveFileAs, setFileDataView, setFileMarkdownView, toggleFileWrap, useFileStore } from '../files';
+import { checkFileOnDisk, editFile, fileErrorLabel, fileLabel, isFileDirty, loadDiskText, overwriteFileOnDisk, reloadFileFromDisk, retryFile, saveFile, saveFileAs, setFileDataView, setFileMarkdownView, toggleFileWrap, useFileStore } from '../files';
 import { detectDelimiter, isDelimitedPath, parseDelimited, TABLE_VIEW_ROWS } from '../../../shared/csv';
 import { DataTable, ImageView, LargeTextView } from './FileViews';
 import { handleZoomKey, setFileZoom, stepFileZoom, useFileZoom } from '../fileZoom';
@@ -10,15 +10,15 @@ import { useI18n } from '../i18n';
 import { getUi, useStore } from '../store';
 import { matchesShortcut } from '../shortcuts';
 import { fullProjectPath } from '../../../shared/platform';
-import { FileBreadcrumb } from './FileIcon';
-import { openMenuAt } from '../ui/ContextMenu';
-import { closeSplit, openBesideGrid, splitMenuItems, useShownFileId, useSplitStore } from '../splitView';
-import { sourceTitle } from '../../../shared/editorSource';
+import { FileIcon } from './FileIcon';
+import { useShownFileId, useSplitItems } from '../splitView';
 import { ensureSession, liveSession, useRemoteSessions } from '../remoteSessions';
 import { useSftpStore } from '../sftpStore';
 import { downloadRemoteFile } from '../remoteOpen';
 import { RemoteLogin } from './RemoteLogin';
-import { Button, Callout, EmptyState, IconButton, SegmentedControl, Spinner, type CalloutProps } from '../ui';
+import { Button, Callout, EmptyState, SegmentedControl, Spinner, type CalloutProps, type MenuItem } from '../ui';
+import { useIsNarrow } from '../ui/useIsNarrow';
+import { WorkHead } from '../ui/WorkHead';
 
 const GitDiffView = lazy(() => import('./GitDiffView'));
 const TextDiffView = lazy(() => import('./TextDiffView'));
@@ -43,7 +43,7 @@ export function FileEditor() {
   const { tr, language, errorText } = useI18n();
   const shownId = useShownFileId();
   const doc = useFileStore((s) => s.documents.find((d) => d.id === shownId));
-  const splitOn = useSplitStore((s) => s.on);
+  const splitItems = useSplitItems(shownId);
   const zoom = useFileZoom();
   /** The tab whose disk vs editor diff is shown (a conflict's "Show diff"). */
   const [diffFor, setDiffFor] = useState<string | null>(null);
@@ -95,6 +95,7 @@ export function FileEditor() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [doc?.id]);
+  const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
   const delimited = !!doc && !doc.diff && isDelimitedPath(doc.relativePath) && (doc.status === 'ready' || doc.status === 'truncated');
   const table = useMemo(() => {
     if (!delimited || !doc) return null;
@@ -109,35 +110,17 @@ export function FileEditor() {
   const markdown = isMarkdownPath(doc.relativePath);
   const preview = markdown && doc.markdownView !== 'source';
   const tableView = delimited && doc.dataView !== 'source' && !!table;
-  const tableLabels = {
-    en: ['Table', 'Source'], pl: ['Tabela', 'Źródło'], de: ['Tabelle', 'Quelltext'],
-    es: ['Tabla', 'Código'], fr: ['Tableau', 'Source'], pt: ['Tabela', 'Fonte'],
-  }[language];
-  const viewLabels = {
-    en: ['Preview', 'Edit source'], pl: ['Podgląd', 'Edytuj źródło'], de: ['Vorschau', 'Quelltext bearbeiten'],
-    es: ['Vista previa', 'Editar código'], fr: ['Aperçu', 'Modifier la source'], pt: ['Pré-visualização', 'Editar fonte'],
-  }[language];
   const path = project ? fullProjectPath(project.path, doc.relativePath, window.mc.platform) : doc.relativePath;
-  const splitLabel = splitOn ? tr('Zamknij widok obok') : tr('Otwórz obok siatki');
-  // While the split is on, a menu next to the button (and a right click on it) closes it or swaps the sides.
-  const splitMenu = (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openMenuAt(e.currentTarget, splitMenuItems(doc.id)); };
-  const splitButton = <>
-    <IconButton icon="split" label={splitLabel} pressed={splitOn} data-action="split-view" onClick={() => (splitOn ? closeSplit() : openBesideGrid(doc.id))} onContextMenu={splitMenu} />
-    {splitOn && <IconButton className="split-more" icon="chevron-down" label={tr('Widok obok: więcej')} aria-haspopup="menu" data-action="split-view-menu" onClick={splitMenu} />}
-  </>;
-  const closeButton = <IconButton icon="close" label={tr('Zamknij podgląd pliku')} onClick={() => void closeFile(doc.id)} />;
+  /** Of every file on screen: its size, and the grid beside it. */
+  const viewItems: MenuItem[] = [
+    ...(zoom !== 1 ? [{ id: 'zoom-reset', label: tr('Przywróć rozmiar 100%'), shortcut: `${Math.round(zoom * 100)}%`, onSelect: () => setFileZoom(1) }] : []),
+    ...splitItems,
+  ];
   if (doc.diff) {
     return (
       <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-        <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
-          <FileBreadcrumb projectName={project?.name} relativePath={doc.relativePath} fullPath={path} />
-          <div className="file-editor-actions">
-            {splitButton}
-            {closeButton}
-          </div>
-        </div>
         <Suspense fallback={<Loading text={tr('Wczytywanie…')} />}>
-          <GitDiffView key={doc.id} projectId={doc.projectId} {...doc.diff} finder={finder} />
+          <GitDiffView key={doc.id} projectId={doc.projectId} {...doc.diff} finder={finder} more={viewItems} />
         </Suspense>
       </section>
     );
@@ -145,10 +128,23 @@ export function FileEditor() {
   const largeNotice = doc.status === 'truncated'
     ? fileLabel('largeNotice', language).replace('{shown}', formatSize(doc.text.length, language)).replace('{total}', formatSize(doc.size ?? doc.text.length, language))
     : '';
-  // A remote file: "host:/path" with the host as the first crumb; a local file outside the projects: its full path.
-  const crumbTitle = doc.source ? sourceTitle(doc.source, hostLabel) : path;
   const local = doc.source?.kind === 'local';
   const canOpenExternally = !!project || local;
+  const parts = doc.relativePath.split(/[\\/]/).filter(Boolean);
+  const from = remote ? hostLabel : project?.name;
+  // A narrow head has room for the name and for Save: the way to the file is in the tooltip. Whose server it is always stays.
+  const steps = isNarrow && parts.length
+    ? [...(remote ? [hostLabel] : []), { label: parts[parts.length - 1], title: [from, ...parts].filter(Boolean).join(' / ') }]
+    : [...(from !== undefined ? [from] : []), ...parts];
+  /** Preview or source: a switch, or in a narrow head two items of the menu. */
+  const views = markdown || delimited ? [{ value: 'read' as const, label: markdown ? tr('Podgląd') : tr('Tabela') }, { value: 'source' as const, label: tr('Źródło') }] : [];
+  const view = preview || tableView ? 'read' as const : 'source' as const;
+  const showView = (next: 'read' | 'source') => { if (markdown) setFileMarkdownView(doc.id, next === 'read' ? 'preview' : 'source'); else setFileDataView(doc.id, next === 'read' ? 'table' : 'source'); };
+  /** The button goes with the last change, so the keyboard goes back to the text. */
+  const saveHere = async () => {
+    await saveFile(doc.id);
+    if (document.activeElement === document.body) section.current?.querySelector<HTMLElement>('.cm-content')?.focus();
+  };
   const conflictText = remote
     ? { save: tr('Nie zapisano: plik zmienił się na serwerze w trakcie edycji.'), changed: tr('Plik zmienił się na serwerze. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z serwera (odrzuć moje zmiany)') }
     : { save: tr('Nie zapisano: plik zmienił się na dysku w trakcie edycji.'), changed: tr('Plik zmienił się na dysku. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z dysku (odrzuć moje zmiany)') };
@@ -163,21 +159,20 @@ export function FileEditor() {
   </>;
   return (
     <section ref={section} data-testid="file-editor" className="file-editor file-workspace-editor" aria-label={doc.relativePath} style={{ ['--file-zoom' as string]: zoom }} onKeyDownCapture={(e) => { handleZoomKey(e); }}>
-      <div data-testid="file-editor-toolbar" className="file-editor-toolbar">
-        <FileBreadcrumb projectName={remote ? hostLabel : project?.name} relativePath={doc.relativePath} fullPath={crumbTitle} />
-        <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className={`editor-save-status ${dirty ? 'dirty' : ''}`}>{doc.saving ? fileLabel('saving', language) : dirty ? `● ${fileLabel('dirty', language)}` : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
-        <div className="file-editor-actions">
-          {markdown && <SegmentedControl testId="markdown-view-toggle" className="markdown-view-toggle" size="sm" ariaLabel="Markdown" value={preview ? 'preview' : 'source'}
-            options={[{ value: 'preview', label: viewLabels[0] }, { value: 'source', label: viewLabels[1] }]} onChange={(view) => setFileMarkdownView(doc.id, view)} />}
-          {zoom !== 1 && <Button size="sm" variant="ghost" title={tr('Przywróć rozmiar 100%')} aria-label={tr('Przywróć rozmiar 100%')} onClick={() => setFileZoom(1)}>{Math.round(zoom * 100)}%</Button>}
-          {delimited && <SegmentedControl testId="markdown-view-toggle" className="markdown-view-toggle" size="sm" ariaLabel={tableLabels[0]} value={tableView ? 'table' : 'source'}
-            options={[{ value: 'table', label: tableLabels[0] }, { value: 'source', label: tableLabels[1] }]} onChange={(view) => setFileDataView(doc.id, view)} />}
-          {!preview && !tableView && doc.status === 'ready' && <IconButton icon="wrap" label={tr('Zawijaj wiersze')} pressed={doc.wrap} onClick={() => toggleFileWrap(doc.id)} />}
-          <IconButton testId="file-save" icon="save" variant={dirty ? 'secondary' : 'ghost'} label={tr('Zapisz')} data-state={dirty ? 'dirty' : undefined} disabled={!dirty || doc.saving || doc.status !== 'ready'} onClick={() => void saveFile(doc.id)} />
-          {splitButton}
-          {closeButton}
-        </div>
-      </div>
+      <WorkHead
+        ref={head} testId="file-editor-toolbar" mark={<FileIcon name={doc.relativePath} />} path={steps} moreTestId="file-more"
+        action={(dirty || doc.saving) && doc.status === 'ready' ? { id: 'save', testId: 'file-save', label: tr('Zapisz'), primary: true, loading: doc.saving, onClick: () => void saveHere() } : undefined}
+        more={[
+          ...(isNarrow && views.length ? [...views.map((v) => ({ id: `view-${v.value}`, label: v.label, checked: view === v.value, onSelect: () => showView(v.value) })), { separator: true } as const] : []),
+          ...(!preview && !tableView && doc.status === 'ready' ? [{ id: 'wrap', label: tr('Zawijaj wiersze'), checked: doc.wrap, onSelect: () => toggleFileWrap(doc.id) }] : []),
+          ...viewItems,
+          ...(canOpenExternally ? [{ id: 'open-editor', label: tr('Otwórz w edytorze'), icon: 'external' as const, onSelect: () => window.mc.openInEditor(path) }] : []),
+          ...(doc.untitled ? [] : [{ id: 'copy-path', label: tr('Kopiuj ścieżkę'), icon: 'copy' as const, onSelect: () => window.mc.clipboardWrite(remote ? doc.relativePath : path) }]),
+        ]}
+      >
+        {views.length > 0 && !isNarrow && <SegmentedControl testId="markdown-view-toggle" size="sm" ariaLabel={tr('Widok')} value={view} options={views} onChange={showView} />}
+      </WorkHead>
+      <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className="editor-save-status">{doc.saving ? fileLabel('saving', language) : dirty ? fileLabel('dirty', language) : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}
       {sudoHost && <Notice tone="info" testId="remote-notice" data-field="sudo-rights">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</Notice>}
       {doc.error && <Notice tone="danger" testId="remote-notice"
@@ -205,7 +200,7 @@ export function FileEditor() {
       {doc.status === 'loading' && <Loading text={tr('Wczytywanie pliku…')} />}
       {tableView && table && <DataTable columns={table.rows[0] ?? []} rows={tableRows} finder={finder} {...(table.truncated ? { note: fileLabel('largeNotice', language).replace('{shown}', `${table.rows.length}`).replace('{total}', formatSize(doc.size ?? doc.text.length, language)) } : {})} />}
       {showDiff && <Suspense fallback={<Loading text={tr('Wczytywanie…')} />}>
-        <TextDiffView disk={doc.externalText ?? ''} editor={doc.text} path={doc.source ? crumbTitle : doc.relativePath} remote={!!remote} finder={finder} />
+        <TextDiffView disk={doc.externalText ?? ''} editor={doc.text} remote={!!remote} finder={finder} />
       </Suspense>}
       {!tableView && !showDiff && doc.status === 'ready' && (preview
         ? <MarkdownPreview key={doc.id} text={doc.text} projectId={doc.projectId} path={doc.relativePath} finder={finder} />

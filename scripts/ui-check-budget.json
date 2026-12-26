@@ -707,30 +707,6 @@
       "reason": "where a dragged project would land (ProjectsPanel.tsx)"
     },
     {
-      "class": "t-string",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
-      "class": "t-hash",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
-      "class": "t-list",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
-      "class": "t-set",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
-      "class": "t-zset",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
-      "class": "t-stream",
-      "reason": "the type of a Redis key (redis/common.tsx: t-${type})"
-    },
-    {
       "class": "edge-sidebar",
       "reason": "the panel whose edge is dragged (PanelResizeHandle.tsx: edge-${panel})"
     },

@@ -1,15 +1,20 @@
-// The value of one key (1.0.0), whose name is in the head of the right panel: its type, TTL (set / persist), length and size, rename (overwrite only after a confirmation),
-// copy, delete (confirmed), and the view of its type (RedisValues.tsx). Read-only connections show no edit controls.
-import { useEffect, useState } from 'react';
-import { redisDataDisplay, type RedisData, type RedisKeyInfo } from '../../../../shared/dbRedis';
+// The value of one key (1.0.0), whose name is in the head of the right panel: the view of its type (RedisValues.tsx), when it
+// expires (set / persist), and in "..." rename (overwrite only after a confirmation), copy and delete (confirmed). Read-only
+// connections show no edit controls.
+import { useEffect, useState, type ReactNode } from 'react';
+import { isBinaryData, redisDataDisplay, type RedisData, type RedisKeyInfo } from '../../../../shared/dbRedis';
 import { formatBytes, formatTtl, parseTtlInput } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { resultText, whereText, withTab } from '../../redis/redisClient';
-import { openMenuAt } from '../../ui/ContextMenu';
-import { Button, Field, IconButton, Input } from '../../ui';
-import { BinaryMark, RedisDialog, TypeBadge, useOffline } from './common';
+import { Button, Field, Icon, Input } from '../../ui';
+import type { MenuItem } from '../../ui/types';
+import { RedisDialog, useOffline } from './common';
+import { ValueFrame } from './ValueFrame';
 import { HashView, ListView, SetView, StreamView, StringView, ZsetView } from './RedisValues';
+
+/** From this many fields or members on they have a search and their number is said. */
+export const LONG = 20;
 
 export interface ValueProps {
   tabId: string;
@@ -21,12 +26,20 @@ export interface ValueProps {
   onReload: () => void;
   /** Where the value lives, for confirmations: "local redis · DB 3". */
   where: string;
+  /** How many fields, members or bytes it has, as the key browser read it. */
+  length: number;
+  /** The type of the key, said after its name. */
+  remark: string;
+  /** What can be done with the key itself. */
+  keyMenu: readonly MenuItem[];
+  /** When it expires; a button where that can be changed. */
+  expiry: ReactNode;
 }
 
 export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone }: {
   tabId: string; info: RedisKeyInfo; readOnly: boolean; onChanged: (key: RedisData) => void; onGone: (key: RedisData, renamedTo?: RedisData) => void;
 }) {
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
   const offline = useOffline();
   const where = whereText(tabId);
   const [dialog, setDialog] = useState<null | 'ttl' | 'rename'>(null);
@@ -34,50 +47,38 @@ export function RedisValuePanel({ tabId, info, readOnly, onChanged, onGone }: {
   const key = info.key;
   const ttl = formatTtl(info.ttlMs);
   const remove = async () => {
-    const choice = await askChoice(tr('Usunąć klucz?'), `${redisDataDisplay(key)}
-${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
+    const choice = await askChoice(tr('Usunąć klucz?'), `${redisDataDisplay(key)}\n${where}`, [{ label: tr('Usuń'), value: 'delete', danger: true }]);
     if (choice !== 'delete') return;
     const r = await withTab(tabId, (sid) => window.mc.db.redis.write(sid, { op: 'delete', keys: [key] }));
     if (!r.ok) { toast(resultText(r), 'error'); return; }
     toast(tr('Klucz usunięty'));
     onGone(key);
   };
-  const props: ValueProps = { tabId, keyName: key, readOnly, onChanged: () => onChanged(key), onReload: () => { onChanged(key); setGeneration((g) => g + 1); }, where };
-  const copyName = () => { window.mc.clipboardWrite(redisDataDisplay(key)); toast(tr('Skopiowano')); };
-  // Below about 420 px the actions move into one menu (the container query in redis.css shows either the buttons or the menu).
-  const moreMenu = (el: HTMLElement) => openMenuAt(el, [
-    { id: 'copy-name', label: tr('Kopiuj nazwę'), onSelect: copyName },
-    ...(readOnly ? [] : [{ id: 'rename', label: tr('Zmień nazwę'), disabled: offline, onSelect: () => setDialog('rename') }]),
-    { id: 'refresh', label: tr('Odśwież'), onSelect: () => props.onReload() },
-    ...(readOnly ? [] : [{ separator: true as const }, { id: 'remove', label: tr('Usuń'), danger: true, disabled: offline, onSelect: () => void remove() }]),
-  ]);
+  const reload = () => { onChanged(key); setGeneration((g) => g + 1); };
+  const expiry = ttl ? tr('Wygasa za {ttl}', { ttl }) : tr('Bez wygaśnięcia');
+  const size = info.length === undefined ? '' : info.type !== 'string' ? (info.length >= LONG ? info.length.toLocaleString(language) : '') : info.length >= 1024 ? formatBytes(info.length) : '';
+  const props: ValueProps = {
+    tabId, keyName: key, readOnly, where, length: info.length ?? 0, onChanged: () => onChanged(key), onReload: reload,
+    remark: [info.type ?? '?', isBinaryData(key) && 'bin', size].filter(Boolean).join(' · '),
+    keyMenu: [
+      { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(key)) },
+      ...(readOnly ? [] : [{ id: 'redis-rename', label: tr('Zmień nazwę'), disabled: offline, onSelect: () => setDialog('rename') }]),
+      { id: 'refresh', label: tr('Odśwież'), onSelect: reload },
+      ...(readOnly ? [] : [{ separator: true as const }, { id: 'redis-delete-key', label: tr('Usuń klucz'), danger: true, disabled: offline, onSelect: () => void remove() }]),
+    ],
+    expiry: readOnly
+      ? <span data-testid="redis-ttl-btn" className="redis-expiry"><Icon name="clock" size={14} />{expiry}</span>
+      : <Button testId="redis-ttl-btn" variant="ghost" size="sm" icon="clock" disabled={offline} onClick={() => setDialog('ttl')}>{expiry}</Button>,
+  };
   return (
-    <div className="redis-value">
-      <header data-testid="redis-value-head" className="redis-value-head">
-        <TypeBadge type={info.type} />
-        <BinaryMark data={key} />
-        <span className="redis-meta-item">TTL: {readOnly
-          ? <span data-testid="redis-ttl-btn" className="redis-strong">{ttl ?? tr('bez wygaśnięcia')}</span>
-          : <Button testId="redis-ttl-btn" size="sm" icon="clock" disabled={offline} onClick={() => setDialog('ttl')}>{ttl ?? tr('bez wygaśnięcia')}</Button>}</span>
-        {info.length !== undefined && <span className="redis-meta-item">{info.type === 'string' ? tr('Rozmiar: {size}', { size: formatBytes(info.length) }) : tr('Elementów: {count}', { count: info.length.toLocaleString() })}</span>}
-        {info.memory !== undefined && <span className="redis-meta-item">{tr('Pamięć: {size}', { size: formatBytes(info.memory) })}</span>}
-        <span className="redis-value-actions">
-          <Button variant="ghost" size="sm" title={tr('Kopiuj nazwę klucza')} onClick={copyName}>{tr('Kopiuj nazwę')}</Button>
-          {!readOnly && <Button testId="redis-rename" variant="ghost" size="sm" icon="edit" disabled={offline} onClick={() => setDialog('rename')}>{tr('Zmień nazwę')}</Button>}
-          <Button variant="ghost" size="sm" onClick={() => props.onReload()}>{tr('Odśwież')}</Button>
-          {!readOnly && <Button testId="redis-delete-key" variant="danger" size="sm" disabled={offline} onClick={() => void remove()}>{tr('Usuń')}</Button>}
-        </span>
-        <IconButton className="redis-value-more" size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => moreMenu(e.currentTarget)} />
-      </header>
-      <div className="redis-value-body" key={generation}>
-        {info.type === 'string' ? <StringView {...props} />
-          : info.type === 'hash' ? <HashView {...props} />
-            : info.type === 'list' ? <ListView {...props} />
-              : info.type === 'set' ? <SetView {...props} />
-                : info.type === 'zset' ? <ZsetView {...props} />
-                  : info.type === 'stream' ? <StreamView {...props} />
-                    : <div className="redis-center">{tr('Ten typ ({type}) nie ma podglądu. Użyj konsoli.', { type: info.type ?? '?' })}</div>}
-      </div>
+    <div className="redis-value" key={generation}>
+      {info.type === 'string' ? <StringView {...props} hasExpiry={!!ttl} />
+        : info.type === 'hash' ? <HashView {...props} />
+          : info.type === 'list' ? <ListView {...props} />
+            : info.type === 'set' ? <SetView {...props} />
+              : info.type === 'zset' ? <ZsetView {...props} />
+                : info.type === 'stream' ? <StreamView {...props} />
+                  : <ValueFrame p={props}><p className="redis-value-wait">{tr('Ten typ ({type}) nie ma podglądu. Użyj konsoli.', { type: info.type ?? '?' })}</p></ValueFrame>}
       {dialog === 'ttl' && <TtlDialog tabId={tabId} keyName={key} ttlMs={info.ttlMs ?? null} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onChanged(key); }} />}
       {dialog === 'rename' && <RenameDialog tabId={tabId} keyName={key} onClose={() => setDialog(null)} onDone={(to) => { setDialog(null); onGone(key, to); }} />}
     </div>
@@ -102,7 +103,6 @@ function TtlDialog({ tabId, keyName, ttlMs, onClose, onDone }: { tabId: string; 
       <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
       <Button testId="redis-ttl-save" variant="primary" size="sm" onClick={() => void apply(false)}>{tr('Ustaw')}</Button>
     </>}>
-      <p className="redis-dim">{ttlMs === null ? tr('Klucz nie wygasa.') : tr('Wygasa za {ttl}', { ttl: formatTtl(ttlMs) ?? '' })}</p>
       <Field label={tr('Nowy czas (sekundy lub z jednostką)')}>
         <Input testId="redis-ttl-input" autoFocus value={text} placeholder={tr('np. 60, 5m, 2h, 1d')} onChange={setText} onKeyDown={(e) => { if (e.key === 'Enter') void apply(false); }} />
       </Field>

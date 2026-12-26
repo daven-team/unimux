@@ -11,10 +11,12 @@ it('the names on a commit leave its subject the room it needs, up to a share of 
   // The automatic minimum is the lesser of `width` and the text, and it is 0 as soon as the box can scroll (`hidden`).
   const subject = rule(css, '.git-subject-text');
   for (const part of ['flex: 1 0 0;', 'width: 43%;', 'min-width: auto;', 'overflow: clip;']) expect(subject).toContain(part);
-  const names = rule(css, '.git-chips');
-  expect(names).toContain('flex: 0 1 auto;');
-  expect(names).toContain('min-width: 0;');
-  expect(names).not.toContain('max-width');
+  // The names share one row with it: they give way first, down to their icon, and only the branch the user is on keeps its name.
+  expect(rule(css, '.git-chips')).toContain('display: contents;');
+  const names = rule(css, '.git-commit-subject .git-ref');
+  for (const part of ['flex: 0 9999 auto;', 'min-width: calc(var(--icon-sm)']) expect(names).toContain(part);
+  const current = rule(css, '.git-commit-subject .git-ref.is-current');
+  for (const part of ['flex: none;', 'max-width: 60%;']) expect(current).toContain(part);
 });
 
 it('a low chat takes height from the requests, then from the queue, and never from the buttons of the composer', () => {

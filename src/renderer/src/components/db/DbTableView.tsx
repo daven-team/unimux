@@ -12,12 +12,13 @@ import { openValue } from '../../db/valueViewer';
 import type { FileDocument } from '../../files';
 import { useI18n } from '../../i18n';
 import { askChoice, toast, useStore } from '../../store';
-import { Button, Dialog, Icon, IconButton, SearchField } from '../../ui';
+import { Button, Dialog, IconButton, SearchField } from '../../ui';
 import { FootBar } from '../../ui/FootBar';
 import { Problem } from '../../ui/Problem';
 import { DbGrid, type GridCell, type GridColumn, type RowState } from './DbGrid';
 import { DbLogin } from './DbLogin';
 import { DbTabHead } from './DbTabHead';
+import { NoConnection } from './NoConnection';
 import { exportItem } from './exportRows';
 
 function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void; onSave?: () => void }) {
@@ -30,21 +31,6 @@ function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void
     </>}>
       <pre data-testid="db-preview-sql" className="db-preview-sql">{sql}</pre>
     </Dialog>
-  );
-}
-
-/** No connection and no rows of before: one sentence in the middle, and the way to try again. */
-function NoConnection({ name, error, onRetry }: { name: string; error: string; onRetry: () => void }) {
-  const { tr } = useI18n();
-  const [isOpen, setOpen] = useState(false);
-  return (
-    <div className="db-middle" role="alert" data-testid="db-field-error">
-      <Icon name="danger" size={20} className="is-danger" />
-      <h2>{tr('Nie udało się połączyć z {name}', { name })}</h2>
-      <Button variant="primary" data-action="retry" onClick={onRetry}>{tr('Spróbuj ponownie')}</Button>
-      <Button variant="ghost" icon={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{tr('Szczegóły')}</Button>
-      {isOpen && <p className="db-middle__details">{error}</p>}
-    </div>
   );
 }
 

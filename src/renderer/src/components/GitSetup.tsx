@@ -65,10 +65,10 @@ export function GitSetup({ projectId, projectName, kind }: { projectId: string; 
     <div className="sidebar-content git-panel">
       <EmptyState
         icon="branch"
-        title={tr('Ten projekt nie ma jeszcze repozytorium git.')}
+        title={tr('Ten folder nie ma jeszcze repozytorium')}
         actions={<>
-          <Button variant="primary" loading={busy} onClick={() => void init()}>{tr('Utwórz repozytorium')}</Button>
-          <Button disabled={busy} onClick={() => setCloning(true)}>{tr('Sklonuj repozytorium tutaj')}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void init()}>{tr('Utwórz')}</Button>
+          <Button disabled={busy} onClick={() => setCloning(true)}>{tr('Klonuj')}</Button>
         </>}
       />
       {cloning && <GitCloneDialog target={{ kind: 'here', projectId, projectName }} onClose={() => setCloning(false)} />}

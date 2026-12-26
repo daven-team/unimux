@@ -2,12 +2,12 @@
 .data-view, .large-view, .image-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-card); }
 .data-scroll, .large-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; }
 .data-view, .large-view { font-size: calc(var(--text-sm) * var(--file-zoom, 1)); }
-/* The row height is the 20 px of FileViews.tsx (BASE_ROW), scaled by the zoom. */
-.data-row { display: grid; align-items: center; height: calc(20px * var(--file-zoom, 1)); width: max-content; min-width: 100%; }
+/* The row heights are those of FileViews.tsx (ROW_H, and TEXT_ROW for a line of text), scaled by the zoom. */
+.data-row { display: grid; align-items: center; height: calc(var(--row-h) * var(--file-zoom, 1)); width: max-content; min-width: 100%; }
 .data-view .data-row[role=row]:not(.data-head) { position: absolute; left: 0; }
-.data-cell { min-width: 0; padding: 0 var(--space-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(20px * var(--file-zoom, 1)); color: var(--text-secondary); border-right: 1px solid var(--border-subtle); }
-.data-head { position: sticky; top: 0; z-index: 1; height: calc(24px * var(--file-zoom, 1)); background: var(--surface-field); box-shadow: 0 1px 0 var(--border-subtle); }
-.data-head .data-cell { color: var(--text-primary); font-weight: var(--weight-semibold); line-height: calc(24px * var(--file-zoom, 1)); }
+.data-cell { min-width: 0; padding: 0 var(--space-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(var(--row-h) * var(--file-zoom, 1)); color: var(--text-secondary); border-right: 1px solid var(--border-subtle); }
+.data-head { position: sticky; top: 0; z-index: 1; height: calc(var(--row-h) * var(--file-zoom, 1)); background: var(--surface-field); box-shadow: 0 1px 0 var(--border-subtle); }
+.data-head .data-cell { color: var(--text-primary); font-weight: var(--weight-medium); line-height: calc(var(--row-h) * var(--file-zoom, 1)); }
 .data-head .data-cell em { margin-left: var(--space-3); font-style: normal; font-weight: var(--weight-regular); font-size: calc(var(--text-xs) * var(--file-zoom, 1)); color: var(--text-secondary); }
 .data-index { position: sticky; left: 0; text-align: right; color: var(--text-muted); background: var(--surface-card); }
 .data-head .data-index { background: var(--surface-field); }

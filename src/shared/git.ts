@@ -145,12 +145,12 @@ export interface GitDiffResult {
 /**
  * What a change did, in numbers and names read from the repository itself (never from git's texts); `gitDoneText`
  * (gitSummary.ts) says it in the language of the app.
- *   pulled     commits 0: nothing new; files: how many the pull changed
+ *   pulled     commits 0: nothing new; files: how many the pull changed; merged: a commit made here joined both sides (not one of `commits`)
  *   fetched    updated: something new came; behind: commits that wait for a pull (null: the branch tracks nothing)
  *   pushed     commits 0: nothing to send; created: the branch is new there; commits null: not known
  */
 export type GitOpSummary =
-  | { kind: 'pulled'; commits: number; files: number | null }
+  | { kind: 'pulled'; commits: number; files: number | null; merged?: boolean }
   | { kind: 'fetched'; updated: boolean; behind: number | null }
   | { kind: 'pushed'; target: string; commits: number | null; created: boolean }
   | { kind: 'committed'; hash: string; subject: string }
@@ -169,7 +169,8 @@ export interface GitDiffRequest extends Base { source: GitDiffSource; path: stri
 export interface GitBranchesRequest extends Base {}
 export interface GitMutation extends Base { requestId: string }
 export interface GitFetchRequest extends GitMutation {}
-export interface GitPullRequest extends GitMutation {}
+/** `merge`: both sides have something new, so they are joined by a merge commit; without it a pull only moves the branch forward. */
+export interface GitPullRequest extends GitMutation { merge?: boolean }
 /** `local`: the branch the push was allowed for (the unimux tools for agents); refused when another one is checked out. */
 export interface GitPushRequest extends GitMutation { remote: string; branch: string; urlId: string; local?: string }
 /** `cached`: a display-only read (the Files tree marks) may use a scan of the last few seconds; every git run still checks itself. */
@@ -338,7 +339,8 @@ export function validateGitRequest<C extends GitChannel>(channel: C, input: unkn
     case 'trustGrant':
     case 'trustRevoke': {
       const id = requestId();
-      return id ? done({ ...base, requestId: id }) : invalid;
+      if (!id || (channel === 'pull' && input.merge !== undefined && typeof input.merge !== 'boolean')) return invalid;
+      return done({ ...base, requestId: id, ...(channel === 'pull' && input.merge ? { merge: true } : {}) });
     }
     case 'push': {
       const id = requestId();

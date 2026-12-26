@@ -55,8 +55,11 @@ export function splitEndsAfterClose(before: readonly SplitDoc[], after: readonly
   return closed && sides.fileId === null;
 }
 
-/** Narrowest side in pixels; a workspace too narrow for both splits it in half. */
-export const SPLIT_MIN_SIDE = 280;
+/** Narrowest side in pixels; a workspace too narrow for both shows only the one in front. */
+export const SPLIT_MIN_SIDE = 320;
+/** The edge between the two (resizeHandles.css). */
+export const SPLIT_EDGE = 5;
+export const splitFits = (width: number): boolean => width >= 2 * SPLIT_MIN_SIDE + SPLIT_EDGE;
 export const SPLIT_DEFAULT_RATIO = 0.5;
 
 /** The grid's share of the workspace width, kept so that both sides are at least SPLIT_MIN_SIDE wide. */

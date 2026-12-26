@@ -15,7 +15,7 @@ type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'
 export type HeadMark = IconName | { dot: string } | ReactElement;
 
 /** One part of "where I am"; with `onClick` it leads back there. */
-export type HeadStep = string | { label: string; onClick?: () => void; testId?: string };
+export type HeadStep = string | { label: string; onClick?: () => void; testId?: string; /** More than the name says (a whole path); without it a cut name is its own tooltip. */ title?: string };
 
 export type WorkHeadProps = CommonProps & NativeDivProps & {
   mark?: HeadMark;
@@ -70,14 +70,14 @@ export function WorkHead({ mark, path, state, children, filter, action, more, mo
         {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
         <h2 className="ui-work-head__path">
           {path.map((step, i) => {
-            const { label, onClick, testId: stepId } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined } : step;
+            const { label, onClick, testId: stepId, title } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined, title: undefined } : step;
             return (
               <Fragment key={i}>
                 {i > 0 ? <Icon name="chevron-right" size={12} className="ui-work-head__sep" /> : null}
                 {folds && i === between ? <FoldedSteps steps={path.slice(between, -1)} /> : null}
                 {onClick
                   ? <button type="button" className="ui-work-head__step is-link" data-testid={stepId} onClick={onClick}><Clip>{label}</Clip></button>
-                  : <span className="ui-work-head__step" data-testid={stepId}><Clip>{label}</Clip></span>}
+                  : <span className="ui-work-head__step" data-testid={stepId} title={title}>{title ? <span className="ui-clip">{label}</span> : <Clip>{label}</Clip>}</span>}
               </Fragment>
             );
           })}

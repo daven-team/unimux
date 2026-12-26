@@ -7,12 +7,15 @@ import { clockTime, formatBytes, formatJson, hexDump, isJsonText, messageMatches
 import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { pubsubOf, resultText, setPaused, updatePubSub, useRedisStore, withTab } from '../../redis/redisClient';
-import { Badge, Button, Checkbox, IconButton, Input, SearchField } from '../../ui';
+import { Button, Checkbox, IconButton, Input, SearchField } from '../../ui';
+import { FootBar } from '../../ui/FootBar';
+import { Problem } from '../../ui/Problem';
 import { DataText, preview, VirtualList } from './common';
+import { RedisHead } from './RedisHead';
 import type { RedisViewProps } from './RedisTabView';
 
 export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewProps) {
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
   const ps = useRedisStore((st) => pubsubOf(st, sessionId));
   const [target, setTarget] = useState('');
   const [filter, setFilter] = useState('');
@@ -51,48 +54,48 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
   };
   const stateText = !state || state.state === 'idle' ? tr('brak subskrypcji') : state.state === 'ready' ? tr('nasłuchiwanie')
     : state.state === 'connecting' ? (state.reconnect ? tr('Ponowne łączenie ({n})…', { n: state.reconnect }) : tr('łączenie…')) : tr('zamknięte');
+  const hasGlob = /[*?[]/.test(target);
   const dropped = Math.max(ps?.dropped ?? 0, state?.dropped ?? 0);
   return (
     <div data-testid="redis-pubsub" className="redis-pubsub">
-      <div className="redis-toolbar">
-        <Input testId="redis-sub-input" className="redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec, np. news lub events:*')} aria-label={tr('Kanał lub wzorzec')} onChange={setTarget} onKeyDown={(e) => { if (e.key === 'Enter') void subscribe(/[*?[]/.test(target) ? 'patterns' : 'channels'); }} />
-        <Button testId="redis-sub-channel" size="sm" onClick={() => void subscribe('channels')}>{tr('Subskrybuj kanał')}</Button>
-        <Button testId="redis-sub-pattern" size="sm" onClick={() => void subscribe('patterns')}>{tr('Subskrybuj wzorzec')}</Button>
-        <Badge testId="redis-chip" tone={state?.state === 'ready' ? 'ok' : state?.state === 'closed' ? 'warning' : 'neutral'} role="status">{stateText}</Badge>
-        {state?.error && <span className="redis-error-text">{state.error}</span>}
-      </div>
+      <RedisHead
+        filter={{ label: tr('Filtruj wiadomości'), isSet: filter !== '', field: <SearchField data-testid="redis-messages-filter" value={filter} placeholder={tr('Filtruj wiadomości')} aria-label={tr('Filtruj wiadomości')} onChange={setFilter} /> }}
+        more={[
+          ...(hasGlob ? [{ id: 'redis-sub-channel', label: tr('Subskrybuj kanał'), onSelect: () => void subscribe('channels') }] : []),
+          { id: 'clear-messages', label: tr('Wyczyść'), disabled: !messages.length, onSelect: () => { updatePubSub(sessionId, () => ({ messages: [], held: [] })); setSelected(null); } },
+        ]}
+      />
+      <form className="redis-bar" onSubmit={(e) => { e.preventDefault(); void subscribe(hasGlob ? 'patterns' : 'channels'); }}>
+        <Input testId="redis-sub-input" className="redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec')} aria-label={tr('Kanał lub wzorzec')} onChange={setTarget} />
+        <Button testId="redis-sub" type="submit" disabled={!target.trim()}>{tr('Subskrybuj')}</Button>
+      </form>
       {(state?.channels.length || state?.patterns.length) ? (
         <div className="redis-chips" aria-label={tr('Subskrypcje')}>
           {state.channels.map((c) => <Chip key={`c${redisDataKey(c)}`} data={c} kind={tr('kanał')} onRemove={() => void unsubscribe('channels', c)} />)}
           {state.patterns.map((p) => <Chip key={`p${redisDataKey(p)}`} data={p} kind={tr('wzorzec')} onRemove={() => void unsubscribe('patterns', p)} />)}
         </div>
       ) : null}
-      <div className="redis-toolbar sub">
-        <form className="redis-search" onSubmit={(e) => e.preventDefault()}>
-          <SearchField data-testid="redis-messages-filter" value={filter} placeholder={tr('Filtruj wiadomości')} aria-label={tr('Filtruj wiadomości')} onChange={setFilter} />
-        </form>
-        <Button testId="redis-pause" size="sm" icon={ps?.paused ? 'play' : 'pause'} aria-pressed={!!ps?.paused} onClick={() => setPaused(sessionId, !ps?.paused)}>
-          {ps?.paused ? tr('Wznów ({count} nowych)', { count: ps.held.length }) : tr('Wstrzymaj')}
-        </Button>
-        <Button size="sm" onClick={() => { updatePubSub(sessionId, () => ({ messages: [], held: [] })); setSelected(null); }}>{tr('Wyczyść')}</Button>
-        <span className="redis-grow" />
-        {dropped > 0 && <Badge testId="redis-chip" tone="warning" title={tr('Wiadomości przychodziły szybciej, niż można je pokazać')}>{tr('Pominięto: {count}', { count: dropped })}</Badge>}
-        <span className="redis-dim redis-msg-count">{tr('Wiadomości: {count}', { count: messages.length })}</span>
-      </div>
-      <div className="redis-pubsub-main">
-        <div className="redis-msg-head" aria-hidden="true"><span>{tr('Czas')}</span><span>{tr('Kanał')}</span><span>{tr('Wiadomość')}</span></div>
-        <VirtualList className="redis-msg-list" label={tr('Wiadomości')} count={shown.length} rowHeight={26}
-          row={(i) => <MessageRow index={i} m={shown[i]} current={shown[i].seq === selected} onPick={() => setSelected(shown[i].seq)} />}
-          end={!shown.length ? <div className="redis-empty redis-dim">{state?.state === 'ready' ? tr('Czekam na wiadomości…') : tr('Zasubskrybuj kanał, aby zobaczyć wiadomości')}</div> : null} />
-        {current && <MessageDetail m={current} onClose={() => setSelected(null)} />}
-      </div>
-      {readOnly ? <div className="redis-foot redis-dim">{tr('Połączenie tylko do odczytu: publikowanie jest wyłączone.')}</div> : (
-        <form className="redis-publish" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
+      {state?.error && <Problem className="db-problem">{state.error}</Problem>}
+      <VirtualList label={tr('Wiadomości')} count={shown.length} active={shown.findIndex((m) => m.seq === selected)} onMove={(i) => setSelected(shown[i]?.seq ?? null)}
+        row={(i) => <MessageRow index={i} m={shown[i]} current={shown[i].seq === selected} onPick={() => setSelected(shown[i].seq)} />}
+        end={!shown.length && state?.state === 'ready' && <p className="redis-none">{tr('Czekam na wiadomości…')}</p>} />
+      {current && <MessageDetail m={current} onClose={() => setSelected(null)} />}
+      {!readOnly && (
+        <form className="redis-bar redis-publish" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
           <Input testId="redis-pub-channel" className="redis-pub-channel" value={channel} placeholder={tr('Kanał')} aria-label={tr('Kanał')} onChange={setChannel} />
           <Input testId="redis-pub-message" className="redis-pub-message" value={message} placeholder={tr('Wiadomość')} aria-label={tr('Wiadomość')} onChange={setMessage} />
-          <Button testId="redis-publish-btn" variant="primary" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
+          <Button testId="redis-publish-btn" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
         </form>
       )}
+      <FootBar testId="redis-foot" count={<>
+        <span role="status" data-testid="redis-sub-state">{stateText}</span>
+        {messages.length > 0 && <> · {tr('Wiadomości: {count}', { count: messages.length.toLocaleString(language) })}</>}
+        {dropped > 0 && <span title={tr('Wiadomości przychodziły szybciej, niż można je pokazać')}> · {tr('Pominięto: {count}', { count: dropped.toLocaleString(language) })}</span>}
+      </>}>
+        {(messages.length > 0 || ps?.paused) && <Button testId="redis-pause" variant="ghost" size="sm" icon={ps?.paused ? 'play' : 'pause'} aria-pressed={!!ps?.paused} onClick={() => setPaused(sessionId, !ps?.paused)}>
+          {ps?.paused ? tr('Wznów ({count} nowych)', { count: ps.held.length }) : tr('Wstrzymaj')}
+        </Button>}
+      </FootBar>
     </div>
   );
 }

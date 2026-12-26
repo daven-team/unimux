@@ -5,7 +5,9 @@ import {
   baseName, hasGitSegment, isSameOrDescendant, parentPath, retargetByMoves, summarizeNames, topLevelPaths, validateEntryName,
   type ConflictPolicy, type FileMoveRecord, type FileOpRequest, type FileOpResult,
 } from '../../shared/fileOps';
+import type { MessageKey } from '../../shared/i18n';
 import { fullProjectPath } from '../../shared/platform';
+import { polishPlural } from '../../shared/teamPanel';
 import { forgetDeletedFiles, holdTreeFocus, openFile, refreshReplacedFiles, retargetOpenFiles } from './files';
 import { errorText, tr } from './i18n';
 import { askChoice, askText, getS, toast } from './store';
@@ -25,7 +27,8 @@ interface ExplorerStore {
   /** Bumped after every change on disk: every open folder reloads its listing. */
   refresh: number;
   busy: Busy | null;
-  undo: Array<{ projectId: string; moves: FileMoveRecord[] }>;
+  /** What Ctrl+Z takes back, the newest last. A delete stands in it too, or Ctrl+Z after one would undo what was done before it. */
+  undo: Array<{ projectId: string; moves: FileMoveRecord[] } | { projectId: string; gone: string[]; isInBin: boolean }>;
 }
 
 export const useExplorer = create<ExplorerStore>(() => ({
@@ -35,9 +38,14 @@ const set = useExplorer.setState;
 const get = useExplorer.getState;
 const platform = () => window.mc.platform;
 
-/** The shown tree scrolls its selected row into view and focuses it (the list is virtual: the row may not exist yet). */
-let focusSelectedRow: (() => boolean) | null = null;
-export function registerTreeFocus(fn: (() => boolean) | null): void { focusSelectedRow = fn; }
+interface ShownTree {
+  /** Scrolls the selected row into view and focuses it (the list is virtual: the row may not exist yet). */
+  focusSelected(): boolean;
+  /** The row the keyboard goes to when these are gone: the next one that stays, or the last one before them. */
+  rowAfter(paths: string[]): string | null;
+}
+let shownTree: ShownTree | null = null;
+export function registerTree(tree: ShownTree | null): void { shownTree = tree; }
 
 /**
  * After a dialog closed focus is lost: bring it back to the tree so shortcuts keep working. Only when nothing else took it; a row
@@ -47,7 +55,7 @@ function refocusTree(): void {
   window.setTimeout(() => {
     const active = document.activeElement;
     if (active && active !== document.body && !active.matches('.explorer-tree .tree-rows .file-entry:not(.selected)')) return;
-    if (focusSelectedRow?.()) return;
+    if (shownTree?.focusSelected()) return;
     document.querySelector<HTMLElement>('.explorer-tree .tree-rows .file-entry.selected')?.focus({ preventScroll: true });
   }, 120);
 }
@@ -232,24 +240,68 @@ export async function createEntry(projectId: string, directory: string, kind: 'f
 }
 
 export async function trashEntries(projectId: string, input: string[]): Promise<void> {
-  const paths = topLevelPaths(input);
+  // A second press while the first one is still at work means the same files, unless another one was chosen meanwhile: that one waits.
+  const isOnItsWay = (path: string) => trashing.some((job) => job.projectId === projectId && job.paths.some((gone) => isSameOrDescendant(gone, path)));
+  const paths = topLevelPaths(input).filter((path) => !isOnItsWay(path));
   if (!paths.length) return;
+  const job = { projectId, paths };
+  trashing.push(job);
+  const mine = trashTurn.then(() => trash(projectId, paths)).finally(() => { trashing.splice(trashing.indexOf(job), 1); });
+  trashTurn = mine.catch(() => undefined);
+  await mine;
+}
+
+const trashing: { projectId: string; paths: string[] }[] = [];
+/** One at a time: each may ask a question. */
+let trashTurn: Promise<void> = Promise.resolve();
+
+const MANY: Record<ReturnType<typeof polishPlural>, MessageKey> = { one: 'Przenieść do kosza?', few: 'Przenieść do kosza {n} elementy?', many: 'Przenieść do kosza {n} elementów?' };
+
+/** What is asked before a delete that the bin alone does not make safe: `about` are the items that are the reason. */
+function askTrash(reason: 'noBin' | 'repo' | 'many' | 'large', about: string[]): Promise<string | null> {
+  if (reason === 'noBin') {
+    return askChoice(tr('Usunąć na stałe?'), tr('Kosz tego nie przyjmie: {names}. Tego nie da się cofnąć.', { names: names(about) }), [
+      { label: tr('Usuń na stałe'), value: 'go', danger: true, primary: true },
+    ]);
+  }
+  const title = reason === 'many' ? tr(MANY[polishPlural(about.length)], { n: about.length }) : tr('Przenieść do kosza?');
+  const text = reason === 'repo' ? tr('W środku jest repozytorium Git: {names}.', { names: names(about) })
+    : reason === 'large' ? tr('W środku jest ponad 20 000 plików i folderów: {names}.', { names: names(about) }) : names(about);
+  return askChoice(title, text, [{ label: tr('Przenieś do kosza'), value: 'go', danger: true, primary: true }]);
+}
+
+async function trash(projectId: string, paths: string[]): Promise<void> {
   if (!await confirmGit(paths)) return;
-  const choice = await askChoice(tr('Przenieść do kosza?'), tr('Do kosza trafi: {names}. Możesz to przywrócić z kosza systemowego.', { names: names(paths) }), [
-    { label: tr('Przenieś do kosza'), value: 'trash', danger: true, primary: true },
-  ]);
-  if (choice !== 'trash') { refocusTree(); return; }
-  const result = await window.mc.deleteProjectEntries(projectId, paths).catch((error) => ({ ok: false as const, error: String(error) }));
-  if (!result.ok) { toast(errorText(result.error), 'error'); return; }
+  const remove = (isConfirmed: boolean) => window.mc.deleteProjectEntries(projectId, paths, isConfirmed)
+    .catch((error) => ({ ok: false as const, code: undefined, error: String(error) }));
+  /** What the bin does not take: gone for good after the yes. The rest of the same delete is in the bin. */
+  let lost: string[] = [];
+  let result = await remove(false);
+  if (!result.ok && result.code === 'ask') {
+    if (await askTrash(result.reason, result.paths) !== 'go') { refocusTree(); return; }
+    if (result.reason === 'noBin') lost = result.paths;
+    result = await remove(true);
+  }
+  if (!result.ok) { if (result.code !== 'ask') toast(errorText(result.error), 'error'); return; }
+  const isGone = (path: string) => result.trashed.some((gone) => isSameOrDescendant(gone, path));
+  // The keyboard goes on from the row after them, unless the user is elsewhere by now: the next Delete asks nothing, so it must
+  // never stand on a file that nobody chose.
+  const { paths: chosen, anchor } = get().selection[projectId] ?? { paths: [], anchor: null };
+  const kept = chosen.filter((path) => !isGone(path));
+  const next = chosen.length && !kept.length ? shownTree?.rowAfter(result.trashed) ?? null : null;
+  const selection = kept.length || next === null ? { paths: kept, anchor: anchor !== null && isGone(anchor) ? kept[0] ?? null : anchor } : { paths: [next], anchor: next };
+  const inBin = result.trashed.filter((path) => !lost.includes(path));
+  const forGood = result.trashed.filter((path) => lost.includes(path));
   if (result.trashed.length) forgetDeletedFiles(projectId, result.trashed);
   set((s) => ({
-    selection: { ...s.selection, [projectId]: { paths: [], anchor: null } },
-    clipboard: s.clipboard && s.clipboard.projectId === projectId ? { ...s.clipboard, paths: s.clipboard.paths.filter((p) => !result.trashed.some((t) => isSameOrDescendant(t, p))) } : s.clipboard,
-    expanded: { ...s.expanded, [projectId]: (s.expanded[projectId] ?? []).filter((p) => !result.trashed.some((t) => isSameOrDescendant(t, p))) },
+    selection: { ...s.selection, [projectId]: selection },
+    undo: [...s.undo, ...[forGood, inBin].filter((gone) => gone.length).map((gone) => ({ projectId, gone, isInBin: gone === inBin }))].slice(-30),
+    clipboard: s.clipboard && s.clipboard.projectId === projectId ? { ...s.clipboard, paths: s.clipboard.paths.filter((p) => !isGone(p)) } : s.clipboard,
+    expanded: { ...s.expanded, [projectId]: (s.expanded[projectId] ?? []).filter((p) => !isGone(p)) },
   }));
   bumpRefresh();
   if (result.failed.length) toast(tr('Nie udało się: {name} ({error})', { name: baseName(result.failed[0].path), error: errorText(result.failed[0].error) }), 'error');
-  else toast(tr('Przeniesiono do kosza: {count}', { count: result.trashed.length }));
+  else toast([...(forGood.length ? [tr('Usunięto na stałe: {names}', { names: names(forGood) })] : []), ...(inBin.length ? [tr('W koszu: {names}', { names: names(inBin) })] : [])].join('\n'));
   refocusTree();
 }
 
@@ -281,7 +333,7 @@ export async function duplicateEntries(projectId: string, paths: string[]): Prom
   for (const [parent, group] of byParent) await transferEntries({ projectId, kind: 'copy', paths: group, destination: parent });
 }
 
-/** Undo of the last rename or move of this session (Ctrl+Z in the tree). */
+/** Undo of the last rename or move of this session (Ctrl+Z in the tree). After a delete it says where the files are: only the system takes them out of the bin. */
 export async function undoLast(projectId: string): Promise<void> {
   const stack = get().undo;
   let index = -1;
@@ -289,6 +341,10 @@ export async function undoLast(projectId: string): Promise<void> {
   if (index < 0) { toast(tr('Nie ma czego cofnąć.')); return; }
   const entry = stack[index];
   set({ undo: stack.filter((_, i) => i !== index) });
+  if ('gone' in entry) {
+    toast(entry.isInBin ? tr('Te pliki są w koszu systemowym, przywrócisz je stamtąd: {names}', { names: names(entry.gone) }) : tr('Tego nie da się cofnąć, usunięto na stałe: {names}', { names: names(entry.gone) }));
+    return;
+  }
   const restored: FileMoveRecord[] = [];
   for (const move of [...entry.moves].reverse()) {
     const original = parentPath(move.from);
@@ -312,7 +368,7 @@ export async function undoLast(projectId: string): Promise<void> {
   applyMoves(projectId, restored, false);
   bumpRefresh();
   selectPaths(projectId, restored.map((m) => m.to));
-  toast(tr('Cofnięto ostatnią operację.'));
+  toast(tr('Cofnięto: {names}', { names: names(restored.map((m) => m.to)) }));
 }
 
 const kinds = new Map<string, 'directory' | 'file' | 'symlink'>();

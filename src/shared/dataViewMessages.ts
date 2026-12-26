@@ -1,4 +1,4 @@
-// The databases: the tree, the table and the panel beside it.
+// The databases: the tree, the table, the keys of Redis and the panel beside them.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const dataViewMessages = {
   // The tree.
@@ -51,5 +51,17 @@ export const dataViewMessages = {
   'Więcej wierszy nie mieści się w tym widoku': ['This view cannot hold more rows', 'Diese Ansicht fasst nicht mehr Zeilen', 'En esta vista no caben más filas', 'Cette vue ne peut pas contenir plus de lignes', 'Não cabem mais linhas nesta vista'],
   'Dalsze wiersze pominięto': ['Further rows were left out', 'Weitere Zeilen wurden ausgelassen', 'Se omitieron más filas', 'Les lignes suivantes ont été omises', 'As linhas seguintes foram omitidas'],
   'Uruchom ponownie, aby wczytać więcej': ['Run it again to load more', 'Zum Laden weiterer Zeilen erneut ausführen', 'Ejecútalo de nuevo para cargar más', 'Relancez pour en charger plus', 'Execute de novo para carregar mais'],
+  // Redis.
+  'Pokaż puste bazy': ['Show empty databases', 'Leere Datenbanken anzeigen', 'Mostrar bases de datos vacías', 'Afficher les bases vides', 'Mostrar bases de dados vazias'],
+  '1 klucz': ['1 key', '1 Schlüssel', '1 clave', '1 clé', '1 chave'],
+  '{n} klucze': ['{n} keys', '{n} Schlüssel', '{n} claves', '{n} clés', '{n} chaves'],
+  '{n} kluczy': ['{n} keys', '{n} Schlüssel', '{n} claves', '{n} clés', '{n} chaves'],
+  'Szukaj: {example}': ['Search: {example}', 'Suchen: {example}', 'Buscar: {example}', 'Rechercher : {example}', 'Procurar: {example}'],
+  'Typ klucza': ['Key type', 'Schlüsseltyp', 'Tipo de clave', 'Type de clé', 'Tipo de chave'],
+  'Łączę ponownie…': ['Reconnecting…', 'Verbindung wird wiederhergestellt…', 'Volviendo a conectar…', 'Reconnexion…', 'A ligar de novo…'],
+  'Łączę ponownie, zmiany są zachowane': ['Reconnecting, your changes are kept', 'Verbindung wird wiederhergestellt, deine Änderungen bleiben erhalten', 'Volviendo a conectar, tus cambios se conservan', 'Reconnexion, vos modifications sont conservées', 'A ligar de novo, as tuas alterações mantêm-se'],
+  'Otwórz klucze': ['Open the keys', 'Schlüssel öffnen', 'Abrir las claves', 'Ouvrir les clés', 'Abrir as chaves'],
+  'Subskrybuj': ['Subscribe', 'Abonnieren', 'Suscribirse', 'S’abonner', 'Subscrever'],
+
   'Zapisuj historię': ['Keep the history', 'Verlauf speichern', 'Guardar el historial', 'Conserver l’historique', 'Guardar o histórico'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

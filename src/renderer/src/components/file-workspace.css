@@ -3,24 +3,24 @@
 /* Rows: every row starts with a 16 px twistie slot (a chevron, or empty for a file) so files line up with folders; the
    slot overlaps the gap by 2 px, leaving 4 px before the icon. Row height and offsets are whole pixels, so the icons land
    on the pixel grid. */
-.file-workspace-explorer .file-entry { gap: var(--space-3); padding-right: var(--space-5); }
+.file-workspace-explorer .file-entry { gap: var(--space-3); padding-right: var(--space-4); }
 .file-workspace-explorer .tree-chevron, .file-workspace-explorer .tree-twistie { flex: none; width: 16px; height: 16px; margin-right: -2px; }
 .file-workspace-explorer .tree-chevron { display: grid; place-items: center; color: var(--text-muted); }
 .file-workspace-explorer .tree-chevron.open { transform: rotate(90deg); }
 .file-workspace-explorer .file-entry:hover .tree-chevron, .file-workspace-explorer .file-entry.selected .tree-chevron { color: var(--text-primary); }
-.file-workspace-explorer .file-rename { height: 20px; }
+.file-workspace-explorer .file-rename { height: 22px; }
 /* Dependency and build output folders (node_modules, out, release) and what is inside them: dimmed, as in Cursor. */
 .file-workspace-explorer .file-entry.ignored { color: var(--text-muted); }
 .file-workspace-explorer .file-entry.ignored:is(:hover, :focus-visible, .selected) { color: var(--text-secondary); }
 .file-workspace-explorer .file-entry.ignored :is(.file-type-icon, .explorer-folder-icon) { opacity: .6; }
 /* The tree is a virtual list: fixed-height rows placed absolutely, only the rows in view exist. */
-.tree-rows { position: relative; margin-bottom: var(--space-5); }
+.tree-rows { position: relative; margin: 0 var(--space-4) var(--space-5); }
 .tree-rows > .file-entry, .tree-rows > .tree-row-message, .tree-sticky-rows > .file-entry { position: absolute; left: 0; right: 0; width: auto; }
 /* Sticky scroll: the parent folders of the first visible row stay pinned at the top, opaque over the rows that scroll under them
    (the hover and selection fills are translucent, so they lie over the panel's own colour). */
 .tree-sticky { position: sticky; top: 0; z-index: var(--z-sticky); height: 0; }
 .tree-sticky-rows { position: absolute; top: 0; left: 0; right: 0; overflow: hidden; background: var(--surface-sidebar); box-shadow: 0 1px 0 var(--border-subtle); }
-.tree-sticky-rows > .file-entry { z-index: 1; background: var(--surface-sidebar); }
+.tree-sticky-rows > .file-entry { right: var(--space-4); left: var(--space-4); z-index: 1; background: var(--surface-sidebar); }
 .tree-sticky-rows > .file-entry:last-child { z-index: 0; }
 .tree-sticky-rows > .file-entry:hover { background: linear-gradient(var(--surface-hover), var(--surface-hover)) var(--surface-sidebar); }
 .tree-sticky-rows > .file-entry.selected { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface-sidebar); }
@@ -52,7 +52,7 @@
 .workspace-tabs .tab-type-icon:has(> .file-type-icon) { width: 16px; height: 16px; }
 .workspace-tabs .tab-type-icon .file-type-icon svg { width: 16px; height: 16px; }
 
-/* A file tab: the toolbar, its notices and the view under them, all on the card surface the active tab has. */
+/* A file tab: its head, the notices and the view under them, all on the card surface the active tab has. */
 .file-workspace-editor {
   display: flex;
   flex-direction: column;
@@ -64,6 +64,10 @@
   background: var(--surface-card);
   container-type: inline-size;
 }
+/* A long name gives way before the two words of the switch and before Save. */
+.file-workspace-editor > .ui-work-head .ui-segmented,
+.file-workspace-editor > .ui-work-head .ui-work-head__row > .ui-button { flex: none; }
+/* The preview dialog of a file: where it lies, and its wrap button. */
 .file-editor-toolbar {
   display: flex;
   align-items: center;
@@ -98,12 +102,8 @@
 .file-breadcrumb li:not(:last-child) { flex-shrink: 2; }
 .breadcrumb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .breadcrumb-chevron { flex: none; color: var(--text-muted); }
-.editor-save-status { flex: none; color: var(--text-secondary); font-size: var(--text-xs); white-space: nowrap; }
-.editor-save-status.dirty { color: var(--status-warning); }
-.file-editor-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
-.file-editor-actions .markdown-view-toggle { flex: none; margin-right: var(--space-2); }
-/* The narrow menu button that belongs to the split button at its left. */
-.ui-icon-button.split-more { width: var(--space-6); margin-left: calc(-1 * var(--space-1)); }
+/* Said to a screen reader only: the button and the dot of the tab show it. */
+.editor-save-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The notices above the text: a changed file, a lost connection, an error. */
 .file-notice { flex: none; padding: 0 var(--space-5) var(--space-4); }
@@ -119,19 +119,6 @@
 .file-conflict-diff { flex: 1; min-height: 0; overflow: auto; }
 .code-editor { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .file-workspace-code .cm-editor { border: 0; }
-
-@container (max-width: 520px) {
-  .file-workspace-editor .editor-save-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .file-workspace-editor .file-editor-toolbar { gap: var(--space-2); padding-left: var(--space-4); }
-  .file-workspace-editor .markdown-view-toggle .ui-segmented__option { padding: 0 var(--space-3); font-size: var(--text-xs); }
-  .file-workspace-editor .file-breadcrumb li:not(:last-child) { max-width: 80px; }
-}
 
 /* A remote tab connecting for a save or reload (0.9.9): the busy line, or the host's login question inside the tab. */
 .remote-connecting { display: flex; align-items: center; gap: var(--space-4); }

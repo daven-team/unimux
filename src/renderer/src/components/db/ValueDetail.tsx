@@ -16,13 +16,13 @@ const sameLines = (text: string): string => text.replace(/\r\n?/g, '\n');
  * The text of a value, right on the panel. JSON has its colours under the text box, whose own letters are not drawn then; both
  * wrap at the same places because they have the same box, font and room for a scroll bar.
  */
-function ValueText({ text, isJson, onChange, label }: { text: string; isJson: boolean; onChange?: (text: string) => void; label: string }) {
+export function ValueText({ text, isJson, onChange, label, testId }: { text: string; isJson: boolean; onChange?: (text: string) => void; label: string; testId?: string }) {
   const highlight = useCodeHighlight(isJson)?.highlightHtml;
   const colours = useRef<HTMLPreElement>(null);
   return (
     <div className={`db-value-text ${highlight ? 'is-coloured' : ''}`}>
       {highlight && <pre ref={colours} className="code-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `${highlight(sameLines(text), 'json')}\n` }} />}
-      <Textarea value={text} readOnly={!onChange} spellCheck={false} aria-label={label} onChange={onChange ?? (() => {})}
+      <Textarea testId={testId} value={text} readOnly={!onChange} spellCheck={false} aria-label={label} onChange={onChange ?? (() => {})}
         onScroll={(e) => { if (colours.current) colours.current.scrollTop = e.currentTarget.scrollTop; }} />
     </div>
   );

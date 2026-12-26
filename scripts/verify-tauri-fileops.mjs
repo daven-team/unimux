@@ -138,11 +138,9 @@ try {
   await until(`!document.body.innerText.includes('Duże kopiowanie')`, 'question closed');
   check('cancelling the question copies nothing', !existsSync(join(project, 'src', 'huge')));
 
-  // Delete goes to the trash (MC_TRASH_DIR here), after the confirmation.
+  // Delete goes to the trash (MC_TRASH_DIR here), without a question.
   await select('a.txt');
   await key('Delete', 'Delete', 46);
-  await until(`document.body.innerText.includes('Przenieść do kosza?')`, 'trash question');
-  await clickButton('Przenieś do kosza');
   await until(`!document.querySelector(${JSON.stringify(row('a.txt'))})`, 'a.txt gone from the tree');
   const binned = existsSync(trashDir) ? readdirSync(trashDir) : [];
   check('Delete moves the file to the trash, not deleted', !existsSync(join(project, 'a.txt')) && binned.length === 1 && /^[0-9a-f]{8}-a\.txt$/.test(binned[0]) && readFileSync(join(trashDir, binned[0]), 'utf8') === 'A', binned.join(', '));

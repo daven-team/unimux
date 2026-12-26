@@ -6023,10 +6023,15 @@
      "name": "relativePaths",
      "type": "string[]",
      "optional": false
+    },
+    {
+     "name": "isConfirmed",
+     "type": "boolean",
+     "optional": false
     }
    ],
    "returns": "Promise<DeleteResult>",
-   "call": "t.invoke('fs:deleteEntries', projectId, paths)"
+   "call": "t.invoke('fs:deleteEntries', projectId, paths, isConfirmed)"
   },
   {
    "path": "transferProjectEntries",

@@ -263,13 +263,13 @@ export const SCREENS = [
   {
     name: 'redis', mode: 'cli',
     async open(app) {
-      await openConnection(app, 'cache (local)', 'catalog');
-      const row = (type, text) => `[...document.querySelectorAll(${js(tid(`db-node-${type}`))})].find((r) => r.textContent.startsWith(${js(text)}))`;
-      if (!(await app.evaluate(`!!${row('redisFolder', 'product')}`))) await app.evaluate(`${row('redisFolder', 'catalog')}.click(), true`);
-      await app.until(`!!${row('redisFolder', 'product')}`, 'catalog keys');
-      if (!(await app.evaluate(`!!${row('redisKey', 'orb-01')}`))) await app.evaluate(`${row('redisFolder', 'product')}.click(), true`);
-      await app.until(`!!${row('redisKey', 'orb-01')}`, 'product keys');
-      await app.evaluate(`${row('redisKey', 'orb-01')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true`);
+      await openConnection(app, 'cache (local)', 'db0');
+      await app.evaluate(`${dbRow('db0')}.click(), true`);
+      // The keys are in the work: catalog, product, then the hash.
+      for (const id of ['redis-folder-catalog:', 'redis-folder-catalog:product:', 'redis-key-catalog:product:orb-01']) {
+        await app.until(`!!document.querySelector(${js(tid(id))})`, id, 20000);
+        if (id.startsWith('redis-key-') || !(await app.evaluate(`document.querySelector(${js(tid(id))}).getAttribute('aria-expanded') === 'true'`))) await app.evaluate(`document.querySelector(${js(tid(id))}).click(), true`);
+      }
       await app.until(`document.body.innerText.includes('Orbit desk lamp')`, 'the hash in the key browser');
       await app.parkMouse();
     },

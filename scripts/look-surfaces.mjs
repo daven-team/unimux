@@ -1251,7 +1251,7 @@ export const SURFACES = [
         const colours = new Set([...tab.querySelectorAll('.cm-line span')].map((el) => getComputedStyle(el).color));
         for (const name of ['--syntax-keyword', '--syntax-string', '--syntax-literal', '--syntax-comment', '--syntax-type']) if (!colours.has(token(name))) out.push('no text in ' + name);
         const bar = tab.querySelector(${js(tid('file-editor-toolbar'))});
-        const middles = [...bar.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+        const middles = [...bar.firstElementChild.children].map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
         if (Math.max(...middles) - Math.min(...middles) >= 1) out.push('the toolbar is not in one line');
         return out;
       })()`);
@@ -1474,7 +1474,7 @@ export const SURFACES = [
     root: tid('redis-browser'),
     async open(page, ctx) {
       await openRedisKeys(page, ctx);
-      const key = `[...document.querySelectorAll(${js(tidStart('redis-key-'))})].find((e) => e.title === 'user:1')`;
+      const key = `[...document.querySelectorAll(${js(tidStart('redis-key-'))})].find((e) => e.dataset.key === 'user:1')`;
       if (!(await page.evaluate(`!!${key}`))) {
         await page.evaluate(`([...document.querySelectorAll(${js(tidStart('redis-folder-'))})].find((e) => e.textContent.startsWith('user')).click(), true)`);
       }

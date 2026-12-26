@@ -62,7 +62,7 @@ import { initConsentQueue } from './dashboard/consentQueue';
 import { isWindowShown, onWindowShown } from './windowShown';
 import { useAppMode } from './shell/appModeActions';
 import { useRailView } from './shell/railView';
-import { useFrame, useRightPanel } from './shell/rightPanelStore';
+import { frameNow, makeSplitRoom, subscribeFrame, useFrame, useRightPanel } from './shell/rightPanelStore';
 import { RightPanel } from './shell/RightPanel';
 import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
@@ -221,7 +221,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   });
   // Open editor tabs follow files an agent (or anything else) changed on disk.
   bootStep(watchFilesOnDisk);
-  bootStep(initSplitView);
+  bootStep(() => initSplitView({ surface: () => frameNow().surface, makeRoom: makeSplitRoom, subscribe: subscribeFrame }));
   // Files opened from Explorer / Finder ("Open with unimux"): the ones that waited for this window, then every later one.
   bootStep(initOpenFromOs);
   // 1.2.8: the unimux tools for agents: their dialogs first, then the window says it runs their window actions.

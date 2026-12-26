@@ -3,6 +3,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useFileZoom } from '../fileZoom';
+import { ROW_H } from '../theme/tokens';
 import { DATA_FIND_LIMIT, lineWindow, type ItemMatch } from '../../../shared/findItems';
 import { ItemText, revealMarkHorizontally, rowScrollTop, useFileFinder, useItemFind } from './itemFind';
 import type { FileFinder } from './MarkdownPreview';
@@ -10,7 +11,8 @@ import './file-workspace.css';
 import './fileViews.css';
 import './findWidget.css';
 
-const BASE_ROW = 20;
+/** A line of text; a row of a table is as high as one of a database (ROW_H). */
+const TEXT_ROW = 20;
 const OVERSCAN = 20;
 /** Characters of one line the large file view draws. */
 const LINE_CHARS = 2000;
@@ -21,7 +23,7 @@ const LINE_CHARS = 2000;
  */
 export const DataTable = memo(function DataTable({ columns, types, rows, note, finder }: { columns: string[]; types?: string[]; rows: (string | null)[][]; note?: string; finder?: FileFinder }) {
   const { tr } = useI18n();
-  const ROW_HEIGHT = Math.round(BASE_ROW * useFileZoom());
+  const ROW_HEIGHT = Math.round(ROW_H * useFileZoom());
   const scroller = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -116,7 +118,7 @@ export function ImageView({ src, name, size }: { src: string; name: string; size
 
 /** Plain text with a line-number gutter, windowed by fixed-height rows (no wrapping). Find searches every line that was read. */
 export function LargeTextView({ text, notice, finder }: { text: string; notice: string; finder?: FileFinder }) {
-  const ROW_HEIGHT = Math.round(BASE_ROW * useFileZoom());
+  const ROW_HEIGHT = Math.round(TEXT_ROW * useFileZoom());
   const lines = useMemo(() => text.split('\n'), [text]);
   const scroller = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);

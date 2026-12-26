@@ -52,7 +52,7 @@ async fn run(git: &Arc<Git>, channel: GitChannel, dir: &str, request: &GitReques
         (GitChannel::Diff, GitRequest::Diff(req)) => json(git.diff(dir, req).await?),
         (GitChannel::Branches, GitRequest::Base(_)) => json(git.branches(dir).await?),
         (GitChannel::Fetch, GitRequest::Mutation(req)) => json(git.fetch(dir, &req.request_id, scope).await?),
-        (GitChannel::Pull, GitRequest::Mutation(req)) => json(git.pull(dir, &req.request_id, scope).await?),
+        (GitChannel::Pull, GitRequest::Mutation(req)) => json(git.pull(dir, &req.request_id, scope, req.merge).await?),
         (GitChannel::Push, GitRequest::Push(req)) => json(git.push(dir, req, scope).await?),
         (GitChannel::Stage, GitRequest::Paths(req)) => json(git.stage(dir, req, scope).await?),
         (GitChannel::Unstage, GitRequest::Paths(req)) => json(git.unstage(dir, req, scope).await?),

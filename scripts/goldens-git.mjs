@@ -100,6 +100,7 @@ export function gitSharedRows(git) {
     ['push', { requestId: 'req-12345678', remote: 'origin', branch: 'main', urlId: 'abcdef0123456789' }], ['commit', { requestId: 'req-12345678', message: 'Dodaj ✓\n\nbody' }],
     ['checkout', { requestId: 'req-12345678', branch: 'origin/x', remote: true }], ['status', null], ['status', 'x'], ['status', []], ['status', 5],
     ['trustGrant', { requestId: 'req-12345678', trusted: true, state: 'trusted' }], ['trust', { trusted: true }], ['trust', { cached: true }],
+    ['pull', { requestId: 'req-12345678', merge: true }], ['pull', { requestId: 'req-12345678', merge: false }], ['pull', { requestId: 'req-12345678', merge: 'yes' }], ['fetch', { requestId: 'req-12345678', merge: true }],
     ['stage', { requestId: 'req-12345678', paths: new Array(2000).fill('a') }], ['stage', { requestId: 'req-12345678', paths: new Array(2001).fill('a') }],
     ['commit', { requestId: 'req-12345678', message: 'a'.repeat(20_000) }], ['commit', { requestId: 'req-12345678', message: 'a'.repeat(20_001) }],
   ];

@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import { setDbPins } from '../db/pins';
 import { dbErrorText, type DbConnection, type DbErrorCode, type DbPortMessage, type DbPrompt, type DbResult, type DbSessionState } from '../../../shared/db';
-import type { RedisData, RedisPubSubMessage, RedisPubSubState } from '../../../shared/dbRedis';
+import type { RedisPubSubMessage, RedisPubSubState } from '../../../shared/dbRedis';
 import { appendMessages, capMessages, redisTabId, type RedisPubSubRow, type RedisTabRef, type RedisTabView } from '../../../shared/redisView';
 import { activateFile, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
@@ -78,26 +78,26 @@ export const refOf = (tabId: string): RedisTabRef | undefined => docOf(tabId)?.r
 
 export function viewLabel(view: RedisTabView): string {
   switch (view) {
-    case 'keys': return tr('Przeglądarka kluczy');
+    case 'keys': return tr('Klucze');
     case 'console': return tr('Konsola');
     case 'pubsub': return tr('Pub/Sub');
     case 'info': return tr('Serwer');
   }
 }
 
-/** Where a destructive action runs, for its confirmation: "local redis · DB 3". */
+/** Where a destructive action runs, for its confirmation: "local redis · db3". */
 export function whereText(tabId: string): string {
   const ref = refOf(tabId);
   const c = ref ? connectionOf(ref.connectionId) : undefined;
-  return ref && c ? `${c.name} · DB ${ref.db}` : '';
+  return ref && c ? `${c.name} · db${ref.db}` : '';
 }
 
-/** What the "all tabs" menu and the tooltip show: "local redis · Konsola · DB 0". */
-const tabPath = (c: DbConnection, view: RedisTabView, db: number): string => `${c.name} · ${viewLabel(view)} · DB ${db}`;
+/** What the "all tabs" menu and the tooltip show: "local redis · Konsola · db0". */
+const tabPath = (c: DbConnection, view: RedisTabView, db: number): string => `${c.name} · ${viewLabel(view)} · db${db}`;
 
 /**
- * Opens a Redis view of a saved connection in a tab of the top strip. The key browser opens one tab per DB (the same DB again
- * focuses it); the console, Pub/Sub and server views open once per connection. Returns the tab id (null: no such connection).
+ * Opens a Redis view of a saved connection in a tab of the top strip. The keys and the console belong to a DB: each opens once
+ * per DB (the same DB again focuses it). Pub/Sub and the server open once per connection. Returns the tab id (null: no such connection).
  */
 export function openRedisTab(connectionId: string, view: RedisTabView, db?: number): string | null {
   const c = connectionOf(connectionId);
@@ -105,7 +105,8 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
   const index = db ?? c.dbIndex ?? 0;
   // 1.0.8: a detached window shows its one tab: another view opens in the main window.
   if (detachedId !== null) { window.mc.detach.openInMain({ kind: 'redis', connectionId, view, db: index }); return null; }
-  const existing = useFileStore.getState().documents.find((d) => d.redis && d.redis.connectionId === connectionId && d.redis.view === view && (view !== 'keys' || d.redis.db === index));
+  const isOfDb = view === 'keys' || view === 'console';
+  const existing = useFileStore.getState().documents.find((d) => d.redis && d.redis.connectionId === connectionId && d.redis.view === view && (!isOfDb || d.redis.db === index));
   setUi({ settingsActive: false });
   leaveMainViews();
   if (existing) { activateFile(existing.id); return existing.id; }
@@ -118,13 +119,6 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
   return id;
 }
 
-/** A key the "Bazy danych" tree asked a key browser tab to show (taken by the browser when it is on screen). */
-export const useKeyFocus = create<Record<string, RedisData>>(() => ({}));
-export function focusRedisKey(tabId: string, key: RedisData): void { useKeyFocus.setState({ [tabId]: key }); }
-export function takeKeyFocus(tabId: string): void {
-  useKeyFocus.setState((st) => { const next = { ...st }; delete next[tabId]; return next; }, true);
-}
-
 /** The tab now shows another DB (SELECT in the console). */
 export function setTabDb(tabId: string, db: number): void {
   const doc = docOf(tabId);
@@ -132,15 +126,6 @@ export function setTabDb(tabId: string, db: number): void {
   if (!doc?.redis || !c || doc.redis.db === db) return;
   const redis = { ...doc.redis, db };
   useFileStore.setState((s) => ({ documents: s.documents.map((d) => (d.id === tabId ? { ...d, redis, relativePath: tabPath(c, redis.view, db) } : d)) }));
-}
-
-/**
- * The key browser moves to another DB: it leaves the session of the old DB (shared ones stay with their other tabs) and the next
- * operation takes the session of the new DB (shared, or a new login).
- */
-export function moveTabToDb(tabId: string, db: number): void {
-  setTabDb(tabId, db);
-  releaseTab(tabId);
 }
 
 // ── per-tab state of the view modules ───────────────────────────────────────
@@ -457,7 +442,8 @@ export function reopenRedisTab(ref: RedisTabRef, name: string, relativePath: str
   initRedis();
   const id = redisTabId(ref);
   if (!docOf(id)) {
-    const doc: FileDocument = { id, projectId: '', relativePath, name, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false, redis: ref };
+    const c = connectionOf(ref.connectionId);
+    const doc: FileDocument = { id, projectId: '', relativePath: c ? tabPath(c, ref.view, ref.db) : relativePath, name, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false, redis: ref };
     useFileStore.setState((s) => ({ documents: [...s.documents, doc] }));
   }
   activateFile(id);

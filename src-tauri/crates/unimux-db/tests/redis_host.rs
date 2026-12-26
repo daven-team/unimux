@@ -163,6 +163,10 @@ async fn serve(mut sock: tokio::net::TcpStream, log: Arc<Mutex<Vec<String>>>, da
                         }
                         _ => b"-ERR DB index is out of range\r\n".to_vec(),
                     },
+                    // a server that keeps its counts to itself (ACL)
+                    "info" if s(1) == "keyspace" && d.keys.contains_key(&(0, b"no-info".to_vec())) => {
+                        b"-NOPERM this user has no permissions to run the 'info' command\r\n".to_vec()
+                    }
                     "info" if s(1) == "keyspace" => bulk(b"# Keyspace\r\ndb0:keys=4,expires=0,avg_ttl=0\r\n"),
                     "info" => bulk(b"# Server\r\nredis_version:7.2.9\r\n"),
                     "config" => arr(vec![bulk(b"databases"), bulk(b"16")]),
@@ -342,6 +346,10 @@ async fn connects_with_the_1_1_4_sequence_and_reconnects_with_the_ioredis_handsh
 
     let list = h.ok(ID, json!({ "kind": "databases" })).await;
     assert_eq!(list, json!({ "count": 16, "current": 3, "dbs": [{ "index": 0, "keys": 4, "expires": 0, "avgTtlMs": 0 }] }));
+    // Which DBs hold keys stays unknown when INFO is refused: that is not a server without keys.
+    s.set(0, b"no-info", Val::Str(b"1".to_vec()));
+    assert_eq!(h.ok(ID, json!({ "kind": "databases" })).await, json!({ "count": 16, "current": 3, "dbs": null }));
+    s.data.lock().keys.clear();
     assert_eq!(h.ok(ID, json!({ "kind": "select", "index": 2 })).await, json!(2));
     assert!(h.main.lock().iter().any(|m| *m == json!({ "t": "dbDatabase", "id": ID, "database": "2" })));
     let r = h.op(ID, json!({ "kind": "select", "index": 99 })).await;

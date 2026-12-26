@@ -1,5 +1,7 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { clampSplitRatio, rememberSplitFile, splitEndsAfterClose, splitSides, SPLIT_DEFAULT_RATIO, type SplitSides } from '../../shared/splitView';
+import type { MainSurface } from '../../shared/mainSurface';
 import { activateFile, useFileStore } from './files';
 import { getAppMode, useAppMode } from './shell/appModeActions';
 import { getS, useStore } from './store';
@@ -39,9 +41,14 @@ function sidesNow(): SplitSides {
   return splitSides({ on, activeFileId, projectId, recent: projectId ? recent[projectId] : undefined, documents });
 }
 
+/** The frame of the window (shell/rightPanelStore.ts), given at the start: this module is one of those it reads. */
+export interface SplitFrame { surface(): MainSurface; /** Puts away the panels the split has no room beside. */ makeRoom(): void; subscribe(listener: () => void): () => void }
+let frame: SplitFrame | null = null;
+
 let started = false;
 /** The tab in front is remembered for its project; a closed tab that leaves nothing beside the grid ends the split. */
-export function initSplitView(): void {
+export function initSplitView(of?: SplitFrame): void {
+  if (of) frame = of;
   if (started) return;
   started = true;
   useFileStore.subscribe(followFiles);
@@ -61,6 +68,7 @@ export function openBesideGrid(id?: string): void {
   initSplitView();
   useSplitStore.setState({ on: true });
   if (id && useFileStore.getState().activeFileId !== id) activateFile(id);
+  frame?.makeRoom();
 }
 
 /** Ends the split: the tab in front (if any) covers the grid again, as before. */
@@ -81,7 +89,7 @@ export function swapSplitSides(): void {
 
 /** The grid is hidden behind another view (Settings, a page, SFTP, a tab in front without the split): SSH prompts then announce themselves. */
 export function gridCovered(settingsActive: boolean, viewActive: boolean): boolean {
-  return settingsActive || viewActive || !sidesNow().grid;
+  return settingsActive || viewActive || !sidesNow().grid || frame?.surface() === 'file';
 }
 
 /** The tab on screen: the one in front, or in the split the one beside the grid. A string or null, so typing does not re-render. */
@@ -102,9 +110,23 @@ export function getShownFileId(): string | null {
   return splitSides({ on: on && getAppMode() === 'cli', activeFileId, projectId, recent: projectId ? recent[projectId] : undefined, documents }).fileId;
 }
 
+/** Both sides are on the screen. The split may be on without that: a panel opened later took the room of one of them. */
+const isSplitShown = (): boolean => (frame ? frame.surface() === 'split' : useSplitStore.getState().on);
+const followSplit = (listener: () => void): (() => void) => (frame ? frame.subscribe(listener) : useSplitStore.subscribe(listener));
+
+/** What the "..." of the file on screen offers: the grid beside it, and with both on screen the other order. Agent mode has no split. */
+export function useSplitItems(id: string | null): MenuItem[] {
+  const on = useSyncExternalStore(followSplit, isSplitShown);
+  if (useAppMode() !== 'cli' || !id) return [];
+  return [
+    { id: 'split-view', label: on ? tr('Zamknij widok obok') : tr('Otwórz obok siatki'), icon: 'split', onSelect: () => (on ? closeSplit() : openBesideGrid(id)) },
+    ...(on ? [{ id: 'split-swap', label: tr('Zamień strony'), onSelect: swapSplitSides }] : []),
+  ];
+}
+
 /** The tab menu items: the tab beside the grid, or, when this tab already is there, the split turned off and the sides swapped. */
 export function splitMenuItems(id: string): MenuItem[] {
-  const besideNow = useSplitStore.getState().on && sidesNow().fileId === id;
+  const besideNow = isSplitShown() && sidesNow().fileId === id;
   return besideNow
     ? [{ id: 'split-close', label: tr('Zamknij widok obok'), onSelect: closeSplit }, { id: 'split-swap', label: tr('Zamień strony'), onSelect: swapSplitSides }]
     : [{ id: 'split-open', label: tr('Otwórz obok siatki'), onSelect: () => openBesideGrid(id) }];

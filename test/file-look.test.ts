@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The file surfaces on the design system (1.3.0): the preview dialog, find and replace in a project, the notices and states of a
 // file tab, the brand colours of the marks.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -119,6 +120,44 @@ describe('a file tab', () => {
     expect([chosen() === before, !!tid('markdown-preview'), !!document.querySelector('.cm-content')]).toEqual([false, false, true]);
   });
 
+  it('has one head, where Save is only while there is something to save', async () => {
+    await tab({ relativePath: 'docs/a.md', markdownView: 'source' });
+    expect(document.querySelectorAll('.ui-work-head')).toHaveLength(1);
+    expect(tid('file-editor-toolbar')!.textContent).toContain('docs');
+    expect(tid('file-save')).toBeNull();
+    // The tab has the cross; the head has none.
+    expect([...tid('file-editor-toolbar')!.querySelectorAll('button')].filter((el) => /zamknij|close/i.test(el.getAttribute('aria-label') ?? ''))).toEqual([]);
+    await act(async () => { files.useFileStore.setState((st: any) => ({ documents: st.documents.map((d: any) => ({ ...d, text: '# Hey' })) })); });
+    expect([tid('file-save')!.dataset.action, tid('editor-save-status')!.dataset.state]).toEqual(['save', 'dirty']);
+    await act(async () => { files.useFileStore.setState((st: any) => ({ documents: st.documents.map((d: any) => ({ ...d, savedText: '# Hey' })) })); });
+    expect([tid('file-save'), tid('editor-save-status')!.dataset.state]).toEqual([null, undefined]);
+  });
+
+  it('gives a narrow head to the name and to Save: the views go into the menu and the way into the tooltip', async () => {
+    const { ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(373);
+    try {
+      await act(async () => { files.useFileStore.setState({ documents: [{ id: 'd', projectId: 'p', relativePath: 'docs/a.md', name: 'a.md', text: '# Hey', savedText: '# Hi', diskText: '# Hi', status: 'ready', saving: false, error: null, wrap: false }], activeFileId: 'd' }); });
+      mounted = await mount(h('div', null, h(ContextMenuHost), h(FileEditor)));
+      const head = tid('file-editor-toolbar')!.querySelector('h2')!;
+      expect([head.textContent, head.querySelector('[title]')!.getAttribute('title')!.endsWith('docs / a.md')]).toEqual(['a.md', true]);
+      expect([tid('markdown-view-toggle'), !!tid('file-save')]).toEqual([null, true]);
+      await click(tid('file-more')!);
+      const views = () => [...document.querySelectorAll('[data-action^="view-"]')];
+      expect(views().map((el) => [el.textContent, el.getAttribute('aria-checked')])).toEqual([['Preview', 'true'], ['Source', 'false']]);
+      await click(views()[1]);
+      expect(tid('markdown-preview')).toBeNull();
+    } finally { width.mockRestore(); }
+  });
+
+  it('keeps the rest in its menu', async () => {
+    const { ContextMenuHost } = await import(/* @vite-ignore */ `${base}ui/ContextMenu`);
+    await act(async () => { files.useFileStore.setState({ documents: [{ id: 'd', projectId: 'p', relativePath: 'a.ts', name: 'a.ts', text: 'x', savedText: 'x', diskText: 'x', status: 'ready', saving: false, error: null, wrap: false }], activeFileId: 'd' }); });
+    mounted = await mount(h('div', null, h(ContextMenuHost), h(FileEditor)));
+    await click(tid('file-more')!);
+    expect([...document.querySelectorAll('[role^="menuitem"]')].map((el) => el.getAttribute('data-action'))).toEqual(expect.arrayContaining(['wrap', 'split-view', 'open-editor', 'copy-path']));
+  });
+
   it('announces both conflicts as an alert, once, with the three choices', async () => {
     for (const diskConflict of ['changed', 'save']) {
       await tab({ diskConflict, text: '# Mine' });
@@ -128,6 +167,14 @@ describe('a file tab', () => {
       expect([tid('file-disk-conflict')!.dataset.state, tid('file-disk-conflict-actions')!.querySelectorAll('button').length]).toEqual([diskConflict, 3]);
       await mounted!.unmount();
     }
+  });
+
+  it('has rows of a table as high as the css draws them', async () => {
+    await tab({ relativePath: 'a.csv', name: 'a.csv', text: 'x,y\n1,2\n3,4' });
+    const { ROW_H } = await import(/* @vite-ignore */ `${base}theme/tokens`);
+    const rows = [...document.querySelectorAll<HTMLElement>('.data-row:not(.data-head)')];
+    expect(rows.map((el) => el.style.top)).toEqual(['0px', `${ROW_H}px`]);
+    expect(readFileSync('src/renderer/src/components/fileViews.css', 'utf8')).toMatch(/\.data-row \{[^}]*height: calc\(var\(--row-h\)/);
   });
 
   it('says why a binary file is not shown and offers what can be done', async () => {

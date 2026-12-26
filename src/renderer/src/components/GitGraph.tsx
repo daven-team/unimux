@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react';
 import type { GraphRow } from '../../../shared/git';
-import { CHART_SERIES } from '../theme/tokens';
+import { CHART_SERIES, ROW_H } from '../theme/tokens';
 
-/** The height of one history row in pixels: --control-h-sm, which .git-rows .git-commit in gitPanel.css uses. */
-export const GRAPH_ROW = 24;
+/** The height of one history row in pixels: --row-h, which .git-rows .git-commit in gitPanel.css uses. */
+export const GRAPH_ROW = ROW_H;
 const LANE = 11;
 const MAX_LANES = 6;
 
