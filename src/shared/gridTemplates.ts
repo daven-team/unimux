@@ -57,7 +57,8 @@ export function templateCell(cell: Cell, projectPath: string, platform: AppPlatf
   return {
     profileId: cell.profileId,
     worktree: !host && !!cell.worktree,
-    ...(cell.role && !host ? { role: cell.role } : {}),
+    // The place in a team that an agent started belongs to those cells only (a new cell with the role would coordinate the project).
+    ...(cell.role && !cell.team && !host ? { role: cell.role } : {}),
     ...(cell.model && !host ? { model: cell.model } : {}),
     ...(name ? { name } : {}),
     ...(cell.color ? { color: cell.color } : {}),

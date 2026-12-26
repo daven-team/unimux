@@ -5682,7 +5682,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -6748,7 +6748,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -7591,7 +7591,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -8411,7 +8411,7 @@
     }
    }
   ],
-  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. help {topic} explains the tools. More unimux tools (threads, skills, mcpServers, agents, dashboard, routines, workflows, waits) are behind unimux_more: search finds them, describe shows their fields, call runs them."
+  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team yet (no tasks or inbox). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. When the user asks to split work between agents, call create_grid once with a prompt for each: the user is asked, then you lead them and use team tools (wait_for, create_task, read_inbox and others) through unimux_more. help {topic} explains the tools. More unimux tools (threads, skills, mcpServers, agents, dashboard, routines, workflows, waits) are behind unimux_more: search finds them, describe shows their fields, call runs them."
  },
  "claude/agentSession": {
   "tools": [
@@ -9483,7 +9483,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -10191,7 +10191,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -10676,7 +10676,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -11138,7 +11138,7 @@
     }
    }
   ],
-  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. help {topic} explains the tools. More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them."
+  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team yet (no tasks or inbox). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. When the user asks to split work between agents, call create_grid once with a prompt for each: the user is asked, then you lead them and use team tools (wait_for, create_task, read_inbox and others) through unimux_more. help {topic} explains the tools. More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them."
  },
  "codex/agentSession": {
   "tools": [
@@ -11849,7 +11849,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -12557,7 +12557,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -13042,7 +13042,7 @@
    },
    {
     "name": "create_grid",
-    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+    "description": "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -13504,7 +13504,7 @@
     }
    }
   ],
-  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. help {topic} explains the tools. More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them."
+  "instructions": "Unimux: you are cell c1 \"Dev\" (member) in project Shop. You have no team yet (no tasks or inbox). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. When the user asks to split work between agents, call create_grid once with a prompt for each: the user is asked, then you lead them and use team tools (wait_for, create_task, read_inbox and others) through unimux_more. help {topic} explains the tools. More unimux tools (ssh, databases, git, files, threads, agents, skills, mcpServers and others) are behind unimux_more: search finds them, describe shows their fields, call runs them."
  },
  "acp/agentSession": {
   "tools": [

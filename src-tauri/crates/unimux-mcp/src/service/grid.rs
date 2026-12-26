@@ -8,6 +8,9 @@
 //! grid whose cells still run asks the same way. Cells may name an SSH host (`sshHostId`) and
 //! a folder inside the project (`dir`).
 //!
+//! 1.3.0: a cell without a role that starts agents with something to do in its own project leads them from then on
+//! ([`raise_to_lead`]): the user's yes to the agents is a yes to that too, and nothing else makes an agent a lead.
+//!
 //! 1.3.0: everything here is about terminal cells, so its checks look agents up in the grids only ([`Members::Cells`]); the
 //! service refuses a thread before it comes here ([`super::THREADS_NO_GRID`]).
 
@@ -21,11 +24,12 @@ use unimux_state::normalize::js::{self, truthy};
 use super::model::{self, id, list, text};
 use super::spawn_log::{self, SpawnOutcome, SpawnRecord};
 use super::{
-    AutomationService, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, Members, OUTSIDE_DIR, Restart, TEAM_NEEDS_CONFIRM, actor_in,
-    coordinator_in, fail, grid_in, project_in, put, role_in,
+    AutomationService, Book, CLOSE_NEEDS_CONFIRM, COORDINATOR_ONLY, LEAD_KEEPS_ITSELF, LEAD_KEEPS_LAUNCH, LEAD_NEEDS_CONFIRM,
+    LEADS_NOW, Members, OUTSIDE_DIR, Restart, STARTED_NEVER_LEADS, Stand, TEAM_NEEDS_CONFIRM, actor_in, coordinator_in, fail,
+    grid_in, leads_in, project_in, put,
 };
 use crate::apptools::confirm_on;
-use crate::automation::OpError;
+use crate::automation::{AppScope, OpError};
 use crate::catalog::Delegation;
 use crate::tools::BoxFuture;
 
@@ -149,14 +153,34 @@ pub(super) fn app_scope(a: &Value, actor: Option<&str>) -> bool {
 
 /// The user allowed what the service asked for (team cells, closing running cells).
 fn confirmed(a: &Value) -> bool {
-    a.get(APP_MARK).and_then(Value::as_str) == Some("confirmed")
+    a.get(APP_MARK).and_then(Value::as_str).is_some_and(|mark| mark != AppScope::Scope.mark())
 }
 
+/// The user allowed the caller to lead the agents of this call.
+fn may_lead(a: &Value) -> bool {
+    a.get(APP_MARK).and_then(Value::as_str) == Some(AppScope::ConfirmedLead.mark())
+}
+
+/// Makes the cell without a role `actor` the lead of the agents this edit starts. Only [`AutomationService::create_grid`] calls
+/// it, with the user's yes to those agents ([`may_lead`]). A cell that is no longer [`Stand::Free`] is refused.
+fn raise_to_lead(state: &mut Value, project: &str, actor: &str, now: i64) -> Result<(), String> {
+    if model::stand_in(state, actor) != Some(Stand::Free) {
+        return Err(LEAD_CHANGED.into());
+    }
+    model::update_cell(state, actor, &[("role", Some(json!("coordinator"))), (model::TEAM, Some(json!(actor)))]);
+    model::log(state, project, "role", "coordinator", Some(actor), now);
+    Ok(())
+}
+
+/// The caller became a lead, a worker or a coordinator while the user was asked, or while worktrees were made.
+const LEAD_CHANGED: &str =
+    "Your place in the team changed while the agents were being prepared, so nothing was started. Call it again.";
+
 /// Who may create, rename and close grids: the user, a coordinator, and with the app scope every agent cell. Ok(true) for
-/// the user and a coordinator (they lead: no confirmation, the coordinator's own delegation limit).
+/// the user and a coordinator (no confirmation, the coordinator's own delegation limit). A lead asks like every other cell.
 pub(super) fn grid_caller_in(state: &Value, actor: Option<&str>, scope: bool) -> Result<bool, OpError> {
     let Some(act) = actor else { return Ok(true) };
-    let lead = js::strict_eq(Some(&role_in(state, Members::Cells, act)?), Some(&json!("coordinator")));
+    let lead = model::stand_of(&actor_in(state, Members::Cells, act)?.cell) == Stand::Coordinator;
     if !lead && !scope {
         return fail(COORDINATOR_ONLY);
     }
@@ -204,8 +228,9 @@ fn is_team(cell: &Value) -> bool {
     truthy(cell.get("role")) || truthy(cell.get("prompt"))
 }
 
+/// The coordinator of the user, whom nobody is asked about.
 fn is_lead(state: &Value, actor: &str) -> bool {
-    model::find(state, actor).is_some_and(|(_, _, c)| text(&c, "role") == Some("coordinator"))
+    model::stand_in(state, actor) == Some(Stand::Coordinator)
 }
 
 /// 1.2.8 `grids restore` of the app tools: an archived grid with a coordinator cell is the user's or a coordinator's to
@@ -407,6 +432,16 @@ pub(super) fn preset_cells(state: &Value, project: &Value, cells: Vec<Value>) ->
     agent_cells(state, project, cells, true, true)
 }
 
+/// Whose agents a call makes.
+struct Team {
+    /// The lead they work for; None when nobody leads them (or a coordinator of the user does).
+    of: Option<String>,
+    /// What the caller was when the user was asked.
+    stand: Option<Stand>,
+    /// The caller becomes their lead with this call.
+    raised: bool,
+}
+
 impl AutomationService {
     /// createGrid: `a` is the parsed create_grid input, or add_agents' with `name: ''` and its `gridId`.
     pub(super) async fn create_grid(
@@ -440,7 +475,7 @@ impl AutomationService {
         if a.get("presetId").is_some() && a.get("cells").is_some() {
             return fail("Specify either cells or presetId.");
         }
-        let cells: Vec<Value> = match a.get("cells") {
+        let mut cells: Vec<Value> = match a.get("cells") {
             Some(c) => agent_cells(&state, &project, list_of(c), actor.is_some(), false)?,
             None => preset.map(|p| list(p, "cells").iter().map(|c| preset_cell(&state, c)).collect()).unwrap_or_default(),
         };
@@ -451,6 +486,22 @@ impl AutomationService {
         // A non-coordinator's cells (create_grid, add_agents, a preset it opens) never start a coordinator.
         if !lead && cells.iter().any(|c| text(c, "role") == Some("coordinator")) {
             return fail(NO_COORDINATOR_CELLS);
+        }
+        let team = cells.iter().filter(|c| is_team(c)).count();
+        let stand = actor.and_then(|act| model::stand_in(&state, act));
+        if team > 0 && stand == Some(Stand::Started) {
+            return fail(STARTED_NEVER_LEADS);
+        }
+        let own_project = match actor {
+            Some(act) => id(&actor_in(&state, Members::Cells, act)?.project) == pid,
+            None => false,
+        };
+        // Its agents work for it: whoever has something to do has a role, so that it can report.
+        let leads = team > 0 && own_project && matches!(stand, Some(Stand::Free | Stand::Lead));
+        if leads {
+            for cell in cells.iter_mut().filter(|cell| truthy(cell.get("prompt")) && !truthy(cell.get("role"))) {
+                cell["role"] = json!("worker");
+            }
         }
         let after_of =
             |i: usize| -> Vec<i64> { list(&cells[i], "after").iter().filter_map(Value::as_f64).map(|f| f as i64).collect() };
@@ -490,7 +541,6 @@ impl AutomationService {
         {
             return fail(refusal);
         }
-        let team = cells.iter().filter(|c| is_team(c)).count();
         // Held until the cells are recorded (or this call ends): the worktrees and the user's question take time.
         let slots = match actor.filter(|_| !lead && team > 0) {
             Some(act) => Some(self.reserve_team(&state, act, team, Vec::new())?),
@@ -504,15 +554,20 @@ impl AutomationService {
                 return fail(super::task_limit());
             }
             // The caller follows its tasks with get_tasks / wait_for, which see only its own project.
-            if let Some(act) = actor
-                && id(&actor_in(&state, Members::Cells, act)?.project) != pid
-            {
+            if actor.is_some() && !own_project {
                 return fail(
                     "Tracked tasks (cells with a role and a prompt) start only in your own project; leave out role or prompt in another project.",
                 );
             }
         }
         // Last, so the user is only asked about a grid that can be made.
+        let raised = leads && stand == Some(Stand::Free);
+        if raised && !may_lead(&a) {
+            return fail(LEAD_NEEDS_CONFIRM);
+        }
+        if !raised && may_lead(&a) {
+            return fail(LEAD_CHANGED);
+        }
         if !lead && team > 0 && confirm_on(&state) && !confirmed(&a) {
             return fail(TEAM_NEEDS_CONFIRM);
         }
@@ -521,6 +576,7 @@ impl AutomationService {
             Some(n) => n.to_string(),
             None => existing.as_ref().map_or_else(|| "undefined".into(), |(_, t)| js::to_string(t.get("name"))),
         };
+        let team = Team { of: actor.filter(|_| leads).map(str::to_string), stand, raised };
         let mut created: Vec<Value> = Vec::new();
         let result = self
             .create_grid_inner(
@@ -534,6 +590,7 @@ impl AutomationService {
                 &base_name,
                 new_tasks,
                 slots,
+                &team,
                 &mut created,
             )
             .await;
@@ -558,6 +615,7 @@ impl AutomationService {
         base_name: &str,
         new_tasks: usize,
         slots: Option<TeamSlots>,
+        team: &Team,
         created: &mut Vec<Value>,
     ) -> Result<Value, OpError> {
         let aborted = || signal.as_ref().is_some_and(CancellationToken::is_cancelled);
@@ -584,6 +642,9 @@ impl AutomationService {
             let mut spec = Map::new();
             spec.insert("profileId".into(), cell.get("profileId").cloned().unwrap_or(Value::Null));
             put(&mut spec, "role", cell.get("role").cloned());
+            // Who starts an agent with something to do is kept with it: it never leads a team of its own.
+            let started_by = team.of.as_deref().or(actor.filter(|_| !truthy(cell.get("role"))));
+            put(&mut spec, model::TEAM, started_by.filter(|_| is_team(cell)).map(|by| json!(by)));
             put(&mut spec, "name", cell.get("name").cloned());
             let color = cell
                 .get("color")
@@ -617,6 +678,9 @@ impl AutomationService {
             let e = |e: OpError| e.describe();
             let scope = app_scope(a, actor);
             grid_caller_in(s, actor, scope).map_err(e)?;
+            if actor.and_then(|act| model::stand_in(s, act)) != team.stand {
+                return Err(LEAD_CHANGED.into());
+            }
             let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
             validate_cells(s, cells).map_err(e)?;
             if model::paused(s) && actor.is_some() {
@@ -633,6 +697,9 @@ impl AutomationService {
                 if model::project_count(model::tasks(s), &pid) + new_tasks > model::PROJECT_ITEM_LIMIT {
                     return Err(super::task_limit());
                 }
+            }
+            if let Some(act) = actor.filter(|_| team.raised) {
+                raise_to_lead(s, &pid, act, now)?;
             }
             let grid: Value = if let Some(existing) = existing {
                 let current = list(&latest, "tabs").iter().find(|t| t.get("id") == existing.get("id"));
@@ -775,6 +842,9 @@ impl AutomationService {
         }
         if !unavailable.is_empty() {
             out.insert("unavailable".into(), Value::Array(unavailable));
+        }
+        if team.raised {
+            out.insert("note".into(), json!(LEADS_NOW));
         }
         Ok(Value::Object(out))
     }
@@ -963,6 +1033,30 @@ impl AutomationService {
         })
     }
 
+    /// The agents that count against Settings > Agents "most agents at once" of the cells that are no coordinator: the running
+    /// ones that they started, also in an earlier run of the app, and those that hold an open task of theirs.
+    fn busy_agents(&self, book: &Book, state: &Value, actor: &str) -> HashSet<String> {
+        let mut starters: HashSet<String> = book.created_by.keys().cloned().collect();
+        starters.insert(actor.to_string());
+        let started = book.created_by.values().flatten().filter(|c| model::find(state, c).is_some()).cloned();
+        let mut busy: HashSet<String> = started.collect();
+        let grids = list(state, "projects").iter().flat_map(|p| list(p, "tabs"));
+        for (cell, team) in grids.flat_map(|t| list(t, "cells")).filter_map(|c| Some((id(c), model::team_of(c)?))) {
+            starters.insert(team.to_string());
+            if cell != team {
+                busy.insert(cell.to_string());
+            }
+        }
+        busy.retain(|cell| self.runs(cell));
+        for t in model::tasks(state) {
+            let (cell, from) = (text(t, "cellId").unwrap_or_default(), text(t, "fromCellId").unwrap_or_default());
+            if starters.contains(from) && cell != from && !model::is_closed(t) {
+                busy.insert(cell.to_string());
+            }
+        }
+        busy
+    }
+
     /// 1.2.8: Settings > Agents "most agents at once" for `new` team cells of a non-coordinator, counted over every cell
     /// without the coordinator role together (one agent cannot multiply the limit by asking another to start more): the
     /// team cells they started that still run, the agents holding open tasks from them and the slots other calls hold, plus
@@ -970,21 +1064,14 @@ impl AutomationService {
     fn reserve_team(&self, state: &Value, actor: &str, new: usize, cells: Vec<String>) -> Result<TeamSlots, OpError> {
         let limit = Delegation::of_state(state).max_agents as usize;
         let mut book = self.book.lock();
-        let mut starters: HashSet<&str> = book.created_by.keys().map(String::as_str).collect();
-        starters.insert(actor);
-        let mut busy: HashSet<String> =
-            book.created_by.values().flatten().filter(|c| model::find(state, c).is_some() && self.runs(c)).cloned().collect();
-        for t in model::tasks(state) {
-            let (cell, from) = (text(t, "cellId").unwrap_or_default(), text(t, "fromCellId").unwrap_or_default());
-            if starters.contains(from) && cell != from && !model::is_closed(t) {
-                busy.insert(cell.to_string());
-            }
-        }
+        let busy = self.busy_agents(&book, state, actor);
+        // An agent that starts again holds its place already when it has a task.
+        let new = new.saturating_sub(cells.iter().filter(|cell| busy.contains(*cell)).count());
         let held: usize = book.team_slots.values().sum();
         if busy.len() + held + new > limit {
             let starting = if held > 0 { format!(" and {held} more are being started") } else { String::new() };
             return fail(format!(
-                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Advanced). {} started by agents without the coordinator role still run{starting}; close a grid (close_grid) or start fewer.",
+                "Agent limit: at most {limit} agents at once (the user's setting in Settings > Advanced). {} started by agents still run{starting}; close a grid (close_grid) or start fewer.",
                 busy.len()
             ));
         }
@@ -999,9 +1086,16 @@ impl AutomationService {
         let state = self.state.get();
         let cell = js::to_string(a.get("cellId"));
         if actor.is_some_and(|act| act != cell) {
-            coordinator_in(&state, Members::Cells, actor)?;
+            leads_in(&state, Members::Cells, actor, &cell, None)?;
         }
         let restart = a["restart"] == json!(true);
+        let is_lead = actor.is_some_and(|act| model::stand_in(&state, act) == Some(Stand::Lead));
+        if is_lead && (a.get("profileId").is_some() || a.get("model").is_some()) {
+            return fail(LEAD_KEEPS_LAUNCH);
+        }
+        if is_lead && restart && actor == Some(cell.as_str()) {
+            return fail(LEAD_KEEPS_ITSELF);
+        }
         // Launch settings decide what an agent may run: a worker must not change its own profile or model, or restart itself.
         if actor.is_some() && (a.get("profileId").is_some() || a.get("model").is_some() || restart) {
             coordinator_in(&state, Members::Cells, actor)?;
@@ -1083,6 +1177,11 @@ impl AutomationService {
                     "Only team agents (with a role) can be started again through MCP; ask the user to restart the cell.".into(),
                 );
             } else {
+                // Held until it runs: the limit counts it like a new one.
+                let _slot = match actor.filter(|_| is_lead) {
+                    Some(act) => Some(self.reserve_team(&state, act, 1, vec![cell.clone()])?),
+                    None => None,
+                };
                 match self.deps.start_agent(&cell) {
                     None => {
                         reason = Some("Starting an exited agent is unavailable here; ask the user to restart the cell.".into())

@@ -36,10 +36,10 @@ use unimux_mcp::apptools::registry::{
     SNIPPET_SENDS_ITSELF, SPAWN_HIGHER_PERMISSION, SPAWN_OTHER_PROJECT, SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
-use unimux_mcp::automation::role_in_state;
+use unimux_mcp::service::model::{Stand, stand_in};
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
 use unimux_mcp::service::{archived_team, restore_refusal, told_to};
-use unimux_mcp::{AppCall, ConfirmText, OpError, Role};
+use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::normalize_address;
 
 use super::AppBridge;
@@ -400,7 +400,7 @@ fn clip_name(text: &str) -> String {
 /// the name of one that sends itself, which the user would then start for another.
 fn overwrite_question(state: &Value, call: &AppCall) -> Option<ConfirmText> {
     let prompt = list(state, "snippets").iter().find(|i| s(i, "id") == s(&call.args, "itemId"))?;
-    if role_in_state(state, &call.cell) == Some(Role::Coordinator) {
+    if stand_in(state, &call.cell) == Some(Stand::Coordinator) {
         return None;
     }
     let given = |key: &str| call.args.get(key).and_then(Value::as_str);
@@ -941,6 +941,12 @@ mod tests {
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         run(update(json!({ "itemId": "s1", "text": "by the lead" }))).await;
         assert_eq!(asked(), 3);
+        // One that leads only the agents the user said yes to is asked about like every other cell.
+        let state = json!({ "projects": [{ "id": "p", "tabs": [{ "id": "g", "cells": [
+            { "id": "plain", "profileId": "claude", "role": "coordinator", "team": "plain" }] }] }],
+            "snippets": [{ "id": "s1", "name": "Review", "text": "old" }] });
+        let by_a_lead = call("library", "update", json!({ "itemId": "s1", "text": "by the lead" }));
+        assert_eq!(overwrite_question(&state, &by_a_lead).unwrap().action_key, CONFIRM_SNIPPET_OVERWRITE);
         // The user starts a prompt that sends itself by its name, so another name is asked about with the text.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = Value::Null);
         let renaming = update(json!({ "itemId": "s1", "name": "Deploy" }));

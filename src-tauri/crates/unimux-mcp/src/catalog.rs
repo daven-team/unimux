@@ -506,7 +506,7 @@ fn app_grid_definitions() -> Vec<Value> {
         tool(
             "create_grid",
             ASK,
-            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; without the coordinator role the user is asked first, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
+            "Open a grid in ONE call: plain cells (an agent without role or prompt, a shell, an SSH host) or a team. Cells with role or prompt spend usage: follow your delegation rules; unless you are the coordinator, the user is asked first and you then lead those in your project, Settings > Agents limits how many run and no cell may be a coordinator. name + cells (or presetId); gridId appends; projectId targets another project. role makes prompt a tracked task (own project only); count repeats; after chains tasks. Returns cellIds, tasks {cellId:taskId} for wait_for. Max 20 cells. help grids.",
             obj(
                 vec![
                     ("name", str_(Some("new grid name"))),
@@ -581,7 +581,7 @@ pub fn app_grid_tools() -> &'static [Value] {
 /// The delegation settings of Settings > Agenci (shared/delegation.ts), normalized.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Delegation {
-    /// `ask` or `auto`.
+    /// `ask` or `auto`; [`Self::BY_CONSENT`] for a cell that leads only the agents the user said yes to.
     pub mode: String,
     /// 1..=20 (a JS number: `Math.round` of the saved value).
     pub max_agents: f64,
@@ -594,6 +594,17 @@ impl Default for Delegation {
 }
 
 impl Delegation {
+    pub const BY_CONSENT: &'static str = "byConsent";
+
+    /// The settings as they hold for this cell.
+    pub fn of_cell(state: &Value, cell: &str) -> Self {
+        let own = Self::of_state(state);
+        match crate::service::model::is_lead_by_consent(state, cell) {
+            true => Self { mode: Self::BY_CONSENT.into(), ..own },
+            false => own,
+        }
+    }
+
     /// delegationOf(state): normalizeDelegation(state.settings.delegation).
     pub fn of_state(state: &Value) -> Self {
         let raw = state.get("settings").and_then(|s| s.get("delegation"));
@@ -608,6 +619,9 @@ fn number_text(n: f64) -> String {
 
 /// roleNote.coordinator of the MCP server instructions, per mode (coordinatorRoleNote).
 pub fn coordinator_role_note(d: &Delegation) -> String {
+    if d.mode == Delegation::BY_CONSENT {
+        return LEAD_NOTE.to_string();
+    }
     let base = "You are a coordinator: you may assign tasks (create_task), add agents/grids and edit peers. ";
     if d.mode == "ask" {
         return format!(
@@ -623,7 +637,13 @@ pub fn coordinator_role_note(d: &Delegation) -> String {
 const WORKER_NOTE: &str = "You are a worker: you see your own tasks and inbox. Loop: read_inbox, update_task in_progress, work, update_task completed (summary, files, tests) or blocked (blockedReason).";
 
 /// What a cell without a team role is told (1.2.8): the app tools, never the coordinator's delegation rules.
-pub const MEMBER_NOTE: &str = "You have no team role (no tasks, inbox or team tools). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for.";
+pub const MEMBER_NOTE: &str = "You have no team yet (no tasks or inbox). You have unimux app tools: use them when the user asks you to manage unimux itself (projects, grids, SSH, databases, git, notes, snippets, files). They act like the user's own clicks; unimux asks the user before removing, pushing or writing to servers, and never passes passwords or keys through MCP. Never start agents the user did not ask for. When the user asks to split work between agents, call create_grid once with a prompt for each: the user is asked, then you lead them and use team tools (wait_for, create_task, read_inbox and others) through unimux_more.";
+
+/// What a cell is told whose agent leads others because the user said yes to them ([`Delegation::of_cell`]).
+const LEAD_NOTE: &str = "You lead the agents you started: give them tasks (create_task), follow them (wait_for), write to them (send_message). create_grid with gridId adds agents and asks the user each time. Start agents only when the user asked to split the work.";
+
+/// Beside the help on teams for a cell without a role and for a lead.
+pub const LEAD_HELP: &str = "In your own project a cell with a prompt needs no role: the prompt becomes its tracked task, the user is asked once for the whole call, and from then on you lead those agents. Team tools that are not in your list run through unimux_more {action:\"call\", name:\"wait_for\", arguments:{taskIds}}.";
 
 /// Who the instructions are for: the cell, its name and its project's name as the state holds them (any JSON value).
 pub struct Who<'a> {

@@ -18,6 +18,8 @@ mod wait;
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
+mod lead_tests;
+#[cfg(test)]
 mod missing_cli_tests;
 #[cfg(test)]
 mod snippets_tests;
@@ -43,7 +45,7 @@ use crate::js::Obj;
 use crate::schemas;
 use crate::tools::BoxFuture;
 pub use grid::{NO_COORDINATOR_RESTORE, TeamSlots, archived_team, restore_refusal, told_to};
-use model::{TaskIndex, id, is_closed, list, text};
+use model::{Stand, TaskIndex, id, is_closed, list, text};
 pub use status::{Report, StatusMap};
 
 /// Milliseconds since the epoch (`Date.now()`), injectable for tests.
@@ -157,9 +159,18 @@ const NOT_A_THREAD: &str = "This agent is not an Agent-mode thread that can take
 
 const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
 const TARGET: &str = "Target must be an active agent cell with MCP enabled: see list_agents for cell IDs.";
-const COORDINATOR_ONLY: &str = "This operation requires the coordinator role: ask your coordinator (send_message) instead.";
-pub(crate) const TEAM_ROLE_ONLY: &str =
-    "This needs a team role (worker or coordinator); this cell has none. The user can give it one in the cell's role menu.";
+const COORDINATOR_ONLY: &str = "Only the agent that leads a team does this: ask yours with send_message.";
+pub(crate) const TEAM_ROLE_ONLY: &str = "You have no agents to work with yet. When the user wants the work split between agents, start them with create_grid and a prompt for each cell: the user is asked once, then you lead them.";
+/// 1.3.0: the answer to an agent that another one started and that asks for agents of its own.
+pub(crate) const STARTED_NEVER_LEADS: &str = "Another agent started you, so you lead no agents of your own. Tell that agent what is missing, or tell the user, who can ask for them in a cell that no agent started.";
+/// 1.3.0: a lead changes nothing of its agents that decides what they may do.
+const LEAD_KEEPS_LAUNCH: &str =
+    "The profile and the model of an agent are the user's to change. Start an agent with another profile through create_grid.";
+const LEAD_KEEPS_ITSELF: &str = "You cannot restart yourself: ask the user to restart the cell.";
+const LEAD_SAVES_NO_PRESET: &str =
+    "Leading agents does not include saving templates: ask the user to save the grid as a template.";
+/// 1.3.0: what the lead of new agents reads once.
+const LEADS_NOW: &str = "You lead these agents now. Your team tools run through unimux_more {action:\"call\", name, arguments}: wait_for {taskIds}, create_task, send_message, get_tasks, update_task, list_agents, read_inbox, update_agent. describe shows their fields.";
 pub const PAUSED: &str = "Automation is paused by the user.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
@@ -185,6 +196,9 @@ const CELL_OPS: [&str; 5] = ["create_grid", "add_agents", "update_grid", "close_
 /// the user and calls again (see [`grid`]).
 pub(crate) const TEAM_NEEDS_CONFIRM: &str =
     "Starting agents (cells with a role or a prompt) needs the user's OK in the unimux window; nothing was created.";
+/// 1.3.0: the same when the caller will lead the agents: the question says so, and it is asked whatever the settings say.
+pub(crate) const LEAD_NEEDS_CONFIRM: &str =
+    "Starting agents that you will lead needs the user's OK in the unimux window; nothing was created. Call it again.";
 /// The same for closing a grid whose cells still run (agents, shells, SSH sessions).
 pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
     "Closing a grid whose cells still run (agents, terminals, SSH) needs the user's OK in the unimux window; nothing was closed.";
@@ -302,13 +316,41 @@ pub(crate) fn project_in(state: &Value, members: Members, project: Option<&str>,
     }
 }
 
-/// AutomationService.target: an agent cell with MCP (or a team thread) in the actor's project.
+/// What a cell without a role hears when it uses a tool of a team.
+pub(crate) fn no_team(cell: &Value) -> &'static str {
+    if model::stand_of(cell) == Stand::Started { STARTED_NEVER_LEADS } else { TEAM_ROLE_ONLY }
+}
+
+/// 1.3.0: whether both belong to the same team, or both to none: the agents that an agent leads with the user's yes and those
+/// of the project's coordinators have nothing to do with each other. The user reaches everybody.
+fn same_team(state: &Value, actor: Option<&str>, cell: &Value) -> bool {
+    let team = |act: &str| model::find(state, act).and_then(|(_, _, own)| model::team_of(&own).map(str::to_string));
+    actor.is_none_or(|act| team(act).as_deref() == model::team_of(cell))
+}
+
+/// 1.3.0: [`coordinator_in`] for what `actor` does to the agent `agent` or its task `task`. A lead has only its own agents, and
+/// the tasks it gave when their agent is gone.
+fn leads_in(state: &Value, members: Members, actor: Option<&str>, agent: &str, task: Option<&Value>) -> Result<(), OpError> {
+    coordinator_in(state, members, actor)?;
+    let own = match members.find(state, agent) {
+        Some(found) => same_team(state, actor, &found.cell),
+        None => actor.is_none_or(|act| {
+            model::stand_in(state, act) != Some(Stand::Lead) || task.and_then(|t| text(t, "fromCellId")) == actor
+        }),
+    };
+    if own { Ok(()) } else { fail(TARGET) }
+}
+
+/// AutomationService.target: an agent cell with MCP (or a team thread) in the actor's project and of its team.
 pub(crate) fn target_in(state: &Value, members: Members, cell: &str, actor: Option<&str>) -> Result<Found, OpError> {
     let Some(found) = members.find(state, cell) else { return fail(TARGET) };
     if !truthy(found.cell.get("role")) || !found.is_agent(state) {
         return fail(TARGET);
     }
     project_in(state, members, Some(found.project_id()), actor)?;
+    if !same_team(state, actor, &found.cell) {
+        return fail(TARGET);
+    }
     Ok(found)
 }
 
@@ -593,7 +635,7 @@ impl AutomationService {
         if let Some(scope) = scope.filter(|_| actor.is_some() && GRID_OPS.contains(&op.as_str()))
             && let Some(m) = a.as_object_mut()
         {
-            m.insert(grid::APP_MARK.into(), json!(if scope == AppScope::Confirmed { "confirmed" } else { "scope" }));
+            m.insert(grid::APP_MARK.into(), json!(scope.mark()));
         }
         let actor = actor.as_deref();
         let state = self.state.get();
@@ -607,7 +649,7 @@ impl AutomationService {
             }
             let app_grid = GRID_OPS.contains(&op.as_str()) && a.get(grid::APP_MARK).is_some();
             if !truthy(found.cell.get("role")) && !MEMBER_OPS.contains(&op.as_str()) && !app_grid {
-                return fail(TEAM_ROLE_ONLY);
+                return fail(no_team(&found.cell));
             }
         }
         if model::paused(&state)
@@ -712,7 +754,7 @@ impl AutomationService {
             }
             "list_agents" => {
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
-                Ok(Value::Array(self.list_agents(&state, &project, now)))
+                Ok(Value::Array(self.list_agents(&state, &project, actor, now)))
             }
             "list_library" => {
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
@@ -878,6 +920,9 @@ impl AutomationService {
             }
             "save_preset" => {
                 coordinator_in(&state, self.members(), actor)?;
+                if actor.and_then(|act| model::stand_in(&state, act)) == Some(Stand::Lead) {
+                    return fail(LEAD_SAVES_NO_PRESET);
+                }
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
                 let existing =
@@ -966,13 +1011,13 @@ impl AutomationService {
             "get_tasks" => {
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project);
-                let coordinator = match actor {
-                    Some(act) => js::strict_eq(Some(&role_in(&state, self.members(), act)?), Some(&json!("coordinator"))),
-                    None => true,
-                };
                 let all = model::tasks(&state);
                 let index = TaskIndex::new(all);
                 let ids = a.get("ids").and_then(Value::as_array);
+                if let Some(act) = actor {
+                    actor_in(&state, self.members(), act)?;
+                }
+                let sees = |t: &Value| actor.is_none_or(|act| self.sees_task(&state, act, t));
                 let rows: Vec<Value> = all
                     .iter()
                     .filter(|t| {
@@ -980,7 +1025,7 @@ impl AutomationService {
                             && a.get("cellId").is_none_or(|c| t.get("cellId") == Some(c))
                             && ids.is_none_or(|ids| t.get("id").is_some_and(|i| ids.contains(i)))
                             && a.get("status").is_none_or(|st| t.get("status") == Some(st))
-                            && (coordinator || text(t, "cellId") == actor)
+                            && sees(t)
                     })
                     .map(|t| index.listed(t))
                     .filter(|t| a["readyOnly"] != json!(true) || t["ready"] == json!(true))
@@ -1077,7 +1122,8 @@ impl AutomationService {
                 }
                 let detail = role.as_str().unwrap_or("disabled").to_string();
                 self.edit(false, |s| {
-                    model::update_cell(s, &cell, &[("role", (!role.is_null()).then(|| role.clone()))]);
+                    // What the user chooses replaces what an agent was allowed once.
+                    model::update_cell(s, &cell, &[("role", (!role.is_null()).then(|| role.clone())), (model::TEAM, None)]);
                     model::log(s, id(&project), "role", &detail, Some(&cell), now);
                     Ok(())
                 })?;
@@ -1136,11 +1182,22 @@ impl AutomationService {
         }
     }
 
-    fn list_agents(&self, state: &Value, project: &Value, now: i64) -> Vec<Value> {
+    /// Whether `actor` may read the task: its own, a coordinator every one of the project, a lead those of its team.
+    pub(super) fn sees_task(&self, state: &Value, actor: &str, task: &Value) -> bool {
+        let agent = text(task, "cellId").unwrap_or_default();
+        agent == actor || leads_in(state, self.members(), Some(actor), agent, Some(task)).is_ok()
+    }
+
+    /// The project's agents. An agent does not see those of a team it has nothing to do with, and in a team only its own.
+    fn list_agents(&self, state: &Value, project: &Value, actor: Option<&str>, now: i64) -> Vec<Value> {
+        let in_team = actor.and_then(|act| model::find(state, act)).is_some_and(|(_, _, cell)| model::team_of(&cell).is_some());
         let mut rows = Vec::new();
         for tab in list(project, "tabs") {
             for cell in list(tab, "cells") {
                 if !model::is_agent_cell(state, cell) {
+                    continue;
+                }
+                if (in_team || truthy(cell.get("role"))) && !same_team(state, actor, cell) {
                     continue;
                 }
                 let cid = id(cell);
@@ -1177,7 +1234,9 @@ impl AutomationService {
                 rows.push(Value::Object(o));
             }
         }
-        rows.extend(self.deps.agent_threads(id(project)).iter().map(|info| self.thread_row(state, project, info, now)));
+        if !in_team {
+            rows.extend(self.deps.agent_threads(id(project)).iter().map(|info| self.thread_row(state, project, info, now)));
+        }
         rows
     }
 
@@ -1211,7 +1270,7 @@ impl AutomationService {
         project_in(&state, self.members(), text(&task, "projectId"), actor)?;
         let task_cell = text(&task, "cellId").unwrap_or_default().to_string();
         if actor.is_some_and(|act| act != task_cell) {
-            coordinator_in(&state, self.members(), actor)?;
+            leads_in(&state, self.members(), actor, &task_cell, Some(&task))?;
         }
         if let Some(cell) = a.get("cellId").and_then(Value::as_str) {
             return self.reassign(&task, cell, actor).await;
@@ -1362,7 +1421,7 @@ impl AutomationService {
         project_in(&state, self.members(), text(&item, "projectId"), actor)?;
         let cell = text(&item, if kind == Kind::Task { "cellId" } else { "toCellId" }).unwrap_or_default().to_string();
         if actor.is_some_and(|act| kind == Kind::Task && act != cell) {
-            coordinator_in(&state, self.members(), actor)?;
+            leads_in(&state, self.members(), actor, &cell, Some(&item))?;
         }
         if actor.is_some_and(|act| kind == Kind::Message && text(&item, "fromCellId") != Some(act)) {
             return fail("Only the sender can retry delivery.");

@@ -50,7 +50,7 @@ fn err<T>(text: impl Into<String>) -> Result<T, OpError> {
 }
 
 const DISABLED: &str = "Agent MCP integration is disabled or the cell is no longer available.";
-const COORDINATOR_ONLY: &str = "This operation requires the coordinator role: ask your coordinator (send_message) instead.";
+const COORDINATOR_ONLY: &str = "Only the agent that leads a team does this: ask yours with send_message.";
 const TARGET: &str = "Target must be an active agent cell with MCP enabled: see list_agents for cell IDs.";
 
 impl FakeAutomation {

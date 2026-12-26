@@ -16,9 +16,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_state::normalize::js;
 
 use super::model::{self, TaskIndex, id, is_closed, text};
-use super::{
-    AutomationService, EXIT_GRACE_MS, STALL_ATTENTION_MS, STALL_CONNECT_MS, actor_in, fail, has, project_in, put, role_in,
-};
+use super::{AutomationService, EXIT_GRACE_MS, STALL_ATTENTION_MS, STALL_CONNECT_MS, actor_in, fail, has, project_in, put};
 use crate::automation::OpError;
 
 enum Stall {
@@ -103,8 +101,8 @@ impl AutomationService {
                 closed_at_start.insert(task_id.clone());
             }
             project_in(&state, self.members(), text(task, "projectId"), Some(actor))?;
-            // Same visibility as get_tasks: workers only see their own tasks, coordinators the project's.
-            if text(task, "cellId") != Some(actor) && role_in(&state, self.members(), actor)? != json!("coordinator") {
+            // Same visibility as get_tasks: workers only see their own tasks, coordinators the project's, a lead its team's.
+            if !self.sees_task(&state, actor, task) {
                 return fail("Task not found.");
             }
         }

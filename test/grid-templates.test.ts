@@ -52,6 +52,14 @@ describe('grid template folders', () => {
 });
 
 describe('capturing a grid as a template', () => {
+  // 1.3.0: with its role alone a new cell would coordinate the whole project, which nobody allowed.
+  it('leaves out the place in a team that an agent started, and keeps the roles the user picked', () => {
+    const tab = grid([{ profileId: 'claude', role: 'coordinator', team: 'c0' }, { profileId: 'codex', role: 'worker', team: 'c0' }, { profileId: 'claude', role: 'coordinator' }, { profileId: 'codex' }]);
+    const { cells } = captureTemplate({ id: 't1', name: 'Team', project: { path: ROOT }, tab, platform: 'win32' });
+    expect(cells.map((cell) => cell.role)).toEqual([undefined, undefined, 'coordinator', undefined]);
+    expect(cells.some((cell) => 'team' in cell)).toBe(false);
+  });
+
   it('keeps layout, sizes, profiles, names, colours, folders, worktree and muted flags, never sessions or secrets', () => {
     const tab = grid([
       { profileId: 'claude', name: 'Front', color: '#60a5fa', dir: `${ROOT}\\web`, role: 'worker', model: 'opus', session: { cli: 'claude', id: 's1', confirmed: true }, startupPrompt: 'go', promptQueue: { items: [], paused: false } as unknown as Cell['promptQueue'] },

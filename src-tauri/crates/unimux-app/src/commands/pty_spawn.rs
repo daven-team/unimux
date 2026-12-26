@@ -63,6 +63,7 @@ use unimux_core::i18n::translate;
 use unimux_core::utf16::js_trim;
 use unimux_ipc::RouterBuilder;
 use unimux_mcp::catalog::McpClientKind;
+use unimux_mcp::service::model::{Stand, stand_of};
 use unimux_providers::types::McpInjection;
 use unimux_providers::{ProviderDescriptor, ProviderId};
 use unimux_pty::manager::{AgentLaunch, SpawnRequest};
@@ -709,11 +710,8 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     // A coordinator gets its delegation rules as system instructions (none in "ask" mode); the user's own Codex
     // developer_instructions are never replaced by them. The instructions of an agent the user chose do replace those.
     let has_instructions = provider.is_none() && !js_trim(&given.told).is_empty();
-    let system_prompt = if has_unimux
-        && role.as_deref() == Some("coordinator")
-        && !(is_codex && !given.has_own_instructions() && user_codex_instructions(&env))
-    {
-        launch::coordinator_system_rules(state.pointer("/settings/delegation"))
+    let system_prompt = if has_unimux && !(is_codex && !given.has_own_instructions() && user_codex_instructions(&env)) {
+        role_cell.and_then(|cell| delegation_rules(cell, &state))
     } else {
         None
     };
@@ -867,9 +865,29 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
     Ok(answer)
 }
 
+/// What the user's coordinator is told at its start. They let it start agents on its own, so one that leads only the agents
+/// the user said yes to gets none.
+fn delegation_rules(cell: &Value, state: &Value) -> Option<String> {
+    let coordinates = stand_of(cell) == Stand::Coordinator;
+    coordinates.then(|| launch::coordinator_system_rules(state.pointer("/settings/delegation"))).flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_users_coordinator_is_told_to_delegate_on_its_own() {
+        let state = json!({ "settings": { "delegation": { "mode": "auto", "maxAgents": 4 } } });
+        assert!(delegation_rules(&json!({ "id": "a", "role": "coordinator" }), &state).is_some());
+        for cell in [
+            json!({ "id": "a", "role": "coordinator", "team": "a" }),
+            json!({ "id": "a", "role": "worker" }),
+            json!({ "id": "a" }),
+        ] {
+            assert_eq!(delegation_rules(&cell, &state), None, "{cell}");
+        }
+    }
 
     #[test]
     fn a_cells_token_names_the_client_that_reads_the_tools() {

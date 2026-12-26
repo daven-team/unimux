@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::apptools::{self, AppActions, AppTools, THREAD_ACTOR_PREFIX, more};
+use crate::apptools::{self, AppActions, AppTools, ConfirmText, Gate, THREAD_ACTOR_PREFIX, more};
 use crate::automation::{ActorCard, AppScope, Automation, OpError, as_thread, find_cell};
 use crate::catalog::{self, CatalogVariant, Delegation, McpClientKind, Role, Who};
 use crate::js::{self, Obj, truthy};
@@ -68,7 +68,7 @@ impl<A: Automation> ToolHost for McpTools<A> {
         }
         let state = self.automation.state();
         let card = self.automation.card(cell).unwrap_or_default();
-        catalog::instructions(role, &who(&card, cell), &Delegation::of_state(&state))
+        catalog::instructions(role, &who(&card, cell), &Delegation::of_cell(&state, cell))
     }
     fn tools(&self, cell: &str) -> Vec<Value> {
         let role = self.automation.role_of(cell);
@@ -93,7 +93,7 @@ impl<A: Automation> ToolHost for McpTools<A> {
     fn instructions_for(&self, cell: &str, client: McpClientKind) -> String {
         let Some(variant) = self.variant(cell, client) else { return self.instructions(cell) };
         let (state, card) = (self.automation.state(), self.automation.card(cell).unwrap_or_default());
-        catalog::variant_instructions(variant, &who(&card, cell), &Delegation::of_state(&state), true)
+        catalog::variant_instructions(variant, &who(&card, cell), &Delegation::of_cell(&state, cell), true)
     }
     fn supports_task(&self, name: &str) -> bool {
         catalog::supports_task(name)
@@ -365,6 +365,9 @@ impl<A: Automation> Run<'_, A> {
             }
             // The groups this caller's list leaves out.
             if name == more::MORE_TOOL {
+                if let Some((tool, args)) = more::team_call(&args) {
+                    return self.team_tool(app, tool, args).await.map(Some);
+                }
                 let variant = CatalogVariant::of(self.actor(), self.a.role_of(self.actor()), self.ctx.client);
                 return more::run_more(app, self.a, variant, args, self.ctx).await.map(Some);
             }
@@ -391,7 +394,7 @@ impl<A: Automation> Run<'_, A> {
                     ),
                     None => text,
                 };
-                return Ok(Some(json!({ "topic": topic, "text": text })));
+                return Ok(Some(json!({ "topic": topic, "text": self.with_lead_help(topic, text) })));
             }
             // An Agent mode thread outside the team is no cell of the state and has no role: the rest of its list runs here.
             if thread && self.a.role_of(self.actor()).is_none() && ["help", "get_context"].contains(&name) && self.app_scope() {
@@ -418,7 +421,7 @@ impl<A: Automation> Run<'_, A> {
         // The legacy names are team operations of 1.1.4 prompts; a member (no team role) has none of them.
         if role != Some(Role::Member) && catalog::LEGACY_OPERATIONS.contains(&name) && schemas::operation(name).is_some() {
             // A worker's legacy save_snippet asks and is recorded like `snippets save`.
-            if name == "save_snippet" && role == Some(Role::Worker) {
+            if name == "save_snippet" && (role == Some(Role::Worker) || self.leads_by_consent()) {
                 return self.save_snippet(args).await.map(Some);
             }
             if name == "apply_snippet" {
@@ -428,12 +431,79 @@ impl<A: Automation> Run<'_, A> {
         }
         if tool.is_some() {
             return fail(if role == Some(Role::Member) {
-                crate::service::TEAM_ROLE_ONLY
+                self.no_team()
             } else if role.is_some() {
                 "This tool requires the coordinator role."
             } else {
                 "Agent MCP integration is disabled or the cell is no longer available."
             });
+        }
+        Ok(None)
+    }
+
+    /// The help on teams, for a cell that may lead one with how that goes.
+    fn with_lead_help(&self, topic: &str, text: String) -> String {
+        use crate::service::model::{Stand, stand_in};
+        let leads = matches!(stand_in(&self.a.state(), self.actor()), Some(Stand::Free | Stand::Lead));
+        let on_teams = ["workflow", "tasks", "grids"].contains(&topic);
+        if leads && on_teams && self.app_scope() { format!("{text}\n{}", catalog::LEAD_HELP) } else { text }
+    }
+
+    /// Why this cell without a role has no team tools.
+    fn no_team(&self) -> &'static str {
+        let state = self.a.state();
+        crate::service::no_team(find_cell(&state, self.actor()).map_or(&Value::Null, |(_, _, cell)| cell))
+    }
+
+    /// 1.3.0: whether the caller leads its agents because the user said yes to them, not as the coordinator of the project.
+    fn leads_by_consent(&self) -> bool {
+        crate::service::model::is_lead_by_consent(&self.a.state(), self.actor())
+    }
+
+    /// 1.3.0: a team tool through `unimux_more`. The list of a cell stays the one its CLI started with, so an agent that became
+    /// a lead meanwhile has no other way to them. Whoever has them in the list calls them there: the CLI may ask about them.
+    async fn team_tool(&self, app: &AppTools, name: &'static str, args: Value) -> R<Value> {
+        app.access(self.a, self.actor())?;
+        let role = self.a.role_of(self.actor());
+        if as_thread(self.actor()).is_some() {
+            return fail(if role.is_none() { more::unknown(name) } else { more::directly(name) });
+        }
+        if role == Some(Role::Member) {
+            return fail(self.no_team());
+        }
+        if !self.leads_by_consent() {
+            return fail(more::directly(name));
+        }
+        let parsed = schemas::tool(name).expect("every tool has a schema").parse(&args).map_err(OpError::Invalid)?;
+        self.run(name, parsed).await
+    }
+
+    /// 1.3.0: the user's yes made the caller the lead of agents whose profiles the question named, so what it tells them is not
+    /// asked about, except when one may do more than the lead itself: then with the whole text, whatever the settings say. The
+    /// same for its agents among each other; what goes to the lead is a report. `Some`: the user said no, that is the answer.
+    async fn ask_to_tell(&self, action: &str, to: Option<&Value>, title: &str, text: &str, args: &Value) -> R<Option<Value>> {
+        use crate::service::model::{Stand, stand_in};
+        let state = self.a.state();
+        let Some(to) = to.and_then(Value::as_str).filter(|to| *to != self.actor()) else { return Ok(None) };
+        let in_team = matches!(stand_in(&state, self.actor()), Some(Stand::Lead | Stand::Started));
+        // Whom it cannot reach the service refuses.
+        if !in_team || stand_in(&state, to) != Some(Stand::Started) || crate::service::model::paused(&state) {
+            return Ok(None);
+        }
+        let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        let target = self.a.card(to).and_then(|card| card.name).map_or_else(|| to.to_string(), |name| js::to_string(&name));
+        let told = [title, text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let question =
+            ConfirmText::new(apptools::registry::CONFIRM_TELL_AGENT, target).with_prompt(told).with_input(args.clone());
+        let (gate, asked) = app.about_receiver(self.actor(), to, question.clone()).await;
+        if gate != Gate::AlwaysConfirm {
+            return Ok(None);
+        }
+        if let Err(denial) = app.team_confirm(&state, self.actor(), gate, false, "team", action, asked.clone()).await {
+            return Ok(Some(denial));
+        }
+        if app.about_receiver(self.actor(), to, question).await.1 != asked {
+            return fail("The agent changed while the user was asked, so it was told nothing. Call it again.");
         }
         Ok(None)
     }
@@ -447,11 +517,19 @@ impl<A: Automation> Run<'_, A> {
             "update_task" => self.update_task(&a).await,
             "send_message" => {
                 let to = self.resolve_cell_id(js::get(Some(&a), "toCellId")).await?;
+                let text = js::get(Some(&a), "text").and_then(Value::as_str).unwrap_or_default();
+                if let Some(denial) = self.ask_to_tell("send_message", to.as_ref(), "", text, &a).await? {
+                    return Ok(denial);
+                }
                 let args = Obj::spread(Some(&a)).set("toCellId", to).value();
                 Ok(created(&self.exec("send_message", args, false).await?, None))
             }
             "create_task" => {
                 let cell = self.resolve_cell_id(js::get(Some(&a), "cellId")).await?;
+                let part = |key: &str| js::get(Some(&a), key).and_then(Value::as_str).unwrap_or_default();
+                if let Some(denial) = self.ask_to_tell("create_task", cell.as_ref(), part("title"), part("prompt"), &a).await? {
+                    return Ok(denial);
+                }
                 let t = self.exec("create_task", Obj::spread(Some(&a)).set("cellId", cell).value(), false).await?;
                 let state = self.a.state();
                 let open = js::get(Some(&a), "dependsOn").and_then(Value::as_array).map(|ids| {
@@ -511,7 +589,7 @@ impl<A: Automation> Run<'_, A> {
             }
             "help" => {
                 let topic = js::get(Some(&a), "topic").and_then(Value::as_str).unwrap_or("workflow").to_string();
-                let text = catalog::help(&topic);
+                let text = catalog::help(&topic).map(|text| self.with_lead_help(&topic, text));
                 Ok(Obj::new().put("topic", json!(topic)).set("text", text.map(Value::String)).value())
             }
             _ => unreachable!("a listed tool without a run: {name}"),
@@ -766,11 +844,15 @@ impl<A: Automation> Run<'_, A> {
             let mut args = Obj::spread(Some(a));
             if reassign {
                 let cell = self.resolve_cell_id(js::get(Some(a), "cellId")).await?;
+                if let Some(denial) = self.ask_to_reassign(a, cell.as_ref()).await? {
+                    return Ok(denial);
+                }
                 args = args.set("cellId", cell);
             }
             self.exec("update_task", args.value(), false).await
         };
         match attempt.await {
+            Ok(t) if t.get("denied") == Some(&Value::Bool(true)) => Ok(t),
             Ok(t) => Ok(if reassign {
                 created(&t, None)
             } else {
@@ -786,6 +868,16 @@ impl<A: Automation> Run<'_, A> {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// [`Self::ask_to_tell`] for a task that moves to another agent.
+    async fn ask_to_reassign(&self, a: &Value, to: Option<&Value>) -> R<Option<Value>> {
+        let state = self.a.state();
+        let wanted = js::get(Some(a), "taskId");
+        // The service says what is wrong with an unknown one.
+        let Some(task) = tasks_of(&state).iter().find(|t| js::strict_eq(t.get("id"), wanted)) else { return Ok(None) };
+        let part = |key: &str| task.get(key).and_then(Value::as_str).unwrap_or_default();
+        self.ask_to_tell("update_task", to, part("title"), part("prompt"), a).await
     }
 
     async fn get_tasks(&self, a: &Value) -> R<Value> {
@@ -890,7 +982,7 @@ impl<A: Automation> Run<'_, A> {
     /// Activity. A coordinator saves as before. `{"denied": true}` when the user said no.
     async fn save_snippet(&self, args: Value) -> R<Value> {
         let role = self.a.role_of(self.actor());
-        if !matches!(role, Some(Role::Worker | Role::Member)) {
+        if !matches!(role, Some(Role::Worker | Role::Member)) && !self.leads_by_consent() {
             return self.exec("save_snippet", args, false).await;
         }
         let parsed = schemas::operation("save_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
@@ -1089,10 +1181,11 @@ impl<A: Automation> Run<'_, A> {
         };
         let Some(app) = self.app.filter(|_| self.app_scope()) else { return self.exec(op, args.value(), false).await };
         let args = args.value();
-        match self.exec_app(op, args.clone(), AppScope::Scope).await {
-            Err(OpError::Message(m)) if m == crate::service::TEAM_NEEDS_CONFIRM => {}
+        let raises = match self.exec_app(op, args.clone(), AppScope::Scope).await {
+            Err(OpError::Message(m)) if m == crate::service::TEAM_NEEDS_CONFIRM => false,
+            Err(OpError::Message(m)) if m == crate::service::LEAD_NEEDS_CONFIRM => true,
             other => return other,
-        }
+        };
         // A non-coordinator's team cells: the service checked everything else, now the user decides.
         let state = self.a.state();
         let target = team_target(&state, &args);
@@ -1100,10 +1193,18 @@ impl<A: Automation> Run<'_, A> {
         let cells = new_cells(&state, &args);
         let told = |state: &Value| crate::service::told_to(&cells, |profile| app.profile_text(state, profile));
         let shown = told(&state);
-        let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target)
+        let mut text = apptools::ConfirmText::new(apptools::registry::CONFIRM_TEAM_CELLS, target)
             .with_prompt(&shown)
             .with_input(args.clone());
-        let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "grids", op, text).await;
+        if raises || self.leads_by_consent() {
+            text = text.note(apptools::registry::TEAM_LEAD, []);
+        }
+        // Whoever turned the questions off never said that an agent may lead others.
+        let (gate, scope) = match raises {
+            true => (Gate::AlwaysConfirm, AppScope::ConfirmedLead),
+            false => (Gate::Confirm, AppScope::Confirmed),
+        };
+        let asked = app.team_confirm(&state, self.actor(), gate, false, "grids", op, text).await;
         if let Err(denial) = asked {
             return Ok(denial);
         }
@@ -1113,7 +1214,7 @@ impl<A: Automation> Run<'_, A> {
                 "The preset or a profile changed while the user was asked, so nothing was started. Call it again: the user is then asked about what is in it now.",
             );
         }
-        self.exec_app(op, args, AppScope::Confirmed).await
+        self.exec_app(op, args, scope).await
     }
 
     async fn close_grid(&self, a: &Value) -> R<Value> {

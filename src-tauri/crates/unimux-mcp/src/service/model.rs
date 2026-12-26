@@ -149,6 +149,52 @@ pub fn is_held_back(state: &Value, cell: &str) -> bool {
     locate(state, cell).is_some_and(|(p, t, c)| state["projects"][p]["tabs"][t]["cells"][c][HELD_BACK] == json!(true))
 }
 
+/// `Cell.team` (1.3.0): the ID of the cell whose agent started this one with something to do; the leading cell of a team
+/// holds its own.
+pub const TEAM: &str = "team";
+
+/// The team of a cell that belongs to one.
+pub fn team_of(cell: &Value) -> Option<&str> {
+    text(cell, TEAM).filter(|team| !team.is_empty())
+}
+
+/// What the agent of a cell may be to the agents it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    /// The user made it the coordinator of the project.
+    Coordinator,
+    /// It leads the agents it started, because the user said yes to them. Beside that it may do what a [`Stand::Free`] one may.
+    Lead,
+    /// A cell of the user. It may become a [`Stand::Lead`].
+    Free,
+    /// The user made it a worker.
+    Worker,
+    /// An agent started it with something to do. It never leads: else a text in a repository could start teams of teams.
+    Started,
+}
+
+pub fn stand_of(cell: &Value) -> Stand {
+    let role = text(cell, "role").filter(|role| !role.is_empty());
+    match (role, team_of(cell).is_some()) {
+        (Some("coordinator"), false) => Stand::Coordinator,
+        (Some("coordinator"), true) => Stand::Lead,
+        (_, true) => Stand::Started,
+        (Some(_), false) => Stand::Worker,
+        (None, false) => Stand::Free,
+    }
+}
+
+/// [`stand_of`] the open cell with this ID; None for a thread and a cell that is gone.
+pub fn stand_in(state: &Value, cell: &str) -> Option<Stand> {
+    let (p, t, c) = locate(state, cell)?;
+    Some(stand_of(&state["projects"][p]["tabs"][t]["cells"][c]))
+}
+
+/// Whether the cell leads agents because the user said yes to them.
+pub fn is_lead_by_consent(state: &Value, cell: &str) -> bool {
+    stand_in(state, cell) == Some(Stand::Lead)
+}
+
 /// findCell as owned values (project, tab, cell).
 pub fn find(state: &Value, cell: &str) -> Option<(Value, Value, Value)> {
     let (pi, ti, ci) = locate(state, cell)?;
@@ -200,7 +246,7 @@ fn new_cell(spec: &Value, color: Option<String>) -> Value {
     if truthy(own.as_ref()) {
         cell.insert("color".into(), own.unwrap());
     }
-    for key in ["model", "role"] {
+    for key in ["model", "role", TEAM] {
         if truthy(spec.get(key)) {
             cell.insert(key.into(), spec[key].clone());
         }

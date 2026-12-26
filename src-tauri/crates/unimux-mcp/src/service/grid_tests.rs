@@ -17,10 +17,10 @@ use crate::host::{McpTools, plain_ctx};
 use crate::tools::{CallError, ToolHost};
 
 #[derive(Default)]
-struct Deps {
-    stopped: Mutex<Vec<Vec<String>>>,
+pub(super) struct Deps {
+    pub(super) stopped: Mutex<Vec<Vec<String>>>,
     /// Cells whose terminal ended (every other one runs).
-    idle: Mutex<Vec<String>>,
+    pub(super) idle: Mutex<Vec<String>>,
 }
 
 impl AutomationDeps for Deps {
@@ -43,12 +43,12 @@ impl AutomationDeps for Deps {
     }
 }
 
-const PROJECT: &str = "p-own";
-const OTHER: &str = "p-other";
-const LEAD: &str = "c-lead";
-const WORKER: &str = "c-worker";
-const MEMBER: &str = "c-member";
-const TEAM: &str = "g-team";
+pub(super) const PROJECT: &str = "p-own";
+pub(super) const OTHER: &str = "p-other";
+pub(super) const LEAD: &str = "c-lead";
+pub(super) const WORKER: &str = "c-worker";
+pub(super) const MEMBER: &str = "c-member";
+pub(super) const TEAM: &str = "g-team";
 
 fn initial() -> Value {
     json!({
@@ -76,15 +76,15 @@ fn initial() -> Value {
     })
 }
 
-struct Setup {
-    state: Arc<StateController>,
-    service: Arc<AutomationService>,
-    deps: Arc<Deps>,
-    app: FakeApp,
-    tools: Arc<McpTools<AutomationService>>,
+pub(super) struct Setup {
+    pub(super) state: Arc<StateController>,
+    pub(super) service: Arc<AutomationService>,
+    pub(super) deps: Arc<Deps>,
+    pub(super) app: FakeApp,
+    pub(super) tools: Arc<McpTools<AutomationService>>,
 }
 
-fn setup_with(edit: impl FnOnce(&mut Value)) -> Setup {
+pub(super) fn setup_with(edit: impl FnOnce(&mut Value)) -> Setup {
     let mut s = initial();
     edit(&mut s);
     let state = Arc::new(StateController::new(s, Arc::new(PassThrough)));
@@ -95,33 +95,33 @@ fn setup_with(edit: impl FnOnce(&mut Value)) -> Setup {
     Setup { state, service, deps, app, tools }
 }
 
-fn setup() -> Setup {
+pub(super) fn setup() -> Setup {
     setup_with(|_| {})
 }
 
 impl Setup {
-    async fn call(&self, cell: &str, name: &str, args: Value) -> Result<Value, String> {
+    pub(super) async fn call(&self, cell: &str, name: &str, args: Value) -> Result<Value, String> {
         match self.tools.clone().call(name.into(), Some(args), plain_ctx(cell, false)).await {
             Ok(v) => Ok(v),
             Err(CallError::Tool(text)) => Err(text),
             Err(other) => Err(format!("{other:?}")),
         }
     }
-    async fn ok(&self, cell: &str, name: &str, args: Value) -> Value {
+    pub(super) async fn ok(&self, cell: &str, name: &str, args: Value) -> Value {
         self.call(cell, name, args).await.unwrap_or_else(|e| panic!("{name}: {e}"))
     }
-    async fn err(&self, cell: &str, name: &str, args: Value) -> String {
+    pub(super) async fn err(&self, cell: &str, name: &str, args: Value) -> String {
         self.call(cell, name, args).await.expect_err(name)
     }
-    fn get(&self) -> Arc<Value> {
+    pub(super) fn get(&self) -> Arc<Value> {
         self.state.get()
     }
-    fn tabs(&self, project: &str) -> Vec<Value> {
+    pub(super) fn tabs(&self, project: &str) -> Vec<Value> {
         let state = self.get();
         let p = list(&state, "projects").iter().find(|p| p["id"] == project).cloned().unwrap_or(Value::Null);
         list(&p, "tabs").to_vec()
     }
-    fn grid(&self, grid: &Value) -> Value {
+    pub(super) fn grid(&self, grid: &Value) -> Value {
         let state = self.get();
         list(&state, "projects")
             .iter()
@@ -130,7 +130,7 @@ impl Setup {
             .cloned()
             .unwrap_or(Value::Null)
     }
-    fn edit(&self, f: impl FnOnce(&mut Value)) {
+    pub(super) fn edit(&self, f: impl FnOnce(&mut Value)) {
         self.state
             .change(
                 |s| {
@@ -432,15 +432,9 @@ async fn coordinator_unchanged() {
     assert!(s.err(LEAD, "create_grid", five).await.contains("Team limit"));
     // Without the app tools' scope (the legacy name, a marker an agent tries to pass) a worker is still refused.
     let e = s.err(WORKER, "add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": "confirmed" })).await;
-    assert!(e.contains("coordinator"), "{e}");
-    assert!(
-        s.service
-            .execute_op("update_grid", json!({ "gridId": TEAM, "name": "X" }), Some(WORKER), None)
-            .await
-            .unwrap_err()
-            .describe()
-            .contains("coordinator")
-    );
+    assert_eq!(e, COORDINATOR_ONLY);
+    let e = s.service.execute_op("update_grid", json!({ "gridId": TEAM, "name": "X" }), Some(WORKER), None).await;
+    assert_eq!(e.unwrap_err().describe(), COORDINATOR_ONLY);
     s.ok(LEAD, "update_grid", json!({ "gridId": TEAM, "name": "Renamed" })).await;
 }
 
@@ -467,7 +461,7 @@ async fn an_agents_app_marker_never_skips_the_question_or_the_role() {
                 json!({ "gridId": TEAM, "cells": [{ "profileId": "codex", "prompt": "x" }], "app": marker }),
             )
             .await;
-        assert!(e.contains("coordinator"), "{e}");
+        assert_eq!(e, COORDINATOR_ONLY);
         // A member has no legacy names at all.
         let e = s.err(MEMBER, "add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex" }], "app": marker })).await;
         assert!(!e.is_empty());

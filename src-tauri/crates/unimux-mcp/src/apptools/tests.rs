@@ -216,7 +216,8 @@ async fn more_search_describe_and_call() {
     let all = more(json!({ "action": "search" })).await.unwrap();
     let all = all["tools"].as_array().unwrap().clone();
     let hidden = "ssh databases git files threads skills mcpServers agents dashboard routines workflows waits";
-    assert_eq!(names(&all).join(" "), hidden);
+    // For a cell without a role what it does with a team, too.
+    assert_eq!(names(&all).join(" "), format!("{hidden} {}", crate::apptools::more::TEAM_TOOLS.join(" ")));
     assert!(all.iter().all(|t| t["summary"].as_str().unwrap().chars().count() <= 143), "{all:?}");
     let ssh = more(json!({ "action": "describe", "name": "ssh" })).await.unwrap();
     assert_eq!(ssh["help"], json!(schema::help("ssh")));

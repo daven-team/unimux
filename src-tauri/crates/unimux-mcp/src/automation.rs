@@ -95,6 +95,18 @@ pub enum AppScope {
     Scope,
     /// The scope, and the user allowed what the service asked for.
     Confirmed,
+    /// 1.3.0: the same, and the question said that the caller will lead the agents.
+    ConfirmedLead,
+}
+
+impl AppScope {
+    pub(crate) fn mark(self) -> &'static str {
+        match self {
+            Self::Scope => "scope",
+            Self::Confirmed => "confirmed",
+            Self::ConfirmedLead => "lead",
+        }
+    }
 }
 
 /// shared/state.ts findCell: the project, tab and cell of a cell ID.

@@ -611,7 +611,7 @@ impl AppTools {
     }
 
     /// Refuses a caller without MCP.
-    fn access<A: Automation>(&self, a: &A, actor: &str) -> Result<(), OpError> {
+    pub(crate) fn access<A: Automation>(&self, a: &A, actor: &str) -> Result<(), OpError> {
         if admitted(a, actor) { Ok(()) } else { fail(DISABLED) }
     }
 

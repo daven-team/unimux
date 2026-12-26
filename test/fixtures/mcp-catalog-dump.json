@@ -10,21 +10,21 @@
     },
     "acp/coordinator": {
       "tools": 19,
-      "toolsChars": 12493,
+      "toolsChars": 12536,
       "instructionsChars": 807,
-      "tokens": 3694
+      "tokens": 3706
     },
     "acp/member": {
       "tools": 10,
-      "toolsChars": 7512,
-      "instructionsChars": 690,
-      "tokens": 2278
+      "toolsChars": 7555,
+      "instructionsChars": 897,
+      "tokens": 2348
     },
     "acp/worker": {
       "tools": 16,
-      "toolsChars": 10535,
+      "toolsChars": 10578,
       "instructionsChars": 633,
-      "tokens": 3102
+      "tokens": 3114
     },
     "claude/agentSession": {
       "tools": 12,
@@ -34,21 +34,21 @@
     },
     "claude/coordinator": {
       "tools": 23,
-      "toolsChars": 17919,
+      "toolsChars": 17962,
       "instructionsChars": 813,
-      "tokens": 5203
+      "tokens": 5215
     },
     "claude/member": {
       "tools": 14,
-      "toolsChars": 12938,
-      "instructionsChars": 690,
-      "tokens": 3786
+      "toolsChars": 12981,
+      "instructionsChars": 897,
+      "tokens": 3855
     },
     "claude/worker": {
       "tools": 20,
-      "toolsChars": 15961,
+      "toolsChars": 16004,
       "instructionsChars": 639,
-      "tokens": 4611
+      "tokens": 4623
     },
     "codex/agentSession": {
       "tools": 8,
@@ -58,21 +58,21 @@
     },
     "codex/coordinator": {
       "tools": 19,
-      "toolsChars": 12493,
+      "toolsChars": 12536,
       "instructionsChars": 807,
-      "tokens": 3694
+      "tokens": 3706
     },
     "codex/member": {
       "tools": 10,
-      "toolsChars": 7512,
-      "instructionsChars": 690,
-      "tokens": 2278
+      "toolsChars": 7555,
+      "instructionsChars": 897,
+      "tokens": 2348
     },
     "codex/worker": {
       "tools": 16,
-      "toolsChars": 10535,
+      "toolsChars": 10578,
       "instructionsChars": 633,
-      "tokens": 3102
+      "tokens": 3114
     }
   },
   "appToolsOff": {

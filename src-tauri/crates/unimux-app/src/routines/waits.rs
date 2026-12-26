@@ -16,7 +16,8 @@ use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_ipc::Scope;
-use unimux_mcp::service::{AutomationService, model};
+use unimux_mcp::service::AutomationService;
+use unimux_mcp::service::model::{self, Stand, stand_of};
 use unimux_routines::{Agreed, Trigger, Wait, WaitOwner, WaitStatus, WaitStore, sleep_for, wrap_payload};
 use unimux_state::normalize::js::truthy;
 
@@ -283,7 +284,8 @@ async fn tell_owner(
                 false => NotTold::Gone("the cell is gone"),
             };
             let (_, _, cell) = model::find(&state, cell_id).ok_or_else(missing)?;
-            if let Some(team) = team.filter(|_| truthy(cell.get("role"))) {
+            // An agent that leads others by the user's yes may not have the inbox in its list of tools yet: it gets the text itself.
+            if let Some(team) = team.filter(|_| truthy(cell.get("role")) && stand_of(&cell) != Stand::Lead) {
                 let message = json!({ "toCellId": cell_id, "text": text });
                 // Without an actor: the user's own command. A refused message was not kept, so the queue takes the text then.
                 if team.execute_op("send_message", message, None, None).await.is_ok() {
