@@ -1,8 +1,6 @@
 // Texts of the alerts (notifications and sounds). Each row: English, German, Spanish, French, Portuguese.
 export const alertMessages = {
   'Powiadomienia i dźwięki': ['Notifications and sounds', 'Benachrichtigungen und Töne', 'Notificaciones y sonidos', 'Notifications et sons', 'Notificações e sons'],
-  'Skończył pracę': ['Finished', 'Fertig', 'Terminó', 'Terminé', 'Terminou'],
-  'Potrzebuje Ciebie': ['Needs you', 'Braucht dich', 'Te necesita', 'A besoin de vous', 'Precisa de si'],
   'Powiadomienie systemowe: {event}': ['System notification: {event}', 'Systembenachrichtigung: {event}', 'Notificación del sistema: {event}', 'Notification système : {event}', 'Notificação do sistema: {event}'],
   'Głośność ustawiona na {value}%': ['Volume set to {value}%', 'Lautstärke auf {value} % gestellt', 'Volumen ajustado al {value} %', 'Volume réglé à {value} %', 'Volume definido para {value}%'],
   'Nie udało się odtworzyć dźwięku, użyto dźwięku systemowego.': ['Could not play the sound, the system sound was used.', 'Der Ton konnte nicht abgespielt werden, der Systemton wurde verwendet.', 'No se pudo reproducir el sonido, se usó el sonido del sistema.', 'Impossible de jouer le son, le son système a été utilisé.', 'Não foi possível reproduzir o som, foi usado o som do sistema.'],
@@ -12,8 +10,6 @@ export const alertMessages = {
   'Od': ['From', 'Von', 'Desde', 'De', 'Das'],
   'Do': ['To', 'Bis', 'Hasta', 'À', 'Às'],
   // Notification texts
-  '{name} skończył pracę': ['{name} has finished', '{name} ist fertig', '{name} ha terminado', '{name} a terminé', '{name} terminou'],
-  '{name} potrzebuje Ciebie': ['{name} needs you', '{name} braucht dich', '{name} te necesita', '{name} a besoin de vous', '{name} precisa de si'],
   '{name} - błąd: {detail}': ['{name} - error: {detail}', '{name} - Fehler: {detail}', '{name} - error: {detail}', '{name} - erreur : {detail}', '{name} - erro: {detail}'],
   'limit osiągnięty': ['limit reached', 'Limit erreicht', 'límite alcanzado', 'limite atteinte', 'limite atingido'],
   'serwer przeciążony': ['server overloaded', 'Server überlastet', 'servidor sobrecargado', 'serveur surchargé', 'servidor sobrecarregado'],
@@ -38,7 +34,7 @@ export const alertMessages = {
   'Niski sygnał ostrzegawczy': ['Low warning', 'Tiefer Warnton', 'Aviso grave', 'Avertissement grave', 'Aviso grave'],
   // 1.0.9: buttons of a permission notification, the taskbar button and the Dock icon.
   'Przyciski w powiadomieniach o zgodę': ['Buttons in permission notifications', 'Schaltflächen in Berechtigungsbenachrichtigungen', 'Botones en las notificaciones de permiso', 'Boutons dans les notifications d’autorisation', 'Botões nas notificações de permissão'],
-  'Zwróć uwagę na okno, gdy agent potrzebuje Ciebie': ['Draw attention to the window when an agent needs you', 'Auf das Fenster aufmerksam machen, wenn ein Agent dich braucht', 'Llamar la atención sobre la ventana cuando un agente te necesita', 'Attirer l’attention sur la fenêtre quand un agent a besoin de vous', 'Chamar a atenção para a janela quando um agente precisa de si'],
+  'Zwróć uwagę na okno, gdy agent czeka na Ciebie': ['Draw attention to the window when an agent is waiting for you', 'Auf das Fenster aufmerksam machen, wenn ein Agent auf dich wartet', 'Llamar la atención sobre la ventana cuando un agente te espera', 'Attirer l’attention sur la fenêtre quand un agent vous attend', 'Chamar a atenção para a janela quando um agente espera por si'],
   'Liczba agentów czekających na Ciebie': ['Number of agents waiting for you', 'Anzahl der Agenten, die auf dich warten', 'Número de agentes que te esperan', 'Nombre d’agents qui vous attendent', 'Número de agentes à sua espera'],
   // 1.1.1: limit warnings of the AI accounts.
   'Ostrzeżenia o limitach': ['Limit warnings', 'Limitwarnungen', 'Avisos de límite', 'Alertes de limite', 'Avisos de limite'],

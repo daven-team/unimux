@@ -25,8 +25,10 @@ export interface AlertItem {
   errorCode?: string;
   /** Of a chat: what its agent asks, or how its answer begins. */
   text?: string;
-  /** Of a chat that asks: for a yes or with a question; absent when the list does not say. */
+  /** Of one that asks: for a yes or with a question; absent when that is not known. */
   asks?: 'permission' | 'question';
+  /** Of a cell that asks for a yes: for which tool. */
+  tool?: string;
   /** How long the finished turn took (ms), when known. */
   took?: number;
 }
@@ -41,13 +43,12 @@ export interface AlertNotice {
 /** How long the first alert of a burst waits for the others. */
 export const ALERT_BURST_MS = 1000;
 
-/** Body of one agent's notification: what happened to it (for an error, the human phrase of its code; for a finished turn, how long it took when known). */
-export function alertBody(t: Translate, event: AlertEventId, name: string, errorCode?: string, took?: number): string {
-  if (event === 'attention') return t('{name} potrzebuje Ciebie', { name });
+/** A notification of one cell: its title says where it is, so the name of the agent stands here, with the words the cell has for the same moment. */
+function cellBody(t: Translate, { event, label: name, asks, tool, errorCode, took }: AlertItem): string {
   if (event === 'error') return t('{name} - błąd: {detail}', { name, detail: t(errorPhrase(errorCode)) });
-  if (took === undefined) return t('{name} skończył pracę', { name });
-  const time = turnDuration(took);
-  return t('{name} skończył pracę po {time}', { name, time: t(time.key, time.params) });
+  if (event === 'attention') return asks ? t('{name}: {state}', { name, state: wordOf(asks, { tool })! }) : t('{name} czeka na Ciebie', { name });
+  const time = took === undefined ? null : turnDuration(took);
+  return [t('Gotowe: {name}', { name }), ...(time ? [t('Zajęło {time}', { time })] : [])].join(' · ');
 }
 
 /** A notification of one chat speaks like its row in the list: who and where, then what it asks or said. */
@@ -105,7 +106,7 @@ export function alertNotice(t: Translate, group: readonly AlertItem[]): AlertNot
   };
   const opens = cellId || first.threadId === undefined ? { cellId } : { cellId, threadId: first.threadId };
   if (group.length === 1 && first.threadId !== undefined) return { ...chatNotice(t, first), ...opens, ...about };
-  if (group.length === 1) return { title, body: alertBody(t, first.event, first.label, first.errorCode, first.took), ...opens, ...about };
+  if (group.length === 1) return { title, body: cellBody(t, first), ...opens, ...about };
   return { title, body: t(COMBINED[first.event], { count: group.length, names: namesList(burstNames(group)) }), ...opens, ...about };
 }
 

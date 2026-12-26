@@ -156,7 +156,7 @@ const OLD_TITLES: Record<string, string> = {
   'terminal.scrollback': 'Historia przewijania terminala', 'terminal.background-load': 'Wczytywanie sesji w tle po uruchomieniu',
   'alerts.alerts-enabled': 'Powiadomienia i dźwięki', 'alerts.alert-volume': 'Głośność',
   'alerts.alert-focused': 'Powiadamiaj i graj dźwięk także w aktywnym oknie', 'alerts.alert-actions': 'Przyciski w powiadomieniach o zgodę',
-  'alerts.alert-flash': 'Zwróć uwagę na okno, gdy agent potrzebuje Ciebie', 'alerts.quiet-enabled': 'Godziny ciszy',
+  'alerts.alert-flash': 'Zwróć uwagę na okno, gdy agent czeka na Ciebie', 'alerts.quiet-enabled': 'Godziny ciszy',
   'alerts.limit-warnings-and-the-account-switcher': 'Ostrzeżenia o limitach i Switcher kont',
   'alerts.taskbar-badge': 'Liczba agentów czekających na Ciebie', 'providers.default': 'Domyślny dostawca', 'providers.connected': 'Włączeni',
   'providers.others': 'Inni dostawcy', 'providers.custom': 'Własne polecenia i punkty końcowe', 'providers.ai-usage': 'Pokazuj pierścienie limitów',

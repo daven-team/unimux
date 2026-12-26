@@ -102,7 +102,7 @@ it('hears a question that was put while no page was there, and tells the user', 
   page.initPromptQueue();
   await run(5000);
   expect([page.getUi().statuses.cl, page.getUi().statusDetails.cl, queueOf('cl').paused, pasted]).toEqual(['waiting', { kind: 'permission', tool: 'Bash' }, 'permission', []]);
-  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify.mock.calls.map(([notice]) => notice.body)).toEqual([expect.stringMatching(/: (Needs approval: a command|Czeka na zgodę: polecenie)$/)]);
 });
 
 it('types nothing before it knows what the CLI does, and holds the hooks until then', async () => {

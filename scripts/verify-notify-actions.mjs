@@ -104,7 +104,7 @@ try {
   await hook('notify', { need: 'permission', immediate: true, tool: 'Bash' });
   await sleep(2000);
   let notes = await shown();
-  if (notes.length !== 1 || JSON.stringify(notes[0].actions) !== JSON.stringify(['Allow', 'Deny', 'Show']) || notes[0].body !== 'Reviewer needs you') throw new Error(`notification: ${JSON.stringify(notes)} cell: ${JSON.stringify(await app.evaluate(cellDebug))}`);
+  if (notes.length !== 1 || JSON.stringify(notes[0].actions) !== JSON.stringify(['Allow', 'Deny', 'Show']) || notes[0].body !== 'Reviewer: Needs approval: a command') throw new Error(`notification: ${JSON.stringify(notes)} cell: ${JSON.stringify(await app.evaluate(cellDebug))}`);
   ok(`the permission notification offers ${notes[0].actions.join(' / ')}`);
   log = await taskbarLog();
   // 1.1.2: no taskbar overlay on Windows any more.

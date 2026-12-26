@@ -12,9 +12,9 @@ A turn that ends with a limit or an error is shown in red instead of "waiting fo
 
 Claude and Codex cells raise a desktop notification and a sound for three events:
 
-- **finished**: the agent ended its turn,
-- **needs you**: a permission prompt or a question,
-- **error**: the turn ended with an API error such as a rate limit, shown with a readable reason.
+- **Done**: the agent ended its turn ("Done: Reviewer · Worked for 4 min"),
+- **Need you**: it asks for a permission or has a question, in the same words as the cell ("Reviewer: Needs approval: a command"),
+- **Error**: the turn ended with an API error such as a rate limit, shown with a readable reason.
 
 Click a notification to jump to the cell.
 

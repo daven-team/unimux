@@ -154,7 +154,7 @@ describe('error phrases', () => {
     expect(errorPhrase(undefined)).toBe('nieznany błąd');
     expect(errorPhrase('__proto__')).toBe('nieznany błąd');
     for (const key of Object.values(ERROR_PHRASES)) expect(Object.hasOwn(messages, key)).toBe(true);
-    for (const key of ['{name} skończył pracę', '{name} potrzebuje Ciebie', '{name} - błąd: {detail}']) expect(Object.hasOwn(messages, key)).toBe(true);
+    for (const key of ['{name}: {state}', '{name} - błąd: {detail}']) expect(Object.hasOwn(messages, key)).toBe(true);
   });
 });
 

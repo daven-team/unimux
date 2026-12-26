@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { translate } from '../src/shared/i18n';
+import { messages } from '../src/shared/messages';
 import { APP_STATES, MARK_COLORS, MARK_PARTS, markOf, wordOf, type MarkKind } from '../src/shared/stateMarks';
 import { stateMessages } from '../src/shared/stateMessages';
 import { shortToolName } from '../src/shared/status';
@@ -73,6 +74,11 @@ describe('the language of states', () => {
       return Object.keys(stateMessages).filter((key) => text.includes(`\n  '${key}': [`)).map((key) => `${file}: ${key}`);
     });
     expect(twice).toEqual([]);
+  });
+
+  it('leaves no older words for them in any other table, the list and the notifications included', () => {
+    const old = /potrzebuje (?:ciebie|cię)|skończył[ao]? pracę|(?:zgodę|zgody): (?:polecenie|\w*bash)/i;
+    expect(Object.keys(messages).filter((key) => old.test(key))).toEqual([]);
   });
 
   it('draws every mark in one piece of code, each in its own shape and with the colour of its token', () => {
