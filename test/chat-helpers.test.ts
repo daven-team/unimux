@@ -54,6 +54,7 @@ beforeAll(async () => {
   ]);
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' } }));
   await index.initThreadIndex();
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 
 const thread = (id: string, more: object = {}) => ({ id, agentRef: 'unimux:rev', projectId: 'p', cwd: 'C:/p', title: id, provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...more }) as unknown as ChatThread;

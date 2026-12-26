@@ -45,6 +45,7 @@ beforeAll(async () => {
   store = await load('store');
   await (await load('agent/threadIndex')).initThreadIndex();
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'agent' }, projects: [], snippets: [] }));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;

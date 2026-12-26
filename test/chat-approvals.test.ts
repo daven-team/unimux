@@ -84,6 +84,7 @@ beforeAll(async () => {
   ({ toastRows } = await import(/* @vite-ignore */ `${src}ui/Toast`));
   index = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
   await index.initThreadIndex();
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(async () => {
   respond.mockReset().mockResolvedValue({ ok: true });

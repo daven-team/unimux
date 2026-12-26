@@ -170,6 +170,7 @@ describe('the live line', () => {
     index = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
     folds = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
     ({ setAppMode } = await import(/* @vite-ignore */ `${src}shell/appModeActions`));
+    await import(/* @vite-ignore */ `${src}agent/mainHost`);
   });
   beforeEach(async () => {
     thread = `live${++nextThread}`;

@@ -22,7 +22,7 @@ import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
 import { useUsage } from '../usage';
-import { useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
 import { effortOf, rowOf, runningModel, useOwnDefault, withModel } from './choice';
 import { effortName, modelLook, modelName, withVersion, type ModelLook } from './modelNames';
 import { modelsOf, readModels, useModelList } from './useModelList';

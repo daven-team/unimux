@@ -37,6 +37,7 @@ beforeAll(async () => {
   await (await load('features')).loadFeatures();
   await (await load('agent/threadIndex')).initThreadIndex();
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'agent' }, projects: [{ ...s.projects[0], id: 'p', path: 'C:\\p' }], activeProjectId: 'p' }));
+  await load('agent/mainHost');
 });
 
 const thread = (id: string) => ({

@@ -11,13 +11,13 @@ import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Textarea } from '../ui/Textarea';
 import { chatError, chatFailure } from './chatCall';
+import { chatHost } from './chatHost';
 import { fileName } from './chatText';
 import { changeContent, returnToContent } from './composerContent';
 import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, removeQueued } from './composerLogic';
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
-import { withFolderTrust } from './folderTrust';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
 import { useShownCard } from './questionAnswer';
@@ -156,7 +156,7 @@ export function QueuePanel({ threadId }: { threadId: string }) {
 
   async function sendNow(item: QueuedMessage): Promise<void> {
     // The service takes it out of the queue itself: it knows who queued it, and it never goes out twice.
-    const failure = await chatFailure(() => withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
+    const failure = await chatFailure(() => chatHost().withFolderTrust(() => window.mc.chat.sendQueued(threadId, item.id)));
     changeContent(threadId, { failure: failure ?? undefined });
   }
 

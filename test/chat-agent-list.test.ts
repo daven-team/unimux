@@ -73,7 +73,7 @@ beforeAll(async () => {
   ({ AgentStripTabs: Tabs } = await load('agent/AgentStripTabs'));
   ({ ContextMenuHost: MenuHost } = await load('ui/ContextMenu'));
   ({ RightPanel } = await load('shell/RightPanel'));
-  ({ openAgentDraft } = await load('agent/threadStore'));
+  ({ openAgentDraft } = await load('agent/agentDraft'));
   await (await load('features')).loadFeatures();
 });
 

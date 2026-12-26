@@ -10,7 +10,8 @@ import { useI18n } from '../i18n';
 import { openSettings } from '../settings/openSettings';
 import { toast, useStore } from '../store';
 import { Badge, Button, Callout, EmptyState, IconButton, openMenuAt, Skeleton, Switch, useConfirm } from '../ui';
-import { showCellAnywhere, useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
+import { showCellAnywhere } from '../waiting';
 import {
   duplicateRoutine, removeRoutine, routineOf, runRoutine, setRoutineEnabled, setRoutinesOn, showRunThread, useRoutineData, useRoutinesOn,
 } from './routineActions';

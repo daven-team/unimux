@@ -3,7 +3,7 @@
 import { getS, useStore } from '../store';
 import { DRAFTS_KEY, joinMessages, lastDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
 import { dropPictures } from './pictureCopy';
-import { useTrustQuestion } from './folderTrust';
+import { useTrustQuestion } from './trustQuestion';
 import { getThread } from './threadIndex';
 
 const DELAY_MS = 500;

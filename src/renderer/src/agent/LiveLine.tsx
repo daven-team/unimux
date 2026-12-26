@@ -7,13 +7,14 @@ import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
-import { useAgent, useSeenThreadId } from './agentUi';
+import { chatHost } from './chatHost';
 import { formatDuration } from './chatText';
 import { liveState, type Live as Work } from './liveState';
 import { useIsStopping } from './stopping';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { setTurnOpen } from './turnFolds';
+import { useAgent } from './useAgent';
 import { useSettled } from './useSettled';
 
 /** The clock starts here. */
@@ -85,7 +86,7 @@ function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: 
   const isStopping = useIsStopping(threadId);
   const work = useThreadValue(threadId, (m) => JSON.stringify(liveState(m)));
   const live = useSettled<Live | null>(isStopping ? STOPPING : isWorking ? work : STARTING, 'null');
-  const isSeen = useSeenThreadId() === threadId;
+  const isSeen = chatHost().useSeenThreadId() === threadId;
   // A screen reader hears of another kind of work, not of every step; of the stop it hears from the composer, at once.
   const said = useRef<{ kind: string; text: string } | null>(null);
   const text = live && textOf(live, tr);

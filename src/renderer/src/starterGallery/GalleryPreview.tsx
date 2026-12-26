@@ -12,7 +12,7 @@ import { openAgentEditor } from '../catalog/agentEditorHost';
 import { ERRORS } from '../catalog/problemText';
 import { SKILL_ERRORS } from '../catalog/skillActions';
 import { isSkillName } from '../catalog/skillsView';
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { addPrompt, openLibraryItem } from '../library/libraryUi';
 import { AgentSelect, useAgents, usualAgent } from '../routines/agentChoice';

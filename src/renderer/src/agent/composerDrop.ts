@@ -1,7 +1,6 @@
 /** Files dropped on the composer, from the Files tree or the system file manager, with the paths the agent of the chat sees. */
 import { capItems, dropAbsPath } from '../../../shared/pathDrop';
-import type { FileDrop } from '../fileDrop';
-import { readDroppedPaths } from '../pathDrop';
+import { readDroppedPaths, type FileDrop } from '../droppedFiles';
 import type { ChatPlace } from '../snippetSend';
 import { getS } from '../store';
 import type { DroppedFile } from './composerLogic';

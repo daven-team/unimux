@@ -1,5 +1,5 @@
 /** An answer of the agent in plain words, for a quote of it: what the user reads in the chat, without the signs of Markdown. */
-import { renderMarkdown } from '../components/MarkdownPreview';
+import { renderMarkdown } from '../components/markdown';
 import { chatMarkdown } from './markdownMedia';
 
 const BLOCKS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR', 'DETAILS', 'SUMMARY']);

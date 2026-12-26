@@ -1,15 +1,16 @@
 /** What stands between a message and the agent: the sign-in, the trust in the folder, one sentence about the account. */
-import { create } from 'zustand';
 import type { ChatResult, FolderPlace, UntrustedFolder } from '../../../shared/chat';
 import { providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { updateSettings } from '../../../shared/state';
 import { openProviderSignIn } from '../providers/signIn';
 import { getS, getUi, setUi, update, useStore } from '../store';
-import type { ChatFailure } from './chatErrors';
 import { changeContent } from './composerContent';
-import { useTrustQuestion } from './folderTrust';
+import { NOT_NOW, useFirstSendCards } from './firstSendCards';
+import { useTrustQuestion } from './trustQuestion';
 import { claudeUsesApiKey, isNoticeDue } from './headerLogic';
 import { providerView, withSignIns } from './providerReady';
+
+export { isNotNow, useFirstSendCards, type FirstSendCard } from './firstSendCards';
 
 export type FirstStep = 'signIn' | 'folder' | 'notice';
 
@@ -30,20 +31,6 @@ export function firstSendSteps({ signedIn, folder, isNoticeDue: hasNotice }: Fir
     ...(hasNotice ? ['notice' as const] : []),
   ];
 }
-
-export interface FirstSendCard {
-  folder: UntrustedFolder | null;
-  hasNotice: boolean;
-  answer: (isYes: boolean) => void;
-  answered: Promise<boolean>;
-}
-
-/** The cards that wait for an answer, by the key of the composer whose message waits with them. */
-export const useFirstSendCards = create<Readonly<Record<string, FirstSendCard | undefined>>>(() => ({}));
-
-const NOT_NOW = { ok: false, code: 'refused', message: 'not now' } as const;
-/** The user went back to writing: that is no failure. */
-export const isNotNow = ({ code, message }: ChatFailure): boolean => code === NOT_NOW.code && message === NOT_NOW.message;
 
 function ask(key: string, folder: UntrustedFolder | null, hasNotice: boolean): Promise<boolean> {
   const open = useFirstSendCards.getState()[key];

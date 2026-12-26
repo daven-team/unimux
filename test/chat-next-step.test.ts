@@ -191,6 +191,7 @@ beforeAll(async () => {
   await (await load('features')).loadFeatures();
   await threadIndex.initThreadIndex();
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', appMode: 'agent' } }));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(() => { for (const call of [goOn, resumeAtReset, cancelResume, send, respond]) call.mockReset().mockResolvedValue({ ok: true }); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });

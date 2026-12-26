@@ -3,12 +3,12 @@ import { GIT_DIFF_LINES } from '../../../../shared/git';
 import type { MessageKey } from '../../../../shared/i18n';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { visibleText } from '../../dashboard/scriptText';
-import { openLocalFile } from '../../files';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Chip } from '../../ui/Chip';
 import type { Tone } from '../../ui/types';
+import { chatHost } from '../chatHost';
 import { itemKey, useExpanded, type CardProps } from './entries';
 import { absolutePath, shownPath } from './paths';
 
@@ -73,7 +73,7 @@ function ChangedFile({ change, index, id, expanded, cwd, proposed }: Omit<FilesP
         </span>
         {truncated && <span className="chat-card__note">{tr('Diff przycięty')}</span>}
         {change.kind !== 'delete' && !(proposed && change.kind === 'add') && (
-          <Button variant="ghost" size="sm" icon="external" testId={`chat-open-file-${index}`} onClick={() => void openLocalFile(absolutePath(path, cwd))}>{tr('Otwórz plik')}</Button>
+          <Button variant="ghost" size="sm" icon="external" testId={`chat-open-file-${index}`} onClick={() => void chatHost().openFile(absolutePath(path, cwd))}>{tr('Otwórz plik')}</Button>
         )}
       </div>
       {open && unifiedDiff && <Diff text={unifiedDiff} index={index} proposed={proposed} />}

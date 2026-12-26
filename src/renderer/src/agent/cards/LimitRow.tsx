@@ -7,13 +7,13 @@ import { claudeLoginActions, type ProviderUsage, type UsageProvider } from '../.
 import { useI18n } from '../../i18n';
 import { StatusMark } from '../../components/StatusMark';
 import { useLimitsHeardAt, useProviderLimits } from '../../shell/extraLimits';
-import { useAccountActions } from '../../shell/usageActions';
 import { useStore } from '../../store';
 import { Problem, type ProblemProps } from '../../ui/Problem';
 import type { Action } from '../../ui/types';
 import { useUsage } from '../../usage';
-import { useWaitClock } from '../../waiting';
+import { useWaitClock } from '../../waitClock';
 import { chatFailure } from '../chatCall';
+import { chatHost } from '../chatHost';
 import { limitResetAt, limitTimeParts, windowsNow } from '../nextStep';
 import { changeContent } from '../composerContent';
 import { useThread } from '../threadIndex';
@@ -30,20 +30,14 @@ const isUsageProvider = (provider: ProviderId): provider is UsageProvider => pro
 
 /** The other account the user can switch to, the one with the most room; `null` without one. */
 function useSwitchTo(provider: ProviderId, now: number): ProviderUsage | null {
-  const { providers } = useUsage();
+  const { LimitSwitch } = chatHost();
+  const { providers } = useUsage(LimitSwitch !== undefined);
   const settings = useStore((st) => st.s.settings.accountSwitch);
   if (!isUsageProvider(provider) || provider === 'claude' && !claudeLoginActions(window.mc.platform, true).managedAccounts) return null;
   return manualCandidates(providers, provider, settings, now)[0] ?? null;
 }
 
 type Common = Omit<ProblemProps, 'children' | 'action' | 'second' | 'mark'>;
-
-/** With the question of the account switcher behind its second button. */
-function WithSwitch({ to, children, ...props }: Omit<ProblemProps, 'second'> & { to: ProviderUsage }) {
-  const { tr } = useI18n();
-  const { makeMain, swapping } = useAccountActions();
-  return <Problem {...props} second={{ label: tr('Przełącz konto'), loading: swapping !== null, testId: 'chat-limit-switch', onClick: () => void makeMain(to) }}>{children}</Problem>;
-}
 
 interface LimitRowProps extends Common {
   threadId: string;
@@ -59,7 +53,8 @@ export function LimitRow({ threadId, provider, model, again, ...common }: LimitR
   const resumeAt = useThread(threadId)?.resumeAt;
   const settings = useStore((st) => st.s.settings);
   const [isBusy, setBusy] = useState(false);
-  const usage = useUsage();
+  const { LimitSwitch } = chatHost();
+  const usage = useUsage(LimitSwitch !== undefined);
   const limits = useProviderLimits()[provider];
   const heardAt = useLimitsHeardAt(provider);
   const switchTo = useSwitchTo(provider, now);
@@ -88,7 +83,7 @@ export function LimitRow({ threadId, provider, model, again, ...common }: LimitR
   if (at === null || !again) return <Problem {...common} mark={mark} action={again}>{tr('Osiągnięto limit użycia')}</Problem>;
   const resume: Action = { label: whenText('Wznów o {time}', 'Wznów {day} o {time}', at), loading: isBusy, testId: 'chat-limit-resume', onClick: () => void change(() => window.mc.chat.resumeAtReset(threadId)) };
   const text = whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at);
-  return switchTo
-    ? <WithSwitch {...common} to={switchTo} mark={mark} action={resume}>{text}</WithSwitch>
+  return LimitSwitch && switchTo
+    ? <LimitSwitch {...common} to={switchTo} mark={mark} action={resume}>{text}</LimitSwitch>
     : <Problem {...common} mark={mark} action={resume}>{text}</Problem>;
 }

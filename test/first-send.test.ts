@@ -47,6 +47,7 @@ beforeAll(async () => {
   directory = await load('agent/agentDirectory');
   ({ ChatConversation: Conversation } = await load('agent/ChatConversation'));
   ({ NoAgentReady: NoAgent, useNoAgent } = await load('agent/NoAgentReady'));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 
 beforeEach(() => {
@@ -79,7 +80,7 @@ describe('the first message', () => {
   const send = async (text = 'Look around') => {
     ui.openDraft('builtin:claude', 'p');
     contents.changeContent(KEY, { text });
-    const Chat = () => React.createElement(Conversation, { thread: null, draft: ui.useAgentUi((s: any) => s.draft) });
+    const Chat = () => React.createElement(Conversation, { thread: null, draft: ui.useAgentUi((s: any) => s.draft), onFirstSend: ui.startFromDraft });
     mounted = await mount(React.createElement(Chat));
     await click(q('chat-send'));
     await settle();
@@ -266,7 +267,7 @@ describe('an example', () => {
   it('sends only while nothing is written, and says so', async () => {
     store.update((s: any) => ({ ...s, settings: { ...s.settings, agentModeNoticeSeen: true } }));
     ui.openDraft('builtin:claude', 'p');
-    mounted = await mount(React.createElement(Conversation, { thread: null, draft: ui.useAgentUi.getState().draft }));
+    mounted = await mount(React.createElement(Conversation, { thread: null, draft: ui.useAgentUi.getState().draft, onFirstSend: ui.startFromDraft }));
     const row = () => { const el = q('chat-starter-0'); return [el.dataset.example, document.getElementById(el.getAttribute('aria-describedby')!)!.textContent]; };
     expect(row()).toEqual(['send', 'A click sends it. Shift+Enter puts it into the message.']);
     await act(async () => contents.changeContent(KEY, { text: 'begun' }));

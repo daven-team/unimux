@@ -4,7 +4,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { ConductorHeader } from '../routines/ConductorView';
 import { WorktreeCard } from '../routines/WorktreeCard';
 import { useStore } from '../store';
-import type { DraftThread } from './agentUi';
+import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatConversation } from './ChatConversation';
 import { ChatHeader } from './ChatHeader';
 import { draftKey } from './composerContent';
@@ -28,7 +28,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {thread?.channelId && <ConductorHeader thread={thread} />}
       {/* One that is on its way back works in it again. */}
       {thread?.archived && thread.worktree && !isStarting(thread) && projectPath && <WorktreeCard key={thread.id} thread={thread} projectPath={projectPath} />}
-      <ChatConversation thread={thread} draft={draft} />
+      <ChatConversation thread={thread} draft={draft} onFirstSend={startFromDraft} />
       <MediaViewerHost />
     </section>
   );

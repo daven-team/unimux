@@ -25,7 +25,7 @@ import { SearchField } from '../ui/SearchField';
 import { Skeleton } from '../ui/Skeleton';
 import { Tabs } from '../ui/Tabs';
 import type { MenuItem } from '../ui/types';
-import { useWaitClock } from '../waiting';
+import { useWaitClock } from '../waitClock';
 import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
 import { agentFileName, agentRefSlug, goneAgents, moodOf, nameOfAgent, useAgentDirectory, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
 import { closeGroup, editGroup, useAgentListUi } from './agentListUi';

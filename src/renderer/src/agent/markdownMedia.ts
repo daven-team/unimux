@@ -8,7 +8,7 @@
 import { Marked, type Tokens } from 'marked';
 import { hasOwnCard, isDrawnAtOnce, type ChatMedia } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
-import { externalMarkdownUrl, type MarkdownChatOptions } from '../components/MarkdownPreview';
+import { externalMarkdownUrl, type MarkdownChatOptions } from '../components/markdown';
 import { fileName } from './chatText';
 import { pictureBox } from './mediaLayout';
 import { directUrl } from './mediaThumb';

@@ -32,6 +32,7 @@ beforeAll(async () => {
   ({ ChatRowViewForTest: Row } = await load('agent/cards/ChatRowView'));
   ({ ContextMenuHost: Host } = await load('ui/ContextMenu'));
   ({ toastRows } = await load('ui/Toast'));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(async () => {
   branch.mockReset().mockResolvedValue({ ok: true, thread: thread('new') });

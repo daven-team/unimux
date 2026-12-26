@@ -29,6 +29,7 @@ beforeAll(async () => {
   server = await import('react-dom/server');
   cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);
   ({ toastRows } = await import(/* @vite-ignore */ `${src}ui/Toast`));
+  await import(/* @vite-ignore */ `${src}agent/mainHost`);
 });
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
