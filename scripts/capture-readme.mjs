@@ -252,15 +252,15 @@ step('sql', async () => {
 });
 
 step('redis', async () => {
-  await openConnection('cache (local)', 'catalog');
+  await openConnection('cache (local)', 'db0');
   // The Postgres tree of the previous steps folds away, so the Redis tree has the room.
   if (await evaluate(`${dbRow('atlas (local)')}.getAttribute('aria-expanded') === 'true'`)) await evaluate(`${dbRow('atlas (local)')}.click()`);
-  const row = (type, text) => `[...document.querySelectorAll(${js(tid(`db-node-${type}`))})].find((r) => r.textContent.startsWith(${JSON.stringify(text)}))`;
-  if (!(await evaluate(`!!${row('redisFolder', 'product')}`))) await evaluate(`${row('redisFolder', 'catalog')}.click()`);
-  await until(`!!${row('redisFolder', 'product')}`, 'catalog keys');
-  if (!(await evaluate(`!!${row('redisKey', 'orb-01')}`))) await evaluate(`${row('redisFolder', 'product')}.click()`);
-  await until(`!!${row('redisKey', 'orb-01')}`, 'product keys');
-  await evaluate(`${row('redisKey', 'orb-01')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+  await evaluate(`${dbRow('db0')}.click()`);
+  // The keys are in the work: catalog, product, then the hash.
+  for (const id of ['redis-folder-catalog:', 'redis-folder-catalog:product:', 'redis-key-catalog:product:orb-01']) {
+    await until(`!!document.querySelector(${js(tid(id))})`, id, 20000);
+    if (id.startsWith('redis-key-') || !(await evaluate(`document.querySelector(${js(tid(id))}).getAttribute('aria-expanded') === 'true'`))) await evaluate(`document.querySelector(${js(tid(id))}).click()`);
+  }
   await until("document.body.innerText.includes('Orbit desk lamp')", 'the hash in the key browser');
   await parkMouse();
   await screenshot('redis');

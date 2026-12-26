@@ -3,18 +3,18 @@
 // tab, a double click keeps its tab. Lists load lazily (dbTree says what an expanded node waits for) and the rows are windowed,
 // so schemas with thousands of tables stay light.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { focusRedisKey, openRedisTab, viewLabel } from '../../redis/redisClient';
+import { openRedisTab, viewLabel } from '../../redis/redisClient';
 import { dbDefaultDatabase, dbEndpoint, dbKindLabel, isSqlKind, setDbGroupColor, type DbConnection, type DbSessionState } from '../../../../shared/db';
-import { redisDataDisplay } from '../../../../shared/dbRedis';
 import { PROJECT_COLORS } from '../../../../shared/state';
 import { buildDbTree, nodeKey, toggleNode, type DbFolder, type DbPart, type DbTreeRow } from '../../../../shared/dbTree';
 import { hasRows, type DbTabRef } from '../../../../shared/dbTabs';
 import { quoteIdent } from '../../../../shared/dbSql';
 import { variableRowWindow } from '../../../../shared/virtualRows';
 import type { MessageKey } from '../../../../shared/i18n';
+import type { RedisTabRef } from '../../../../shared/redisView';
 import type { OpenMode } from '../../../../shared/previewTabs';
 import { editConnection, isNewFormShown, openNewConnection, useConnectionForms } from '../../db/connections';
-import { connectionState, ensureShared, initDb, loadMoreRedisKeys, refreshLoads, runLoad, useDbStore } from '../../db/dbClient';
+import { connectionState, ensureShared, initDb, refreshLoads, runLoad, useDbStore } from '../../db/dbClient';
 import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab } from '../../db/tabs';
 import { useFileStore } from '../../files';
 import { useFrame } from '../../shell/rightPanelStore';
@@ -43,7 +43,8 @@ const PART_LABEL: Record<DbPart, MessageKey> = { columns: 'Kolumny', keys: 'Kluc
 const isFoldable = (row: DbTreeRow): boolean => 'expanded' in row && (row.type !== 'object' || row.expandable);
 
 /** The key of the object that a tab shows. */
-function shownObjectOf(ref: DbTabRef | undefined): string | null {
+function shownObjectOf(ref: DbTabRef | undefined, redis: RedisTabRef | undefined): string | null {
+  if (redis) return redis.view === 'keys' || redis.view === 'console' ? nodeKey.redisDb(redis.connectionId, redis.db) : null;
   if (ref?.kind === 'table') return nodeKey.object(ref.connectionId, ref.database, ref.schema, ref.table);
   return ref?.kind === 'ddl' ? nodeKey.object(ref.connectionId, ref.database, ref.schema, ref.name, ref.args) : null;
 }
@@ -51,7 +52,7 @@ function shownObjectOf(ref: DbTabRef | undefined): string | null {
 const toggled = (open: ReadonlySet<string>, key: string): Set<string> => { const next = new Set(open); if (!next.delete(key)) next.add(key); return next; };
 
 export const DbPanel = memo(function DbPanel() {
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
   useEffect(() => { initDb(); initDbTabs(); }, []);
   const all = useStore((st) => st.s.dbConnections);
   const trying = useConnectionForms((st) => st.trying);
@@ -75,7 +76,7 @@ export const DbPanel = memo(function DbPanel() {
   const isFormShown = useFrame(isNewFormShown);
   const isWorkShown = useFrame(({ surface }) => surface === 'file' || surface === 'split');
   const front = useFileStore((st) => st.documents.find((d) => d.id === st.activeFileId));
-  const shownObject = shownObjectOf(front?.db);
+  const shownObject = shownObjectOf(front?.db, front?.redis);
   /** Why a connection could not be opened; `of`: the values it was tried with (their `updatedAt`). */
   const [errors, setErrors] = useState<Record<string, { text: string; of: number }>>({});
   /** The row the keys act on; drawn only while the tree is used with them. */
@@ -134,6 +135,7 @@ export const DbPanel = memo(function DbPanel() {
         ...(isOn ? [{ id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === c.id) }] : []),
         ...(['keys', 'console', 'pubsub', 'info'] as const).map((view) => ({ id: `redis-${view}`, label: view === 'keys' ? tr('Otwórz przeglądarkę kluczy') : viewLabel(view), onSelect: () => { openRedisTab(c.id, view); } })),
         { separator: true } as MenuItem,
+        ...(isOn ? [{ id: 'system', label: tr('Pokaż puste bazy'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
       ] : []),
       ...(isOn && isSqlKind(c.kind) && c.kind !== 'sqlite'
         ? [{ id: 'system', label: tr('Pokaż schematy systemowe'), checked: open.has(nodeKey.system(c.id)), onSelect: () => setOpen(toggled(open, nodeKey.system(c.id))) }] : []),
@@ -159,15 +161,11 @@ export const DbPanel = memo(function DbPanel() {
       return;
     }
     if (row.type === 'connection') { connectionMenu(row.connection, x, y); return; }
-    if (row.type === 'redisDb' || row.type === 'redisFolder' || row.type === 'redisKey') {
-      const { connectionId, db } = row;
+    if (row.type === 'redisDb') {
       openMenu(x, y, [
-        { header: row.type === 'redisDb' ? `db${db}` : row.type === 'redisKey' ? redisDataDisplay(row.info.key) : row.path },
-        ...(row.type === 'redisKey' ? [
-          { id: 'open', label: tr('Otwórz'), onSelect: () => activate(row, 'keep') },
-          { id: 'copy-name', label: tr('Kopiuj nazwę klucza'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(row.info.key)) },
-        ] : [{ id: 'open-keys', label: tr('Otwórz przeglądarkę kluczy'), onSelect: () => { openRedisTab(connectionId, 'keys', db); } }]),
-        { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[0] === 'redisKeys' && k[1] === connectionId && k[2] === String(db)) },
+        { header: `db${row.db}` },
+        { id: 'open-keys', label: tr('Otwórz przeglądarkę kluczy'), onSelect: () => activate(row, 'keep') },
+        { id: 'refresh', label: tr('Odśwież'), onSelect: () => refreshLoads((k) => k[1] === row.connectionId) },
       ]);
       return;
     }
@@ -269,11 +267,7 @@ export const DbPanel = memo(function DbPanel() {
     if (row.type === 'object') {
       if (hasRows(row.object.kind)) openTableTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind, mode);
       else openDdlTab(row.connectionId, row.database, row.object.schema, row.object.name, row.object.kind, row.object.args, mode);
-    } else if (row.type === 'redisKey') {
-      // The key opens in the key browser of its DB (a tab of the strip), with its value.
-      const tabId = openRedisTab(row.connectionId, 'keys', row.db);
-      if (tabId) focusRedisKey(tabId, row.info.key);
-    } else if (row.type === 'redisMore') void loadMoreRedisKeys(row.connectionId, row.db);
+    } else if (row.type === 'redisDb') openRedisTab(row.connectionId, 'keys', row.db);
     else if (row.type === 'status') {
       const failed = connections.find((c) => nodeKey.connection(c.id) === row.retry);
       if (failed) void connect(failed);
@@ -327,12 +321,9 @@ export const DbPanel = memo(function DbPanel() {
       }
       case 'constraint': return { name: row.constraint.name, title: row.constraint.definition, remark: <span data-testid="db-type">{row.constraint.type === 'p' ? 'PK' : row.constraint.type === 'u' ? 'UNIQUE' : 'FK'}</span> };
       case 'index': return { name: row.index.name, title: row.index.definition, remark: row.index.unique ? <span data-testid="db-type">UNIQUE</span> : undefined };
-      case 'redisDb': return { name: `db${row.db}`, icon: <Icon name="database" size={14} />, state: row.keys || undefined, isDim: !row.keys };
-      case 'redisFolder': return { name: row.name, icon: <Icon name="folder" size={14} />, state: row.count };
-      case 'redisKey': return { name: row.name, icon: <Icon name="key" size={14} />, title: redisDataDisplay(row.info.key) };
-      case 'redisMore': return { name: tr('Wczytaj więcej'), isSoft: true };
+      case 'redisDb': return { name: `db${row.db}`, icon: <Icon name="database" size={14} />, state: row.keys ? new Intl.NumberFormat(language).format(row.keys) : undefined, isDim: !row.keys };
       case 'status': return {
-        name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.unmatched ? 'Nic nie pasuje' : row.keys ? 'Brak kluczy' : 'Brak obiektów')
+        name: row.status === 'loading' ? tr('Wczytywanie…') : row.status === 'empty' ? tr(row.unmatched ? 'Nic nie pasuje' : 'Brak obiektów')
           : <>{tr(rows.some((r) => r.type === 'connection' && r.key === row.retry) ? 'Nie udało się połączyć' : 'Nie udało się wczytać')} · <span className="db-retry">{tr('Ponów')}</span></>,
         title: row.message, isSoft: true,
       };
@@ -341,7 +332,7 @@ export const DbPanel = memo(function DbPanel() {
 
   const renderRow = (row: DbTreeRow, index: number) => {
     const { title, isSoft, isDim, name, ...look } = parts(row);
-    const opens = row.type === 'object' || row.type === 'redisKey';
+    const opens = row.type === 'object';
     const failure = row.type === 'status' && row.status === 'error' ? failureOf(row) : null;
     return (
       <TreeRow

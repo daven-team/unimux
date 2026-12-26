@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import { setDbPins } from '../db/pins';
 import { dbErrorText, type DbConnection, type DbErrorCode, type DbPortMessage, type DbPrompt, type DbResult, type DbSessionState } from '../../../shared/db';
-import type { RedisData, RedisPubSubMessage, RedisPubSubState } from '../../../shared/dbRedis';
+import type { RedisPubSubMessage, RedisPubSubState } from '../../../shared/dbRedis';
 import { appendMessages, capMessages, redisTabId, type RedisPubSubRow, type RedisTabRef, type RedisTabView } from '../../../shared/redisView';
 import { activateFile, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
@@ -118,13 +118,6 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
   return id;
 }
 
-/** A key the "Bazy danych" tree asked a key browser tab to show (taken by the browser when it is on screen). */
-export const useKeyFocus = create<Record<string, RedisData>>(() => ({}));
-export function focusRedisKey(tabId: string, key: RedisData): void { useKeyFocus.setState({ [tabId]: key }); }
-export function takeKeyFocus(tabId: string): void {
-  useKeyFocus.setState((st) => { const next = { ...st }; delete next[tabId]; return next; }, true);
-}
-
 /** The tab now shows another DB (SELECT in the console). */
 export function setTabDb(tabId: string, db: number): void {
   const doc = docOf(tabId);
@@ -132,15 +125,6 @@ export function setTabDb(tabId: string, db: number): void {
   if (!doc?.redis || !c || doc.redis.db === db) return;
   const redis = { ...doc.redis, db };
   useFileStore.setState((s) => ({ documents: s.documents.map((d) => (d.id === tabId ? { ...d, redis, relativePath: tabPath(c, redis.view, db) } : d)) }));
-}
-
-/**
- * The key browser moves to another DB: it leaves the session of the old DB (shared ones stay with their other tabs) and the next
- * operation takes the session of the new DB (shared, or a new login).
- */
-export function moveTabToDb(tabId: string, db: number): void {
-  setTabDb(tabId, db);
-  releaseTab(tabId);
 }
 
 // ── per-tab state of the view modules ───────────────────────────────────────

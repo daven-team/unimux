@@ -69,7 +69,7 @@ export function DbTabHead({ tab, name, sessionId, readOnly, state, more, readAt,
   );
 }
 
-function ConnectionInfo({ connection, session, readAt, timeMs, onClose }: { connection: DbConnection; session: DbSessionState | undefined; readAt?: number; timeMs?: number | null; onClose: () => void }) {
+export function ConnectionInfo({ connection, session, readAt, timeMs, onClose }: { connection: DbConnection; session: DbSessionState | undefined; readAt?: number; timeMs?: number | null; onClose: () => void }) {
   const { tr, language } = useI18n();
   const host = useStore((st) => st.s.sshHosts.find((h) => h.id === connection.ssh?.hostId)?.label);
   const encryption = session?.state !== 'connected' || session.tls === undefined ? undefined

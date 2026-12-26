@@ -3,9 +3,10 @@
 import type { MessageKey } from './i18n';
 import { polishPlural } from './teamPanel';
 
-const WORDS: Record<'rows' | 'changes', Record<ReturnType<typeof polishPlural>, MessageKey>> = {
+const WORDS: Record<'rows' | 'changes' | 'keys', Record<ReturnType<typeof polishPlural>, MessageKey>> = {
   rows: { one: '1 wiersz', few: '{n} wiersze', many: '{n} wierszy' },
   changes: { one: '1 zmiana', few: '{n} zmiany', many: '{n} zmian' },
+  keys: { one: '1 klucz', few: '{n} klucze', many: '{n} kluczy' },
 };
 
 interface Words { tr: (key: MessageKey, params?: Record<string, string | number>) => string; language: string }

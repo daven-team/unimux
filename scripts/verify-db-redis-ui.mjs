@@ -52,11 +52,15 @@ try {
 
   // Helpers on the page: React inputs, form submits, Select options, rows by title.
   const submit = (selector) => evaluate(`(() => { const f = document.querySelector(${j(selector)}); if (!f) throw new Error('no form ' + ${j(selector)}); f.requestSubmit(); return true; })()`);
-  const choose = async (trigger, label) => {
-    await click(trigger);
-    await until(`!!document.querySelector('[data-testid="select-popup"] [role=option]')`, 'select popup');
-    await evaluate(`(() => { const o = [...document.querySelectorAll('[data-testid="select-popup"] [role=option]')].find((e) => e.textContent.trim().startsWith(${j(label)})); if (!o) throw new Error('no option ' + ${j(label)}); o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); o.click(); return true; })()`);
+  /** An item of a "..." menu, by its data-action; a further id is one of its submenu. */
+  const fromMenu = async (more, ...ids) => {
+    await click(more);
+    for (const id of ids) {
+      await until(`!!document.querySelector('[role^="menuitem"][data-action="${id}"]')`, `menu item ${id}`);
+      await click(`[role^="menuitem"][data-action="${id}"]`);
+    }
   };
+  const HEAD = '[data-testid="redis-more"]', VALUE = '[data-testid="right-panel-more"]';
   const textOf = (selector) => evaluate(`document.querySelector(${j(selector)})?.textContent ?? ''`);
   const count = (selector) => evaluate(`document.querySelectorAll(${j(selector)}).length`);
   const openPalette = async (query, item) => {
@@ -66,13 +70,12 @@ try {
     await until(`[...document.querySelectorAll('[data-testid="palette-item"]')].some((e) => e.textContent.includes(${j(item)}))`, `palette item ${item}`);
     await click('[data-testid="palette-item"]', item);
   };
-  const keyRow = (name) => `[...document.querySelectorAll('[data-testid^="redis-key-"]')].find((e) => e.title === ${j(name)})`;
+  const keyRow = (name) => `[...document.querySelectorAll('[data-testid^="redis-key-"]')].find((e) => e.dataset.key === ${j(name)})`;
   const search = async (pattern) => {
-    await setValue('[data-testid="redis-search"] input[aria-label="Wzorzec kluczy"]', pattern);
-    await submit('[data-testid="redis-keys-pane"] [data-testid="redis-search"]');
+    await setValue('[data-testid="redis-search"]', pattern);
+    await evaluate(`document.querySelector('[data-testid="redis-search"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), true`);
   };
   const openKey = async (name) => {
-    await click('[data-testid="redis-keys-pane"] [data-testid="redis-seg"] button', 'Lista');
     await search(name);
     await until(`!!${keyRow(name)}`, `key row ${name}`);
     await evaluate(`${keyRow(name)}.click(), true`);
@@ -87,23 +90,21 @@ try {
   await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
   await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser connected with keys', 30000);
   check((await textOf('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-db-kind="redis"]')).includes('local redis'), 'the key browser opens as a tab of the top strip with the connection name');
-  await until(`(document.querySelector('[data-testid="redis-db-select"]')?.textContent ?? '').includes('DB 0')`, 'db switcher');
-  check((await textOf('[data-testid="redis-db-select"]')).includes('DB 0'), 'the DB switcher shows DB 0');
+  check((await textOf('[data-testid="redis-head"]')).includes('db0'), 'the head names the DB');
   check(await evaluate(`[...document.querySelectorAll('[data-testid^="redis-folder-"]')].some((r) => r.textContent.includes('item') && /\\d{3}/.test(r.textContent))`), 'keys group into a ":"-tree: folder "item" with its count');
   check(!!(await evaluate(`!!document.querySelector('[data-testid="redis-load-more"]')`)), 'a first page of keys is loaded with "Wczytaj więcej"');
   await click('[data-testid="redis-load-more"]');
   await until(`(document.querySelector('[data-testid="redis-loaded"]')?.textContent ?? '').match(/1[\\s ,.]?0\\d\\d/)`, 'second page');
   check(true, '"Wczytaj więcej" loads the next SCAN page');
   await shot('browser');
-  await click('[data-testid="redis-seg"] button', 'Lista');
   await search('user:*');
   await until(`document.querySelectorAll('[data-testid^="redis-key-"]').length === 1 && !!${keyRow('user:1')}`, 'pattern user:*');
-  check(true, 'pattern search (SCAN MATCH) finds user:1 in the flat list');
+  check(true, 'pattern search (SCAN MATCH) finds user:1, and shows a flat list');
   await search('');
-  await choose('[data-testid="redis-type-select"]', 'list');
+  await fromMenu(HEAD, 'redis-type', 'redis-type-list');
   await until(`document.querySelectorAll('[data-testid^="redis-key-"]').length === 1 && !!${keyRow('queue')}`, 'type filter');
   check(true, 'the type filter shows only the list key');
-  await choose('[data-testid="redis-type-select"]', 'Wszystkie');
+  await click('[data-testid="redis-type-shown"]');
 
   // ── string: a new JSON key, JSON view, edit ──
   await click('[data-testid="redis-new-key"]');
@@ -112,7 +113,7 @@ try {
   await click('[data-testid="redis-create"]');
   await until(`(document.querySelector('[data-testid="right-panel-title"]')?.textContent ?? '').endsWith('json:1')`, 'new key shown');
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '').includes('"big": 12345678901234567890')`, 'json pretty view');
-  check(await evaluate(`!!document.querySelector('[data-testid="redis-ok-text"]')`), 'a new string key is created and shown in the JSON pretty view (big integer kept, valid)');
+  check(await evaluate(`!document.querySelector('[data-testid="redis-error-text"]') && document.querySelector('[data-testid="redis-string"]').dataset.mode === 'json'`), 'a new string key is created and shown in the JSON pretty view (big integer kept, valid)');
   await shot('string-json');
   await setValue('[data-testid="redis-string-text"]', '{\n  "a": 2,\n  "big": 12345678901234567890,\n  "list": [1, 2]\n}');
   await click('[data-testid="redis-save"]');
@@ -145,6 +146,7 @@ try {
   // ── list ──
   await openKey('queue');
   await until(`document.querySelectorAll('[data-testid^="redis-item-"]').length === 2`, 'list items');
+  await click('[data-testid="redis-add"]');
   await setValue('[data-testid="redis-push-input"]', 'third');
   await click('[data-testid="redis-rpush"]');
   await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['LINDEX', 'queue', '-1'] }); return r.ok && r.value.reply.v === 'third'; })()`, 'rpush');
@@ -154,8 +156,9 @@ try {
   // ── set ──
   await openKey('tags');
   await until(`document.querySelectorAll('[data-testid^="redis-item-"]').length === 2`, 'set members');
-  await setValue('[data-testid="redis-add-member"]', 'c');
   await click('[data-testid="redis-add"]');
+  await setValue('[data-testid="redis-add-member"]', 'c');
+  await click('[data-testid="redis-add-save"]');
   await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['SISMEMBER', 'tags', 'c'] }); return r.ok && r.value.reply.v === '1'; })()`, 'sadd');
   check(true, 'a set member is added');
 
@@ -163,7 +166,7 @@ try {
   await openKey('scores');
   await until(`document.querySelectorAll('[data-testid^="redis-item-"][data-kind="zset"]').length === 2`, 'zset entries');
   check(await evaluate(`document.querySelector('[data-testid^="redis-item-"][data-kind="zset"] [data-testid="redis-entry-value"]').textContent === 'ola'`), 'sorted set shows members by score (lowest first)');
-  await click('[data-testid="redis-sort"]');
+  await fromMenu(VALUE, 'redis-sort');
   await until(`document.querySelector('[data-testid^="redis-item-"][data-kind="zset"] [data-testid="redis-entry-value"]')?.textContent === 'ala'`, 'sorted desc');
   check(true, 'sorting by score flips the order');
   await evaluate(`[...document.querySelectorAll('[data-testid^="redis-item-"][data-kind="zset"]')].find((e) => e.textContent.includes('ola')).click(), true`);
@@ -176,7 +179,7 @@ try {
   // ── stream ──
   await openKey('events');
   await until(`document.querySelectorAll('[data-testid^="redis-item-"]').length === 1`, 'stream entries');
-  await click('[data-testid="redis-items"] [data-testid="redis-add"]');
+  await click('[data-testid="redis-add"]');
   await setValue('[data-testid="redis-xadd-field"]', 'type');
   await setValue('[data-testid="redis-xadd-value"]', 'logout');
   await click('[data-testid="redis-xadd"]');
@@ -187,7 +190,7 @@ try {
 
   // ── fix round 1: sorted set NX, CRLF round-trip, mixed line endings, JSON save style ──
   await openKey('scores');
-  await click('[data-testid="redis-items"] [data-testid="redis-add"]');
+  await click('[data-testid="redis-add"]');
   await setValue('[data-testid="redis-add-first"]', 'ala');
   await setValue('[data-testid="redis-add-second"]', '5');
   await click('[data-testid="redis-add-save"]');
@@ -196,7 +199,6 @@ try {
   await cmd('SET', 'crlf:1', 'line one\r\nline two\r\n');
   await openKey('crlf:1');
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '') === 'line one\\nline two\\n'`, 'crlf shown with lf');
-  check(await evaluate(`[...document.querySelectorAll('[data-testid="redis-chip"]')].some((c) => c.textContent === 'CRLF')`), 'a CRLF value is marked CRLF');
   await setValue('[data-testid="redis-string-text"]', 'line one\nline two\nline three\n');
   await click('[data-testid="redis-save"]');
   await until(`(async () => { const r = await window.mc.db.redis.command(${j(probe)}, { argv: ['GET', 'crlf:1'] }); return r.ok && r.value.reply.v === 'line one\\r\\nline two\\r\\nline three\\r\\n'; })()`, 'crlf kept');
@@ -227,7 +229,7 @@ try {
   await openKey('draft:1');
   await until(`${shownText} === 'original'`, 'draft key shown');
   await setValue('[data-testid="redis-string-text"]', 'edited, not saved');
-  await click('[data-testid="redis-view-btn"]', 'Serwer');
+  await fromMenu(HEAD, 'redis-info');
   await until(`!document.querySelector('[data-testid="redis-string-text"]') && !!document.querySelector('[data-testid="redis-server"]')`, 'another tab in front', 30000);
   await evaluate(`${browserTab}.click(), true`);
   await until(`${shownText} === 'edited, not saved'`, 'draft after a click on the tab');
@@ -259,19 +261,18 @@ try {
   check(true, 'Save on the close question writes the value and closes the tab');
   await openPalette('Redis', 'Otwórz przeglądarkę Redis: local redis');
   await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'key browser again', 30000);
-  await click('[data-testid="redis-keys-pane"] [data-testid="redis-seg"] button', 'Lista');
 
   // ── binary string ──
   await search('bin*');
-  await until(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].some((e) => e.title.startsWith('bin'))`, 'binary key');
-  await evaluate(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].find((e) => e.title.startsWith('bin')).click(), true`);
+  await until(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].some((e) => e.dataset.key.startsWith('bin'))`, 'binary key');
+  await evaluate(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].find((e) => e.dataset.key.startsWith('bin')).click(), true`);
   await until(`(document.querySelector('[data-testid="redis-string-text"]')?.value ?? '') === 'de ad be ef'`, 'hex view');
-  check(await evaluate(`!!document.querySelector('[data-testid="redis-value-head"] [data-testid="redis-bin"]') && document.querySelector('[data-testid="redis-string"] [data-testid="redis-seg"] button[aria-checked="true"]')?.textContent === 'Hex'`), 'a binary key and value show with a binary marker in the hex view');
+  check(await evaluate(`document.querySelector('[data-testid="right-panel"]').textContent.includes('string · bin') && document.querySelector('[data-testid="redis-string"]').dataset.mode === 'hex'`), 'a binary key says so, and its value shows as hex');
   await shot('binary');
 
   // ── rename with overwrite confirmation ──
   await openKey('json:1');
-  await click('[data-testid="redis-rename"]');
+  await fromMenu(VALUE, 'redis-rename');
   await setValue('[data-testid="redis-rename-input"]', 'tags');
   await click('[data-testid="redis-rename-save"]');
   await until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]') && document.querySelector('[data-testid="dialog-confirm-title"]').textContent.includes('tags')`, 'overwrite question');
@@ -282,7 +283,7 @@ try {
 
   // ── delete by pattern with the count ──
   await search('');
-  await click('[data-testid="redis-pattern-delete"]', 'Usuń wg wzorca');
+  await fromMenu(HEAD, 'redis-pattern-delete');
   await setValue('[data-testid="redis-pattern-input"]', 'item:1*');
   await click('[data-testid="redis-pattern-run"]');
   await until(`(document.querySelector('[data-testid="redis-pattern-run"]')?.textContent ?? '').includes('311')`, 'pattern count');
@@ -297,8 +298,7 @@ try {
   // ── multi-select delete ──
   await search('item:2*');
   await until(`document.querySelectorAll('[data-testid^="redis-key-"]').length > 3`, 'item:2 keys');
-  await click('[data-testid="redis-seg"] button', 'Lista');
-  await evaluate(`[...document.querySelectorAll('[data-testid^="redis-key-"] [data-testid="redis-row-check"]')].slice(0, 3).forEach((c) => c.click()), true`);
+  await evaluate(`[...document.querySelectorAll('[data-testid^="redis-key-"]')].slice(0, 3).forEach((c, i) => c.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: i === 0, shiftKey: i > 0 }))), true`);
   await until(`(document.querySelector('[data-testid="redis-foot"]')?.textContent ?? '').includes('3')`, 'selected 3');
   await click('[data-testid="redis-delete-selected"]');
   await until(`(document.querySelector('[data-testid="dialog-confirm-body"]')?.textContent ?? '').includes('3')`, 'delete selected confirmation with count');
@@ -310,8 +310,7 @@ try {
   // ── fix round 1: a folder with glob characters deletes only its own keys; keyboard navigation ──
   await cmd('SET', 'a[1]:x', '1');
   await cmd('SET', 'a1:x', '2');
-  await search('a*');
-  await click('[data-testid="redis-seg"] button', 'Drzewo');
+  await search('');
   const folderRow = `[...document.querySelectorAll('[data-testid^="redis-folder-"]')].find((r) => r.querySelector('[data-testid="redis-row-name"]')?.textContent === 'a[1]')`;
   await until(`!!${folderRow}`, 'folder a[1]');
   await evaluate(`(() => { const r = ${folderRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
@@ -325,11 +324,10 @@ try {
   await until(`(async () => { const a = await window.mc.db.redis.command(${j(probe)}, { argv: ['EXISTS', 'a[1]:x'] }); const b = await window.mc.db.redis.command(${j(probe)}, { argv: ['EXISTS', 'a1:x'] }); return a.ok && b.ok && a.value.reply.v === '0' && b.value.reply.v === '1'; })()`, 'folder delete');
   check(true, 'deleting folder a[1]: removes only its key, not a1:x (glob characters escaped)');
   await search('user:*');
-  await click('[data-testid="redis-seg"] button', 'Lista');
   await until(`!!${keyRow('user:1')}`, 'user:1 row');
   await evaluate(`(() => { const l = document.querySelector('[data-testid="redis-keys-list"]'); l.focus(); l.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return true; })()`);
   await until(`(document.querySelector('[data-testid="right-panel-title"]')?.textContent ?? '').endsWith('user:1')`, 'keyboard open');
-  check(await evaluate(`!!document.querySelector('[data-testid="redis-keys-list"][aria-activedescendant]')`), 'the key list is a keyboard listbox: the arrow key opens the key');
+  check(await evaluate(`!!document.querySelector('[data-testid="redis-keys-list"][aria-activedescendant]')`), 'the keys are a tree for the keyboard: the arrow key opens the key');
 
   // ── console ──
   await click('[data-testid="redis-view-btn"]', 'Konsola');
@@ -377,13 +375,13 @@ try {
   await shot('console');
 
   // ── Pub/Sub ──
-  await click('[data-testid="redis-view-btn"]', 'Pub/Sub');
+  await fromMenu(HEAD, 'redis-pubsub');
   await until(`!!document.querySelector('[data-testid="redis-sub-input"]')`, 'pubsub', 30000);
   await setValue('[data-testid="redis-sub-input"]', 'news');
-  await click('[data-testid="redis-sub-channel"]');
+  await click('[data-testid="redis-sub"]');
   await until(`document.querySelectorAll('[data-testid="redis-sub-chip"]').length === 1`, 'first chip');
   await setValue('[data-testid="redis-sub-input"]', 'ev:*');
-  await click('[data-testid="redis-sub-pattern"]');
+  await click('[data-testid="redis-sub"]');
   await until(`document.querySelectorAll('[data-testid="redis-sub-chip"]').length === 2`, 'chips').catch(async (e) => { console.log('pubsub:', await textOf('[data-testid="redis-pubsub"]'), 'toast:', await textOf('[data-testid="toast"]')); throw e; });
   check(true, 'subscriptions to a channel and a pattern show as chips');
   await setValue('[data-testid="redis-pub-channel"]', 'news');
@@ -410,8 +408,8 @@ try {
   check(true, 'resume shows them and the filter narrows the list');
 
   // ── server info ──
-  await click('[data-testid="redis-view-btn"]', 'Serwer');
-  await until(`[...document.querySelectorAll('[data-testid="redis-stat"]')].some((e) => e.textContent.includes('7.2.4'))`, 'info', 30000);
+  await fromMenu(HEAD, 'redis-info');
+  await until(`(document.querySelector('[data-testid="redis-server"]')?.textContent ?? '').includes('7.2.4')`, 'info', 30000);
   check(await evaluate(`[...document.querySelectorAll('[data-testid="redis-info-card"] h3')].map((h) => h.textContent).includes('Pamięć')`), 'INFO shows the summary and readable groups');
   await shot('info');
   await click('[data-testid="redis-server"] [data-testid="redis-seg"] button', 'Wolne polecenia');
@@ -438,13 +436,13 @@ try {
   await setValue('[data-testid="redis-card"] input[type=password]', ssh.password);
   await submit('[data-testid="redis-card"] form');
   await until(`!!document.querySelector('[data-testid="redis-browser"] ${KEY_ROW}')`, 'tunnel connected', 30000);
-  check(await evaluate(`[...document.querySelectorAll('[data-testid="redis-chip"]')].some((e) => e.textContent.includes('tylko do odczytu'))`), 'the tunnel connection shows read-only');
-  check(await count('[data-testid="redis-new-key"]') === 0 && await count('[data-testid="redis-delete-selected"]') === 0 && await count('[data-testid="redis-row-check"]') === 0, 'no "new key", selection or delete controls on a read-only connection');
+  check(await evaluate(`!!document.querySelector('[data-testid="redis-ro"]')`), 'the tunnel connection shows read-only');
+  check(await count('[data-testid="redis-new-key"]') === 0 && await count('[data-testid="redis-delete-selected"]') === 0, 'no "new key" or delete controls on a read-only connection');
   await openKey('user:1');
   await until(`[...document.querySelectorAll('[data-testid^="redis-item-"]')].some((e) => e.textContent.includes('city'))`, 'ro hash fields');
   await evaluate(`[...document.querySelectorAll('[data-testid^="redis-item-"]')].find((e) => e.textContent.includes('city')).click(), true`);
   await until(`!!document.querySelector('[data-testid="redis-editor"] [data-testid="redis-value-text"]')`, 'ro editor');
-  check(await count('[data-testid="redis-delete-key"]') === 0 && await count('[data-testid="redis-rename"]') === 0 && await count('[data-testid="redis-editor"] [data-testid="redis-save"]') === 0 && await count('[data-testid="redis-items"] [data-testid="redis-add"]') === 0, 'the value panel has no edit controls on a read-only connection');
+  check(await count('[data-testid="redis-editor"] [data-testid="redis-save"]') === 0 && await count('[data-testid="redis-add"]') === 0, 'the value panel has no edit controls on a read-only connection');
   await shot('readonly');
   await click('[data-testid="redis-view-btn"]', 'Konsola');
   await until(`!!document.querySelector('[data-testid="redis-console-line"]') && !document.querySelector('[data-testid="redis-console-line"]').readOnly`, 'ro console', 30000);
@@ -458,7 +456,7 @@ try {
   await evaluate(`(() => { const r = ${vpsRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
   await until(`[...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.trim() === 'Rozłącz')`, 'disconnect entry');
   await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === 'Rozłącz').click(), true`);
-  await until(`(document.querySelector('[data-testid="redis-card-title"]')?.textContent ?? '') === 'Rozłączono'`, 'disconnected card', 20000);
+  await until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="redis"] [role="status"]')?.textContent ?? '').startsWith('Rozłączono')`, 'disconnected card', 20000);
   check(true, 'after "Rozłącz" the Redis tab says "Rozłączono" (not a failure) and offers to connect again');
 
   // ── tabs close their sessions ──

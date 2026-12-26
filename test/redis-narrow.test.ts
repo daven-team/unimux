@@ -8,15 +8,20 @@ const keys = ['alpha', 'beta'].map((key) => ({ key, type: 'string', ttlMs: null,
 vi.mock('../src/renderer/src/redis/redisClient', async () => {
   const { create } = await import('zustand');
   return {
-    useKeyFocus: create(() => ({})), takeKeyFocus: () => undefined, moveTabToDb: () => undefined, onCarryTab: () => undefined, onForgetTab: () => undefined,
-    resultText: () => '', whereText: () => 'local', refOf: () => undefined, withTab: async (_: string, run: (id: string) => unknown) => ({ ok: true, value: await run('s') }),
+    useRedisStore: create(() => ({ tabSessions: {}, sessions: {} })), tabSessionState: () => undefined, openRedisTab: vi.fn(), viewLabel: (v: string) => v, onCarryTab: () => undefined, onForgetTab: () => undefined,
+    resultText: () => '', whereText: () => 'local', refOf: () => ({ connectionId: 'c', db: 0 }), withTab: async (_: string, run: (id: string) => unknown) => ({ ok: true, value: await run('s') }),
   };
 });
-vi.mock('../src/renderer/src/components/redis/RedisValues', () => Object.fromEntries(['HashView', 'ListView', 'SetView', 'StreamView', 'StringView', 'ZsetView'].map((name) => [name, () => null])));
+vi.mock('../src/renderer/src/components/redis/RedisValues', async () => {
+  const { createElement } = await import('react');
+  const View = ({ expiry }: { expiry: unknown }) => createElement('div', null, createElement('button', { className: 'is-out-of-sight' }), expiry as never);
+  return Object.fromEntries(['HashView', 'ListView', 'SetView', 'StreamView', 'StringView', 'ZsetView'].map((name) => [name, View]));
+});
 
 /** No room for the panel beside the list. */
 const narrow = () => act(async () => right.useRightPanel.setState({ available: 700 }));
-let h: any; let Browser: any; let right: any; let RightPanel: any; let store: any; let files: any; let m: Mounted; let tab = 0;
+let h: any; let Browser: any; let RedisTabContext: any; let right: any; let RightPanel: any; let store: any; let files: any; let m: Mounted; let n = 0;
+const tab = { kind: 'redis', view: 'keys', connectionId: 'c', db: 0 };
 /** What Redis knows of a key when it is read again. */
 let info: any = null;
 beforeAll(async () => {
@@ -27,6 +32,7 @@ beforeAll(async () => {
   // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the import.
   const base = '../src/renderer/src/';
   Browser = (await import(/* @vite-ignore */ `${base}components/redis/RedisKeyBrowser`)).default;
+  ({ RedisTabContext } = await import(/* @vite-ignore */ `${base}components/redis/common`));
   h = (await import('react')).createElement;
   store = await import(/* @vite-ignore */ `${base}store`);
   files = await import(/* @vite-ignore */ `${base}files`);
@@ -34,12 +40,12 @@ beforeAll(async () => {
   ({ RightPanel } = await import(/* @vite-ignore */ `${base}shell/RightPanel`));
 });
 beforeEach(async () => {
-  const id = `t${++tab}`;
+  const id = `t${++n}`;
   store.update((s: any) => ({ ...s, libraryOpen: false }));
   files.useFileStore.setState({ documents: [{ id, name: 'local', projectId: '', redis: {} }], activeFileId: id });
   right.useRightPanel.setState({ available: 1400, tab: null });
   m = await mount(h('div', null,
-    h('div', { 'data-under-panel': '' }, h(Browser, { tabId: id, sessionId: 's', ref: { kind: 'redis', view: 'keys', connectionId: 'c', db: 0 }, readOnly: false })),
+    h('div', { 'data-under-panel': '' }, h(RedisTabContext.Provider, { value: { tabId: id, tab } }, h(Browser, { tabId: id, sessionId: 's', ref: tab, readOnly: false }))),
     h(RightPanel)));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 });
@@ -59,10 +65,10 @@ it('shows each key the arrows pass while the value has its place beside the list
   expect(get('right-panel')!.textContent!.split('alpha')).toHaveLength(2);
 });
 
-it('goes into the value with Enter although the first buttons of it are not displayed in a narrow panel', async () => {
+it('goes into the value with Enter although the first button of it is not displayed', async () => {
   // What a browser does with an element that a container query hides; jsdom knows no such queries.
   const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
-    if (!this.closest('.redis-value-actions')) real.call(this, options);
+    if (!this.matches('.is-out-of-sight')) real.call(this, options);
   });
   const list = get('redis-keys-list')!;
   list.focus();
@@ -108,13 +114,13 @@ it('gives the keyboard back to the list when the key under the value is gone, no
   await settle();
   expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   info = { ...keys[0], key: 'gamma' };
-  await act(async () => keyGone(`t${tab}`, 'alpha', 'gamma'));
+  await act(async () => keyGone(`t${n}`, 'alpha', 'gamma'));
   await settle();
   expect(get('right-panel-title')!.textContent).toBe('gamma');
   await settle();
   expect(document.activeElement!.closest('.right-panel')).not.toBeNull();
   info = null;
-  await act(async () => refreshKey(`t${tab}`, 'gamma'));
+  await act(async () => refreshKey(`t${n}`, 'gamma'));
   await settle();
   expect(get('right-panel-title')).toBeNull();
   expect(document.activeElement).toBe(list);

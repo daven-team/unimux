@@ -1498,7 +1498,7 @@ export const SURFACES = [
     root: tid('redis-browser'),
     async open(page, ctx) {
       await openRedisKeys(page, ctx);
-      const key = `[...document.querySelectorAll(${js(tidStart('redis-key-'))})].find((e) => e.title === 'user:1')`;
+      const key = `[...document.querySelectorAll(${js(tidStart('redis-key-'))})].find((e) => e.dataset.key === 'user:1')`;
       if (!(await page.evaluate(`!!${key}`))) {
         await page.evaluate(`([...document.querySelectorAll(${js(tidStart('redis-folder-'))})].find((e) => e.textContent.startsWith('user')).click(), true)`);
       }

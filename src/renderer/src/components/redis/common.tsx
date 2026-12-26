@@ -1,14 +1,18 @@
-// Shared pieces of the Redis views (1.0.0): a windowed list of fixed-height rows, the dialog of these views, type badges and
-// small formatting components.
+// Shared pieces of the Redis views (1.0.0): a windowed list or tree of rows of one height, the dialog of these views and small
+// formatting components.
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { rowWindow } from '../../../../shared/virtualRows';
 import { isBinaryData, redisDataDisplay, type RedisData } from '../../../../shared/dbRedis';
+import type { RedisTabRef } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
+import { ROW_H } from '../../theme/tokens';
 import { Dialog } from '../../ui';
 
 /** True while the tab's session is reconnecting (or moving to another DB): views stay visible, writes are disabled. */
 export const OfflineContext = createContext(false);
 export const useOffline = (): boolean => useContext(OfflineContext);
+/** The tab that is drawn, for its head. */
+export const RedisTabContext = createContext<{ tabId: string; tab: RedisTabRef } | null>(null);
 
 /** The index an arrow, Home, End or Page key moves to in a list of `count` rows (null: not a moving key). */
 export function stepIndex(key: string, index: number, count: number, page = 10): number | null {
@@ -28,12 +32,14 @@ export function stepIndex(key: string, index: number, count: number, page = 10):
 /**
  * A scrolling listbox that renders only the rows in view (plus overscan). `end` renders after the rows (a "load more" button).
  * Keyboard: the list takes the focus and marks `active` (aria-activedescendant, scrolled into view); `onMove` gets the index an
- * arrow / Home / End / Page key moves to; `onKey` gets every other key with the active index.
+ * arrow / Home / End / Page key moves to, and whether Shift takes what is between along; `onKey` gets every other key with the
+ * active index. As a `tree` the rows are its items themselves (TreeRow) and take the id they are given.
  */
-export function VirtualList({ count, rowHeight, row, className = '', end, active = null, label, onMove, onKey, testId }: {
-  count: number; rowHeight: number; row: (index: number) => ReactNode; className?: string; end?: ReactNode; active?: number | null; label?: string; testId?: string;
-  onMove?: (index: number) => void; onKey?: (e: KeyboardEvent<HTMLDivElement>, index: number) => void;
+export function VirtualList({ count, row, className = '', end, active = null, label, onMove, onKey, isTree = false, testId }: {
+  count: number; row: (index: number, id: string) => ReactNode; className?: string; end?: ReactNode; active?: number | null; label?: string; isTree?: boolean; testId?: string;
+  onMove?: (index: number, isExtending: boolean) => void; onKey?: (e: KeyboardEvent<HTMLDivElement>, index: number) => void;
 }) {
+  const rowHeight = ROW_H;
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   const [view, setView] = useState({ top: 0, height: 400 });
@@ -56,16 +62,17 @@ export function VirtualList({ count, rowHeight, row, className = '', end, active
   const w = rowWindow(view.top, view.height, rowHeight, count, 12);
   const rows: ReactNode[] = [];
   for (let i = w.start; i < w.end; i++) {
-    rows.push(<div key={i} id={`${id}-${i}`} role="option" aria-selected={i === active} className={`redis-vrow ${i === active ? 'active' : ''}`} style={{ top: i * rowHeight, height: rowHeight }}>{row(i)}</div>);
+    const own = isTree ? { role: 'none' } : { id: `${id}-${i}`, role: 'option', 'aria-selected': i === active };
+    rows.push(<div key={i} {...own} className={`redis-vrow ${i === active ? 'active' : ''}`} style={{ top: i * rowHeight, height: rowHeight }}>{row(i, `${id}-${i}`)}</div>);
   }
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     const next = stepIndex(e.key, active ?? -1, count, Math.max(1, Math.floor(view.height / rowHeight) - 1));
-    if (next !== null && onMove) { e.preventDefault(); onMove(next); return; }
+    if (next !== null && onMove) { e.preventDefault(); onMove(next, e.shiftKey); return; }
     if (active !== null && active >= 0) onKey?.(e, active);
   };
   return (
-    <div ref={ref} data-testid={testId} className={`redis-vlist ${className}`} role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active !== null && active >= 0 && active < count ? `${id}-${active}` : undefined}
+    <div ref={ref} data-testid={testId} className={`redis-vlist ${className}`} role={isTree ? 'tree' : 'listbox'} aria-multiselectable={isTree || undefined} tabIndex={0} aria-label={label} aria-activedescendant={active !== null && active >= 0 && active < count ? `${id}-${active}` : undefined}
       onKeyDown={keyDown} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
       <div className="redis-vspace" style={{ height: count * rowHeight }}>{rows}</div>
       {end}
@@ -80,14 +87,6 @@ export function RedisDialog({ title, children, actions, onClose }: { title: stri
       <div className="redis-form">{children}</div>
     </Dialog>
   );
-}
-
-const TYPE_SHORT: Record<string, string> = { string: 'STR', hash: 'HASH', list: 'LIST', set: 'SET', zset: 'ZSET', stream: 'STREAM' };
-
-/** The coloured badge of a key type (module types show their own name). */
-export function TypeBadge({ type }: { type?: string }) {
-  const t = type ?? '?';
-  return <span className={`redis-type t-${TYPE_SHORT[t] ? t : 'other'}`} title={t}>{TYPE_SHORT[t] ?? t.slice(0, 6).toUpperCase()}</span>;
 }
 
 /** Says that the data is binary and shown escaped. */

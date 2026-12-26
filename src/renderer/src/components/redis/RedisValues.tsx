@@ -1,8 +1,9 @@
 // The value views of the six Redis types (1.0.0), each paged and editable (read-only connections show no edit controls):
 // string (text, JSON pretty view with validation, hex for binary, save keeping the TTL), hash (fields, search, add, edit,
 // delete), list (indexed, push left/right, set by index, remove by value), set (members, search, add, remove), sorted set
-// (member and score, sortable by score, add, edit score, remove) and stream (entries newest first, add, delete, trim).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// (member and score, sortable by score, add, edit score, remove) and stream (entries newest first, add, delete, trim). The rows
+// are the panel; what is chosen or added opens under them, and everything else is in the "..." of the panel.
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DbResult } from '../../../../shared/db';
 import {
   isBinaryData, redisDataDisplay, redisDataFromHex, redisDataHex, redisDataKey, type RedisBlob, type RedisData, type RedisHashEntry, type RedisReadRequest,
@@ -16,12 +17,17 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { refOf, resultText, withTab } from '../../redis/redisClient';
 import { draftSlot, getDraft, putDraft, recall, remember } from '../../redis/redisDrafts';
-import { Badge, Button, Callout, Checkbox, Field, IconButton, Input, SearchField, SegmentedControl, Textarea } from '../../ui';
+import { Button, Checkbox, Field, Icon, IconButton, Input, SearchField, SegmentedControl, Skeleton, Textarea } from '../../ui';
+import '../../ui/Facts.css';
+import { MoreButton } from '../../ui/MoreButton';
+import { Problem } from '../../ui/Problem';
+import type { MenuItem } from '../../ui/types';
+import { ValueText } from '../db/ValueDetail';
 import { DataText, preview, RedisDialog, useOffline, VirtualList } from './common';
-import type { ValueProps } from './RedisValuePanel';
+import { LONG, type ValueProps } from './RedisValuePanel';
+import { ValueFrame } from './ValueFrame';
 
 const PAGE = 200;
-const ROW = 28;
 /** Binary strings up to this size can be edited as hex (bigger ones show a read-only dump). */
 const HEX_EDIT_BYTES = 256 * 1024;
 
@@ -70,8 +76,6 @@ function dedupe<T>(loaded: T[], page: T[], id: (t: T) => RedisData): T[] {
   return [...loaded, ...page.filter((t) => { const k = redisDataKey(id(t)); if (seen.has(k)) return false; seen.add(k); return true; })];
 }
 
-const copy = (tr: Tr, d: RedisData) => { window.mc.clipboardWrite(redisDataDisplay(d)); toast(tr('Skopiowano')); };
-
 /** Text typed into an editor as data (a binary value shown escaped cannot be typed back: hex is used for it). */
 const asData = (text: string): RedisData => text;
 
@@ -100,43 +104,63 @@ function useOpenItem(p: ValueProps, type: string, current: string | null, loaded
 
 // ── shared layout ───────────────────────────────────────────────────────────
 
-/** A list of a value's items with the editor below; the keyboard moves the chosen item (`sel`) with the arrows. */
-function Items({ toolbar, count, row, more, onMore, loading, error, editor, empty, sel, onSel, label, className = '' }: {
-  toolbar?: ReactNode; count: number; row: (i: number) => ReactNode; more: boolean; onMore: () => void; loading: boolean; error: string | null; editor?: ReactNode; empty: string;
-  sel: number | null; onSel: (i: number) => void; label: string; className?: string;
+/**
+ * The rows of a value with what is chosen or added below; the keyboard moves the chosen row (`sel`) with the arrows. While
+ * something is open there, its buttons are the foot of the panel.
+ */
+function Items({ p, menu, end, search, count, row, more, onMore, loading, error, onRetry, editor, empty, sel, onSel, label, className = '' }: {
+  p: ValueProps; menu?: readonly MenuItem[]; end?: ReactNode; search?: ReactNode; count: number; row: (i: number) => ReactNode; more: boolean; onMore: () => void; loading: boolean;
+  error: string | null; onRetry: () => void; editor?: ReactNode; empty: string; sel: number | null; onSel: (i: number) => void; label: string; className?: string;
 }) {
   const { tr } = useI18n();
   return (
-    <div data-testid="redis-items" className={`redis-items ${className}`}>
-      {toolbar && <div className="redis-toolbar sub">{toolbar}</div>}
-      {error && <Callout tone="danger" className="redis-notice">{error}</Callout>}
-      <VirtualList className="redis-item-list" count={count} rowHeight={ROW} row={row} active={sel} onMove={onSel} label={label}
-        end={more ? <div className="redis-more"><Button testId="redis-load-more" size="sm" disabled={loading} onClick={onMore}>{loading ? tr('Wczytywanie…') : tr('Wczytaj więcej')}</Button></div>
-          : !count && !loading ? <div className="redis-empty redis-dim">{empty}</div> : null} />
-      {editor}
-    </div>
+    <ValueFrame p={p} menu={menu} end={end} isFootless={!!editor}>
+      <div data-testid="redis-items" className={`redis-items ${className}`}>
+        {search}
+        {error && <Problem className="db-problem" action={{ id: 'retry', label: tr('Spróbuj ponownie'), onClick: onRetry }}>{error}</Problem>}
+        <VirtualList count={count} row={row} active={sel} onMove={onSel} label={label}
+          end={more ? <Button testId="redis-load-more" className="redis-load-more" variant="ghost" size="sm" loading={loading} onClick={onMore}>{tr('Wczytaj więcej')}</Button>
+            : !count && !loading && !error && <p className="redis-none">{empty}</p>} />
+        {editor}
+      </div>
+    </ValueFrame>
   );
 }
 
-/** The search of a hash or set: Enter searches; clearing the field shows every item again. */
+/** What adds a row, in the foot. */
+function AddButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+  return <Button testId="redis-add" variant="ghost" size="sm" icon="plus" title={title} aria-label={title} disabled={useOffline()} onClick={onClick}>{label}</Button>;
+}
+
+/** The search of a long hash or set: Enter searches; clearing the field shows every item again. */
 function ItemSearch({ value, onChange, onSubmit, label }: { value: string; onChange: (v: string) => void; onSubmit: (query: string) => void; label: string }) {
   return (
-    <form className="redis-search" onSubmit={(e) => { e.preventDefault(); onSubmit(value); }}>
-      <SearchField value={value} placeholder={label} aria-label={label} onChange={onChange} onClear={() => onSubmit('')} />
-    </form>
+    <div className="redis-item-search">
+      <SearchField data-testid="redis-item-search" value={value} placeholder={label} aria-label={label} onChange={onChange} onClear={() => onSubmit('')} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSubmit(value); } }} />
+    </div>
   );
 }
 
-/** The editor under a list: the chosen item, its value and the actions. */
-function Editor({ title, children, actions, onClose }: { title: ReactNode; children: ReactNode; actions: ReactNode; onClose: () => void }) {
+/** What is open under the rows: the chosen item or a new one. Its value, one button that saves, and the rest in "...". */
+function Editor({ title, menu, children, actions, onClose }: { title: ReactNode; menu?: readonly MenuItem[]; children: ReactNode; actions?: ReactNode; onClose: () => void }) {
   const { tr } = useI18n();
   return (
-    <div data-testid="redis-editor" className="redis-editor">
-      <div className="redis-editor-head">{title}<span className="redis-grow" /><IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} /></div>
+    <div data-testid="redis-editor" className="redis-editor" onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <div className="redis-editor-head">{title}<span className="redis-grow" /><MoreButton items={menu} size="sm" testId="redis-editor-more" /><IconButton size="sm" icon="close" label={tr('Zamknij')} onClick={onClose} /></div>
       <div className="redis-editor-body">{children}</div>
-      <div className="redis-row-actions">{actions}</div>
+      {actions && <div className="redis-editor-foot">{actions}</div>}
     </div>
   );
+}
+
+/** Undo and save of an open item: nothing to undo, no button for it. */
+function SaveButtons({ isDirty, disabled, onUndo, onSave }: { isDirty: boolean; disabled?: boolean; onUndo: () => void; onSave: () => void }) {
+  const { tr } = useI18n();
+  const offline = useOffline();
+  return <>
+    {isDirty && <Button variant="ghost" size="sm" onClick={onUndo}>{tr('Cofnij')}</Button>}
+    <Button testId="redis-save" variant="primary" size="sm" disabled={!isDirty || disabled || offline} onClick={onSave}>{tr('Zapisz')}</Button>
+  </>;
 }
 
 /** A value of a page that may have arrived cut: the editor loads it whole first. */
@@ -175,7 +199,7 @@ function useItemText(blob: RedisBlob | null, draft: { tabId: string; slot: strin
   }, [text, blob]); // eslint-disable-line react-hooks/exhaustive-deps
   const note = binary ? tr('Wartość binarna - pokazano bajty spoza tekstu jako \\xHH')
     : eol === 'mixed' ? tr('Wartość ma mieszane końce linii (CR, LF, CRLF) - edycja tekstowa jest wyłączona, żeby ich nie zmienić. Użyj konsoli.')
-      : eol === 'crlf' ? tr('Końce linii CRLF zostaną zachowane.') : null;
+      : null;
   return { shown: text ?? original, text, setText, canEdit, save: () => (text === null ? null : savedText(text, eol)), note };
 }
 
@@ -183,7 +207,7 @@ function ValueBox({ item, readOnly }: { item: ReturnType<typeof useItemText>; re
   const { tr } = useI18n();
   return (
     <>
-      {item.note && <p className="redis-hint">{item.note}</p>}
+      {item.note && <p className="redis-note">{item.note}</p>}
       <Textarea testId="redis-value-text" className="redis-value-text" value={item.shown} readOnly={readOnly || !item.canEdit} spellCheck={false} aria-label={tr('Wartość')} onChange={item.setText} />
     </>
   );
@@ -220,9 +244,8 @@ async function saveString(p: ValueProps, tr: Tr, d: { mode: StringMode; text: st
   return value === null ? false : store(value);
 }
 
-export function StringView(p: ValueProps) {
+export function StringView({ hasExpiry, ...p }: ValueProps & { hasExpiry: boolean }) {
   const { tr } = useI18n();
-  const offline = useOffline();
   const slot = slotOf(p, 'string', 'value');
   const [kept] = useState(() => getDraft<StringDraft>(p.tabId, slot));
   const [blob, setBlob] = useState<RedisBlob | null>(null);
@@ -268,8 +291,11 @@ export function StringView(p: ValueProps) {
     const d = { mode, text: draft, keepTtl, stored, eol };
     putDraft<StringDraft>(p.tabId, slot, { value: { mode, text: draft, keepTtl, maxBytes: loadedMax.current }, save: () => saveString(p, tr, d) });
   }, [blob, draft, mode, keepTtl, dirty, editable]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (error) return <Callout tone="danger" className="redis-notice">{error}</Callout>;
-  if (!blob) return <div className="redis-center">{tr('Wczytywanie…')}</div>;
+  if (!blob) return (
+    <ValueFrame p={p}>
+      {error ? <Problem className="db-problem" action={{ id: 'retry', label: tr('Spróbuj ponownie'), onClick: () => void load(kept?.maxBytes, true) }}>{error}</Problem> : <Skeleton className="redis-value-wait" lines={4} />}
+    </ValueFrame>
+  );
   const jsonProblem = mode === 'json' ? jsonError(text) : null;
   const switchMode = (next: StringMode) => {
     if (next === mode) return;
@@ -288,40 +314,36 @@ export function StringView(p: ValueProps) {
     if (ok) { putDraft(p.tabId, slot, null); toast(tr('Zapisano')); void load(loadedMax.current); }
   };
   return (
-    <div data-testid="redis-string" className="redis-string">
-      <div className="redis-toolbar sub">
-        {/* Binary data has no JSON view. */}
-        <SegmentedControl testId="redis-seg" size="sm" ariaLabel={tr('Widok wartości')} value={mode} onChange={switchMode}
-          options={[{ value: 'text', label: tr('Tekst') }, ...(binary ? [] : [{ value: 'json' as const, label: 'JSON' }]), { value: 'hex', label: 'Hex' }]} />
-        {binary && <span data-testid="redis-bin" className="redis-bin" title={tr('Dane binarne')}>bin</span>}
-        {eol === 'crlf' && <Badge testId="redis-chip" title={tr('Końce linii CRLF zostaną zachowane.')}>CRLF</Badge>}
-        <span className="redis-dim">{formatBytes(blob.bytes)}</span>
-        {mode === 'json' && <span data-testid={jsonProblem ? 'redis-error-text' : 'redis-ok-text'} className={jsonProblem ? 'redis-error-text' : 'redis-ok-text'}>{jsonProblem ? tr('Nieprawidłowy JSON') : tr('Poprawny JSON')}</span>}
-        <span className="redis-grow" />
-        <Button variant="ghost" size="sm" onClick={() => copy(tr, blob.data)}>{tr('Kopiuj wartość')}</Button>
+    <ValueFrame p={p}
+      menu={[
+        { id: 'copy-value', label: tr('Kopiuj wartość'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(blob.data)) },
+        { separator: true },
+        // Binary data has no JSON view.
+        ...([['text', tr('Tekst')], ...(binary ? [] : [['json', 'JSON']]), ['hex', 'Hex']] as [StringMode, string][]).map(([id, label]) => ({ id: `redis-mode-${id}`, label, checked: mode === id, onSelect: () => switchMode(id) })),
+      ]}
+      end={editable && dirty && <>
+        {hasExpiry && <Checkbox checked={keepTtl} onChange={setKeepTtl} label={tr('Zachowaj czas wygaśnięcia')} />}
+        <SaveButtons isDirty disabled={busy} onUndo={() => setDraft(null)} onSave={() => void save()} />
+      </>}>
+      <div data-testid="redis-string" data-mode={mode} className="redis-string">
+        {error && <Problem className="db-problem">{error}</Problem>}
+        {truncated && (
+          <Problem testId="redis-note" className="db-problem" mark={<Icon name="info" size={16} />} announce={false}
+            action={blob.bytes <= 16 * 1024 * 1024 ? { id: 'load-whole', label: tr('Wczytaj całość'), onClick: () => void load(16 * 1024 * 1024) } : undefined}>
+            {tr('Pokazano pierwsze {shown} z {total}. Edycja jest wyłączona.', { shown: formatBytes(redisDataHex(blob.data, '').length / 2), total: formatBytes(blob.bytes) })}
+          </Problem>
+        )}
+        {!p.readOnly && !truncated && textBlocked && !binary && (
+          <Problem testId="redis-note" className="db-problem" mark={<Icon name="info" size={16} />} announce={false} action={{ id: 'edit-hex', label: tr('Edytuj jako Hex'), onClick: () => switchMode('hex') }}>
+            {eol === 'mixed' ? tr('Wartość ma mieszane końce linii (CR, LF, CRLF) - edytuj ją jako Hex, żeby ich nie zmienić.') : tr('Wartość z końcami linii CRLF edytuj w widoku Tekst lub Hex.')}
+          </Problem>
+        )}
+        {mode === 'hex' && blob.bytes > HEX_EDIT_BYTES
+          ? <pre className="redis-hexdump">{hexDump(blob.data).join('\n')}</pre>
+          : <ValueText testId="redis-string-text" text={text} isJson={mode === 'json'} label={tr('Wartość')} onChange={editable ? setDraft : undefined} />}
+        {jsonProblem && <p data-testid="redis-error-text" className="redis-note is-danger" role="status">{tr('Nieprawidłowy JSON')}</p>}
       </div>
-      {truncated && (
-        <Callout testId="redis-note" tone="warning" className="redis-notice" actions={blob.bytes <= 16 * 1024 * 1024 ? <Button size="sm" onClick={() => void load(16 * 1024 * 1024)}>{tr('Wczytaj całość')}</Button> : undefined}>
-          {tr('Pokazano pierwsze {shown} z {total}. Edycja jest wyłączona.', { shown: formatBytes(redisDataHex(blob.data, '').length / 2), total: formatBytes(blob.bytes) })}
-        </Callout>
-      )}
-      {!p.readOnly && !truncated && textBlocked && !binary && (
-        <Callout testId="redis-note" tone="warning" className="redis-notice" actions={<Button size="sm" onClick={() => switchMode('hex')}>{tr('Edytuj jako Hex')}</Button>}>
-          {eol === 'mixed' ? tr('Wartość ma mieszane końce linii (CR, LF, CRLF) - edytuj ją jako Hex, żeby ich nie zmienić.') : tr('Wartość z końcami linii CRLF edytuj w widoku Tekst lub Hex.')}
-        </Callout>
-      )}
-      {mode === 'hex' && blob.bytes > HEX_EDIT_BYTES
-        ? <pre className="redis-hexdump">{hexDump(blob.data).join('\n')}</pre>
-        : <Textarea testId="redis-string-text" className={`redis-string-text ${mode === 'hex' ? 'hex' : ''}`} invalid={!!jsonProblem} value={text} readOnly={!editable} spellCheck={false} aria-label={tr('Wartość')} onChange={setDraft} />}
-      {editable && (
-        <div className="redis-row-actions">
-          <Checkbox checked={keepTtl} onChange={setKeepTtl} label={tr('Zachowaj czas wygaśnięcia')} />
-          <span className="redis-grow" />
-          <Button size="sm" disabled={!dirty} onClick={() => setDraft(null)}>{tr('Cofnij zmiany')}</Button>
-          <Button testId="redis-save" variant="primary" size="sm" disabled={!dirty || busy || offline} onClick={() => void save()}>{tr('Zapisz')}</Button>
-        </div>
-      )}
-    </div>
+    </ValueFrame>
   );
 }
 
@@ -329,8 +351,8 @@ export function StringView(p: ValueProps) {
 
 export function HashView(p: ValueProps) {
   const { tr } = useI18n();
-  const offline = useOffline();
   const [entries, setEntries] = useState<RedisHashEntry[]>([]);
+  const [searched, setSearched] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -350,6 +372,7 @@ export function HashView(p: ValueProps) {
     setLoading(false);
     if (!r.ok) { setError(resultText(r)); return; }
     setEntries((cur) => (reset ? r.value.entries : dedupe(cur, r.value.entries, (e) => e.field)));
+    setSearched(query.trim() !== '');
     setCursor(r.value.cursor);
     // The field that was open before the view went away opens again (with its unsaved text).
     if (reset) { const i = first && wanted ? r.value.entries.findIndex((e) => redisDataKey(e.field) === wanted) : -1; setSel(i >= 0 && !adding ? i : null); }
@@ -358,13 +381,10 @@ export function HashView(p: ValueProps) {
   useEffect(() => { void load(true, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const closeAdd = () => { setAdding(false); putDraft(p.tabId, addSlot, null); };
   return (
-    <Items loading={loading} error={error} count={entries.length} more={cursor !== null && cursor !== '0'} onMore={() => void load(false)} empty={tr('Brak pól')}
+    <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={entries.length} more={cursor !== null && cursor !== '0'} onMore={() => void load(false)} empty={tr(searched ? 'Nic nie pasuje' : 'Brak pól')}
       sel={sel} onSel={(i) => { setSel(i); closeAdd(); }} label={tr('Pole')}
-      toolbar={<>
-        <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, false, q)} label={tr('Szukaj pól')} />
-        <span className="redis-grow" />
-        {!p.readOnly && <Button testId="redis-add" size="sm" icon="plus" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}>{tr('Dodaj pole')}</Button>}
-      </>}
+      search={(p.length >= LONG || search !== '') && <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, false, q)} label={tr('Szukaj pól')} />}
+      end={!p.readOnly && <AddButton label={tr('Pole')} title={tr('Dodaj pole')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => {
         const e = entries[i];
         return (
@@ -374,7 +394,7 @@ export function HashView(p: ValueProps) {
           </div>
         );
       }}
-      editor={adding ? <AddPair tr={tr} tabId={p.tabId} slot={addSlot} first={tr('Pole')} second={tr('Wartość')} onClose={closeAdd} onAdd={async (field, value) => {
+      editor={adding ? <AddPair title={tr('Dodaj pole')} tabId={p.tabId} slot={addSlot} first={tr('Pole')} second={tr('Wartość')} onClose={closeAdd} onAdd={async (field, value) => {
         const r = await write(p.tabId, { op: 'hset', key: p.keyName, field, value, onlyNew: true, existing: true }, p, tr);
         if (!r) return false;
         if (r.changed === 0) { toast(tr('Takie pole już istnieje'), 'error'); return false; }
@@ -403,21 +423,21 @@ function HashEditor({ p, entry, onClose, onDone }: { p: ValueProps; entry: Redis
     if (await write(p.tabId, { op: 'hdel', key: p.keyName, fields: [entry.field] }, p, tr)) onDone();
   };
   return (
-    <Editor title={<DataText data={entry.field} className="redis-strong" />} onClose={onClose} actions={<>
-      <Button variant="ghost" size="sm" onClick={() => whole.value && copy(tr, whole.value.data)}>{tr('Kopiuj wartość')}</Button>
-      <span className="redis-grow" />
-      {!p.readOnly && <Button variant="danger" size="sm" disabled={offline} onClick={() => void remove()}>{tr('Usuń pole')}</Button>}
-      {!p.readOnly && <Button size="sm" disabled={item.text === null} onClick={() => item.setText(null)}>{tr('Cofnij zmiany')}</Button>}
-      {!p.readOnly && <Button testId="redis-save" variant="primary" size="sm" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</Button>}
-    </>}>
-      {whole.loading ? <p className="redis-dim">{tr('Wczytywanie…')}</p> : <ValueBox item={item} readOnly={p.readOnly} />}
+    <Editor title={<DataText data={entry.field} className="redis-strong" />} onClose={onClose}
+      menu={[
+        { id: 'copy-value', label: tr('Kopiuj wartość'), disabled: !whole.value, onSelect: () => window.mc.clipboardWrite(redisDataDisplay(whole.value!.data)) },
+        ...(p.readOnly ? [] : [{ id: 'redis-delete-item', label: tr('Usuń pole'), danger: true, disabled: offline, onSelect: () => void remove() }]),
+      ]}
+      actions={!p.readOnly && <SaveButtons isDirty={item.text !== null} disabled={whole.loading || !item.canEdit} onUndo={() => item.setText(null)} onSave={() => void save()} />}>
+      {whole.loading ? <Skeleton lines={2} /> : <ValueBox item={item} readOnly={p.readOnly} />}
     </Editor>
   );
 }
 
-function AddPair({ tr, tabId, slot, first, second, onAdd, onClose, secondCheck }: {
-  tr: Tr; tabId: string; slot: string; first: string; second: string; onAdd: (a: string, b: string) => Promise<boolean>; onClose: () => void; secondCheck?: (b: string) => string | null;
+function AddPair({ title, tabId, slot, first, second, onAdd, onClose, secondCheck }: {
+  title: string; tabId: string; slot: string; first: string; second: string; onAdd: (a: string, b: string) => Promise<boolean>; onClose: () => void; secondCheck?: (b: string) => string | null;
 }) {
+  const { tr } = useI18n();
   const offline = useOffline();
   // What is typed is a draft of the tab (an input of a new item: "Save" on closing the tab drops it).
   const [pair, setPair] = useDraftState<[string, string]>(tabId, slot, ['', ''], ([x, y]) => !!(x || y));
@@ -432,10 +452,8 @@ function AddPair({ tr, tabId, slot, first, second, onAdd, onClose, secondCheck }
     if (await onAdd(a, b)) onClose();
   };
   return (
-    <Editor title={<strong>{tr('Dodaj')}</strong>} onClose={onClose} actions={<>
-      {error && <span className="redis-error-text">{error}</span>}
-      <span className="redis-grow" />
-      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
+    <Editor title={<strong className="redis-strong">{title}</strong>} onClose={onClose} actions={<>
+      {error && <span className="redis-error-text" role="alert">{error}</span>}
       <Button testId="redis-add-save" variant="primary" size="sm" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</Button>
     </>}>
       <div className="redis-two">
@@ -451,13 +469,14 @@ function AddPair({ tr, tabId, slot, first, second, onAdd, onClose, secondCheck }
 export function ListView(p: ValueProps) {
   const { tr } = useI18n();
   const offline = useOffline();
+  const pushSlot = slotOf(p, 'list', 'push');
   const [items, setItems] = useState<RedisBlob[]>([]);
   const [length, setLength] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(null);
-  const [push, setPush, clearPush] = useDraftState(p.tabId, slotOf(p, 'list', 'push'), '', (v) => v !== '');
-  const [removeOpen, setRemoveOpen] = useState(false);
+  const [push, setPush, clearPush] = useDraftState(p.tabId, pushSlot, '', (v) => v !== '');
+  const [opened, setOpened] = useState<null | 'add' | 'remove'>(() => (getDraft(p.tabId, pushSlot) !== undefined ? 'add' : null));
   const [loaded, setLoaded] = useState(false);
   const token = useRef(0);
   const wanted = useOpenItem(p, 'list', sel !== null ? String(sel) : null, loaded);
@@ -471,31 +490,35 @@ export function ListView(p: ValueProps) {
     setItems((cur) => (reset ? r.value.items : [...cur, ...r.value.items]));
     setLength(r.value.length);
     // The element that was open before the view went away opens again (with its unsaved text).
-    if (reset) { const i = first && wanted !== undefined ? Number(wanted) : -1; setSel(i >= 0 && i < r.value.items.length ? i : null); }
+    if (reset) { const i = first && wanted !== undefined ? Number(wanted) : -1; setSel(i >= 0 && i < r.value.items.length && opened !== 'add' ? i : null); }
     setLoaded(true);
   };
   useEffect(() => { void load(true, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doPush = async (op: 'lpush' | 'rpush') => {
-    if (await write(p.tabId, { op, key: p.keyName, items: [push], existing: true }, p, tr)) { clearPush(); void load(true); }
+    if (await write(p.tabId, { op, key: p.keyName, items: [push], existing: true }, p, tr)) { clearPush(); setOpened(null); void load(true); }
   };
   const current = sel !== null ? items[sel] : undefined;
+  const pick = (i: number) => { setSel(i); clearPush(); setOpened(null); };
   return (
-    <Items loading={loading} error={error} count={items.length} more={items.length < length} onMore={() => void load(false)} empty={tr('Lista jest pusta')}
-      sel={sel} onSel={(i) => { setSel(i); setRemoveOpen(false); }} label={tr('Element')}
-      toolbar={!p.readOnly ? <>
-        <Input testId="redis-push-input" className="redis-push-input" value={push} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} onChange={setPush} />
-        <Button size="sm" disabled={offline} onClick={() => void doPush('lpush')}>{tr('Dodaj na początek')}</Button>
-        <Button testId="redis-rpush" size="sm" disabled={offline} onClick={() => void doPush('rpush')}>{tr('Dodaj na koniec')}</Button>
-        <span className="redis-grow" />
-        <Button size="sm" disabled={offline} onClick={() => { setRemoveOpen(true); setSel(null); }}>{tr('Usuń wg wartości…')}</Button>
-      </> : undefined}
+    <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={items.length} more={items.length < length} onMore={() => void load(false)} empty={tr('Lista jest pusta')}
+      sel={sel} onSel={pick} label={tr('Element')}
+      menu={p.readOnly ? undefined : [{ id: 'redis-remove-value', label: tr('Usuń wg wartości…'), disabled: offline, onSelect: () => { setOpened('remove'); setSel(null); } }]}
+      end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setOpened('add'); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} className={`redis-item idx ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); setRemoveOpen(false); }}>
+        <div data-testid={`redis-item-${i}`} className={`redis-item idx ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
           <span className="redis-item-index">{i}</span>
           <span data-testid="redis-entry-value" className="redis-item-value">{preview(items[i].data)}{items[i].truncated ? <span className="redis-cut"> ({formatBytes(items[i].bytes)})</span> : null}</span>
         </div>
       )}
-      editor={removeOpen ? <RemoveByValue p={p} onClose={() => setRemoveOpen(false)} onDone={() => void load(true)} />
+      editor={opened === 'remove' ? <RemoveByValue p={p} onClose={() => setOpened(null)} onDone={() => void load(true)} />
+        : opened === 'add' ? (
+          <Editor title={<strong className="redis-strong">{tr('Dodaj element')}</strong>} onClose={() => { clearPush(); setOpened(null); }} actions={<>
+            <Button testId="redis-lpush" variant="ghost" size="sm" disabled={offline} onClick={() => void doPush('lpush')}>{tr('Dodaj na początek')}</Button>
+            <Button testId="redis-rpush" variant="primary" size="sm" disabled={offline} onClick={() => void doPush('rpush')}>{tr('Dodaj na koniec')}</Button>
+          </>}>
+            <Input testId="redis-push-input" autoFocus value={push} aria-label={tr('Nowy element')} onChange={setPush} onKeyDown={(e) => { if (e.key === 'Enter') void doPush('rpush'); }} />
+          </Editor>
+        )
         : current && sel !== null ? <ListEditor key={sel} p={p} index={sel} blob={current} onClose={() => setSel(null)} onDone={() => void load(true)} /> : undefined}
     />
   );
@@ -520,14 +543,13 @@ function ListEditor({ p, index, blob, onClose, onDone }: { p: ValueProps; index:
     if (await write(p.tabId, { op: 'ldel', key: p.keyName, index, expected }, p, tr)) onDone();
   };
   return (
-    <Editor title={<strong>{tr('Element {index}', { index })}</strong>} onClose={onClose} actions={<>
-      <Button variant="ghost" size="sm" onClick={() => whole.value && copy(tr, whole.value.data)}>{tr('Kopiuj wartość')}</Button>
-      <span className="redis-grow" />
-      {!p.readOnly && <Button variant="danger" size="sm" disabled={expected === undefined || offline} onClick={() => void remove()}>{tr('Usuń element')}</Button>}
-      {!p.readOnly && <Button size="sm" disabled={item.text === null} onClick={() => item.setText(null)}>{tr('Cofnij zmiany')}</Button>}
-      {!p.readOnly && <Button testId="redis-save" variant="primary" size="sm" disabled={item.text === null || whole.loading || !item.canEdit || offline} onClick={() => void save()}>{tr('Zapisz')}</Button>}
-    </>}>
-      {whole.loading ? <p className="redis-dim">{tr('Wczytywanie…')}</p> : <ValueBox item={item} readOnly={p.readOnly} />}
+    <Editor title={<strong className="redis-strong">{tr('Element {index}', { index })}</strong>} onClose={onClose}
+      menu={[
+        { id: 'copy-value', label: tr('Kopiuj wartość'), disabled: !whole.value, onSelect: () => window.mc.clipboardWrite(redisDataDisplay(whole.value!.data)) },
+        ...(p.readOnly ? [] : [{ id: 'redis-delete-item', label: tr('Usuń element'), danger: true, disabled: expected === undefined || offline, onSelect: () => void remove() }]),
+      ]}
+      actions={!p.readOnly && <SaveButtons isDirty={item.text !== null} disabled={whole.loading || !item.canEdit} onUndo={() => item.setText(null)} onSave={() => void save()} />}>
+      {whole.loading ? <Skeleton lines={2} /> : <ValueBox item={item} readOnly={p.readOnly} />}
     </Editor>
   );
 }
@@ -549,13 +571,10 @@ function RemoveByValue({ p, onClose, onDone }: { p: ValueProps; onClose: () => v
     if (r) { toast(tr('Usunięto elementów: {count}', { count: r.changed })); onDone(); onClose(); }
   };
   return (
-    <Editor title={<strong>{tr('Usuń elementy o wartości')}</strong>} onClose={onClose} actions={<>
-      <span className="redis-grow" />
-      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
-      <Button variant="danger" size="sm" disabled={offline} onClick={() => void submit()}>{tr('Usuń…')}</Button>
-    </>}>
+    <Editor title={<strong className="redis-strong">{tr('Usuń elementy o wartości')}</strong>} onClose={onClose}
+      actions={<Button variant="danger" size="sm" disabled={offline} onClick={() => void submit()}>{tr('Usuń…')}</Button>}>
       <Input autoFocus value={value} placeholder={tr('Wartość')} aria-label={tr('Wartość')} onChange={setValue} />
-      <SegmentedControl testId="redis-seg" className="redis-seg" size="sm" ariaLabel={tr('Usuń elementy o wartości')} value={which} onChange={setWhich}
+      <SegmentedControl testId="redis-seg" className="redis-seg" size="sm" wrap ariaLabel={tr('Usuń elementy o wartości')} value={which} onChange={setWhich}
         options={[{ value: 'all', label: tr('Wszystkie') }, { value: 'first', label: tr('Pierwszy od początku') }, { value: 'last', label: tr('Pierwszy od końca') }]} />
     </Editor>
   );
@@ -572,7 +591,10 @@ export function SetView(p: ValueProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(null);
-  const [add, setAdd, clearAdd] = useDraftState(p.tabId, slotOf(p, 'set', 'add'), '', (v) => v !== '');
+  const addSlot = slotOf(p, 'set', 'add');
+  const [add, setAdd, clearAdd] = useDraftState(p.tabId, addSlot, '', (v) => v !== '');
+  const [adding, setAdding] = useState(() => getDraft(p.tabId, addSlot) !== undefined);
+  const [searched, setSearched] = useState(false);
   const token = useRef(0);
   const load = async (reset: boolean, query = search) => {
     const t = ++token.current;
@@ -582,14 +604,17 @@ export function SetView(p: ValueProps) {
     setLoading(false);
     if (!r.ok) { setError(resultText(r)); return; }
     setMembers((cur) => (reset ? r.value.members : dedupe(cur, r.value.members, (m) => m)));
+    setSearched(query.trim() !== '');
     setCursor(r.value.cursor);
     if (reset) setSel(null);
   };
   useEffect(() => { void load(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeAdd = () => { clearAdd(); setAdding(false); };
+  const pick = (i: number) => { setSel(i); closeAdd(); };
   const doAdd = async () => {
     if (!add) return;
     const r = await write(p.tabId, { op: 'sadd', key: p.keyName, members: [add], existing: true }, p, tr);
-    if (r) { if (r.changed === 0) toast(tr('Ten element już jest w zbiorze')); clearAdd(); void load(true); }
+    if (r) { if (r.changed === 0) toast(tr('Ten element już jest w zbiorze')); closeAdd(); void load(true); }
   };
   const remove = async (m: RedisData) => {
     if (!await confirmDelete(tr, tr('Usunąć element?'), preview(m, 200), p.where)) return;
@@ -597,26 +622,24 @@ export function SetView(p: ValueProps) {
   };
   const current = sel !== null ? members[sel] : undefined;
   return (
-    <Items loading={loading} error={error} count={members.length} more={cursor !== null && cursor !== '0'} onMore={() => void load(false)} empty={tr('Zbiór jest pusty')}
-      sel={sel} onSel={setSel} label={tr('Element')}
-      toolbar={<>
-        <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, q)} label={tr('Szukaj elementów')} />
-        {!p.readOnly && <>
-          <Input testId="redis-add-member" className="redis-add-member" value={add} placeholder={tr('Nowy element')} aria-label={tr('Nowy element')} onChange={setAdd} onKeyDown={(e) => { if (e.key === 'Enter') void doAdd(); }} />
-          <Button testId="redis-add" size="sm" icon="plus" disabled={offline} onClick={() => void doAdd()}>{tr('Dodaj')}</Button>
-        </>}
-      </>}
+    <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={members.length} more={cursor !== null && cursor !== '0'} onMore={() => void load(false)} empty={tr(searched ? 'Nic nie pasuje' : 'Zbiór jest pusty')}
+      sel={sel} onSel={pick} label={tr('Element')}
+      search={(p.length >= LONG || search !== '') && <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, q)} label={tr('Szukaj elementów')} />}
+      end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} className={`redis-item ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
+        <div data-testid={`redis-item-${i}`} className={`redis-item ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
           <DataText data={members[i]} testId="redis-entry-value" className="redis-item-value" />
         </div>
       )}
-      editor={current !== undefined ? (
-        <Editor title={<DataText data={current} className="redis-strong" />} onClose={() => setSel(null)} actions={<>
-          <Button variant="ghost" size="sm" onClick={() => copy(tr, current)}>{tr('Kopiuj')}</Button>
-          <span className="redis-grow" />
-          {!p.readOnly && <Button variant="danger" size="sm" onClick={() => void remove(current)}>{tr('Usuń element')}</Button>}
-        </>}><Textarea testId="redis-value-text" className="redis-value-text" readOnly aria-label={tr('Wartość')} value={redisDataDisplay(current)} onChange={() => undefined} /></Editor>
+      editor={adding ? (
+        <Editor title={<strong className="redis-strong">{tr('Dodaj element')}</strong>} onClose={closeAdd} actions={<Button testId="redis-add-save" variant="primary" size="sm" disabled={!add || offline} onClick={() => void doAdd()}>{tr('Dodaj')}</Button>}>
+          <Input testId="redis-add-member" autoFocus value={add} aria-label={tr('Nowy element')} onChange={setAdd} onKeyDown={(e) => { if (e.key === 'Enter') void doAdd(); }} />
+        </Editor>
+      ) : current !== undefined ? (
+        <Editor title={<DataText data={current} className="redis-strong" />} onClose={() => setSel(null)} menu={[
+          { id: 'copy-value', label: tr('Kopiuj wartość'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(current)) },
+          ...(p.readOnly ? [] : [{ id: 'redis-delete-item', label: tr('Usuń element'), danger: true, disabled: offline, onSelect: () => void remove(current) }]),
+        ]}><Textarea testId="redis-value-text" className="redis-value-text" readOnly aria-label={tr('Wartość')} value={redisDataDisplay(current)} onChange={() => undefined} /></Editor>
       ) : undefined}
     />
   );
@@ -626,7 +649,6 @@ export function SetView(p: ValueProps) {
 
 export function ZsetView(p: ValueProps) {
   const { tr } = useI18n();
-  const offline = useOffline();
   const [entries, setEntries] = useState<RedisZsetEntry[]>([]);
   const [length, setLength] = useState(0);
   const [rev, setRev] = useState(false);
@@ -655,15 +677,10 @@ export function ZsetView(p: ValueProps) {
   useEffect(() => { void load(true, rev, true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const closeAdd = () => { setAdding(false); putDraft(p.tabId, addSlot, null); };
   return (
-    <Items loading={loading} error={error} count={entries.length} more={entries.length < length} onMore={() => void load(false)} empty={tr('Zbiór jest pusty')}
+    <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={entries.length} more={entries.length < length} onMore={() => void load(false)} empty={tr('Zbiór jest pusty')}
       sel={sel} onSel={(i) => { setSel(i); closeAdd(); }} label={tr('Element')}
-      toolbar={<>
-        <Button testId="redis-sort" size="sm" aria-label={tr('Sortuj wg wyniku')} onClick={() => { setRev(!rev); void load(true, !rev); }}>
-          {rev ? tr('Wynik: malejąco') : tr('Wynik: rosnąco')}
-        </Button>
-        <span className="redis-grow" />
-        {!p.readOnly && <Button testId="redis-add" size="sm" icon="plus" disabled={offline} onClick={() => { setAdding(true); setSel(null); }}>{tr('Dodaj element')}</Button>}
-      </>}
+      menu={[{ id: 'redis-sort', label: tr('Wynik: malejąco'), checked: rev, onSelect: () => { setRev(!rev); void load(true, !rev); } }]}
+      end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => (
         <div data-testid={`redis-item-${i}`} data-kind="zset" className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => { setSel(i); closeAdd(); }}>
           <span className="redis-item-index">{rev ? length - 1 - i : i}</span>
@@ -671,7 +688,7 @@ export function ZsetView(p: ValueProps) {
           <span className="redis-item-score">{entries[i].score}</span>
         </div>
       )}
-      editor={adding ? <AddPair tr={tr} tabId={p.tabId} slot={addSlot} first={tr('Element')} second={tr('Wynik')} onClose={closeAdd} secondCheck={(s) => (validScore(s) ? null : tr('Nieprawidłowy wynik'))}
+      editor={adding ? <AddPair title={tr('Dodaj element')} tabId={p.tabId} slot={addSlot} first={tr('Element')} second={tr('Wynik')} onClose={closeAdd} secondCheck={(s) => (validScore(s) ? null : tr('Nieprawidłowy wynik'))}
         onAdd={async (member, score) => {
           // nx: adding never overwrites the score of a member that is already there.
           const r = await write(p.tabId, { op: 'zadd', key: p.keyName, entries: [[member, score.trim()]], mode: 'nx', existing: true }, p, tr);
@@ -703,14 +720,14 @@ function ZsetEditor({ p, entry, onClose, onDone }: { p: ValueProps; entry: Redis
     if (await write(p.tabId, { op: 'zrem', key: p.keyName, members: [entry.member] }, p, tr)) onDone();
   };
   return (
-    <Editor title={<DataText data={entry.member} className="redis-strong" />} onClose={onClose} actions={<>
-      <Button variant="ghost" size="sm" onClick={() => copy(tr, entry.member)}>{tr('Kopiuj')}</Button>
-      <span className="redis-grow" />
-      {!p.readOnly && <Button variant="danger" size="sm" onClick={() => void remove()}>{tr('Usuń element')}</Button>}
-      {!p.readOnly && <Button testId="redis-save" variant="primary" size="sm" disabled={score === entry.score || offline} onClick={() => void save()}>{tr('Zapisz wynik')}</Button>}
-    </>}>
+    <Editor title={<DataText data={entry.member} className="redis-strong" />} onClose={onClose}
+      menu={[
+        { id: 'copy-value', label: tr('Kopiuj wartość'), onSelect: () => window.mc.clipboardWrite(redisDataDisplay(entry.member)) },
+        ...(p.readOnly ? [] : [{ id: 'redis-delete-item', label: tr('Usuń element'), danger: true, disabled: offline, onSelect: () => void remove() }]),
+      ]}
+      actions={!p.readOnly && <SaveButtons isDirty={score !== entry.score} onUndo={() => setScore(entry.score)} onSave={() => void save()} />}>
       <Field label={tr('Wynik')}>
-        <Input testId="redis-score-input" value={score} readOnly={p.readOnly} onChange={setScore} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} />
+        <Input testId="redis-score-input" value={score} readOnly={p.readOnly} onChange={setScore} onKeyDown={(e) => { if (e.key === 'Enter' && !offline) void save(); }} />
       </Field>
     </Editor>
   );
@@ -751,14 +768,10 @@ export function StreamView(p: ValueProps) {
   };
   return (
     <>
-      <Items loading={loading} error={error} count={entries.length} more={next !== null && entries.length < length} onMore={() => void load(false)} empty={tr('Strumień jest pusty')}
+      <Items p={p} loading={loading} error={error} onRetry={() => void load(true)} count={entries.length} more={next !== null && entries.length < length} onMore={() => void load(false)} empty={tr('Strumień jest pusty')}
         sel={sel} onSel={setSel} label={tr('Wpis')} className="redis-stream"
-        toolbar={<>
-          <span className="redis-dim">{tr('Najnowsze najpierw')}</span>
-          <span className="redis-grow" />
-          {!p.readOnly && <Button size="sm" onClick={() => setDialog('trim')}>{tr('Przytnij…')}</Button>}
-          {!p.readOnly && <Button testId="redis-add" size="sm" icon="plus" disabled={offline} onClick={() => setDialog('add')}>{tr('Dodaj wpis')}</Button>}
-        </>}
+        menu={p.readOnly ? undefined : [{ id: 'redis-trim', label: tr('Przytnij…'), disabled: offline, onSelect: () => setDialog('trim') }]}
+        end={!p.readOnly && <AddButton label={tr('Wpis')} title={tr('Dodaj wpis')} onClick={() => setDialog('add')} />}
         row={(i) => {
           const e = entries[i];
           return (
@@ -769,13 +782,11 @@ export function StreamView(p: ValueProps) {
           );
         }}
         editor={current ? (
-          <Editor title={<span className="redis-mono redis-strong">{current.id}</span>} onClose={() => setSel(null)} actions={<>
-            <span className="redis-grow" />
-            {!p.readOnly && <Button variant="danger" size="sm" onClick={() => void remove(current)}>{tr('Usuń wpis')}</Button>}
-          </>}>
-            <table className="redis-kv"><tbody>
-              {current.fields.map((f, i) => <tr key={i}><th><DataText data={f.field} /></th><td><DataText data={f.value.data} />{f.value.truncated && <span className="redis-cut"> ({formatBytes(f.value.bytes)})</span>}</td></tr>)}
-            </tbody></table>
+          <Editor title={<span className="redis-mono redis-strong">{current.id}</span>} onClose={() => setSel(null)}
+            menu={p.readOnly ? undefined : [{ id: 'redis-delete-item', label: tr('Usuń wpis'), danger: true, disabled: offline, onSelect: () => void remove(current) }]}>
+            <dl className="ui-facts">
+              {current.fields.map((f, i) => <Fragment key={i}><dt><DataText data={f.field} /></dt><dd><DataText data={f.value.data} />{f.value.truncated && <span className="redis-cut"> ({formatBytes(f.value.bytes)})</span>}</dd></Fragment>)}
+            </dl>
           </Editor>
         ) : undefined}
       />

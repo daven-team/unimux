@@ -10,8 +10,8 @@ import { afterConsoleError, completeCommand, consoleRoute, historyLine, isMapRep
 import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { connectionOf, onCarryTab, onForgetTab, openRedisTab, resultText, whereText, withTab } from '../../redis/redisClient';
-import { openMenuAt } from '../../ui/ContextMenu';
-import { Button, IconButton } from '../../ui';
+import { Button } from '../../ui';
+import { RedisHead } from './RedisHead';
 import type { RedisViewProps } from './RedisTabView';
 
 type Entry =
@@ -48,7 +48,7 @@ const writeHistory = (connectionId: string, h: string[]) => {
   try { if (h.length) localStorage.setItem(historyKey(connectionId), JSON.stringify(h)); else localStorage.removeItem(historyKey(connectionId)); } catch { /* full */ }
 };
 
-export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
+export default function RedisConsole({ tabId, ref }: RedisViewProps) {
   const { tr } = useI18n();
   const output = useOutputs((st) => st[tabId]) ?? [];
   const [line, setLine] = useState('');
@@ -138,10 +138,13 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
       setLine(i === null ? '' : history[i]);
     }
   };
-  return (
+  return <>
+    <RedisHead more={[
+      { id: 'clear-output', label: tr('Wyczyść wyjście'), shortcut: 'Ctrl+L', disabled: !output.length, onSelect: clearOutput },
+      { id: 'clear-history', label: tr('Wyczyść historię poleceń'), disabled: !history.length, onSelect: clearHistory },
+    ]} />
     <div data-testid="redis-console" className="redis-console" onClick={(e) => { if (e.target === e.currentTarget) input.current?.focus(); }}>
       <div data-testid="redis-console-log" className="redis-console-log" ref={log} role="log" aria-live="polite">
-        {!output.length && <p className="redis-dim redis-console-hint">{tr('Wpisz polecenie Redis, np. GET klucz. Tab uzupełnia nazwę, strzałki przewijają historię, Ctrl+L czyści.')}</p>}
         {output.map((e) => <EntryView key={e.id} entry={e} />)}
       </div>
       <div className="redis-console-input">
@@ -152,15 +155,11 @@ export default function RedisConsole({ tabId, ref, readOnly }: RedisViewProps) {
         )}
         <span className="redis-prompt" data-user-color="">db{ref.db}&gt;</span>
         <input ref={input} data-testid="redis-console-line" className="redis-console-line" value={line} spellCheck={false} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
-          placeholder={readOnly ? tr('Tylko do odczytu: polecenia zapisu są blokowane') : ''} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
+          placeholder={output.length ? '' : 'GET user:1'} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
         {busy && <span className="redis-dim">{tr('Wykonywanie…')}</span>}
-        <IconButton size="sm" icon="more-horizontal" label={tr('Więcej akcji')} onClick={(e) => openMenuAt(e.currentTarget, [
-          { id: 'clear-output', label: tr('Wyczyść wyjście'), shortcut: 'Ctrl+L', onSelect: clearOutput },
-          { id: 'clear-history', label: tr('Wyczyść historię poleceń'), disabled: !history.length, onSelect: clearHistory },
-        ])} />
       </div>
     </div>
-  );
+  </>;
 }
 
 /** One entry of the output; memoized, so a new entry renders only itself. */
