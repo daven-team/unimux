@@ -165,6 +165,7 @@ try {
   const removal = call('notes', { action: 'remove', noteId: note.noteId });
   const asked = await app.until(() => app.evaluate(`document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent ?? ""`), 'the confirmation dialog');
   assert.match(asked, /Plain/);
+  assert.doesNotMatch(asked, /minute/, 'a question says nothing of its time');
   await app.evaluate(`[...document.querySelectorAll(${js(`${tid('dialog-mcp-app')} button`)})].find((b) => b.textContent.trim() === "Deny").click()`);
   assert.deepEqual(await removal, { denied: true });
   assert.ok((await snapshot(app)).notes.some((n) => n.id === note.noteId), 'the note stays');

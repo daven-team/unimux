@@ -1,4 +1,5 @@
-// 1.2.8: the main window's dialog for the unimux tools for agents. A confirmation names the asking agent (its name and
+// 1.2.8: the main window's dialog for the unimux tools of a terminal cell's agent (a chat has a card for its questions,
+// agent/cards/AppQuestion.tsx) and for every password question. A confirmation names the asking agent (its name and
 // colour), the action and its target (and the diff of a file it changes, or the prompt an agent will get), with Zezwól /
 // Odmów (Escape and closing deny; after 2 minutes the core tells the agent that nobody answered).
 // A password, passphrase or host key question uses the same cards as an SSH cell, the SFTP view and a DB tab; what the user
@@ -85,7 +86,6 @@ export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'co
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} />}
     <CallInput dialog={dialog} />
-    <p className="mcp-app-hint">{tr('Bez odpowiedzi w ciągu 2 minut agent tego nie zrobi i dowie się, że nikt nie odpowiedział.')}</p>
   </>;
 }
 

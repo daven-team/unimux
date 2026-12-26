@@ -128,6 +128,12 @@ export interface AppAsk {
   lines: { key: string; params: Record<string, string> }[];
   /** The button that refuses has the focus. */
   cancelFirst: boolean;
+  /** The change as a unified diff. */
+  diff?: string;
+  /** What another agent will be told. */
+  prompt?: string;
+  /** What the agent called the tool with. */
+  input?: Record<string, unknown>;
 }
 export interface ApprovalRequest {
   requestId: string;

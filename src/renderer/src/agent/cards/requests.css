@@ -38,6 +38,7 @@
 .chat-request__lines dd { display: inline; margin: 0; }
 .chat-request__code { margin: 0; padding: var(--space-4) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-request__code:focus-visible, .chat-request__plan:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.chat-request__diff { overflow: hidden; border-top: none; border-radius: var(--radius-sm); }
 .chat-request__body .chat-diff .git-diff, .chat-request__body .input-field__value { max-height: none; }
 /* What reaches further stands on the left, the two answers on the right. Never lower than its buttons. */
 .chat-request__options { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }

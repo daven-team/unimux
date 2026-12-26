@@ -166,7 +166,7 @@ pub struct MissedAsk {
 }
 
 /// A question of unimux itself, shown as a card in the chat: message keys and their values, never finished text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppAsk {
     pub title_key: String,
@@ -177,6 +177,15 @@ pub struct AppAsk {
     /// The button that refuses has the focus.
     #[serde(default)]
     pub cancel_first: bool,
+    /// The change as a unified diff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
+    /// What another agent will be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// What the agent called the tool with: the card shows all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

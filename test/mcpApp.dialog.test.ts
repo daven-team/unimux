@@ -123,6 +123,14 @@ describe('McpAppDialog', () => {
     expect(focused(dbCard)).toBe(en('Anuluj'));
   });
 
+  it('asks without a word about its time', () => {
+    const body = html(react.createElement(dialog.ConfirmBody, {
+      dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'usunąć notatkę {target}', target: 'Plan' },
+    }));
+    expect(body).toContain('delete the note Plan');
+    expect(body).not.toMatch(/minut|mcp-app-hint/);
+  });
+
   it('shows the whole prompt of an agent that is started, and says when it is a part', () => {
     const body = (prompt: string) => html(react.createElement(dialog.ConfirmBody, {
       dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'uruchomić agenta {target} w projekcie {project} ({launch}): {reasons}',

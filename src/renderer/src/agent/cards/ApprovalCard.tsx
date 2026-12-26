@@ -12,7 +12,9 @@ import { dropConsent, useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
 import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
+import { AppQuestion, appQuestion, appTitle } from './AppQuestion';
 import { ChangedFiles } from './FileChangeCard';
+import { InputLines, linesOf } from './InputLines';
 import { shownPath } from './paths';
 import { OptionButton, RequestCard, useOptionLabel, useRespond, type RequestProps } from './RequestCard';
 import { useRowThread } from './threadContext';
@@ -80,28 +82,6 @@ function Files({ request, cwd }: RequestProps) {
   );
 }
 
-/** What a line holds at the most; an input with more, or with other names than these, is drawn as JSON. */
-const LINES = 6;
-const LINE_LENGTH = 160;
-const LINE_NAME = /^[\w.$-]{1,40}$/;
-
-/** A value as a line shows it: a text in quotes where it would read as something else; `null` when it needs more than a line. */
-function lineOf(value: unknown): string | null {
-  if (typeof value !== 'string') return typeof value === 'object' && value !== null ? null : JSON.stringify(value);
-  // A run of spaces could push its end to the next line, where it would read as a field of its own.
-  if (value.length > LINE_LENGTH || /[^\S ]| {2}/.test(value)) return null;
-  const isPlain = value !== '' && value === value.trim() && !/^(["'\d[{+-]|(true|false|null)$)/.test(value);
-  return isPlain ? value : JSON.stringify(value);
-}
-
-/** The fields of a short flat input, one line each; `null` for any other, which is drawn whole. */
-function linesOf(input: unknown): [name: string, value: string][] | null {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
-  const lines = Object.entries(input).map(([name, value]) => [name, lineOf(value)] as const);
-  const isShort = lines.length <= LINES && lines.every(([name, value]) => LINE_NAME.test(name) && value !== null);
-  return isShort ? (lines as [string, string][]) : null;
-}
-
 /** The tool that is asked for; some agents give a sentence instead of a name. */
 const toolOf = ({ summary, details }: ApprovalRequest): string => summary || textOf(detailsOf(details).tool);
 
@@ -120,11 +100,7 @@ function ToolInput({ request }: RequestProps) {
   return (
     <>
       {!shortTool(request) && <div className="chat-request__name">{visibleText(toolOf(request))}</div>}
-      {lines && (
-        <dl className="chat-request__lines">
-          {lines.map(([name, value]) => <div key={name}><dt>{name}: </dt><dd>{visibleText(value)}</dd></div>)}
-        </dl>
-      )}
+      {lines && <InputLines lines={lines} />}
       {text && <LongText className="chat-request__code" text={text} whole />}
     </>
   );
@@ -191,7 +167,7 @@ function reasonOf({ kind, summary, details }: RequestProps['request']): string {
 
 /** What the agent wants, as a question. */
 function titleOf(request: ApprovalRequest, tr: (key: MessageKey, params?: MessageParams) => string): string {
-  if (request.app) return visibleText(tr(request.app.titleKey as MessageKey, request.app.params));
+  if (request.app) return appTitle(request.app, tr);
   switch (request.kind) {
     case 'command': return tr('Uruchomić polecenie?');
     case 'fileChange': {
@@ -207,12 +183,6 @@ function titleOf(request: ApprovalRequest, tr: (key: MessageKey, params?: Messag
     case 'permissions': return tr('Dać dostęp?');
     default: return tr('Agent prosi o zgodę');
   }
-}
-
-/** What unimux itself asks: a few plain lines. */
-function AppLines({ lines }: { lines: NonNullable<ApprovalRequest['app']>['lines'] }) {
-  const { tr } = useI18n();
-  return <>{lines.map(({ key, params }, i) => <div key={i} className="chat-request__text">{visibleText(tr(key as MessageKey, params))}</div>)}</>;
 }
 
 /** Shorter words for an answer, where they still name all that it allows. */
@@ -259,7 +229,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   return (
     <RequestCard request={request} title={titleOf(request, tr)} isCareful={app?.cancelFirst} onPick={pick}>
       <div className="chat-request__body">
-        {app ? <AppLines lines={app.lines} /> : <Body request={request} cwd={cwd} />}
+        {app ? <AppQuestion app={app} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       </div>
       <div className="chat-request__options">
@@ -286,7 +256,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const isLate = request.kind === 'question' && outcome.by !== 'user';
   // A question without any choice or field is a yes or no: its no is one.
   const isUnanswered = isLate || request.kind === 'question' && (request.questions?.length ?? 0) > 0 && (outcome.kind === 'deny' || outcome.kind === 'cancel');
-  const what = visibleText(request.app ? tr(request.app.titleKey as MessageKey, request.app.params) : accessLines(request, tr).join(', ') || request.summary);
+  const what = request.app ? appQuestion(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
   if (outcome.by === 'timeout' && !isUnanswered) {
     const missed = tr('Nie doczekał się zgody: {what}', { what });
     return <div className="chat-outcome"><span className="chat-outcome__what" title={missed}>{missed}</span></div>;

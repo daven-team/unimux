@@ -563,7 +563,7 @@ async fn a_branch_begins_with_the_message_it_branches_from() {
 
 fn question_of_unimux() -> AppAsk {
     let line = AppAskLine { key: "Odmów".into(), params: BTreeMap::new() };
-    AppAsk { title_key: "Zezwól".into(), params: BTreeMap::new(), lines: vec![line], cancel_first: true }
+    AppAsk { title_key: "Zezwól".into(), params: BTreeMap::new(), lines: vec![line], cancel_first: true, ..Default::default() }
 }
 
 /// Asks in a thread that works; the answer comes over the channel.
