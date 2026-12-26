@@ -1,6 +1,6 @@
-// The prompt queue of an agent cell (1.0.9) in the cell's footer: one slim row while prompts wait ("Kolejka 2", what happens
-// next, pause / resume, send now) and a panel above it to add, edit, reorder (drag), send and delete them. The queue itself is
-// run by renderer/promptQueue.ts; this only shows it and edits it.
+// The prompt queue of an agent cell (1.0.9) in the cell's footer: one slim row while prompts wait ("2 w kolejce", the next one,
+// pause / resume; a word only when it does not simply go on), a click on it opens a panel above it to add, edit, reorder (drag),
+// send and delete them. The queue itself is run by renderer/promptQueue.ts; this only shows it and edits it.
 import { useEffect, useRef, useState } from 'react';
 import { PAUSE_LABEL, promptPreview, QUEUE_MAX_ITEMS, WAIT_LABEL, type QueuedPrompt } from '../../../shared/promptQueue';
 import type { Cell } from '../../../shared/types';
@@ -43,29 +43,27 @@ function Bar({ cell, open }: { cell: Cell; open: boolean }) {
     return () => clearInterval(timer);
   }, [due]);
   const verdict = verdictFor(cell.id);
+  // Only what stops it: that the next prompt follows the turn is what a queue does. The panel has the reason in full.
   const state = due !== undefined
     ? tr('wysyłanie za {seconds} s', { seconds: Math.max(1, Math.ceil((due - now) / 1000)) })
-    : paused ? tr(PAUSE_LABEL[paused])
-    : verdict.kind === 'wait' ? tr(WAIT_LABEL[verdict.why])
-    : verdict.kind === 'ready' ? tr('następny po zakończeniu tury') : '';
+    : paused ? tr(paused === 'limit' ? 'czeka na limit' : 'wstrzymana')
+    : verdict.kind === 'wait' && verdict.why === 'unsure' ? tr('wyślij ręcznie') : '';
+  const reason = paused ? tr(PAUSE_LABEL[paused]) : verdict.kind === 'wait' ? tr(WAIT_LABEL[verdict.why]) : tr('następny po zakończeniu tury');
   const next = items[0];
   return (
-    <div ref={setBar} data-testid="queue-bar" className={`queue-bar${paused ? ' paused' : ''}${due !== undefined ? ' due' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
-      <Button variant={open ? 'secondary' : 'ghost'} size="sm" icon="log" className="queue-badge" title={titleWithShortcut(tr('Kolejka promptów'), 'cell.queue')}
-        aria-expanded={open} onClick={() => (open ? closeQueue() : openQueue(cell.id, false))}>
-        {tr('Kolejka {count}', { count: items.length })}
+    <div ref={setBar} data-testid="queue-bar" className="queue-bar" onMouseDown={(e) => e.stopPropagation()}>
+      <Button variant="ghost" size="sm" testId="queue-open" className="queue-open" aria-expanded={open}
+        title={[titleWithShortcut(tr('Kolejka promptów'), 'cell.queue'), ...(items.length > 0 ? [reason] : [])].join('\n')} onClick={() => (open ? closeQueue() : openQueue(cell.id, false))}>
+        <span className="queue-count">{items.length > 0 ? tr('{count} w kolejce', { count: items.length }) : tr('Kolejka promptów')}</span>
+        {state && items.length > 0 && <span className="queue-state">{state}</span>}
+        {next && <span className="queue-next">{promptPreview(next.text)}</span>}
       </Button>
-      {state && <span className="queue-state" title={state}>{state}</span>}
-      {next && <span className="queue-next" title={next.text}>{promptPreview(next.text)}</span>}
-      <span className="queue-actions">
-        {due !== undefined
-          ? <Button variant="ghost" size="sm" onClick={() => pauseCellQueue(cell.id)}>{tr('Anuluj')}</Button>
-          : items.length > 0 && (paused
-            ? <IconButton icon="play" size="sm" label={tr('Wznów kolejkę')} onClick={() => resumeCellQueue(cell.id)} />
-            : <IconButton icon="pause" size="sm" label={tr('Wstrzymaj kolejkę')} onClick={() => pauseCellQueue(cell.id)} />)}
-        {items.length > 0 && <IconButton icon="send" size="sm" label={tr('Wyślij następny teraz')} onClick={() => sendQueuedNow(cell.id)} />}
-      </span>
-      {open && <Panel cell={cell} items={items} anchor={bar} />}
+      {due !== undefined
+        ? <Button variant="ghost" size="sm" className="queue-cancel" onClick={() => pauseCellQueue(cell.id)}>{tr('Anuluj')}</Button>
+        : items.length > 0 && (paused
+          ? <IconButton icon="play" size="sm" label={tr('Wznów kolejkę')} onClick={() => resumeCellQueue(cell.id)} />
+          : <IconButton icon="pause" size="sm" label={tr('Wstrzymaj kolejkę')} onClick={() => pauseCellQueue(cell.id)} />)}
+      {open && <Panel cell={cell} items={items} anchor={bar} reason={paused || (verdict.kind === 'wait' && verdict.why !== 'working') ? reason : undefined} />}
     </div>
   );
 }
@@ -74,7 +72,7 @@ function Bar({ cell, open }: { cell: Cell; open: boolean }) {
  * The panel above the bar: a Popover, so Esc (one layer at a time, never into the terminal) and a press outside close it. The
  * edit field keeps Esc to itself (data-ui-own-escape): there it only cancels the edit.
  */
-function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anchor: HTMLDivElement | null }) {
+function Panel({ cell, items, anchor, reason }: { cell: Cell; items: QueuedPrompt[]; anchor: HTMLDivElement | null; /** Why the next prompt does not simply follow the turn. */ reason?: string }) {
   const { tr } = useI18n();
   const composeRef = useRef<HTMLTextAreaElement>(null);
   const openState = useQueueRuntime((r) => r.open);
@@ -107,7 +105,7 @@ function Panel({ cell, items, anchor }: { cell: Cell; items: QueuedPrompt[]; anc
     <Popover open anchor={anchor} onClose={closeQueue} placement="top-start" ariaLabel={tr('Kolejka promptów')} testId="queue-panel" className="queue-panel">
       <div className="queue-panel-head">
         <span className="queue-panel-title">{tr('Kolejka promptów')}</span>
-        <span className="queue-panel-hint">{paused ? tr(PAUSE_LABEL[paused]) : tr('Następny prompt trafi do agenta, gdy skończy turę.')}</span>
+        <span className="queue-panel-hint">{(items.length > 0 && reason) || tr('Następny prompt trafi do agenta, gdy skończy turę.')}</span>
         <IconButton icon="close" size="sm" label={tr('Zamknij')} onClick={closeQueue} />
       </div>
       {items.length > 0 && <ol className="queue-list" onDragOver={(e) => e.preventDefault()}>

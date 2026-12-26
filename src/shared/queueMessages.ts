@@ -3,7 +3,6 @@
 export const queueMessages = {
   'Kolejka promptów': ['Prompt queue', 'Prompt-Warteschlange', 'Cola de prompts', 'File de prompts', 'Fila de prompts'],
   'Kolejka promptów…': ['Prompt queue…', 'Prompt-Warteschlange…', 'Cola de prompts…', 'File de prompts…', 'Fila de prompts…'],
-  'Kolejka {count}': ['Queue {count}', 'Warteschlange {count}', 'Cola {count}', 'File {count}', 'Fila {count}'],
   'Dodaj prompt do kolejki komórki': ['Add a prompt to the cell’s queue', 'Prompt zur Warteschlange der Zelle hinzufügen', 'Añadir un prompt a la cola de la celda', 'Ajouter un prompt à la file de la cellule', 'Adicionar um prompt à fila da célula'],
   'Komórka: dodaj prompt do kolejki': ['Cell: add a prompt to the queue', 'Zelle: Prompt zur Warteschlange hinzufügen', 'Celda: añadir un prompt a la cola', 'Cellule : ajouter un prompt à la file', 'Célula: adicionar um prompt à fila'],
   'Kolejka promptów działa w komórkach Claude i Codex.': ['The prompt queue works in Claude and Codex cells.', 'Die Prompt-Warteschlange gibt es in Claude- und Codex-Zellen.', 'La cola de prompts funciona en las celdas de Claude y Codex.', 'La file de prompts fonctionne dans les cellules Claude et Codex.', 'A fila de prompts funciona nas células Claude e Codex.'],
@@ -18,7 +17,6 @@ export const queueMessages = {
   'Dodaj prompt do kolejki (Enter dodaje, Shift+Enter nowa linia)': ['Add a prompt to the queue (Enter adds, Shift+Enter for a new line)', 'Prompt zur Warteschlange hinzufügen (Enter fügt hinzu, Umschalt+Enter neue Zeile)', 'Añade un prompt a la cola (Enter lo añade, Mayús+Enter nueva línea)', 'Ajouter un prompt à la file (Entrée ajoute, Maj+Entrée nouvelle ligne)', 'Adicionar um prompt à fila (Enter adiciona, Shift+Enter nova linha)'],
   'Wznów kolejkę': ['Resume the queue', 'Warteschlange fortsetzen', 'Reanudar la cola', 'Reprendre la file', 'Retomar a fila'],
   'Wstrzymaj kolejkę': ['Pause the queue', 'Warteschlange anhalten', 'Pausar la cola', 'Mettre la file en pause', 'Pausar a fila'],
-  'Wyślij następny teraz': ['Send the next one now', 'Nächsten jetzt senden', 'Enviar el siguiente ahora', 'Envoyer le suivant maintenant', 'Enviar o próximo agora'],
   'Wyślij teraz': ['Send now', 'Jetzt senden', 'Enviar ahora', 'Envoyer maintenant', 'Enviar agora'],
   'Kliknij, aby edytować': ['Click to edit', 'Zum Bearbeiten klicken', 'Haz clic para editar', 'Cliquer pour modifier', 'Clique para editar'],
   'wysyłanie za {seconds} s': ['sending in {seconds} s', 'wird in {seconds} s gesendet', 'se envía en {seconds} s', 'envoi dans {seconds} s', 'a enviar em {seconds} s'],
