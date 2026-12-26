@@ -5,7 +5,6 @@ import { activeProject, activeTab } from '../../../shared/state';
 import type { Profile, Project } from '../../../shared/types';
 import { addAgent, offerInstall } from '../actions';
 import { cellAgents, startAgentInCell, type CellAgent } from '../catalog/agentCells';
-import { profileName } from '../cliUi';
 import { featureOn } from '../features';
 import { tr } from '../i18n';
 import { shortcutText } from '../shortcuts';
@@ -15,7 +14,7 @@ import { newGridFromTemplateItems } from '../templates';
 import { openMenuAt } from '../ui/ContextMenu';
 import type { MenuItem } from '../ui/types';
 import { detachedId } from '../windowRole';
-import { agentFace, cliProfiles, profileMark } from './starters';
+import { agentFace, cliProfiles, profileLabel, profileMark } from './starters';
 
 /** The own agents the menu names itself; the rest is behind one row. */
 const OWN_SHOWN = 4;
@@ -29,18 +28,20 @@ export interface NewMenuSources {
   project: Project;
   /** The user's agents that run in a cell. */
   agents: readonly CellAgent[];
-  isRepo: boolean;
+  /** Undefined while nobody knows. */
+  isRepo: boolean | undefined;
 }
 
 /** One whose program is missing offers to install it; it starts nothing. */
 function profileItem(profile: Profile, isFull: boolean, inWorktree = false): MenuItem {
   const isInstalled = profileAvailable(profile, getUi().cliStatus);
+  const { name, hint } = profileLabel(profile, tr);
   const isLast = profile.id === getS().settings.lastProfileId && !inWorktree;
   return {
     id: `${inWorktree ? 'worktree' : 'profile'}-${profile.id}`,
-    label: profileName(profile, tr),
+    label: name,
     media: profileMark(profile),
-    shortcut: isInstalled ? (isLast && shortcutText('agent.add')) || undefined : tr('Zainstaluj'),
+    shortcut: isInstalled ? (isLast && shortcutText('agent.add')) || hint : tr('Zainstaluj'),
     disabled: isFull && isInstalled,
     onSelect: () => {
       if (isInstalled) void addAgent(profile.id, inWorktree);
@@ -70,7 +71,8 @@ export function newMenuItems({ project, agents, isRepo }: NewMenuSources): MenuI
     ...(own.length > OWN_SHOWN ? [{ id: 'more-agents', label: tr('Więcej agentów'), disabled: isFull, testId: 'new-menu-more-agents', submenu: own.slice(OWN_SHOWN) }] : []),
     ...shells.map((p) => profileItem(p, isFull)),
     ...(hasHosts ? [{ id: 'ssh', label: tr('Serwer SSH'), icon: 'server' as const, disabled: isFull, testId: 'new-menu-ssh', submenu: hosts }] : hosts),
-    ...(isRepo && installed.length > 0 ? [LINE, {
+    // A copy that cannot be made says so itself.
+    ...(isRepo !== false && installed.length > 0 ? [LINE, {
       id: 'worktree', label: tr('W osobnej kopii projektu'), icon: 'branch' as const, disabled: isFull, testId: 'new-menu-worktree',
       submenu: installed.map((p) => profileItem(p, isFull, true)),
     }] : []),
@@ -83,9 +85,14 @@ export function newMenuItems({ project, agents, isRepo }: NewMenuSources): MenuI
   ];
 }
 
-async function readRepo(path: string): Promise<boolean> {
-  const late = new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), REPO_WAIT_MS); });
-  return Promise.race([window.mc.isGitRepo(path), late]).catch(() => false);
+/** By the path of the project. */
+const lastRepo = new Map<string, boolean>();
+
+/** Whether it is a repository, now; a slow answer is for the next menu. */
+async function readRepo(path: string): Promise<boolean | undefined> {
+  const read = window.mc.isGitRepo(path).then((isRepo) => { lastRepo.set(path, isRepo); }, () => undefined);
+  await Promise.race([read, new Promise((resolve) => { setTimeout(resolve, REPO_WAIT_MS); })]);
+  return lastRepo.get(path);
 }
 
 /** Opens it under the plus. */

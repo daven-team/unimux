@@ -19,7 +19,7 @@ import { initSftpFollow } from '../sftp';
 import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
 import { initNotices, showNotices } from '../notices';
-import { useShortcuts, titleWithShortcut } from '../shortcuts';
+import { useShortcuts } from '../shortcuts';
 import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh } from '../ssh';
 import { initPromptQueue } from '../promptQueue';
@@ -285,7 +285,7 @@ function DetachedTitleBar() {
         {dirty && <span data-testid="tab-dirty" className="file-dirty" aria-label={tr('Niezapisane zmiany')}>●</span>}
       </div>
       {grid && tab && (
-        <IconButton icon="plus" size="sm" testId="detached-add" label={titleWithShortcut(tr('Dodaj'), 'agent.add')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
+        <IconButton icon="plus" size="sm" testId="detached-add" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => void openNewMenu(e.currentTarget)} />
       )}
       {where && <span data-testid="detached-project" className="detached-project" title={doc?.relativePath}>{where}</span>}
       <div className="titlebar-spacer" />

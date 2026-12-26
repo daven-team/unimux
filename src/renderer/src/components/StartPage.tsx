@@ -4,16 +4,16 @@ import { profileAvailable } from '../../../shared/cliStatus';
 import type { Profile, Project } from '../../../shared/types';
 import { createProject, offerInstall, quickTab, restoreArchived } from '../actions';
 import { cellAgents, startAgentInCell, type CellAgent } from '../catalog/agentCells';
-import { profileName } from '../cliUi';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { chooseChat, chooseTerminal, useIsFirstStart } from '../shell/firstStart';
+import { useFolderDrop } from '../shell/folderDrop';
 import { setUi, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { ProjectIconView } from './ProjectIcon';
-import { agentFace, cliProfiles, profileMark } from './starters';
+import { agentFace, cliProfiles, profileLabel, profileMark } from './starters';
 import './startScreen.css';
 
 const OWN_SHOWN = 4;
@@ -21,8 +21,9 @@ const MARK_PX = 28;
 
 export function NoProject() {
   const { tr } = useI18n();
+  const folderDrop = useFolderDrop();
   return (
-    <div data-testid="start-screen" className="start-screen">
+    <div data-testid="start-screen" className="start-screen" {...folderDrop}>
       <EmptyState icon="folder" title={tr('Wybierz folder, w którym mają pracować agenci')}
         actions={<Button variant="primary" testId="start-open-folder" onClick={() => void createProject()}>{tr('Otwórz folder')}</Button>} />
     </div>
@@ -50,7 +51,7 @@ function FirstChoice({ project }: { project: Project }) {
           <Icon name="chat" size={20} /><span className="start-tile__name">{tr('Porozmawiaj z agentem')}</span>
         </Button>
         <Button testId="first-choice-terminal" className="start-tile start-tile--large" onClick={chooseTerminal}>
-          <Icon name="terminal" size={20} /><span className="start-tile__name">{tr('Otwórz terminal')}</span>
+          <Icon name="terminal" size={20} /><span className="start-tile__name">{tr('Pracuj w terminalu')}</span>
         </Button>
       </div>
     </Screen>
@@ -64,10 +65,11 @@ function ProfileTile({ profile }: { profile: Profile }) {
     if (isInstalled) quickTab(profile.id);
     else if (profile.cli !== 'shell') offerInstall(profile.cli);
   };
+  const { name, hint } = profileLabel(profile, tr);
   return (
-    <Button testId={`start-tile-${profile.id}`} className="start-tile" onClick={start}>
+    <Button testId={`start-tile-${profile.id}`} className="start-tile" title={hint ? `${name}\n${hint}` : name} onClick={start}>
       <span className="start-tile__mark">{profileMark(profile, MARK_PX)}</span>
-      <span className="start-tile__name">{profileName(profile, tr)}</span>
+      <span className="start-tile__name">{name}</span>
       {!isInstalled && <span className="start-tile__step">{tr('Zainstaluj')}</span>}
     </Button>
   );
@@ -100,10 +102,11 @@ function ProjectStart({ project }: { project: Project }) {
     <Screen project={project}>
       <div className="start-tiles">
         {cliProfiles().map((profile) => <ProfileTile key={profile.id} profile={profile} />)}
-        {own.slice(0, OWN_SHOWN).map(({ agentRef, name }) => (
-          <Button key={agentRef} testId="start-tile-agent" className="start-tile" onClick={() => void startAgentInCell(agentRef, project.id)}>
+        {own.slice(0, OWN_SHOWN).map(({ agentRef, name, place }) => (
+          <Button key={agentRef} testId="start-tile-agent" className="start-tile" title={place ? `${name}\n${place}` : name} onClick={() => void startAgentInCell(agentRef, project.id)}>
             <span className="start-tile__mark">{agentFace(agentRef, MARK_PX)}</span>
             <span className="start-tile__name">{name}</span>
+            {place && <span className="start-tile__place">{place}</span>}
           </Button>
         ))}
         {profiles.filter((p) => p.cli === 'shell').map((profile) => <ProfileTile key={profile.id} profile={profile} />)}

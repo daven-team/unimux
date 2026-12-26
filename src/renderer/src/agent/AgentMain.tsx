@@ -9,6 +9,7 @@ import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { useFolderDrop } from '../shell/folderDrop';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
 import { ChatTabs } from './chatTabs';
@@ -62,10 +63,11 @@ export function AgentMain() {
   useChatInFrame(thread !== null || draft !== null);
   const hasProject = useStore((st) => st.s.activeProjectId !== null);
   const { isNone, onPick } = useNoAgent();
+  const folderDrop = useFolderDrop();
   const worktree = thread?.worktree?.path;
   useEffect(() => setChatWorktree(worktree), [worktree]);
   return (
-    <div className="agent-main" data-testid="agent-main">
+    <div className="agent-main" data-testid="agent-main" {...folderDrop}>
       <ChatTabs />
       {hasProject && isNone ? (
         <NoAgentReady onPick={onPick} />

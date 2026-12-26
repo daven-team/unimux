@@ -11,6 +11,7 @@
 .start-tile .ui-button__label { display: grid; justify-items: center; align-content: center; gap: var(--space-3); max-width: 100%; }
 .start-tile__mark { display: grid; place-items: center; height: var(--space-8); margin-bottom: var(--space-2); }
 .start-tile__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.start-tile__place { max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); text-overflow: ellipsis; }
 .start-tile__step { color: var(--accent-text); font-size: var(--text-sm); font-weight: var(--weight-regular); }
 .start-tile--large.ui-button { width: var(--menu-min-width); height: calc(var(--row-h-2) * 2 + var(--space-8)); font-size: var(--text-lg); }
 .start-tile--large .ui-button__label { gap: var(--space-5); }

@@ -30,7 +30,7 @@ const FILE = { kind: 'file', fileId: 'f', projectId: 'p', name: 'notes.txt', reo
 beforeAll(async () => {
   window.history.replaceState(null, '', `?detached=${WINDOW}`);
   const answers: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, getUsage: async () => ({ providers: [] }),
+    platform: 'win32', isGitRepo: async () => false, on: () => () => undefined, getUsage: async () => ({ providers: [] }),
     // The window never boots on its own here: the store gets its state below.
     loadSnapshot: () => new Promise(() => undefined), cliStatus: async () => ({}),
     catalog: { list: async () => [] },
@@ -71,7 +71,7 @@ describe('the detached window', () => {
     expect([tid('detached-tab')!.textContent, tid('detached-project')!.textContent]).toEqual(['Agents', 'Shop']);
     expect(tid('detached-tab')!.getAttribute('draggable')).toBe('true');
     expect(tid('detached-attach')!.textContent).toBe('Przypnij z powrotem');
-    expect(tid('detached-add')!.getAttribute('aria-label')).toContain('Dodaj');
+    expect(tid('detached-add')!.getAttribute('aria-label')).toBe('Dodaj');
     expect(await axeViolations(tid('detached-titlebar')!)).toEqual([]);
   });
 
@@ -80,7 +80,7 @@ describe('the detached window', () => {
     tid('detached-add')!.focus();
     await click(tid('detached-add'));
     await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
-    expect([...document.querySelectorAll('[role="menuitem"] .ui-menu__label')].map((el) => el.textContent)).toEqual(['Claude', 'Codex', 'PowerShell']);
+    expect([...document.querySelectorAll('[role="menuitem"] .ui-menu__label')].map((el) => el.textContent)).toEqual(['Claude', 'Codex', 'Terminal']);
     await press(document.activeElement!, 'Escape');
     expect(document.querySelector('[role="menu"]')).toBeNull();
     // The focus comes back in the next frame.
