@@ -14,7 +14,7 @@ use crate::dashboard::DashboardService;
 
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NEEDS_CONSENT: &str = "Skrypt wymaga Twojej zgody.";
-const SCRIPTS_PAUSED: &str = "Skrypty są wstrzymane w ustawieniach.";
+const SCRIPTS_PAUSED: &str = "Skrypty są wstrzymane na Pulpicie.";
 const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
 
 /// What `DashboardService::run_script_ref` says while the user paused every script.

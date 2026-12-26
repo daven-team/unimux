@@ -179,7 +179,7 @@ describe('the grid', () => {
   });
   it('uses container queries and the 136 px row', () => {
     const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
-    expect(css).toMatch(/container-type:\s*inline-size/);
+    expect(readFileSync('src/renderer/src/ui/PageFrame.css', 'utf8')).toMatch(/container-type:\s*inline-size/);
     expect(css).toMatch(/@container[^{]*\(max-width:\s*720px\)/);
     expect(css).toMatch(/@container[^{]*\(max-width:\s*420px\)/);
     expect(css).toContain('grid-auto-rows: 136px');
@@ -191,16 +191,7 @@ describe('the grid', () => {
 });
 
 describe('DashboardBody', () => {
-  it('shows the empty state with three example requests and no add button', async () => {
-    const m = bodyHtml(emptyDashboard());
-    expect(m).toContain(en('Pulpit jest pusty'));
-    expect(m.match(/data-testid="dashboard-example-\d"/g)).toHaveLength(3);
-    expect(m).not.toMatch(/data-testid="dashboard-add/);
-    mounted = await mount(h(view.DashboardBody, { dashboard: emptyDashboard() }));
-    await click(find('dashboard-example-2')!.querySelector('button'));
-    expect(clipboardWrite).toHaveBeenCalledWith(en('Pokaż na pulpicie wykres moich commitów z ostatnich 14 dni'));
-  });
-  it('shows a read-only callout and no card menus for a newer file', () => {
+  it('shows a read-only line and no card menus for a newer file', () => {
     const newer = 'Ten pulpit zapisała nowsza wersja unimux. Pokazujemy go tylko do odczytu.';
     const more = `aria-label="${en('Więcej akcji')}"`;
     expect(bodyHtml(rich())).toContain(more);
@@ -465,7 +456,7 @@ describe('DashboardView', () => {
     await flush();
     expect(find('dashboard-view')).not.toBeNull();
     get.mockResolvedValue(rich());
-    await click(find('dashboard-retry'));
+    await click([...find('dashboard-view')!.querySelectorAll('button')].find((button) => button.textContent === en('Spróbuj ponownie'))!);
     await flush();
     expect(document.querySelectorAll('[data-testid^="dashboard-card-"]')).toHaveLength(12);
   });

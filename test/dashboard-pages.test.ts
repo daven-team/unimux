@@ -121,10 +121,10 @@ describe('page tabs', () => {
   it('opens the cards without a main page, and switches', async () => {
     mounted = await mount(body(withPages(pageOf('p1'))));
     expect(selected()).toEqual(['dashboard-tab-cards']);
-    expect(find('dashboard-example-1')).not.toBeNull();
+    expect(find('dashboard-open-folder')).not.toBeNull();
     await press(find('dashboard-tab-p1')!);
     expect(find('dashboard-page-p1')).not.toBeNull();
-    expect(find('dashboard-example-1')).toBeNull();
+    expect(find('dashboard-open-folder')).toBeNull();
   });
   it('stays where the user is when another page becomes the main one, and shows the cards when the page is removed', async () => {
     mounted = await mount(body(withPages(pageOf('p1', { main: true }), pageOf('p2'))));

@@ -1,3 +1,19 @@
 // The dashboard and what to put on it.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
-export const dashboardCalmMessages = {} satisfies Record<string, readonly [string, string, string, string, string]>;
+export const dashboardCalmMessages = {
+  'Co chcesz mieć na oku?': ['What do you want to keep an eye on?', 'Was möchtest du im Blick behalten?', '¿Qué quieres tener a la vista?', 'Que voulez-vous garder à l’œil ?', 'O que quer ter debaixo de olho?'],
+  'np. liczba otwartych zgłoszeń, co godzinę': ['e.g. the number of open issues, every hour', 'z. B. die Zahl der offenen Tickets, jede Stunde', 'p. ej. el número de incidencias abiertas, cada hora', 'p. ex. le nombre de tickets ouverts, chaque heure', 'p. ex. o número de pedidos em aberto, de hora a hora'],
+  'Pokaż na wykresie moje commity z ostatnich 14 dni': ['Show my commits of the last 14 days on a chart', 'Zeig meine Commits der letzten 14 Tage in einem Diagramm', 'Muestra en un gráfico mis commits de los últimos 14 días', 'Montre mes commits des 14 derniers jours sur un graphique', 'Mostra num gráfico os meus commits dos últimos 14 dias'],
+  'Pokaż, ile jest otwartych PR-ów, i odświeżaj co godzinę': ['Show how many PRs are open, and refresh it every hour', 'Zeig, wie viele PRs offen sind, und aktualisiere es stündlich', 'Muestra cuántos PR hay abiertos y actualízalo cada hora', 'Montre combien de PR sont ouvertes et actualise chaque heure', 'Mostra quantos PRs estão abertos e atualiza de hora a hora'],
+  'Zapisz notatkę: co w tym projekcie zostało do zrobienia': ['Write a note: what is left to do in this project', 'Schreib eine Notiz: was in diesem Projekt noch zu tun ist', 'Escribe una nota: qué queda por hacer en este proyecto', 'Écris une note : ce qui reste à faire dans ce projet', 'Escreve uma nota: o que falta fazer neste projeto'],
+  'Zrób stronę z opisem, jak zbudowany jest ten projekt': ['Make a page about how this project is built', 'Erstelle eine Seite darüber, wie dieses Projekt aufgebaut ist', 'Haz una página sobre cómo está construido este proyecto', 'Fais une page qui décrit comment ce projet est construit', 'Faz uma página sobre como este projeto está construído'],
+  // What the agent reads under the words of the user.
+  'Dodaj to na pulpit unimux jako kartę albo stronę.': ['Add this to the unimux Dashboard as a card or a page.', 'Füge das dem Dashboard von unimux als Karte oder Seite hinzu.', 'Añade esto al Panel de unimux como tarjeta o página.', 'Ajoute cela au Tableau de bord d’unimux, sous forme de carte ou de page.', 'Adiciona isto ao Painel do unimux como cartão ou página.'],
+  // What came of it.
+  '{name} robi kartę...': ['{name} is making the card...', '{name} erstellt die Karte...', '{name} está haciendo la tarjeta...', '{name} prépare la carte...', '{name} está a fazer o cartão...'],
+  'Agent odpowiedział bez karty.': ['The agent answered without a card.', 'Der Agent hat ohne Karte geantwortet.', 'El agente respondió sin tarjeta.', 'L’agent a répondu sans carte.', 'O agente respondeu sem cartão.'],
+  // The pause of every script.
+  'Odświeżanie kart i skrypty automatyzacji są wstrzymane.': ['The refresh of the cards and the scripts of automations are paused.', 'Die Aktualisierung der Karten und die Skripte der Automatisierungen sind angehalten.', 'La actualización de las tarjetas y los scripts de las automatizaciones están en pausa.', 'L’actualisation des cartes et les scripts des automatisations sont en pause.', 'A atualização dos cartões e os scripts das automações estão em pausa.'],
+  'Karty znów się odświeżają.': ['The cards refresh again.', 'Die Karten werden wieder aktualisiert.', 'Las tarjetas vuelven a actualizarse.', 'Les cartes s’actualisent à nouveau.', 'Os cartões voltam a atualizar-se.'],
+  'Skrypty są wstrzymane na Pulpicie.': ['Scripts are paused on the Dashboard.', 'Skripte sind auf dem Dashboard angehalten.', 'Los scripts están en pausa en el Panel.', 'Les scripts sont en pause dans le Tableau de bord.', 'Os scripts estão em pausa no Painel.'],
+} satisfies Record<string, readonly [string, string, string, string, string]>;

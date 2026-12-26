@@ -60,7 +60,7 @@ const OLD_ROWS: Readonly<Record<string, SettingsPlace>> = {
   'agentMode.turnSteps': at('chat', 'turnSteps'),
   'agentMode.mediaSpace': at('advanced', 'mediaSpace'),
   'mcpServers.import': at('advanced', 'mcpServers'),
-  'dashboard.scriptsPaused': at('advanced', 'scriptsPaused'),
+  'dashboard.scriptsPaused': at('advanced', 'scripts'),
   'usage.plans': at('advanced', 'plans'),
   'usage.history': at('advanced', 'usage'),
   'usage.reset': at('advanced', 'reset'),

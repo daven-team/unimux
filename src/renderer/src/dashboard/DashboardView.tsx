@@ -1,23 +1,25 @@
 // The Dashboard page (rail page `dashboard`, a lazy chunk): the cards agents add, in a grid of four columns. The user moves,
-// resizes and removes them; nothing is added by hand, so an empty dashboard shows what to ask an agent for. Pages of agents
-// are further tabs, and the main one opens first.
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { CARD_SPANS, type Card, type CardSize, type Dashboard, type Page, type ReadOnlyCause } from '../../../shared/dashboard';
+// resizes and removes them, and asks an agent for new ones right here. Pages of agents are further tabs, and the main one
+// opens first.
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { CARD_SPANS, type Card, type CardSize, type Dashboard, type ReadOnlyCause } from '../../../shared/dashboard';
 import type { MessageKey } from '../../../shared/i18n';
+import { createProject } from '../actions';
 import { useI18n } from '../i18n';
-import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
-import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
-import { EmptyState } from '../ui/EmptyState';
-import { IconButton } from '../ui/IconButton';
+import { PageArt } from '../ui/PageArt';
+import { PageFrame, type PageState } from '../ui/PageFrame';
 import { Skeleton } from '../ui/Skeleton';
-import { Tabs, type TabDef } from '../ui/Tabs';
-import { toast } from '../ui/Toast';
+import type { TabDef } from '../ui/Tabs';
+import type { MenuItem } from '../ui/types';
+import { AddCard, AddCardDialog } from './AddCard';
 import { CardView } from './CardView';
+import { CARDS_TAB, dashboardRequests } from './dashboardRequests';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
 import { PageView } from './PageView';
+import { PausedNote, PAUSED, pauseAll, useAllPaused } from './pause';
 import { projectNames } from './ProjectName';
 import './dashboard.css';
 
@@ -28,14 +30,9 @@ export { refusalText } from './dashboardStore';
 /** How often the ages of the cards are counted again while the page is open. */
 const CLOCK_MS = 60_000;
 const CARD_MIME = 'application/x-unimux-dashboard-card';
-const CARDS_TAB = 'cards';
-const NO_PAGES: readonly Page[] = [];
 
-const EXAMPLES: readonly MessageKey[] = [
-  'Dodaj na pulpit kartę z liczbą otwartych PR-ów w tym projekcie, odświeżaną co godzinę',
-  'Pokaż na pulpicie wykres moich commitów z ostatnich 14 dni',
-  'Zrób stronę pulpitu z podsumowaniem architektury projektu',
-];
+const RequestRows = lazy(() => import('./RequestRows'));
+const ScriptsDialog = lazy(() => import('./ScriptsDialog').then((m) => ({ default: m.ScriptsDialog })));
 
 const READ_ONLY_TEXT: Readonly<Partial<Record<ReadOnlyCause, MessageKey>>> = {
   newerVersion: 'Ten pulpit zapisała nowsza wersja unimux. Pokazujemy go tylko do odczytu.',
@@ -136,116 +133,136 @@ function CardGrid({ cards, projects, readOnly }: { cards: readonly Card[]; proje
   );
 }
 
-function NoCards() {
-  const { tr } = useI18n();
-  const copy = (text: string) => {
-    window.mc.clipboardWrite(text);
-    toast({ tone: 'ok', text: tr('Skopiowano') });
-  };
-  return (
-    <EmptyState
-      className="dash-empty"
-      icon="dashboard"
-      title={tr('Pulpit jest pusty')}
-      description={tr('Karty dodają agenci. Poproś agenta w czacie albo w komórce, na przykład:')}
-      actions={
-        <ul className="dash-examples">
-          {EXAMPLES.map((key, i) => (
-            <li key={key} className="dash-example" data-testid={`dashboard-example-${i + 1}`}>
-              <span className="dash-example-text">{tr(key)}</span>
-              <IconButton icon="copy" label={tr('Kopiuj prośbę')} size="sm" onClick={() => copy(tr(key))} />
-            </li>
-          ))}
-        </ul>
-      }
-    />
-  );
-}
-
-function Head({ count = 0, pages = NO_PAGES, tab = CARDS_TAB, onTab }: { count?: number; pages?: readonly Page[]; tab?: string; onTab?: (id: string) => void }) {
-  const { tr } = useI18n();
-  return (
-    <header className="dash-head">
-      <h1 className="dash-title">{tr('Pulpit')}</h1>
-      <Tabs
-        className="dash-tabs"
-        ariaLabel={tr('Pulpit')}
-        value={tab}
-        tabs={[
-          { id: CARDS_TAB, label: tr('Karty'), icon: 'dashboard', badge: count > 0 ? count : undefined, testId: 'dashboard-tab-cards' },
-          ...pages.map((page): TabDef => ({ id: page.id, label: page.title, icon: page.kind === 'html' ? 'code-editor' : 'file', testId: `dashboard-tab-${page.id}` })),
-        ]}
-        onChange={(id) => onTab?.(id)}
-      />
-      <Button className="dash-scripts" variant="ghost" size="sm" icon="terminal" testId="dashboard-scripts" onClick={() => openSettings('dashboard')}>{tr('Skrypty')}</Button>
-    </header>
-  );
-}
-
 /** The note about a damaged file was closed in this run. */
 let damageNoted = false;
 
-function Notes({ dashboard }: { dashboard: Dashboard }) {
+function DamagedNote() {
   const { tr } = useI18n();
   const [noted, setNoted] = useState(() => damageNoted);
-  if (dashboard.readOnly) {
-    const cause = dashboard.readOnlyCause && READ_ONLY_TEXT[dashboard.readOnlyCause];
-    const tone = dashboard.readOnlyCause === 'unreadable' || dashboard.readOnlyCause === 'noBackup' ? 'warning' : 'info';
-    return <Callout tone={tone} testId="dashboard-read-only">{tr(cause ?? 'Pulpit jest teraz tylko do odczytu.')}</Callout>;
-  }
-  if (!dashboard.damaged || noted) return null;
+  if (noted) return null;
   return (
-    <Callout tone="warning" testId="dashboard-damaged" onDismiss={() => { damageNoted = true; setNoted(true); }}>
+    <Callout tone="info" testId="dashboard-damaged" onDismiss={() => { damageNoted = true; setNoted(true); }}>
       {tr('Plik pulpitu był uszkodzony. Kopia jest obok, zaczynamy od pustego pulpitu.')}
     </Callout>
   );
 }
 
+const pageTab = (id: string): string => `dashboard-tab-${id}`;
+
 /** Everything the page shows of a dashboard. */
 export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
+  const { tr } = useI18n();
   const { cards, pages } = dashboard;
-  const readOnly = dashboard.readOnly === true;
   // Chosen once: a page that becomes the main one later does not take the user away from what they read.
-  const [tab, setTab] = useState(() => pages.find((p) => p.main)?.id ?? CARDS_TAB);
-  const page = pages.find((p) => p.id === tab);
+  const [chosen, setTab] = useState(() => pages.find((p) => p.main)?.id ?? CARDS_TAB);
+  const page = pages.find((p) => p.id === chosen);
+  const tab = page ? page.id : CARDS_TAB;
   const known = useStore((st) => st.s.projects);
+  const activeId = useStore((st) => st.s.activeProjectId);
+  // One of the list, also when the active one was just removed.
+  const projectId = known.some(({ id }) => id === activeId) ? activeId : known[0]?.id ?? null;
   const projects = useMemo(() => projectNames([...cards, ...pages], known), [cards, pages, known]);
+  const [dialog, setDialog] = useState<'add' | 'scripts' | null>(null);
+  const closeDialog = () => setDialog(null);
+  /** For screen readers: the region is always there, only its words change. */
+  const [said, setSaid] = useState('');
+
+  const readOnly = dashboard.readOnly === true;
+  const readOnlyText = readOnly ? tr((dashboard.readOnlyCause && READ_ONLY_TEXT[dashboard.readOnlyCause]) ?? 'Pulpit jest teraz tylko do odczytu.') : null;
+  const damaged = !readOnly && dashboard.damaged ? <DamagedNote /> : null;
+
+  const requests = dashboardRequests.useAll();
+  const hasNothing = !page && cards.length === 0 && requests.length === 0;
+  // A card came while the user was writing: the field stays under the hand until the words are sent or gone.
+  const draft = dashboardRequests.useDraft();
+  const wasEmpty = useRef(false);
+  const isEmpty = hasNothing || (!page && wasEmpty.current && draft.trim() !== '' && requests.length === 0);
+  useEffect(() => { wasEmpty.current = isEmpty; }, [isEmpty]);
+
+  // ---- the pause of every script ----
+
+  const isPaused = useAllPaused();
+  const hasScripts = cards.some((card) => card.refresh);
+  const frame = useRef<HTMLElement>(null);
+  const hasResumed = useRef(false);
+  function pause(): void {
+    pauseAll(true);
+    setSaid(tr(PAUSED));
+  }
+  function resume(): void {
+    pauseAll(false);
+    setSaid(tr('Karty znów się odświeżają.'));
+    hasResumed.current = true;
+  }
+  // The button that did it went with the note, and "..." too when it has nothing more to offer.
+  useEffect(() => {
+    if (isPaused || !hasResumed.current) return;
+    hasResumed.current = false;
+    if (!frame.current?.contains(document.activeElement)) frame.current?.querySelector<HTMLElement>('.ui-page__buttons button, textarea')?.focus({ preventScroll: true });
+  });
+  const paused = isPaused ? <PausedNote onResume={resume} /> : null;
+  const more: MenuItem[] = [
+    ...(hasScripts ? [{ id: 'scripts', label: tr('Skrypty odświeżania'), icon: 'terminal', testId: 'dashboard-scripts', onSelect: () => setDialog('scripts') } satisfies MenuItem] : []),
+    ...(isPaused ? [{ id: 'resume', label: tr('Wznów odświeżanie'), icon: 'play', testId: 'dashboard-resume-all', onSelect: resume } satisfies MenuItem]
+      : hasScripts ? [{ id: 'pause', label: tr('Wstrzymaj odświeżanie'), icon: 'pause', testId: 'dashboard-pause-all', onSelect: pause } satisfies MenuItem] : []),
+  ];
+
+  const tabs: TabDef[] = [
+    { id: CARDS_TAB, label: tr('Karty'), icon: 'dashboard', badge: cards.length > 0 ? cards.length : undefined, testId: pageTab(CARDS_TAB) },
+    ...pages.map((p): TabDef => ({ id: p.id, label: p.title, icon: p.kind === 'html' ? 'code-editor' : 'file', testId: pageTab(p.id) })),
+  ];
+
+  let state: PageState | null = null;
+  if (isEmpty) {
+    const art = <PageArt name="dashboard" />;
+    const notes = damaged || paused ? <>{damaged}{paused}</> : undefined;
+    // While nothing can be written, agents cannot add cards either: no use asking for one.
+    if (readOnly) state = { kind: 'empty', title: tr('Pulpit jest pusty'), art };
+    else if (!projectId) state = { kind: 'noProject', title: tr('Co chcesz mieć na oku?'), art, content: notes, action: { label: tr('Otwórz folder'), icon: 'folder', testId: 'dashboard-open-folder', onClick: () => void createProject() } };
+    else state = { kind: 'empty', title: tr('Co chcesz mieć na oku?'), art, content: <>{notes}<AddCard projectId={projectId} /></> };
+  }
+
   return (
     <>
-      <Head count={cards.length} pages={pages} tab={page ? page.id : CARDS_TAB} onTab={setTab} />
-      <Notes dashboard={dashboard} />
-      {/* While nothing can be written, agents cannot add cards either: no use telling the user to ask for one. */}
-      {page ? <PageView key={page.id} page={page} projectName={projects.get(page.projectId ?? '')} readOnly={readOnly} /> : cards.length > 0 ? <CardGrid cards={cards} projects={projects} readOnly={readOnly} /> : readOnly ? null : <NoCards />}
+      <div role="status" className="sr-only" data-testid="dashboard-status">{said}</div>
+      <PageFrame
+        ref={frame}
+        className="dash-view"
+        testId="dashboard-view"
+        title={tr('Pulpit')}
+        width="full"
+        tabs={{ value: tab, tabs, onChange: setTab, ariaLabel: tr('Pulpit') }}
+        state={state}
+        readOnly={readOnlyText}
+        primary={projectId ? { label: tr('Dodaj'), icon: 'plus', testId: 'dashboard-add', onClick: () => setDialog('add') } : undefined}
+        more={more}
+        moreTestId="dashboard-more"
+      >
+        {damaged}
+        {paused}
+        {requests.length > 0 && <Suspense fallback={null}><RequestRows dashboard={dashboard} tab={tab} onTab={setTab} onWords={setSaid} /></Suspense>}
+        {page ? <PageView key={page.id} page={page} projectName={projects.get(page.projectId ?? '')} readOnly={readOnly} />
+          : cards.length > 0 && <CardGrid cards={cards} projects={projects} readOnly={readOnly} />}
+      </PageFrame>
+      {dialog === 'add' && projectId && <AddCardDialog projectId={projectId} onClose={closeDialog} />}
+      {dialog === 'scripts' && <Suspense fallback={null}><ScriptsDialog onClose={closeDialog} /></Suspense>}
     </>
   );
 }
 
-function Loading() {
-  return (
-    <>
-      <Head />
-      <div className="dash-grid" aria-busy="true">
-        {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={136} radius="lg" />)}
-      </div>
-    </>
-  );
-}
+const LOADING = (
+  <div className="dash-grid" aria-busy="true">
+    {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={136} radius="lg" />)}
+  </div>
+);
 
 export function DashboardView() {
   const { tr } = useI18n();
   const dashboard = useDashboard();
   const failed = useDashboardFailed();
-  return (
-    <div className="dash-view" data-testid="dashboard-view">
-      {dashboard ? <DashboardBody dashboard={dashboard} /> : failed ? (
-        <EmptyState
-          icon="warning"
-          title={tr('Nie udało się wczytać tego widoku.')}
-          actions={<Button testId="dashboard-retry" onClick={() => { void loadDashboard(); }}>{tr('Spróbuj ponownie')}</Button>}
-        />
-      ) : <Loading />}
-    </div>
-  );
+  if (dashboard) return <DashboardBody dashboard={dashboard} />;
+  const state: PageState = failed ? { kind: 'error', onRetry: () => { void loadDashboard(); } } : { kind: 'loading', shape: LOADING };
+  return <PageFrame className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} />;
 }
 
 export default DashboardView;

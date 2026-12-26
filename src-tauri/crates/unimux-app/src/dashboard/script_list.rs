@@ -1,4 +1,4 @@
-//! The refresh scripts as Settings > Pulpit lists them (`dashboard:scripts`): one row for every card with a refresh.
+//! The refresh scripts as the Dashboard lists them (`dashboard:scripts`): one row for every card with a refresh.
 
 use std::sync::Arc;
 
