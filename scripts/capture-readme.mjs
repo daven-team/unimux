@@ -10,7 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { verifyWorkspaceUI } from './verify-workspace-ui.mjs';
-import { CELL, CTRL, STORE, closeFileTabs, createDemoWorkspace, isMac, launchDemoApp, openPanel, openRight, openSftp, openSshList, resetView, selectGrid } from './demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, closeRight, createDemoWorkspace, isMac, launchDemoApp, openPanel, openRight, openSftp, openSshList, resetView, selectGrid } from './demo-workspace.mjs';
 import { appVersion, requireBuild, sleep } from './real-app.mjs';
 import { resetAgentView } from './screens/agent-demo.mjs';
 import { copyDemoData, README_SCREENS, prepareReadmeDemo } from './screens/readme-demo.mjs';
@@ -228,7 +228,7 @@ step('sql', async () => {
     await press('a', CTRL);
     await insertText(sql);
     await press('Enter', CTRL);
-    await until(`!!document.querySelector(${js(`${DB_TAB} ${tid('db-result-tab')}`)}) && !document.querySelector(${js(`${DB_TAB} [data-action=cancel]:not([disabled])`)})`, 'query result');
+    await until(`!!document.querySelector(${js(`${DB_TAB} ${tid('db-field-result-rows')}`)}) && !document.querySelector(${js(`${DB_TAB} [data-action=cancel]:not([disabled])`)})`, 'query result');
     await sleep(400);
   };
   await run('SELECT count(*) FROM orders;');
@@ -268,16 +268,15 @@ step('redis', async () => {
 });
 
 step('db-connection', async () => {
-  // The read-only production connection (never opened): its tunnel through db-1 and TLS in the connection form.
+  // The read-only production connection (never opened): its tunnel through db-1 and TLS in its detail on the right.
   await openPanel(app, 'db');
   await until(`!!${dbRow('atlas (production)')}`, 'production connection');
   await contextMenu(`${DB_TREE_ROW} ${tid('db-name')}`, 'atlas (production)');
   await menuItem('Edit');
   await until(`!!document.querySelector(${js(tid('dialog-db-connection'))})`, 'connection form');
-  await click(`${tid('dialog-db-connection')} [role=tab]`, 'SSH and TLS');
   await parkMouse();
   await screenshot('db-connection');
-  await press('Escape');
+  await closeRight({ evaluate });
 });
 
 step('monitor', async () => {

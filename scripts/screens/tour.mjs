@@ -11,7 +11,7 @@
 //   open     brings the screen up from the main grid; may return another page of the app (a detached window) to capture
 //   close    returns to the main grid (capture-screens.mjs runs resetView of the demo module before every screen as well)
 // Later plans append their screens (append-only).
-import { CELL, CTRL, STORE, closeFileTabs, openPanel, openRight, openSftp, openSshList, selectGrid } from '../demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, closeRight, openPanel, openRight, openSftp, openSshList, selectGrid } from '../demo-workspace.mjs';
 import { tid, tidStart } from '../testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
 import { AGENT_SCREENS } from './agent-demo.mjs';
@@ -253,7 +253,7 @@ export const SCREENS = [
       await app.until(has(editor), 'SQL editor');
       await app.evaluate(`${q(editor)}.focus(), true`);
       await app.key('Enter', CTRL);
-      await app.until(`${has(`${DB_TAB} ${tid('db-result-tab')}`)} && ${count(`${DB_TAB} ${tid('db-gcell')}`)} > 0`, 'query result', 20000);
+      await app.until(`${has(`${DB_TAB} ${tid('db-field-result-rows')}`)} && ${count(`${DB_TAB} ${tid('db-gcell')}`)} > 0`, 'query result', 20000);
       await app.parkMouse();
     },
     async close(app) { await closeFileTabs(app); await backToProjects(app); },
@@ -277,12 +277,14 @@ export const SCREENS = [
     name: 'db-connection', mode: 'cli',
     async open(app) {
       await openPanel(app, 'db');
-      // By its id: the row may be below the drawn part of the tree when the Redis keys above it are open.
-      await app.until(`!!${connectionId('atlas (production)')}`, 'production connection');
-      await setUi(app, `{ modal: { kind: 'dbConnection', connectionId: ${connectionId('atlas (production)')} } }`);
+      // The trees opened before fold away: only the drawn rows of a long tree are there to press.
+      for (const name of ['atlas (local)', 'cache (local)']) await app.evaluate(`(() => { const row = ${dbRow(name)}; if (row?.getAttribute('aria-expanded') === 'true') row.click(); return true; })()`);
+      const edit = `document.querySelector('[data-testid="db-edit-' + ${connectionId('atlas (production)')} + '"]')`;
+      await app.until(`!!${edit}`, 'production connection');
+      await app.evaluate(`${edit}.click(), true`);
       await app.until(has(tid('dialog-db-connection')), 'connection form');
     },
-    close: backToProjects,
+    async close(app) { await closeRight(app); await backToProjects(app); },
   },
   {
     name: 'ssh', mode: 'cli',

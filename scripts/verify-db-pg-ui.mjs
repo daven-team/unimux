@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { dbUi } from './db-ui-lib.mjs';
 import { killTree, launchApp, scratchRoot, sleep, sshState, startTestServer, testHost, writeState } from './ssh-ui-lib.mjs';
 
 const SEED = `
@@ -52,6 +53,7 @@ try {
   writeState(root, { ...sshState({ projectPath: join(root, 'project'), hosts: [host] }), snippetsOpen: false });
   app = await launchApp(root, { MC_DB_EXPORT_DIR: exportDir });
   const ev = app.evaluate;
+  const ui = dbUi(app);
   const key = async (k, modifiers = 0) => {
     for (const type of ['keyDown', 'keyUp']) {
       await app.cdp('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: VK[k] ?? 0, modifiers, ...(k === 'Enter' && type === 'keyDown' && !modifiers ? { text: '\r' } : {}) });
@@ -74,27 +76,25 @@ try {
 
   // ── the panel and the connection form ──
   await app.click('[data-testid="rail-tile-db"]');
-  await app.until(`!!document.querySelector('[data-testid="db-panel"] [data-testid="db-empty"]')`, 'empty database panel');
+  await app.until(`!!document.querySelector('[data-testid="db-empty"]')`, 'the first screen');
   await app.screenshot('100-db-empty.png');
-  // The empty panel has no + menu: its full-width button opens the PostgreSQL form.
-  await app.click('[data-testid="db-panel"] [data-testid="db-empty-new"]');
-  await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"]')`, 'connection form');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=name]', 'local pg');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=host]', '127.0.0.1');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=port]', String(pg.port));
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=password]', 'secret-pw');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=group]', 'Dev');
+  await ui.newConnection('PostgreSQL');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-name"]', 'local pg');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-host"]', '127.0.0.1');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-port"]', String(pg.port));
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-password"]', 'secret-pw');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-group"]', 'Dev');
   await app.click('[data-testid="dialog-db-connection"] [data-action=test]');
   await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-test"]')`, 'test result', 30000);
-  check(await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-test"]').dataset.test === 'ok'`), 'Testuj połączenie reports a working connection');
+  check(await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-test"]').dataset.test === 'ok'`), 'Testuj reports a working connection');
   await app.screenshot('100-db-form.png');
   // A wrong port: the error is shown inline in the form.
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=port]', '1');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-port"]', '1');
   await app.click('[data-testid="dialog-db-connection"] [data-action=test]');
   await app.until(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-test"]')?.dataset.test === 'error'`, 'test error', 30000);
   check((await textOf('[data-testid="dialog-db-connection"] [data-testid="db-test"][data-test="error"]')).length > 5, 'a failing test shows its error in the form');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=port]', String(pg.port));
-  await app.click('[data-testid="dialog-db-connection"] [data-action=save]');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-port"]', String(pg.port));
+  await app.click('[data-testid="dialog-db-connection-save"]');
   await app.until(`!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form closed');
   let state = {};
   for (let i = 0; i < 60 && !state.dbConnections?.length; i++) { await sleep(200); try { state = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8')); } catch { /* being written */ } }
@@ -102,10 +102,8 @@ try {
   const connId = state.dbConnections[0].id;
 
   // ── tree ──
-  await app.until(`!!${rowByText('local pg')}`, 'connection row');
-  await ev(`${rowByText('local pg')}.click()`);
   await app.until(`!!${rowByText('items')}`, 'tree shows the tables of public', 30000);
-  check(await ev(`!!${rowByText('cheap')} === false && !!${rowByText('wide')}`), 'tables folder open, views folder folded');
+  check(await ev(`!!${rowByText('cheap')} === false && !!${rowByText('wide')}`), 'the tables right in the schema, views folder folded');
   await ev(`[...document.querySelectorAll('[data-testid^="db-folder-"]')].find((r) => r.textContent.includes('Widoki') && !r.textContent.includes('zmaterializowane'))?.click()`);
   await app.until(`!!${rowByText('cheap')}`, 'views folder opens');
   await ev(`(${rowByText('items')}).querySelector('[data-testid="db-chev-hit"]').click()`);
@@ -127,7 +125,7 @@ try {
   // ── table data ──
   await dbl(rowByText('items'));
   await app.until(`${cell(0, 1)}?.textContent === 'item 1'`, 'table data tab rows', 30000);
-  check(await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=pageinfo]') === '1-100', 'the first page of 100 rows');
+  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pageinfo"]')).startsWith('1-100'), 'the first page of 100 rows');
   check(await ev(`!!document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="db"][aria-selected="true"] [data-testid="tab-host-tag"]')?.textContent.includes('local pg')`), 'the strip tab carries the connection name');
   check(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-null"]')`), 'NULL is shown distinctly');
   await app.screenshot('100-db-table.png');
@@ -138,23 +136,23 @@ try {
   check(true, 'sort by header click (ascending, descending)');
   await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid^="db-hcell-"][data-col="id"]').click()`);
   await app.until(`${cell(0, 0)}?.textContent === '1'`, 'sort off');
-  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-field=where]', 'id <= 12 AND active');
+  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-where"]', 'id <= 12 AND active');
   await key('Enter');
-  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pageinfo]')?.textContent === '1-8'`, 'filtered rows', 20000);
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pageinfo"]')?.textContent === '8 wierszy'`, 'filtered rows', 20000);
   check(true, 'WHERE filter (8 rows)');
   const liveSessions = `window.mc.db.sessions().then((s) => s.sessions.filter((x) => x.state === 'connected').map((x) => x.id).sort().join(','))`;
   const sessionsBefore = await ev(liveSessions);
-  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-field=where]', 'nonsense_col > 1');
+  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-where"]', 'nonsense_col > 1');
   await key('Enter');
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]')`, 'filter error');
-  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]')).includes('nonsense_col'), 'a bad filter shows the server error');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]')`, 'filter error');
+  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]')).includes('nonsense_col'), 'a bad filter shows the server error');
   await sleep(300);
   check(sessionsBefore !== '' && await ev(liveSessions) === sessionsBefore, 'a bad filter keeps the shared session connected (no reconnect)');
-  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-field=where]', '');
+  await app.setValue('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-where"]', '');
   await key('Enter');
-  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pageinfo]')?.textContent === '1-100'`, 'filter cleared');
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pageinfo"]')?.textContent.startsWith('1-100')`, 'filter cleared');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=next-page]');
-  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pageinfo]')?.textContent === '101-200' && ${cell(0, 0)}?.textContent === '101'`, 'second page');
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pageinfo"]')?.textContent.startsWith('101-200') && ${cell(0, 0)}?.textContent === '101'`, 'second page');
   check(true, 'paging to the next page');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=prev-page]');
   await app.until(`${cell(0, 0)}?.textContent === '1'`, 'back to the first page');
@@ -165,7 +163,7 @@ try {
   check(await ev(`document.querySelector('[data-testid="db-cell-editor"] input').dataset.state === 'null'`), 'the editor of a NULL cell shows NULL as its state');
   await ev(`document.querySelector('[data-testid="db-cell-editor"] input').blur(), true`);
   await app.until(`!document.querySelector('[data-testid="db-cell-editor"]')`, 'editor closed');
-  check(!(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pending]')`)) && await ev(`!!${cell(4, 5)}.querySelector('[data-testid="db-null"]')`), 'leaving a NULL cell without typing stages nothing');
+  check(!(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pending"]')`)) && await ev(`!!${cell(4, 5)}.querySelector('[data-testid="db-null"]')`), 'leaving a NULL cell without typing stages nothing');
   // Edit a cell inline.
   await dbl(cell(0, 1));
   await app.until(`!!document.querySelector('[data-testid="db-cell-editor"] input')`, 'cell editor');
@@ -194,9 +192,9 @@ try {
   await ev(`(() => { const g = document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"]'); g.scrollTop = 0; g.dispatchEvent(new Event('scroll')); return true; })()`);
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"] [data-testid="db-rn"]')`, 'top rows again');
   await mouseDown(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"] [data-testid="db-rn"]')`);
-  await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=delete-rows]');
+  await key('Delete');
   await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="5"]')?.dataset.state === 'deleted'`, 'row marked deleted');
-  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=pending]')).includes('3'), 'three staged changes (edit, insert, delete)');
+  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pending"]')).includes('3'), 'three staged changes (edit, insert, delete)');
   check(await ev(`document.querySelector('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="db"][aria-selected="true"] [data-testid="tab-dirty"]') !== null`), 'the tab shows unsaved changes');
   await app.screenshot('100-db-staged.png');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=show-sql]');
@@ -206,9 +204,9 @@ try {
   await app.screenshot('100-db-preview.png');
   await clickText('[data-testid="dialog-db-preview-save"]');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=save]');
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-notice"], [data-testid^="db-tab-"][data-kind="table"] [data-field=error]')`, 'saved', 20000);
-  if (await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]')`)) throw new Error(await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]'));
-  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-notice"]')).includes('3') && await gridCell(0, 1) === 'renamed one' && !(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pending]')`)), 'Zapisz zmiany applies the staged edits');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-notice"], [data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]')`, 'saved', 20000);
+  if (await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]')`)) throw new Error(await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]'));
+  check((await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-notice"]')).includes('3') && await gridCell(0, 1) === 'renamed one' && !(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pending"]')`)), 'Zapisz zmiany applies the staged edits');
 
   // Conflict: a staged edit of a row deleted meanwhile (from a SQL tab).
   await dbl(cell(1, 1));
@@ -221,20 +219,20 @@ try {
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'SQL tab');
   await typeCm('DELETE FROM items WHERE id = 2');
   await key('Enter', CTRL);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=affected]') || [...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.textContent.includes('DELETE'))`, 'delete ran', 20000);
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-affected"]') || [...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.textContent.includes('DELETE'))`, 'delete ran', 20000);
   check(true, 'Ctrl+Enter runs the statement under the cursor');
   await ev(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="db"]')].find((t) => t.querySelector('[data-testid="tab-label"]').textContent === 'items' && !t.querySelector('[data-testid="tab-diff-tag"]')).click()`);
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-action=save]')`, 'back on the table');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=save]');
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]')`, 'conflict error', 20000);
-  const conflictText = await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-field=error]');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]')`, 'conflict error', 20000);
+  const conflictText = await textOf('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-error"]');
   check(conflictText.includes('id = 2') && conflictText.includes('nic nie zapisano'), 'a conflict names the row and saves nothing');
   check(await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-grid"] [aria-rowindex="3"]')?.dataset.state === 'conflict'`), 'the conflicting row is highlighted');
   await app.screenshot('100-db-conflict.png');
   await app.click('[data-testid^="db-tab-"][data-kind="table"] [data-action=discard]');
   await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'discard asks');
   await clickText('[data-testid="dialog-confirm-foot"] button', 'Cofnij zmiany');
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=pending]')`, 'discarded');
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-pending"]')`, 'discarded');
   check(conflictTab !== null, 'Cofnij zmiany drops the staged edits');
 
   // Wide table: columns are windowed.
@@ -249,7 +247,7 @@ try {
 
   // A table without a key is read-only with a note.
   await dbl(rowByText('nokey'));
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=readonly-note]')`, 'no key note', 20000);
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-ro"]')`, 'no key note', 20000);
   check(!(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-action=add-row]')`)), 'a table without a key is read-only with a note');
 
   // ── SQL editor ──
@@ -263,25 +261,24 @@ try {
   await key('Home');
   await key('End', SHIFT);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=run]');
-  await app.until(`!${'false'} && document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-tab"]').length === 2 && ${cell(0, 0)}?.textContent === '42'`, 'selection result', 20000);
+  await app.until(`document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-tab"]').length === 0 && ${cell(0, 0)}?.textContent === '42'`, 'selection result', 20000);
   check(true, 'Run with a selection runs only the selected text');
   await key('Enter', CTRL | SHIFT);
   await app.until(`document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-tab"]').length === 4`, 'script results', 20000);
-  check(await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-tab"][aria-selected="true"]').textContent.includes('5')`) && await gridCell(0, 1) === 'renamed one', 'Ctrl+Shift+Enter runs the script: several result sets');
+  check(await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]').textContent.includes('5 wierszy')`) && await gridCell(0, 1) === 'renamed one', 'Ctrl+Shift+Enter runs the script: several result sets');
   await clickText('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-tab"]', 'Wynik 3');
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=affected]')?.textContent ?? '').includes('UPDATE')`, 'affected rows');
-  check((await textOf('[data-testid^="db-tab-"][data-kind="sql"] [data-field=affected]')).includes('2'), 'rows affected of the UPDATE (2: id 2 was deleted)');
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-affected"]')?.textContent ?? '').includes('UPDATE')`, 'affected rows');
+  check((await textOf('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-affected"]')).includes('2'), 'rows affected of the UPDATE (2: id 2 was deleted)');
   await app.screenshot('100-db-sql.png');
   // Load more.
   await typeCm('SELECT g, md5(g::text) FROM generate_series(1, 2500) g');
   await key('Enter', CTRL);
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=result-rows]')?.textContent ?? '').startsWith('wiersze: 1000')`, 'capped at 1000', 20000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('1000 wierszy')`, 'capped at 1000', 20000);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=load-more]');
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=result-rows]')?.textContent ?? '').startsWith('wiersze: 2000')`, 'load more', 20000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-result-rows"]')?.textContent ?? '').includes('2000 wierszy')`, 'load more', 20000);
   check(true, 'results are capped at 1000 rows and "Wczytaj więcej" loads the next 1000');
   // Export CSV.
-  await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-foot"] button')].find((b) => b.textContent === 'Eksport').click()`);
-  await menu('CSV');
+  await ui.exportAs('csv');
   await app.until(`(() => true)()`, 'export');
   let exported = null;
   for (let i = 0; i < 50 && !exported; i++) { await sleep(150); const f = join(exportDir, 'SQL 1.csv'); if (existsSync(f)) exported = readFileSync(f, 'utf8'); }
@@ -289,34 +286,35 @@ try {
   // Error with position.
   await typeCm('SELECT nope FROM items');
   await key('Enter', CTRL);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"][data-state="error"]')`, 'query error', 20000);
-  check((await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"][data-state="error"]').textContent`)).includes('nope') && await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-db-error')`), 'a server error is shown and marked in the editor');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]')`, 'query error', 20000);
+  check((await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]').textContent`)).includes('nope') && await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-db-error')`), 'a server error is shown and marked in the editor');
   // Transaction mode.
-  await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').click()`);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]')`, 'transaction open', 20000);
+  await ui.more('txmode');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction open', 20000);
   await typeCm(`INSERT INTO items (id, name) VALUES (7777, 'in tx')`);
   await key('Enter', CTRL);
-  await app.until(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.textContent.includes('INSERT'))`, 'insert in tx', 20000);
-  check((await textOf('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]')) === 'transakcja otwarta', 'the transaction mode shows "transakcja otwarta"');
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-affected"]')?.textContent.includes('INSERT')`, 'insert in tx', 20000);
+  check((await textOf('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')).startsWith('Transakcja otwarta'), 'the foot says "Transakcja otwarta"');
   await app.screenshot('100-db-transaction.png');
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=rollback]');
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]')`, 'rolled back', 20000);
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'rolled back', 20000);
   await typeCm('SELECT count(*) FROM items WHERE id = 7777');
   await key('Enter', CTRL);
   await app.until(`${cell(0, 0)}?.textContent === '0'`, 'rollback undid the insert', 20000);
   check(true, 'ROLLBACK undoes the insert');
   // COMMIT typed in the script ends the transaction: the toggle follows the session.
-  await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').click()`);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').getAttribute('aria-checked') === 'true'`, 'transaction open again', 20000);
+  await ui.more('txmode');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction open again', 20000);
+  check(await ui.isTxMode(), 'the item in "..." is checked while a transaction is open');
   await typeCm('COMMIT');
   await key('Enter', CTRL);
   // The session's transaction state (dbTx) and the run's end (queryEnd on the DB port) travel on different lanes: the
   // toggle can turn off while the run still counts as running (toggle disabled), so wait for the run to end too.
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]') && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]')?.getAttribute('aria-checked') === 'false' && document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'toggle off after a typed COMMIT', 20000);
-  check(true, 'a COMMIT typed in the script turns the transaction toggle off');
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]') && !document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')`, 'transaction over after a typed COMMIT', 20000);
+  check(!(await ui.isTxMode()), 'a COMMIT typed in the script turns the transaction toggle off');
   // "Rozłącz" with an open transaction in a SQL tab asks first.
-  await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=txmode]').click()`);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]')`, 'transaction for the disconnect question', 20000);
+  await ui.more('txmode');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'transaction for the disconnect question', 20000);
   await contextOn(rowByText('local pg'));
   await menu('Rozłącz');
   await app.until(`!!document.querySelector('[data-testid="dialog-confirm-foot"]')`, 'disconnect asks');
@@ -324,7 +322,7 @@ try {
   await app.screenshot('100-db-disconnect-asks.png');
   await clickText('[data-testid="dialog-confirm-foot"] button', 'Anuluj');
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=rollback]');
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-field=tx]')`, 'rolled back after the question', 20000);
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-field-tx"]')`, 'rolled back after the question', 20000);
 
   // ── read-only connection ──
   const ro = await ev(`window.mc.db.saveConnection({ kind: 'postgres', name: 'pg read-only', color: '#f59e0b', host: '127.0.0.1', port: ${pg.port}, user: 'postgres', database: 'postgres', tls: 'disable', ssh: null, readOnly: true }, { keep: true })`);
@@ -336,16 +334,16 @@ try {
   await ev(`${rowByText('pg read-only')}.click()`);
   await app.until(`!!${rowByText('items')}`, 'read-only tree', 30000);
   await dbl(rowByText('items'));
-  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=readonly-note]')?.textContent ?? '').includes('tylko do odczytu')`, 'read-only table', 20000);
+  await app.until(`(document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-testid="db-field-ro"]')?.title ?? '').includes('tylko do odczytu')`, 'read-only table', 20000);
   check(true, 'a read-only connection opens tables read-only with a note');
-  check(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-field=ro]')`), 'the RO badge comes from the session');
+  check(await ev(`!document.querySelector('[data-testid^="db-tab-"][data-kind="table"] [data-action=add-row]')`), 'there is nothing to write with');
   await contextOn(rowByText('pg read-only'));
   await menu('Nowy edytor SQL');
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'read-only SQL tab');
   await typeCm(`DELETE FROM items WHERE id = 10`);
   await key('Enter', CTRL);
-  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"][data-state="error"], [data-testid^="db-tab-"][data-kind="sql"] [data-field=result-error]')`, 'read-only refusal', 20000);
-  check((await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"][data-state="error"], [data-testid^="db-tab-"][data-kind="sql"] [data-field=result-error]').textContent`)).includes('tylko do odczytu'), 'a read-only connection refuses a DELETE');
+  await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]')`, 'read-only refusal', 20000);
+  check((await ev(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]').textContent`)).includes('tylko do odczytu'), 'a read-only connection refuses a DELETE');
   await app.screenshot('100-db-readonly.png');
 
   // ── cancel (fake server: its pg_sleep can be cancelled) ──
@@ -357,38 +355,33 @@ try {
   await app.until(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] .cm-content')`, 'fake SQL tab');
   await typeCm('SELECT pg_sleep(30)');
   await key('Enter', CTRL);
-  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'running', 20000);
+  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')?.disabled === false`, 'running', 20000);
   await sleep(500);
   await app.click('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]');
-  await app.until(`document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]').disabled`, 'cancelled', 15000);
-  check(await ev(`[...document.querySelectorAll('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-msg"]')].some((m) => m.dataset.state === 'error')`), 'Anuluj stops a running query');
+  await app.until(`!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-action=cancel]')`, 'cancelled', 15000);
+  check(await ev(`!!document.querySelector('[data-testid^="db-tab-"][data-kind="sql"] [data-testid="db-result-error"]')`), 'Anuluj stops a running query');
 
   // ── via SSH with the prompts ──
-  await app.click('[data-testid="db-panel"] [data-action="new-connection"]');
-  await menu('PostgreSQL');
-  await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"]')`, 'form for the tunnel');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=name]', 'pg via ssh');
+  await ui.newConnection('PostgreSQL');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-name"]', 'pg via ssh');
   await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshHost"]').click()`);
   await app.until(`!!document.querySelector('[data-testid="select-popup"] [role=option], [role=listbox] [role=option]')`, 'host options');
   await ev(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes('test-server')).click()`);
-  await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"] [data-field=sshDbHost]')`, 'tunnel fields');
-  check(await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-field=sshDbHost]').value === '127.0.0.1' && document.querySelector('[data-testid="dialog-db-connection"] [data-field=sshDbPort]').value === '5432'`), 'the tunnel defaults to 127.0.0.1 and the default port');
-  await app.setValue('[data-testid="dialog-db-connection"] [data-field=sshDbPort]', String(pg.port));
+  await app.until(`!!document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshDbHost"]')`, 'tunnel fields');
+  check(await ev(`document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshDbHost"]').value === '127.0.0.1' && document.querySelector('[data-testid="dialog-db-connection"] [data-testid="db-field-sshDbPort"]').value === '5432'`), 'the tunnel defaults to 127.0.0.1 and the default port');
+  await app.setValue('[data-testid="dialog-db-connection"] [data-testid="db-field-sshDbPort"]', String(pg.port));
   await app.screenshot('100-db-form-ssh.png');
-  await app.click('[data-testid="dialog-db-connection"] [data-action=save]');
-  await app.until(`!document.querySelector('[data-testid="dialog-db-connection"]')`, 'tunnel form closed');
-  await app.until(`!!${rowByText('pg via ssh')}`, 'tunnel row');
-  await ev(`${rowByText('pg read-only')}.click()`);
-  await app.until(`!${rowByText('items')}`, 'read-only tree folded');
-  await ev(`${rowByText('pg via ssh')}.click()`);
-  await app.until(`!!document.querySelector('[data-testid="db-panel-login"] [data-testid="db-login"][data-kind="hostKey"]')`, 'host key prompt', 30000);
-  check((await textOf('[data-testid="db-panel-login"]')).includes(ssh.fingerprint.slice(0, 20)), 'the SSH host key question appears in the panel');
+  await app.click('[data-testid="dialog-db-connection-save"]');
+  await app.until(`!!document.querySelector('[data-testid="db-editor"] [data-testid="db-login"][data-kind="hostKey"]')`, 'host key prompt', 30000);
+  check((await textOf('[data-testid="db-editor"]')).includes(ssh.fingerprint.slice(0, 20)), 'the SSH host key question appears in the form');
   await app.screenshot('100-db-ssh-hostkey.png');
-  await clickText('[data-testid="db-panel-login"] button', 'Zaufaj i zapisz');
-  await app.until(`!!document.querySelector('[data-testid="db-panel-login"] input[type=password]')`, 'SSH password prompt', 30000);
-  await app.setValue('[data-testid="db-panel-login"] input[type=password]', ssh.password);
-  await app.click('[data-testid="db-panel-login"] button[type=submit]');
-  await app.until(`!!${rowByText('items')}`, 'tree through the tunnel', 30000);
+  await clickText('[data-testid="db-editor"] button', 'Zaufaj i zapisz');
+  await app.until(`!!document.querySelector('[data-testid="db-editor"] input[type=password]')`, 'SSH password prompt', 30000);
+  await app.setValue('[data-testid="db-editor"] input[type=password]', ssh.password);
+  await app.click('[data-testid="db-editor"] button[type=submit]');
+  await app.until(`!document.querySelector('[data-testid="db-editor"]')`, 'tunnel form closed', 30000);
+  await ev(`${rowByText('pg read-only')}.click()`);
+  await app.until(`[...document.querySelectorAll('[data-testid="db-tree"] [data-testid="db-name"]')].filter((n) => n.textContent === 'items').length === 1`, 'tree through the tunnel', 30000);
   check(true, 'the tunnel connection logs in through the prompts and shows its tree');
   await app.screenshot('100-db-tunnel-tree.png');
 

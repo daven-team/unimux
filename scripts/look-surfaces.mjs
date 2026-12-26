@@ -788,7 +788,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.1: the empty state of a side panel, here the database panel without connections (its links and its one action).
+    // No database yet: the kinds as big choices in the middle of the work.
     id: 'panel-empty',
     root: tid('db-empty'),
     async open(page) {
@@ -799,7 +799,7 @@ export const SURFACES = [
         store.getState().setUi({ sidebarView: 'db' });
         return true;
       })()`);
-      await waitFor(page, `!!document.querySelector(${js(tid('db-empty'))})`, 20000, 'the empty database panel');
+      await waitFor(page, `!!document.querySelector(${js(tid('db-empty'))})`, 20000, 'the kinds of a first database');
       await settle(page);
       await sleep(200); // The button colours have a short transition.
     },
@@ -808,14 +808,10 @@ export const SURFACES = [
         ${TOKEN_PROBE}
         const out = [];
         const empty = document.querySelector(${js(tid('db-empty'))});
-        const panel = document.querySelector(${js(tid('side-panel-db'))});
-        if (!empty.classList.contains('ui-empty-state')) out.push('the empty panel is not an EmptyState');
-        const box = empty.getBoundingClientRect(), side = panel.getBoundingClientRect();
-        if (box.top - side.top > 80) out.push('the empty state starts ' + (box.top - side.top) + 'px below the top of the panel');
-        if (empty.scrollWidth > empty.clientWidth + 1) out.push('the empty state is cut off');
-        const link = empty.querySelector('a[role="button"]');
-        if (!link) out.push('the sentence has no link');
-        else if (getComputedStyle(link).color !== token('--accent-text')) out.push('the link is ' + getComputedStyle(link).color + ', not --accent-text');
+        const side = document.querySelector(${js(tid('side-panel-db'))}).getBoundingClientRect(), box = empty.getBoundingClientRect();
+        if (box.left < side.right - 1 || box.right > innerWidth + 1) out.push('the choices leave the work');
+        if (empty.scrollWidth > empty.clientWidth + 1) out.push('the choices are cut off');
+        if (empty.querySelectorAll('button').length !== 4) out.push('there are ' + empty.querySelectorAll('button').length + ' kinds, not 4');
         return out;
       })()`);
     },
@@ -1466,15 +1462,25 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.4: the connection form of a saved connection.
+    // The form of a saved connection: a detail on the right.
     id: 'dialog-db-connection',
     root: tid('dialog-db-connection'),
     async open(page, ctx) {
       await openApp(page);
       const ids = await lookDatabases(page, ctx);
-      await openDialog(page, `{ modal: { kind: 'dbConnection', connectionId: ${js(ids.pg)} } }`, 'dialog-db-connection');
+      if (!(await page.evaluate(`!!document.querySelector(${js(tid('db-panel'))})`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-db'))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid(`db-edit-${ids.pg}`))})`, 20000, 'the pencil of the connection');
+      await page.evaluate(`(document.querySelector(${js(tid(`db-edit-${ids.pg}`))}).click(), true)`);
+      await waitFor(page, `!!document.querySelector(${js(tid('dialog-db-connection'))})`, 20000, 'the form of the connection');
+      await settle(page);
     },
-    check: (page) => checkDialog(page, 'dialog-db-connection', ''),
+    check: (page) => page.evaluate(`(() => {
+      const form = document.querySelector(${js(tid('dialog-db-connection'))});
+      const out = [];
+      if (!form.closest('.right-panel-place')) out.push('the form is not in the right panel');
+      if (form.scrollWidth > form.clientWidth + 1) out.push('the form is cut off');
+      return out;
+    })()`),
   },
   {
     // Plan 02 DS-6.4: the "New key" dialog of the key browser (every Redis dialog is the same frame, redis/common.tsx).
