@@ -184,6 +184,8 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   // The tab `Agent` changes the rest of an agent that is there already. It never writes the model or the permissions into the
   // file of a project: only this form does, with its button.
   const isWhole = isNew || form.scope === 'project';
+  // The tab shows the title as the purpose, and without one the description. What has two names there and here is never found again.
+  const isTitled = initial.title.trim() !== '';
   const subagents = [...new Set(entries
     .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
     .map(agentName))];
@@ -299,7 +301,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               <Input ref={nameField} value={form.name} onChange={(name) => change({ name })} testId="agent-editor-name" />
             </Field>
           )}
-          <Field label={isNew ? tr('Opis') : tr('Opis dla innych agentów')} error={shown.includes(DESCRIPTION_PROBLEM) ? tr(DESCRIPTION_PROBLEM) : null}>
+          <Field label={isNew ? tr('Opis') : isTitled ? tr('Opis dla innych agentów') : tr('W czym pomaga')} error={shown.includes(DESCRIPTION_PROBLEM) ? tr(DESCRIPTION_PROBLEM) : null}>
             <Textarea
               ref={descriptionField}
               value={form.description}
@@ -311,10 +313,10 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
               testId="agent-editor-description"
             />
           </Field>
-          <Field label={tr('Nazwa wyświetlana')} hint={tr('Widać ją na liście i w czacie zamiast nazwy pliku.')}>
+          <Field label={isNew ? tr('Nazwa wyświetlana') : tr('Nazwa')} hint={tr('Widać ją na liście i w czacie zamiast nazwy pliku.')}>
             <Input value={form.displayName} onChange={(displayName) => change({ displayName })} placeholder={form.name} maxLength={MAX_DISPLAY_NAME} testId="agent-editor-display-name" />
           </Field>
-          <Field label={tr('Czym się zajmuje')} hint={tr('Krótko, widać to pod nazwą. Puste pole: początek opisu.')}>
+          <Field label={!isNew && isTitled ? tr('W czym pomaga') : tr('Czym się zajmuje')} hint={tr('Krótko, widać to pod nazwą. Puste pole: początek opisu.')}>
             <Input value={form.title} onChange={(title) => change({ title })} placeholder={jobOf(null, form.description)} maxLength={MAX_TITLE} testId="agent-editor-job" />
           </Field>
           <Field

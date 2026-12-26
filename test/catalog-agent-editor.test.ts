@@ -496,7 +496,13 @@ describe('agent editor', () => {
   it('leaves what the panel beside the chat changes to the panel', async () => {
     const shown = () => ['agent-editor-provider', 'agent-editor-model', 'agent-editor-permission-ask', 'agent-editor-skills', 'face-bear'].filter(q);
     await open({ agentRef: 'unimux:reviewer' });
-    expect([shown(), q('agent-editor').textContent!.includes('Description for other agents'), !!q('agent-editor-mcp')]).toEqual([[], true, true]);
+    const labels = () => [...q('agent-editor').querySelectorAll('.catalog-editor__fields > .ui-field > .ui-field__label')].slice(0, 3).map((el) => el.textContent);
+    // Each value has the name it has in the panel.
+    expect([shown(), labels(), !!q('agent-editor-mcp')]).toEqual([[], ['What it helps with', 'Name', 'What it does'], true]);
+    await click(q('agent-editor-cancel'));
+    files.push(entry('unimux:titled', {}, { unimux: fields({ title: 'Reviews' }) }));
+    await open({ agentRef: 'unimux:titled' });
+    expect(labels()).toEqual(['Description for other agents', 'Name', 'What it helps with']);
     await click(q('agent-editor-cancel'));
     // The panel writes no model and no permissions into the file of a project.
     files.push(entry('project:p:deploy'));
