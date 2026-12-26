@@ -22,7 +22,7 @@ const SELECTORS_1_2_8 = {
   'workspace-tabs-all': '.tabs-all',
   'start-screen': '.empty > .welcome',
   'titlebar-settings': '.tb-btn[aria-label="Settings"]',
-  'team-toggle': '.team-toggle',
+  'titlebar-right-panel': '.team-toggle',
   'git-log': '.git-log',
   'panel-resize-sidebar': '.panel-resize.edge-sidebar',
   'grid-divider': '.grid-divider',

@@ -419,15 +419,15 @@ const PARTS = {
         await app.until(`!!document.querySelector('${tid('new-menu-grid')}')`, 'a new grid in the menu of the plus');
         await app.click(tid('new-menu-grid'));
         await app.until(`!!document.querySelector('[data-testid="dialog-grid"]')`, 'grid dialog');
-        await app.click('[data-testid="dialog-grid-cell-source"]');
+        await app.click('[data-testid="dialog-grid-cell"] button');
+        await app.until(`!!document.querySelector('[data-testid="grid-who-host"]')`, 'the hosts in the menu of a cell');
         await app.screenshot('ssh-grid-dialog.png');
         // M4: choosing a host keeps the cell name empty (the header shows the label once and follows renames).
-        await app.click('[data-testid="select-popup"] [data-testid^="select-option-"]', 'lab');
-        await app.until(`document.querySelector('[data-testid="dialog-grid-preview-name"]')?.textContent === 'lab' && document.querySelector('[data-testid="dialog-grid-cell-name"]').value === ''`, 'host chosen, name left empty');
+        await app.click('[data-testid="grid-who-host"]', 'lab');
+        await app.click('[data-testid="dialog-grid-names"]');
+        await app.until(`document.querySelector('[data-testid="dialog-grid-cell"]')?.textContent.includes('lab') && document.querySelector('[data-testid="dialog-grid-cell-name"]')?.value === ''`, 'host chosen, name left empty');
         const tabs = await app.evaluate(`window.__mc.useStore.getState().s.projects[0].tabs.length`);
         await app.click('[data-testid="dialog-grid-create"]');
-        // A missing agent CLI in the other cells only arms the banner on the first click.
-        if (await app.evaluate(`!!document.querySelector('[data-testid="dialog-grid"]')`)) await app.click('[data-testid="dialog-grid-create"]');
         await app.until(`window.__mc.useStore.getState().s.projects[0].tabs.length === ${tabs + 1}`, 'grid opened');
         const named = await app.evaluate(`(() => { const s = window.__mc.useStore.getState().s; const p = s.projects.find((x) => x.id === s.activeProjectId); const t = p.tabs.find((x) => x.id === p.activeTabId); return t.cells.filter((c) => c.ssh).map((c) => c.name ?? null); })()`);
         if (!named.length || named.some((n) => n !== null)) throw new Error(`grid-dialog SSH cells: ${JSON.stringify(named)}`);

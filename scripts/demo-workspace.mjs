@@ -702,9 +702,9 @@ const isThere = (sel) => `!!document.querySelector(${js(sel)})`;
 const press = (app, sel) => app.evaluate(`(document.querySelector(${js(sel)})?.click(), true)`);
 
 /** What each tab of the right panel shows. */
-const RIGHT_CONTENT = { agent: tid('agent-panel'), files: tid('files-view'), git: tid('git-panel'), history: tid('db-field-history'), library: tid('library-panel') };
+const RIGHT_CONTENT = { agent: tid('agent-panel'), files: tid('files-view'), git: tid('git-panel'), history: tid('db-field-history'), library: tid('library-panel'), team: tid('team-panel') };
 
-/** Shows a tab of the right panel: agent, files, git, history or library. `app`: any page helper with `evaluate`. */
+/** Shows a tab of the right panel: agent, files, git, history, library or team (the tasks, where there are any). `app`: any page helper with `evaluate`. */
 export async function openRight(app, tab) {
   const content = `.right-panel-place:not(.is-aside) ${RIGHT_CONTENT[tab]}`;
   if (await app.evaluate(isThere(content))) return;

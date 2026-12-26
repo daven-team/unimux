@@ -18,6 +18,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
 import { openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
+import { TEAM_SHOWN } from './team-tab.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
 
@@ -159,7 +160,7 @@ export async function openApp(page) {
   await waitFor(page, `document.querySelectorAll('[data-cell-id]').length >= ${SEED_CELLS.length}`, 60000, 'the seeded grid');
   await page.evaluate(`(() => {
     if (document.querySelector(${js(tid('dialog-tab-switcher'))})) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null, automationOpen: false, settingsActive: false });
+    window.__mc.useStore.getState().setUi({ palette: false, modal: null, dialog: null, install: null, settingsActive: false });
     window.__mc.useFileStore.setState({ activeFileId: null });
     // A dialog that keeps its own state (clone, publish) is not in the store: its close button ends it.
     document.querySelector('[data-testid^="dialog-"][data-testid$="-close"]')?.click();
@@ -930,9 +931,9 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.6: the team panel. Two agents with a role in a second grid (never opened, so no CLI starts) and their tasks, saved
-    // with the state. The page clock runs a few minutes ahead, so the agent of the queued task counts as never started and the banner
-    // of the stuck tasks shows (a task of a closed agent does not stay open: the app cancels it).
+    // The tab "Zadania" of the right panel. Two agents with a role in a second grid (never opened, so no CLI starts) and their tasks, saved
+    // with the state. The page clock runs a few minutes ahead, so the agent of the queued task counts as one that gets no tasks and
+    // its line shows (a task of a closed agent does not stay open: the app cancels it).
     id: 'team',
     root: tid('team-panel'),
     allow: ['mask'],
@@ -966,18 +967,16 @@ export const SURFACES = [
             ],
           },
         }));
-        localStorage.setItem('mc-automation-height-v1', '420');
-        store.getState().setUi({ automationOpen: true });
         return true;
       })()`);
-      await waitFor(page, `!!document.querySelector(${js(tid('team-task-look-t2'))}) && !!document.querySelector(${js(tid('team-stuck'))})`, 20000, 'the tasks and the stuck banner');
-      await page.evaluate(`(document.querySelector(${js(tid('team-task-look-t2'))}).click(), true)`);
-      await waitFor(page, `!!document.querySelector(${js(tid('team-detail'))})`, 10000, 'the task detail');
+      await waitFor(page, TEAM_SHOWN, 20000, 'the tab of the tasks');
+      await waitFor(page, `!!document.querySelector(${js(tid('team-task-look-t2'))}) && !!document.querySelector(${js(tid('team-stuck'))})`, 20000, 'the tasks and the agent that gets none');
       await settle(page);
       await sleep(200); // The row and button colours have a short transition.
     },
     async close(page) {
-      await page.evaluate(`(Date.now = window.__lookNow, delete window.__lookNow, window.__mc.useStore.getState().setUi({ automationOpen: false }), true)`);
+      await page.evaluate(`(Date.now = window.__lookNow, delete window.__lookNow, true)`);
+      await page.evaluate(`(document.querySelector(${js(tid('right-panel-close'))})?.click(), true)`);
       await onlyGrid(page);
     },
     async check(page) {
@@ -988,60 +987,48 @@ export const SURFACES = [
         const panel = document.querySelector(${js(tid('team-panel'))});
         const frames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         if (getComputedStyle(panel).backgroundColor !== token('--surface-sidebar')) out.push('the panel is ' + getComputedStyle(panel).backgroundColor + ', not --surface-sidebar');
-        const chosen = panel.querySelector(${js(tid('team-task-look-t2'))});
-        if (chosen.getAttribute('aria-current') !== 'true' || getComputedStyle(chosen).backgroundColor !== token('--accent-soft')) out.push('the open task is not on --accent-soft');
-        const head = panel.querySelector(${js(tid('team-head'))}).getBoundingClientRect();
-        // Below 880px the tabs have a line of their own.
-        if (head.height > (head.width > 880 ? 38 : 72)) out.push('the head is ' + head.height + 'px high');
-        // Every view: nothing leaves the panel, and no text loses the lower part of its letters.
-        for (const id of ['tasks', 'messages', 'agents', 'activity']) {
-          panel.querySelector('[data-testid="team-tab-' + id + '"]').click();
-          await frames();
-          // The views have scroll boxes of their own, which hide what is too wide from the panel.
-          for (const box of [panel, ...panel.querySelectorAll('[data-testid="team-body"], [data-testid="team-box"]')]) {
-            if (box.scrollWidth > box.clientWidth + 1) out.push('the view ' + id + ' is wider than its box: ' + box.className);
+        const q = (id) => [...document.querySelectorAll('[data-testid]')].find((el) => el.dataset.testid === id);
+        const press = async (id) => { const el = q(id); if (!el) { out.push(id + ' is missing'); return; } el.click(); await frames(); await frames(); };
+        const list = async () => { while (q('team-back')) await press('team-back'); };
+        // Every page: nothing leaves the panel, and no text loses the lower part of its letters.
+        const look = (name) => {
+          for (const box of [panel, ...panel.querySelectorAll('*')]) {
+            if (getComputedStyle(box).overflowY === 'auto' && box.scrollWidth > box.clientWidth + 1) out.push(name + ' is wider than its box: ' + box.className);
           }
-          out.push(...cutOff(panel).map((line) => id + ': ' + line));
-        }
-        // The panel as a window of 800x500 leaves it: the field to write in stays in view when the messages open and when one comes.
-        const before = panel.style.cssText;
-        panel.style.cssText += ';flex:none;width:514px;height:239px';
-        const replyInView = (when) => {
-          const reply = panel.querySelector(${js(tid('team-reply'))}).getBoundingClientRect();
-          const body = panel.querySelector('[data-testid="team-body"]').getBoundingClientRect();
-          if (reply.top < body.top - 1 || reply.bottom > body.bottom + 1) out.push('low panel, ' + when + ': the field to write in is out of view');
+          out.push(...cutOff(panel).map((line) => name + ': ' + line));
         };
-        panel.querySelector(${js(tid('team-tab-messages'))}).click();
+        await list();
+        look('the list');
+        await press('team-task-look-t2');
+        look('a task');
+        await list();
+        for (const row of ['team-open-agents', 'team-open-activity']) { await press('right-panel-more'); await press(row); look(row); await list(); }
+        await press('team-new-task');
+        look('a new task');
+        await list();
+        // The page of an agent in a low window: the field to write in stays in view when it opens, when a message comes and while it grows.
+        await press('team-thread-look-api');
+        look('an agent');
+        const before = panel.style.cssText;
+        panel.style.cssText += ';flex:none;height:300px';
+        const inView = (when) => {
+          const field = q('team-reply').getBoundingClientRect(), box = panel.getBoundingClientRect();
+          if (field.top < box.top - 1 || field.bottom > box.bottom + 1) out.push('low panel, ' + when + ': the field to write in is out of view');
+        };
         await frames();
-        replyInView('the messages open');
+        inView('the page opens');
         const store = window.__mc.useStore;
         store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: [...st.automation.messages, { ...st.automation.messages[0], id: 'look-m3', text: 'One more.' }] } }));
         await frames();
-        replyInView('a message came');
-        const field = panel.querySelector(${js(tid('team-reply-text'))});
-        const write = (text) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })); };
+        inView('a message came');
+        const write = (text) => { const field = q('team-reply-text'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })); };
         write('One line\\n'.repeat(5));
         await frames();
-        // Of five lines the end counts: the last line and the button.
-        const send = panel.querySelector(${js(tid('team-reply'))}).getBoundingClientRect();
-        const view = panel.querySelector('[data-testid="team-body"]').getBoundingClientRect();
-        if (send.bottom > view.bottom + 1) out.push('low panel, a long text: the send button is out of view');
+        inView('a long text');
         write('');
-        await frames();
         store.getState().update((st) => ({ ...st, automation: { ...st.automation, messages: st.automation.messages.filter((m) => m.id !== 'look-m3') } }));
         panel.style.cssText = before;
-        panel.querySelector(${js(tid('team-tab-agents'))}).click();
-        await frames();
-        const never = panel.querySelector('[data-testid="team-run-look-api"][data-state="never-started"] [data-testid="state-mark"]');
-        if (!never || getComputedStyle(never).color !== token('--status-danger')) out.push('the mark of the agent that never started is not --status-danger');
-        const lefts = [...panel.querySelectorAll(${js(tidStart('team-mcp-'))})].map((b) => Math.round(b.getBoundingClientRect().left));
-        if (lefts.length !== 2 || lefts[0] !== lefts[1]) out.push('the MCP badges are not in one column: ' + lefts.join(', '));
-        panel.querySelector(${js(tid('team-tab-tasks'))}).click();
-        await frames();
-        // The open task stays open across the tabs; a click on its row would close it.
-        if (!panel.querySelector(${js(tid('team-detail'))})) panel.querySelector(${js(tid('team-task-look-t2'))}).click();
-        await frames();
-        if (!panel.querySelector(${js(tid('team-detail'))})) out.push('the detail of the open task is gone after the tabs');
+        await list();
         const stuck = panel.querySelector(${js(`${tid('team-task-look-t3')} ${tid('state-mark')}`)});
         if (!stuck || getComputedStyle(stuck).color !== token('--status-danger')) out.push('the mark of the task whose agent never started is not --status-danger');
         return out;
@@ -1139,13 +1126,12 @@ export const SURFACES = [
     check: (page) => checkDialog(page, 'dialog-history', ''),
   },
   {
-    // Plan 02 CL-2.7: the new grid dialog on its default 2x2 with the first cell marked for a merge. It opens on the chosen size;
-    // the profile dots show the user's own colours ([data-user-color]).
+    // The window of a new grid on its first count, with both folds open.
     id: 'dialog-grid',
     root: tid('dialog-grid'),
     async open(page) {
       await openDialog(page, `{ modal: { kind: 'grid', projectId: 'look' } }`, 'dialog-grid');
-      await page.evaluate(`(document.querySelector(${js(`${tid('dialog-grid-preview')} button`)}).click(), true)`);
+      for (const fold of ['dialog-grid-names', 'dialog-grid-own']) await page.evaluate(`(document.querySelector(${js(tid(fold))}).click(), true)`);
       await settle(page);
     },
     async check(page) {
@@ -1154,8 +1140,8 @@ export const SURFACES = [
         const out = [];
         const dialog = document.querySelector(${js(tid('dialog-grid'))});
         const focus = document.activeElement;
-        if (focus?.getAttribute('role') !== 'radio' || focus.textContent !== '2×2') out.push('the focus is not on the chosen size');
-        for (const part of dialog.querySelectorAll('[role="radiogroup"], ' + ${js(tid('dialog-grid-cells'))})) if (part.scrollWidth > part.clientWidth + 1) out.push((part.dataset.testid || part.getAttribute('aria-label')) + ' is cut off');
+        if (focus?.getAttribute('role') !== 'radio' || focus.textContent !== '4') out.push('the focus is not on the chosen size');
+        for (const part of dialog.querySelectorAll('[role="radiogroup"], ' + ${js(tid('dialog-grid-preview'))})) if (part.scrollWidth > part.clientWidth + 1) out.push((part.dataset.testid || part.getAttribute('aria-label')) + ' is cut off');
         return out;
       })()`), ...await checkInstallOver(page, 'dialog-grid')];
     },

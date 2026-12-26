@@ -10,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
 import { APP_TARGET, isMainPage, quitApp, spawnApp } from './real-app.mjs';
+import { TEAM_DONE, TEAM_LIST, TEAM_SHOWN } from './team-tab.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -120,24 +121,9 @@ try {
     if (pending) { requests.delete(message.id); message.error ? pending.reject(new Error(message.error.message)) : pending.resolve(message.result); }
   });
   await cdp('Runtime.enable');
-  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('team-toggle'))}))`), 'renderer boot');
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('titlebar-right-panel'))}))`), 'renderer boot');
   assert.equal((await evaluate('window.mc.getMcpInfo()')).running, true);
-  await evaluate(`document.querySelector(${js(tid('team-toggle'))}).click()`);
-  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('team-panel'))}))`), 'team panel');
-
-  // Compact task cards keep the composer hidden until requested.
-  assert.equal(await evaluate(`!!document.querySelector(${js(tid('team-compose'))})`), false);
-  await evaluate(`document.querySelector(${js(tid('team-new-task'))}).click()`);
-  await until(() => evaluate(`!!document.querySelector(${js(tid('team-compose'))})`), 'task composer');
-  // Submit the actual React form.
-  await evaluate(`(() => {
-    const form = document.querySelector(${js(tid('team-compose'))});
-    const set = (el, value, prototype) => { Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); };
-    set(form.querySelector('input'), 'Zadanie z formularza', HTMLInputElement.prototype);
-    set(form.querySelector('textarea'), 'Sprawdź panel zadań', HTMLTextAreaElement.prototype);
-  })()`);
-  await evaluate(`document.querySelector(${js(tid('team-compose'))}).requestSubmit()`);
-  await until(async () => (await snapshot()).state.automation.tasks.some((t) => t.title === 'Zadanie z formularza'), 'task form submit');
+  assert.equal(await evaluate(`!!document.querySelector(${js(tid('team-count'))})`), false);
 
   const coordinator = await mcpClient('smoke-coordinator');
   const focusedBefore = await evaluate('document.activeElement?.tagName');
@@ -148,6 +134,20 @@ try {
   assert.equal((await snapshot()).state.projects[0].activeTabId, 'smoke-grid');
   assert.equal(await evaluate('document.activeElement?.tagName'), focusedBefore);
   assert.equal(await evaluate(`document.querySelectorAll(${js(`${tidStart('grid-view-')} > ${CELL}`)}).length`), 2);
+  // The tasks of the agents are a tab now, and the form of a new one is a page of it: the actual React form is submitted.
+  await until(() => evaluate(TEAM_SHOWN), 'the tab of the tasks');
+  assert.equal(await evaluate(`document.querySelector(${js(tid('team-count'))}).textContent`), '2');
+  assert.equal(await evaluate(`!!document.querySelector(${js(tid('team-compose'))})`), false);
+  await evaluate(`document.querySelector(${js(tid('team-new-task'))}).click()`);
+  await until(() => evaluate(`!!document.querySelector(${js(tid('team-compose'))})`), 'the form of a new task');
+  await evaluate(`(() => {
+    const form = document.querySelector(${js(tid('team-compose'))});
+    const set = (el, value, prototype) => { Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    set(form.querySelector('input'), 'Zadanie z formularza', HTMLInputElement.prototype);
+    set(form.querySelector('textarea'), 'Sprawdź panel zadań', HTMLTextAreaElement.prototype);
+  })()`);
+  await evaluate(`document.querySelector(${js(tid('team-compose-send'))}).click()`);
+  await until(async () => (await snapshot()).state.automation.tasks.some((t) => t.title === 'Zadanie z formularza'), 'task form submit');
   const backend = await mcpClient(created.cellIds[0]);
   const inbox = (await call(backend, 'read_inbox')).tasks;
   assert.equal(inbox.length, 1);
@@ -166,36 +166,42 @@ try {
   const workerTools = (await backend.listTools()).tools.map((tool) => tool.name);
   assert.ok(workerTools.includes('update_task'));
   assert.deepEqual(workerTools.filter((name) => ['create_task', 'get_tasks', 'save_preset'].includes(name)), []);
-  // The done group may start collapsed while tasks are open.
-  await evaluate(`document.querySelectorAll(${js(`${tidStart('team-group-toggle-')}[aria-expanded="false"]`)}).forEach((b) => b.click())`);
+  await until(() => evaluate(TEAM_DONE), 'the finished tasks');
   await until(() => evaluate(`!!Array.from(document.querySelectorAll(${js(tidStart('team-task-'))})).find(b => b.textContent.includes("Backend"))`), 'task rows');
+  await screenshot('tasks');
   await evaluate(`Array.from(document.querySelectorAll(${js(tidStart('team-task-'))})).find(b => b.textContent.includes("Backend")).click()`);
   await until(() => evaluate(`document.querySelector(${js(tid('team-detail'))}).textContent.includes("Backend sprawdzony")`), 'task result rendering');
-  await screenshot('tasks');
+  await screenshot('task');
+  await until(() => evaluate(TEAM_LIST), 'back on the list');
 
-  await evaluate(`document.querySelector(${js(tid('team-tab-agents'))}).click()`);
+  /** A row of "..." of the panel. */
+  const fromMore = async (row) => {
+    await evaluate(`document.querySelector(${js(tid('right-panel-more'))}).click()`);
+    await until(() => evaluate(`(() => { const row = document.querySelector(${js(tid(row))}); row?.click(); return !!row; })()`), row);
+  };
+  await fromMore('team-open-agents');
+  await until(() => evaluate(`document.querySelectorAll(${js(tidStart('team-agent-'))}).length >= 4`), 'the agents');
+  assert.equal(await evaluate(`/Koordynator|Wykonawca|MCP/.test(document.querySelector(${js(tid('team-panel'))}).textContent)`), false);
   await screenshot('agents');
-  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('team-head')} button`)})).find(b => b.getAttribute("aria-label")?.includes("Wstrzymaj")).click()`);
+  await until(() => evaluate(TEAM_LIST), 'back on the list');
+  await fromMore('team-pause');
   await until(async () => (await snapshot()).state.automation.paused, 'pause control');
   const denied = await coordinator.callTool({ name: 'send_message', arguments: { toCellId: 'smoke-worker', text: 'Denied while paused' } });
   assert.equal(denied.isError, true);
-  await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('team-head')} button`)})).find(b => b.getAttribute("aria-label")?.includes("Wznów")).click()`);
+  await until(() => evaluate(`!!document.querySelector(${js(tid('team-resume'))})`), 'the line about the pause');
+  await evaluate(`document.querySelector(${js(tid('team-resume'))}).click()`);
   await until(async () => !(await snapshot()).state.automation.paused, 'resume control');
 
   // Check the grid editor and narrow-window layout.
   await evaluate(`document.querySelector(${js(tid('workspace-tabs-add'))}).click()`);
   await until(() => evaluate(`Boolean(document.querySelector(${js(tid('new-menu-grid'))}))`), 'the menu of the plus');
   await evaluate(`document.querySelector(${js(tid('new-menu-grid'))}).click()`);
-  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('dialog-grid-cells'))}))`), 'grid editor');
-  assert.equal(await evaluate(`document.querySelector(${js(tid('dialog-grid-cells'))}).textContent.includes("Rola / MCP")`), true);
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)})).every(s => s.dataset.role === "")`), true);
+  await until(() => evaluate(`Boolean(document.querySelector(${js(tid('dialog-grid-counts'))}))`), 'grid editor');
+  assert.equal(await evaluate(`/Rola|MCP|Koordynator/.test(document.querySelector(${js(tid('dialog-grid'))}).textContent)`), false);
   await screenshot('grid-editor');
-  await evaluate(`Array.from(document.querySelectorAll(${js(tid('grid-template-chip'))})).find(b => b.textContent.includes("Review team")).click()`);
-  await until(() => evaluate(`document.querySelector(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)}).dataset.role === "worker"`), 'preset MCP role');
-  await evaluate(`document.querySelector(${js(`${tid('dialog-grid-cells')} ${tid('role-select')}`)}).click()`);
-  await until(() => evaluate(`!!document.querySelector(${js(tid('context-menu'))})`), 'styled role menu');
-  await evaluate(`Array.from(document.querySelectorAll(${js(tid('context-menu-item'))})).find(b => b.textContent.includes("Bez roli")).click()`);
-  await evaluate(`Array.from(document.querySelectorAll(${js(tid('dialog-grid-foot') + ' button')})).find(b => b.textContent.startsWith("Otwórz siatkę")).click()`);
+  await evaluate(`document.querySelector(${js(tid('dialog-grid-count-1'))}).click()`);
+  await until(() => evaluate(`document.querySelectorAll(${js(tid('dialog-grid-cell'))}).length === 1`), 'one cell');
+  await evaluate(`document.querySelector(${js(tid('dialog-grid-create'))}).click()`);
   await until(async () => (await snapshot()).state.projects[0].tabs.length === 3, 'ordinary UI grid');
   // The new grid opens next to the active one, so it is found by id, not by position.
   const plainGrid = (await snapshot()).state.projects[0].tabs.find((t) => t.id !== 'smoke-grid' && t.id !== created.gridId);
@@ -204,8 +210,8 @@ try {
   await until(() => evaluate(`document.querySelectorAll(${js(CELL)}).length === 1`), 'ordinary grid rendered');
   await evaluate(`Array.from(document.querySelectorAll(${js(`${tid('workspace-tabs')} ${tidStart('workspace-tab-')}`)})).find(b => b.textContent.includes("Team")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`);
   await until(async () => (await snapshot()).state.projects[0].activeTabId === 'smoke-grid', 'return to original grid');
-  await until(() => evaluate(`innerWidth <= 1100 && innerHeight <= 700 && document.querySelector(${js(tid('team-panel'))}).getBoundingClientRect().bottom <= innerHeight && document.querySelector(${js(tid('team-panel'))}).getBoundingClientRect().height >= 180`), 'narrow panel layout');
-  await evaluate(`document.querySelector(${js(tid('team-tab-tasks'))}).click()`);
+  await until(() => evaluate(`innerWidth <= 1100 && innerHeight <= 700 && ${TEAM_SHOWN} && document.querySelector(${js(tid('team-panel'))}).getBoundingClientRect().bottom <= innerHeight`), 'narrow panel layout');
+  await until(() => evaluate(TEAM_LIST), 'the list of the tasks');
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
   await screenshot('tasks-narrow');
@@ -223,7 +229,7 @@ try {
   await closed;
   assert.ok((await snapshot()).state.projects[0].archive.some(t => t.id === created.gridId));
   // The common dropdown opens as a styled listbox, supports keyboard selection and restores focus.
-  await evaluate('window.__mc.useStore.setState(st => ({ ui: { ...st.ui, automationOpen: false, settingsTabOpen: true, settingsActive: true } }))');
+  await evaluate('window.__mc.useStore.setState(st => ({ ui: { ...st.ui, settingsTabOpen: true, settingsActive: true } }))');
   await until(() => evaluate(`!!document.querySelector(${js(`#settings-language${tid('select-trigger')}`)})`), 'settings dropdown');
   await evaluate(`document.querySelector("#settings-language").click()`);
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'custom language list');

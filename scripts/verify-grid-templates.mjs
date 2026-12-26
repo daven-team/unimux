@@ -148,6 +148,7 @@ try {
   await app.click(tid('new-menu-grid'));
   await app.until(`!!document.querySelector(${js(tid('grid-template-chip'))})`, 'template chip in the grid dialog');
   await app.click(tid('grid-template-chip'), 'Pełny stack');
+  if (!(await app.evaluate(`!!document.querySelector(${js(tid('dialog-grid-cells'))})`))) await app.click(tid('dialog-grid-names'));
   await app.until(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].some((e) => e.value === 'api')`, 'folder column filled');
   const folders = await app.evaluate(`[...document.querySelectorAll(${js(tid('dialog-grid-cell-dir'))})].map((e) => e.value)`);
   if (folders.join('|') !== 'web||api') fail(`folders in the dialog: ${JSON.stringify(folders)}`);
