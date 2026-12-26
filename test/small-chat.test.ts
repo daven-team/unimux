@@ -483,15 +483,17 @@ describe('the small chat', () => {
     expect(desk.openInMain).toHaveBeenLastCalledWith({ kind: 'thread', threadId: 'a' });
   });
 
-  it('asks before a link opens', async () => {
+  // A page of this computer can do things at a click as well.
+  it.each(['https://example.com/a', 'http://localhost:9000/delete-all?confirm=1'])('asks before %s opens', async (address) => {
+    openExternal.mockClear();
     const { chatHost } = await import(/* @vite-ignore */ '../src/renderer/src/' + 'agent/chatHost');
     let asked!: Promise<void>;
-    await act(async () => { asked = chatHost().openLink('https://example.com/a'); });
-    expect(by('dialog-confirm')!.textContent).toContain('https://example.com/a');
+    await act(async () => { asked = chatHost().openLink(address); });
+    expect(by('dialog-confirm')!.textContent).toContain(address);
     expect(openExternal).not.toHaveBeenCalled();
     await click('confirm-ok');
     await asked;
-    expect(openExternal).toHaveBeenCalledWith('https://example.com/a');
+    expect(openExternal.mock.calls).toEqual([[address]]);
   });
 
   it('says a chat that is gone', async () => {

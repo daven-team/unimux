@@ -2,7 +2,7 @@
 import type { MouseEvent } from 'react';
 import type { ChatMedia, RefuseReason } from '../../../shared/chatMedia';
 import type { MessageKey } from '../../../shared/i18n';
-import { showsItsHost } from '../../../shared/linkTrust';
+import { showsItsAddress } from '../../../shared/linkTrust';
 import { copyMarkdownCode, externalMarkdownUrl } from '../components/markdown';
 import { tr } from '../i18n';
 import { toast } from '../store';
@@ -77,8 +77,8 @@ export function handleMarkdownClick(e: MouseEvent, { threadId, media }: ClickedM
   const href = anchor.dataset.chatLink ?? anchor.getAttribute('href') ?? '';
   const external = externalMarkdownUrl(href);
   if (external) {
-    // The user saw where it leads; asked is about what the words hide.
-    if (showsItsHost(anchor.textContent ?? '', external)) window.mc.openExternal(external);
+    // The user saw the whole address; asked is about what the words hide.
+    if (showsItsAddress(anchor.textContent ?? '', external)) window.mc.openExternal(external);
     else void chatHost().openLink(external);
     return;
   }

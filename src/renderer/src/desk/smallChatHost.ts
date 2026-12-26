@@ -1,6 +1,5 @@
 /** The chat in the small window on the desktop: it has no files, no settings and no sign-in, so what needs them opens in the main window. */
 import { useSyncExternalStore } from 'react';
-import { isLocalLink } from '../../../shared/linkTrust';
 import { createTerminalLinkOpener } from '../../../shared/terminalLinks';
 import { setChatHost } from '../agent/chatHost';
 import { useAgentUi } from '../agent/chatUi';
@@ -15,7 +14,7 @@ import { openInMain, openShownInMain, placeOf, sendInMain, show, shownKey, toMai
 const openLink = createTerminalLinkOpener({
   isBusy: () => false,
   invalid: () => toast(tr('Nieobsługiwany adres linku.'), 'error'),
-  confirm: async (address) => isLocalLink(address) || requestConfirm({ title: tr('Otworzyć link w przeglądarce?'), message: address, confirmLabel: tr('Otwórz') }),
+  confirm: (address) => requestConfirm({ title: tr('Otworzyć link w przeglądarce?'), message: address, confirmLabel: tr('Otwórz') }),
   open: (address) => window.mc.openExternal(address),
 });
 

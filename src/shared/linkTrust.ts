@@ -1,4 +1,4 @@
-// Which links open without a question. 1.2.5, from a terminal: "Nie pytaj więcej o ten adres" trusts one host (with its port): later links to it open
+// Which links open without a question. 1.2.5: "Nie pytaj więcej o ten adres" trusts one host (with its port): later links to it open
 // without the question. The list lives in `settings.trustedLinkHosts` (optional, so older versions keep it untouched) and is
 // read defensively here: the file may hold anything.
 
@@ -32,36 +32,30 @@ export const isTrustedLink = (raw: unknown, address: string): boolean => {
   return !!host && trustedHosts(raw).includes(host);
 };
 
-/** An http(s) address without a user name in it: `https://github.com@evil.com` looks like the wrong page. */
-function plainUrl(address: string): URL | null {
-  try {
-    const url = new URL(address);
-    return linkHost(address) && !url.username && !url.password ? url : null;
-  } catch {
-    return null;
-  }
+/**
+ * Endings of domains that are endings of files as well: `main.rs` or `build.sh` in an answer reads as a file of the project, and
+ * nobody expects a page behind it.
+ */
+const FILE_ENDINGS = new Set('bar bin box cab cat cc data dot gs ink java la map md mk ml mm mov mp ms nc pages pl pm pro ps pub py rest rs sc sh so st tf tm vi zip'.split(' '));
+
+/** An address in the form two of them are compared in: without https://, www. and the last slash; null when it is no plain one. */
+function bareAddress(shown: string): string | null {
+  const [, scheme = '', www = '', host = '', rest = ''] = /^(https?:\/\/)?(www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?)((?:[/?#].*)?)$/i.exec(shown) ?? [];
+  if (!host || /(?:^|\.)xn--/i.test(host)) return null;
+  if (!scheme && !www && FILE_ENDINGS.has(host.slice(host.lastIndexOf('.') + 1).toLowerCase())) return null;
+  return `${scheme.toLowerCase() === 'http://' ? 'http://' : ''}${host.toLowerCase()}${/[?#]/.test(rest) ? rest : rest.replace(/\/$/, '')}`;
 }
 
-/** A page of this computer (a server an agent just started): it leads nowhere else. */
-export const isLocalLink = (address: string): boolean => ['localhost', '127.0.0.1', '[::1]'].includes(plainUrl(address)?.hostname ?? '');
-
-const withoutWww = (host: string): string => host.replace(/^www\./, '');
-/** Marks that are not seen, or that turn the direction of the text around. */
-const HIDDEN = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/;
-
 /**
- * Whether the words of a link say where it leads: every address in them is on its host. False for a host with letters from
- * outside a-z (they can look like others), for a user name in the address and for words without an address.
+ * Whether the words of a link are its address: all of it and nothing else, so nothing about the click is hidden. The words come from
+ * an agent or a page: an address among other words, one that is only a part of the target, a user name, letters from outside a-z and
+ * marks nobody sees are all asked about.
  */
-export function showsItsHost(text: string, address: string): boolean {
-  const url = plainUrl(address);
-  if (!url || HIDDEN.test(text) || /(?:^|\.)xn--/.test(url.hostname)) return false;
-  const named = text.toLowerCase().match(/(?:https?:\/\/[^\s<>"'()]+|(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?=[/?#\s.,;:!)]|$)(?:[/?#][^\s<>"'()]*)?)/gu) ?? [];
-  const own = withoutWww(url.host);
-  return named.length > 0 && named.every((shown) => {
-    const seen = plainUrl(shown.startsWith('http') ? shown : `${url.protocol}//${shown}`);
-    return !!seen && withoutWww(seen.host) === own;
-  });
+export function showsItsAddress(text: string, address: string): boolean {
+  const shown = text.trim();
+  if (!/^[!-~]+$/.test(shown) || !linkHost(address)) return false;
+  const bare = bareAddress(shown);
+  return bare !== null && bare === bareAddress(address);
 }
 
 /** The sign-in pages of the providers whose commands print one; every other host is asked about. */

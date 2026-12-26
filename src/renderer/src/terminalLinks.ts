@@ -1,5 +1,5 @@
 import { createTerminalLinkOpener } from '../../shared/terminalLinks';
-import { isLocalLink, isSignInPage, isTrustedLink, linkHost, withTrustedHost } from '../../shared/linkTrust';
+import { isSignInPage, isTrustedLink, linkHost, withTrustedHost } from '../../shared/linkTrust';
 import { updateSettings } from '../../shared/state';
 import { askChoiceChecked, getS, getUi, toast, update } from './store';
 import { tr } from './i18n';
@@ -10,7 +10,7 @@ export const confirmTerminalLink = createTerminalLinkOpener({
   invalid: () => toast(tr('Nieobsługiwany adres linku.'), 'error'),
   // 1.2.5: the address in a box with its host in bold, "Kopiuj", and "Nie pytaj więcej o ten adres" (trusts its host).
   confirm: async (address) => {
-    if (isLocalLink(address) || isTrustedLink(getS().settings.trustedLinkHosts, address)) return true;
+    if (isTrustedLink(getS().settings.trustedLinkHosts, address)) return true;
     const { value, checked } = await askChoiceChecked(tr('Otworzyć link w przeglądarce?'), '', [
       { label: tr('Kopiuj'), value: 'copy', side: 'left' },
       { label: tr('Otwórz'), value: 'open', primary: true, hint: 'Enter' },
