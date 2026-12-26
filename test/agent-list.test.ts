@@ -486,6 +486,22 @@ describe('the head', () => {
     await click(q('channel-cancel'));
   });
 
+  it('has the agents in the menu also when it is opened before anybody read the providers', async () => {
+    const views = [{ id: 'claude', displayName: 'Claude Code', enabled: true, agentReady: true, version: '2.0.0' }];
+    let answer!: (list: unknown) => void;
+    (window as any).mc.providers.list = () => new Promise((resolve) => { answer = resolve; });
+    await show();
+    directory.useDirectory.setState({ builtin: null, all: [] });
+    await click(q('list-new'));
+    await settle();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => answer(views));
+    await settle();
+    expect(q('list-new-chat-builtin-claude')).not.toBeNull();
+    (window as any).mc.providers.list = async () => views;
+    await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  });
+
   it('offers eight agents at most, and the search for the others', async () => {
     directory.setCatalogAgents(Array.from({ length: 12 }, (_, i) => agent(`a${i}`)));
     await show();

@@ -11,7 +11,7 @@ import { getS } from '../store';
 import { openMenuAt } from '../ui/ContextMenu';
 import type { MenuItem } from '../ui/types';
 import { AgentAvatar } from './AgentAvatar';
-import { agentRefSlug, listAgents, type AgentSummary } from './agentDirectory';
+import { agentRefSlug, listAgents, setProviderViews, useDirectory, type AgentSummary } from './agentDirectory';
 import { editGroup, searchInList } from './agentListUi';
 import { openDraft } from './agentUi';
 import { whyNotReady } from './providerReady';
@@ -25,9 +25,11 @@ export function newChat(agentRef: string, projectId: string): void {
 
 /** The menu does not wait longer for the providers, which say who can start and what the others need. */
 const PROVIDERS_WAIT_MS = 500;
+/** Right after the start nobody read them yet: a menu without a single agent would be worse than a late one. */
+const FIRST_WAIT_MS = 5000;
 
-async function readProviders(): Promise<readonly ProviderView[]> {
-  const late = new Promise<readonly ProviderView[]>((resolve) => { setTimeout(() => resolve([]), PROVIDERS_WAIT_MS); });
+async function readProviders(waitMs: number): Promise<readonly ProviderView[]> {
+  const late = new Promise<readonly ProviderView[]>((resolve) => { setTimeout(() => resolve([]), waitMs); });
   return Promise.race([window.mc.providers.list(), late]).catch(() => []);
 }
 
@@ -58,8 +60,10 @@ function agentItem(agent: Candidate, all: readonly AgentSummary[], projectId: st
 
 /** Opens it under the plus. */
 export async function openNewChatMenu(button: HTMLElement, projectId: string): Promise<void> {
+  const isFirst = useDirectory.getState().builtin === null;
+  const views = await readProviders(isFirst ? FIRST_WAIT_MS : PROVIDERS_WAIT_MS);
+  if (views.length > 0 && useDirectory.getState().builtin === null) setProviderViews(views);
   const agents = listAgents();
-  const views = agents.length > 0 ? await readProviders() : [];
   const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ projectId, includeArchived: true }), projectId);
   openMenuAt(button, [
     ...(rows.length > 0 ? [
