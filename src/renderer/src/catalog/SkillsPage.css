@@ -1,5 +1,6 @@
 /* The skills page, what a person has to decide about a skill, and its editor. */
-.skill-list.ui-panel-list { flex: none; padding: 0; overflow: visible; }
+/* The words stand in line with the title of the page; only the ground of a row goes past it. */
+.skill-list.ui-panel-list { flex: none; margin-inline: calc(-1 * var(--space-4)); padding: 0; overflow: visible; }
 .skill-row { min-height: var(--row-h-2); }
 /* What can be done with a row shows without a pointer over it. */
 .skill-row > .ui-item-actions { gap: var(--space-3); opacity: 1; }

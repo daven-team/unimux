@@ -88,9 +88,9 @@ export function SkillReaders({ skill, onLook }: { skill: SkillEntry; onLook: () 
     <div className="skill-readers" data-testid="skill-editor-readers">
       {skill.readBy.length > 0 && <p>{tr('Czytają ją: {providers}', { providers: skill.readBy.map((id) => providerDisplayName(id, settings)).join(', ') })}</p>}
       {facts.map((problem, i) => <p key={i}>{skillProblemText(problem)}</p>)}
-      {changed.length > 0 && <p>{tr('Ktoś zmienił kopię dla {providers}.', { providers: readers(changed) })} <Button variant="link" onClick={onLook} testId={`skill-look-copy-${slug}`}>{tr('Zobacz')}</Button></p>}
-      {kept.length > 0 && <p>{tr('Kopia dla {providers} zostaje w Twojej wersji i nie jest aktualizowana.', { providers: readers(kept) })} <Button variant="link" disabled={isBusy} onClick={() => void write(kept)} testId={`skill-copy-replace-${slug}`}>{tr(skill.enabled ? 'Nadpisz' : 'Usuń kopię')}</Button></p>}
-      {missing.length > 0 && <p>{tr('Nie ma aktualnej kopii dla {providers}.', { providers: readers(missing) })} <Button variant="link" disabled={isBusy} onClick={() => void write(missing)} testId={`skill-copy-make-${slug}`}>{tr('Utwórz kopię')}</Button></p>}
+      {changed.length > 0 && <p>{tr('Ktoś zmienił kopię dla {providers}.', { providers: readers(changed) })} <Button variant="link" size="sm" onClick={onLook} testId={`skill-look-copy-${slug}`}>{tr('Zobacz')}</Button></p>}
+      {kept.length > 0 && <p>{tr('Kopia dla {providers} zostaje w Twojej wersji i nie jest aktualizowana.', { providers: readers(kept) })} <Button variant="link" size="sm" disabled={isBusy} onClick={() => void write(kept)} testId={`skill-copy-replace-${slug}`}>{tr(skill.enabled ? 'Nadpisz' : 'Usuń kopię')}</Button></p>}
+      {missing.length > 0 && <p>{tr('Nie ma aktualnej kopii dla {providers}.', { providers: readers(missing) })} <Button variant="link" size="sm" disabled={isBusy} onClick={() => void write(missing)} testId={`skill-copy-make-${slug}`}>{tr('Utwórz kopię')}</Button></p>}
     </div>
   );
 }
