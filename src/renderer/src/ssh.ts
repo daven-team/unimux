@@ -84,7 +84,10 @@ const cellVisible = (cellId: string): boolean => {
   });
 };
 
-const announcePrompt = (cellId: string): void => toast(tr('SSH: {name} czeka na Twoją decyzję', { name: cellLabel(cellId) }));
+function announcePrompt(cellId: string): void {
+  // The question of a cell that was closed meanwhile has no place to be answered.
+  if (findCell(getS(), cellId)) toast(tr('SSH: {name} czeka na Twoją decyzję', { name: cellLabel(cellId) }));
+}
 
 function onSession(state: SshSessionState): void {
   const previous = useSshStore.getState().sessions[state.cellId]?.phase;

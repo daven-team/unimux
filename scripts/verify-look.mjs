@@ -5,17 +5,18 @@
 // `color` (of elements that paint text), `background-color`, the `border-*-color` of sides wider than 0, `outline-color` when
 // the outline is drawn, and SVG `fill`/`stroke` of every visible element under the surface root, and compares them with the
 // token palette. Skipped: the terminal canvas (`.xterm-screen`), the surface's `allow` selectors and the global ones below
-// (vendor marks, brand colours of theme/brandColors.ts, colours the user picked), each with its descendants. A surface in
+// (vendor marks, brand colours of theme/brandColors.ts, colours the user picked), each with its descendants. The face of an
+// agent may also paint the shades that facePalette makes of a face token (shared/agentFaces.ts), and nothing else. A surface in
 // another window of the app (a detached window) returns the page of that window from `open` and is read and shot there.
 //
 //   npm run build:check && node scripts/verify-look.mjs [--only id,id] [--features <MC_FEATURES value>] [--keep]
 //
 // Prints `look: <n> surfaces ok`, or every offender as `<surface> <selector> <colour>` (colour as `r,g,b,a`) and exits 1.
-// Screenshots: <shots>/look/<id>.png (scripts/real-app.mjs ensureShots()). --keep leaves the scratch dir. Never touches the
+// Screenshots: <shots>/look/<id>.png, <id>-failed.png of one that did not open (scripts/real-app.mjs ensureShots()). --keep leaves the scratch dir. Never touches the
 // real profile; ends only the processes it started.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOKENS_CSS, parseTokens, resolveToken } from './tokens-lib.mjs';
 
@@ -23,6 +24,8 @@ import { TOKENS_CSS, parseTokens, resolveToken } from './tokens-lib.mjs';
 export const GLOBAL_ALLOW = Object.freeze(['.provider-icon', '[data-brand-color]', '[data-user-color]']);
 /** Never read: the terminal's own drawing surface (ANSI colours of the terminal theme). */
 export const SKIP = Object.freeze(['.xterm-screen']);
+/** The drawn face of an agent (agent/FaceSvg.tsx). */
+export const FACE = '.agent-face';
 
 const clampByte = (n) => Math.min(255, Math.max(0, Math.round(n)));
 
@@ -92,11 +95,15 @@ export function paletteOf(tokens) {
   return palette;
 }
 
+/** The colours of the faces: every shade `facePalette` makes of `colours` (the face tokens), as `r,g,b,a`. */
+export const facesOf = (colours, facePalette) => new Set(colours.flatMap((colour) => Object.values(facePalette(colour)).map(colourKey)));
+
 /**
- * Runs in the page: `{ selector, prop, value }` for every colour a visible element under `rootSelector` paints, elements
- * matching `skipSelector` (and their descendants) left out. Serialized with toString(), so it uses nothing from this module.
+ * Runs in the page: `{ selector, prop, value, isFace }` for every colour a visible element under `rootSelector` paints, elements
+ * matching `skipSelector` (and their descendants) left out; `isFace`: it is in one matching `faceSelector`. Serialized with
+ * toString(), so it uses nothing from this module.
  */
-export function collectColours(rootSelector, skipSelector) {
+export function collectColours(rootSelector, skipSelector, faceSelector) {
   const root = document.querySelector(rootSelector);
   if (!root) return [{ selector: rootSelector, prop: 'root', value: 'missing' }];
   const SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'text', 'tspan', 'use']);
@@ -137,7 +144,8 @@ export function collectColours(rootSelector, skipSelector) {
     if (!visible(el)) continue;
     const cs = getComputedStyle(el);
     const selector = name(el);
-    const add = (prop, value) => out.push({ selector, prop, value });
+    const isFace = !!faceSelector && el.closest(faceSelector) !== null;
+    const add = (prop, value) => out.push({ selector, prop, value, isFace });
     if (paintsText(el)) add('color', cs.color);
     add('background-color', cs.backgroundColor);
     for (const side of ['top', 'right', 'bottom', 'left']) {
@@ -154,12 +162,12 @@ export function collectColours(rootSelector, skipSelector) {
   return out;
 }
 
-/** The report lines `<surface> <selector> <colour>` of the collected entries whose colour is not in the palette, unique. */
-export function offendersOf(surfaceId, entries, palette) {
+/** The report lines `<surface> <selector> <colour>` of the collected entries whose colour is not in the palette (in a face: nor in `faces`), unique. */
+export function offendersOf(surfaceId, entries, palette, faces = new Set()) {
   const lines = new Set();
-  for (const { selector, value } of entries) {
+  for (const { selector, value, isFace } of entries) {
     const key = colourKey(value);
-    if (key !== null && !palette.has(key)) lines.add(`${surfaceId} ${selector} ${key}`);
+    if (key !== null && !palette.has(key) && !(isFace && faces.has(key))) lines.add(`${surfaceId} ${selector} ${key}`);
   }
   return [...lines];
 }
@@ -202,12 +210,17 @@ async function screenshot(page, root, file) {
 }
 
 async function run({ only, features, keep }) {
+  const { runnerImport } = await import('vite');
   const { SURFACES, initProjectRepo, lookEnv, seedState } = await import('./look-surfaces.mjs');
   const { ensureShots } = await import('./real-app.mjs');
   const { removeScratch } = await import('./app-env.mjs');
   const { connectPage, freePort, killTree, launchApp, waitExit } = await import('./tauri-app.mjs');
   const surfaces = pickSurfaces(SURFACES, only);
   const palette = paletteOf(parseTokens(readFileSync(TOKENS_CSS, 'utf8')));
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const load = async (file) => (await runnerImport(join(root, file), { configFile: false, logLevel: 'silent', root })).module;
+  const [{ facePalette }, { FACE_COLORS }] = await Promise.all([load('src/shared/agentFaces.ts'), load('src/renderer/src/theme/tokens.ts')]);
+  const faces = facesOf(FACE_COLORS, facePalette);
   const shots = join(ensureShots(), 'look');
   mkdirSync(shots, { recursive: true });
 
@@ -229,12 +242,13 @@ async function run({ only, features, keep }) {
       try {
         shown = await surface.open(page, ctx) ?? page;
         const skip = [...SKIP, ...GLOBAL_ALLOW, ...(surface.allow ?? [])].join(',');
-        const entries = await shown.evaluate(`(${collectColours.toString()})(${JSON.stringify(surface.root)}, ${JSON.stringify(skip)})`);
-        offenders.push(...offendersOf(surface.id, entries, palette));
+        const entries = await shown.evaluate(`(${collectColours.toString()})(${JSON.stringify(surface.root)}, ${JSON.stringify(skip)}, ${JSON.stringify(FACE)})`);
+        offenders.push(...offendersOf(surface.id, entries, palette, faces));
         if (surface.check) for (const line of await surface.check(shown)) offenders.push(`${surface.id} ${line}`);
         await screenshot(shown, surface.root, join(shots, `${surface.id}.png`));
       } catch (error) {
         offenders.push(`${surface.id} failed: ${error.message}`);
+        await screenshot(shown, 'body', join(shots, `${surface.id}-failed.png`)).catch(() => undefined);
       }
       if (surface.close) {
         try { await surface.close(page, ctx, shown); } catch (error) { offenders.push(`${surface.id} failed to close: ${error.message}`); }

@@ -166,8 +166,20 @@ export async function openApp(page) {
     for (const d of window.__mc.mcpDialogs.dialogQueue()) window.__mc.mcpDialogs.dropDialog(d.id);
     return true;
   })()`);
-  await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay');
+  await closeDetail(page);
+  await waitFor(page, `!document.querySelector(${js(tidStart('dialog-'))})`, 10000, 'no overlay').catch(async (error) => {
+    const left = await page.evaluate(`[...document.querySelectorAll(${js(tidStart('dialog-'))})].map((e) => e.dataset.testid).filter((id, i, all) => !all.some((other) => id !== other && id.startsWith(other + '-'))).join(', ')`);
+    throw new Error(`${error.message} (left: ${left})`);
+  });
   await settle(page);
+}
+
+/** Puts away what the right panel shows about one thing (a connection, a key, a host) with the panel's own button. */
+async function closeDetail(page) {
+  const detail = `document.querySelector(${js(tid('right-panel-detail'))})`;
+  if (!(await page.evaluate(`!!${detail}`))) return;
+  await page.evaluate(`((document.querySelector(${js(tid('right-panel-back'))}) ?? document.querySelector(${js(tid('right-panel-close'))})).click(), true)`);
+  await waitFor(page, `!${detail}`, 10000, 'the detail on the right put away');
 }
 
 /** Takes away the grids a surface added and brings the seeded one to the front (`openApp` waits for its cells). */
@@ -538,7 +550,8 @@ async function openSettings(page, section) {
 
 /**
  * Page-side checks shared by the Settings sections: the page on --surface-page, every card on --surface-card, fields and selects
- * on --surface-field, switches on the accent or the track, no 1.2.8 control left and no setting wider than its card.
+ * on --surface-field, switches on the accent or the track, no 1.2.8 control left, no setting wider than its card and the names of
+ * the settings of a card in one line. A row that is one button reaches into the padding of its card, never over its edge.
  */
 const checkSettings = (page, section) => page.evaluate(`(() => {
   ${TOKEN_PROBE}
@@ -555,7 +568,19 @@ const checkSettings = (page, section) => page.evaluate(`(() => {
   expectFill('[role="switch"][aria-checked="true"]', ['--accent']);
   expectFill('[role="switch"][aria-checked="false"]', ['--surface-track']);
   for (const el of root.querySelectorAll('[class~="btn"], [class~="setting-switch"], [class~="input"], [class~="textarea"]')) out.push('a 1.2.8 control: ' + (el.id || el.textContent.trim() || el.className));
-  for (const row of root.querySelectorAll('[data-settings-row^="${section}."]')) if (row.scrollWidth > row.clientWidth + 1) out.push(row.dataset.settingsRow + ' is wider than its card');
+  for (const row of root.querySelectorAll('[data-settings-row^="${section}."]')) {
+    const only = row.children.length === 1 && row.firstElementChild.matches('button') ? row.firstElementChild : null;
+    const card = row.closest(${js(tid('settings-card'))});
+    const isWide = only && card
+      ? only.getBoundingClientRect().right > card.getBoundingClientRect().right || only.getBoundingClientRect().left < card.getBoundingClientRect().left || only.scrollWidth > only.clientWidth + 1
+      : row.scrollWidth > row.clientWidth + 1;
+    if (isWide) out.push(row.dataset.settingsRow + ' is wider than its card');
+  }
+  for (const card of root.querySelectorAll(${js(tid('settings-card'))})) {
+    const names = [...card.querySelectorAll('.settings-rows > .setting-row > .setting-copy > label, .settings-rows > .setting-link .setting-link-title')].filter((el) => el.getClientRects().length > 0);
+    const lefts = names.map((el) => el.getBoundingClientRect().left);
+    if (Math.max(...lefts) - Math.min(...lefts) > 0.5) out.push('the names of the settings are not in one line: ' + names.map((el, i) => el.textContent + ' ' + lefts[i]).join(', '));
+  }
   return out;
 })()`);
 
@@ -850,8 +875,9 @@ export const SURFACES = [
   },
   {
     // Who needs the user above the projects (1.3.0): three agents in a grid that was never opened (so no CLI starts) ask, the group shows
-    // them with its count, which the tile of the rail has too. The waits exist only in this window's copy of the state; they go in last, after
-    // the tracking of waiting.ts has seen the change of the projects (it would drop marks of cells that do not wait).
+    // them with its count, which the tile of the rail has too. The grid is a real change of the state (the app sends its own state again
+    // after a change it did not make), taken back by `close`; the waits go in last, after the tracking of waiting.ts has seen the grid (it
+    // would drop marks of cells that do not wait).
     id: 'waiting',
     root: tid('sidebar'),
     allow: ['mask'],
@@ -861,7 +887,7 @@ export const SURFACES = [
         const store = window.__mc.useStore;
         const areas = [0, 1, 2].map((col) => ({ col, row: 0, colSpan: 1, rowSpan: 1 }));
         const asks = { id: 'look-asks', name: 'Agents', layout: { cols: 3, rows: 1, areas }, cells: ['Cleanup', 'Tests', 'Docs'].map((name, i) => ({ id: 'look-ask-' + i, name, profileId: 'look-claude' })) };
-        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false, projects: st.s.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs, asks] } : p)) } }));
+        store.getState().update((st) => ({ ...st, sidebarCollapsed: false, projects: st.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs.filter((t) => t.id !== 'look-asks'), asks] } : p)) }));
         store.getState().setUi({ sidebarView: 'projects' });
         return true;
       })()`);
@@ -878,6 +904,10 @@ export const SURFACES = [
       await waitFor(page, `document.querySelectorAll(${js(tidStart('need-cell-'))}).length === 3 && !!document.querySelector(${js(tid('rail-badge'))})`, 10000, 'three rows and the count');
       await settle(page);
       await sleep(200); // The row colours have a short transition.
+    },
+    async close(page) {
+      await onlyGrid(page);
+      await waitFor(page, `!document.querySelector(${js(tidStart('need-cell-'))})`, 10000, 'the agents that asked gone');
     },
     async check(page) {
       return page.evaluate(`(() => {
@@ -1495,10 +1525,11 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.5: the details of a host on the right. The colour swatch shows the user's colour.
+    // Plan 02 DS-6.5: the details of a host on the right. The colour swatch shows the user's colour, the preview of a terminal theme the
+    // colours of that theme.
     id: 'ssh-host-editor',
     root: tid('ssh-detail'),
-    allow: ['.color-swatch'],
+    allow: ['.color-swatch', '.ssh-theme-preview'],
     async open(page, ctx) {
       await openHosts(page, ctx);
       const tile = `document.querySelector(${js(tid(`ssh-tile-${SSH_HOSTS.web}`))})`;
@@ -1537,12 +1568,11 @@ export const SURFACES = [
       await settle(page);
       await sleep(200);
     },
-    async check(page) {
-      const out = await checkDialog(page, 'dialog-sftp-permissions', '');
-      // Close it: the next surface expects no open dialog.
+    check: (page) => checkDialog(page, 'dialog-sftp-permissions', ''),
+    // After the picture: the next surface expects no open dialog.
+    async close(page) {
       await page.evaluate(`(document.querySelector(${js(tid('dialog-sftp-permissions-cancel'))}).click(), true)`);
       await waitFor(page, `!document.querySelector(${js(tid('dialog-sftp-permissions'))})`, 10000, 'the permissions dialog closed');
-      return out;
     },
   },
   {
@@ -1675,11 +1705,11 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.8: the window that failed to draw: the state throws on a field that only the frame of the window reads, so its
-    // boundary (main.tsx) shows the fallback.
+    // Plan 02 DS-6.8: the window that failed to draw: the state throws on a field that the frame of the window reads itself (App.tsx; what
+    // a panel reads fails in the boundary of that panel), so its boundary (main.tsx) shows the fallback.
     id: 'window-fallback',
     root: tid('window-fallback'),
-    open: (page) => breakStore(page, `(s) => Object.defineProperty({ ...s }, 'sidebarCollapsed', { get() { throw new Error('look check: the window fails on purpose'); } })`, 'window-fallback'),
+    open: (page) => breakStore(page, `(s) => Object.defineProperty({ ...s }, 'sidebarWidth', { get() { throw new Error('look check: the window fails on purpose'); } })`, 'window-fallback'),
     check: (page) => page.evaluate(`(() => {
       const box = document.querySelector(${js(tid('window-fallback'))}).getBoundingClientRect();
       return Math.abs(box.height - innerHeight) > 1 || Math.abs(box.width - innerWidth) > 1 ? ['the fallback is ' + box.width + 'x' + box.height + ', not the whole window'] : [];

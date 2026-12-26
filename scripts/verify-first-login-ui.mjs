@@ -23,6 +23,7 @@ if (process.platform !== 'win32') throw new Error('Windows only (cmd fake CLI)')
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-first-login-shots');
 mkdirSync(shots, { recursive: true });
 const EMAIL = 'maksy@example.com';
+const CLI_VERSION = '2.1.99';
 const shoot = async (app, name) => {
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await sleep(300);
@@ -36,7 +37,7 @@ const FAKE_CLAUDE = [
   'set "CONF=%CLAUDE_CONFIG_DIR%\\.claude.json"',
   'if not defined CLAUDE_CONFIG_DIR set "DIR=%USERPROFILE%\\.claude"',
   'if not defined CLAUDE_CONFIG_DIR set "CONF=%USERPROFILE%\\.claude.json"',
-  'if "%1"=="--version" ( echo 2.1.99 ^(Claude Code^) & exit /b 0 )',
+  `if "%1"=="--version" ( echo ${CLI_VERSION} ^(Claude Code^) & exit /b 0 )`,
   'if not "%1"=="auth" exit /b 1',
   'if "%2"=="status" (',
   '  if exist "%DIR%\\.credentials.json" ( echo {"loggedIn":true,"email":"maksy@example.com","orgName":"Org"} ) else ( echo {"loggedIn":false} )',
@@ -72,9 +73,12 @@ async function launch(root, binDirs) {
   writeState(root, state);
   const probe = join(root, 'probe.ps1');
   writeFileSync(probe, '# empty profile for the CLI probe\r\n');
+  // The newest version is the one of the fake CLI: the real registry would make the page offer an update instead of "connected".
+  const versions = join(root, 'versions.json');
+  writeFileSync(versions, js({ claude: CLI_VERSION }));
   return launchApp(root, {
     PATH: [...binDirs, ...PATH].join(';'), Path: null,
-    MC_CLI_NO_REGISTRY: '1', MC_CLI_PROBE_PROFILE: probe,
+    MC_CLI_NO_REGISTRY: '1', MC_CLI_PROBE_PROFILE: probe, MC_PROVIDER_VERSIONS_FILE: versions,
     MC_USAGE_CLAUDE_URL: `http://127.0.0.1:${port}/usage`, MC_USAGE_CLAUDE_TOKEN_URL: `http://127.0.0.1:${port}/token`,
     MC_INSTALL_COMMAND_OVERRIDE: `copy /y "${join(root, 'fakesrc', 'claude.cmd')}" "${join(root, 'home', '.local', 'bin', 'claude.cmd')}"`,
     CLAUDE_CONFIG_DIR: null, CLAUDE_CODE_OAUTH_TOKEN: null, ANTHROPIC_API_KEY: null, CODEX_HOME: null,
