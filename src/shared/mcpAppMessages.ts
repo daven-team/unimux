@@ -76,7 +76,7 @@ export const mcpAppMessages = {
   'wyłączyć umiejętność {target}': ['turn off the skill {target}', 'den Skill {target} ausschalten', 'desactivar la habilidad {target}', 'désactiver la compétence {target}', 'desativar a habilidade {target}'],
   'usunąć umiejętność {target}': ['delete the skill {target}', 'den Skill {target} löschen', 'eliminar la habilidad {target}', 'supprimer la compétence {target}', 'eliminar a habilidade {target}'],
   // {state} is one of the two words below.
-  '{state} serwer narzędzi {target}': ['{state} the tool server {target}', 'den Werkzeugserver {target} {state}', '{state} el servidor de herramientas {target}', '{state} le serveur d’outils {target}', '{state} o servidor de ferramentas {target}'],
+  '{state} własne narzędzia {target}': ['{state} the custom tools {target}', 'die eigenen Werkzeuge {target} {state}', '{state} las herramientas propias {target}', '{state} les outils personnalisés {target}', '{state} as ferramentas próprias {target}'],
   'włączyć': ['turn on', 'einschalten', 'activar', 'activer', 'ativar'],
   'wyłączyć': ['turn off', 'ausschalten', 'desactivar', 'désactiver', 'desativar'],
   'zapisać agenta {target} ze zmianą uprawnień, dostawcy lub własnych narzędzi': ['save the agent {target} with a change of its permissions, provider or custom tools', 'den Agenten {target} mit geänderten Berechtigungen, Anbieter oder eigenen Werkzeugen speichern', 'guardar el agente {target} con un cambio de permisos, proveedor o herramientas propias', 'enregistrer l’agent {target} avec une modification des autorisations, du fournisseur ou des outils personnalisés', 'guardar o agente {target} com uma alteração de permissões, fornecedor ou ferramentas próprias'],

@@ -32,7 +32,7 @@ describe('what a cell says', () => {
     expect(said('working', { detail: { kind: 'tool', tool: 'Edit' } })).toEqual(['working', null]);
     expect(said('waiting', { detail: { kind: 'question' } })).toEqual(['ask', 'question']);
     expect(said('waiting', { detail: { kind: 'elicitation' } })).toEqual(['ask', 'question']);
-    expect(cellSays('waiting', { detail: { kind: 'permission', tool: 'Bash' } })).toMatchObject({ state: 'permission', what: 'Bash' });
+    expect(cellSays('waiting', { detail: { kind: 'permission', tool: 'Bash' } })).toMatchObject({ state: 'permission', tool: 'Bash' });
     expect(said('waiting', { failure: 'server_error', mark: { kind: 'error', since: 1 } })).toEqual(['error', 'failed']);
     expect(said('waiting', { failure: 'usage-limit' })).toEqual(['limit', 'limit']);
   });
@@ -71,7 +71,7 @@ describe('what a cell says', () => {
 
   it('believes the mark a cell was taken over with where its status says less', () => {
     const input = { kind: 'input' } as const;
-    expect(cellSays('waiting', { detail: input, mark: { kind: 'permission', tool: 'Bash', since: 1 } })).toMatchObject({ state: 'permission', what: 'Bash' });
+    expect(cellSays('waiting', { detail: input, mark: { kind: 'permission', tool: 'Bash', since: 1 } })).toMatchObject({ state: 'permission', tool: 'Bash' });
     expect(cellSays('waiting', { mark: { kind: 'interrupted', since: 1 } }).state).toBe('rest');
     expect(cellSays('waiting', { mark: { kind: 'limit', since: 1 } }).state).toBe('limit');
     // What the status does tell is newer than the mark.
@@ -81,7 +81,7 @@ describe('what a cell says', () => {
   });
 
   it('has the sentence behind the state for the tooltip', () => {
-    expect(cellDetail('working', { kind: 'tool', tool: 'Edit' }, undefined)).toEqual({ key: 'praca: {tool}', params: { tool: 'Edit' } });
+    expect(cellDetail('working', { kind: 'tool', tool: 'Edit' }, undefined)).toEqual({ key: 'praca: {tool}', params: { tool: { key: 'zmiana pliku' } } });
     expect(cellDetail('working', { kind: 'subagent', tool: 'Explore' }, undefined)).toEqual({ key: 'subagent: {name}', params: { name: 'Explore' } });
     expect(cellDetail('working', { kind: 'command' }, undefined)).toEqual({ key: 'polecenie działa' });
     expect(cellDetail('waiting', undefined, 'server_error')).toEqual({ key: 'błąd serwera' });

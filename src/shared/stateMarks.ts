@@ -3,7 +3,7 @@
  * (`waitState` for cells, `statusState` for chats), takes the mark from `markOf` and the word from `wordOf`, and draws the mark
  * from `MARK_PARTS`. No React and no styles, so the pages on the desktop use the same outlines.
  */
-import type { MessageKey, MessageParams } from './i18n';
+import type { AppText, MessageKey } from './i18n';
 
 export const APP_STATES = ['working', 'question', 'permission', 'missed', 'done', 'failed', 'limit', 'cutOff', 'rest'] as const;
 /** `missed`: nobody answered in time. `done`: finished and not read. `cutOff`: it waits for "Kontynuuj". `rest`: read, nothing to say. */
@@ -27,27 +27,47 @@ export function markOf(state: AppState, place: MarkPlace): MarkKind | 'count' | 
   return MARKS[state];
 }
 
-const COMMAND_TOOLS = ['Bash', 'PowerShell', 'shell', 'local_shell', 'exec_command'];
-const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'];
-const WEB_TOOLS = ['WebFetch', 'WebSearch'];
+const TOOLS_BY_WORD: readonly (readonly [MessageKey, readonly string[]])[] = [
+  ['polecenie', ['Bash', 'BashOutput', 'KillShell', 'PowerShell', 'shell', 'local_shell', 'exec_command']],
+  ['zmiana pliku', ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']],
+  ['odczyt pliku', ['Read', 'NotebookRead', 'Glob', 'Grep', 'LS']],
+  ['internet', ['WebFetch', 'WebSearch']],
+  ['plan działania', ['ExitPlanMode']],
+  ['umiejętność', ['Skill']],
+  ['inny agent', ['Task', 'Agent']],
+];
+const TOOL_WORDS = new Map(TOOLS_BY_WORD.flatMap(([key, tools]) => tools.map((tool) => [tool, key] as const)));
 
-/** What an agent asks for in people's words: a cell knows only the name of the tool, a chat the request itself. */
-function askWord(what: string): { key: MessageKey; params?: MessageParams } {
-  if (COMMAND_TOOLS.includes(what)) return { key: 'Czeka na zgodę: polecenie' };
-  if (EDIT_TOOLS.includes(what)) return { key: 'Czeka na zgodę: zmiana pliku' };
-  if (WEB_TOOLS.includes(what)) return { key: 'Czeka na zgodę: internet' };
-  if (what === 'Read') return { key: 'Czeka na zgodę: odczyt pliku' };
-  if (what === 'ExitPlanMode') return { key: 'Czeka na zgodę: plan' };
-  // `mcp__github__create_issue`: the last part says what it does.
-  return { key: 'Czeka na zgodę: {what}', params: { what: what.replace(/^mcp__.+?__/, '').replace(/_/g, (sign) => (what.startsWith('mcp__') ? ' ' : sign)) } };
+const serverText = (server: string): AppText => (server === 'unimux' ? { key: 'działanie w unimux' } : { key: 'narzędzie {name}', params: { name: server } });
+
+/** The tool of a terminal agent in people's words, from its name as `shortToolName` gives it (`Bash`, `github/create_issue`); null for one without words. */
+export function toolText(tool: string): AppText | null {
+  const key = TOOL_WORDS.get(tool);
+  if (key) return { key };
+  const server = /^([^/]+)\/./.exec(tool)?.[1];
+  return server === undefined ? null : serverText(server);
 }
 
-/** The word of a state; `what` is the request that waits, `time` when a limit ends. Null when there is nothing to say. */
-export function wordOf(state: AppState, { what, time }: { what?: string; time?: string } = {}): { key: MessageKey; params?: MessageParams } | null {
+/** What a chat asks for: its command, file or plan as it is, a tool alone (`WebFetch`, `github: create_issue`, see approval.rs) in people's words. */
+function requestText(what: string): string | AppText {
+  const key = TOOL_WORDS.get(what);
+  if (key) return { key };
+  const server = /^([\w.-]+): [\w.-]+$/.exec(what)?.[1];
+  return server === undefined ? what : serverText(server);
+}
+
+/** What an agent asks for: `tool` is all a terminal cell knows, `what` is the request of a chat. */
+export interface Asked { tool?: string; what?: string }
+
+const askedText = ({ tool, what }: Asked): string | AppText | null => (what ? requestText(what) : tool ? toolText(tool) : null);
+
+/** The word of a state, with the request that waits; `time`: when a limit ends. Null when there is nothing to say. */
+export function wordOf(state: AppState, { time, ...asked }: Asked & { time?: string } = {}): AppText | null {
+  const what = askedText(asked);
   switch (state) {
     case 'working': return { key: 'Pracuje' };
     case 'question': return { key: 'Ma pytanie' };
-    case 'permission': return what ? askWord(what) : { key: 'Czeka na zgodę' };
+    case 'permission': return what ? { key: 'Czeka na zgodę: {what}', params: { what } } : { key: 'Czeka na zgodę' };
     case 'missed': return what ? { key: 'Nie doczekał się zgody: {what}', params: { what } } : { key: 'Przerwane' };
     case 'done': return { key: 'Gotowe' };
     case 'failed': return { key: 'Błąd' };

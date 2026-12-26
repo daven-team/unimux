@@ -146,7 +146,7 @@ describe('the list across grids', () => {
 
 describe('texts of the list', () => {
   it('says what the cell waits for', () => {
-    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'Czeka na zgodę: polecenie' });
+    expect(waitText({ kind: 'permission', tool: 'Bash' })).toEqual({ key: 'Czeka na zgodę: {what}', params: { what: { key: 'polecenie' } } });
     // The words of a chat in the same state, whatever asks inside the cell.
     for (const kind of ['question', 'elicitation', 'input'] as const) expect(waitText({ kind }).key, kind).toBe('Ma pytanie');
     // As a chat says it.

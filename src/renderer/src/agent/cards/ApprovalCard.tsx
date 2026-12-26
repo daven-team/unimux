@@ -2,6 +2,7 @@
 import { useId, useMemo, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
+import { wordOf } from '../../../../shared/stateMarks';
 import { InputFields, LongText, type InputField } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
@@ -267,7 +268,9 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const isUnanswered = isLate || request.kind === 'question' && (request.questions?.length ?? 0) > 0 && (outcome.kind === 'deny' || outcome.kind === 'cancel');
   const what = request.app ? appOutcome(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
   if (outcome.by === 'timeout' && !isUnanswered) {
-    const missed = tr('Nie doczekał się zgody: {what}', { what });
+    // The words of its row in the list.
+    const word = wordOf('missed', { what })!;
+    const missed = tr(word.key, word.params);
     return <div className="chat-outcome"><span className="chat-outcome__what" title={missed}>{missed}</span></div>;
   }
   return (

@@ -23,7 +23,7 @@ function AgentRow({ team, agent: { cell, grid, name }, onOpen }: { team: Team; a
   if (stuck?.kind === 'never-started') doing = { word: downWord({ kind: 'never-started' }, tr), mark: 'error', isDown: true };
   // Only an exit code is an error: one that ended on /exit has the ring of its cell.
   else if (hasEnded) doing = code ? { word: downWord({ kind: 'ended', code }, tr), mark: 'error', isDown: true } : { word: tr('Agent zakończył działanie'), mark: 'exited' };
-  else doing = stoppedDoing(team.stoppedFor(cell.id) ?? TURN[status], { what: waits?.tool, error: waits?.error }, tr);
+  else doing = stoppedDoing(team.stoppedFor(cell.id) ?? TURN[status], { tool: waits?.tool, error: waits?.error }, tr);
   return (
     <Item testId={`team-agent-${cell.id}`} className="team-row" data-state={status} onClick={onOpen}
       media={<Mark team={team} cellId={cell.id} size={16} />} title={<span title={name}>{name}</span>} meta={<CellCost cell={cell} compact />}

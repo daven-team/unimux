@@ -120,7 +120,7 @@ describe('stuck tasks (1.1.4)', () => {
     expect(taskStuck(p, { open: false, archived: true, connected: false }, T0)).toEqual({ kind: 'closed', archived: true });
     expect(taskStuck(p, { ...running, runtime: 'needs_attention' }, T0), 'the status alone tells of no question').toBeNull();
     expect(taskStuck(p, { ...running, runtime: 'needs_attention', wait: { kind: 'question', since: 1 } }, T0)).toEqual({ kind: 'waiting', state: 'question' });
-    expect(taskStuck(p, { ...running, runtime: 'needs_attention', wait: { kind: 'permission', tool: 'Bash', since: 1 } }, T0)).toEqual({ kind: 'waiting', state: 'permission', what: 'Bash' });
+    expect(taskStuck(p, { ...running, runtime: 'needs_attention', wait: { kind: 'permission', tool: 'Bash', since: 1 } }, T0)).toEqual({ kind: 'waiting', state: 'permission', tool: 'Bash' });
     expect(taskStuck(p, running, T0 + 3_600_000)).toBeNull();
   });
   it('a chat that asks says for what, as in the list of chats', () => {

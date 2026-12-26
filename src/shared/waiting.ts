@@ -192,7 +192,7 @@ export function waitText(mark: WaitState): WaitText {
     case 'failed': return mark.code !== undefined ? { key: 'kod wyjścia {code}', params: { code: mark.code } } : wordOf('failed')!;
     // Outside this list who interrupted it knows.
     case 'interrupted': return wordOf('cutOff')!;
-    default: return wordOf(waitState(mark.kind), { what: mark.tool })!;
+    default: return wordOf(waitState(mark.kind), { tool: mark.tool })!;
   }
 }
 

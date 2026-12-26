@@ -186,7 +186,7 @@ pub const CONFIRM_SKILL_ENABLE: &str = "włączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DISABLE: &str = "wyłączyć umiejętność {target}";
 pub const CONFIRM_SKILL_DELETE: &str = "usunąć umiejętność {target}";
 /// `mcpServers enable` / `disable`; `{state}` is one of the two words below in the user's language.
-pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} serwer narzędzi {target}";
+pub const CONFIRM_MCP_SERVER_TOGGLE: &str = "{state} własne narzędzia {target}";
 pub const MCP_SERVER_ON: &str = "włączyć";
 pub const MCP_SERVER_OFF: &str = "wyłączyć";
 /// `agents create` / `update` that sets or raises the permission, adds MCP servers or changes the provider, and every change

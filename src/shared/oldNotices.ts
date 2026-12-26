@@ -15,23 +15,23 @@ const NEW_WORDS: Readonly<Record<string, MessageKey>> = {
   '{provider} nie pyta o zgodę: ten wątek działa z pełnym dostępem.':
     '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.',
   'Pominięto serwer MCP {name}: ta sama zmienna sekretna jest już używana.':
-    'Pominięto serwer narzędzi {name}: ta sama zmienna sekretna jest już używana.',
+    'Pominięto własne narzędzia {name}: ta sama zmienna sekretna jest już używana. Zmień jej nazwę w Ustawienia > Zaawansowane > Własne narzędzia.',
   'Pominięto serwer MCP {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.':
-    'Pominięto serwer narzędzi {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.',
+    'Pominięto własne narzędzia {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w Ustawienia > Zaawansowane > Własne narzędzia.',
   'Pominięto serwer MCP {name}: nie można teraz odczytać zapisanych sekretów.':
-    'Pominięto serwer narzędzi {name}: nie można teraz odczytać zapisanych sekretów.',
+    'Pominięto własne narzędzia {name}: nie można teraz odczytać zapisanych sekretów.',
   'Pominięto serwer MCP {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.':
-    'Pominięto serwer narzędzi {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.',
+    'Pominięto własne narzędzia {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.',
   'Pominięto serwer MCP {name}: powłoka komórki nie przekaże jego ustawień do Codexa.':
-    'Pominięto serwer narzędzi {name}: powłoka komórki nie przekaże jego ustawień do Codexa.',
+    'Pominięto własne narzędzia {name}: powłoka komórki nie przekaże ich ustawień do Codexa.',
   'Pominięto serwer MCP {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.':
-    'Pominięto serwer narzędzi {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.',
+    'Pominięto własne narzędzia {name}: zmienną {variable} ustawia już dostawca agenta. Zmień nazwę sekretu w Ustawienia > Zaawansowane > Własne narzędzia.',
   'Pominięto serwer MCP {name}: {provider} nie przyjmuje serwerów HTTP.':
-    'Pominięto serwer narzędzi {name}: {provider} nie przyjmuje serwerów HTTP.',
+    'Pominięto własne narzędzia {name}: {provider} nie przyjmuje serwerów HTTP.',
   'Pominięto serwer MCP {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.':
-    'Pominięto serwer narzędzi {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.',
+    'Pominięto własne narzędzia {name}: Codex nie wstawi sekretu ani zmiennej systemu do ich polecenia, argumentów, adresu ani zmiennych.',
   'Pominięto serwer MCP {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.':
-    'Pominięto serwer narzędzi {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.',
+    'Pominięto własne narzędzia {name}: wymienia je agent zapisany w projekcie, ale ich zakres tego nie obejmuje. Zmienisz go w Ustawienia > Zaawansowane > Własne narzędzia.',
   'Nie udało się usunąć worktree: {error}':
     'Nie udało się usunąć kopii plików: {error}',
   'Worktree {path} ma niezapisane lub niescalone zmiany, więc zostaje.':

@@ -5,6 +5,10 @@ export const islandMessages = {
   'Chce uruchomić polecenie': ['Wants to run a command', 'Möchte einen Befehl ausführen', 'Quiere ejecutar un comando', 'Veut exécuter une commande', 'Quer executar um comando'],
   'Chce zmienić pliki': ['Wants to change files', 'Möchte Dateien ändern', 'Quiere cambiar archivos', 'Veut modifier des fichiers', 'Quer alterar ficheiros'],
   'Chce użyć narzędzia: {name}': ['Wants to use a tool: {name}', 'Möchte ein Werkzeug nutzen: {name}', 'Quiere usar una herramienta: {name}', 'Veut utiliser un outil : {name}', 'Quer usar uma ferramenta: {name}'],
+  'Chce skorzystać z internetu': ['Wants to use the internet', 'Möchte das Internet nutzen', 'Quiere usar internet', 'Veut utiliser Internet', 'Quer usar a internet'],
+  'Chce odczytać pliki': ['Wants to read files', 'Möchte Dateien lesen', 'Quiere leer archivos', 'Veut lire des fichiers', 'Quer ler ficheiros'],
+  'Chce użyć umiejętności': ['Wants to use a skill', 'Möchte einen Skill nutzen', 'Quiere usar una habilidad', 'Veut utiliser une compétence', 'Quer usar uma habilidade'],
+  'Chce uruchomić innego agenta': ['Wants to start another agent', 'Möchte einen weiteren Agenten starten', 'Quiere iniciar otro agente', 'Veut lancer un autre agent', 'Quer iniciar outro agente'],
   'Chce zatwierdzenia planu': ['Wants its plan approved', 'Möchte, dass du den Plan freigibst', 'Quiere que apruebes el plan', 'Demande d’approuver le plan', 'Quer que aprove o plano'],
   'Chce więcej uprawnień': ['Wants more access', 'Möchte mehr Zugriff', 'Quiere más acceso', 'Demande plus d’accès', 'Quer mais acesso'],
   // How long a command may run, like "At most 10 min".

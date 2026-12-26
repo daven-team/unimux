@@ -177,7 +177,7 @@ pub fn for_session(
     let all = defs;
     let defs = user_mcp::select(&all, &query);
     for def in all.iter().filter(|def| def.enabled && named.contains(&def.name) && !defs.contains(def)) {
-        let key = "Pominięto serwer narzędzi {name}: wymienia go agent zapisany w projekcie, ale jego zakres tego nie obejmuje.";
+        let key = "Pominięto własne narzędzia {name}: wymienia je agent zapisany w projekcie, ale ich zakres tego nie obejmuje. Zmienisz go w Ustawienia > Zaawansowane > Własne narzędzia.";
         notice(key, &[("name", &def.name)]);
     }
     if defs.is_empty() {
@@ -189,20 +189,23 @@ pub fn for_session(
     for (name, why) in unreadable {
         match why {
             UnreadableSecret::Value(variable) => {
-                let key = "Pominięto serwer narzędzi {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w ustawieniach serwera.";
+                let key = "Pominięto własne narzędzia {name}: nie można odczytać sekretu {variable}. Wpisz go ponownie w Ustawienia > Zaawansowane > Własne narzędzia.";
                 notice(key, &[("name", &name), ("variable", &variable)]);
             }
             UnreadableSecret::Locked => {
-                let key = "Pominięto serwer narzędzi {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
+                let key = "Pominięto własne narzędzia {name}: unimux nie ma dostępu do magazynu kluczy systemu. Uruchom unimux ponownie i zezwól na dostęp.";
                 notice(key, &[("name", &name)]);
             }
             UnreadableSecret::Vault => {
-                notice("Pominięto serwer narzędzi {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
+                notice("Pominięto własne narzędzia {name}: nie można teraz odczytać zapisanych sekretów.", &[("name", &name)]);
             }
         }
     }
     for name in duplicates {
-        notice("Pominięto serwer narzędzi {name}: ta sama zmienna sekretna jest już używana.", &[("name", &name)]);
+        notice(
+            "Pominięto własne narzędzia {name}: ta sama zmienna sekretna jest już używana. Zmień jej nazwę w Ustawienia > Zaawansowane > Własne narzędzia.",
+            &[("name", &name)],
+        );
     }
     let (servers, skipped) = user_mcp::split_taken(servers, taken);
     for (name, variable) in skipped {
@@ -213,7 +216,7 @@ pub fn for_session(
     }
     let (servers, skipped) = user_mcp::split_for_codex(servers);
     for name in skipped {
-        let key = "Pominięto serwer narzędzi {name}: Codex nie wstawi sekretu ani zmiennej systemu do jego polecenia, argumentów, adresu ani zmiennych.";
+        let key = "Pominięto własne narzędzia {name}: Codex nie wstawi sekretu ani zmiennej systemu do ich polecenia, argumentów, adresu ani zmiennych.";
         notice(key, &[("name", &name)]);
     }
     servers

@@ -107,10 +107,9 @@ pub const APPROVE_PLAN: &str = "Zatwierdź plan";
 pub const ANSWER: &str = "Odpowiedz";
 pub const DENY: &str = "Odmów";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server and the `{variable}` of its secret.
-pub const MCP_SERVER_TAKEN: &str =
-    "Pominięto serwer narzędzi {name}: zmienną {variable} ustawia już dostawca agenta. Nazwij sekret serwera inaczej.";
+pub const MCP_SERVER_TAKEN: &str = "Pominięto własne narzędzia {name}: zmienną {variable} ustawia już dostawca agenta. Zmień nazwę sekretu w Ustawienia > Zaawansowane > Własne narzędzia.";
 /// In `src/shared/mcpServersMessages.ts`. `{name}` of the server, `{provider}`.
-pub const MCP_SERVER_HTTP: &str = "Pominięto serwer narzędzi {name}: {provider} nie przyjmuje serwerów HTTP.";
+pub const MCP_SERVER_HTTP: &str = "Pominięto własne narzędzia {name}: {provider} nie przyjmuje serwerów HTTP.";
 /// In `src/shared/agentDefMessages.ts`, and the next one. Also for the cells.
 pub const SKILLS_BESIDE_CODEX: &str =
     "Agent nie dostał listy swoich umiejętności, bo zastąpiłaby ona developer_instructions z konfiguracji Codexa.";

@@ -3,7 +3,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { errorPhrase } from '../../../shared/alerts';
 import { isClosedTask, type AgentTask } from '../../../shared/automation';
 import type { MessageKey } from '../../../shared/i18n';
-import { markOf, wordOf, type AppState } from '../../../shared/stateMarks';
+import { markOf, wordOf, type AppState, type Asked } from '../../../shared/stateMarks';
 import { openPrerequisites, stateSince, TASK_WORDS, type Stuck, type StuckAgent } from '../../../shared/teamPanel';
 import { waitAge } from '../../../shared/waiting';
 import { ProviderIcon } from '../components/ProviderIcons';
@@ -56,12 +56,12 @@ function stuckDoing(stuck: Stuck, task: AgentTask, team: Team): Doing {
   const { tr } = team;
   // The card of its agent says what is wrong; the task itself only stands.
   if (stuck.kind !== 'waiting') return { word: tr(task.status === 'in_progress' ? 'Przerwane' : TASK_WORDS[task.status].key), mark: null };
-  return stoppedDoing(stuck.state ?? 'question', { what: stuck.what, error: stuck.error }, tr);
+  return stoppedDoing(stuck.state ?? 'question', { tool: stuck.tool, what: stuck.what, error: stuck.error }, tr);
 }
 
 /** What an agent that stopped waits for, or how its turn ended: the same words on its tasks and in the list of the agents. */
-export function stoppedDoing(state: AppState, { what, error }: { what?: string; error?: string }, tr: Tr): Doing {
-  const word = wordOf(state, { what });
+export function stoppedDoing(state: AppState, { error, ...asked }: Asked & { error?: string }, tr: Tr): Doing {
+  const word = wordOf(state, asked);
   return { word: word ? tr(word.key, word.params) : '', mark: markOf(state, 'cell'), isDown: state === 'failed', hint: error ? tr(errorPhrase(error)) : undefined };
 }
 
