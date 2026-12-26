@@ -214,7 +214,7 @@ async fn two_threads_share_one_app_server() {
             "projects": { starts[0]["cwd"].as_str().unwrap(): { "trust_level": "trusted" } },
             "mcp_servers.unimux.url": "http://127.0.0.1:1/mcp",
             "mcp_servers.unimux.http_headers.Authorization": format!("Bearer {token}"),
-            "mcp_servers.unimux.tool_timeout_sec": 1860,
+            "mcp_servers.unimux.tool_timeout_sec": 3660,
         });
         assert_eq!(starts.iter().filter(|p| p["config"] == config).count(), 1);
         assert_eq!(h.fake_log().iter().filter(|l| l.to_string().contains(&token)).count(), 1);
@@ -619,7 +619,7 @@ async fn a_closed_thread_ends_its_turn_and_comes_back_with_its_new_grant() {
     h.say(&a, "/scenario stream-text\nx").await;
     assert_eq!(status(&h.until_turn_end(&a).await), &TurnStatus::Completed);
     assert_eq!(h.processes(), 2);
-    assert_eq!(h.params("thread/resume")[0]["config"]["mcp_servers.unimux.tool_timeout_sec"], 1860);
+    assert_eq!(h.params("thread/resume")[0]["config"]["mcp_servers.unimux.tool_timeout_sec"], 3660);
     h.svc.interrupt(&b).await.unwrap();
     assert_eq!(status(&h.until_turn_end(&b).await), &TurnStatus::Interrupted);
 }
