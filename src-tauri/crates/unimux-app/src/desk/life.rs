@@ -6,8 +6,8 @@
 //! dies is built again at most 3 times a minute.
 //!
 //! The pill of the control ([`IslandKind::Control`]) is stricter with itself: nobody uses the computer without it, so it waits
-//! for no quiet moment, lies over a full screen too, and a page that keeps dying gets another try every time it may.
-//! [`Life::is_control_up`] says whether the user can see it.
+//! for no quiet moment, and a page that keeps dying gets another try every time it may. A full screen hides it like the others:
+//! nobody could tell whether it shows over a game. [`Life::is_control_up`] says whether the user can see it.
 
 use serde_json::{Value, json};
 use unimux_platform::screen::Monitor;
@@ -514,7 +514,6 @@ impl Life {
         let (island_place, island_spot) = self.spotted(Kind::Island, now, sky, behaviour);
         let views = views(dock_spot, island_spot);
         self.count_view(views.island, now);
-        let is_control = self.is_control();
         let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
             let view = fitted(view, dock_spot.room.max(1));
             self.base = dock_base(Some(&view));
@@ -529,10 +528,8 @@ impl Life {
         let wanted = dock.is_some() || island.is_some() || views.waits;
         for (kind, on, sight) in [(Kind::Dock, behaviour.dock.on, dock), (Kind::Island, behaviour.island.on, island)] {
             let had = sight.is_some();
-            let is_control = is_control && kind == Kind::Island;
-            let sight = sight.filter(|s| {
-                !sky.away && (is_control || !place::full_screen(&s.place, s.shape.spot, sky.front.as_ref(), &sky.windows))
-            });
+            let sight =
+                sight.filter(|s| !sky.away && !place::full_screen(&s.place, s.shape.spot, sky.front.as_ref(), &sky.windows));
             // A program that leaves the full screen stays in front, so nothing says that it did.
             if had && sight.is_none() && on {
                 next.push(now + LOOK_MS);

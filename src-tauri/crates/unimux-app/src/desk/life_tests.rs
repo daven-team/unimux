@@ -537,15 +537,17 @@ fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
     }
 }
 
-/// Every other island makes room for a film; this one says that somebody uses the computer.
+/// So nobody uses the computer behind a film or a game.
 #[test]
-fn a_full_screen_hides_every_island_but_the_one_of_the_control() {
+fn over_a_full_screen_the_pill_of_the_control_is_not_up() {
     let mut lab = Lab::with_control();
     lab.sky = over(sky(), EVERYWHERE, true);
-    lab.say();
-    assert!(lab.is_up());
-    lab.views.island = Some(pill(IslandKind::Rest, ""));
     assert_eq!(lab.say(), ["hide desk-island"]);
+    assert!(!lab.is_up());
+    lab.sky = sky();
+    assert_eq!(lab.say(), ["show desk-island"]);
+    lab.draws();
+    assert!(lab.is_up());
 }
 
 #[test]
