@@ -336,12 +336,12 @@ fn real_presses_in_six_languages() {
                 _ => Press::Invoke,
             };
             let (root, is_dialog) = window(*place, *kind, name);
-            let around = Around { root: &root, title: "", is_dialog, is_whole: true };
+            let around = Around { root: &root, title: "", is_dialog, is_whole: true, beyond: super::Beyond::default() };
             if asks_first(&around, 9, press).is_some() != *wanted {
                 wrong.push(format!("{language}: {place:?} {kind:?} {name:?} should {}", if *wanted { "ask" } else { "go" }));
             }
             // What was not read may be anything.
-            let around = Around { root: &root, title: "", is_dialog, is_whole: false };
+            let around = Around { root: &root, title: "", is_dialog, is_whole: false, beyond: super::Beyond::default() };
             let is_filled_in = matches!(kind, Field | CheckBox | Radio | Tab);
             assert!(
                 is_filled_in || asks_first(&around, 9, press).is_some(),

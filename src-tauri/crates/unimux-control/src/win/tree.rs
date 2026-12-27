@@ -11,7 +11,9 @@ use windows::Win32::System::Variant::{VARIANT, VT_ARRAY, VT_I4, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface, Result as ComResult};
 
+use super::final_press::Beyond;
 use super::{Hwnd, Rect, program};
+use crate::helper::Numbers;
 use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
 use crate::policy::is_vault_address;
 use crate::text::{Kind, Node};
@@ -35,6 +37,8 @@ const MAX_NESTING: usize = 60;
 const MAX_LINE: usize = 4000;
 /// Documents read for one look.
 const MAX_DOCUMENTS: usize = 3;
+/// Elements out of sight that are read for a question.
+const MAX_BEYOND: i32 = 400;
 
 const E_NOT_ENABLED: i32 = UIA_E_ELEMENTNOTENABLED as i32;
 const E_GONE: i32 = UIA_E_ELEMENTNOTAVAILABLE as i32;
@@ -186,7 +190,13 @@ pub struct Reader {
     tree: IUIAutomationCacheRequest,
     one: IUIAutomationCacheRequest,
     values: IUIAutomationCacheRequest,
+    /// The facts and the value of an element out of sight.
+    beyond: IUIAutomationCacheRequest,
     visible: IUIAutomationCondition,
+    is_beyond: IUIAutomationCondition,
+    /// One out of sight that is chosen, and a part in sight that goes on out of sight.
+    is_chosen_beyond: IUIAutomationCondition,
+    goes_on: IUIAutomationCondition,
     has_value: IUIAutomationCondition,
     numbers: HashMap<Vec<i32>, u32>,
     /// The number given last.
@@ -203,6 +213,8 @@ struct Secrets {
     fields: HashSet<Vec<i32>>,
     /// By the window and the name of the field.
     names: HashSet<(Hwnd, String)>,
+    /// Fields an agent typed something into that may be a code. An earlier helper may have done that.
+    codes: HashSet<Vec<i32>>,
 }
 
 impl Secrets {
@@ -263,8 +275,8 @@ struct Building<'a> {
 
 impl Reader {
     /// On a thread of the multi-threaded apartment.
-    /// The numbers go on after `last`, the last one an earlier helper gave.
-    pub fn new(last: u32) -> ComResult<Self> {
+    /// The numbers go on after the `last` ones an earlier helper gave.
+    pub fn new(last: &Numbers) -> ComResult<Self> {
         // SAFETY: COM is started on this thread; every call is a plain method call on objects that live here.
         unsafe {
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
@@ -280,10 +292,15 @@ impl Reader {
             // The value of a password field is not even asked for.
             let open = uia.CreateAndCondition(&visible, &is(UIA_IsPasswordPropertyId, false)?)?;
             let has_value = uia.CreateAndCondition(&open, &is(UIA_IsValuePatternAvailablePropertyId, true)?)?;
-            let request = |scope: TreeScope, properties: &[UIA_PROPERTY_ID]| {
+            let is_away =
+                uia.CreateAndCondition(&is(UIA_IsControlElementPropertyId, true)?, &is(UIA_IsOffscreenPropertyId, true)?)?;
+            let is_beyond = uia.CreateAndCondition(&is_away, &is(UIA_IsPasswordPropertyId, false)?)?;
+            let is_chosen_beyond = uia.CreateAndCondition(&is_away, &is(UIA_SelectionItemIsSelectedPropertyId, true)?)?;
+            let goes_on = uia.CreateAndCondition(&visible, &is(UIA_ScrollVerticallyScrollablePropertyId, true)?)?;
+            let request = |scope: TreeScope, properties: &[UIA_PROPERTY_ID], filter: &IUIAutomationCondition| {
                 let request = uia.CreateCacheRequest()?;
                 request.SetTreeScope(scope)?;
-                request.SetTreeFilter(&visible)?;
+                request.SetTreeFilter(filter)?;
                 for property in properties {
                     request.AddProperty(*property)?;
                 }
@@ -315,17 +332,22 @@ impl Reader {
                 UIA_ExpandCollapseExpandCollapseStatePropertyId,
                 UIA_RangeValueValuePropertyId,
             ];
+            let with_value: Vec<_> = facts.into_iter().chain([UIA_ValueValuePropertyId]).collect();
             Ok(Self {
-                tree: request(TreeScope_Subtree, &facts)?,
-                one: request(TreeScope_Element, &facts)?,
-                values: request(TreeScope_Element, &[UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId])?,
+                tree: request(TreeScope_Subtree, &facts, &visible)?,
+                one: request(TreeScope_Element, &facts, &visible)?,
+                values: request(TreeScope_Element, &[UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId], &visible)?,
+                beyond: request(TreeScope_Element, &with_value, &uia.ControlViewCondition()?)?,
                 visible,
+                is_beyond,
+                is_chosen_beyond,
+                goes_on,
                 has_value,
                 uia,
                 numbers: HashMap::new(),
-                next: last,
+                next: last.element,
                 slow: HashMap::new(),
-                secrets: Secrets::default(),
+                secrets: Secrets { codes: last.codes.iter().cloned().collect(), ..Secrets::default() },
             })
         }
     }
@@ -442,6 +464,86 @@ impl Reader {
         });
     }
 
+    /// An agent types something into this element that may be a code.
+    pub fn takes_code(&mut self, number: u32) {
+        let key = self.numbers.iter().find(|(_, known)| **known == number).map(|(key, _)| key.clone());
+        self.secrets.codes.extend(key);
+    }
+
+    pub fn codes(&self) -> Vec<Vec<i32>> {
+        self.secrets.codes.iter().cloned().collect()
+    }
+
+    /// What belongs to a part of a window but is out of sight: the lines of a list that only scrolling shows. `is_part` as in
+    /// [`Self::read`].
+    pub fn beyond(&self, window: Hwnd, part: &Element, is_part: &mut dyn FnMut(u32) -> bool) -> Beyond {
+        let mut out = Beyond::default();
+        // SAFETY: plain calls on objects of this thread.
+        unsafe {
+            let found = part.com.FindAllBuildCache(TreeScope_Subtree, &self.is_beyond, &self.beyond);
+            let count = found.as_ref().ok().and_then(|found| found.Length().ok());
+            let (Ok(found), Some(count)) = (found, count) else {
+                return Beyond { is_whole: false, misses_chosen: true, ..out };
+            };
+            if count > MAX_BEYOND {
+                // No answer, but no error either: there is none.
+                let is_none = part.com.FindFirst(TreeScope_Subtree, &self.is_chosen_beyond).is_err_and(|e| e.code().is_ok());
+                return Beyond { is_whole: false, misses_chosen: !is_none, ..out };
+            }
+            for at in 0..count {
+                let Ok(com) = found.GetElement(at) else {
+                    out.is_whole = false;
+                    continue;
+                };
+                let key = runtime_id(&com);
+                let element = facts(com, 0, 0);
+                if element.pid != part.pid && !is_part(element.pid) {
+                    out.is_whole = false;
+                    continue;
+                }
+                let com = &element.com;
+                let value = com.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok();
+                let value = value.and_then(|value| BSTR::try_from(&value).ok()).map(|value| value.to_string());
+                if element.kind == Kind::Document && !element.is_box {
+                    // A page in the page. What is in it cannot be told apart from the rest.
+                    if value.is_some_and(|address| is_vault_address(&address)) {
+                        return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
+                    }
+                    continue;
+                }
+                let is_password = element.is_secret || self.secrets.has(window, &key, &element);
+                let value = value.filter(|value| !is_password && !value.is_empty() && *value != element.name);
+                out.nodes.push(Node {
+                    kind: element.kind,
+                    name: element.name.clone(),
+                    id: element.id.clone(),
+                    help: element.help.clone(),
+                    value,
+                    is_box: element.is_box,
+                    is_password,
+                    is_code: self.secrets.codes.contains(&key),
+                    is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
+                    is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
+                    ..Node::default()
+                });
+            }
+            out.nodes.iter_mut().filter(|node| node.is_secret()).for_each(|node| node.value = None);
+            // A list that makes its lines only when they come into sight has none of them, or a few.
+            match part.com.FindAllBuildCache(TreeScope_Subtree, &self.goes_on, &self.one) {
+                Ok(lists) => {
+                    for at in 0..lists.Length().unwrap_or(0) {
+                        let Ok(list) = lists.GetElement(at) else { continue };
+                        let is_made_late = list.GetCurrentPattern(UIA_ItemContainerPatternId).is_ok();
+                        let is_text = facts(list, 0, 0).kind.takes_text();
+                        out.is_whole &= is_text || !is_made_late && !out.nodes.is_empty();
+                    }
+                }
+                Err(_) => out.is_whole = false,
+            }
+        }
+        out
+    }
+
     /// The element as it is this moment.
     pub fn refresh(&self, element: &Element) -> Result<Element, ControlError> {
         // SAFETY: a plain call on an object of this thread.
@@ -528,7 +630,8 @@ impl Building<'_> {
                 return None;
             }
         }
-        if element.is_secret {
+        let is_code = self.secrets.codes.contains(&key);
+        if element.is_secret || is_code {
             self.hide(element.rect);
         }
         self.keys.insert(key, number);
@@ -545,6 +648,7 @@ impl Building<'_> {
             visible: None,
             is_box: element.is_box,
             is_password: was_password,
+            is_code,
             is_enabled: element.is_enabled,
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),

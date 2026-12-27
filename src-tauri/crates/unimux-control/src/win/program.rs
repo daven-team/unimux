@@ -10,7 +10,7 @@ use windows::Win32::Security::{
     TokenElevationType, TokenElevationTypeFull, TokenIntegrityLevel,
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
+use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, GetPackageFamilyName};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -152,6 +152,7 @@ impl Programs {
         if let Some(process) = &process {
             facts.path = process.path();
             facts.package = process.package();
+            facts.app = facts.package.as_ref().and_then(|_| process.app());
             // Rights nobody may ask about are more rights than ours.
             facts.is_elevated = rights(process.0).is_none_or(|rights| rights.is_full || rights.level > self.own_rights);
             facts.process = Some((pid, started_at(pid).unwrap_or(0)));
@@ -164,8 +165,9 @@ impl Programs {
         self.known(0, Facts { path: Some(path.to_string()), ..Facts::default() })
     }
 
-    /// An app of the Store that may not run yet, by its package.
-    pub fn of_package(&mut self, package: &str, name: &str) -> Known {
+    /// An app of the Store that may not run yet, by its id (`Family!App`): the one it has while it runs.
+    pub fn of_app(&mut self, id: &str, name: &str) -> Known {
+        let package = id.split('!').next().unwrap_or(id);
         // The real path has the version in it, and the package says as much.
         let path = format!("{}.exe", package.split('_').next().unwrap_or(package));
         self.known(
@@ -173,6 +175,7 @@ impl Programs {
             Facts {
                 path: Some(path),
                 package: Some(package.to_string()),
+                app: Some(id.to_string()),
                 description: Some(name.to_string()),
                 ..Facts::default()
             },
@@ -226,9 +229,20 @@ impl Process {
     fn package(&self) -> Option<String> {
         let mut buffer = [0u16; 256];
         let mut length = buffer.len() as u32;
-        // SAFETY: as above; the length counts the zero at the end.
+        // SAFETY: as in `path`; the length counts the zero at the end.
         unsafe { GetPackageFamilyName(self.0, &mut length, Some(PWSTR(buffer.as_mut_ptr()))) }.ok().ok()?;
         Some(String::from_utf16_lossy(&buffer[..(length as usize).saturating_sub(1)])).filter(|name| !name.is_empty())
+    }
+}
+
+impl Process {
+    /// The app of the package that runs in it.
+    fn app(&self) -> Option<String> {
+        let mut buffer = [0u16; 512];
+        let mut length = buffer.len() as u32;
+        // SAFETY: as in `path`; the length counts the zero at the end.
+        unsafe { GetApplicationUserModelId(self.0, &mut length, Some(PWSTR(buffer.as_mut_ptr()))) }.ok().ok()?;
+        Some(String::from_utf16_lossy(&buffer[..(length as usize).saturating_sub(1)])).filter(|id| id.contains('!'))
     }
 }
 

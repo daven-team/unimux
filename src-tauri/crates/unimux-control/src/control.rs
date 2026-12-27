@@ -31,8 +31,14 @@ pub enum Question {
         file: Option<String>,
         /// The folder of the program, when it is none where programs are installed for everybody.
         folder: Option<String>,
-        /// The entry of the Start menu, or the title of the window of a program that only runs others (`python.exe`).
+        /// The entry of the Start menu, when it has another name.
         detail: Option<String>,
+        /// The title of the window of a program that only runs others (`python.exe`).
+        window: Option<String>,
+        /// The entry does more than to start the program: its name, and what the user is asked about it. One yes is for both.
+        entry: Option<(String, About)>,
+        /// What tells it from others is not whole here: the app offers no yes.
+        is_cut: bool,
     },
     /// A press, or a text, that sends, pays, buys, transfers, deletes, publishes, signs or agrees. Asked every time. `button`
     /// is the name as it is drawn; with [`About::is_cut`] the app offers no yes.
@@ -267,7 +273,9 @@ fn may_have_happened(step: Step, why: ControlError) -> ControlError {
         | ControlError::NoAnswer => None,
         why => Some(why),
     };
-    ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, ..step }), why: why.map(Box::new) }
+    // Which field it went into was never told, so it may be one for a code.
+    let may_be_secret = step.may_be_secret || step.kind == StepKind::Typed;
+    ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, may_be_secret, ..step }), why: why.map(Box::new) }
 }
 
 impl Drop for Inner {
@@ -336,8 +344,10 @@ impl Inner {
         let asked = self.consent(actor, &found, (wanted, open), ask, ticket).await?;
         self.enter(actor, &found, ticket)?;
         // The control follows the question at once: in between nothing ended.
-        if let Some(asked) = asked {
+        let mut agreed = None;
+        if let Some((asked, start)) = asked {
             asked.forget();
+            agreed = start;
         }
 
         let limit = match &action {
@@ -349,7 +359,7 @@ impl Inner {
         let watched = step.clone().map(|step| (sent, step));
         let act =
             |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
-        let mut reply = self.call(act(None), limit, watched.clone()).await;
+        let mut reply = self.call(act(agreed), limit, watched.clone()).await;
         let mut count = 0;
         while let Ok(Reply::Final(wanted)) = reply {
             let Wanted { button, about, asks, digest } = *wanted;
@@ -407,7 +417,8 @@ impl Inner {
         Ok(Outcome { text, picture: None, step: Step::new(StepKind::Programs, None) })
     }
 
-    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it go.
+    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it
+    /// go. With it comes what the user agreed to about the entry of the Start menu, which was asked in the same question.
     async fn consent<'a>(
         &'a self,
         actor: &'a Actor,
@@ -415,7 +426,7 @@ impl Inner {
         (wanted, starts): (Use, bool),
         ask: &dyn Ask,
         ticket: Ticket,
-    ) -> Result<Option<Asked<'a>>, ControlError> {
+    ) -> Result<Option<(Asked<'a>, Option<String>)>, ControlError> {
         let refused = || ControlError::Refused { program: found.name.clone() };
         {
             let mut session = self.session.lock();
@@ -436,12 +447,19 @@ impl Inner {
             file: found.file.clone(),
             folder: found.folder.clone(),
             detail: found.detail.clone(),
+            window: found.window.clone(),
+            entry: found.starts.as_ref().map(|entry| (entry.button.clone(), entry.about.clone())),
+            is_cut: found.is_cut,
         };
+        let is_cut = found.is_cut || found.starts.as_ref().is_some_and(|entry| entry.about.is_cut);
         let asked = self.asks(actor, &found.name, ticket);
         match ask.ask(actor, question).await {
+            // Nobody agrees to what is not shown whole.
+            Said::Yes if is_cut => Err(ControlError::NoAnswer),
             Said::Yes => {
                 let is_allowed = self.session.lock().allow(&actor.id, &found.key, wanted, ticket, Instant::now());
-                if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
+                let start = found.starts.as_ref().map(|entry| entry.digest.clone());
+                if is_allowed { Ok(Some((asked, start))) } else { Err(ControlError::Cancelled) }
             }
             Said::No => {
                 self.session.lock().refuse(&actor.id, &found.key);
@@ -511,7 +529,7 @@ impl Inner {
             if let Some(link) = link.as_ref().filter(|link| !link.is_dead()) {
                 return Ok(link.clone());
             }
-            let numbers = *self.numbers.lock();
+            let numbers = self.numbers.lock().clone();
             let start = Start { scope: self.options.scope.clone(), app: std::process::id(), numbers };
             let new = Link::start(&self.options.program, &self.options.args, start, self.numbers.clone())?;
             link.insert(Arc::new(new)).clone()

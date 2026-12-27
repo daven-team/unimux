@@ -60,7 +60,7 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
                 Some(path) if path.to_lowercase().ends_with(".exe") => programs.of_file(&path),
                 Some(_) => return None,
                 // An app of the Store: `Family!App`.
-                None => programs.of_package(id.split_once('!')?.0, &name),
+                None => programs.of_app(Some(&id).filter(|id| id.contains('!'))?, &name),
             };
             Some(Installed { name, program, orders, start: How::Menu(id) })
         })

@@ -187,6 +187,8 @@ pub struct ConfirmText {
     pub input: Value,
     /// The `text` of `input` would be typed into a program: a chat shows all of it in the question and keeps it masked and cut.
     pub is_typed: bool,
+    /// A code may stand in the question: it is shown, and nothing of its words is written down.
+    pub may_be_secret: bool,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -222,6 +224,7 @@ impl ConfirmText {
             prompt: None,
             input: Value::Null,
             is_typed: false,
+            may_be_secret: false,
             pinned: Value::Null,
             asked_by_run: false,
             about: None,

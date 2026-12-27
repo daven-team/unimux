@@ -17,6 +17,8 @@ pub struct Around<'a> {
     pub is_dialog: bool,
     /// Everything in it was read, and nothing in it is hidden from the agent.
     pub is_whole: bool,
+    /// What is out of sight in [`Self::scope`]. It is read only for a question.
+    pub beyond: Beyond,
 }
 
 impl Around<'_> {
@@ -25,41 +27,84 @@ impl Around<'_> {
         if self.is_dialog { way.first().copied() } else { way.iter().find(|node| node.is_dialog).copied() }
     }
 
-    /// What the user reads before a yes: everything in the question the element stands in. Without one it is what stands in
-    /// the part of the window around it, or else the text right above it.
-    pub fn shown(&self, way: &[&Node], why: &Why) -> Vec<String> {
-        let mut out = Vec::new();
+    /// The part of the window a press belongs to: the question it stands in, or its page, or all of it.
+    pub fn scope<'n>(&'n self, way: &[&'n Node]) -> &'n Node {
+        let page = way.iter().find(|node| node.kind == Kind::Document).copied();
+        self.question_of(way).or(page).unwrap_or(self.root)
+    }
+
+    /// What the user reads before a yes: everything in the question the element stands in, also what only scrolling shows.
+    /// Without a question it is what stands around the element, and then what the window says the step may be about: the chosen
+    /// lines, the ticked boxes, the filled fields, money and addresses. A small window is told whole.
+    pub fn shown(&self, way: &[&Node], why: &Why) -> Told {
+        let mut out = Told::default();
         let Some(element) = way.last() else { return out };
         let inside = texts_in(element);
         let own = inside.iter().filter(|text| !policy::is_wordless(&element.name) && !element.name.contains(**text));
         if let Some(question) = self.question_of(way) {
             write_all(question, element.number, &mut out);
+            self.beyond.nodes.iter().for_each(|node| write_line(node, &mut out));
+            out.is_cut |= !self.beyond.is_whole;
         } else {
-            let holders = way.iter().rev().skip(1).take_while(|node| !matches!(node.kind, Kind::Document | Kind::Window));
-            let mut told = holders.map(|holder| {
-                let mut out = Vec::new();
-                write_told(holder, element.number, &mut out);
-                out
-            });
-            let around = told.find(|told| told.iter().any(|text| !policy::is_wordless(text)));
-            out.extend(around.unwrap_or_else(|| {
-                let mut above = None;
-                text_above(self.root, element.number, &mut above);
-                above.map(String::from).into_iter().collect()
-            }));
+            out = self.around(way, element);
             // One of them made it ask, and the others are about it just as well.
             if matches!(why, Why::Text(_)) {
-                all_told(self.root, &policy::asks_final, &mut out);
+                all_told(self.root, &policy::asks_final, &mut out.texts);
             }
         }
-        out.extend(own.map(|text| (*text).to_string()));
+        out.texts.extend(own.map(|text| (*text).to_string()));
         if let Why::Text(text) = why
-            && !out.iter().any(|told| told.contains(text.as_str()))
+            && !out.texts.iter().any(|told| told.contains(text.as_str()))
         {
-            out.push(text.clone());
+            out.texts.push(text.clone());
         }
         let mut seen = std::collections::HashSet::new();
-        out.retain(|text| !text.trim().is_empty() && seen.insert(text.clone()));
+        out.texts.retain(|text| !text.trim().is_empty() && seen.insert(text.clone()));
+        out
+    }
+
+    /// What the window tells about a press that no question stands around.
+    fn around(&self, way: &[&Node], element: &Node) -> Told {
+        let all = Part::of(self.scope(way), element.number);
+        let mut out = Told { is_cut: self.beyond.misses_chosen, ..Told::default() };
+        let is_in_line = way.iter().rev().skip(1).any(|node| is_record(node.kind));
+        let near = if is_in_line {
+            // The line says it.
+            Part::default()
+        } else {
+            let holders = way.iter().rev().skip(1).take_while(|node| !matches!(node.kind, Kind::Document | Kind::Window));
+            let mut told = holders.map(|holder| Part::of(holder, element.number));
+            told.find(|part| part.lines.iter().any(|line| !policy::is_wordless(&line.text))).unwrap_or_else(|| {
+                let mut above = None;
+                text_above(self.root, element.number, &mut above);
+                let line = above.map(|text| Line { text: text.into(), ..Line::default() });
+                Part { lines: line.into_iter().collect() }
+            })
+        };
+        let mut beyond = Part::default();
+        self.beyond.nodes.iter().for_each(|node| beyond.add(node, element.number, false));
+        beyond.lines.retain(|line| line.says != Says::Nothing);
+        let is_small = !is_in_line && all.is_small();
+        let is_near_small = near.is_small();
+        let mut has_object = is_in_line || is_record(element.kind);
+        let near = near.lines.into_iter().map(|line| (line, is_near_small));
+        for (line, is_told) in near.chain(all.lines.into_iter().chain(beyond.lines).map(|line| (line, is_small))) {
+            let is_other_line = is_in_line && line.says == Says::Listed;
+            has_object |= matches!(line.says, Says::Object | Says::Listed | Says::Text);
+            if is_other_line || line.says == Says::Nothing && !is_told {
+                out.is_unsure |= !is_in_line;
+                continue;
+            }
+            out.is_cut |= line.is_cut;
+            out.may_be_secret |= line.may_be_secret;
+            if line.says == Says::Text && line.text.chars().count() > MAX_BODY {
+                out.is_unsure = true;
+                out.texts.push(line.text.chars().take(MAX_BODY).chain("...".chars()).collect());
+            } else {
+                out.texts.push(line.text);
+            }
+        }
+        out.is_unsure |= !has_object || !self.beyond.is_whole;
         out
     }
 
@@ -97,8 +142,147 @@ impl Around<'_> {
     }
 }
 
+/// What stands in the question for the user.
+#[derive(Default)]
+pub struct Told {
+    pub texts: Vec<String>,
+    /// A part of it cannot be told.
+    pub is_cut: bool,
+    /// The window may be about more than this, or does not say what the step is about.
+    pub is_unsure: bool,
+    /// A code may stand in it.
+    pub may_be_secret: bool,
+}
+
+/// What belongs to a part of a window but is out of sight.
+pub struct Beyond {
+    pub nodes: Vec<Node>,
+    /// Nothing more is known to be there.
+    pub is_whole: bool,
+    /// A chosen line may be among what was not read.
+    pub misses_chosen: bool,
+}
+
+impl Default for Beyond {
+    fn default() -> Self {
+        Self { nodes: Vec::new(), is_whole: true, misses_chosen: false }
+    }
+}
+
+/// A window that is told whole: that much a user reads.
+const MAX_SMALL: usize = 1500;
+const MAX_SMALL_LINES: usize = 25;
+/// The beginning of a long text that is written in the window.
+const MAX_BODY: usize = 300;
+
+/// What a line of a window is for the step.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Says {
+    #[default]
+    Nothing,
+    /// A ticked box, a choice: how it is done.
+    Way,
+    /// A chosen line, a filled field, money, an address: what it is done with.
+    Object,
+    /// The same in a line of a list that is not chosen.
+    Listed,
+    /// A long text somebody wrote.
+    Text,
+}
+
+#[derive(Default)]
+struct Line {
+    text: String,
+    says: Says,
+    is_cut: bool,
+    may_be_secret: bool,
+}
+
+/// What a part of a window tells beside the element: no other buttons, and of its lists what is chosen.
+#[derive(Default)]
+struct Part {
+    lines: Vec<Line>,
+}
+
+impl Part {
+    fn of(node: &Node, element: u32) -> Self {
+        let mut out = Self::default();
+        out.add(node, element, false);
+        out
+    }
+
+    fn is_small(&self) -> bool {
+        let length: usize = self.lines.iter().map(|line| line.text.chars().count()).sum();
+        self.lines.len() <= MAX_SMALL_LINES && length <= MAX_SMALL
+    }
+
+    fn write(&mut self, node: &Node, says: Says) {
+        let mut told = Told::default();
+        write_line(node, &mut told);
+        let (is_cut, may_be_secret) = (told.is_cut, told.may_be_secret);
+        self.lines.extend(told.texts.into_iter().map(|text| Line { text, says, is_cut, may_be_secret }));
+    }
+
+    fn add(&mut self, node: &Node, element: u32, is_in_line: bool) {
+        use Kind::*;
+        if node.number == element && element != 0 || matches!(node.kind, Button | Link | MenuItem | Scenery | Progress | TitleBar)
+        {
+            return;
+        }
+        let is_filled = node.value.as_ref().is_some_and(|value| !value.trim().is_empty());
+        if is_record(node.kind) {
+            let text = texts_of_line(node).join(", ");
+            if policy::is_wordless(&text) {
+                // Nobody can say which one it is.
+            } else if node.is_selected || has_tick(node) {
+                let says = if node.kind == TreeItem { Says::Way } else { Says::Object };
+                self.lines.push(Line { text: format!("> {text}"), says, ..Line::default() });
+            } else if policy::is_object(&text) {
+                self.lines.push(Line { text, says: Says::Listed, ..Line::default() });
+            }
+            node.children.iter().for_each(|child| self.add(child, element, true));
+            return;
+        }
+        match node.kind {
+            // The name of a page is the title, and its address is no text.
+            Document if !node.is_box && !node.children.is_empty() => {}
+            Document => self.write(node, Says::Text),
+            Field | Slider if node.is_secret() || is_filled => {
+                let is_search = only_looks(&node.name);
+                self.write(node, if is_search || node.kind == Slider { Says::Way } else { Says::Object });
+            }
+            Choice => {
+                self.write(node, Says::Way);
+                // What is chosen in it is its value.
+                if is_filled {
+                    return;
+                }
+            }
+            // In a line it is the tick of the line.
+            CheckBox | Radio if is_in_line && policy::is_wordless(&node.name) => {}
+            CheckBox | Radio if node.is_on == Some(true) || node.is_selected => self.write(node, Says::Way),
+            _ if !is_in_line && told(node, false).any(|text| !policy::is_wordless(text)) => {
+                let is_object = told(node, false).any(policy::is_object);
+                self.write(node, if is_object { Says::Object } else { Says::Nothing });
+            }
+            _ => {}
+        }
+        node.children.iter().for_each(|child| self.add(child, element, is_in_line));
+    }
+}
+
+fn is_record(kind: Kind) -> bool {
+    matches!(kind, Kind::Item | Kind::Row | Kind::TreeItem)
+}
+
+/// Whether the box of a line is ticked. A line in it has its own.
+fn has_tick(node: &Node) -> bool {
+    let is_on = |node: &Node| node.kind == Kind::CheckBox && node.is_on == Some(true);
+    node.is_on == Some(true) || node.children.iter().any(|child| is_on(child) || !is_record(child.kind) && has_tick(child))
+}
+
 /// A line of a question as the user reads it: a box with its tick, a field with what is in it, a button in brackets.
-fn write_line(node: &Node, out: &mut Vec<String>) {
+fn write_line(node: &Node, out: &mut Told) {
     use Kind::*;
     let name = node.name.trim();
     let value = match &node.value {
@@ -114,13 +298,19 @@ fn write_line(node: &Node, out: &mut Vec<String>) {
         (_, None) if node.is_selected => format!("> {name}"),
         (_, None) => name.into(),
     };
+    // The dots of a field for passwords are all the user sees too. A field that is hidden for its name stands there open, and
+    // nobody agrees to what is kept from him.
+    out.is_cut |= node.is_secret() && !node.is_password;
+    let is_field = matches!(node.kind, Field | Choice) || node.is_box;
+    let is_filled = value.is_some_and(|value| !value.trim().is_empty());
+    out.may_be_secret |= is_filled && (node.is_code || is_field && policy::may_be_secret_field(name, &node.id));
     if !policy::is_wordless(&line) {
-        out.push(line);
+        out.texts.push(line);
     }
 }
 
 /// Everything that stands in a question but the element itself.
-fn write_all(node: &Node, element: u32, out: &mut Vec<String>) {
+fn write_all(node: &Node, element: u32, out: &mut Told) {
     if matches!(node.kind, Kind::Scenery | Kind::Progress | Kind::TitleBar) {
         return;
     }
@@ -128,19 +318,6 @@ fn write_all(node: &Node, element: u32, out: &mut Vec<String>) {
         write_line(node, out);
         node.children.iter().for_each(|child| write_all(child, element, out));
     }
-}
-
-/// What a part of a window tells beside the element: no other buttons, and of its lists what is chosen.
-fn write_told(node: &Node, element: u32, out: &mut Vec<String>) {
-    let is_press = matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem);
-    if node.number == element || is_press {
-        return;
-    }
-    let is_filled = matches!(node.kind, Kind::Field | Kind::Slider) && node.value.as_ref().is_some_and(|value| !value.is_empty());
-    if is_filled || told(node, false).any(|text| !policy::is_wordless(text)) {
-        write_line(node, out);
-    }
-    node.children.iter().for_each(|child| write_told(child, element, out));
 }
 
 /// Every text of a window that tells `what`.
@@ -407,6 +584,10 @@ pub fn asks_first(around: &Around, number: u32, press: Press) -> Option<Why> {
     if !is_bin && let Some(why) = says_final(element, &inside, &parts, &is_final) {
         return Some(why);
     }
+    // One page on in a browser, and somebody's mail to somebody else.
+    if policy::is_forward(said) && around.told(&policy::is_about_message).is_some() {
+        return Some(Why::Name);
+    }
     if kind == Kind::Link && policy::is_amount(said) {
         return Some(Why::Name);
     }
@@ -562,16 +743,31 @@ pub fn is_reveal(element: &Node) -> bool {
 
 /// The line of a list an element stands in, as one text.
 pub fn row_of(way: &[&Node]) -> Option<String> {
-    let line = way.iter().rev().skip(1).find(|node| matches!(node.kind, Kind::Item | Kind::Row | Kind::TreeItem))?;
+    let line = way.iter().rev().skip(1).find(|node| is_record(node.kind))?;
+    Some(texts_of_line(line).join(", ")).filter(|text| !text.is_empty())
+}
+
+/// The texts of a line of a list, each one once.
+pub fn texts_of_line(line: &Node) -> Vec<&str> {
     let mut texts = vec![line.name.as_str()];
-    texts.extend(texts_in(line));
+    let mut parts = Vec::new();
+    parts_of_line(line, &mut parts);
+    texts.extend(texts_of(&parts));
     let mut seen: Vec<&str> = Vec::new();
     for text in texts.into_iter().filter(|text| !policy::is_wordless(text)) {
         if !seen.iter().any(|known| known.contains(text)) {
             seen.push(text);
         }
     }
-    Some(seen.join(", ")).filter(|text| !text.is_empty())
+    seen
+}
+
+/// Everything in a line of a list but the lines in it: a branch of a tree holds the others.
+fn parts_of_line<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
+    for child in node.children.iter().filter(|child| !is_record(child.kind)) {
+        out.push(child);
+        parts_of_line(child, out);
+    }
 }
 
 /// A clock or the time of a film: it goes on while the user thinks, and nothing is about it.
@@ -608,6 +804,8 @@ pub fn digest(around: &Around, number: u32, act: &str) -> String {
         all(&mut hash, element);
     }
     all(&mut hash, around.question_of(&way).unwrap_or(around.root));
+    around.beyond.nodes.iter().for_each(|node| all(&mut hash, node));
+    hash.update([u8::from(around.beyond.is_whole), u8::from(around.beyond.misses_chosen)]);
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -631,7 +829,7 @@ mod tests {
         if !help.is_empty() {
             give(&mut root, number, help);
         }
-        super::asks_first(&Around { root: &root, ..*around }, number, press).is_some()
+        super::asks_first(&Around { root: &root, beyond: Beyond::default(), ..*around }, number, press).is_some()
     }
 
     fn classic(node: Node) -> Node {
@@ -660,7 +858,7 @@ mod tests {
 
     /// Whether a press on number 9 asks, in a window that is no question itself.
     fn asks_with(root: &Node, press: Press) -> bool {
-        asks_first(&Around { root, title: "Strona", is_dialog: false, is_whole: true }, 9, "", press)
+        asks_first(&Around { root, title: "Strona", is_dialog: false, is_whole: true, beyond: Beyond::default() }, 9, "", press)
     }
 
     fn asks(root: &Node) -> bool {
@@ -683,7 +881,7 @@ mod tests {
         assert!(choose(row.clone()));
         row.id.clear();
         let root = page(vec![classic(row.clone())]);
-        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true };
+        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true, beyond: Beyond::default() };
         assert!(asks_first(&around, 9, "Deletes the mail", Press::Select));
         // Anywhere but in the classic lists to choose a line is a click, so a long name softens nothing.
         assert!(asks_with(&page(vec![row]), Press::Select));
@@ -749,7 +947,7 @@ mod tests {
         }
         // Nor does it hide the title of the window.
         let root = page(vec![inner("Next")]);
-        let around = |title| Around { root: &root, title, is_dialog: false, is_whole: true };
+        let around = |title| Around { root: &root, title, is_dialog: false, is_whole: true, beyond: Beyond::default() };
         assert!(asks_first(&around("Delete account - Firefox"), 9, "", Press::Invoke));
         assert!(!asks_first(&around("Sklep - Firefox"), 9, "", Press::Invoke));
     }
@@ -808,14 +1006,14 @@ mod tests {
             (Kind::MenuItem, "Plik"),
         ] {
             let root = page(vec![text(4, "Pick a color"), node(9, kind, name, vec![])]);
-            let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole };
+            let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole, beyond: Beyond::default() };
             assert!(asks_first(&around(false), 9, "", Press::Invoke), "{name}");
             assert!(!asks_first(&around(true), 9, "", Press::Invoke), "{name}");
         }
         // A tab, and what only chooses a line, starts nothing in such a window either. In a browser it may.
         let line = node(9, Kind::Item, "Faktura 7", vec![]);
         let root = page(vec![line.clone()]);
-        let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole };
+        let around = |is_whole| Around { root: &root, title: "", is_dialog: false, is_whole, beyond: Beyond::default() };
         assert!(asks_first(&around(false), 9, "", Press::Select) && !asks_first(&around(true), 9, "", Press::Select));
         let of_list = page(vec![classic(line)]);
         assert!(!asks_first(&Around { root: &of_list, ..around(false) }, 9, "", Press::Select));
@@ -839,12 +1037,12 @@ mod tests {
         }
         // The hint, or the text in it, tells what the sign means.
         let root = page(vec![button("\u{e72c}")]);
-        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true };
+        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true, beyond: Beyond::default() };
         assert!(!asks_first(&around, 9, "Refresh", Press::Invoke) && asks_first(&around, 9, "Usuwa", Press::Invoke));
         assert!(!asks(&page(vec![node(9, Kind::Button, "", vec![text(10, "Szukaj")])])));
         // The cross of a question closes it.
         let root = page(vec![dialog("Usunąć?", vec![button("\u{d7}")])]);
-        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true };
+        let around = Around { root: &root, title: "", is_dialog: false, is_whole: true, beyond: Beyond::default() };
         assert!(!asks_first(&around, 9, "Zamknij", Press::Invoke) && asks_first(&around, 9, "", Press::Invoke));
     }
 
@@ -896,7 +1094,9 @@ mod tests {
     fn a_window_that_is_a_question() {
         let root = node(1, Kind::Window, "", vec![button("OK")]);
         let next = node(1, Kind::Window, "", vec![button("Next")]);
-        let of = |root, title| asks_first(&Around { root, title, is_dialog: true, is_whole: true }, 9, "", Press::Invoke);
+        let of = |root, title| {
+            asks_first(&Around { root, title, is_dialog: true, is_whole: true, beyond: Beyond::default() }, 9, "", Press::Invoke)
+        };
         assert!(of(&root, "Usuwanie plików") && of(&root, "Informacja"));
         assert!(of(&next, "Usuwanie plików") && !of(&next, "Informacja"));
     }
@@ -1088,7 +1288,11 @@ mod tests {
     #[test]
     fn a_text_that_is_written_may_be_the_press() {
         let write = |node: Node, typed: &str| {
-            asks_to_write(&Around { root: &page(vec![node]), title: "", is_dialog: false, is_whole: true }, 9, typed)
+            asks_to_write(
+                &Around { root: &page(vec![node]), title: "", is_dialog: false, is_whole: true, beyond: Beyond::default() },
+                9,
+                typed,
+            )
         };
         assert_eq!(
             write(node(9, Kind::Slider, "Przesu\u{144}, aby zap\u{142}aci\u{107} 500 z\u{142}", vec![]), "100"),
@@ -1111,18 +1315,42 @@ mod tests {
         let slider = || node(9, Kind::Slider, "Slide to confirm it", vec![]);
         let under = |is_whole| {
             let root = page(vec![text(4, "Delete the account?"), slider()]);
-            asks_to_write(&Around { root: &root, title: "", is_dialog: false, is_whole }, 9, "100")
+            asks_to_write(&Around { root: &root, title: "", is_dialog: false, is_whole, beyond: Beyond::default() }, 9, "100")
         };
         assert_eq!(under(true), Some(Why::Name));
         let volume = page(vec![text(4, "Delete the account?"), node(9, Kind::Slider, "Volume", vec![])]);
-        let of = |is_whole| asks_to_write(&Around { root: &volume, title: "", is_dialog: false, is_whole }, 9, "100");
+        let of = |is_whole| {
+            asks_to_write(&Around { root: &volume, title: "", is_dialog: false, is_whole, beyond: Beyond::default() }, 9, "100")
+        };
         assert_eq!((of(true), of(false)), (Some(Why::Text("Delete the account?".into())), Some(Why::Unread)));
+    }
+
+    #[test]
+    fn to_pass_a_message_on_asks_and_to_go_a_page_on_does_not() {
+        let with = |told: Node| page(vec![told, button("Forward")]);
+        assert!(!asks(&with(text(3, "Rowery"))));
+        assert!(asks(&with(text(3, "Temat: Umowa"))) && asks(&with(text(3, "Od: Jan <jan@firma.pl>"))));
+    }
+
+    #[test]
+    fn what_a_link_or_a_menu_grants_asks() {
+        for kind in [Kind::Link, Kind::MenuItem, Kind::Button] {
+            for name in
+                ["Allow", "Make public", "Leave group", "Force push", "Sell", "Zablokuj", "Zadzwo\u{144}", "Wypisz si\u{119}"]
+            {
+                assert!(asks(&page(vec![text(3, "Witaj"), Node { kind, ..button(name) }])), "{kind:?} {name}");
+            }
+        }
     }
 
     #[test]
     fn a_question_says_why_it_is_asked() {
         let why = |root: &Node| {
-            super::asks_first(&Around { root, title: "Strona", is_dialog: false, is_whole: true }, 9, Press::Invoke)
+            super::asks_first(
+                &Around { root, title: "Strona", is_dialog: false, is_whole: true, beyond: Beyond::default() },
+                9,
+                Press::Invoke,
+            )
         };
         assert_eq!(why(&page(vec![button("Usu\u{144}")])), Some(Why::Name));
         assert_eq!(
@@ -1137,7 +1365,9 @@ mod tests {
 
     #[test]
     fn a_yes_is_for_one_question() {
-        let of = |root: &Node, title: &str| digest(&Around { root, title, is_dialog: false, is_whole: true }, 9, "Invoke");
+        let of = |root: &Node, title: &str| {
+            digest(&Around { root, title, is_dialog: false, is_whole: true, beyond: Beyond::default() }, 9, "Invoke")
+        };
         let ask = |question: &str| page(vec![text(6, question), button("OK")]);
         let first = of(&ask("Wybierz kolor"), "Okno");
         assert_eq!(first, of(&ask("Wybierz kolor"), "Okno"));

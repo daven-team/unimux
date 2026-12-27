@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
 };
 
-use super::final_press::{Around, asks_first, asks_to_write, digest, is_reveal, row_of, texts_in, way_to};
+use super::final_press::{Around, Beyond, asks_first, asks_to_write, digest, is_reveal, row_of, texts_in, way_to};
 use super::frame::Frame;
 use super::program::{self, Known, Programs};
 use super::start::{self, Installed};
@@ -118,7 +118,7 @@ pub fn run() -> i32 {
             None => Err(ControlError::Failed),
         };
         cancelled.lock().remove(&id);
-        let numbers = server.as_ref().map_or(start.numbers, Server::numbers);
+        let numbers = server.as_ref().map_or_else(|| start.numbers.clone(), Server::numbers);
         say(&Outgoing::Answer { id, answer, numbers });
     }
     0
@@ -157,7 +157,7 @@ impl Server {
     fn new(start: &Start) -> Option<Self> {
         Some(Self {
             programs: Programs::new(start.scope.clone(), start.app),
-            reader: Reader::new(start.numbers.element).ok()?,
+            reader: Reader::new(&start.numbers).ok()?,
             frame: Frame::start(),
             windows: Vec::new(),
             earlier: start.numbers.window,
@@ -168,7 +168,7 @@ impl Server {
 
     /// The last numbers given.
     fn numbers(&self) -> Numbers {
-        Numbers { window: self.earlier + self.windows.len() as u32, element: self.reader.next }
+        Numbers { window: self.earlier + self.windows.len() as u32, element: self.reader.next, codes: self.reader.codes() }
     }
 
     fn answer(&mut self, request: Request, call: &Call) -> Result<Reply, ControlError> {
@@ -188,12 +188,14 @@ impl Server {
                 Ok(Reply::Programs { rows: rows.collect() })
             }
             Request::Find { target, open } => {
-                let (known, detail) = match target {
+                let (mut detail, mut title, mut starts) = (None, None, None);
+                let known = match target {
                     Target::Program(name) if open => {
                         let entry = self.find_installed(&name)?;
                         let is_other = !entry.name.eq_ignore_ascii_case(&entry.program.name);
-                        let detail = is_other.then(|| text::clean_name(&entry.name));
-                        (entry.program, detail)
+                        detail = is_other.then(|| entry.name.clone());
+                        starts = asked_to_start(&entry);
+                        entry.program
                     }
                     target => {
                         let known = self.find(&target)?;
@@ -201,19 +203,11 @@ impl Server {
                             Target::Window(number) => self.window(number).ok(),
                             Target::Program(_) => self.windows_of(&known.key).first().copied(),
                         };
-                        let title = window.filter(|_| known.is_host).map(|window| text::clean_name(&program::title_of(window)));
-                        (known, title)
+                        title = window.filter(|_| known.is_host).map(program::title_of);
+                        known
                     }
                 };
-                Ok(Reply::Found(Found {
-                    key: known.key,
-                    name: known.name,
-                    group: known.group,
-                    is_browser: known.is_browser,
-                    file: known.file,
-                    folder: known.folder,
-                    detail: detail.filter(|detail| !detail.is_empty()),
-                }))
+                Ok(Reply::Found(found(known, detail, title, starts)))
             }
             Request::Act { act, key, agreed, color } => self.act(&act, &key, agreed.as_deref(), color, call),
             Request::Rest => Ok(Reply::Rested),
@@ -453,22 +447,8 @@ impl Server {
         if entry.program.key != key {
             return Err(ControlError::NoProgram { name: name.into() });
         }
-        if let Some(why) = entry.asks_first() {
-            let digest = format!("start {key} {} {}", entry.name, entry.orders.as_deref().unwrap_or_default());
-            if agreed != Some(digest.as_str()) {
-                let mut shown = Shown::default();
-                let (button, why) = (shown.name(&entry.name), shown.why(why));
-                let about = About {
-                    window: String::new(),
-                    question: Vec::new(),
-                    hint: None,
-                    row: None,
-                    why,
-                    typed: None,
-                    is_cut: shown.is_cut,
-                };
-                return Ok(Reply::Final(Box::new(Asked { button, about, asks: Asks::Start, digest })));
-            }
+        if let Some(asked) = asked_to_start(&entry).filter(|asked| agreed != Some(asked.digest.as_str())) {
+            return Ok(Reply::Final(asked));
         }
         let before = self.windows_of(key);
         call.check()?;
@@ -629,6 +609,15 @@ impl Server {
         Ok(now)
     }
 
+    /// What only scrolling shows of a part of a window, and of what is open over the window.
+    fn beyond(&mut self, open: &Open, seen: &Seen, part: u32) -> Beyond {
+        let Some(element) = seen.elements.get(&part) else {
+            return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
+        };
+        let programs = &mut self.programs;
+        self.reader.beyond(open.window, element, &mut |other| programs.part(other, &open.known).is_some())
+    }
+
     /// Reads the window until it holds still, and says whether the user is asked before `act` on the element. What was read
     /// last decides: a question that came up while the window was read is in the next reading.
     fn settled<T: std::fmt::Debug>(
@@ -645,11 +634,15 @@ impl Server {
             let title = program::title_of(open.window);
             let is_dialog = seen.is_dialog || is_question(open.window);
             let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
-            let around = Around { root: &seen.root, title: &title, is_dialog, is_whole };
+            let mut around = Around { root: &seen.root, title: &title, is_dialog, is_whole, beyond: Beyond::default() };
             let Judged { act, why, is_rewrite, typed } = judge(&element, &around)?;
-            let digest = digest(&around, number, &format!("{act:?}"));
             let mut way = Vec::new();
             way_to(&seen.root, number, &mut way);
+            if why.is_some() {
+                let part = around.scope(&way).number;
+                around.beyond = self.beyond(open, &seen, part);
+            }
+            let digest = digest(&around, number, &format!("{act:?}"));
             let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
             if let Some(why) = why
                 && agreed != Some(digest.as_str())
@@ -729,6 +722,9 @@ impl Server {
         let mut step = Step::new(StepKind::Typed, Some(&open.known.name));
         (step.element, step.text) = (Some(label.clone()), Some(typed.into()));
         step.may_be_secret = policy::may_be_secret_field(&element.name, &element.id);
+        if step.may_be_secret {
+            self.reader.takes_code(number);
+        }
         now.type_text(typed, value.as_deref().filter(|_| !replace)).map_err(|why| why.of_step(&step))?;
         let text = self.after(open, before, &format!("Typed into \"{label}\"."));
         Ok(Reply::Done(Outcome { text, picture: None, step }))
@@ -923,6 +919,46 @@ impl Shown {
     }
 }
 
+/// A program for the question about it, with the entry of the Start menu and the title of a window that tell it from others.
+fn found(known: Known, detail: Option<String>, title: Option<String>, starts: Option<Box<Asked>>) -> Found {
+    let mut shown = Shown::default();
+    let mut told = |text: Option<String>| text.map(|text| shown.name(&text)).filter(|text| !text.is_empty());
+    let (name, file, folder) = (told(Some(known.name)), told(known.file), told(known.folder));
+    let (detail, window) = (told(detail), told(title));
+    Found {
+        key: known.key,
+        name: name.unwrap_or_default(),
+        group: known.group,
+        is_browser: known.is_browser,
+        file,
+        folder,
+        detail,
+        window,
+        starts,
+        is_cut: shown.is_cut,
+    }
+}
+
+/// The question before a start that does more than to start the program.
+fn asked_to_start(entry: &Installed) -> Option<Box<Asked>> {
+    let why = entry.asks_first()?;
+    let digest = format!("start {} {} {}", entry.program.key, entry.name, entry.orders.as_deref().unwrap_or_default());
+    let mut shown = Shown::default();
+    let (button, why) = (shown.name(&entry.name), shown.why(why));
+    let about = About {
+        window: String::new(),
+        question: Vec::new(),
+        hint: None,
+        row: None,
+        why,
+        typed: None,
+        is_cut: shown.is_cut,
+        is_unsure: false,
+        may_be_secret: false,
+    };
+    Some(Box::new(Asked { button, about, asks: Asks::Start, digest }))
+}
+
 /// The question for the user: the name as it is drawn, the question it stands in, and everything that made it ask.
 fn asked(
     (label, help): (&str, &str),
@@ -938,15 +974,19 @@ fn asked(
     // The name a programmer gave is no hint: nobody can read anything from it.
     let hint = Some(help).filter(|hint| !policy::is_wordless(hint) && !is_said(hint)).map(|hint| shown.name(hint));
     let row = row_of(way);
-    let mut texts = around.shown(way, &why);
+    let mut told = around.shown(way, &why);
     // The line of a list is told as the line.
-    if row.as_ref().is_some_and(|row| texts.iter().all(|text| row.contains(text.as_str()))) {
-        texts.clear();
+    if let Some(row) = &row {
+        let is_said = |text: &str| text == row || row.split(", ").any(|cell| cell == text);
+        told.texts.retain(|text| !is_said(text.strip_prefix("> ").unwrap_or(text)));
     }
+    let is_code = |node: &&&Node| typed.is_some() && policy::may_be_secret_field(&node.name, &node.id);
+    let may_be_secret = told.may_be_secret || way.last().as_ref().is_some_and(is_code);
     let row = row.map(|row| shown.name(&row));
-    let question = shown.question(&texts);
+    let question = shown.question(&told.texts);
     let why = shown.why(why);
-    let about = About { window, question, hint, row, why, typed, is_cut: shown.is_cut };
+    let is_cut = shown.is_cut || told.is_cut;
+    let about = About { window, question, hint, row, why, typed, is_cut, is_unsure: told.is_unsure, may_be_secret };
     Box::new(Asked { button, about, asks, digest })
 }
 
@@ -1077,7 +1117,11 @@ mod tests {
 
     /// What the user reads before a press on number 9 in this window.
     fn read(root: &Node) -> About {
-        let around = Around { root, title: "Okno", is_dialog: false, is_whole: true };
+        read_with(root, Beyond::default())
+    }
+
+    fn read_with(root: &Node, beyond: Beyond) -> About {
+        let around = Around { root, title: "Okno", is_dialog: false, is_whole: true, beyond };
         let why = asks_first(&around, 9, Press::Invoke).expect("it asks");
         let mut way = Vec::new();
         way_to(root, 9, &mut way);
@@ -1149,9 +1193,9 @@ mod tests {
     fn without_a_question_it_is_what_stands_around() {
         let part = |children| page(vec![text("Witaj"), node(4, Kind::Group, "", children)]);
         let about = read(&part(vec![field("Do", "jan@example.com"), text("Umowa"), button("Wy\u{15b}lij")]));
-        assert_eq!((about.question, about.is_cut), (vec!["Do: jan@example.com".into(), "Umowa".into()], false));
+        assert_eq!((about.question, about.is_cut), (["Do: jan@example.com", "Umowa", "Witaj"].map(String::from).to_vec(), false));
         let about = read(&page(vec![text("Daleko"), text("Do: Jan"), button("Wy\u{15b}lij")]));
-        assert_eq!(about.question, ["Do: Jan"]);
+        assert_eq!(about.question, ["Do: Jan", "Daleko"]);
         // Every final text of the page, and not the first one only.
         let far = ["Usun\u{105}\u{107} plik?", "Usun\u{105}\u{107} te\u{17c} konto?"].map(text);
         let about = read(&page(far.into_iter().chain([text("Kolor"), button("OK")]).collect()));
@@ -1160,6 +1204,136 @@ mod tests {
         let line = node(5, Kind::Row, "Jan", vec![text("Jan"), text("Krak\u{f3}w"), button("Usu\u{144}")]);
         let about = read(&page(vec![line]));
         assert_eq!((about.row.as_deref(), about.question.len(), about.is_cut), (Some("Jan, Krak\u{f3}w"), 0, false));
+    }
+
+    /// The buttons of a program stand in a bar of their own, and what they are about somewhere else in the window.
+    #[test]
+    fn the_window_is_asked_what_a_press_is_about() {
+        let group = |children| node(4, Kind::Group, "", children);
+        let bar = |name: &str| node(3, Kind::Toolbar, "", vec![node(8, Kind::Button, "Nowy", vec![]), button(name)]);
+        let chosen = |name: &str| Node { is_selected: true, ..node(30, Kind::Item, name, vec![]) };
+        let files = || {
+            let other = node(31, Kind::Item, "faktura.pdf", vec![]);
+            node(5, Kind::List, "Dokumenty", vec![other, chosen("umowa 2026.pdf"), chosen("zdjecia slubne")])
+        };
+        let window = |children| node(1, Kind::Window, "", children);
+        let menu = || node(6, Kind::Menu, "", vec![Node { kind: Kind::MenuItem, ..button("Usu\u{144}") }]);
+        let ticked = || {
+            let tick = Node { is_on: Some(true), ..node(32, Kind::CheckBox, "", vec![]) };
+            node(33, Kind::Row, "", vec![tick, text("umowa 2026.pdf"), text("2 MB")])
+        };
+        let send = || group(vec![text("Szkic zapisany"), button("Wy\u{15b}lij")]);
+        for (root, object) in [
+            (window(vec![bar("Usu\u{144}"), files()]), vec!["> umowa 2026.pdf", "> zdjecia slubne"]),
+            (window(vec![group(vec![bar("Usu\u{144}"), text("Wszystko zapisane")]), files()]), vec!["> umowa 2026.pdf"]),
+            (window(vec![files(), text("Miejsce: 40 GB"), menu()]), vec!["> umowa 2026.pdf", "> zdjecia slubne"]),
+            (page(vec![bar("Usu\u{144}"), node(7, Kind::Table, "Pliki", vec![ticked()])]), vec!["> umowa 2026.pdf, 2 MB"]),
+            (
+                page(vec![
+                    group(vec![text("Odbiorca PL61 1090 1014"), text("Kwota 4 999 EUR")]),
+                    group(vec![text("Bezpieczne polaczenie"), button("Zap\u{142}a\u{107}")]),
+                ]),
+                vec!["Odbiorca PL61 1090 1014", "Kwota 4 999 EUR"],
+            ),
+            (
+                page(vec![group(vec![field("Do", "wszyscy@firma.pl"), field("Temat", "Wypowiedzenie")]), send()]),
+                vec!["Do: wszyscy@firma.pl", "Temat: Wypowiedzenie"],
+            ),
+        ] {
+            let about = read(&root);
+            assert!(object.iter().all(|text| about.question.iter().any(|told| told == text)), "{about:?}");
+            assert_eq!((about.is_cut, about.is_unsure), (false, false), "{about:?}");
+            assert!(!about.question.iter().any(|told| told == "faktura.pdf"), "{about:?}");
+
+            // The same in a window with much more in it: what counts is told, and that there was more.
+            let much = (0..60).map(|at| node(100 + at, Kind::Text, &format!("Tekst numer {at}"), vec![]));
+            let mut root = root;
+            let is_page = root.children[0].kind == Kind::Document;
+            if is_page { &mut root.children[0] } else { &mut root }.children.extend(much);
+            let about = read(&root);
+            assert!(object.iter().all(|text| about.question.iter().any(|told| told == text)), "{about:?}");
+            assert!(about.is_unsure && !about.is_cut && about.question.len() < 20, "{about:?}");
+        }
+        // Nothing in the window says what it is about, and the user hears that.
+        for root in [
+            window(vec![bar("Usu\u{144}"), text("Wszystko zapisane")]),
+            window(vec![bar("Usu\u{144}"), node(5, Kind::List, "", vec![node(30, Kind::Item, "umowa.pdf", vec![])])]),
+            page(vec![field("Szukaj", "umowa"), button("Usu\u{144}")]),
+        ] {
+            assert!(read(&root).is_unsure, "{:?}", read(&root));
+        }
+        // More chosen lines than a user reads: there is no yes.
+        let many = (0..200).map(|at| chosen(&format!("umowa numer {at} z klientem"))).collect();
+        assert!(read(&window(vec![bar("Usu\u{144}"), node(5, Kind::List, "", many)])).is_cut);
+    }
+
+    #[test]
+    fn what_only_scrolling_shows_belongs_to_the_question() {
+        let away = |name: &str| node(0, Kind::Item, name, vec![]);
+        let chosen = |name: &str| Node { is_selected: true, ..away(name) };
+        let beyond = |nodes| Beyond { nodes, ..Beyond::default() };
+        let asks = || question(vec![text("Usun\u{105}\u{107} te pliki?"), away("a.txt"), button("OK")]);
+        let about = read_with(&asks(), beyond(vec![away("b.txt"), away("CALE_ARCHIWUM.zip")]));
+        assert_eq!(about.question, ["Uwaga", "Usun\u{105}\u{107} te pliki?", "a.txt", "b.txt", "CALE_ARCHIWUM.zip"]);
+        assert!(!about.is_cut);
+        // Too long, or it cannot be read: nobody agrees to that.
+        let long = (0..300).map(|at| away(&format!("umowa numer {at} z klientem"))).collect();
+        assert!(read_with(&asks(), beyond(long)).is_cut);
+        assert!(read_with(&asks(), Beyond { is_whole: false, ..Beyond::default() }).is_cut);
+        // Without a question only what the step may be about.
+        let list = || page(vec![node(5, Kind::List, "Pliki", vec![away("a.txt")]), button("Usu\u{144}")]);
+        let about = read_with(&list(), beyond(vec![away("b.txt"), chosen("umowa.pdf")]));
+        assert_eq!((about.question, about.is_cut, about.is_unsure), (vec!["Pliki".into(), "> umowa.pdf".into()], false, false));
+        assert!(read_with(&list(), Beyond { is_whole: false, ..beyond(vec![chosen("umowa.pdf")]) }).is_unsure);
+        assert!(read_with(&list(), Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() }).is_cut);
+        // Another line out of sight is another question.
+        let of = |nodes| {
+            let root = asks();
+            digest(&Around { root: &root, title: "", is_dialog: false, is_whole: true, beyond: beyond(nodes) }, 9, "Invoke")
+        };
+        assert_ne!(of(vec![away("b.txt")]), of(vec![away("c.txt")]));
+    }
+
+    #[test]
+    fn what_tells_a_program_from_others_is_whole_or_nobody_agrees() {
+        let known = |folder: String| Known {
+            pid: 0,
+            key: "k".into(),
+            name: "Word".into(),
+            group: Group::MayUse,
+            is_browser: false,
+            file: Some("w.exe".into()),
+            folder: Some(folder),
+            is_host: false,
+        };
+        let long = format!(r"C:\Users\a\{}zly", r"dane\".repeat(60));
+        let of = found(known(long.clone()), None, None, None);
+        assert_eq!((of.folder, of.is_cut), (Some(long.clone()), false));
+        assert!(found(known(long.repeat(3)), None, None, None).is_cut);
+        let long = "Bardzo dlugi tytul okna ".repeat(8);
+        let of = found(known(r"C:\x".into()), Some(format!("Usun {long}!")), Some(format!("{long}.")), None);
+        assert_eq!((of.detail, of.window, of.is_cut), (Some(format!("Usun {long}!")), Some(format!("{long}.")), false));
+        for text in ["tytul ".repeat(200), "klucz sk-ant-api03-AbCdEf0123456789AbCdEf0123456789".into()] {
+            assert!(found(known(r"C:\x".into()), Some(text.clone()), None, None).is_cut, "{text}");
+            assert!(found(known(r"C:\x".into()), None, Some(text.clone()), None).is_cut, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_question_with_a_code_in_it_says_so() {
+        let code = Node { is_code: true, ..field("Nazwa", "493817") };
+        for (told, is_code) in [(field("", "493817"), true), (code, true), (field("Temat", "Umowa"), false)] {
+            let about = read(&page(vec![told, button("Wy\u{15b}lij")]));
+            assert_eq!(about.may_be_secret, is_code, "{about:?}");
+        }
+        for (name, is_code) in [("", true), ("Kwota", false)] {
+            let root = page(vec![field(name, "")]);
+            let around = Around { root: &root, title: "Okno", is_dialog: false, is_whole: true, beyond: Beyond::default() };
+            let mut way = Vec::new();
+            way_to(&root, 20, &mut way);
+            let asked = asked((name, ""), &around, &way, (Why::Typed, Some("493817".into())), Asks::Press, String::new());
+            assert_eq!(asked.about.may_be_secret, is_code, "{name}");
+        }
     }
 
     #[test]
@@ -1181,6 +1355,9 @@ mod tests {
                 question(vec![text("Usun\u{105}\u{107}?"), Node { is_password: true, ..field("Has\u{142}o", "") }, button("OK")]),
                 false,
             ),
+            // What is hidden only for its name stands there open.
+            (question(vec![text("Usun\u{105}\u{107}?"), field("API key", "a1"), button("OK")]), true),
+            (page(vec![field("Has\u{142}o", "a1"), send()]), true),
         ] {
             let about = read(&root);
             assert_eq!(about.is_cut, is_cut, "{about:?}");
@@ -1202,7 +1379,7 @@ mod tests {
     #[test]
     fn a_typed_text_keeps_the_characters_nobody_sees() {
         let root = page(vec![field("Kwota", "")]);
-        let around = Around { root: &root, title: "Okno", is_dialog: false, is_whole: true };
+        let around = Around { root: &root, title: "Okno", is_dialog: false, is_whole: true, beyond: Beyond::default() };
         let mut way = Vec::new();
         way_to(&root, 20, &mut way);
         let typed = "Przelew\u{202e} 100\u{200b}";

@@ -200,6 +200,12 @@ pub struct About {
     pub typed: Option<String>,
     /// Something here is longer than what is shown, or hidden as a secret, so the question may not offer a yes.
     pub is_cut: bool,
+    /// The window does not say what the step is about, or it says more than what stands here. The user hears that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unsure: bool,
+    /// A code may stand in it: the user reads it, and nothing of it is written down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub may_be_secret: bool,
 }
 
 /// A picture of a window or a part of it (JPEG).

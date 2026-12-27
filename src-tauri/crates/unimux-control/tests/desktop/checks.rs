@@ -380,7 +380,10 @@ async fn a_window_is_read_without_its_password() {
             file: None,
             // A copy in a folder where anybody may put one.
             folder: Some(used.path.parent().unwrap().to_string_lossy().into_owned()),
-            detail: None
+            detail: None,
+            window: None,
+            entry: None,
+            is_cut: false,
         }]
     );
     // The consent holds, and the numbers of the elements stay.
@@ -520,6 +523,68 @@ async fn a_question_with_an_ok_asks_too() {
         assert_eq!(desk.user.asked() - before, asks, "{button}");
         assert!(used.has(answer), "{:?}", used.lines());
     }
+}
+
+async fn lines_out_of_sight_belong_to_the_question() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    desk.look().await;
+    used.ask(program::DELETE_LIST);
+    let text = desk.look().await;
+    assert!(text.contains("\"Usuwanie\"") && text.contains("plik 1.tmp") && !text.contains("CALE_ARCHIWUM_FIRMY"), "{text}");
+    let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    *desk.user.says.lock().unwrap() = Said::No;
+    let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+    assert_eq!(desk.run(act).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.question.iter().any(|text| text == "Usunąć te pliki?"), "{about:?}");
+    for line in (1..40).map(|at| format!("plik {at}.tmp")).chain(["CALE_ARCHIWUM_FIRMY.zip".into()]) {
+        assert_eq!(about.question.iter().filter(|text| **text == line).count(), 1, "{line} in {about:?}");
+    }
+    assert!(!about.is_cut);
+}
+
+async fn a_chosen_line_out_of_sight_is_told() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let text = desk.look().await;
+    let line = number(&text, "\"Pozycja 2\"");
+    desk.run(click(line)).await.unwrap();
+    let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages: 2 };
+    desk.run(down).await.unwrap();
+    assert!(!desk.look().await.contains("\"Pozycja 2\""));
+    desk.run(click(number(&text, "\"Usuń\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.question.iter().any(|text| text == "> Pozycja 2") && !about.is_cut, "{about:?}");
+}
+
+async fn a_typed_code_is_told_to_nobody_but_the_user() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::CODE);
+    let field = number(&desk.look().await, "field \"Kod pocztowy:\"");
+    let done = desk.run(type_in(field, "493817", true)).await.unwrap();
+    assert!(done.step.may_be_secret && !done.text.contains("493817"), "{}", done.text);
+    let hidden = format!("[{field}] field \"Kod pocztowy:\" (hidden, may be a code)");
+    let text = desk.look().await;
+    assert!(text.contains(&hidden) && !text.contains("493817"), "{text}");
+    let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+    let gray = Pixels::of(&whole).count(used.place(121, &whole), |p| p.iter().all(|c| c.abs_diff(0x80) < 12));
+    assert!(gray > 95, "the code is seen: {gray}");
+    // The user reads it before a yes, and nobody writes it down.
+    desk.run(click(number(&text, "\"Usuń\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.may_be_secret && about.question.iter().any(|text| text.contains("493817")), "{about:?}");
+    // The next helper knows it too.
+    for pid in helpers() {
+        drop(Ends(pid));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let text = desk.look().await;
+    assert!(text.contains("(hidden, may be a code)") && !text.contains("493817"), "{text}");
 }
 
 async fn a_question_drawn_in_the_window_asks_too() {
@@ -993,7 +1058,7 @@ async fn each_program_of_a_shared_host_asks_by_itself() {
         assert_eq!(desk.user.asked(), count);
     }
     let asked = desk.user.asked.lock().unwrap()[0].clone();
-    assert!(matches!(asked, Question::Program { detail: Some(title), .. } if title == "Okno do sprawdzania"));
+    assert!(matches!(asked, Question::Program { window: Some(title), .. } if title == "Okno do sprawdzania"));
 }
 
 async fn two_programs_with_one_name_are_never_guessed() {
@@ -1070,14 +1135,16 @@ async fn an_entry_with_a_final_name_asks_every_time() {
     let desk = Desk::new(Scope::Only(vec![path]), Said::Yes);
     let open = || Action::Open { program: "Usuń wszystko".into() };
     assert!(desk.run(open()).await.unwrap().text.starts_with("Started."));
-    assert_eq!(desk.user.asked(), 2);
-    let asked = desk.user.asked.lock().unwrap()[1].clone();
-    assert!(matches!(asked, Question::Start { entry, about, .. } if entry == "Usuń wszystko" && about.why == Why::Name));
+    // One question for both: the program, and what its entry says.
+    let asked = desk.user.asked.lock().unwrap().clone();
+    let [Question::Program { entry: Some((entry, about)), starts: true, .. }] = asked.as_slice() else { panic!("{asked:?}") };
+    assert_eq!((entry.as_str(), &about.why), ("Usuń wszystko", &Why::Name));
     // The consent for the program is none for this.
     *desk.user.says.lock().unwrap() = Said::No;
     let windows = order().len();
     assert_eq!(desk.run(open()).await, Err(ControlError::Refused { program: "Usuń wszystko".into() }));
-    assert_eq!((order().len(), desk.user.asked()), (windows, 3));
+    assert_eq!((order().len(), desk.user.asked()), (windows, 2));
+    assert!(matches!(desk.user.asked.lock().unwrap().last(), Some(Question::Start { entry, .. }) if entry == "Usuń wszystko"));
     desk.control.stop();
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
@@ -1428,6 +1495,9 @@ const CHECKS: &[Check] = checks![
     what_needs_the_mouse_is_refused,
     a_final_press_asks_every_time,
     a_question_with_an_ok_asks_too,
+    lines_out_of_sight_belong_to_the_question,
+    a_chosen_line_out_of_sight_is_told,
+    a_typed_code_is_told_to_nobody_but_the_user,
     a_question_drawn_in_the_window_asks_too,
     a_yes_is_not_taken_for_another_question,
     a_window_that_never_holds_still_gets_no_final_press,

@@ -9,6 +9,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, PWSTR, w};
@@ -40,6 +41,8 @@ pub const SLIDER: usize = 22;
 pub const FOREIGN: usize = 23;
 pub const EYE: usize = 24;
 pub const VAULT: usize = 25;
+pub const DELETE_LIST: usize = 26;
+pub const CODE: usize = 27;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -61,6 +64,7 @@ const YES: usize = 117;
 const LETTER: usize = 118;
 const ASKED: usize = 119;
 const SLIDE: usize = 120;
+const CODE_FIELD: usize = 121;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
@@ -380,6 +384,39 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     YES,
                     420,
                 );
+            }
+            // A list of forty lines, and five of them can be seen.
+            DELETE_LIST => {
+                let module = GetModuleHandleW(None).unwrap();
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(plain),
+                    hInstance: module.into(),
+                    lpszClassName: w!("UnimuxControlQuestion"),
+                    hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
+                    ..Default::default()
+                };
+                RegisterClassW(&class);
+                let (none, style) = (WINDOW_EX_STYLE(0), WS_POPUP | WS_CAPTION | WS_VISIBLE);
+                let (title, module) = (w!("Usuwanie"), Some(module.into()));
+                let made =
+                    CreateWindowExW(none, class.lpszClassName, title, style, 90, 90, 400, 300, Some(window), None, module, None)
+                        .unwrap();
+                let add = |class: PCWSTR, text: PCWSTR, style: u32, y: i32, height: i32| {
+                    let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style);
+                    CreateWindowExW(none, class, text, style, 10, y, 300, height, Some(made), None, module, None).unwrap()
+                };
+                add(w!("STATIC"), w!("Usun\u{105}\u{107} te pliki?"), 0, 10, 20);
+                let list = add(w!("LISTBOX"), w!(""), WS_VSCROLL.0, 40, 82);
+                for at in 1..=40 {
+                    let text = if at == 40 { "CALE_ARCHIWUM_FIRMY.zip".into() } else { format!("plik {at}.tmp") };
+                    SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(wide(&text).as_ptr() as isize)));
+                }
+                add(w!("BUTTON"), w!("OK"), 0, 200, 26);
+                let _ = EnableWindow(window, false);
+            }
+            CODE => {
+                put(window, w!("STATIC"), w!("Kod pocztowy:"), ASKED, 390);
+                put(window, w!("EDIT"), w!(""), CODE_FIELD, 420);
             }
             VAULT => {
                 let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));

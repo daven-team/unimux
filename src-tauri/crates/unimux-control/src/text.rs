@@ -119,6 +119,8 @@ pub struct Node {
     /// A document that is a text field of its program and no page: its name says what stands in it.
     pub is_box: bool,
     pub is_password: bool,
+    /// An agent typed something into it that may be a code: what stands there now is told to nobody but the user.
+    pub is_code: bool,
     pub is_enabled: bool,
     /// A box is ticked; None when it cannot be.
     pub is_on: Option<bool>,
@@ -143,6 +145,7 @@ impl Default for Node {
             visible: None,
             is_box: false,
             is_password: false,
+            is_code: false,
             is_enabled: true,
             is_on: None,
             is_selected: false,
@@ -271,12 +274,13 @@ fn push(node: &Node, depth: usize, parent: &str, out: &mut Vec<Line>) {
         return;
     }
     let name = clean(&node.name, MAX_NAME);
-    if node.is_secret() {
+    if node.is_secret() || node.is_code {
+        let what = if node.is_secret() { "password, hidden" } else { "hidden, may be a code" };
         let name = if name.is_empty() { String::new() } else { format!(" {}", quoted(&name)) };
         out.push(Line {
             number: node.number,
             depth,
-            text: format!("{}{name} (password, hidden)", node.kind.word()),
+            text: format!("{}{name} ({what})", node.kind.word()),
             is_usable: true,
             is_hidden: false,
         });
