@@ -23,6 +23,7 @@ use crate::event::{
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 use crate::media::picture_path;
+use crate::typed::name_first;
 
 pub use super::approval::decision_result;
 
@@ -811,7 +812,7 @@ fn tool_call(item: &Value, server: Option<&str>, text: String, error: Option<&st
     ItemBody::ToolCall {
         server: server.map(str::to_string),
         name: item["tool"].as_str().unwrap_or("").to_string(),
-        input_summary: shorten(&input, INPUT_SUMMARY_CHARS),
+        input_summary: shorten(&name_first(item["tool"].as_str().unwrap_or(""), &input), INPUT_SUMMARY_CHARS),
         result_summary: result.map(|r| shorten(&r, RESULT_SUMMARY_CHARS)),
         is_error: error.is_some() || item["status"] == "failed" || item["success"] == false,
         action: None,

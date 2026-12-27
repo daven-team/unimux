@@ -14,6 +14,7 @@ use crate::event::{
 };
 use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
+use crate::typed::name_first;
 
 /// The end of a command's output that is kept.
 const OUTPUT_TAIL_CAP: usize = 16 * 1024;
@@ -258,10 +259,11 @@ impl Call {
                     input => input.to_string(),
                 };
                 let output = &self.output().head;
+                let name = if self.title.is_empty() { kind.to_string() } else { self.title.clone() };
                 ItemBody::ToolCall {
                     server: None,
-                    name: if self.title.is_empty() { kind.to_string() } else { self.title.clone() },
-                    input_summary: head(&input, INPUT_CAP),
+                    input_summary: head(&name_first(&name, &input), INPUT_CAP),
+                    name,
                     result_summary: Some(output.clone()).filter(|o| !o.is_empty()),
                     is_error: self.failed,
                     action: Some(self.action()),

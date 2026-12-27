@@ -3663,7 +3663,12 @@ impl Actor {
                 // The actor opens turns itself; a turn the provider starts on its own is opened here.
                 if self.turn.is_none() && self.phase == Phase::Live {
                     // The provider says that messages waited, and not whose.
-                    if origin == TurnOrigin::Queue && self.joined_by_user != Some(true) {
+                    let is_users = self.joined_by_user == Some(true);
+                    // Once for each message: with none left, what comes next is no word of the user.
+                    if self.adapter.as_ref().is_none_or(|adapter| adapter.unsent() == 0) {
+                        self.joined_by_user = None;
+                    }
+                    if origin == TurnOrigin::Queue && !is_users {
                         self.shared.notify(|observer| observer.begins_alone(&self.thread));
                     }
                     self.begin_turn(origin);

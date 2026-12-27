@@ -15,7 +15,7 @@ use crate::claude::approval::DENIED;
 use crate::event::{ApprovalKind, ApprovalOption, ApprovalOutcome, ApprovalRequest, ApprovedBy, OptionKind};
 use crate::ids::{RequestId, ThreadId};
 use crate::thread::{AppAsk, AppAskLine};
-use crate::{expired, notices};
+use crate::{expired, notices, typed};
 
 /// Called once per settled request, outside the broker's lock.
 pub type ApprovalDone = Arc<dyn Fn(&ThreadId, &RequestId, &ApprovalOutcome) + Send + Sync>;
@@ -62,24 +62,30 @@ pub(crate) fn question_minutes(minutes: u32) -> u64 {
 }
 
 /// The card of a question of unimux. `tr` translates a key with its values, for windows and builds that draw only the summary.
-pub(crate) fn app_request(ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> ApprovalRequest {
-    let say = |key: &str, params: &BTreeMap<String, String>| {
-        tr(key, &params.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect::<Vec<_>>())
-    };
+pub(crate) fn app_request(mut ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> ApprovalRequest {
+    let (summary, details) = sentences(&ask, &tr);
+    ask.masked = ask.may_be_secret.then(|| Box::new(sentences(&typed::masked(&ask), &tr)));
     let option =
         |id: &str, label: &str, kind| ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() };
-    let title = say(&ask.title_key, &ask.params);
-    let lines = |lines: &[AppAskLine]| lines.iter().map(|line| say(&line.key, &line.params)).collect::<Vec<String>>();
-    let questions: Vec<String> = [title].into_iter().chain(lines(&ask.lines)).collect();
     ApprovalRequest {
         request_id: RequestId(String::new()),
         kind: ApprovalKind::Tool,
-        summary: questions.join("; "),
-        details: serde_json::json!({ "input": lines(&ask.notes) }),
+        summary,
+        details,
         options: vec![option(APP_ALLOWS, notices::ALLOW, OptionKind::AllowOnce), option("deny", notices::DENY, OptionKind::Deny)],
         questions: None,
         app: Some(ask),
     }
+}
+
+/// The summary and the details of the card of `ask`.
+fn sentences(ask: &AppAsk, tr: &impl Fn(&str, &[(&str, &str)]) -> String) -> (String, serde_json::Value) {
+    let say = |key: &str, params: &BTreeMap<String, String>| {
+        tr(key, &params.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect::<Vec<_>>())
+    };
+    let lines = |lines: &[AppAskLine]| lines.iter().map(|line| say(&line.key, &line.params)).collect::<Vec<String>>();
+    let questions: Vec<String> = [say(&ask.title_key, &ask.params)].into_iter().chain(lines(&ask.lines)).collect();
+    (questions.join("; "), serde_json::json!({ "input": lines(&ask.notes) }))
 }
 
 /// See [`ApprovalBroker::watch`].

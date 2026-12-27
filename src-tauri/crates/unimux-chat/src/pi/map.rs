@@ -24,6 +24,7 @@ use crate::event::{
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 use crate::media::read_picture;
+use crate::typed::name_first;
 
 /// Events that say nothing a chat event could show.
 const IGNORED_EVENTS: &[&str] = &[
@@ -565,7 +566,7 @@ fn change_without_diff(path: &str, truncated: bool) -> FileChangeEntry {
 
 fn tool_call(name: &str, args: &Value) -> ItemBody {
     let input = if args.is_null() { String::new() } else { args.to_string() };
-    let input_summary = shorten(&input, INPUT_SUMMARY_CHARS);
+    let input_summary = shorten(&name_first(name, &input), INPUT_SUMMARY_CHARS);
     ItemBody::ToolCall {
         server: None,
         name: name.to_string(),
