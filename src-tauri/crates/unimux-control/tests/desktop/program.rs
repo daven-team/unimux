@@ -8,6 +8,11 @@ use std::sync::{Mutex, OnceLock};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CAccPropServices, FrameworkId_Property_GUID, IAccPropServices, PROPID_ACC_ROLE, PROPID_ACC_VALUE, ROLE_SYSTEM_DOCUMENT,
+};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -44,6 +49,7 @@ pub const VAULT: usize = 25;
 pub const DELETE_LIST: usize = 26;
 pub const CODE: usize = 27;
 pub const PASSWORDS: usize = 28;
+pub const PAGE: usize = 29;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -66,6 +72,7 @@ const LETTER: usize = 118;
 const ASKED: usize = 119;
 const SLIDE: usize = 120;
 const CODE_FIELD: usize = 121;
+const WEB_PAGE: usize = 122;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
@@ -423,6 +430,18 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 let mut text = wide("Hasło");
                 let column = LVCOLUMNW { mask: LVCF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
                 SendMessageW(control(PEOPLE), LVM_SETCOLUMNW, Some(WPARAM(1)), Some(LPARAM(&raw const column as isize)));
+            }
+            // Something that calls itself a page of a browser, and says its address.
+            PAGE => {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                put(window, w!("STATIC"), w!("Strona"), WEB_PAGE, 390);
+                let (page, client) = (control(WEB_PAGE), OBJID_CLIENT.0 as u32);
+                let says: IAccPropServices = CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER).unwrap();
+                let role = VARIANT::from(ROLE_SYSTEM_DOCUMENT as i32);
+                says.SetHwndProp(page, client, CHILDID_SELF, PROPID_ACC_ROLE, &role).unwrap();
+                says.SetHwndPropStr(page, client, CHILDID_SELF, FrameworkId_Property_GUID, w!("Chrome")).unwrap();
+                let address = w!("chrome://password-manager/passwords");
+                says.SetHwndPropStr(page, client, CHILDID_SELF, PROPID_ACC_VALUE, address).unwrap();
             }
             VAULT => {
                 let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));

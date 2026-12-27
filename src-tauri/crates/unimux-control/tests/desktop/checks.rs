@@ -582,6 +582,36 @@ async fn a_chosen_line_out_of_sight_is_told() {
     assert!(about.question.iter().any(|text| text == "> Pozycja 2") && !about.is_cut, "{about:?}");
 }
 
+/// Nothing out of sight says which page it is in, so beside a page of passwords nothing of it is read.
+async fn beside_a_page_of_passwords_nothing_out_of_sight_is_read() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::PAGE);
+    let text = desk.look().await;
+    assert!(text.contains("document \"Strona\""), "{text}");
+    let line = number(&text, "\"Pozycja 2\"");
+    desk.run(click(line)).await.unwrap();
+    let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages: 2 };
+    desk.run(down).await.unwrap();
+    // A chosen line may be missing, and such a question gets no yes.
+    assert_eq!(desk.run(click(number(&text, "\"Usuń\""))).await, Err(ControlError::NoAnswer));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.is_cut && !about.question.iter().any(|text| text.contains("Pozycja 2")), "{about:?}");
+    // The same behind a question.
+    used.ask(program::QUESTION);
+    let is_seen = |w: &isize| class_of(*w) == "#32770" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool();
+    eventually("no question", || order().iter().any(is_seen)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let text = desk.look().await;
+    let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+    desk.run(act).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.is_unsure && !about.question.iter().any(|text| text.contains("Pozycja 2")), "{about:?}");
+}
+
 /// `Usunąć 3 pliki?` is about what is chosen in the window behind it.
 async fn a_question_tells_what_is_chosen_behind_it() {
     let used = Used::start("Okienko.exe");
@@ -1593,6 +1623,7 @@ const CHECKS: &[Check] = checks![
     lines_out_of_sight_belong_to_the_question,
     a_chosen_line_out_of_sight_is_told,
     a_question_tells_what_is_chosen_behind_it,
+    beside_a_page_of_passwords_nothing_out_of_sight_is_read,
     a_typed_code_is_told_to_nobody_but_the_user,
     a_picture_shows_no_code_that_the_text_marks,
     a_column_of_passwords_is_not_read_out,
