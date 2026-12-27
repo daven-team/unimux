@@ -202,21 +202,19 @@ async function run() {
   await press('dashboard-scripts');
   const row = element(`dashboard-script-${cardId}`);
   await until(`${row}?.textContent.includes(${js(`node ${SCRIPT}`)}) && ${row}.textContent.includes('Zgoda udzielona')`, 'the script in the dialog');
-  // Allowed and not paused it starts, so the next answer comes from the pause.
   assert.deepEqual(await refreshNow(cardId), { ok: true });
   await press('dialog-dashboard-scripts-close');
   await until(`!${element('dialog-dashboard-scripts')}`, 'the dialog closed', 5000);
   await press('dashboard-more');
   await press('dashboard-pause-all');
   await until('window.mc.loadSnapshot().then((s) => s.state.automation.paused === true)', 'the pause');
-  assert.deepEqual(await refreshNow(cardId), { ok: false });
-  await sleep(500);
-  assert.equal(await present('consent-dialog'), false, 'a paused script asks');
+  // Held is only what starts by itself: the user's own click runs the script.
+  assert.deepEqual(await refreshNow(cardId), { ok: true });
   await until(`!!${element('dashboard-paused')}`, 'the line of the pause');
   await press('dashboard-resume');
   await until('window.mc.loadSnapshot().then((s) => s.state.automation.paused === false)', 'the end of the pause');
   await until(`!${element('dashboard-paused')}`, 'the line gone');
-  ok('the scripts of the cards list it, and the pause of everything stops it');
+  ok('the scripts of the cards list it, and during the pause of everything a click still refreshes the card');
 
   await openDashboard();
   await until(`!!${element(card)}?.querySelector('[aria-haspopup="menu"]')`, 'the menu button of the card');

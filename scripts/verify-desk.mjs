@@ -128,8 +128,8 @@ async function realMenu(run, page, edge) {
   await sleep(300);
   const buttons = await desktop.ask('buttons', dock.window);
   await desktop.ask('press', dock.window, buttons.length - 1);
-  const panel = await page.evaluate(`document.getElementById('view').getBoundingClientRect().width * devicePixelRatio`);
-  const beside = () => desktop.ask('over', edge === 'left' ? left + panel + 12 : left + width - panel - 12, top + 16 * dock.scale + 12);
+  const [panel, from] = await page.evaluate(`(({ width, top }) => [width, top].map((v) => v * devicePixelRatio))(document.getElementById('view').getBoundingClientRect())`);
+  const beside = () => desktop.ask('over', edge === 'left' ? left + panel + 12 : left + width - panel - 12, top + from + 16 * dock.scale + 12);
   expect(await until(beside, (name) => name === MENU, 5000) === MENU, 'one that a screen reader asked for opens beside the dock');
   await desktop.ask('post', dock.window, 0x1f, 0, 0);
   await until(beside, (name) => name !== MENU, 5000);

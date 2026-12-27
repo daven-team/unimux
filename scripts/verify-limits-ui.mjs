@@ -157,8 +157,9 @@ try {
     // From 22:00 on the reset is tomorrow, and the text names the day.
     const reset = new Date(Date.now() + 2 * 3_600_000);
     const day = reset.getDate() === new Date().getDate() ? '' : `${reset.toLocaleDateString('pl', { weekday: 'short' })}, ${reset.toLocaleDateString('pl', { day: '2-digit', month: '2-digit' })} o `;
-    const time = reset.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' });
-    if (notes.length !== 1 || notes[0].body !== `Konto support@example.com, reset ${day || 'o '}${time}` || notes[0].title !== 'Zostało 15% limitu 5 godzin') throw new Error(`notifications: ${JSON.stringify(notes)}`);
+    // The account was read some seconds ago, so perhaps in the minute before.
+    const bodies = [0, 60_000].map((ago) => `Konto support@example.com, reset ${day || 'o '}${new Date(+reset - ago).toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}`);
+    if (notes.length !== 1 || !bodies.includes(notes[0].body) || notes[0].title !== 'Zostało 15% limitu 5 godzin') throw new Error(`notifications: ${JSON.stringify(notes)}`);
     ok(`one notification: "${notes[0].title}: ${notes[0].body}"`);
     await shoot(app, '3-after-refresh-15-left.png');
 

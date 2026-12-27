@@ -119,10 +119,13 @@ async function check({ page, chat, ui }, client) {
   assert.deepEqual(await chat.call('list'), []);
   ok('nesting 0: a start is refused (depthLimit)');
 
-  await page.evaluate(`(${field('capsMaxDepth')}.focus(), ${field('capsMaxDepth')}.select(), true)`);
-  await page.send('Input.insertText', { text: '2' });
-  await ui.press('Enter', 13);
-  await waitFor(page, 'window.mc.loadSnapshot().then(({ state }) => state.settings.agentMode.caps.maxDepth === 2)', 10000, 'the saved nesting limit');
+  const save = async (row, cap, value) => {
+    await page.evaluate(`(${field(row)}.focus(), ${field(row)}.select(), true)`);
+    await page.send('Input.insertText', { text: String(value) });
+    await ui.press('Enter', 13);
+    await waitFor(page, `window.mc.loadSnapshot().then(({ state }) => state.settings.agentMode.caps.${cap} === ${value})`, 10000, `the saved ${cap}`);
+  };
+  await save('capsMaxDepth', 'maxDepth', 2);
   const started = await start();
   assert.ok(started.threadId, js(started));
   await refusedWith('rateMinute', 2, /1 per minute/);
@@ -132,6 +135,8 @@ async function check({ page, chat, ui }, client) {
   assert.match(spawn, /^Plain -> .+ \(depth 1, claude\)$/);
   ok(`Activity has the start ("${spawn}") and both refusals`);
 
+  // A start that a limit refuses anyway asks nothing about the pause.
+  await save('capsPerMinute', 'perMinute', 9);
   await page.evaluate(`window.mc.automation('set_paused', { paused: true })`);
   const refused = refusedWith('paused', 3, /stay paused/);
   await ui.see(tid('dialog-mcp-app-deny'), 'the question about the pause');
