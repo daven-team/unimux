@@ -174,7 +174,6 @@ pub struct SmallChat {
     /// What the main window is to open, until it fetches it.
     handed: Mutex<Vec<Handed>>,
     /// One opening at a time: building the window takes a while.
-    #[cfg_attr(not(windows), allow(dead_code))]
     opening: Mutex<()>,
 }
 
@@ -226,7 +225,6 @@ fn fits(thread: &ChatThread, asks: &[ApprovalKind]) -> bool {
 }
 
 /// The page of the small chat hears `event`; nothing without one.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn tell(ctx: &AppContext, event: &str, args: &Value) {
     ctx.events.emit_raw(&Scope::Window(DESK_CHAT.into()), event, args);
 }
@@ -240,7 +238,6 @@ fn tell_watched(ctx: &AppContext, news: Option<Option<String>>) {
 
 impl SmallChat {
     /// What is open now, for the dock and the island.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn now(&self) -> Option<OpenChat> {
         let state = self.state.lock();
         let (host, target) = (state.host?, state.target.clone()?);
@@ -286,7 +283,6 @@ impl SmallChat {
     }
 
     /// What a click on a seat asked for is done: from now on the next one is another one after a while.
-    #[cfg_attr(not(windows), allow(dead_code))]
     fn clicked(&self, ask: &Ask) {
         if let Ask::Seat { key, .. } = ask {
             self.state.lock().clicked = Some((key.clone(), Instant::now()));

@@ -23,7 +23,7 @@ use super::faces;
 use super::island_card::Press;
 use super::life::Kind;
 use super::popups::Offer;
-use super::small_chat::{Ask, OpenChat};
+use super::small_chat::OpenChat;
 use super::store::{Behaviour, DeskStore};
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
@@ -277,6 +277,7 @@ impl DeskService {
         self.is_dock_shown.load(Ordering::Acquire)
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn is_island_shown(&self) -> bool {
         self.is_island_shown.load(Ordering::Acquire)
     }
@@ -648,6 +649,7 @@ mod run {
     use super::super::life::{LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
     use super::super::native_win;
     use super::super::popups::{Popups, Scene};
+    use super::super::small_chat::{self, Ask};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
     use super::*;
@@ -863,7 +865,7 @@ mod run {
             }
             // The chat went with the window it lay in; what was typed stays in its field.
             if ctx.desk.chat.now().is_some_and(|chat| gone.contains(&chat.host)) {
-                super::super::small_chat::close(ctx, true);
+                small_chat::close(ctx, true);
             }
             match tale {
                 Tale::Word(word) => {
@@ -893,7 +895,7 @@ mod run {
                     self.facts = Some(facts);
                     self.run_deed(ctx, kind, deed);
                     // The menu had the keyboard. Who left it for another program left the chat too.
-                    super::super::small_chat::look_again(ctx);
+                    small_chat::look_again(ctx);
                 }
                 Tale::Screens => self.sky = None,
                 Tale::Woke => {
@@ -948,12 +950,12 @@ mod run {
                 // They ask the windows of the app, so not on this thread, which their events wait for.
                 Some(Deed::Open(target)) => {
                     let (ctx, ask) = (ctx.clone(), if kind == Kind::Dock { Ask::Dock } else { Ask::Island });
-                    tauri::async_runtime::spawn_blocking(move || super::super::small_chat::ask(&ctx, &target, &ask));
+                    tauri::async_runtime::spawn_blocking(move || small_chat::ask(&ctx, &target, &ask));
                 }
                 Some(Deed::Seat { key, is_open, target }) => {
                     let ctx = ctx.clone();
                     let ask = Ask::Seat { key, is_open };
-                    tauri::async_runtime::spawn_blocking(move || super::super::small_chat::ask(&ctx, &target, &ask));
+                    tauri::async_runtime::spawn_blocking(move || small_chat::ask(&ctx, &target, &ask));
                 }
                 Some(Deed::Main(target)) => {
                     let ctx = ctx.clone();
@@ -1088,7 +1090,7 @@ mod run {
                 Views { dock: view, island, waits: dock.waits() || Island::waits(facts) }
             });
             if !has_place {
-                super::super::small_chat::close(ctx, true);
+                small_chat::close(ctx, true);
             }
             let epoch = facts.now;
             let is_shown = self.life.is_island_shown();
@@ -1134,7 +1136,7 @@ mod run {
             };
             if let Some(step) = self.lay.round(now, wish) {
                 let ctx = ctx.clone();
-                self.on_ui(move || super::super::small_chat::run_step(&ctx, step));
+                self.on_ui(move || small_chat::run_step(&ctx, step));
             }
         }
 

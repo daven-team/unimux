@@ -50,6 +50,7 @@ pub mod popups;
 #[cfg(windows)]
 mod reader;
 pub mod service;
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod small_chat;
 pub mod store;
 #[cfg(all(windows, feature = "test-bridge"))]
