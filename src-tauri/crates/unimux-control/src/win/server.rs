@@ -21,6 +21,7 @@ use super::start::{self, Installed};
 use super::tree::{Element, Press, Reader, Seen, press_of};
 use super::{Hwnd, Rect, picture};
 use crate::helper::{Asked, Asks, Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
+use crate::kept;
 use crate::model::{
     About, Action, Area, Barred, ControlError, Direction, MAX_ASKED, MAX_QUESTION, Outcome, Picture, PictureProblem, Step,
     StepKind, Target, Why,
@@ -209,7 +210,7 @@ impl Server {
                 };
                 Ok(Reply::Found(found(known, detail, title, starts)))
             }
-            Request::Act { act, key, agreed, color, typed: _ } => self.act(&act, &key, agreed.as_deref(), color, call),
+            Request::Act { act, key, agreed, color, typed } => self.act(&act, (&key, agreed.as_deref()), color, &typed, call),
             Request::Rest => Ok(Reply::Rested),
         }
     }
@@ -406,9 +407,9 @@ impl Server {
     fn act(
         &mut self,
         act: &Action,
-        key: &str,
-        agreed: Option<&str>,
+        (key, agreed): (&str, Option<&str>),
         color: Option<u32>,
+        typed: &[String],
         call: &Call,
     ) -> Result<Reply, ControlError> {
         if let Action::Open { program } = act {
@@ -420,7 +421,7 @@ impl Server {
         self.frame.show(open.window, color);
         let done = match act {
             Action::Look { find, page, .. } => self.look(&open, find.as_deref(), page.unwrap_or(1), call),
-            Action::Picture { area, .. } => self.picture(&open, area.as_ref(), call),
+            Action::Picture { area, .. } => self.picture(&open, area.as_ref(), typed, call),
             Action::Click { element, double, .. } => return self.click(&open, *element, *double, agreed, call),
             Action::Type { element, text, replace, .. } => {
                 return self.type_text(&open, *element, (text, *replace), agreed, call);
@@ -509,7 +510,8 @@ impl Server {
         self.title(number, window)
     }
 
-    fn picture(&mut self, open: &Open, area: Option<&Area>, call: &Call) -> Result<Outcome, ControlError> {
+    /// `typed` are the texts of the agents that may be codes: the window may show them anywhere.
+    fn picture(&mut self, open: &Open, area: Option<&Area>, typed: &[String], call: &Call) -> Result<Outcome, ControlError> {
         let seen = self.read_patiently(open, call)?;
         let no = |why| ControlError::NoPicture { why };
         let place = program::rect_of(open.window).ok_or(ControlError::NoWindow)?;
@@ -549,7 +551,10 @@ impl Server {
         if !after.is_whole || program::rect_of(open.window) != Some(place) {
             return Err(no(PictureProblem::Passwords));
         }
-        let hidden: Vec<Rect> = seen.hidden.iter().chain(&after.hidden).copied().collect();
+        // A picture cannot say that a value may be a code, as the text does, so it has none of them.
+        let of = |seen: &Seen| seen.places_of_codes(typed).ok_or(no(PictureProblem::Passwords));
+        let codes = [of(&seen)?, of(&after)?].concat();
+        let hidden: Vec<Rect> = seen.hidden.iter().chain(&after.hidden).chain(&codes).copied().collect();
         shot.cover(&hidden)?;
         let whole = shot.place;
         if let Some(part) = part {
@@ -621,11 +626,15 @@ impl Server {
         if !is_question {
             return out;
         }
+        // Read one by one, a cell does not say which column it is in.
+        out.is_whole &= out.nodes.is_empty() || !kept::has_secret_column(&seen.root);
+        kept::keep_back_lines(&mut out.nodes, &seen.root);
         if part != seen.root.number {
             let chosen = seen.elements.get(&seen.root.number);
             let chosen = chosen.and_then(|root| self.reader.chosen_beyond(open.window, root, &mut is_part));
             out.is_behind_whole = chosen.is_some();
             out.behind.extend(chosen.into_iter().flatten());
+            kept::keep_back_lines(&mut out.behind, &seen.root);
         }
         let (windows, is_whole) = owners(open.window);
         out.is_behind_whole &= is_whole;
@@ -655,7 +664,8 @@ impl Server {
         }
         let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
         let root = seen.elements.get(&seen.root.number).filter(|_| is_whole)?;
-        let chosen = self.reader.chosen_beyond(window, root, &mut is_part)?;
+        let mut chosen = self.reader.chosen_beyond(window, root, &mut is_part)?;
+        kept::keep_back_lines(&mut chosen, &seen.root);
         Some(std::iter::once(seen.root).chain(chosen).collect())
     }
 
@@ -689,7 +699,7 @@ impl Server {
                 way_to(&whole, number, &mut way);
             }
             let digest = digest(&around, number, &format!("{act:?}"));
-            let label = label_of(&element, &way.last().map(|node| texts_in(node)).unwrap_or_default());
+            let label = label_of(&element, way.last().copied());
             if let Some(why) = why
                 && agreed != Some(digest.as_str())
             {
@@ -1133,9 +1143,10 @@ fn has_page(node: &Node) -> bool {
 
 /// How the user and the agent call an element: by its name as it is drawn, whatever letters it has, or by the text in it.
 /// Only without both it is the hint, and then the name a programmer gave.
-fn label_of(element: &Element, inside: &[&str]) -> String {
-    let inside = inside.join(" ");
-    let names = [&element.name, &inside, &element.help, &element.id];
+/// The name in the window as it was read is without the secrets of its line.
+fn label_of(element: &Element, node: Option<&Node>) -> String {
+    let inside = node.map(texts_in).unwrap_or_default().join(" ");
+    let names = [node.map_or(&element.name, |node| &node.name), &inside, &element.help, &element.id];
     let told = names.iter().find(|name| !policy::is_wordless(name));
     told.or(names.iter().find(|name| !name.trim().is_empty())).map_or_else(|| element.kind.word().into(), |name| (*name).clone())
 }
@@ -1370,9 +1381,22 @@ mod tests {
         let about = read(&window(vec![ticked, button("Usu\u{144}")]));
         assert!(about.question.iter().any(|text| text.starts_with(&format!("> {line}"))), "{about:?}");
         // A code in a cell is told to the user and kept from the logs.
-        let code = Node { value: Some("493817".into()), ..cell("Has\u{142}o Wiersz 1") };
-        let row = node(42, Kind::Table, "", vec![node(41, Kind::Row, "Wiersz 1", vec![code, button("Usu\u{144}")])]);
-        assert!(read(&window(vec![row])).may_be_secret);
+        let coded = |name: &str| {
+            let code = Node { value: Some("493817".into()), ..cell(name) };
+            let row = node(41, Kind::Row, "Wiersz 1", vec![code, button("Usu\u{144}")]);
+            read(&window(vec![node(42, Kind::Table, "", vec![row])]))
+        };
+        for name in ["Kod pocztowy Wiersz 1", "Klucz Wiersz 1", "Karta Wiersz 1", "Product code Row 1", "Schl\u{fc}ssel Zeile 1"]
+        {
+            let about = coded(name);
+            assert!(about.may_be_secret && !about.is_cut && about.row.unwrap().contains("493817"), "{name}");
+        }
+        assert!(!coded("Klient Wiersz 1").may_be_secret);
+        // A password is told to nobody, so nobody agrees to it either.
+        for name in ["Has\u{142}o Wiersz 1", "Kod Wiersz 1", "Password Row 1", "Kennwort Zeile 1"] {
+            let about = coded(name);
+            assert!(about.may_be_secret && about.is_cut && !format!("{about:?}").contains("493817"), "{name}");
+        }
     }
 
     #[test]
@@ -1514,7 +1538,9 @@ mod tests {
         // Without a question only what the step may be about.
         let list = || page(vec![node(5, Kind::List, "Pliki", vec![away("a.txt")]), button("Usu\u{144}")]);
         let about = read_with(&list(), beyond(vec![away("b.txt"), chosen("umowa.pdf")]));
-        assert_eq!((about.question, about.is_cut, about.is_unsure), (vec!["Pliki".into(), "> umowa.pdf".into()], false, false));
+        // Nobody knows the list of the chosen one, so it does not answer for the others.
+        assert_eq!((about.question.join(", "), about.is_cut), ("Pliki, a.txt, b.txt, > umowa.pdf".into(), false));
+        assert!(about.is_unsure);
         assert!(read_with(&list(), Beyond { is_whole: false, ..beyond(vec![chosen("umowa.pdf")]) }).is_unsure);
         assert!(read_with(&list(), Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() }).is_cut);
         // Another line out of sight is another question.
@@ -1523,6 +1549,42 @@ mod tests {
             digest(&Around { root: &root, title: "", is_dialog: false, is_whole: true, beyond: beyond(nodes) }, 9, "Invoke")
         };
         assert_ne!(of(vec![away("b.txt")]), of(vec![away("c.txt")]));
+    }
+
+    #[test]
+    fn a_line_in_no_list_answers_for_no_other_one() {
+        let files = node(5, Kind::List, "Pliki", vec![node(31, Kind::Item, "CALE_ARCHIWUM.zip", vec![])]);
+        let apart = Node { is_selected: true, ..node(30, Kind::Item, "Nowe", vec![]) };
+        let about = read(&page(vec![apart.clone(), files.clone(), button("Usu\u{144}")]));
+        assert!(about.is_unsure && about.question.contains(&"CALE_ARCHIWUM.zip".into()), "{about:?}");
+        let list = Node { children: vec![apart, files.children[0].clone()], ..files };
+        let about = read(&page(vec![list, button("Usu\u{144}")]));
+        assert!(!about.is_unsure && !about.question.contains(&"CALE_ARCHIWUM.zip".into()), "{about:?}");
+    }
+
+    #[test]
+    fn a_value_nobody_read_behind_a_question_is_not_forgotten() {
+        let line = |misses_value| Node { is_selected: true, misses_value, ..node(30, Kind::Item, "raport", vec![]) };
+        let of = |misses_value| {
+            let inside = vec![text("Usun\u{105}\u{107} zaznaczone?"), button("Tak")];
+            let asks = Node { is_dialog: true, ..node(5, Kind::Group, "", inside) };
+            read(&page(vec![node(7, Kind::List, "", vec![line(misses_value)]), asks]))
+        };
+        assert_eq!([true, false].map(|misses_value| of(misses_value).is_unsure), [true, false]);
+    }
+
+    #[test]
+    fn a_field_keeps_its_name() {
+        for (name, value) in [("To", "Tomasz Nowak"), ("Od", "Zbigniew Lodowy"), ("CC", "ACCOUNTS"), ("Do", "Do Jana")] {
+            let about = read(&page(vec![field(name, value), button("Usu\u{144}")]));
+            assert!(about.question.contains(&format!("{name}: {value}")), "{about:?}");
+        }
+        // The name of a line is often the beginning of it.
+        for (name, value, told) in [("Jan", "Jan; 500", "> Jan; 500"), ("Jan", "Janusz", "> Jan: Janusz")] {
+            let line = Node { is_selected: true, value: Some(value.into()), ..node(30, Kind::Item, name, vec![]) };
+            let about = read(&page(vec![node(7, Kind::List, "", vec![line]), button("Usu\u{144}")]));
+            assert!(about.question.contains(&told.into()), "{about:?}");
+        }
     }
 
     #[test]

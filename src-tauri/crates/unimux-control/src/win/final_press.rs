@@ -57,7 +57,7 @@ impl Around<'_> {
                 is_object |= line.is_chosen;
                 out.add(line);
             }
-            out.is_unsure = !is_object && !is_record(element.kind) || !self.beyond.is_behind_whole;
+            out.is_unsure |= !is_object && !is_record(element.kind) || !self.beyond.is_behind_whole;
         } else {
             out = self.around(way, element);
             out.is_unsure |= !self.is_whole;
@@ -122,7 +122,7 @@ impl Around<'_> {
             })
         };
         let mut all = Part::of(self.scope(way), element.number);
-        self.beyond.nodes.iter().for_each(|node| all.add(node, element.number, Place { list: None, ..Place::default() }));
+        self.beyond.nodes.iter().for_each(|node| all.add(node, element.number, Place::default()));
         let is_answered = all.answered();
         let mut has_object = is_in_line || is_record(element.kind);
         for part in [near, all] {
@@ -298,24 +298,18 @@ struct Line {
     may_be_secret: bool,
     is_chosen: bool,
     is_field: bool,
-    /// The list it stands in; None when nobody knows.
+    /// The list it stands in; None when nobody knows, or in none.
     list: Option<u32>,
 }
 
 /// Where a node stands in its part of the window.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Place {
     /// Inside of a line of a list.
     is_in_line: bool,
     /// Inside of a line that is told whole.
     is_told: bool,
     list: Option<u32>,
-}
-
-impl Default for Place {
-    fn default() -> Self {
-        Self { is_in_line: false, is_told: false, list: Some(0) }
-    }
 }
 
 /// What a part of a window tells beside the element.
@@ -338,21 +332,10 @@ impl Part {
         count <= MAX_SMALL_LINES && length <= MAX_SMALL
     }
 
-    /// Whether the list of a line has a chosen one. A line of an unknown list counts only where there is a single list.
+    /// Whether the list of a line has a chosen one. What stands in no list, or in one nobody knows, answers for no other line.
     fn answered(&self) -> impl Fn(&Line) -> bool + use<> {
-        let lists = |is_chosen: bool| -> HashSet<Option<u32>> {
-            self.lines
-                .iter()
-                .filter(|line| line.is_chosen || !is_chosen && line.says == Says::Listed)
-                .map(|line| line.list)
-                .collect()
-        };
-        let (chosen, all) = (lists(true), lists(false));
-        let is_single = all.iter().flatten().count() <= 1;
-        move |line| match line.list {
-            Some(_) => chosen.contains(&line.list) || is_single && chosen.contains(&None),
-            None => is_single && !chosen.is_empty(),
-        }
+        let chosen: HashSet<u32> = self.lines.iter().filter(|line| line.is_chosen).filter_map(|line| line.list).collect();
+        move |line| line.list.is_some_and(|list| chosen.contains(&list))
     }
 
     fn write(&mut self, node: &Node, says: Says) {
@@ -557,10 +540,16 @@ fn write_as(node: &Node, is_selected: bool, out: &mut Told) {
         None => node.visible.as_deref(),
     };
     let mark = if is_selected && is_record(node.kind) { "> " } else { "" };
+    // What a field is called stands beside it, also when the value has the same letters in it. A line often begins with its name.
+    let is_field = matches!(node.kind, Field | Choice | Document);
+    let has_name = |value: &str| {
+        let rest = value.trim().strip_prefix(name);
+        rest.is_some_and(|rest| rest.is_empty() || !is_field && !rest.starts_with(char::is_alphanumeric))
+    };
     let line = match (node.kind, value.filter(|value| !value.trim().is_empty())) {
         (CheckBox | Radio, _) => format!("[{}] {name}", if node.is_on == Some(true) || is_selected { "x" } else { " " }),
         (Button | MenuItem | Tab, _) if !name.is_empty() => format!("[{name}]"),
-        (_, Some(value)) if name.is_empty() || value.contains(name) => format!("{mark}{value}"),
+        (_, Some(value)) if name.is_empty() || has_name(value) => format!("{mark}{value}"),
         (_, Some(value)) => format!("{mark}{name}: {value}"),
         (_, None) if is_selected => format!("> {name}"),
         (_, None) => name.into(),
@@ -569,10 +558,8 @@ fn write_as(node: &Node, is_selected: bool, out: &mut Told) {
     // nobody agrees to what is kept from him.
     out.is_cut |= node.is_secret() && !node.is_password;
     out.is_unsure |= node.misses_value || is_unread(node);
-    let is_field = matches!(node.kind, Field | Choice) || node.is_box;
-    let is_code = is_field && policy::may_be_secret_field(name, &node.id)
-        || is_record(node.kind) && policy::is_secret_field(name, &node.id);
-    out.may_be_secret |= value.is_some_and(|value| !value.trim().is_empty()) && (node.is_code || is_code);
+    let is_code = node.is_code || node.is_secret() || node.may_be_code();
+    out.may_be_secret |= value.is_some_and(|value| !value.trim().is_empty()) && is_code;
     if !policy::is_wordless(&line) {
         out.texts.push(line);
     }

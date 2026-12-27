@@ -14,6 +14,7 @@ use windows::core::{BSTR, Interface, Result as ComResult};
 use super::final_press::Beyond;
 use super::{Hwnd, Rect, program};
 use crate::helper::Numbers;
+use crate::kept;
 use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
 use crate::policy::is_vault_address;
 use crate::text::{Kind, Node};
@@ -155,6 +156,26 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// Nobody uses this element, and no picture shows it.
+    fn cover(&mut self, number: u32) {
+        let element = self.elements.get_mut(&number);
+        let rect = element.map(|element| {
+            element.is_secret = true;
+            element.rect
+        });
+        match rect.filter(|rect| !rect.is_empty()) {
+            Some(rect) => self.hidden.push(rect),
+            None => self.is_whole = false,
+        }
+    }
+
+    /// The places of what may be a code, and of what an agent typed as one, for a picture; None when one of them is not known.
+    pub fn places_of_codes(&self, codes: &[String]) -> Option<Vec<Rect>> {
+        let numbers = kept::places_of_codes(&self.root, codes);
+        let place = |number: u32| self.elements.get(&number).map(|element| element.rect).filter(|rect| !rect.is_empty());
+        numbers.into_iter().map(place).collect()
+    }
+
     /// Whether the page in the window of a browser is a store of passwords, by its address.
     pub fn shows_vault(&self) -> bool {
         self.addresses.first().is_some_and(|(_, address)| is_vault_address(address))
@@ -418,6 +439,9 @@ impl Reader {
             let Building { keys, mut seen, .. } = building;
             seen.root = node;
             self.fill_values(&root, &keys, !is_deep, &mut seen);
+            for number in kept::keep_back(&mut seen.root) {
+                seen.cover(number);
+            }
             Ok(seen)
         }
     }
@@ -506,6 +530,9 @@ impl Reader {
                 return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
             };
             let is_empty = all.is_empty();
+            if !is_empty && self.has_vault(part) {
+                return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
+            }
             if is_question {
                 out.nodes = all.into_iter().map(|away| away.node).collect();
             } else {
@@ -538,7 +565,8 @@ impl Reader {
                 Err(e) if e.code().is_ok() => return Some(Vec::new()),
                 Err(_) => return None,
             };
-            if found.Length().ok()? > MAX_CHOSEN {
+            let count = found.Length().ok()?;
+            if count > MAX_CHOSEN || count > 0 && self.has_vault(part) {
                 return None;
             }
             let mut is_whole = true;
@@ -549,6 +577,29 @@ impl Reader {
                 out.push(Node { children: cells.into_iter().map(|cell| cell.node).collect(), ..away.node });
             }
             is_whole.then_some(out)
+        }
+    }
+
+    /// Whether a page of passwords is drawn in a part of a window, in sight or not. An element does not say which page it is
+    /// in, so what is out of sight there is not read at all; nor where nobody can tell.
+    unsafe fn has_vault(&self, part: &Element) -> bool {
+        // SAFETY: the caller is on the thread of the objects.
+        unsafe {
+            let is_page = VARIANT::from(UIA_DocumentControlTypeId.0);
+            let Ok(is_page) = self.uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &is_page) else { return true };
+            let pages = match part.com.FindAllBuildCache(TreeScope_Subtree, &is_page, &self.beyond) {
+                Ok(pages) => pages,
+                // No answer, but no error either: there is none.
+                Err(e) => return !e.code().is_ok(),
+            };
+            let Ok(count) = pages.Length() else { return true };
+            let all = (0..count).map(|at| {
+                let page = facts(pages.GetElement(at).ok()?, 0, 0);
+                let address = page.com.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok();
+                let address = address.and_then(|value| BSTR::try_from(&value).ok()).unwrap_or_default().to_string();
+                Some(if page.is_box { String::new() } else { address })
+            });
+            all.into_iter().any(|address| is_vault_or_unknown(address.as_deref()))
         }
     }
 
@@ -666,6 +717,11 @@ impl Reader {
     }
 }
 
+/// A page that went away while it was read may have been one of passwords.
+fn is_vault_or_unknown(address: Option<&str>) -> bool {
+    address.is_none_or(is_vault_address)
+}
+
 /// Whether the value of such an element says something. The one of a page is its address, and it is read apart.
 fn has_told_value(kind: Kind) -> bool {
     use Kind::*;
@@ -772,6 +828,7 @@ impl Building<'_> {
             visible: None,
             is_box: element.is_box,
             is_password: was_password,
+            is_kept: false,
             is_code,
             is_enabled: element.is_enabled,
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
@@ -1052,7 +1109,7 @@ fn facts(com: IUIAutomationElement, number: u32, parent: u32) -> Element {
     // SAFETY: cached properties, read on the thread of the object.
     let (kind, name, id, help, pid, rect) = unsafe {
         (
-            kind_of(com.CachedControlType().unwrap_or_default()),
+            kind_with_role(kind_of(com.CachedControlType().unwrap_or_default()), &role_of(&com)),
             com.CachedName().unwrap_or_default().to_string(),
             com.CachedAutomationId().unwrap_or_default().to_string(),
             com.CachedHelpText().unwrap_or_default().to_string(),
@@ -1118,8 +1175,19 @@ fn flag(element: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> bool {
 /// Whether an element is a question or another window drawn inside of this one. Not every browser says it to Windows, but all
 /// give the role the page has for it.
 fn is_dialog(element: &IUIAutomationElement) -> bool {
-    let role = property(element, UIA_AriaRolePropertyId).and_then(|role| BSTR::try_from(&role).ok()).unwrap_or_default();
-    flag(element, UIA_IsDialogPropertyId) || is_dialog_role(&role.to_string())
+    flag(element, UIA_IsDialogPropertyId) || is_dialog_role(&role_of(element))
+}
+
+/// The role a page gives an element.
+fn role_of(element: &IUIAutomationElement) -> String {
+    let role = property(element, UIA_AriaRolePropertyId).and_then(|role| BSTR::try_from(&role).ok());
+    role.unwrap_or_default().to_string()
+}
+
+/// A browser calls the head of a column a cell like the others, and only its role says what it is.
+fn kind_with_role(kind: Kind, role: &str) -> Kind {
+    let is_head = role.split_whitespace().any(|role| role.eq_ignore_ascii_case("columnheader"));
+    if kind == Kind::Row && is_head { Kind::Header } else { kind }
 }
 
 fn is_dialog_role(role: &str) -> bool {
@@ -1234,6 +1302,20 @@ mod tests {
         page.hide_inner_vaults();
         assert!(page.root == root && !page.has_foreign);
         assert!(of(["chrome://password-manager/passwords", ""]).shows_vault());
+    }
+
+    #[test]
+    fn what_is_out_of_sight_in_a_page_of_passwords_is_not_read() {
+        let is = is_vault_or_unknown;
+        assert!(is(Some("chrome-extension://abc/menu.html")) && is(Some("chrome://password-manager/passwords")) && is(None));
+        assert!(!is(Some("https://example.org/")) && !is(Some("")));
+    }
+
+    #[test]
+    fn a_page_says_what_is_the_head_of_a_column() {
+        assert_eq!(kind_with_role(Kind::Row, "columnheader"), Kind::Header);
+        assert_eq!(kind_with_role(Kind::Row, "gridcell"), Kind::Row);
+        assert_eq!(kind_with_role(Kind::Button, "columnheader"), Kind::Button);
     }
 
     #[test]

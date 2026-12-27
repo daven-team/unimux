@@ -122,6 +122,8 @@ pub struct Node {
     /// A document that is a text field of its program and no page: its name says what stands in it.
     pub is_box: bool,
     pub is_password: bool,
+    /// Its name or its column says that its value is a secret, so the value was taken out ([`crate::kept`]).
+    pub is_kept: bool,
     /// An agent typed something into it that may be a code: what stands there now is told to nobody but the user.
     pub is_code: bool,
     pub is_enabled: bool,
@@ -149,6 +151,7 @@ impl Default for Node {
             visible: None,
             is_box: false,
             is_password: false,
+            is_kept: false,
             is_code: false,
             is_enabled: true,
             is_on: None,
@@ -161,17 +164,29 @@ impl Default for Node {
 }
 
 impl Node {
-    /// A field nobody but the user reads or fills in. The name of a page (`Password reset`) says nothing about a field: the
-    /// ones in it are judged one by one.
-    pub fn is_secret(&self) -> bool {
-        let is_field = matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box;
-        self.is_password || is_field && policy::is_secret_field(&self.name, &self.id)
+    fn is_field(&self) -> bool {
+        matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box
     }
 
-    /// A field with a value that nobody can call harmless. The agent reads it, and no chat keeps it.
+    /// A line, a cell or a slider with a value beside its name. Many programs give both the same text: that is a name.
+    pub fn has_line_value(&self) -> bool {
+        let is_line = matches!(self.kind, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Slider | Kind::Other);
+        is_line && self.value.as_ref().is_some_and(|value| !value.trim().is_empty() && value.trim() != self.name.trim())
+    }
+
+    /// Something nobody but the user reads or fills in: a field, or whatever tells a value, whose name says so. The name of a
+    /// page (`Password reset`) says nothing about a field: the ones in it are judged one by one.
+    pub fn is_secret(&self) -> bool {
+        let has_value = self.is_field() || self.has_line_value();
+        self.is_password || self.is_kept || has_value && policy::is_secret_field(&self.name, &self.id)
+    }
+
+    /// A value that nobody can call harmless. The agent reads it, and no chat keeps it. A line may have the texts of its cells
+    /// as its value.
     pub fn may_be_code(&self) -> bool {
-        let is_field = matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box;
-        is_field && !self.is_secret() && policy::may_be_secret_field(&self.name, &self.id)
+        let is_line = self.has_line_value();
+        let is_code = || policy::may_be_secret_field(&self.name, &self.id) || self.children.iter().any(Self::may_be_code);
+        !self.is_secret() && (is_line && is_code() || self.is_field() && policy::may_be_secret_field(&self.name, &self.id))
     }
 }
 
@@ -301,7 +316,7 @@ fn push(node: &Node, depth: usize, parent: &str, out: &mut Vec<Line>) {
     let is_empty = name.is_empty() && [&node.value, &node.visible].into_iter().flatten().all(|text| text.trim().is_empty());
     let says_nothing =
         node.kind == Kind::Menu || is_empty && (node.kind.is_holder() || matches!(node.kind, Kind::Text | Kind::Image));
-    let is_told = !is_repeated && !says_nothing && !(node.kind.is_holder() && name == parent);
+    let is_told = !is_repeated && !says_nothing && (!node.kind.is_holder() || name != parent || node.has_line_value());
     if is_told {
         out.push(line(node, depth, &name));
         content(node, depth, out);

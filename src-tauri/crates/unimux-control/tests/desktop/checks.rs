@@ -30,7 +30,7 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFOR
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WS_CHILD, WS_DISABLED, WS_VISIBLE,
+    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD, WS_DISABLED, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -126,6 +126,15 @@ impl Used {
         let scale = f64::from(picture.width) / f64::from(whole.right - whole.left);
         let of = |at: i32| (f64::from(at) * scale) as u32;
         (of(place.left - whole.left), of(place.top - whole.top), of(place.right - place.left), of(place.bottom - place.top))
+    }
+
+    fn write(&self, id: i32, text: &str) {
+        let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        // SAFETY: a message to a control of our own test window, with a text that lives during the call.
+        unsafe {
+            let control = GetDlgItem(Some(HWND(self.window as *mut _)), id).unwrap();
+            SendMessageTimeoutW(control, WM_SETTEXT, WPARAM(0), LPARAM(text.as_ptr() as isize), SMTO_NORMAL, 20_000, None);
+        }
     }
 
     fn ask(&self, what: usize) {
@@ -616,6 +625,40 @@ async fn a_typed_code_is_told_to_nobody_but_the_user() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let text = desk.look().await;
     assert!(text.contains("(hidden, may be a code)") && !text.contains("493817"), "{text}");
+}
+
+fn is_gray(pixel: &[u8]) -> bool {
+    pixel.iter().all(|c| c.abs_diff(0x80) < 12)
+}
+
+async fn a_picture_shows_no_code_that_the_text_marks() {
+    let used = Used::start("Okienko.exe");
+    let typed = |options: &mut ControlOptions| options.typed = Arc::new(|| vec!["771204".into()]);
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, typed);
+    used.ask(program::CODE);
+    used.write(121, "493817");
+    // The program shows what an agent typed in another window.
+    used.write(110, "Wpisano 771204");
+    let text = desk.look().await;
+    assert!(text.contains("field \"Kod pocztowy:\" (may be a code) = \"493817\""), "{text}");
+    let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+    let pixels = Pixels::of(&whole);
+    let gray = [121, 110, 103].map(|id| pixels.count(used.place(id, &whole), is_gray));
+    assert!(gray[0] > 95 && gray[1] > 95 && gray[2] < 5, "{gray:?}");
+}
+
+async fn a_column_of_passwords_is_not_read_out() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let gray = async || {
+        let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+        Pixels::of(&whole).count(used.place(107, &whole), is_gray)
+    };
+    assert!(desk.look().await.contains("Kraków") && gray().await < 2);
+    used.ask(program::PASSWORDS);
+    let text = desk.look().await;
+    assert!(text.contains("\"Jan\"") && !text.contains("Kraków") && !text.contains("Gdynia"), "{text}");
+    assert!(gray().await > 5, "the passwords are seen");
 }
 
 async fn a_question_drawn_in_the_window_asks_too() {
@@ -1535,6 +1578,8 @@ const CHECKS: &[Check] = checks![
     a_chosen_line_out_of_sight_is_told,
     a_question_tells_what_is_chosen_behind_it,
     a_typed_code_is_told_to_nobody_but_the_user,
+    a_picture_shows_no_code_that_the_text_marks,
+    a_column_of_passwords_is_not_read_out,
     a_question_drawn_in_the_window_asks_too,
     a_yes_is_not_taken_for_another_question,
     a_window_that_never_holds_still_gets_no_final_press,

@@ -43,6 +43,7 @@ pub const EYE: usize = 24;
 pub const VAULT: usize = 25;
 pub const DELETE_LIST: usize = 26;
 pub const CODE: usize = 27;
+pub const PASSWORDS: usize = 28;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -417,6 +418,11 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
             CODE => {
                 put(window, w!("STATIC"), w!("Kod pocztowy:"), ASKED, 390);
                 put(window, w!("EDIT"), w!(""), CODE_FIELD, 420);
+            }
+            PASSWORDS => {
+                let mut text = wide("Hasło");
+                let column = LVCOLUMNW { mask: LVCF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
+                SendMessageW(control(PEOPLE), LVM_SETCOLUMNW, Some(WPARAM(1)), Some(LPARAM(&raw const column as isize)));
             }
             VAULT => {
                 let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));

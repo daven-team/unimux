@@ -11,6 +11,7 @@ pub mod control;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod harmless;
 pub mod helper;
+pub mod kept;
 pub mod model;
 pub mod policy;
 pub mod session;
