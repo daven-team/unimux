@@ -524,7 +524,8 @@ mod tests {
             let own = ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::Queue };
             let end = ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status: TurnStatus::Completed, duration_ms: 0 };
             // The second one is about something else: what they said was for one turn.
-            let own = [ScriptStep::Emit(end.clone()), ScriptStep::Emit(own.clone()), ScriptStep::Emit(end), ScriptStep::Emit(own)];
+            let own =
+                [ScriptStep::Emit(end.clone()), ScriptStep::Emit(own.clone()), ScriptStep::Emit(end), ScriptStep::Emit(own)];
             let steps = [ScriptStep::Approval(command_request())].into_iter().chain(own);
             h.factory.push_turn(steps.chain([ScriptStep::EndTurn(TurnStatus::Completed)]).collect());
             let t = h.started_thread().await;
@@ -577,14 +578,22 @@ mod tests {
         for is_starting in [true, false] {
             let h = harness(AdapterCaps::all());
             let slow = Duration::from_secs(5);
-            if is_starting { h.factory.delay_start(slow) } else { h.factory.delay_stop(slow) }
+            if is_starting {
+                h.factory.delay_start(slow)
+            } else {
+                h.factory.delay_stop(slow)
+            }
             h.factory.push_turn(vec![ScriptStep::Hold]);
             let t = h.started_thread().await.id;
             let seen = Arc::new(Recorder::default());
             h.svc.observe(seen.clone());
             h.svc.send(&t, input("mine"), SendMode::Queue).await.unwrap();
             h.settle_for(Duration::from_secs(1)).await;
-            let stop = async { if !is_starting { h.svc.stop_turn(&t).await.unwrap() } };
+            let stop = async {
+                if !is_starting {
+                    h.svc.stop_turn(&t).await.unwrap()
+                }
+            };
             let send = async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 assert_eq!((h.factory.specs().len(), seen.ends.lock().len()), (usize::from(!is_starting), 0));

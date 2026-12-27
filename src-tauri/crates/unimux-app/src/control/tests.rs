@@ -1574,6 +1574,8 @@ async fn a_typed_code_is_in_no_log_of_a_chat_or_a_cell() {
     until("it hangs", || lab.tried() == tried + 1).await;
     lab.control.control.lock();
     assert!(!lab.refused(hangs).await.contains(CODE));
+    // What it was about is known all the same, and hidden wherever it stands next.
+    assert_eq!(lab.control.codes.hide(&format!("Sent: x {CODE}")), "Sent: ***");
     let (_, steps) = lab.told(5).await;
     assert_eq!((&steps[2]["element"], &steps[3]["text"]), (&json!("Copy ***"), &json!("my code is ***")));
     lab.has_no_code("a cell used it").await;

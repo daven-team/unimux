@@ -432,7 +432,8 @@ mod tests {
     fn a_question_with_a_code_is_kept_without_its_words() {
         use crate::approvals::app_request;
         use crate::thread::{AppAsk, AppAskLine};
-        let line = |key: &str, text: &str| AppAskLine { key: key.into(), params: [("text".to_string(), text.to_string())].into() };
+        let line =
+            |key: &str, text: &str| AppAskLine { key: key.into(), params: [("text".to_string(), text.to_string())].into() };
         let params = |all: &[(&str, &str)]| all.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect();
         let app = AppAsk {
             title_key: "{name} presses {button} in {program}, {entry}".into(),
