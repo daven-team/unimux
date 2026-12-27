@@ -496,7 +496,7 @@ impl Lab {
     }
     fn sight(&mut self) -> Sight {
         match self.orders().pop() {
-            Some(Order::Show(_, sight)) => sight,
+            Some(Order::Show(_, sight)) => *sight,
             other => panic!("{other:?}"),
         }
     }

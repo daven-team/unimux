@@ -67,7 +67,7 @@ body:not(.is-left)[data-mode='peek'] .mark { right: auto; left: -2px; }
 
 #note {
   position: absolute; top: 50%; right: 64px; width: 216px; height: 76px; margin-top: -38px; padding: 0 var(--space-6);
-  border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-chrome);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-chrome);
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--space-2);
 }
 .is-left #note { right: auto; left: 64px; }

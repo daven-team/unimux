@@ -1417,7 +1417,7 @@ mod tests {
         let screen = unimux_platform::screen::Monitor { name: "A".into(), bounds, work_area: bounds, scale: 1.0, primary: true };
         let shape = |spot| Shape { outline: outline::boxed((440.0, 576.0), spot, 16.0), spot };
         let sight = |spot, chat| Sight {
-            place: place::island(&[screen.clone()], (440.0, 576.0)).unwrap(),
+            place: place::island(std::slice::from_ref(&screen), (440.0, 576.0)).unwrap(),
             shape: shape(spot),
             strip: (0.0, 576.0),
             chat,

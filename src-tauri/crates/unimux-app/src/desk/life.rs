@@ -73,7 +73,7 @@ const PEEK_PAD: f64 = 4.0;
 /// The line beside the dock and the space between them.
 const NOTE: (f64, f64) = (216.0, 76.0);
 const NOTE_GAP: f64 = 8.0;
-const NOTE_CORNER: f64 = 16.0;
+const NOTE_CORNER: f64 = 11.0;
 /// The window of the island: room for the largest card and for a chat. The rest of it is no part of the window for the mouse.
 const ISLAND: (f64, f64) = (440.0, 576.0);
 const ISLAND_TOP: f64 = 8.0;
@@ -261,7 +261,7 @@ impl Sight {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Order {
     Build(Kind, Place),
-    Show(Kind, Sight),
+    Show(Kind, Box<Sight>),
     Hide(Kind),
     Destroy(Kind),
     /// Listen to changes of the windows of other programs, or stop.
@@ -654,7 +654,7 @@ impl Life {
                 let is_new = surface.phase != Phase::Open { hidden_since: None };
                 surface.phase = Phase::Open { hidden_since: None };
                 if surface.shown.as_ref() != Some(&sight) {
-                    orders.push(Order::Show(kind, sight.clone()));
+                    orders.push(Order::Show(kind, Box::new(sight.clone())));
                     surface.shown = Some(sight);
                 }
                 // The dock counts some seconds from here on.
