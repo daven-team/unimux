@@ -1410,15 +1410,19 @@ async fn the_steps_go_with_their_entry() {
     lab.change(|s| s["automation"]["events"] = json!([]));
     lab.call("plain", click(1)).await.unwrap().unwrap();
     is_over().await;
-    // The entry of a project that is gone is seen nowhere, and the control of a cell that still runs stays.
+    // The entry of a project that is gone is seen nowhere. The control of a cell that still runs stays, wherever that one is now.
     lab.control.entered("second", true);
     let running = lab.call("second", click(1));
     let asked = nth_confirm(&lab.sent, 1).await;
     lab.bridge.dialogs.answer_confirm(asked["id"].as_str().unwrap(), true);
     running.await.unwrap().unwrap();
     until("the steps of the other one", || folders() == 2).await;
-    lab.change(|s| s["projects"] = json!([]));
-    until("they go", || folders() == 1).await;
+    lab.change(|s| {
+        let cell = s["projects"][0]["tabs"][0]["cells"][1].take();
+        let tabs = json!([{ "id": "h", "name": "Team", "cells": [cell] }]);
+        s["projects"] = json!([{ "id": "q", "name": "Next", "path": "C:/q", "tabs": tabs }]);
+    });
+    until("those of the project go", || folders() == 1).await;
     let run = lab.control.now.lock().runs["second"].id.clone();
     assert_eq!(lab.control.steps(&run).len(), 1);
 }
