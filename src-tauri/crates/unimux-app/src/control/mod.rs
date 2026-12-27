@@ -151,15 +151,11 @@ struct PillNews {
 
 #[derive(Default)]
 struct Now {
-    /// What was said last of a control that is not over.
-    state: Option<ControlState>,
     stopped_until: i64,
     /// The name of the stop key while it is ours.
     key: Option<&'static str>,
-    /// Calls about a program that run, by chat or cell.
-    busy: HashMap<String, u32>,
-    /// Who is about to use a program, by chat or cell: the name.
-    begins: Vec<(String, String)>,
+    /// The calls about a program that run, the oldest first: the chat or cell of each, and the name of its agent.
+    busy: Vec<(String, String)>,
     /// The chats whose turn runs.
     turns: HashMap<String, Turn>,
     /// The number of the turn that began last in any chat.
@@ -187,6 +183,11 @@ impl Now {
             Some(_) => self.turns.get(actor).is_some_and(|turn| turn.number == *number),
             None => self.cells.number(actor) == *number,
         })
+    }
+
+    /// Whether a call of `actor` about a program runs.
+    fn is_busy(&self, actor: &str) -> bool {
+        self.busy.iter().any(|(at, _)| at == actor)
     }
 
     /// The agents that work for `actor` in the turn that runs there.
@@ -231,6 +232,8 @@ pub struct ControlService {
     log: Arc<StepLog>,
     /// The entries of the activity that lead to steps, as they were last.
     entries: Mutex<HashSet<String>>,
+    /// Entries are written one after the other: an older state of a control never comes after its last one.
+    telling: Mutex<()>,
 }
 
 /// What a test puts in place of the system.
@@ -315,6 +318,7 @@ impl ControlService {
                 lost_pills: AtomicU64::new(0),
                 log: Arc::new(StepLog::new(&ctx.data_dir)),
                 entries: Mutex::default(),
+                telling: Mutex::default(),
             }
         });
         service.follow_state(&ctx.state.get());
@@ -492,8 +496,8 @@ impl ControlService {
                 if self.control.is_stopped(&actor.id) {
                     return Err(Refused::Control(ControlError::Stopped));
                 }
-                let busy = self.hold(&actor.id).ok_or(Refused::NoKey)?;
-                self.wait_for_pill(actor, cancel).await?;
+                let busy = self.hold(actor).ok_or(Refused::NoKey)?;
+                self.wait_for_pill(cancel).await?;
                 // That took a while.
                 if !self.now.lock().runs(&basis) {
                     return Err(Refused::NoTurn);
@@ -503,13 +507,17 @@ impl ControlService {
             _ => None,
         };
         let done = self.control.run(actor, ticket, action, ask, cancel).await;
-        match &done {
-            Ok(outcome) => {
-                self.codes.add(&outcome.step);
-                self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref());
+        // Before anything of it goes on: to the agent, to the chat, to the log of a cell.
+        let done = match done {
+            Ok(outcome) => Ok(self.codes.out_of(outcome)),
+            Err(ControlError::MayHaveHappened { step, why }) => {
+                Err(ControlError::MayHaveHappened { step: Box::new(self.codes.clean(*step)), why })
             }
+            Err(why) => Err(why),
+        };
+        match &done {
+            Ok(outcome) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
             Err(ControlError::MayHaveHappened { step, .. }) => {
-                self.codes.add(step);
                 self.write_down(&actor.id, step, None);
                 self.tell_chat(&actor.id, step);
             }
@@ -540,6 +548,7 @@ impl ControlService {
         if before.is_some_and(|before| before != basis) {
             self.control.withdraw(actor);
         }
+        self.control.stands_on(actor, basis.iter().map(|(at, _)| at.clone()).collect());
         let ticket = self.control.ticket(actor);
         // Whatever of them ended before the ticket is seen here, and everything later voids it.
         if self.now.lock().runs(&basis) { Ok((basis, ticket)) } else { Err(Refused::NoTurn) }
@@ -635,12 +644,8 @@ impl ControlService {
     }
 
     /// Nothing is asked and nothing is done before the user can see it.
-    async fn wait_for_pill(&self, actor: &Actor, cancel: &CancellationToken) -> Result<(), Refused> {
+    async fn wait_for_pill(&self, cancel: &CancellationToken) -> Result<(), Refused> {
         let Some(wait) = self.pill_wait else { return Ok(()) };
-        let entry = (actor.id.clone(), actor.name.clone());
-        self.now.lock().begins.push(entry.clone());
-        let _begins = Begins { service: self, entry };
-        self.tell_desk();
         let mut news = self.pill.subscribe();
         let is_up = async {
             while !self.is_pill_up() {
@@ -673,7 +678,7 @@ impl ControlService {
             loop {
                 tokio::time::sleep(PILL_GONE / 10).await;
                 let Some(me) = me.upgrade() else { return };
-                let mut actors: HashSet<String> = me.now.lock().busy.keys().cloned().collect();
+                let mut actors: HashSet<String> = me.now.lock().busy.iter().map(|(actor, _)| actor.clone()).collect();
                 actors.extend(me.control.state().map(|state| state.actor));
                 if actors.is_empty() {
                     me.is_pill_watched.store(false, SeqCst);
@@ -695,7 +700,9 @@ impl ControlService {
         });
     }
 
-    fn hold(&self, actor: &str) -> Option<Busy<'_>> {
+    /// `actor` is at a program from now on, or about to be, and the desktop says so.
+    fn hold(&self, actor: &Actor) -> Option<Busy<'_>> {
+        let call = (actor.id.clone(), actor.name.clone());
         let is_held = {
             let mut held = self.held.lock();
             if held.is_none() {
@@ -706,12 +713,16 @@ impl ControlService {
             let mut now = self.now.lock();
             now.key = held.as_ref().map(|held| held.key);
             if held.is_some() {
-                *now.busy.entry(actor.to_string()).or_default() += 1;
+                now.busy.push(call.clone());
+                now.stopped_until = 0;
             }
             held.is_some()
         };
         self.free_key_if_asked();
-        is_held.then(|| Busy { service: self, actor: actor.to_string() })
+        is_held.then(|| {
+            self.tell_desk();
+            Busy { service: self, call }
+        })
     }
 
     /// The key goes back once nobody uses a program or waits to. Never waits: the thread of the key comes here too, and who
@@ -736,11 +747,11 @@ impl ControlService {
 
     /// The key, and the button of the pill: whoever uses a program or waits to is stopped, and its consents are gone.
     pub fn stop(&self) {
-        let mut actors: HashSet<String> = self.control.state().into_iter().map(|state| state.actor).collect();
+        let at_it = self.control.state().into_iter().chain(self.control.asking());
+        let mut actors: HashSet<String> = at_it.map(|state| state.actor).collect();
         {
             let mut now = self.now.lock();
-            actors.extend(now.busy.keys().cloned());
-            actors.extend(now.state.take().map(|state| state.actor));
+            actors.extend(now.busy.iter().map(|(actor, _)| actor.clone()));
             if actors.is_empty() {
                 return;
             }
@@ -760,30 +771,20 @@ impl ControlService {
         if state.phase == Phase::Acts && thread_of(&state.actor).is_none() {
             self.begin_run(&state.actor);
         }
-        let ended = {
+        let ended = is_over.then(|| {
             let mut now = self.now.lock();
-            if !is_over {
-                now.state = Some(state.clone());
-                now.stopped_until = 0;
-                None
-            } else {
-                now.state.take_if(|last| last.actor == state.actor);
-                // Its last call may still have something to write down.
-                let is_busy = now.busy.contains_key(&state.actor);
-                match now.runs.get_mut(&state.actor) {
-                    Some(run) if is_busy => {
-                        run.is_over = true;
-                        None
-                    }
-                    _ => now.end_run(&state.actor),
+            // Its last call may still have something to write down.
+            let is_busy = now.is_busy(&state.actor);
+            match now.runs.get_mut(&state.actor) {
+                Some(run) if is_busy => {
+                    run.is_over = true;
+                    None
                 }
+                _ => now.end_run(&state.actor),
             }
-        };
+        });
+        let ended = ended.flatten();
         if is_over {
-            // Another one may still use a program.
-            if let Some(other) = self.control.state() {
-                self.now.lock().state.get_or_insert(other);
-            }
             self.free_key();
         }
         if let Some(run) = ended {
@@ -798,20 +799,23 @@ impl ControlService {
         }
     }
 
+    /// What is true right now, and not what was said last: who uses a program, or else who waits for the user, or else who is about
+    /// to use one. While a call about a program runs there is always a pill, as nothing happens without one.
     pub fn pill(&self, at: i64) -> Option<Pill> {
         let now = self.now.lock();
-        match &now.state {
-            Some(ControlState { phase: Phase::Asks, actor, actor_name, .. }) => {
-                Some(Pill::Asks { actor: actor.clone(), name: actor_name.clone() })
-            }
-            Some(ControlState { actor, actor_name, program, .. }) => {
-                Some(Pill::Uses { actor: actor.clone(), name: actor_name.clone(), program: program.clone(), key: now.key })
-            }
-            None if now.begins.is_empty() => (at < now.stopped_until).then_some(Pill::Stopped { until: now.stopped_until }),
-            None => {
-                now.begins.first().map(|(actor, name)| Pill::Begins { actor: actor.clone(), name: name.clone(), key: now.key })
-            }
+        let (holder, mut asking) = (self.control.state(), self.control.asking());
+        asking.retain(|asked| holder.as_ref().is_none_or(|holder| holder.actor == asked.actor));
+        if let Some(ControlState { actor, actor_name: name, .. }) = asking.into_iter().next() {
+            return Some(Pill::Asks { actor, name });
         }
+        if let Some(ControlState { actor, actor_name: name, program, .. }) = holder {
+            return Some(Pill::Uses { actor, name, program, key: now.key });
+        }
+        if at < now.stopped_until {
+            return Some(Pill::Stopped { until: now.stopped_until });
+        }
+        let (actor, name) = now.busy.first().cloned()?;
+        Some(Pill::Begins { actor, name, key: now.key })
     }
 
     fn begin_run(&self, cell: &str) {
@@ -853,10 +857,16 @@ impl ControlService {
         let (me, step, picture) = (self.me.clone(), step.clone(), picture.cloned());
         tauri::async_runtime::spawn_blocking(move || {
             let Some(me) = me.upgrade() else { return };
-            if let Err(e) = me.log.add(&id, count, unimux_core::time::now_ms(), &step, picture.as_ref())
-                && let Some(ctx) = me.ctx.upgrade()
-            {
+            let Some(ctx) = me.ctx.upgrade() else { return };
+            if let Err(e) = me.log.add(&id, count, unimux_core::time::now_ms(), &step, picture.as_ref()) {
                 ctx.crash.warn(&format!("control: a step was not written down: {e}"));
+            }
+            // With every step: unimux may end at any moment, and without an entry nothing leads to the steps.
+            let _alone = me.telling.lock();
+            let run = me.now.lock().runs.values().find(|run| run.id == id).cloned();
+            // One that is over has its last entry, or gets it next.
+            if let Some(run) = run {
+                crate::mcp_app::activity::record_control(&ctx.state, &run);
             }
         });
     }
@@ -889,6 +899,7 @@ impl ControlService {
             let Some(me) = me.upgrade() else { return };
             let ctx = me.ctx.upgrade();
             if let Some(ctx) = ctx.as_ref().filter(|_| run.steps > 0) {
+                let _alone = me.telling.lock();
                 crate::mcp_app::activity::record_control(&ctx.state, &run);
             }
             me.now.lock().telling.remove(&run.id);
@@ -975,42 +986,25 @@ pub fn is_on(state: &Value) -> bool {
 /// A call about a program, until it is over or dropped.
 struct Busy<'a> {
     service: &'a ControlService,
-    actor: String,
+    call: (String, String),
 }
 
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
         let over = {
             let mut now = self.service.now.lock();
-            let count = now.busy.get_mut(&self.actor).map(|count| {
-                *count -= 1;
-                *count
-            });
-            if count == Some(0) {
-                now.busy.remove(&self.actor);
+            if let Some(at) = now.busy.iter().position(|call| *call == self.call) {
+                now.busy.remove(at);
             }
-            let is_over = count == Some(0) && now.runs.get(&self.actor).is_some_and(|run| run.is_over);
-            is_over.then(|| now.end_run(&self.actor)).flatten()
+            let actor = &self.call.0;
+            let is_over = !now.is_busy(actor) && now.runs.get(actor).is_some_and(|run| run.is_over);
+            is_over.then(|| now.end_run(actor)).flatten()
         };
         if let Some(run) = over {
             self.service.tell_activity(run);
         }
         self.service.free_key();
-    }
-}
-
-/// A call that waits for the pill, until it is there or the call is dropped.
-struct Begins<'a> {
-    service: &'a ControlService,
-    entry: (String, String),
-}
-
-impl Drop for Begins<'_> {
-    fn drop(&mut self) {
-        let mut now = self.service.now.lock();
-        if let Some(at) = now.begins.iter().position(|one| *one == self.entry) {
-            now.begins.remove(at);
-        }
+        self.service.tell_desk();
     }
 }
 
@@ -1075,7 +1069,8 @@ impl ThreadObserver for Turns {
     fn stop_ordered(&self, thread: &ThreadId) {
         if let Some(me) = self.0.upgrade() {
             let actor = thread_key(&thread.0);
-            me.control.stop_actor(&actor);
+            // Maybe an agent stops the one it made.
+            me.control.stop_chat(&actor);
             me.helpers_rest(&actor);
         }
     }

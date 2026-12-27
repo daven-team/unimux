@@ -72,7 +72,7 @@ pub(super) async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, 
     let codes = service.codes.clone();
     let ask = Asker { bridge: &bridge, call: &call, codes: &codes, is_cut: AtomicBool::new(false), note: Mutex::default() };
     match service.run(&actor, action, &ask, &call.cancel).await {
-        Ok(outcome) => Ok(answer(codes.out_of(outcome))),
+        Ok(outcome) => Ok(answer(outcome)),
         Err(Refused::Control(ControlError::Cancelled)) if call.cancel.is_cancelled() => Err(OpError::Aborted),
         Err(Refused::Control(ControlError::NoAnswer)) if ask.is_cut.load(SeqCst) => Err(OpError::message(TOO_LONG)),
         Err(why) => Err(OpError::message(match ask.note.lock().take() {
@@ -198,7 +198,8 @@ impl Ask for Asker<'_> {
                 return Said::Nothing;
             };
             let words = text.notes.iter().flat_map(|(_, params)| params).chain(&text.params);
-            text.may_be_secret |= words.into_iter().any(|(_, words)| self.codes.hide(words) != *words);
+            let words = words.map(|(_, words)| words.as_str()).chain(text.input["text"].as_str());
+            text.may_be_secret |= words.into_iter().any(|words| self.codes.hide(words) != words);
             match self.bridge.confirm_texts(&self.call.cell, vec![text]).await {
                 Answer::Yes => Said::Yes,
                 Answer::No => Said::No,

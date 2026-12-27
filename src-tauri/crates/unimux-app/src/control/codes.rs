@@ -42,9 +42,16 @@ impl Codes {
         codes.iter().fold(text.to_string(), |text, code| text.replace(code.as_str(), MASK))
     }
 
+    /// A step as everybody else gets it: its codes are remembered, and none is left in it, also none of an earlier one.
+    pub fn clean(&self, step: Step) -> Step {
+        self.add(&step);
+        let hide = |words: Option<String>| words.map(|words| self.hide(&words));
+        Step { element: hide(step.element), text: hide(step.text), ..step }
+    }
+
     /// What a step brought back, without the codes.
     pub fn out_of(&self, Outcome { text, picture, step }: Outcome) -> Outcome {
-        let step = Step { element: step.element.map(|name| self.hide(&name)), ..step };
+        let step = self.clean(step);
         Outcome { text: self.hide(&text), picture, step }
     }
 }

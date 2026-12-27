@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use unimux_chat::redact::mask;
+use unimux_chat::typed::{CODE_BAR, MAY_BE_CODE};
 
 use crate::model::{MAX_ASKED, MAX_CHANGES, MAX_DOCUMENT, MAX_NAME, MAX_SEARCHED, MAX_TEXT, MAX_VALUE};
 use crate::policy::{self, is_invisible};
@@ -162,6 +163,12 @@ impl Node {
     pub fn is_secret(&self) -> bool {
         let is_field = matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box;
         self.is_password || is_field && policy::is_secret_field(&self.name, &self.id)
+    }
+
+    /// A field with a value that nobody can call harmless. The agent reads it, and no chat keeps it.
+    pub fn may_be_code(&self) -> bool {
+        let is_field = matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box;
+        is_field && !self.is_secret() && policy::may_be_secret_field(&self.name, &self.id)
     }
 }
 
@@ -315,6 +322,9 @@ fn line(node: &Node, depth: usize, name: &str) -> Line {
     {
         let value = clean(value, MAX_VALUE);
         if value != name {
+            if !value.is_empty() && node.may_be_code() {
+                text.push_str(&format!(" {MAY_BE_CODE}"));
+            }
             text.push_str(" = ");
             text.push_str(&quoted(&value));
         }
@@ -404,10 +414,11 @@ fn content(node: &Node, depth: usize, out: &mut Vec<Line>) {
     // Only a line that fills the whole answer by itself begins in its middle.
     let byte = if all.get(first).is_some_and(|line| line.chars().count() > MAX_DOCUMENT) { byte } else { 0 };
     let mut left = if is_document { MAX_DOCUMENT } else { 0 };
+    let bar = if node.may_be_code() { CODE_BAR } else { "|" };
     let depth = (depth + 1).min(MAX_DEPTH);
     for (at, line) in all.iter().enumerate() {
         let mut add = |text: &str, is_hidden| {
-            out.push(Line { number: node.number, depth, text: format!("| {text}"), is_usable: false, is_hidden });
+            out.push(Line { number: node.number, depth, text: format!("{bar} {text}"), is_usable: false, is_hidden });
         };
         let mut is_whole = false;
         if at >= first && left > 0 {
@@ -479,7 +490,8 @@ fn around(line: &str, find: &str) -> String {
     let from = at.saturating_sub(MAX_VALUE / 2);
     let length = MAX_VALUE + find.chars().count();
     let part: String = line.chars().skip(from).take(length).collect();
-    let (before, after) = (if from > 0 { "| ..." } else { "" }, if from + length < line.chars().count() { "..." } else { "" });
+    let bar = if line.contains(MAY_BE_CODE) || line.trim_start().starts_with(CODE_BAR) { CODE_BAR } else { "|" };
+    let (before, after) = (if from > 0 { format!("{bar} ...") } else { String::new() }, if from + length < line.chars().count() { "..." } else { "" });
     format!("{before}{part}{after}")
 }
 
@@ -510,7 +522,7 @@ pub fn changes(before: &[Line], after: &[Line]) -> Vec<String> {
             Some(_) => continue,
         };
         out.push(format!("{what}: {}", line.shown().trim_start()));
-        if line.text.starts_with("| ") {
+        if line.text.starts_with('|') {
             told.insert(line.number);
         }
     }
@@ -622,6 +634,30 @@ mod tests {
         assert!(!text.contains("tajne"), "{text}");
         assert_eq!(text.matches("(password, hidden)").count(), 4);
         assert!(text.starts_with("[2] field \"Hasło\" (password, hidden)"));
+    }
+
+    /// The agent reads what stands in a field that nobody can call harmless, and the chat that shows its look does not keep it.
+    #[test]
+    fn what_may_be_a_code_is_marked_before_it() {
+        let long = format!("{}493817 {}", "word ".repeat(200), "word ".repeat(200));
+        let root = window(vec![
+            Node { value: Some("493817".into()), ..node(2, Kind::Field, "") },
+            Node { value: Some("Gdynia".into()), ..node(3, Kind::Field, "Miasto") },
+            Node { value: Some("a\n493817".into()), is_box: true, ..node(4, Kind::Document, "") },
+            Node { value: Some(long), ..node(5, Kind::Field, "") },
+            Node { value: Some(String::new()), ..node(6, Kind::Field, "") },
+        ]);
+        let all = lines(&root);
+        assert_eq!(shown(&root)[..2], ["[2] field (may be a code) = \"493817\"", "[3] field \"Miasto\" = \"Gdynia\""]);
+        assert_eq!(shown(&root)[4], " |* 493817");
+        assert_eq!(shown(&root)[6], "[6] field");
+        let empty = window(vec![Node { value: Some(String::new()), ..node(2, Kind::Field, "") }]);
+        for screen in [page(&all, None, 1), page(&all, Some("493817"), 1), changes(&lines(&empty), &all).join("\n")] {
+            assert!(screen.contains("493817"), "{screen}");
+            let kept = unimux_chat::typed::kept_screen(&screen);
+            assert!(!kept.contains("4938"), "{kept}");
+            assert_eq!(kept.contains("Gdynia"), screen.contains("Gdynia"));
+        }
     }
 
     #[test]

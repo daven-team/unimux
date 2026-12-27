@@ -424,6 +424,10 @@ impl ControlError {
                  Ask the user to add it, or give the whole new text with `replace`: the user is asked first."
                     .into()
             }
+            // The helper itself took too long, before it was at any program.
+            Self::NotResponding { program } if program.is_empty() => {
+                "The control does not respond right now. Try once more.".into()
+            }
             Self::NotResponding { program } => format!("{program} does not respond."),
             Self::NoPicture { why } => match why {
                 PictureProblem::Blank => "The window gave an empty picture. Use `look`: it reads the window as text.",

@@ -119,6 +119,9 @@ struct Inner {
     /// Calls of one chat go one after the other, so two of them never ask for the same program at once.
     queues: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     last_call: Mutex<Instant>,
+    /// The helper answers one after the other. Who waits here waits for another agent and not for a program, so their time does not
+    /// count, and one slow answer never ends what somebody else does.
+    calls: tokio::sync::Mutex<()>,
 }
 
 /// Cheap to clone.
@@ -137,6 +140,7 @@ impl Control {
             voided: watch::Sender::new(0),
             queues: Mutex::default(),
             last_call: Mutex::new(Instant::now()),
+            calls: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -153,6 +157,17 @@ impl Control {
         self.0.session.lock().state()
     }
 
+    /// The open questions of everybody, the oldest first.
+    pub fn asking(&self) -> Vec<ControlState> {
+        self.0.session.lock().questions().to_vec()
+    }
+
+    /// `actor` works for the others of `chain`: itself first, the one the user talks to last. What the user refuses or stops is
+    /// said to all of them.
+    pub fn stands_on(&self, actor: &str, chain: Vec<String>) {
+        self.0.session.lock().stands_on(actor, chain);
+    }
+
     /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it.
     pub fn stop(&self) {
         let state = self.0.session.lock().stop_all();
@@ -166,12 +181,17 @@ impl Control {
 
     /// Nobody watches the turn of `actor`, or it is over: what it was allowed goes, a stop and a no stay.
     pub fn withdraw(&self, actor: &str) {
-        self.0.end(actor, |session| session.withdraw(actor));
+        self.0.end(|session| session.withdraw(actor));
     }
 
-    /// The same for one chat, also while it only waits for a consent (the Stop of the chat).
+    /// The user stops what `actor` does, and with it whoever works on the same.
     pub fn stop_actor(&self, actor: &str) {
-        self.0.end(actor, |session| session.stop(actor));
+        self.0.end(|session| session.stop(actor));
+    }
+
+    /// Only this chat, also while it only waits for a consent, and the ones that work for it (the Stop of the chat).
+    pub fn stop_chat(&self, actor: &str) {
+        self.0.end(|session| session.stop_chat(actor));
     }
 
     /// The user stopped `actor` and did not write to it since.
@@ -205,7 +225,7 @@ impl Control {
 
     /// The chat or the cell is closed.
     pub fn closed(&self, actor: &str) {
-        self.0.end(actor, |session| session.close(actor));
+        self.0.end(|session| session.close(actor));
         self.0.queues.lock().remove(actor);
     }
 
@@ -409,6 +429,8 @@ impl Inner {
     }
 
     async fn programs(self: &Arc<Self>, actor: &Actor) -> Result<Outcome, ControlError> {
+        // It needs the helper of the one who is at it, and may end it.
+        self.session.lock().check_free(&actor.id, Instant::now())?;
         let Reply::Programs { rows } = self.call(Request::Programs, self.options.limit, None).await? else {
             return Err(ControlError::Failed);
         };
@@ -490,6 +512,7 @@ impl Inner {
         limit: Duration,
         sent: Option<(&Mutex<Option<Step>>, Step)>,
     ) -> Result<Reply, ControlError> {
+        let _alone = self.calls.lock().await;
         let link = self.link()?;
         let is_act = sent.is_some();
         let sent = sent.map(|(sent, step)| {
@@ -596,14 +619,13 @@ impl Inner {
         }
     }
 
-    /// Ends the control of one chat. The helper goes at once when this chat was the one using it.
-    fn end(&self, actor: &str, end: impl FnOnce(&mut Session) -> Option<ControlState>) {
+    /// Ends the control of one chat, or of some. The helper goes at once when one of them was using it.
+    fn end(&self, end: impl FnOnce(&mut Session) -> Option<ControlState>) {
         let state = end(&mut self.session.lock());
         // Before the helper goes: who waits for it hears why, and not that it broke.
         self.void();
         if let Some(state) = state {
             self.drop_link();
-            debug_assert_eq!(state.actor, actor);
             self.say(state);
         }
     }
@@ -645,8 +667,7 @@ impl Inner {
     fn asks<'a>(&'a self, actor: &'a Actor, program: &'a str, ticket: Ticket) -> Asked<'a> {
         let (state, was_holder) = {
             let mut session = self.session.lock();
-            session.asked(&actor.id);
-            (session.asking(actor, program, now_ms()), session.holder() == Some(actor.id.as_str()))
+            (session.asked(actor, program, now_ms()), session.holder() == Some(actor.id.as_str()))
         };
         self.say(state);
         Asked { inner: self, actor, program, ticket, was_holder, is_told: false }

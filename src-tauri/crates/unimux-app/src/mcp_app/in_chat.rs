@@ -84,6 +84,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
         input: input.is_object().then_some(input),
         is_typed,
         may_be_secret,
+        masked: None,
     })
 }
 
