@@ -1389,6 +1389,12 @@ mod tests {
         let root = page(vec![text("Kwota 10,00 z\u{142}"), button("Zap\u{142}a\u{107}")]);
         assert_eq!([true, false].map(|is_whole| of(&root, is_whole, 9).0.is_unsure), [false, true]);
         assert_ne!(of(&root, false, 9).1, of(&root, true, 9).1);
+        // A field without a name and a document that say nothing of themselves.
+        let field = Node { misses_value: true, ..node(20, Kind::Field, "", vec![]) };
+        for unread in [field, node(21, Kind::Document, "", vec![])] {
+            let inside = || vec![text("Przelew 500 z\u{142}"), unread.clone(), button("Zap\u{142}a\u{107}")];
+            assert!(of(&page(inside()), true, 9).0.is_unsure && of(&question(inside()), true, 9).0.is_cut);
+        }
     }
 
     #[test]

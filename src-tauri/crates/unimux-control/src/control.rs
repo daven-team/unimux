@@ -375,7 +375,9 @@ impl Inner {
             _ => self.options.limit,
         };
         // An act is watched on its way, so it is not tried again after a helper that broke.
-        let step = act_of(&action).map(|kind| Step::new(kind, Some(&found.name)));
+        // With its text: nobody may ever hear back from it, and what may be a code is hidden from then on.
+        let text = if let Action::Type { text, .. } = &action { Some(text.clone()) } else { None };
+        let step = act_of(&action).map(|kind| Step { text, ..Step::new(kind, Some(&found.name)) });
         let watched = step.clone().map(|step| (sent, step));
         let act =
             |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };

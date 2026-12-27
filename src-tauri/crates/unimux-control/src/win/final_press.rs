@@ -359,6 +359,10 @@ impl Part {
         let mut told = Told::default();
         write_line(node, &mut told);
         let is_field = says == Says::Object && matches!(node.kind, Kind::Field);
+        // Without a word to tell there may still be one that nobody could read.
+        if told.texts.is_empty() && (told.is_cut || told.is_unsure) {
+            told.texts.push(String::new());
+        }
         self.lines.extend(told.texts.iter().map(|text| Line {
             text: text.clone(),
             says,
@@ -564,7 +568,7 @@ fn write_as(node: &Node, is_selected: bool, out: &mut Told) {
     // The dots of a field for passwords are all the user sees too. A field that is hidden for its name stands there open, and
     // nobody agrees to what is kept from him.
     out.is_cut |= node.is_secret() && !node.is_password;
-    out.is_unsure |= node.misses_value;
+    out.is_unsure |= node.misses_value || is_unread(node);
     let is_field = matches!(node.kind, Field | Choice) || node.is_box;
     let is_code = is_field && policy::may_be_secret_field(name, &node.id)
         || is_record(node.kind) && policy::is_secret_field(name, &node.id);
