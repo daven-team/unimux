@@ -8,6 +8,7 @@
 //! Three things have to be there before a program is touched, and while it is used: a turn the user watches ([`turns`]), a key
 //! that stops it, and the pill, drawn on the screen ([`ControlService::pill_is`]). Without one of them nothing starts.
 
+pub mod codes;
 pub mod keys;
 pub mod log;
 pub mod turns;
@@ -22,7 +23,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use unimux_agents::hooks::HookSignal;
-use unimux_chat::{AutomationOrigin, ChatService, ChatThread, ThreadId, ThreadObserver, TurnEnd, TurnOrigin};
+use unimux_chat::{AutomationOrigin, ChatService, ChatThread, NoticeLevel, ThreadId, ThreadObserver, TurnEnd, TurnOrigin};
 use unimux_control::{
     Action, Actor, Ask, Control, ControlError, ControlOptions, ControlState, Outcome, Phase, Picture, Scope, Step, StepKind,
     Ticket,
@@ -31,6 +32,7 @@ use unimux_core::features::FeatureId;
 use unimux_mcp::approval::{thread_key, thread_of};
 use unimux_mcp::service::{PAUSED, model};
 
+pub use self::codes::Codes;
 use self::keys::{Held, Keys};
 use self::log::StepLog;
 use self::turns::{Cells, Turn};
@@ -171,6 +173,8 @@ struct Now {
     written: HashMap<String, u64>,
     cells: Cells,
     runs: HashMap<String, Run>,
+    /// The ones that are over and get their entry in the activity right now.
+    telling: HashSet<String>,
 }
 
 /// The turns between an agent and the user, its own first, each by its chat or cell and its number.
@@ -191,6 +195,13 @@ impl Now {
         self.basis.iter().filter(|(_, basis)| leans(basis)).map(|(helper, _)| helper.clone()).collect()
     }
 
+    /// The control of a cell is over: its entry in the activity comes next ([`ControlService::tell_activity`]).
+    fn end_run(&mut self, cell: &str) -> Option<Run> {
+        let run = self.runs.remove(cell)?;
+        self.telling.insert(run.id.clone());
+        Some(run)
+    }
+
     /// See [`Now::written`]. Of a message from before this start nobody knows, and then nothing is stopped yet.
     fn written_to(&self, actor: &str) -> u64 {
         self.written.get(actor).copied().unwrap_or_default()
@@ -201,6 +212,8 @@ pub struct ControlService {
     me: Weak<Self>,
     ctx: Weak<AppContext>,
     pub control: Control,
+    /// What agents typed that may be a code: a window may show it anywhere from then on.
+    pub codes: Arc<Codes>,
     keys: Arc<dyn Keys>,
     /// The stop key while it is ours.
     held: Mutex<Option<Held>>,
@@ -216,6 +229,8 @@ pub struct ControlService {
     is_pill_watched: AtomicBool,
     lost_pills: AtomicU64,
     log: Arc<StepLog>,
+    /// The entries of the activity that lead to steps, as they were last.
+    entries: Mutex<HashSet<String>>,
 }
 
 /// What a test puts in place of the system.
@@ -253,7 +268,14 @@ pub fn start(ctx: &Arc<AppContext>) {
     let service = of(ctx);
     let log = service.as_ref().map_or_else(|| Arc::new(StepLog::new(&ctx.data_dir)), |service| service.log.clone());
     let is_kept = has_control && is_on(&ctx.state.get());
-    tauri::async_runtime::spawn_blocking(move || if is_kept { log.prune(SystemTime::now()) } else { log.clear() });
+    let me = service.clone();
+    tauri::async_runtime::spawn_blocking(move || match me.filter(|_| is_kept) {
+        Some(me) => {
+            log.prune(SystemTime::now());
+            me.tidy();
+        }
+        None => log.clear(),
+    });
     let Some(service) = service.map(|service| Arc::downgrade(&service)) else { return };
     tauri::async_runtime::spawn(async move {
         loop {
@@ -280,6 +302,7 @@ impl ControlService {
             Self {
                 me: me.clone(),
                 ctx: Arc::downgrade(ctx),
+                codes: Arc::default(),
                 control: Control::new(ControlOptions { on_state: Arc::new(on_state), ..options }),
                 keys,
                 held: Mutex::default(),
@@ -291,6 +314,7 @@ impl ControlService {
                 is_pill_watched: AtomicBool::new(false),
                 lost_pills: AtomicU64::new(0),
                 log: Arc::new(StepLog::new(&ctx.data_dir)),
+                entries: Mutex::default(),
             }
         });
         service.follow_state(&ctx.state.get());
@@ -327,6 +351,24 @@ impl ControlService {
             let log = self.log.clone();
             tauri::async_runtime::spawn_blocking(move || log.clear());
         }
+        let entries = entries_of(state);
+        let is_gone = std::mem::replace(&mut *self.entries.lock(), entries.clone()).iter().any(|id| !entries.contains(id));
+        if is_gone && let Some(me) = self.me.upgrade() {
+            tauri::async_runtime::spawn_blocking(move || me.tidy());
+        }
+    }
+
+    /// Takes away the steps that nothing leads to: the project is gone, or newer entries pushed theirs out.
+    fn tidy(&self) {
+        self.log.keep_only(|| {
+            // In this order: a control that is over has its entry before it leaves `telling`.
+            let mut ids: HashSet<String> = {
+                let now = self.now.lock();
+                now.runs.values().map(|run| run.id.clone()).chain(now.telling.iter().cloned()).collect()
+            };
+            ids.extend(self.ctx.upgrade().map(|ctx| entries_of(&ctx.state.get())).unwrap_or_default());
+            ids
+        });
     }
 
     fn follow_cells(self: &Arc<Self>, ctx: &AppContext) {
@@ -462,8 +504,15 @@ impl ControlService {
         };
         let done = self.control.run(actor, ticket, action, ask, cancel).await;
         match &done {
-            Ok(outcome) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
-            Err(ControlError::MayHaveHappened { step, .. }) => self.write_down(&actor.id, step, None),
+            Ok(outcome) => {
+                self.codes.add(&outcome.step);
+                self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref());
+            }
+            Err(ControlError::MayHaveHappened { step, .. }) => {
+                self.codes.add(step);
+                self.write_down(&actor.id, step, None);
+                self.tell_chat(&actor.id, step);
+            }
             Err(_) => {}
         }
         drop(busy);
@@ -726,7 +775,7 @@ impl ControlService {
                         run.is_over = true;
                         None
                     }
-                    _ => now.runs.remove(&state.actor),
+                    _ => now.end_run(&state.actor),
                 }
             }
         };
@@ -812,6 +861,21 @@ impl ControlService {
         });
     }
 
+    /// An act went out and nobody knows whether it happened. The answer to the agent says so, but a chat that was stopped shows
+    /// none: the user hears it by itself.
+    fn tell_chat(&self, actor: &str, step: &Step) {
+        let chat = self.ctx.upgrade().and_then(|ctx| crate::chat_wiring::chat_if_running(&ctx));
+        let (Some(thread), Some(chat)) = (thread_of(actor), chat) else { return };
+        // The words of `src/shared/control.ts`.
+        let key = match step.kind {
+            StepKind::Pressed => "Kliknięto w programie {program}, nie wiadomo, czy zadziałało",
+            StepKind::Typed => "Wysłano tekst do programu {program}, nie wiadomo, czy dotarł",
+            _ => "Użyto programu {program}, nie wiadomo, czy zadziałało",
+        };
+        let params = [("program".to_string(), step.program.clone().unwrap_or_default())].into();
+        chat.post_notice(&ThreadId(thread.to_string()), NoticeLevel::Warning, key, params);
+    }
+
     fn begin_run_if_none(&self, cell: &str) {
         if !self.now.lock().runs.contains_key(cell) {
             self.begin_run(cell);
@@ -824,9 +888,12 @@ impl ControlService {
         tauri::async_runtime::spawn_blocking(move || {
             let Some(me) = me.upgrade() else { return };
             let ctx = me.ctx.upgrade();
-            let is_told = run.steps > 0 && ctx.is_some_and(|ctx| crate::mcp_app::activity::record_control(&ctx.state, &run));
-            if !is_told {
-                // Nothing leads to its steps.
+            if let Some(ctx) = ctx.as_ref().filter(|_| run.steps > 0) {
+                crate::mcp_app::activity::record_control(&ctx.state, &run);
+            }
+            me.now.lock().telling.remove(&run.id);
+            // Without an entry, or when it went again already, nothing leads to its steps.
+            if !ctx.is_some_and(|ctx| entries_of(&ctx.state.get()).contains(&run.id)) {
                 me.log.forget(&run.id);
             }
             me.log.prune(SystemTime::now());
@@ -891,6 +958,15 @@ impl ControlService {
     }
 }
 
+/// The entries of the activity that lead to the steps of a control. An entry is seen only with its project.
+fn entries_of(state: &Value) -> HashSet<String> {
+    let projects: HashSet<&str> = model::list(state, "projects").iter().filter_map(|project| project["id"].as_str()).collect();
+    let events = model::list(&state["automation"], "events").iter();
+    let ours =
+        events.filter(|event| event["action"] == ACTIVITY && event["projectId"].as_str().is_some_and(|id| projects.contains(id)));
+    ours.filter_map(|event| event["id"].as_str().map(String::from)).collect()
+}
+
 /// `settings.computerControl`: absent means on.
 pub fn is_on(state: &Value) -> bool {
     state["settings"]["computerControl"] != false
@@ -914,7 +990,7 @@ impl Drop for Busy<'_> {
                 now.busy.remove(&self.actor);
             }
             let is_over = count == Some(0) && now.runs.get(&self.actor).is_some_and(|run| run.is_over);
-            is_over.then(|| now.runs.remove(&self.actor)).flatten()
+            is_over.then(|| now.end_run(&self.actor)).flatten()
         };
         if let Some(run) = over {
             self.service.tell_activity(run);

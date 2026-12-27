@@ -65,10 +65,10 @@ pub fn record(
 }
 
 /// Adds the entry about the programs that the agent of a cell used; its id finds the steps (`control::log`). The cell may be
-/// closed by now: the entry is for the project it was in. Whether there is one.
-pub fn record_control(state: &StateController, run: &Run) -> bool {
+/// closed by now: the entry is for the project it was in, if that one is still there.
+pub fn record_control(state: &StateController, run: &Run) {
     let detail: Vec<String> = run.programs.iter().map(|(program, steps)| format!("{program} ({steps})")).collect();
-    let done = state.change(
+    let _ = state.change(
         |s| {
             let is_project =
                 |project: &&Value| project["id"].as_str().is_some() && project["id"].as_str() == run.project.as_deref();
@@ -85,7 +85,6 @@ pub fn record_control(state: &StateController, run: &Run) -> bool {
         None,
         false,
     );
-    done.is_ok()
 }
 
 /// Adds the entry of an agent that asked for agents: started, refused by a limit or denied by the user.

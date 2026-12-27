@@ -68,6 +68,17 @@ impl StepLog {
         }
     }
 
+    /// Removes the steps of every control but these. What is there is read first: one that begins meanwhile is among them.
+    pub fn keep_only(&self, these: impl FnOnce() -> HashSet<String>) {
+        let mut kept = self.kept.lock();
+        let all = self.runs();
+        let these = these();
+        for (name, path) in all.into_iter().filter(|(name, _)| !these.contains(name)) {
+            kept.runs.remove(&name);
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+
     /// Removes all but what began since the setting was switched on again.
     pub fn clear(&self) {
         let kept = self.kept.lock();

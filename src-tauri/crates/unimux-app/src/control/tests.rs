@@ -70,7 +70,40 @@ fn helper_that_pretends() {
 
 fn found(name: &str, group: Group) -> Found {
     let is_browser = name == "Browser";
-    Found { key: name.to_lowercase(), name: name.into(), group, is_browser, file: None, folder: None, detail: None }
+    // Its folder is longer than a question shows.
+    let is_cut = name == "Deep";
+    // The entry of the Start menu gives it orders.
+    let starts = (name == "Cleaner").then(|| Box::new(orders()));
+    Found {
+        key: name.to_lowercase(),
+        name: name.into(),
+        group,
+        is_browser,
+        file: None,
+        folder: None,
+        detail: None,
+        window: None,
+        is_cut,
+        starts,
+    }
+}
+
+/// What a code looks like.
+const CODE: &str = "493817";
+
+fn orders() -> Asked {
+    let about = About {
+        window: String::new(),
+        question: vec![],
+        hint: None,
+        row: None,
+        why: Why::Orders("--all".into()),
+        typed: None,
+        is_cut: false,
+        is_unsure: false,
+        may_be_secret: false,
+    };
+    Asked { button: "Clean everything".into(), about, asks: Asks::Start, digest: "d1".into() }
 }
 
 /// `None`: it hangs.
@@ -101,6 +134,9 @@ fn pretend(request: &Request, acts: &Path) -> Option<Result<Reply, ControlError>
                     why: Why::Name,
                     typed: typed.map(str::to_string),
                     is_cut,
+                    is_unsure: false,
+                    // The field may take one, or what stands beside the button.
+                    may_be_secret: typed == Some(CODE),
                 };
                 Some(Ok(Reply::Final(Box::new(Asked { button: button.into(), about, asks, digest: "d1".into() }))))
             };
@@ -110,7 +146,15 @@ fn pretend(request: &Request, acts: &Path) -> Option<Result<Reply, ControlError>
                 Action::Click { element: 2, .. } if !is_agreed => return asked("Send", None, Asks::Press, false),
                 Action::Click { element: 3, .. } if !is_agreed => return asked("Pay", None, Asks::Press, true),
                 Action::Type { replace: true, text, .. } if !is_agreed => return asked("Body", Some(text), Asks::Rewrite, false),
-                Action::Click { element: 8, .. } => return None,
+                Action::Open { .. } if !is_agreed => return Some(Ok(Reply::Final(Box::new(orders())))),
+                Action::Open { program } => Step::new(StepKind::Opened, Some(program)),
+                Action::Click { element: 4, .. } if !is_agreed => {
+                    return asked(&format!("Copy {CODE}"), None, Asks::Press, false);
+                }
+                Action::Click { element: 8, .. } | Action::Type { element: 8, .. } => return None,
+                Action::Type { element: 5, text, .. } => {
+                    Step { text: Some(text.clone()), may_be_secret: true, ..Step::new(StepKind::Typed, program) }
+                }
                 Action::Click { .. } => Step { element: Some("Save".into()), ..Step::new(StepKind::Pressed, program) },
                 Action::Type { text, .. } => Step { text: Some(text.clone()), ..Step::new(StepKind::Typed, program) },
                 Action::Picture { .. } => Step::new(StepKind::Pictured, program),
@@ -123,7 +167,12 @@ fn pretend(request: &Request, acts: &Path) -> Option<Result<Reply, ControlError>
                 width: 1,
                 height: 1,
             });
-            Reply::Done(Outcome { text: LURE.into(), picture, step })
+            // A window shows what somebody looks for in it.
+            let text = match act {
+                Action::Look { find: Some(find), .. } => format!("{find}. {LURE}"),
+                _ => LURE.into(),
+            };
+            Reply::Done(Outcome { text, picture, step })
         }
         Request::Rest => Reply::Rested,
     }))
@@ -440,11 +489,33 @@ async fn nobody_agrees_to_what_is_not_shown_whole() {
     until("the question is on the disk", || on_disk().contains("DB_PASS=***")).await;
     assert!(!on_disk().contains("Zima") && !on_disk().contains("END"));
     let why = lab.refused(lab.mine(click(3))).await;
-    assert!(why.contains("would not fit whole"), "{why}");
+    assert!(why.contains("cannot be shown whole"), "{why}");
     lab.is_quiet(1);
 }
 
 // ── nobody there ─────────────────────────────────────────────────────────────
+
+/// A program and what its entry of the Start menu does are one question. A later start asks about the entry alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_with_orders_is_one_question() {
+    let lab = Lab::working(json!({})).await;
+    let open = |program: &str| json!({ "action": "open", "program": program });
+    let first = lab.mine(open("Cleaner"));
+    let asked = lab.say(true).await;
+    assert_eq!(asked["actionKey"], "{name} chce uruchomić „{entry}” (program {program})");
+    let notes: Vec<&str> = asked["notes"].as_array().unwrap().iter().filter_map(|note| note["key"].as_str()).collect();
+    assert!(notes[0].starts_with("Potem będzie widzieć okna") && notes[1].starts_with("Polecenia dla programu"), "{notes:?}");
+    over(first).await.unwrap();
+    assert_eq!(lab.did(), 1);
+    let again = lab.mine(open("Cleaner"));
+    let asked = lab.say(false).await;
+    assert_eq!(asked["notes"].as_array().unwrap().len(), 1, "the program is allowed: {asked}");
+    lab.refused(again).await;
+    // What tells a program from others is not whole: nobody is asked.
+    let why = lab.refused(lab.mine(open("Deep"))).await;
+    assert!(why.starts_with("Nothing was done: the question for the user cannot be shown whole"), "{why}");
+    lab.is_quiet(1);
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_watches_a_routine_or_a_workflow() {
@@ -1176,6 +1247,39 @@ async fn only_the_user_takes_a_stop_back() {
 // ── what is written down ─────────────────────────────────────────────────────
 
 impl Lab {
+    /// The notices of the chat [`MINE`], each with its program.
+    async fn notices(&self) -> Vec<(String, String)> {
+        let events = self.chat.read(&ThreadId(MINE.into()), None).await.unwrap().events;
+        let notice = |event| match event {
+            unimux_chat::ThreadEvent::Notice { key, params, .. } => Some((key, params.get("program").cloned()?)),
+            _ => None,
+        };
+        events.into_iter().filter_map(|event| notice(event.event)).collect()
+    }
+
+    /// The files of the app that hold `text`. What reached the program is ours and does not count.
+    fn on_disk_where(&self, text: &str) -> String {
+        fn look(dir: &Path, text: &str, out: &mut Vec<String>) {
+            for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = file.path();
+                if path.is_dir() {
+                    look(&path, text, out);
+                } else if !path.ends_with("acts.txt")
+                    && std::fs::read(&path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(text))
+                {
+                    out.push(path.display().to_string());
+                }
+            }
+        }
+        let mut out = Vec::new();
+        look(&self.ctx.data_dir, text, &mut out);
+        out.join(", ")
+    }
+
+    fn on_disk(&self, text: &str) -> bool {
+        !self.on_disk_where(text).is_empty()
+    }
+
     fn events(&self) -> Vec<Value> {
         self.ctx.state.get()["automation"]["events"].as_array().cloned().unwrap_or_default()
     }
@@ -1204,6 +1308,119 @@ async fn a_step_that_may_have_happened_is_written_down_and_told() {
     let (event, steps) = lab.told(1).await;
     assert_eq!((&event["detail"], &event["cellId"]), (&json!("Notepad (1)"), &json!("plain")));
     assert_eq!((&steps[0]["kind"], &steps[0]["isUnsure"]), (&json!("pressed"), &json!(true)));
+}
+
+/// The chat shows no answer to a call that was broken off, so it says by itself that the act may have happened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_tells_that_a_sent_act_may_have_happened() {
+    const PRESSED: &str = "Kliknięto w programie {program}, nie wiadomo, czy zadziałało";
+    const WRITTEN: &str = "Wysłano tekst do programu {program}, nie wiadomo, czy dotarł";
+    let typing = json!({ "action": "type", "window": 1, "element": 8, "text": "hello" });
+    for (way, act, key) in [
+        ("stop of the chat", click(8), PRESSED),
+        ("key", click(8), PRESSED),
+        ("pause", click(8), PRESSED),
+        ("cancel", typing, WRITTEN),
+    ] {
+        let lab = Lab::working(json!({})).await;
+        let ctx = plain_ctx(&thread_key(MINE), false);
+        let cancel = ctx.cancel.clone();
+        let hangs = lab.call_with(act, ctx);
+        lab.say(true).await;
+        until("it hangs", || lab.tried() == 1).await;
+        match way {
+            "stop of the chat" => _ = lab.bridge.core("chat:interrupt", vec![json!(MINE)]).await.unwrap(),
+            "key" => lab.board.press(),
+            "pause" => lab.change(|s| s["automation"]["paused"] = json!(true)),
+            _ => cancel.cancel(),
+        }
+        assert!(over(hangs).await.is_err(), "{way}");
+        let mut told = Vec::new();
+        for _ in 0..200 {
+            told = lab.notices().await;
+            if !told.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(told, [(key.to_string(), "Notepad".to_string())], "{way}");
+    }
+}
+
+/// A code goes into no file: not from the question about it, whatever the answer, not from a later look, and not from a question
+/// that shows it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_typed_code_is_in_no_log_of_a_chat_or_a_cell() {
+    let writing = |replace: bool| json!({ "action": "type", "window": 1, "element": 5, "text": CODE, "replace": replace });
+    let looking = || json!({ "action": "look", "window": 1, "find": CODE });
+    let lab = Lab::working(json!({})).await;
+    let mine = lab.mine(click(1));
+    lab.say(true).await;
+    mine.await.unwrap().unwrap();
+    // Asked about and refused, then allowed.
+    let refused = lab.mine(writing(true));
+    let asked = lab.say(false).await;
+    assert_eq!(asked["input"]["text"], CODE, "the user reads what they allow");
+    lab.refused(refused).await;
+    assert!(!lab.on_disk(CODE), "{}", lab.on_disk_where(CODE));
+    let turns = Turns(Arc::downgrade(&lab.control));
+    turns.user_wrote(&ThreadId(MINE.into()));
+    turns.message_joined(&ThreadId(MINE.into()), "go on");
+    let allowed = lab.mine(writing(true));
+    if card(&lab.chat).await.request.app.is_some_and(|app| app.input.is_none()) {
+        lab.say(true).await;
+    }
+    lab.say(true).await;
+    let done = allowed.await.unwrap().unwrap();
+    assert!(!done.to_string().contains(CODE), "{done}");
+    // From here on it is hidden wherever it stands, for every agent.
+    let seen = lab.mine(looking()).await.unwrap().unwrap();
+    assert!(seen["screen"].as_str().unwrap().contains("***. The user allows") && !seen.to_string().contains(CODE), "{seen}");
+    let pressing = lab.mine(click(4));
+    let asked = lab.say(true).await;
+    assert_eq!(asked["params"]["button"], format!("Copy {CODE}"));
+    pressing.await.unwrap().unwrap();
+    assert!(!lab.on_disk(CODE), "{}", lab.on_disk_where(CODE));
+
+    lab.mine(json!({ "action": "done" })).await.unwrap().unwrap();
+    lab.control.entered("plain", true);
+    lab.cell_asks(0, writing(false), true).await.unwrap();
+    let seen = lab.call("plain", looking()).await.unwrap().unwrap();
+    assert!(!seen.to_string().contains(CODE), "{seen}");
+    lab.call("plain", json!({ "action": "done" })).await.unwrap().unwrap();
+    lab.told(2).await;
+    assert!(!lab.on_disk(CODE), "{}", lab.on_disk_where(CODE));
+}
+
+/// Without an entry in the activity nothing leads to the steps, and they go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_steps_go_with_their_entry() {
+    let lab = Lab::new(json!({})).await;
+    let folders = || std::fs::read_dir(lab.ctx.data_dir.join("control")).map_or(0, Iterator::count);
+    let is_over = async || {
+        lab.call("plain", json!({ "action": "done" })).await.unwrap().unwrap();
+        until("its steps and its entry", || folders() == 1 && !lab.events().is_empty()).await;
+    };
+    lab.control.entered("plain", true);
+    lab.cell_asks(0, click(1), true).await.unwrap();
+    is_over().await;
+    // Two hundred newer ones pushed it out.
+    lab.change(|s| s["automation"]["events"] = json!([{ "id": "x", "projectId": "p", "action": "message", "at": 1 }]));
+    until("they go", || folders() == 0).await;
+    lab.change(|s| s["automation"]["events"] = json!([]));
+    lab.call("plain", click(1)).await.unwrap().unwrap();
+    is_over().await;
+    // The entry of a project that is gone is seen nowhere, and the control of a cell that still runs stays.
+    lab.control.entered("second", true);
+    let running = lab.call("second", click(1));
+    let asked = nth_confirm(&lab.sent, 1).await;
+    lab.bridge.dialogs.answer_confirm(asked["id"].as_str().unwrap(), true);
+    running.await.unwrap().unwrap();
+    until("the steps of the other one", || folders() == 2).await;
+    lab.change(|s| s["projects"] = json!([]));
+    until("they go", || folders() == 1).await;
+    let run = lab.control.now.lock().runs["second"].id.clone();
+    assert_eq!(lab.control.steps(&run).len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1249,7 +1466,7 @@ async fn a_closed_cell_keeps_its_entry_with_every_program() {
     until("its steps", || folders() == 2).await;
     lab.change(|s| s["projects"] = json!([]));
     lab.control.cell_over("second");
-    until("its steps go", || folders() == 1).await;
+    until("its steps go, and those of the entry of the project", || folders() == 0).await;
 }
 
 /// The steps of a cell are no use to somebody who does not want the control, and hold what was typed.
@@ -1264,19 +1481,25 @@ async fn without_the_setting_or_the_feature_no_step_stays_on_the_disk() {
     until("it goes with the setting", || !folder.exists()).await;
 
     // At the start, whether there is a control or not.
-    let old = folder.join("66666666-6666-4666-8666-666666666666");
+    let id = "66666666-6666-4666-8666-666666666666";
+    let old = folder.join(id);
     for features in ["agentMode=on", "computerControl=on"] {
         for settings in [json!({}), json!({ "computerControl": false })] {
-            let state = json!({ "version": 1, "projects": [], "settings": settings });
+            let entry = json!({ "id": id, "projectId": "p", "action": "control", "detail": "Notepad (1)", "at": 1 });
+            let state = json!({ "version": 1, "projects": [{ "id": "p", "name": "P", "path": "C:/p", "tabs": [] }],
+                "automation": { "paused": false, "tasks": [], "messages": [], "events": [entry] }, "settings": settings });
             let ctx = test_context_with(DevOverrides { features: Some(features.into()), ..DevOverrides::default() }, state);
             let old = ctx.data_dir.join("control").join(old.file_name().unwrap());
             std::fs::create_dir_all(&old).unwrap();
             std::fs::write(old.join("steps.jsonl"), "{}\n").unwrap();
+            let stray = old.with_file_name("77777777-7777-4777-8777-777777777777");
+            std::fs::create_dir_all(&stray).unwrap();
+            std::fs::write(stray.join("steps.jsonl"), "{}\n").unwrap();
             let is_kept = features.contains("computer") && is_on(&ctx.state.get());
             start(&ctx);
             if is_kept {
-                // One of today; after a week it goes as well.
-                tokio::time::sleep(Duration::from_millis(200)).await;
+                // One of today; after a week it goes as well, and one without an entry at once.
+                until("the one without an entry goes", || !stray.exists()).await;
                 assert!(old.exists());
             } else {
                 until("it goes at the start", || !old.exists()).await;

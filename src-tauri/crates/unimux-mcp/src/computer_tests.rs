@@ -185,6 +185,25 @@ async fn nothing_goes_on_after_the_call_was_cancelled() {
     assert_eq!(done.load(SeqCst), 1);
 }
 
+/// A use of a program tells what it had done when its call is cancelled, every time.
+#[tokio::test]
+async fn a_cancelled_call_hears_of_it_before_it_goes() {
+    let lab = lab();
+    lab.app.delay(Duration::from_secs(60));
+    for count in 1..=40 {
+        let ctx = plain_ctx("plain", false);
+        let cancel = ctx.cancel.clone();
+        let click = json!({ "action": "click", "window": 1, "element": 2 });
+        let running = tokio::spawn(lab.with.clone().call(COMPUTER_GROUP.into(), Some(click), ctx));
+        while lab.app.runs().len() < count {
+            tokio::task::yield_now().await;
+        }
+        cancel.cancel();
+        assert_eq!(running.await.unwrap(), Err(CallError::Aborted));
+        assert_eq!(lab.app.cancelled(), count);
+    }
+}
+
 /// The chat of another agent would not show that a program was used: there it is not offered, and not done.
 #[tokio::test]
 async fn a_chat_that_cannot_show_the_steps_has_none_of_it() {

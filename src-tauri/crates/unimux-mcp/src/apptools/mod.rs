@@ -779,7 +779,8 @@ impl AppTools {
     }
 
     /// Waits for an answer: progress while the client asked for it, the client's cancellation ends the wait (a change keeps
-    /// running, its outcome then goes to [`AppActions::late`]).
+    /// running, its outcome then goes to [`AppActions::late`]). What ends with the call hears of it first, so that it can still
+    /// tell what it had done.
     async fn wait(&self, answer: Answer, ctx: &CallCtx) -> Result<Value, OpError> {
         let started = Instant::now();
         let every = ctx.progress_every.max(Duration::from_millis(1));
@@ -787,6 +788,7 @@ impl AppTools {
         tokio::pin!(answer);
         loop {
             tokio::select! {
+                biased;
                 r = &mut answer => return r,
                 _ = ctx.cancel.cancelled() => return Err(OpError::Aborted),
                 _ = tick.tick() => {
