@@ -9,7 +9,7 @@ import type { AppState } from '../../shared/types';
 import { cellTitle } from './cellNames';
 import { visibleText } from './dashboard/scriptText';
 import { tr } from './i18n';
-import { getS } from './store';
+import { getS, getUi } from './store';
 import { dismissToast, toast, toastRows } from './ui/Toast';
 
 export type McpDialog =
@@ -45,7 +45,17 @@ export function askerName(s: AppState, dialog: Pick<McpDialog, 'cell' | 'cellNam
   const cell = findCell(s, dialog.cell)?.cell;
   const program = cell && s.profiles.find((profile) => profile.id === cell.profileId)?.name.trim();
   if (program) return brief(program, NAME_CHARS);
-  return `"${brief(dialog.cellName.replace(/["„”“»«.!?:;]/g, ''), NAME_CHARS)}"`;
+  return quoted(dialog.cellName);
+}
+
+const quoted = (name: string): string => `"${brief(name.replace(/["„”“»«.!?:;]/g, ''), NAME_CHARS)}"`;
+
+/** Which cell it is, on a line of its own: several may run the same program. Nothing for one that is gone, whose name is the sentence's. */
+function cellLine(dialog: McpDialog, name: string): string {
+  const s = getS();
+  if (!findCell(s, dialog.cell)) return '';
+  const label = askerLabel(s, getUi().sessionTitles, dialog, tr);
+  return label.trim() && label !== name ? `${quoted(label)}\n` : '';
 }
 
 /** What the agent of a confirmation wants to do. */
@@ -75,9 +85,9 @@ let expiredNote: { id: number; count: number } | null = null;
  */
 function tellExpired(dialog: McpDialog): void {
   const name = askerName(getS(), dialog);
-  const last = dialog.kind === 'confirm'
+  const last = cellLine(dialog, name) + (dialog.kind === 'confirm'
     ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: questionText(dialog, tr) })
-    : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: brief(dialog.target) });
+    : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: brief(dialog.target) }));
   const old = expiredNote && toastRows().some((row) => row.id === expiredNote?.id) ? expiredNote : null;
   if (old) dismissToast(old.id);
   const earlier = old?.count ?? 0;

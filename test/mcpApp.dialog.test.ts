@@ -94,6 +94,27 @@ describe('McpAppDialog', () => {
     toasts.clearToasts();
   });
 
+  it('says which cell of one program got no answer', async () => {
+    const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const cells = [{ id: 'c1', profileId: 'claude', name: 'Backend' }, { id: 'c2', profileId: 'claude', name: 'unimux:\nall "is" well. '.repeat(9) }, { id: 'c3', profileId: 'claude' }];
+    const before = store.getS();
+    store.useStore.setState((st: any) => ({ s: { ...st.s, ...state(cells), settings: { ...st.s.settings, language: 'en' } } }));
+    const told = (cell: string): string => {
+      queue.receiveDialog('confirm', { id: cell, cell, cellName: 'Claude', actionKey: 'usunąć notatkę {target}', target: 'Plan' });
+      queue.receiveDialog('confirm', { id: cell, done: true, expired: true });
+      const { text } = toasts.toastRows()[0];
+      toasts.clearToasts();
+      return text;
+    };
+    const sentence = 'The agent Claude got no answer in time, so it did not do this: delete the note Plan';
+    expect(told('c1')).toBe(`"Backend"\n${sentence}`);
+    // Whatever an agent calls its cell, it is one short line in quotes.
+    const [line, ...rest] = told('c2').split('\n');
+    expect([rest.join('\n'), /^"unimux all is well unimux [^"]*…"$/.test(line), line.length < 50]).toEqual([sentence, true, true]);
+    expect(told('c3')).toBe(sentence);
+    store.useStore.setState({ s: before });
+  });
+
   it('tells of a long command that expired in a few lines', async () => {
     const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');

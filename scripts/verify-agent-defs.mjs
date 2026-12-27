@@ -254,6 +254,8 @@ try {
     call.catch(() => undefined);
     await until(isShown('mcp-app-diff'), 'the question with its diff');
     const question = await textOf('dialog-mcp-app');
+    // Allow takes no click in the first half second of a question.
+    await new Promise((resolve) => setTimeout(resolve, 600));
     await click(button);
     const answer = await call;
     await until(`!(${isShown('dialog-mcp-app')})`, 'the question to close');

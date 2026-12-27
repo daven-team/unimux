@@ -59,6 +59,12 @@ describe('the steps in words', () => {
     expect(controlStepOf(call(answer, { server: 'other' }))).toBeNull();
     expect(controlStepOf(call(answer, { server: null, name: 'computer' }))).toBeNull();
     expect(isControl(call(null, { inputSummary: '{"action":"call","name":"notes","arguments":{"text":"\\"name\\":\\"computer\\""}}' }))).toBe(false);
+    // The name of a note is no name of a tool, and the arguments may come first.
+    const args = { name: 'computer', text: 'buy "milk" {' };
+    expect(isControl(call(null, { inputSummary: JSON.stringify({ action: 'call', name: 'notes', arguments: args }) }))).toBe(false);
+    expect(isControl(call(null, { inputSummary: JSON.stringify({ arguments: args, action: 'call', name: 'notes' }) }))).toBe(false);
+    expect(isControl(call(null, { inputSummary: JSON.stringify({ arguments: { action: 'look', name: 'notes' }, action: 'call', name: 'computer' }) }))).toBe(true);
+    expect(isControl(call(null, { inputSummary: '{"action":"call","name":"computer","arguments":{"text":"a \\"b...' }))).toBe(true);
     expect(isControl(call(null, { inputSummary: '{"action":"describe","name":"computer"}' }))).toBe(false);
     expect(isControl(call(null, { name: 'computer', inputSummary: '' }))).toBe(true);
     // A page cannot put a step of its own into the words of the program.

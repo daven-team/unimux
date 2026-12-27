@@ -40,10 +40,20 @@ export const CONTROL_ACTION = 'control';
 
 type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;
 
+/** The text of `key` at the top of a JSON object that may be cut: what stands deeper is in the arguments, and may have any name. */
+function topText(json: string, key: string): string | undefined {
+  let depth = 0;
+  for (const [all, first, , second] of json.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:\s*"((?:[^"\\]|\\.)*)")?|[{}[\]]/g)) {
+    if (first === undefined) depth += all === '{' || all === '[' ? 1 : -1;
+    else if (depth === 1 && first === key && second !== undefined) return second;
+  }
+  return undefined;
+}
+
 /** Whether a step of a chat is a use of a program. The arguments may be cut. */
 export function isControl({ server, name, inputSummary }: ToolCall): boolean {
   if (server !== 'unimux') return false;
-  return name === 'computer' || name === 'unimux_more' && /"action"\s*:\s*"call"/.test(inputSummary) && /"name"\s*:\s*"computer"/.test(inputSummary);
+  return name === 'computer' || name === 'unimux_more' && topText(inputSummary, 'action') === 'call' && topText(inputSummary, 'name') === 'computer';
 }
 
 const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
