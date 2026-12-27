@@ -878,9 +878,9 @@ impl ControlService {
         let (Some(thread), Some(chat)) = (thread_of(actor), chat) else { return };
         // The words of `src/shared/control.ts`.
         let key = match step.kind {
-            StepKind::Pressed => "Kliknięto w programie {program}, nie wiadomo, czy zadziałało",
-            StepKind::Typed => "Wysłano tekst do programu {program}, nie wiadomo, czy dotarł",
-            _ => "Użyto programu {program}, nie wiadomo, czy zadziałało",
+            StepKind::Pressed => "Kliknięto w programie „{program}”, nie wiadomo, czy zadziałało",
+            StepKind::Typed => "Wysłano tekst do programu „{program}”, nie wiadomo, czy dotarł",
+            _ => "Użyto programu „{program}”, nie wiadomo, czy zadziałało",
         };
         let params = [("program".to_string(), step.program.clone().unwrap_or_default())].into();
         chat.post_notice(&ThreadId(thread.to_string()), NoticeLevel::Warning, key, params);

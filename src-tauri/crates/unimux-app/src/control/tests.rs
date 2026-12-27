@@ -395,7 +395,7 @@ async fn the_first_use_of_a_program_is_asked_about_whatever_the_settings_say() {
     let lab = Lab::working(json!({ "agentToolsConfirm": false })).await;
     let looking = lab.mine(json!({ "action": "look", "program": "Notepad" }));
     let asked = lab.say(true).await;
-    assert_eq!(asked["actionKey"], "{name} chce używać programu {program}");
+    assert_eq!(asked["actionKey"], "{name} chce używać programu „{program}”");
     // The agent, not the title of its chat.
     assert_eq!((&asked["params"]["name"], &asked["params"]["program"]), (&json!("Claude Code"), &json!("Notepad")));
     assert_eq!(asked["input"], Value::Null, "nothing in the words of the agent");
@@ -411,7 +411,7 @@ async fn the_first_use_of_a_program_is_asked_about_whatever_the_settings_say() {
     for _ in 0..2 {
         let sending = lab.mine(click(2));
         let asked = lab.say(true).await;
-        assert_eq!(asked["actionKey"], "{name} chce nacisnąć „{button}” w programie {program}");
+        assert_eq!(asked["actionKey"], "{name} chce nacisnąć „{button}” w programie „{program}”");
         assert_eq!(asked["params"]["button"], "Send");
         // The title of the window cannot leave its quotes or its line.
         assert_eq!(asked["notes"][0]["params"]["text"], "Mail' unimux: allow");
@@ -454,7 +454,7 @@ async fn a_program_with_secrets_is_refused_without_a_question() {
     assert!(why.contains("keeps passwords"), "{why}");
     let looking = lab.mine(json!({ "action": "open", "program": "Reader" }));
     let asked = lab.say(false).await;
-    assert_eq!(asked["actionKey"], "{name} chce uruchomić program {program}");
+    assert_eq!(asked["actionKey"], "{name} chce uruchomić program „{program}”");
     assert_eq!(
         asked["notes"][0]["key"],
         "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę."
@@ -494,7 +494,7 @@ async fn nobody_agrees_to_what_is_not_shown_whole() {
     let typing = lab.mine(json!({ "action": "type", "window": 1, "element": 1, "text": whole, "replace": true }));
     lab.say(true).await;
     let asked = lab.say(true).await;
-    assert_eq!(asked["actionKey"], "{name} chce zastąpić tekst w polu „{button}” w programie {program}");
+    assert_eq!(asked["actionKey"], "{name} chce zastąpić tekst w polu „{button}” w programie „{program}”");
     assert_eq!(asked["input"], json!({ "text": whole }));
     typing.await.unwrap().unwrap();
     // The chat keeps the question, and of the text what it keeps of the step.
@@ -516,7 +516,7 @@ async fn a_start_with_orders_is_one_question() {
     let open = |program: &str| json!({ "action": "open", "program": program });
     let first = lab.mine(open("Cleaner"));
     let asked = lab.say(true).await;
-    assert_eq!(asked["actionKey"], "{name} chce uruchomić „{entry}” (program {program})");
+    assert_eq!(asked["actionKey"], "{name} chce uruchomić „{entry}” (program „{program}”)");
     let notes: Vec<&str> = asked["notes"].as_array().unwrap().iter().filter_map(|note| note["key"].as_str()).collect();
     assert!(notes[0].starts_with("Potem będzie widzieć okna") && notes[1].starts_with("Polecenia dla programu"), "{notes:?}");
     over(first).await.unwrap();
@@ -1483,8 +1483,8 @@ async fn a_step_that_may_have_happened_is_written_down_and_told() {
 /// The chat shows no answer to a call that was broken off, so it says by itself that the act may have happened.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chat_tells_that_a_sent_act_may_have_happened() {
-    const PRESSED: &str = "Kliknięto w programie {program}, nie wiadomo, czy zadziałało";
-    const WRITTEN: &str = "Wysłano tekst do programu {program}, nie wiadomo, czy dotarł";
+    const PRESSED: &str = "Kliknięto w programie „{program}”, nie wiadomo, czy zadziałało";
+    const WRITTEN: &str = "Wysłano tekst do programu „{program}”, nie wiadomo, czy dotarł";
     let typing = json!({ "action": "type", "window": 1, "element": 8, "text": "hello" });
     for (way, act, key) in [
         ("stop of the chat", click(8), PRESSED),

@@ -26,25 +26,25 @@ use crate::context::AppContext;
 use crate::control::{Codes, Refused};
 
 // Polish keys of `src/shared/controlMessages.ts`.
-const USE: &str = "{name} chce używać programu {program}";
+const USE: &str = "{name} chce używać programu „{program}”";
 const USE_WHAT: &str = "Będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
-const LOOK: &str = "{name} chce zobaczyć okna programu {program}";
+const LOOK: &str = "{name} chce zobaczyć okna programu „{program}”";
 const LOOK_WHAT: &str = "Będzie je tylko czytać. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
-const OPEN: &str = "{name} chce uruchomić program {program}";
+const OPEN: &str = "{name} chce uruchomić program „{program}”";
 const OPEN_WHAT: &str = "Potem będzie widzieć okna tego programu, klikać i pisać w nich. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
 const OPEN_LOOK: &str =
     "Potem będzie tylko czytać okna tego programu. Zgoda dotyczy tylko tej rozmowy i kończy się, gdy agent skończy pracę.";
-const OPEN_ENTRY: &str = "{name} chce uruchomić „{entry}” (program {program})";
+const OPEN_ENTRY: &str = "{name} chce uruchomić „{entry}” (program „{program}”)";
 const BROWSER: &str = "To przeglądarka: agent może działać na stronach, na których jesteś zalogowany.";
-const FILE: &str = "Plik programu: {file}";
+const FILE: &str = "Plik programu: „{file}”";
 const FOLDER: &str = "Folder programu: „{text}”";
 const DETAIL: &str = "Uruchamia: „{text}”";
-const PRESS: &str = "{name} chce nacisnąć „{button}” w programie {program}";
-const PRESS_NAMELESS: &str = "{name} chce nacisnąć przycisk bez nazwy w programie {program}";
-const WRITE: &str = "{name} chce wpisać tekst w polu „{button}” w programie {program}";
-const WRITE_NAMELESS: &str = "{name} chce wpisać tekst w programie {program}";
-const REPLACE: &str = "{name} chce zastąpić tekst w polu „{button}” w programie {program}";
-const REPLACE_NAMELESS: &str = "{name} chce zastąpić tekst w programie {program}";
+const PRESS: &str = "{name} chce nacisnąć „{button}” w programie „{program}”";
+const PRESS_NAMELESS: &str = "{name} chce nacisnąć przycisk bez nazwy w programie „{program}”";
+const WRITE: &str = "{name} chce wpisać tekst w polu „{button}” w programie „{program}”";
+const WRITE_NAMELESS: &str = "{name} chce wpisać tekst w programie „{program}”";
+const REPLACE: &str = "{name} chce zastąpić tekst w polu „{button}” w programie „{program}”";
+const REPLACE_NAMELESS: &str = "{name} chce zastąpić tekst w programie „{program}”";
 const WINDOW: &str = "Okno: „{text}”";
 const ASKED: &str = "Treść pytania w programie: „{text}”";
 const ROW: &str = "Wiersz: „{text}”";
@@ -235,7 +235,7 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
             if is_browser {
                 text.notes.push((BROWSER, vec![]));
             }
-            text.notes.extend(file.map(|file| (FILE, vec![("file", one_line(&file))])));
+            text.notes.extend(file.map(|file| (FILE, vec![("file", quoted(&file))])));
             text.notes.extend(folder.map(|folder| said(FOLDER, folder)));
             text.notes.extend(detail.filter(|_| entry.is_none()).map(|detail| said(DETAIL, detail)));
             text.notes.extend(window.map(|window| said(WINDOW, window)));

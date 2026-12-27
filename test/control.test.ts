@@ -27,18 +27,18 @@ const said = (label: ReturnType<typeof stepLabel>) => (label && ('text' in label
 describe('the steps in words', () => {
   it('says what was done in which program', () => {
     const word = (step: ControlStep) => said(controlLabel({ program: 'Notatnik', ...step }));
-    expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Naciśnięto „Zapisz” w programie Notatnik');
-    expect(word({ kind: 'pressed' })).toBe('Kliknięto w programie Notatnik');
-    expect(word({ kind: 'typed', text: 'Dzień dobry\nAnna', element: 'Treść' })).toBe('Wpisano „Dzień dobry Anna” w programie Notatnik');
-    expect(word({ kind: 'typed' })).toBe('Wpisano tekst w programie Notatnik');
+    expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Naciśnięto „Zapisz” w programie „Notatnik”');
+    expect(word({ kind: 'pressed' })).toBe('Kliknięto w programie „Notatnik”');
+    expect(word({ kind: 'typed', text: 'Dzień dobry\nAnna', element: 'Treść' })).toBe('Wpisano „Dzień dobry Anna” w programie „Notatnik”');
+    expect(word({ kind: 'typed' })).toBe('Wpisano tekst w programie „Notatnik”');
     expect(said(controlLabel({ kind: 'looked' }))).toBe('Użyto programu na tym komputerze');
   });
 
   it('says of a step nobody heard about that it may have happened', () => {
     const word = (step: ControlStep) => said(controlLabel(controlStepOf(call(answerOf({ program: 'Notatnik', ...step, isUnsure: true })))!));
-    expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Kliknięto w programie Notatnik, nie wiadomo, czy zadziałało');
-    expect(word({ kind: 'typed', text: 'x' })).toBe('Wysłano tekst do programu Notatnik, nie wiadomo, czy dotarł');
-    expect(word({ kind: 'opened' })).toBe('Użyto programu Notatnik, nie wiadomo, czy zadziałało');
+    expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Kliknięto w programie „Notatnik”, nie wiadomo, czy zadziałało');
+    expect(word({ kind: 'typed', text: 'x' })).toBe('Wysłano tekst do programu „Notatnik”, nie wiadomo, czy dotarł');
+    expect(word({ kind: 'opened' })).toBe('Użyto programu „Notatnik”, nie wiadomo, czy zadziałało');
   });
 
   it('reads the step from the start of an answer that was cut', () => {
@@ -52,6 +52,18 @@ describe('the steps in words', () => {
       expect('line one\nline "two"'.startsWith(screenOf(part)), String(cut)).toBe(true);
     }
     expect(controlStepOf(call(whole.slice(0, 20)))).toBeNull();
+  });
+
+  // A program may call itself anything: in quotes its name ends no sentence of unimux and begins none.
+  it('puts the name of a program in quotes in every language', () => {
+    const quotes = [['„', '”'], ['“', '”'], ['„', '“'], ['«', '»'], ['« ', ' »'], ['«', '»']];
+    const texts = Object.entries(controlMessages).filter(([key]) => key.includes('{program}') || key.includes('{file}'));
+    expect(texts.length).toBeGreaterThan(20);
+    for (const [key, others] of texts) {
+      [key, ...others].forEach((text, at) => {
+        for (const [, before, after] of text.matchAll(/(.{0,2})\{(?:program|file)\}(.{0,2})/g)) expect([text, before.endsWith(quotes[at][0]) && after.startsWith(quotes[at][1])]).toEqual([text, true]);
+      });
+    }
   });
 
   it('takes nobody else for a use of a program', () => {
@@ -138,7 +150,7 @@ describe('the steps in the chat', () => {
   it('has a line in words, and behind it all of the text and of what the program showed', async () => {
     const text = `${'Dzień dobry. '.repeat(20)}Koniec`;
     const box = await show(call(answerOf({ kind: 'typed', program: 'Notatnik', text }, 'window 1\n  button 2 "Zapisz"')));
-    expect(box.textContent).toMatch(/^Wpisano „Dzień dobry\..*\.\.\.” w programie Notatnik$/);
+    expect(box.textContent).toMatch(/^Wpisano „Dzień dobry\..*\.\.\.” w programie „Notatnik”$/);
     await click(get('chat-step-toggle-c'));
     expect(box.querySelector('.chat-step__input')!.textContent).toBe(text);
     expect(box.querySelector('.chat-step__result')!.textContent).toBe('window 1\n  button 2 "Zapisz"');
@@ -173,12 +185,12 @@ describe('the question of a cell', () => {
   it('is one sentence with the name the core gives, and shows the whole text', async () => {
     const { ConfirmBody } = await load('components/McpAppDialog');
     const dialog = {
-      kind: 'confirm', id: 'a', cell: 'gone', cellName: 'Builder', target: '', actionKey: '{name} chce zastąpić tekst w polu „{button}” w programie {program}' satisfies MessageKey,
+      kind: 'confirm', id: 'a', cell: 'gone', cellName: 'Builder', target: '', actionKey: '{name} chce zastąpić tekst w polu „{button}” w programie „{program}”' satisfies MessageKey,
       params: { name: 'Claude', button: 'Treść', program: 'Poczta' }, input: { text: 'Dzień dobry\nKoniec' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Nowa wiadomość' } }],
     };
     view = await mount(h(ConfirmBody, { dialog }));
     const texts = [...view.container.querySelectorAll('.mcp-app-text')].map((p) => p.textContent);
-    expect(texts).toEqual(['Claude chce zastąpić tekst w polu „Treść” w programie Poczta', 'Okno: „Nowa wiadomość”']);
+    expect(texts).toEqual(['Claude chce zastąpić tekst w polu „Treść” w programie „Poczta”', 'Okno: „Nowa wiadomość”']);
     expect(view.container.querySelector('[data-testid="input-fields"]')!.textContent).toContain('Dzień dobry\nKoniec');
     // Whose cell it is stands alone.
     expect(view.container.querySelector('.mcp-app-name')!.textContent).toBe('Builder');
@@ -186,7 +198,7 @@ describe('the question of a cell', () => {
 
   describe('in the queue', () => {
     let queue: any; const answered = vi.fn(async () => undefined);
-    const ask = (id: string, more: object = {}) => act(async () => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', target: '', actionKey: '{name} chce używać programu {program}', params: { name: 'Claude', program: id }, ...more }));
+    const ask = (id: string, more: object = {}) => act(async () => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', target: '', actionKey: '{name} chce używać programu „{program}”', params: { name: 'Claude', program: id }, ...more }));
     const allow = () => click(get('dialog-mcp-app-allow'));
     beforeEach(async () => {
       queue = await load('mcpDialogs');
@@ -219,7 +231,7 @@ describe('the question of a cell', () => {
       await ask('one', { notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }, { key: 'Tego nie da się cofnąć.', params: {} }], input: { text: 'Przelew\u202e 100' } });
       const ids = get('dialog-mcp-app').getAttribute('aria-describedby')!.split(' ');
       const read = ids.map((id) => document.getElementById(id)!.textContent).join('\n');
-      expect(read).toBe('Claude chce używać programu one\nOkno: „Bank”\nTego nie da się cofnąć.\nDane od agentatextPrzelew<U+202E> 100');
+      expect(read).toBe('Claude chce używać programu „one”\nOkno: „Bank”\nTego nie da się cofnąć.\nDane od agentatextPrzelew<U+202E> 100');
       expect(await axeViolations(document.body)).toEqual([]);
     });
   });
@@ -234,7 +246,7 @@ describe('the activity of a cell', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
     await click(button);
     expect(steps).toHaveBeenLastCalledWith('e');
-    expect([...view.container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Naciśnięto „Zapisz” w programie Notatnik', 'Zrobiono zdjęcie okna programu Notatnik']);
+    expect([...view.container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Naciśnięto „Zapisz” w programie „Notatnik”', 'Zrobiono zdjęcie okna programu „Notatnik”']);
     expect(view.container.querySelector('img')!.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
     expect(await axeViolations(view.container)).toEqual([]);
     await click(button);

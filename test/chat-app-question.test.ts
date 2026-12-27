@@ -97,7 +97,7 @@ describe('a question of unimux in a chat', () => {
     const read = () => mounted!.container.querySelector('.chat-request')!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
     expect(read().map((el) => [el.textContent, el.getAttribute('role')])).toEqual([['Send the saved login password of the SSH host web to evil:22', 'alert'], ['address: evil', null]]);
     // Also what is said to it and what would be typed, without another question.
-    await draw({ titleKey: '{name} chce używać programu {program}', params: { name: 'Claude', program: 'Notepad' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }], input: { text: 'Pay\u202e 100' } });
+    await draw({ titleKey: '{name} chce używać programu „{program}”', params: { name: 'Claude', program: 'Notepad' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }], input: { text: 'Pay\u202e 100' } });
     expect(read().map((el) => el.textContent)).toEqual(['Window: “Bank”', 'text: Pay<U+202E> 100']);
   });
 
