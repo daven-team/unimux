@@ -16,7 +16,9 @@
 .seat .picture::before {
   content: ''; position: absolute; inset: -3px; border-radius: var(--radius-lg);
 }
-.seat:hover .picture::before, .seat[data-open] .picture::before, .tool[data-open] .picture, .tool[data-open]:hover .picture { background: var(--surface-active); }
+.seat:hover .picture::before { background: var(--surface-hover); }
+/* Lit means that its chat is open; the pointer alone lights nothing that much. */
+.seat[data-open] .picture::before, .tool[data-open] .picture, .tool[data-open]:hover .picture { background: var(--surface-active); }
 .tool[data-open] { color: var(--text-primary); }
 .seat .face { position: relative; }
 .picture > .mark, .picture > .provider {

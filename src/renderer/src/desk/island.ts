@@ -129,10 +129,13 @@ const isOnScreen = (v: number): void => { requestAnimationFrame(() => requestAni
 
 listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
-  // The window of the chat lies on it: here is only the shape.
+  const { width, height, x, y } = box;
+  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
+  // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.
+  document.body.classList.toggle('has-chat', view.chat === true);
   if (view.chat) {
     [drawn, node] = [view.v, undefined];
-    root.replaceChildren();
+    root.replaceChildren(...some(view.kind === 'control' && pill(view)));
     isOnScreen(view.v);
     return;
   }
@@ -144,8 +147,6 @@ listen<IslandView>('desk:island', (view, { box }) => {
     root.replaceChildren(node);
   }
   changedAt = performance.now();
-  const { width, height, x, y } = box;
-  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
   const needs = node.getBoundingClientRect();
   const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });

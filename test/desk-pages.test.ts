@@ -249,6 +249,29 @@ describe('the pages of the dock and the island', () => {
     expect(said).toEqual([{ what: 'drawn', v: 11 }] satisfies IslandWord[]);
     post(island({ ...views.island.rest, v: 12 }));
     expect(by(page, 'desk-pill')).toHaveLength(1);
+    expect(document.body.className).not.toContain('has-chat');
+  });
+
+  it('has who uses a program and the way to stop it above the chat, and asks for no size', async () => {
+    const page = await open('island');
+    post(island(views.island.rest));
+    said = [];
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(440);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(576);
+    post({ ...island({ ...views.island.control, chat: true, v: 13 }), box: { x: 20, y: 8, width: 400, height: 560 } });
+    expect([document.body.className, at('control-pill')!.textContent]).toEqual(['is-growing has-chat', 'Claude używa: Notatnik']);
+    expect(page.getElementById('view')!.style.clipPath).toBe('inset(8px 20px round 20px)');
+    click(at('control-stop'));
+    expect(said).toEqual([{ what: 'drawn', v: 13 }, { what: 'stop' }] satisfies IslandWord[]);
+    vi.restoreAllMocks();
+  });
+
+  it('lights the face of the open chat more than the one under the pointer', () => {
+    const css = read('src/renderer/src/desk/dock.css');
+    const ground = (selector: string) => css.split('}').find((rule) => rule.split('{')[0].split(',').some((one) => one.trim().endsWith(selector)))?.match(/background: var\((.*?)\)/)?.[1];
+    expect([ground('.seat:hover .picture::before'), ground('.seat[data-open] .picture::before')]).toEqual(['--surface-hover', '--surface-active']);
+    // Of two rules that fit the later one counts: the open face stays lit under the pointer.
+    expect(css.indexOf('.seat[data-open] .picture')).toBeGreaterThan(css.indexOf('.seat:hover .picture'));
   });
 
   it('has the sizes Rust cuts the window by', () => {
@@ -264,6 +287,7 @@ describe('the pages of the dock and the island', () => {
     expect(css).toContain(`.line { height: ${size('LINE')}px; }`);
     const [, width, height] = /const NOTE: \(f64, f64\) = \(([\d.]+), ([\d.]+)\);/.exec(rust)!;
     expect(css).toContain(`width: ${Number(width)}px; height: ${Number(height)}px;`);
+    expect(read('src/renderer/src/desk/island.css')).toContain(`.has-chat #view > * { width: 400px; max-width: none; height: ${size('HEAD')}px; }`);
   });
 
   it('draws one request with its answers, tells the size it needs and when it is on the screen', async () => {

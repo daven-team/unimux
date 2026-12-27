@@ -18,7 +18,8 @@ const PANEL_CORNER: f64 = 20.0;
 const RIM: f64 = 4.0;
 /// Between the panel and the ends of the free area.
 pub const MARGIN: f64 = 8.0;
-/// An end of the panel this near to an end of the dock runs into it in one line: a smaller step has no room for its curves.
+/// An end of a panel that opens this near to an end of the dock runs into it in one line: a smaller step has less room for its
+/// curves.
 const FLUSH: f64 = 32.0;
 /// The window of the chat lies so far inside the panel, so its square corners are inside the round ones.
 const INSET: f64 = 6.0;
@@ -42,9 +43,9 @@ pub fn panel_height(free: f64) -> f64 {
     down((free - 2.0 * MARGIN).min(PANEL.1)).max(0.0)
 }
 
-/// `strip`: the place of the dock alone, `height` high and `base` of it standing still. The panel has its middle at the middle
-/// of that part, so it stays where it is while visitors come and go.
-pub fn stage(strip: &Place, height: f64, base: f64) -> Stage {
+/// The top and the bottom of a panel that opens now, from the top of the dock. `strip`: the place of the dock alone, `height`
+/// high and `base` of it standing still: the panel has its middle at the middle of that part.
+pub fn panel(strip: &Place, height: f64, base: f64) -> (f64, f64) {
     let scale = strip.scale;
     let top = (f64::from(strip.y) - strip.work.y) / scale;
     let free = strip.work.height / scale;
@@ -60,16 +61,27 @@ pub fn stage(strip: &Place, height: f64, base: f64) -> Stage {
     if (panel.1 - sb).abs() < FLUSH {
         panel.1 = sb;
     }
+    panel
+}
+
+/// The window around a dock `height` high and a [`panel`] of it. An end of the panel that lies near an end of the dock has
+/// smaller curves there: a panel that is open never moves because the dock gets longer or shorter.
+pub fn stage(strip: &Place, height: f64, panel: (f64, f64)) -> Stage {
     let above = (RIM - panel.0).max(0.0);
-    let all = above + height.max(panel.1 + RIM);
-    let pixels = |v: f64| (v * scale).round() as i32;
-    let place = Place { y: strip.y - pixels(above), height: pixels(all), ..strip.clone() };
-    Stage { place, strip: (above, height), panel: (panel.0 + above, panel.1 + above) }
+    let stage = Stage { place: strip.clone(), strip: (above, height), panel: (panel.0 + above, panel.1 + above) };
+    stage.moved(strip)
 }
 
 impl Stage {
     pub fn height(&self) -> f64 {
-        self.strip.1.max(self.panel.1 + RIM - self.strip.0) + self.strip.0
+        (self.strip.0 + self.strip.1).max(self.panel.1 + RIM)
+    }
+
+    /// The same around the dock at another place.
+    pub fn moved(&self, strip: &Place) -> Stage {
+        let pixels = |v: f64| (v * strip.scale).round() as i32;
+        let place = Place { y: strip.y - pixels(self.strip.0), height: pixels(self.height()), ..strip.clone() };
+        Stage { place, ..self.clone() }
     }
 
     /// The panel of the dock at its edge, or with the panel of the chat beside it.

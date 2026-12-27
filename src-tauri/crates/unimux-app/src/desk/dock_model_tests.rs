@@ -752,6 +752,28 @@ fn the_seat_of_the_open_chat_is_marked_and_a_click_on_it_says_so() {
     assert_eq!(lab.view().open, None);
 }
 
+/// The mark on the face is about the other chat: a click shows that one, and closes nothing.
+#[test]
+fn a_click_on_the_face_of_the_open_chat_shows_another_one_that_calls() {
+    for news in [asks("npm test"), json!({ "unread": 1 }), json!({ "unseenFailure": "provider", "status": "error" })] {
+        let mut lab = Lab::new(vec![chat("a", ALL[0], 5, json!({})), chat("b", ALL[0], 2, news.clone())]);
+        lab.talks(at("a"));
+        lab.view();
+        let click = json!({ "what": "open", "key": ALL[0] });
+        assert_eq!(lab.act(click.clone()), seat(ALL[0], false, at("b").unwrap()), "{news}");
+        // That one is open now: the next click closes it, whatever it still says.
+        lab.talks(at("b"));
+        lab.view();
+        assert_eq!(lab.act(click.clone()), seat(ALL[0], true, at("b").unwrap()), "{news}");
+        // Nobody calls: the open one closes, also when the agent has another one that is newer.
+        lab.set(chat("b", ALL[0], 9, json!({})));
+        lab.dock.shown.clear();
+        lab.talks(at("a"));
+        lab.view();
+        assert_eq!(lab.act(click), seat(ALL[0], true, at("b").unwrap()));
+    }
+}
+
 #[test]
 fn whoever_the_user_talks_to_has_a_seat_as_long_as_the_chat_is_open() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, json!({}))]);

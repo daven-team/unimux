@@ -284,7 +284,7 @@ impl DeskService {
 
     /// One of the windows came or went.
     #[cfg_attr(not(windows), allow(dead_code))]
-    fn window_is(&self, kind: Kind, is_shown: bool) {
+    pub(super) fn window_is(&self, kind: Kind, is_shown: bool) {
         let known = if kind == Kind::Dock { &self.is_dock_shown } else { &self.is_island_shown };
         known.store(is_shown, Ordering::Release);
     }
@@ -620,6 +620,12 @@ fn follow_requests(ctx: &AppContext) -> bool {
     true
 }
 
+/// Whether the user took the place away that a chat lay in.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_users_doing(host: Option<Kind>, chosen: &Behaviour) -> bool {
+    host == Some(Kind::Dock) && !chosen.dock.on
+}
+
 /// The state of the small chat, sent when it says something else than before.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
@@ -637,16 +643,16 @@ fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
 
 #[cfg(windows)]
 mod run {
-    use std::collections::HashMap;
     use std::sync::Weak;
 
     use tauri::{AppHandle, Manager};
     use unimux_platform::screen::Rect;
 
+    use super::super::cuts::Cuts;
     use super::super::dock_model::Dock;
     use super::super::island_model::{self, Island};
     use super::super::lay::{Lay, Wish};
-    use super::super::life::{LOOK_MS, Life, Order, Shape, Sight, Sky, Views};
+    use super::super::life::{LOOK_MS, Life, Order, Sky, Views};
     use super::super::native_win;
     use super::super::popups::{Popups, Scene};
     use super::super::small_chat::{self, Ask};
@@ -700,21 +706,6 @@ mod run {
         }
     }
 
-    /// The page draws the way to a smaller shape: a chat goes back into it, or a card of the island. The dock is there at once
-    /// when it only has fewer seats, and its window stands elsewhere then.
-    pub(super) fn shrinks(kind: Kind, old: &Shape, had_chat: bool, sight: &Sight) -> bool {
-        let ([_, _, width, height], now) = (old.spot, sight.shape.spot);
-        had_chat && sight.chat.is_none() || kind == Kind::Island && (width > now[2] || height > now[3])
-    }
-
-    /// The shape of a window in pixels, kept while neither the shape nor the scale changes: it takes some milliseconds.
-    struct Region {
-        shape: Shape,
-        scale: f64,
-        has_chat: bool,
-        rects: Arc<Vec<[i32; 4]>>,
-    }
-
     struct Runner {
         app: AppHandle,
         ctx: Weak<AppContext>,
@@ -727,25 +718,14 @@ mod run {
         is_stale: bool,
         are_agents_stale: bool,
         sky: Option<(Instant, Sky)>,
-        regions: HashMap<Kind, Region>,
         chat_state: Value,
         is_chat_state_due: bool,
         island: Island,
         popups: Popups,
-        cuts: HashMap<Kind, Cut>,
+        cuts: Cuts,
         lay: Lay,
         hears_requests: bool,
     }
-
-    /// A window gets smaller: until `at` its window keeps the old shape, so that the page can be seen to do it.
-    struct Cut {
-        at: Instant,
-        from: Arc<Vec<[i32; 4]>>,
-        to: Arc<Vec<[i32; 4]>>,
-    }
-
-    /// As long as the pages take to draw the way back, and a moment.
-    const CLOSING: Duration = Duration::from_millis(200);
 
     impl Runner {
         fn new(app: AppHandle, ctx: Weak<AppContext>) -> Self {
@@ -760,12 +740,11 @@ mod run {
                 is_stale: false,
                 are_agents_stale: true,
                 sky: None,
-                regions: HashMap::new(),
                 chat_state: Value::Null,
                 is_chat_state_due: false,
                 island: Island::default(),
                 popups: Popups::default(),
-                cuts: HashMap::new(),
+                cuts: Cuts::default(),
                 lay: Lay::default(),
                 hears_requests: false,
             }
@@ -781,15 +760,11 @@ mod run {
             loop {
                 let wants_look = self.is_stale || self.is_chat_state_due;
                 let look = wants_look.then(|| self.looked.map_or_else(Instant::now, |at| at + PACE));
-                let cut = self.cuts.values().map(|cut| cut.at).min();
+                let cut = self.cuts.due().map(|at| self.began + Duration::from_millis(at.max(0) as u64));
                 let notes = desk.wait(due.into_iter().chain(look).chain(cut).min());
                 let Some(ctx) = self.ctx.upgrade() else { return };
-                for kind in Kind::ALL {
-                    if self.cuts.get(&kind).is_some_and(|cut| cut.at <= Instant::now())
-                        && let Some(cut) = self.cuts.remove(&kind)
-                    {
-                        self.on_ui(move || window::cut(kind, &cut.to));
-                    }
+                for (kind, region) in self.cuts.take(self.now()) {
+                    self.on_ui(move || window::cut(kind, &region));
                 }
                 let mut is_urgent = false;
                 for note in notes {
@@ -863,9 +838,9 @@ mod run {
             for kind in &gone {
                 ctx.desk.window_is(*kind, false);
             }
-            // The chat went with the window it lay in; what was typed stays in its field.
-            if ctx.desk.chat.now().is_some_and(|chat| gone.contains(&chat.host)) {
-                small_chat::close(ctx, true);
+            // The page of the chat went with the browser. When only the window around it died, it waits for the next one.
+            if matches!(tale, Tale::BrowserGone) {
+                small_chat::lost(ctx);
             }
             match tale {
                 Tale::Word(word) => {
@@ -1067,6 +1042,9 @@ mod run {
             // Whoever uses the computer is seen, whether the user wants an island or not. The models know only the choice.
             let may_show_news = self.life.may_show_island(&behaviour, &sky) && facts.has_room_for_news();
             behaviour.island.on |= is_controlled;
+            // Whoever writes there closes it themselves, and it goes as it came.
+            behaviour.island.on |= facts.chat_in(Kind::Island).is_some() || self.island.goes_back(facts.now);
+            self.life.is_pulled = self.dock.is_pulled();
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();
             #[cfg(all(windows, feature = "test-bridge"))]
@@ -1090,7 +1068,7 @@ mod run {
                 Views { dock: view, island, waits: dock.waits() || Island::waits(facts) }
             });
             if !has_place {
-                small_chat::close(ctx, true);
+                small_chat::close(ctx, is_users_doing(host, &ctx.desk.store.behaviour()));
             }
             let epoch = facts.now;
             let is_shown = self.life.is_island_shown();
@@ -1129,6 +1107,7 @@ mod run {
         fn lay(&mut self, ctx: &Arc<AppContext>, now: i64) {
             let chat = ctx.desk.chat.now();
             let wish = Wish {
+                is_alone: chat.as_ref().is_some_and(|chat| self.life.is_chat_alone(chat.host)),
                 is_open: chat.is_some(),
                 asked: chat.as_ref().map_or(0, |chat| chat.asked),
                 is_built: self.app.get_webview_window(DESK_CHAT).is_some(),
@@ -1158,38 +1137,19 @@ mod run {
                     None => ctx.desk.note(Note::Told(kind, Tale::Died("no main window".into()))),
                 },
                 Order::Show(kind, sight) => {
-                    let old = self.regions.get(&kind).map(|old| (old.shape.clone(), old.has_chat, old.rects.clone()));
-                    let mut region = self.region(kind, &sight);
-                    let before = self.cuts.remove(&kind);
-                    if let Some((shape, had_chat, old)) = old {
-                        let is_smaller = shrinks(kind, &shape, had_chat, &sight);
-                        let at = if is_smaller { Some(Instant::now() + CLOSING) } else { before.as_ref().map(|cut| cut.at) };
-                        if let Some(at) = at.filter(|_| is_smaller || shape.spot == sight.shape.spot && sight.chat.is_none()) {
-                            let from = before.map_or(old, |cut| cut.from);
-                            self.cuts.insert(kind, Cut { at, from: from.clone(), to: region });
-                            region = from;
-                        }
-                    }
+                    let region = self.cuts.show(kind, &sight, self.now());
                     self.on_ui(move || window::show(kind, &sight, &region));
                 }
-                Order::Hide(kind) => self.on_ui(move || window::hide(kind)),
-                Order::Destroy(kind) => self.on_ui(move || window::destroy(kind)),
+                Order::Hide(kind) => {
+                    self.cuts.gone(kind);
+                    self.on_ui(move || window::hide(kind));
+                }
+                Order::Destroy(kind) => {
+                    self.cuts.gone(kind);
+                    self.on_ui(move || window::destroy(kind));
+                }
                 Order::Watch(on) => self.on_ui(move || native_win::watch(on)),
             }
-        }
-
-        fn region(&mut self, kind: Kind, sight: &Sight) -> Arc<Vec<[i32; 4]>> {
-            let scale = sight.place.scale;
-            if let Some(old) = self.regions.get(&kind)
-                && old.shape == sight.shape
-                && old.scale == scale
-            {
-                return old.rects.clone();
-            }
-            let region = Arc::new(sight.shape.outline.region(scale).rects());
-            let kept = Region { shape: sight.shape.clone(), scale, has_chat: sight.chat.is_some(), rects: region.clone() };
-            self.regions.insert(kind, kept);
-            region
         }
     }
 }
@@ -1409,33 +1369,13 @@ mod tests {
         assert!(!Facts { control: Some(Pill::Stopped { until: 1 }), ..Facts::default() }.has_room_for_news());
     }
 
-    /// Cut at once, the window would show nothing of the panel on its way back.
-    #[cfg(windows)]
+    /// The rest of a word that was meant for the chat must not go on in another program.
     #[test]
-    fn a_window_that_gets_smaller_is_cut_when_the_way_back_is_drawn() {
-        use super::super::life::{Shape, Sight};
-        use super::super::{outline, place};
-        let bounds = unimux_platform::screen::Rect::new(0.0, 0.0, 1920.0, 1080.0);
-        let screen = unimux_platform::screen::Monitor { name: "A".into(), bounds, work_area: bounds, scale: 1.0, primary: true };
-        let shape = |spot| Shape { outline: outline::boxed((440.0, 576.0), spot, 16.0), spot };
-        let sight = |spot, chat| Sight {
-            place: place::island(std::slice::from_ref(&screen), (440.0, 576.0)).unwrap(),
-            shape: shape(spot),
-            strip: (0.0, 576.0),
-            chat,
-            post: Value::Null,
-        };
-        let (dock, card, pill) = ([384.0, 16.0, 56.0, 200.0], [20.0, 8.0, 400.0, 560.0], [160.0, 8.0, 120.0, 32.0]);
-        let of_dock = |old, had_chat, now| run::shrinks(Kind::Dock, &shape(old), had_chat, &now);
-        assert!(of_dock(dock, true, sight(dock, None)), "the dock itself is as large as before");
-        assert!(!of_dock(dock, false, sight(dock, Some(card))) && !of_dock(dock, true, sight(dock, Some(card))));
-        let fewer = [384.0, 16.0, 56.0, 152.0];
-        assert!(!of_dock(dock, false, sight(fewer, None)), "a face that goes is gone at once");
-        assert!(
-            run::shrinks(Kind::Island, &shape(card), true, &sight(pill, None))
-                && run::shrinks(Kind::Island, &shape(card), false, &sight(pill, None))
-        );
-        assert!(!run::shrinks(Kind::Island, &shape(pill), false, &sight(card, Some(card))));
+    fn a_chat_that_lost_its_place_gives_the_keyboard_back_only_when_the_user_hid_the_dock() {
+        let (mut on, mut off) = (Behaviour::default(), Behaviour::default());
+        (on.dock.on, off.dock.on) = (true, false);
+        assert!(is_users_doing(Some(Kind::Dock), &off));
+        assert!(!is_users_doing(Some(Kind::Dock), &on) && !is_users_doing(Some(Kind::Island), &off));
     }
 
     #[test]

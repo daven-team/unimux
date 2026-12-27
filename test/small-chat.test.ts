@@ -33,7 +33,7 @@ const state = (more: Partial<DeskChatState> = {}): DeskChatState => ({
 
 const on: Record<string, ((...args: any[]) => void)[]> = {};
 const desk = {
-  chatState: vi.fn(async () => state()), chatTarget: vi.fn(async (): Promise<unknown> => ({ target: { kind: 'thread', threadId: 'a' }, at: 'dock', pinned: false })), chatSays: vi.fn(async () => undefined),
+  chatState: vi.fn(async () => state()), chatTarget: vi.fn(async (): Promise<unknown> => ({ target: { kind: 'thread', threadId: 'a' }, at: 'dock', pinned: false, asked: 1 })), chatSays: vi.fn(async () => undefined),
   closeChat: vi.fn(async () => undefined), pinAgent: vi.fn(async () => undefined), openInMain: vi.fn(async (_what: object) => true),
 };
 const resolveLink = vi.fn(async (): Promise<object> => ({ ok: false, code: 'failed', message: '' }));
@@ -62,7 +62,8 @@ const emit = async (event: string, ...args: unknown[]): Promise<void> => {
   await act(async () => { for (const listener of on[event] ?? []) listener(...args); });
   await settle();
 };
-const open = async (target: object, at: 'dock' | 'island' = 'dock', pinned = false): Promise<void> => { await emit('window:shown', true); await emit('desk:chatOpen', target, at, pinned); };
+let asked = 0;
+const open = async (target: object, at: 'dock' | 'island' = 'dock', pinned = false): Promise<void> => { await emit('window:shown', true); await emit('desk:chatOpen', target, at, pinned, ++asked); };
 /** The same, a moment later, when the keys count again. */
 const openCalmly = async (target: object): Promise<void> => { await open(target); now += 1_000; };
 /** `now` is over before the main window answers. */
@@ -169,7 +170,7 @@ describe('the small chat', () => {
     expect(document.activeElement).toBe(field());
     expect(by('small-chat-chats')!.textContent).toBe('Czat b · blog');
     expect(field().value).toBe('zaczęte');
-    expect(lastSaid()).toEqual({ shows: { kind: 'thread', threadId: 'b' }, pinned: false, busy: true });
+    expect(lastSaid()).toEqual({ shows: { kind: 'thread', threadId: 'b' }, asked, pinned: false, busy: true });
     expect(chat.visible).toHaveBeenLastCalledWith('b');
   });
 
@@ -188,6 +189,23 @@ describe('the small chat', () => {
     await emit('window:shown', false);
     expect(lastSaid()).toMatchObject({ pinned: true });
     expect(chat.visible).toHaveBeenLastCalledWith(null);
+  });
+
+  it('says once what it was opened with and never the chat before, which would light that face again', async () => {
+    const says = () => (desk.chatSays.mock.calls as unknown[][]).map(([one]) => one);
+    await open({ kind: 'thread', threadId: 'b' }, 'dock', true);
+    expect(field().value, 'something is typed there').not.toBe('');
+    desk.chatSays.mockClear();
+    await open({ kind: 'thread', threadId: 'a' }, 'island');
+    expect(says()).toEqual([{ shows: { kind: 'thread', threadId: 'a' }, asked, pinned: false, busy: false }]);
+    desk.chatSays.mockClear();
+    await open({ kind: 'thread', threadId: 'a' });
+    expect(says(), 'the same once more is another opening').toMatchObject([{ asked }]);
+    desk.chatSays.mockClear();
+    await click('small-chat-chats');
+    await click('small-chat-thread-b');
+    await settle();
+    expect(says(), 'another chat of the agent, chosen here').toMatchObject([{ shows: { threadId: 'b' }, asked }]);
   });
 
   it('closes with Escape, a menu first', async () => {

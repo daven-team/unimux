@@ -148,7 +148,7 @@ mod tests {
         let shown = json!({ "kind": "thread", "threadId": "t" });
         let says = json!({ "shows": shown, "pinned": false, "busy": true });
         assert_eq!(ask(&router, "desk:chatSays", vec![says]).await, Ok(Value::Null));
-        let told = json!({ "target": shown, "at": "dock", "pinned": false });
+        let told = json!({ "target": shown, "at": "dock", "pinned": false, "asked": 0 });
         assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(told));
         assert_eq!(ask(&router, "desk:pinAgent", vec![json!("user:a"), json!(true)]).await, Ok(Value::Null));
         assert_eq!(ask(&router, "behaviour:get", vec![]).await, Ok(json!({ "dock": { "pins": ["user:a"] } })));

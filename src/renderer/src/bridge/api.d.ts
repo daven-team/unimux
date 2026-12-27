@@ -536,7 +536,7 @@ export interface McApi {
   /** Only to the small chat, in place of `state:changed`. */
   on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
   /** The small chat is to show this now. */
-  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean) => void): () => void;
+  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean, asked: number) => void): () => void;
   /** The chat the user has in front of them in the small window, or null; only the main window hears it. */
   on(channel: 'desk:watching', cb: (threadId: string | null) => void): () => void;
   /** Something waits for the main window (`desk.takeHandover`). */

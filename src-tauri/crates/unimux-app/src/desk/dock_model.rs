@@ -595,8 +595,8 @@ impl Dock {
                 (self.over, self.left) = if on { (Some(facts.now), None) } else { (None, Some(facts.now)) };
                 None
             }
-            DockWord::Open { key } => self.chat_of(facts, &key).map(|target| self.seat(key, target)),
-            DockWord::New => Some(self.seat(NEW.into(), NoticeTarget::NewChat { agent_ref: None, project_id: None })),
+            DockWord::Open { key } => self.chat_of(facts, &key).map(|target| self.seat(facts, key, target)),
+            DockWord::New => Some(self.seat(facts, NEW.into(), NoticeTarget::NewChat { agent_ref: None, project_id: None })),
             DockWord::Terminals => {
                 let cell = self.cell.clone().map(|cell_id| NoticeTarget::Cell { cell_id });
                 Some(Deed::Open(cell.unwrap_or(NoticeTarget::Window)))
@@ -652,8 +652,20 @@ impl Dock {
         }
     }
 
-    fn seat(&self, key: String, target: NoticeTarget) -> Deed {
-        Deed::Seat { is_open: self.open.as_ref() == Some(&key), key, target }
+    /// The seat of the open chat closes it, unless another chat of its agent has something to say: the mark on the face is about
+    /// that one, so it is the one to see.
+    fn seat(&self, facts: &Facts, key: String, target: NoticeTarget) -> Deed {
+        let calls = |thread: &&ChatThread| {
+            let failed = thread.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
+            needs(thread, Seen::default()) || failed || thread.unread > 0
+        };
+        let other = match &target {
+            NoticeTarget::Thread { thread_id } if facts.chat_in(Kind::Dock) != Some(&target) => {
+                facts.threads.iter().filter(calls).any(|thread| thread.id.0 == *thread_id)
+            }
+            _ => false,
+        };
+        Deed::Seat { is_open: self.open.as_ref() == Some(&key) && !other, key, target }
     }
 
     /// The row of the menu that was picked; `None`: it was closed.
@@ -695,6 +707,12 @@ impl Dock {
         if self.is_dragged {
             self.pulled = place::dragged(monitors, at, grab, height, choice).or(self.pulled.take());
         }
+    }
+
+    /// The pointer pulls it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn is_pulled(&self) -> bool {
+        self.is_dragged
     }
 
     /// It was let go: there it stays.

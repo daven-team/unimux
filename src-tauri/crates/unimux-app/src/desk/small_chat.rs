@@ -20,7 +20,6 @@ use super::life::Kind;
 use crate::chat_wiring::chat_if_running;
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
-use crate::control::Pill;
 
 /// How long a closed one is kept.
 const KEPT: Duration = Duration::from_secs(5 * 60);
@@ -33,6 +32,8 @@ const HAND_OVER: Duration = Duration::from_secs(10);
 pub struct Says {
     /// The chat or the empty chat it shows now.
     pub shows: Option<NoticeTarget>,
+    /// Which opening it says that of ([`OpenChat::asked`]).
+    pub asked: u64,
     pub pinned: bool,
     /// Something typed was not sent, or a message is on its way.
     pub busy: bool,
@@ -55,6 +56,8 @@ struct State {
     target: Option<NoticeTarget>,
     is_open: bool,
     is_pinned: bool,
+    /// The chat that is pinned in the dock while another one is open in the island: it comes back after that.
+    pinned: Option<NoticeTarget>,
     is_busy: bool,
     has_keys: bool,
     /// The chat the user has in front of them there, as the main window knows it.
@@ -87,8 +90,22 @@ pub enum Ask {
 struct Scene {
     is_main_in_front: bool,
     has_dock: bool,
-    /// The island is there, and has room for this chat.
     has_island: bool,
+}
+
+impl Scene {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn now(ctx: &Arc<AppContext>, is_main_in_front: bool) -> Self {
+        let (desk, chosen) = (&ctx.desk, ctx.desk.store.behaviour());
+        let is_controlled = || {
+            let now = unimux_core::time::now_ms();
+            crate::control::of(ctx).is_some_and(|control| control.pill(now).is_some())
+        };
+        // One that was switched off only says where it went, and has no room for a chat.
+        let has_dock = desk.is_dock_shown() && chosen.dock.on;
+        let has_island = desk.is_island_shown() && (chosen.island.on || is_controlled());
+        Self { is_main_in_front, has_dock, has_island }
+    }
 }
 
 /// The window that gets the chat; `None`: the main one. Whoever works there reads it there, but a click on the dock always
@@ -102,18 +119,6 @@ fn host_of(ask: &Ask, scene: Scene) -> Option<Kind> {
         _ if is_main_in_front => None,
         Ask::Island => island.or(dock),
         Ask::Show => dock.or(island),
-    }
-}
-
-/// Whether a chat may lie in the island while a program of this computer is used: the way to stop that is there, so only the
-/// chat whose agent asks for the consent.
-pub fn may_grow(control: Option<&Pill>, target: &NoticeTarget) -> bool {
-    match (control, target) {
-        (None, _) => true,
-        (Some(Pill::Asks { actor, .. }), NoticeTarget::Thread { thread_id }) => {
-            unimux_mcp::approval::thread_of(actor) == Some(thread_id.as_str())
-        }
-        _ => false,
     }
 }
 
@@ -144,10 +149,10 @@ impl State {
         if self.is_open { Click::Change } else { Click::Open }
     }
 
-    /// Whether a click elsewhere closes it. While it is built and shown the keyboard may go and come back within a moment: that
-    /// is no click.
+    /// Whether a click elsewhere closes it. One that was asked for and is not on the screen yet had no keyboard to lose, and
+    /// while it is shown that may go and come back within a moment.
     fn goes(&self) -> bool {
-        self.is_open && !self.has_keys && !self.is_pinned && !self.is_busy
+        self.is_open && !self.wants_keys && !self.has_keys && !self.is_pinned && !self.is_busy
     }
 
     /// The chat the user has in front of them there; `None` also while nothing changed.
@@ -244,24 +249,31 @@ impl SmallChat {
         state.is_open.then_some(OpenChat { host, target, asked: state.round })
     }
 
-    /// What the page hears when it shows, or starts: what to show, in which window and whether it is pinned.
-    fn words(&self) -> Option<[Value; 3]> {
+    /// What the page hears when it shows, or starts: what to show, in which window, whether it is pinned, and which opening that
+    /// is.
+    fn words(&self) -> Option<[Value; 4]> {
         let state = self.state.lock();
         let at = if state.host == Some(Kind::Island) { "island" } else { "dock" };
-        Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned)])
+        Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned), json!(state.round)])
     }
 
     /// The same as one value, for a page that starts.
     pub fn told(&self) -> Value {
-        self.words().map_or(Value::Null, |[target, at, pinned]| json!({ "target": target, "at": at, "pinned": pinned }))
+        let as_one =
+            |[target, at, pinned, asked]: [Value; 4]| json!({ "target": target, "at": at, "pinned": pinned, "asked": asked });
+        self.words().map_or(Value::Null, as_one)
     }
 
     fn opened(&self, target: &NoticeTarget, host: Kind) {
         let mut state = self.state.lock();
         state.round += 1;
-        // A pin belongs to the place where the user set it.
-        if !state.is_open || state.host != Some(host) {
-            state.is_pinned = false;
+        // A pin belongs to the dock, and the chat with it waits there while another one is open in the island.
+        if !state.is_open {
+            (state.is_pinned, state.pinned) = (false, None);
+        } else if state.host != Some(host) {
+            let old = state.target.clone().filter(|_| state.is_pinned);
+            state.is_pinned = state.pinned.take().is_some();
+            state.pinned = old;
         }
         (state.is_open, state.host, state.wants_keys) = (true, Some(host), true);
         // Until its page says more: what was typed for another chat is kept there.
@@ -270,7 +282,8 @@ impl SmallChat {
         state.clicked = None;
     }
 
-    /// The round that begins with this closing; `None`: it was closed already.
+    /// The round that begins with this closing; `None`: it was closed already. The chat that is pinned in the dock is open again
+    /// then, without the keyboard.
     fn closed(&self) -> Option<u64> {
         let mut state = self.state.lock();
         if !std::mem::take(&mut state.is_open) {
@@ -279,6 +292,9 @@ impl SmallChat {
         (state.is_pinned, state.is_busy, state.has_keys, state.wants_keys) = (false, false, false, false);
         state.clicked = None;
         state.round += 1;
+        if let Some(pinned) = state.pinned.take() {
+            (state.is_open, state.is_pinned, state.host, state.target) = (true, true, Some(Kind::Dock), Some(pinned));
+        }
         Some(state.round)
     }
 
@@ -300,6 +316,10 @@ impl SmallChat {
 pub fn says(ctx: &AppContext, says: Says) {
     let (is_other, news) = {
         let mut state = ctx.desk.chat.state.lock();
+        // Of a chat before, or on its way while another one was asked for.
+        if says.asked != state.round {
+            return;
+        }
         (state.is_pinned, state.is_busy) = (says.pinned, says.busy);
         let is_other = says.shows.is_some() && says.shows != state.target;
         if is_other {
@@ -314,7 +334,8 @@ pub fn says(ctx: &AppContext, says: Says) {
 }
 
 /// Closes it: its page is empty and the keyboard is back at once, the window goes with the shape around it ([`super::lay`]).
-/// `gives_back`: the program that had the keyboard before gets it again.
+/// `gives_back`: the program that had the keyboard before gets it again. Only when the user closed it: else what they are typing
+/// would go on there.
 pub fn close(ctx: &Arc<AppContext>, gives_back: bool) {
     let Some(round) = ctx.desk.chat.closed() else { return };
     let news = ctx.desk.chat.state.lock().news();
@@ -332,6 +353,13 @@ pub fn close(ctx: &Arc<AppContext>, gives_back: bool) {
             super::chat_window::discard(&ctx);
         }
     });
+}
+
+/// Its page or its window is gone: there is nothing to show the pinned chat in either.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn lost(ctx: &Arc<AppContext>) {
+    ctx.desk.chat.state.lock().pinned = None;
+    close(ctx, false);
 }
 
 /// Gives the main window something to open, brings it up and closes the small chat. False when it did not fetch it in time:
@@ -478,13 +506,8 @@ mod os {
         if !is_for_it(ctx, target) {
             return false;
         }
-        let control = crate::control::of(ctx).and_then(|control| control.pill(unimux_core::time::now_ms()));
         let main = app.get_webview_window(crate::windows::MAIN).filter(|_| !ctx.overrides.offscreen);
-        let scene = Scene {
-            is_main_in_front: main.is_some_and(|main| is_in_front(&main)),
-            has_dock: ctx.desk.is_dock_shown(),
-            has_island: ctx.desk.is_island_shown() && may_grow(control.as_ref(), target),
-        };
+        let scene = Scene::now(ctx, main.is_some_and(|main| is_in_front(&main)));
         let Some(host) = host_of(ask, scene) else { return false };
         // SAFETY: a plain query.
         let before = unsafe { GetForegroundWindow() };
@@ -536,6 +559,7 @@ mod os {
         };
         match step {
             Step::Move(rect) => place(rect),
+            Step::Empty => tell(ctx, "window:shown", &json!([false])),
             Step::Hide => {
                 window::above(None);
                 crate::windows::hide(&shown);
@@ -554,10 +578,11 @@ mod os {
                 if takes_keys {
                     // The window library gives the keyboard only to a window that it showed itself.
                     let _ = shown.show();
-                    native_win::plain(hwnd);
                 } else {
                     crate::windows::show_without_focus(&shown);
                 }
+                // It is a program one can switch to, and the system gives those a button every time they show.
+                let _ = shown.set_skip_taskbar(true);
                 window::above(Some((kind, hwnd)));
                 if takes_keys {
                     let _ = shown.set_focus();
@@ -611,9 +636,8 @@ mod os {
                     }
                 }
                 WindowEvent::Destroyed => {
-                    let _ = ctx.desk.chat.closed();
-                    let news = ctx.desk.chat.state.lock().news();
-                    tell_watched(&ctx, news);
+                    native_win::forget_chat();
+                    lost(&ctx);
                     ctx.desk.chat_changed();
                 }
                 _ => {}
@@ -651,7 +675,7 @@ mod tests {
             (seat("a", false), true, true, true, Some(Kind::Dock)),
             (Ask::Dock, true, true, true, Some(Kind::Dock)),
             (Ask::Island, false, true, true, Some(Kind::Island)),
-            // The pill of the control has the island: the dock, or the main window.
+            // The island went in the meantime: the dock, or the main window.
             (Ask::Island, false, true, false, Some(Kind::Dock)),
             (Ask::Island, false, false, false, None),
             (Ask::Island, true, true, true, None),
@@ -662,16 +686,6 @@ mod tests {
         ] {
             assert_eq!(host_of(&ask, scene(main, dock, island)), host, "{ask:?} {main} {dock} {island}");
         }
-    }
-
-    #[test]
-    fn while_a_program_is_used_the_island_holds_only_the_chat_that_asks_for_it() {
-        let asks = |actor: &str| Pill::Asks { actor: actor.into(), name: "Claude".into() };
-        assert!(may_grow(None, &thread("a")) && may_grow(None, &new_chat(None)));
-        let mine = asks(&unimux_mcp::approval::thread_key("a"));
-        assert!(may_grow(Some(&mine), &thread("a")));
-        assert!(!may_grow(Some(&mine), &thread("b")) && !may_grow(Some(&mine), &new_chat(None)));
-        assert!(!may_grow(Some(&asks("a")), &thread("a")), "a cell is no chat");
     }
 
     #[test]
@@ -737,14 +751,15 @@ mod tests {
         let first = chat.now().unwrap();
         assert_eq!((first.host, &first.target), (Kind::Dock, &thread("a")));
         chat.state.lock().is_pinned = true;
-        let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true });
+        let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true, "asked": first.asked });
         assert_eq!(chat.told(), told);
+        chat.closed();
         chat.opened(&thread("a"), Kind::Island);
         let next = chat.now().unwrap();
         assert!(next.host == Kind::Island && next.asked > first.asked, "asked for once more");
         assert_eq!((&chat.told()["at"], &chat.told()["pinned"]), (&json!("island"), &json!(false)));
         // The first message made a chat of the empty one: the same opening.
-        says(&ctx, Says { shows: Some(thread("b")), pinned: false, busy: false });
+        says(&ctx, Says { shows: Some(thread("b")), asked: next.asked, ..Says::default() });
         assert_eq!(chat.now(), Some(OpenChat { target: thread("b"), ..next }));
         chat.closed();
         assert_eq!(chat.now(), None);
@@ -755,7 +770,10 @@ mod tests {
         let (_dir, ctx) = context(json!({ "projects": [] }));
         let goes = |pinned, busy| {
             ctx.desk.chat.opened(&thread("a"), Kind::Dock);
-            says(&ctx, Says { shows: None, pinned, busy });
+            let asked = ctx.desk.chat.now().unwrap().asked;
+            says(&ctx, Says { shows: None, asked, pinned, busy });
+            // It is on the screen now.
+            ctx.desk.chat.state.lock().wants_keys = false;
             ctx.desk.chat.state.lock().goes()
         };
         assert!(goes(false, false));
@@ -768,19 +786,95 @@ mod tests {
         assert!(!ctx.desk.chat.state.lock().goes(), "closed already");
     }
 
+    /// The first time its window is built, which takes far longer than a menu of the dock is closed for.
+    #[cfg(windows)]
     #[test]
-    fn the_pin_goes_with_the_window_and_stays_for_another_chat() {
+    fn a_chat_that_was_asked_for_does_not_close_before_it_shows() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let look = || {
+            look_again(&ctx);
+            std::thread::sleep(Duration::from_millis(400));
+            ctx.desk.chat.now().is_some()
+        };
+        ctx.desk.chat.opened(&new_chat(None), Kind::Dock);
+        assert!(look(), "the menu it was picked from closed a moment ago");
+        ctx.desk.chat.state.lock().wants_keys = false;
+        assert!(!look(), "shown, and the user is elsewhere");
+    }
+
+    /// What the page says crosses the click on another face: the light would go back to the face before.
+    #[test]
+    fn what_is_said_of_the_chat_before_counts_no_more() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        chat.opened(&thread("a"), Kind::Dock);
+        let of_a = Says { shows: Some(thread("a")), asked: chat.now().unwrap().asked, pinned: true, busy: true };
+        chat.opened(&thread("b"), Kind::Dock);
+        says(&ctx, of_a.clone());
+        let now = chat.now().unwrap();
+        assert_eq!((&now.target, chat.told()["pinned"].clone()), (&thread("b"), json!(false)));
+        assert!(!chat.state.lock().is_busy);
+        says(&ctx, Says { shows: Some(thread("b")), asked: now.asked, ..of_a });
+        assert!(chat.state.lock().is_busy && chat.told()["pinned"] == true);
+    }
+
+    #[test]
+    fn a_dock_that_says_goodbye_gets_no_chat() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let host = || host_of(&Ask::Show, Scene::now(&ctx, false));
+        ctx.desk.window_is(Kind::Dock, true);
+        assert_eq!(host(), Some(Kind::Dock));
+        ctx.desk.store.set(&json!({ "dock": { "on": false } })).unwrap();
+        assert_eq!(host(), None, "the main window shows it");
+        ctx.desk.window_is(Kind::Island, true);
+        assert_eq!(host(), Some(Kind::Island));
+        ctx.desk.store.set(&json!({ "island": { "on": false } })).unwrap();
+        assert_eq!(host(), None);
+    }
+
+    #[test]
+    fn a_pin_stays_for_another_chat_of_the_dock_and_ends_with_the_closing() {
         let chat = SmallChat::default();
         chat.opened(&thread("a"), Kind::Dock);
         chat.state.lock().is_pinned = true;
         chat.opened(&thread("b"), Kind::Dock);
         assert!(chat.state.lock().is_pinned);
-        chat.opened(&thread("b"), Kind::Island);
-        assert!(!chat.state.lock().is_pinned, "the island has no pin");
-        chat.state.lock().is_pinned = true;
         chat.closed();
+        assert_eq!(chat.now(), None);
         chat.opened(&thread("b"), Kind::Dock);
         assert!(!chat.state.lock().is_pinned);
+    }
+
+    /// Nobody may close what the user pinned: the island only borrows the window.
+    #[test]
+    fn a_pinned_chat_is_back_in_the_dock_when_the_one_on_the_island_is_closed() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        let open = || chat.now().map(|open| (open.host, open.target));
+        let pinned = || {
+            chat.opened(&thread("a"), Kind::Dock);
+            chat.state.lock().is_pinned = true;
+            chat.opened(&thread("b"), Kind::Island);
+            assert!(!chat.state.lock().is_pinned, "the island has no pin");
+            assert_eq!(open(), Some((Kind::Island, thread("b"))));
+        };
+        pinned();
+        chat.opened(&thread("c"), Kind::Island);
+        let round = chat.closed().unwrap();
+        assert_eq!(open(), Some((Kind::Dock, thread("a"))));
+        assert!(chat.state.lock().is_pinned && !chat.state.lock().wants_keys && !chat.is_spent(round));
+        chat.closed();
+        assert_eq!(open(), None, "closed itself it stays closed");
+        // A click on another face shows that one in the pinned window.
+        pinned();
+        chat.opened(&thread("c"), Kind::Dock);
+        assert!(chat.state.lock().is_pinned);
+        chat.closed();
+        assert_eq!(open(), None);
+        // Without its window there is nothing to come back in.
+        pinned();
+        lost(&ctx);
+        assert_eq!(open(), None);
     }
 
     #[test]

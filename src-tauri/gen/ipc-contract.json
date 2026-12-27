@@ -3403,6 +3403,11 @@
      "name": "pinned",
      "type": "boolean",
      "optional": false
+    },
+    {
+     "name": "asked",
+     "type": "number",
+     "optional": false
     }
    ]
   },

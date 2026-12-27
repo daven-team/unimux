@@ -938,20 +938,65 @@ fn a_chat_in_the_dock_changes_nothing_on_the_island() {
     lab.follow();
     let view = lab.hears(|facts| talks(facts, Kind::Dock, "t")).unwrap();
     assert!(!view.chat);
-    lab.facts.behaviour.island.on = false;
-    talks(&mut lab.facts, Kind::Island, "t");
-    assert!(lab.round(true).is_none_or(|view| !view.chat), "one that is switched off holds none");
 }
 
-/// The way to stop a program must be there: only the chat whose agent asks for the consent may lie on it.
+/// A window lies on its place, as when it told the news over it.
 #[test]
-fn while_a_program_is_used_the_pill_of_it_comes_before_the_chat() {
+fn a_chat_that_is_closed_goes_back_into_the_pill_also_where_there_is_no_place_for_one() {
+    let mut lab = Lab::new().covered();
+    lab.follow();
+    lab.hears(|facts| asking(facts, vec![ask("t", "r1", "npm test")]));
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    // The question was answered there.
+    let idle = |facts: &mut Facts| (facts.threads, facts.asks) = (vec![thread("t", "idle")], vec![]);
+    assert!(lab.hears(idle).unwrap().chat);
+    lab.facts.now += 60_000;
+    assert!(lab.island.goes_back(lab.facts.now));
+    let pill = lab.hears(|facts| facts.chat = None).unwrap();
+    assert!(!pill.chat && !pill.open && pill.kind == IslandKind::Rest);
+    let over = lab.facts.now + BACK_MS;
+    assert_eq!(lab.island.due(lab.facts.now), Some(over));
+    assert!(lab.after(BACK_MS - 1).is_some());
+    assert!(lab.after(1).is_none() && !lab.island.goes_back(over));
+    assert!(lab.after(1_000).is_none());
+}
+
+/// What is half written there would be gone, and its keys would go on in another program.
+#[test]
+fn only_the_user_closes_the_chat_on_the_island() {
     let mut lab = Lab::new();
     lab.follow();
-    let pill = |view: Option<IslandView>| view.map(|view| (view.kind, view.chat)).unwrap();
     lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    lab.facts.behaviour.island.on = false;
+    assert!(lab.round(true).unwrap().chat, "the switch counts from the closing on");
+}
+
+/// Between all of it the chat with the user stands still: from the first act to the last, whoever uses the program.
+#[test]
+fn while_a_program_is_used_the_way_to_stop_it_stands_above_the_chat() {
+    let actor = unimux_mcp::approval::thread_key("t");
+    let begins = Pill::Begins { actor: actor.clone(), name: "Claude".into(), key: Some("Ctrl+Alt+Esc") };
     let asks = |id: &str| Pill::Asks { actor: unimux_mcp::approval::thread_key(id), name: "Claude".into() };
-    assert_eq!(pill(lab.hears(|facts| facts.control = Some(asks("t")))), (IslandKind::Control, true));
-    assert_eq!(pill(lab.hears(|facts| facts.control = Some(asks("u")))), (IslandKind::Control, false));
-    assert_eq!(pill(lab.hears(|facts| facts.control = Some(uses("Paint")))), (IslandKind::Control, false));
+    let mut lab = Lab::new();
+    lab.follow();
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    let mut line = |control: Option<Pill>| {
+        let view = lab.hears(|facts| facts.control = control).unwrap();
+        assert!(view.chat, "{view:?}");
+        (view.kind, view.title, view.stop.is_some())
+    };
+    let control = |title: &str, stop| (IslandKind::Control, title.to_string(), stop);
+    assert_eq!(line(Some(begins)), control("Claude chce użyć programu", true));
+    assert_eq!(line(None), control("Claude chce użyć programu", true), "between two steps nobody says anything");
+    assert_eq!(line(Some(asks("t"))), control("Claude pyta o zgodę", false));
+    assert_eq!(line(Some(uses("Paint"))), control("Claude używa: Paint", true));
+    // Another agent: a click on the line shows its question here.
+    assert_eq!(line(Some(asks("u"))), control("Claude pyta o zgodę", false));
+    let open = Deed::Open(NoticeTarget::Thread { thread_id: "u".into() });
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(open));
+    // It is over: the line stands a moment longer, and does nothing any more.
+    lab.facts.control = None;
+    assert_eq!(lab.round(true).unwrap().kind, IslandKind::Control);
+    assert_eq!(lab.act(IslandWord::Open { row: None }), None);
+    assert_eq!(lab.after(HEAD_MS).map(|view| (view.kind, view.chat, view.title)), Some((IslandKind::Rest, true, String::new())));
 }

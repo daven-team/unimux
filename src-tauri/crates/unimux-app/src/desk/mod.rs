@@ -21,6 +21,8 @@ mod cells;
 pub mod chat_state;
 pub mod chat_window;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod cuts;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod dock_model;
 mod faces;
 #[cfg_attr(not(windows), allow(dead_code))]

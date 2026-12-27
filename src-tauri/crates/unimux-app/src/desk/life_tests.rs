@@ -543,6 +543,98 @@ fn a_dock_that_is_pulled_takes_its_chat_along() {
     assert_eq!((to_x, f64::from(to_y - y)), (x, top(&after) - top(&before)));
 }
 
+/// Another shape is another region, another size of the page and a message it has to draw first: the faces would jump.
+#[test]
+fn a_dock_that_is_pulled_without_a_chat_keeps_its_shape() {
+    let mut lab = Lab::with_dock();
+    let first = lab.sight();
+    lab.life.is_pulled = true;
+    let mut tops = Vec::new();
+    for step in (0..=100).chain((0..100).rev()) {
+        lab.behaviour.dock.offset = f64::from(step) / 100.0;
+        for order in lab.orders() {
+            let Order::Show(Kind::Dock, sight) = order else { panic!() };
+            assert_eq!(
+                (&sight.shape, &sight.post, sight.place.height),
+                (&first.shape, &first.post, first.place.height),
+                "{step}"
+            );
+            tops.push(f64::from(sight.place.y) + sight.strip.0);
+        }
+    }
+    let ends = tops.iter().fold((f64::MAX, f64::MIN), |(low, high), top| (low.min(*top), high.max(*top)));
+    assert_eq!(ends, (0.0, 1032.0 - first.strip.1), "and it went from one end to the other");
+    // Let go at the top it has room for a chat below it.
+    lab.life.is_pulled = false;
+    let rests = lab.sight();
+    assert_eq!((rests.place.y, rests.strip.0), (0, 0.0));
+}
+
+/// Agents begin and end their work while the user writes: nothing moves under their hands.
+#[test]
+fn an_open_chat_keeps_its_place_and_its_height_whoever_comes_and_goes() {
+    for (screen, scale, offset, pins) in [
+        ([1920.0, 1032.0], 1.0, 0.5, 3),
+        ([1920.0, 1032.0], 1.0, 0.75, 3),
+        ([1920.0, 1032.0], 1.0, 1.0, 2),
+        ([1920.0, 1032.0], 1.0, 0.0, 3),
+        ([800.0, 452.0], 1.0, 0.5, 2),
+        ([1280.0, 672.0], 1.0, 0.5, 3),
+        ([2400.0, 1290.0], 1.25, 0.62, 3),
+        ([3840.0, 2064.0], 2.0, 0.9, 1),
+    ] {
+        let mut lab = Lab::with_dock();
+        let area = Rect::new(0.0, 0.0, screen[0], screen[1]);
+        (lab.sky.monitors[0].bounds, lab.sky.monitors[0].work_area, lab.sky.monitors[0].scale) = (area, area, scale);
+        lab.behaviour.dock.offset = offset;
+        let of = |visitors: usize| DockView {
+            seats: (0..pins + visitors).map(|key| seat(key, key < pins)).collect(),
+            open: Some("0".into()),
+            ..dock_view(0)
+        };
+        let mut edges = Vec::new();
+        for visitors in [0, 1, 2, 3, 4, 5, 2, 0] {
+            lab.views.dock = Some(of(visitors));
+            let sight = lab.sight();
+            edges.push(lab.life.chat_place().unwrap());
+            assert!(sight.place.y >= 0 && f64::from(sight.place.y + sight.place.height) <= screen[1], "{screen:?} {visitors}");
+            // The page gets the shape in whole pixels.
+            let (region, touched) = (sight.shape.outline.region(scale), sight.shape.outline.touched(scale));
+            assert_eq!(region.beyond(&touched, 2.0), 0, "{screen:?} {visitors}");
+        }
+        assert!(edges.iter().all(|place| *place == edges[0]), "{screen:?} at {offset}: {edges:?}");
+        // Closed, it goes back into the dock where it was, and only then the window is laid out for the next one.
+        lab.views.dock = Some(of(3));
+        let open = lab.sight();
+        lab.views.dock.as_mut().unwrap().open = None;
+        let closed = lab.sight();
+        assert_eq!((&closed.place, closed.strip), (&open.place, open.strip));
+        assert_eq!(lab.next, Some(lab.now + BACK_MS));
+        lab.wait();
+        assert!(lab.life.panel.is_none() && lab.next.is_none_or(|next| next > lab.now));
+    }
+}
+
+#[test]
+fn a_chat_whose_dock_died_stands_alone_until_the_next_one_is_there() {
+    let mut lab = Lab::with_dock();
+    lab.open_chat();
+    let place = lab.life.chat_place();
+    lab.life.died(Kind::Dock);
+    assert!(lab.life.is_chat_alone(Kind::Dock) && !lab.life.is_chat_alone(Kind::Island));
+    assert_eq!(lab.say(), ["build desk-dock"]);
+    assert!(lab.life.is_chat_alone(Kind::Dock));
+    // Never over a film.
+    lab.sky = over(sky(), EVERYWHERE, true);
+    lab.say();
+    assert!(!lab.life.is_chat_alone(Kind::Dock));
+    lab.sky = sky();
+    lab.say();
+    lab.life.ready(Kind::Dock, lab.now);
+    assert_eq!(lab.say(), ["show desk-dock"]);
+    assert_eq!((lab.life.is_chat_alone(Kind::Dock), lab.life.chat_place()), (false, place));
+}
+
 #[test]
 fn a_chat_is_out_of_sight_with_its_dock_and_comes_back_with_it() {
     let mut lab = Lab::with_dock();
@@ -570,6 +662,10 @@ fn the_island_grows_into_the_chat_and_back() {
     assert!(lab.say().is_empty());
     lab.views.island = Some(pill(IslandKind::Rest, ""));
     assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([160.0, 8.0, 120.0, 32.0], None));
+    // While a program is used there is a line above the chat, and the field below stays where it is.
+    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Control, "Claude używa: Notatnik") });
+    let used = lab.sight();
+    assert_eq!((used.shape, used.chat), (sight.shape, Some([20.0, 48.0, 400.0, 520.0])));
     // A low screen.
     lab.sky.monitors[0].work_area.height = 400.0;
     lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });

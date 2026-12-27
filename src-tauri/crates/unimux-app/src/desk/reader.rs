@@ -62,8 +62,8 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
         }
         Kind::Island => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
-            // The window of the chat says itself what is in it.
-            if view.chat {
+            // The window of the chat says itself what is in it; who uses a program stands above it.
+            if view.chat && view.kind != IslandKind::Control {
                 return all;
             }
             let words =
@@ -369,6 +369,10 @@ mod tests {
         assert!(parts(Kind::Island, &views["chat"]).is_empty(), "the window of the chat says what is in it");
         let control = parts(Kind::Island, &views["control"]);
         assert_eq!(names(&control), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
+        // The way to stop it is there above a chat too.
+        let mut above = views["control"].clone();
+        above["chat"] = json!(true);
+        assert_eq!(names(&parts(Kind::Island, &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
         let touched = parts(Kind::Island, &views["touched"]);
         assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
         assert_eq!(names(&parts(Kind::Island, &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);

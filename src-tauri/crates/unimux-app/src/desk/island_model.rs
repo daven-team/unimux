@@ -15,13 +15,13 @@ use unimux_core::i18n::translate;
 use unimux_mcp::approval::thread_of;
 
 use super::cells::Cell;
+use super::cuts::BACK_MS;
 use super::island_card::{self, Drawn, Press, one_line};
 use super::island_faces as faces;
 use super::island_tickets::Tickets;
 use super::life::{Kind, Spotted};
 use super::limits;
 use super::service::{Deed, Facts};
-use super::small_chat::may_grow;
 use super::store::Behaviour;
 use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State, Stop};
 use crate::commands::os::NoticeTarget;
@@ -51,6 +51,8 @@ const READ_MS: i64 = 20_000;
 const HOLD_MS: i64 = 4_000;
 /// How long it is known that something is over: the notification about it may be on its way.
 const GONE_MS: i64 = 15_000;
+/// Between two steps of an agent in a program nothing says for a moment that it uses one.
+const HEAD_MS: i64 = 1_000;
 const FACES: usize = 3;
 const ROWS: usize = 4;
 
@@ -207,6 +209,11 @@ pub struct Island {
     goodbye: Option<i64>,
     /// Until when it says that the control was stopped.
     control_until: Option<i64>,
+    /// Who used a program last while a chat was open here, and until when that still stands above it.
+    head: Option<(IslandView, i64)>,
+    /// A chat is open in it. After that it goes back into the pill until then, also where there is no place for one.
+    is_grown: bool,
+    back_until: Option<i64>,
     /// What the view shows, for the notifications.
     says: Vec<(Source, Class)>,
 }
@@ -226,6 +233,13 @@ fn asked_at(pill: &Pill) -> Option<NoticeTarget> {
         None if matches!(pill, Pill::Asks { .. }) => NoticeTarget::Window,
         None => NoticeTarget::Cell { cell_id: actor.clone() },
     })
+}
+
+fn stopped_until(pill: &Pill) -> Option<i64> {
+    match pill {
+        Pill::Stopped { until } => Some(*until),
+        _ => None,
+    }
 }
 
 /// Who uses which program, and the way to stop it.
@@ -671,25 +685,38 @@ impl Island {
 
     /// `None`: no island. The number of the view is given later.
     pub fn view(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
-        let view = self.view_now(facts, spot).map(|view| IslandView { lang: facts.language.clone(), ..view });
+        let now = facts.now;
+        let mut view = self.view_now(facts, spot);
+        let is_grown = view.as_ref().is_some_and(|view| view.chat);
+        if std::mem::replace(&mut self.is_grown, is_grown) && !is_grown {
+            self.back_until = Some(now + BACK_MS);
+        }
+        self.back_until = self.back_until.filter(|until| !is_grown && now < *until);
+        if view.is_none() && self.back_until.is_some() {
+            view = Some(self.at_rest(facts, &Words(&facts.language), false));
+        }
+        let view = view.map(|view| IslandView { lang: facts.language.clone(), ..view });
         self.last = view.clone();
         view
     }
 
-    /// It has grown into the chat that is open in it: nothing else stands there until that is closed. While a program of the
-    /// computer is used only the chat with the question about it does, and it counts as the pill of the control.
+    /// It has grown into the chat that is open in it: nothing else stands there until the user closes that, whatever an agent
+    /// does. While a program of the computer is used the pill of the control is the first line above the chat, with the way to
+    /// stop it. Between two steps of an agent it stays there, so the chat does not go up and down.
     fn grown(&mut self, facts: &Facts) -> Option<IslandView> {
-        let target = facts.chat_in(Kind::Island)?;
-        if !may_grow(facts.control.as_ref(), target) || facts.control.is_none() && !Self::waits(facts) {
-            return None;
-        }
+        facts.chat_in(Kind::Island)?;
+        let now = facts.now;
         self.says.clear();
         self.close();
-        self.control_until = None;
+        self.control_until = facts.control.as_ref().and_then(stopped_until);
         // Then it is the pill again, also under a pointer that is there.
         self.is_done = self.pointer.is_some();
-        let kind = if facts.control.is_some() { IslandKind::Control } else { IslandKind::Rest };
-        Some(IslandView { kind, chat: true, ..IslandView::default() })
+        match &facts.control {
+            Some(pill) => self.head = Some((control_view(facts, pill), now + HEAD_MS)),
+            None => self.head = self.head.take().filter(|(_, until)| now < *until),
+        }
+        let head = self.head.as_ref().map(|(view, _)| view.clone());
+        Some(IslandView { chat: true, ..head.unwrap_or_default() })
     }
 
     fn view_now(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
@@ -701,10 +728,7 @@ impl Island {
             // The news wait, and no card stays open below it.
             self.says.clear();
             self.close();
-            self.control_until = match pill {
-                Pill::Stopped { until } => Some(*until),
-                _ => None,
-            };
+            self.control_until = stopped_until(pill);
             return Some(control_view(facts, pill));
         }
         self.control_until = None;
@@ -1063,6 +1087,8 @@ impl Island {
             IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if facts.control.is_some() => {
                 return facts.control.as_ref().and_then(asked_at).map(Deed::Open);
             }
+            // A line above the chat that is over.
+            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if self.is_grown => return None,
             _ => {}
         }
         match word {
@@ -1222,6 +1248,11 @@ impl Island {
         self.goodbye.is_some_and(|until| now < until)
     }
 
+    /// The chat in it was closed a moment ago, and the page still draws the way back.
+    pub fn goes_back(&self, now: i64) -> bool {
+        self.is_grown || self.back_until.is_some_and(|until| now < until)
+    }
+
     /// The window is gone or out of sight: nothing is under the pointer.
     pub fn left(&mut self) {
         (self.pointer, self.rests, self.left_at) = (None, None, None);
@@ -1233,6 +1264,8 @@ impl Island {
     pub fn due(&self, now: i64) -> Option<i64> {
         let mut at: Vec<i64> = Vec::new();
         at.extend(self.control_until);
+        at.extend(self.head.as_ref().map(|(_, until)| *until));
+        at.extend(self.back_until);
         at.extend(self.goodbye);
         at.push(self.hidden_until);
         at.extend(self.rests.map(|since| since + REST_MS));

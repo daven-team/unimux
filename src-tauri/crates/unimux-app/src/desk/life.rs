@@ -10,12 +10,13 @@
 //! nobody could tell whether it shows over a game. [`Life::is_control_up`] says whether the user can see it.
 
 use serde_json::{Value, json};
-use unimux_platform::screen::Monitor;
+use unimux_platform::screen::{Monitor, Rect};
 
+use super::cuts::BACK_MS;
 use super::joined::{self, Stage};
 use super::outline::{self, Outline};
 use super::place::{self, Place, Seen};
-use super::store::{Behaviour, Edge};
+use super::store::{Behaviour, DockChoice, Edge};
 use super::view::{DockView, IslandKind, IslandView, TERMINALS};
 use crate::lifecycle::renderer::ReloadLimiter;
 
@@ -80,6 +81,8 @@ const ISLAND_TOP: f64 = 8.0;
 const PILL: (f64, f64) = (120.0, 32.0);
 const CARD: (f64, f64) = (400.0, 172.0);
 const CARD_CORNER: f64 = 20.0;
+/// The line above a chat on the island while a program is used: who uses it, and the way to stop that.
+const HEAD: f64 = 40.0;
 
 /// The panel in its window: `x, y, width, height` in DIP.
 pub type Spot = [f64; 4];
@@ -285,6 +288,8 @@ struct Surface {
     shown: Option<Sight>,
     /// Since when nothing lies on its place.
     free_since: Option<i64>,
+    /// It has something to show now, and may.
+    is_wanted: bool,
 }
 
 impl Surface {
@@ -296,6 +301,7 @@ impl Surface {
             gave_up: false,
             shown: None,
             free_since: None,
+            is_wanted: false,
         }
     }
     fn end(&mut self) {
@@ -317,6 +323,18 @@ enum Gate {
     Open,
 }
 
+/// The panel of the chat that is open in the dock. It keeps its place and its height on the screen until it is closed and back
+/// in the dock, whoever comes and goes there; only another place of the dock lays it out anew.
+struct Panel {
+    /// The place of the dock it opened at.
+    at: (Edge, f64, Rect, f64),
+    /// Its top in pixels, and its height.
+    top: f64,
+    tall: f64,
+    /// It goes back into the dock until then.
+    until: Option<i64>,
+}
+
 pub struct Life {
     gate: Gate,
     dock: Surface,
@@ -324,6 +342,11 @@ pub struct Life {
     /// The height of the dock without a chat and of its part that never moves ([`dock_base`]), as it was shown last.
     height: f64,
     base: f64,
+    panel: Option<Panel>,
+    /// The window of the dock around it as it was laid out last.
+    stage: Option<Stage>,
+    /// The pointer pulls the dock.
+    pub is_pulled: bool,
     /// The island as it was sent last, its number and the size its page asked for.
     view: Option<IslandView>,
     v: u64,
@@ -345,6 +368,9 @@ impl Default for Life {
             island: Surface::new(),
             height: dock_size(None).1,
             base: dock_base(None),
+            panel: None,
+            stage: None,
+            is_pulled: false,
             view: None,
             v: 0,
             size: None,
@@ -465,6 +491,12 @@ impl Life {
         of(Kind::Dock, &self.dock).or_else(|| of(Kind::Island, &self.island))
     }
 
+    /// The window died that the chat lies in, and another one is on its way: until then the chat stands alone.
+    pub fn is_chat_alone(&self, kind: Kind) -> bool {
+        let surface = if kind == Kind::Dock { &self.dock } else { &self.island };
+        surface.is_wanted && surface.crashed && surface.shown.is_none()
+    }
+
     pub fn is_shown(&self) -> bool {
         [&self.dock, &self.island].iter().any(|s| s.phase == Phase::Open { hidden_since: None })
     }
@@ -528,6 +560,30 @@ impl Life {
         (place, Spotted { covered, free, shown, room })
     }
 
+    /// The window around the dock at `strip`, which is as high as said last.
+    fn lay_out(&mut self, now: i64, strip: &Place, choice: &DockChoice, is_open: bool) -> Stage {
+        let (height, base) = (self.height, self.base);
+        // Pulled along near an end of the screen the free part of the window would be another one at every step.
+        if let Some(stage) = self.stage.as_ref().filter(|old| self.is_pulled && !is_open && old.strip.1 == height) {
+            self.panel = None;
+            return stage.moved(strip);
+        }
+        let at = (choice.edge, choice.offset, strip.work, strip.scale);
+        if let Some(panel) = &mut self.panel {
+            panel.until = if is_open { None } else { panel.until.or(Some(now + BACK_MS)) };
+        }
+        let kept = self.panel.take().filter(|panel| panel.at == at && panel.until.is_none_or(|until| now < until));
+        self.panel = kept.or_else(|| {
+            let (top, bottom) = joined::panel(strip, height, base);
+            is_open.then(|| Panel { at, top: f64::from(strip.y) + top * strip.scale, tall: bottom - top, until: None })
+        });
+        let panel = self.panel.as_ref().map(|panel| {
+            let top = (panel.top - f64::from(strip.y)) / strip.scale;
+            (top, top + panel.tall)
+        });
+        joined::stage(strip, height, panel.unwrap_or_else(|| joined::panel(strip, height, base)))
+    }
+
     /// What is to be done now, and when to ask again at the latest.
     pub fn round(
         &mut self,
@@ -548,12 +604,20 @@ impl Life {
             let size = dock_size(Some(&view));
             (self.height, self.base) = (size.1, dock_base(Some(&view)));
             let strip = place::dock(&sky.monitors, &behaviour.dock, size, self.base)?;
-            Some(dock_sight(&joined::stage(&strip, size.1, self.base), &view))
+            let stage = self.lay_out(now, &strip, &behaviour.dock, view.open.is_some());
+            self.stage = Some(stage.clone());
+            Some(dock_sight(&stage, &view))
         });
+        if dock.is_none() {
+            (self.panel, self.stage) = (None, None);
+        }
+        next.extend(self.panel.as_ref().and_then(|panel| panel.until));
         let island = self.view.as_ref().filter(|_| behaviour.island.on).zip(island_place).map(|(view, place)| {
             let size = if view.chat { Some(grown_island(&place)) } else { self.size };
             let shape = island_shape(size.unwrap_or(if view.open { CARD } else { PILL }));
-            let chat = view.chat.then_some(shape.spot);
+            let [x, y, width, height] = shape.spot;
+            let head = if view.kind == IslandKind::Control { HEAD } else { 0.0 };
+            let chat = view.chat.then_some([x, y + head, width, height - head]);
             let strip = (0.0, shape.outline.height);
             let post = post(Kind::Island, &shape, json!(view));
             Sight { place, shape, strip, chat, post }
@@ -567,6 +631,7 @@ impl Life {
             if had && sight.is_none() && on {
                 next.push(now + LOOK_MS);
             }
+            self.surface(kind).is_wanted = sight.is_some();
             next.extend(self.step(kind, now, last_input, on, sight, &mut orders));
         }
         if self.watching != wanted {

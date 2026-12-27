@@ -5,7 +5,7 @@ import { parseAgentRef } from '../../../shared/catalog';
 import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
 import { saidAt } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
-import type { DeskAgent, DeskChatHost, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
+import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
 import { BUILTIN, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
@@ -30,9 +30,11 @@ interface SmallChat {
   /** The window of the desktop it lies in. */
   at: DeskChatHost;
   isPinned: boolean;
+  /** The number of the opening it answers. */
+  asked: number;
 }
 
-export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, at: 'dock', isPinned: false }));
+export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, at: 'dock', isPinned: false, asked: 0 }));
 
 export const setPinned = (isPinned: boolean): void => useSmallChat.setState({ isPinned });
 
@@ -101,9 +103,20 @@ export function show(target: DeskChatTarget): void {
     const projectId = projectFor(agentRef, target.kind === 'newChat' ? target.projectId : null);
     return projectId === null ? null : { agentRef, projectId, model: null, permission: null };
   };
-  if (target.kind === 'thread') useAgentUi.setState({ visibleThreadId: target.threadId, draft: null });
-  else useAgentUi.setState({ visibleThreadId: null, draft: target.agentRef === undefined ? null : draftOf(target.agentRef) });
-  useSmallChat.setState({ target });
+  inOneStep(() => {
+    if (target.kind === 'thread') useAgentUi.setState({ visibleThreadId: target.threadId, draft: null });
+    else useAgentUi.setState({ visibleThreadId: null, draft: target.agentRef === undefined ? null : draftOf(target.agentRef) });
+    useSmallChat.setState({ target });
+  });
+}
+
+/** Shows what Rust opened, and answers it once. */
+export function showOpened({ target, at, pinned, asked }: DeskChatOpen): void {
+  said = '';
+  inOneStep(() => {
+    useSmallChat.setState({ at, isPinned: pinned, asked });
+    show(target);
+  });
 }
 
 /** The first message of an empty chat. The model the user chose last comes from Rust, which has the settings. */
@@ -133,12 +146,25 @@ export function shownKey(): string | null {
 // ---- what it says ----
 
 let said = '';
+/** Several values change for one reason: in between the page shows nothing that is true. */
+let steps = 0;
+
+function inOneStep(change: () => void): void {
+  steps++;
+  try {
+    change();
+  } finally {
+    steps--;
+  }
+  sayNow();
+}
 
 /** Tells Rust what is on the screen and whether a click elsewhere may close the window. */
 export function sayNow(): void {
-  const { target, isPinned } = useSmallChat.getState();
+  if (steps > 0) return;
+  const { target, isPinned, asked } = useSmallChat.getState();
   const key = shownKey();
-  const says = { shows: target, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useBegunCards.getState().keys.length > 0) };
+  const says = { shows: target, asked, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useBegunCards.getState().keys.length > 0) };
   const text = JSON.stringify(says);
   if (text === said) return;
   said = text;

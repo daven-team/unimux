@@ -27,7 +27,7 @@ import { TooltipHost } from '../ui/Tooltip';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { keepAnswers } from './smallAnswers';
 import { SmallChat } from './SmallChatView';
-import { keepStateReadOnly, sayAnew, sayNow, show, takeState, useSmallChat } from './smallChat';
+import { keepStateReadOnly, sayAnew, sayNow, showOpened, takeState, useSmallChat } from './smallChat';
 import './smallChatHost';
 import './chat.css';
 
@@ -52,12 +52,10 @@ const take = (state: DeskChatState): Promise<void> => {
   return taking;
 };
 
-function open({ target, at, pinned }: DeskChatOpen): void {
+function open(asked: DeskChatOpen): void {
   holdAnswers(HOLD_MS);
   closeMenu();
-  useSmallChat.setState({ at, isPinned: pinned });
-  show(target);
-  sayAnew();
+  showOpened(asked);
   requestAnimationFrame(focusComposer);
 }
 
@@ -88,11 +86,11 @@ async function start(): Promise<void> {
   let wanted: DeskChatOpen | null = null;
   let isRead = false;
   window.mc.on('desk:chatState', (state) => void take(state));
-  window.mc.on('desk:chatOpen', (target, at, pinned) => {
-    const asked = { target, at, pinned };
-    wanted = asked;
+  window.mc.on('desk:chatOpen', (target, at, pinned, asked) => {
+    const opened = { target, at, pinned, asked };
+    wanted = opened;
     holdAnswers(Infinity);
-    if (isRead) void taking.catch(() => undefined).then(() => open(asked));
+    if (isRead) void taking.catch(() => undefined).then(() => open(opened));
   });
   onWindowShown((isShown) => {
     watchShown();
@@ -114,7 +112,7 @@ async function start(): Promise<void> {
     window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   }
   isRead = true;
-  open(wanted ?? before ?? { target: { kind: 'newChat' }, at: 'dock', pinned: false });
+  open(wanted ?? before ?? { target: { kind: 'newChat' }, at: 'dock', pinned: false, asked: 0 });
 }
 
 createRoot(document.getElementById('root')!).render(

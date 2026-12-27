@@ -19,7 +19,11 @@ fn main_screen(scale: f64) -> Monitor {
     screen("A", area(1080.0), area(1032.0), scale)
 }
 fn on(monitor: &Monitor, height: f64, base: f64, choice: &DockChoice) -> Stage {
-    stage(&dock(std::slice::from_ref(monitor), choice, (STAGE, height), base).unwrap(), height, base)
+    fresh(&dock(std::slice::from_ref(monitor), choice, (STAGE, height), base).unwrap(), height, base)
+}
+/// A panel that opens now.
+fn fresh(strip: &Place, height: f64, base: f64) -> Stage {
+    stage(strip, height, super::panel(strip, height, base))
 }
 fn at(offset: f64) -> DockChoice {
     DockChoice { offset, ..DockChoice::default() }
@@ -182,7 +186,7 @@ fn the_dock_is_not_moved_by_a_part_of_a_pixel() {
             let choice = at(f64::from(offset) / 40.0);
             let monitor = main_screen(scale);
             let strip = dock(std::slice::from_ref(&monitor), &choice, (STAGE, HIGH), HIGH).unwrap();
-            let stage = stage(&strip, HIGH, HIGH);
+            let stage = fresh(&strip, HIGH, HIGH);
             assert_eq!(f64::from(stage.place.y) + stage.strip.0 * scale, f64::from(strip.y), "{offset} at {scale}");
             assert_eq!(stage.panel.0 % 4.0 + stage.panel.1 % 4.0, 0.0);
         }

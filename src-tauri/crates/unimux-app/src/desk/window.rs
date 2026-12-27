@@ -808,17 +808,24 @@ mod tests {
         });
     }
 
+    /// Whoever went to another program with a half written reply comes back with Alt+Tab, and the dock does not hide from it.
     #[test]
-    fn the_window_of_the_chat_is_none_of_the_programs() {
+    fn one_can_switch_to_the_window_of_the_chat_and_it_covers_nothing() {
         alone(|| {
-            let chat = made([0, 0, 100, 100]);
+            let [chat, other] = [[10, 10, 100, 100], [20, 20, 200, 200]].map(made);
             assert!(!native_win::is_desk(chat));
             // SAFETY: a live window of this test.
             unsafe { SetWindowLongPtrW(chat, GWL_EXSTYLE, (WS_EX_APPWINDOW | WS_EX_TOPMOST).0 as isize) };
+            let found = || native_win::sky().windows.iter().map(|seen| seen.rect.width as i32).collect::<Vec<_>>();
+            assert_eq!(found(), [200, 100]);
             native_win::plain(chat);
             // SAFETY: a plain query.
             let extended = unsafe { GetWindowLongPtrW(chat, GWL_EXSTYLE) } as u32;
-            assert!(extended & WS_EX_TOOLWINDOW.0 != 0 && extended & WS_EX_APPWINDOW.0 == 0 && extended & WS_EX_TOPMOST.0 != 0);
+            assert!(extended & WS_EX_APPWINDOW.0 != 0 && extended & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 == 0);
+            assert_eq!(found(), [200]);
+            native_win::forget_chat();
+            assert_eq!(found(), [200, 100]);
+            let _ = other;
         });
     }
 }

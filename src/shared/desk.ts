@@ -124,7 +124,7 @@ export interface IslandView {
   menu?: string;
   /** The button that stops an agent in a program of this computer, and the key that does the same. */
   stop?: { label: string; key?: string };
-  /** It has grown into a chat, which lies in it: there is nothing else to draw. */
+  /** It has grown into a chat, which lies in it. Of the rest only the pill of the control is drawn, as a line above it. */
   chat?: true;
 }
 
@@ -222,16 +222,20 @@ export type DeskChatTarget = Extract<NoticeTarget, { kind: 'thread' | 'newChat' 
 /** The window of the desktop the small chat lies in. */
 export type DeskChatHost = 'dock' | 'island';
 
-/** What the small chat is to show, and where. The same three are sent with `desk:chatOpen`. */
+/** What the small chat is to show, and where. The same four are sent with `desk:chatOpen`. */
 export interface DeskChatOpen {
   target: DeskChatTarget;
   at: DeskChatHost;
   pinned: boolean;
+  /** The number of this opening: the page says it with everything it says of itself. */
+  asked: number;
 }
 
 /** What the small chat says of itself; its window closes by a click elsewhere only while nothing holds it. */
 export interface DeskChatSays {
   shows: DeskChatTarget | null;
+  /** Of which opening that is: what was said of the one before counts no more. */
+  asked: number;
   pinned: boolean;
   /** Something typed was not sent, or a message is on its way. */
   busy: boolean;

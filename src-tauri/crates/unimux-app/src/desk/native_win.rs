@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use unimux_platform::screen::{Monitor, Rect};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -27,8 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows,
     EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SPI_GETSCREENREADER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, w};
 
@@ -80,24 +81,24 @@ pub fn is_desk(window: HWND) -> bool {
     class_of(window) == "UnimuxDesk"
 }
 
+/// The window of the small chat: it covers nothing, though it is one the user can switch to like to those that do.
+static CHAT: AtomicIsize = AtomicIsize::new(0);
+
+/// That window is gone, and its number may be given to another one.
+pub fn forget_chat() {
+    CHAT.store(0, Ordering::Release);
+}
+
 /// The window of the small chat is a piece of the shape around it: no frame, corner or shadow of its own, no fading in of the
-/// system, no place among the programs one can switch to. After every time the window library showed it, which sets the styles
-/// it knows.
+/// system. Before it shows.
 pub fn plain(window: HWND) {
+    CHAT.store(window.0 as isize, Ordering::Release);
     let set = |attribute, value: i32| {
         // SAFETY: a value of the size that is passed, for a window of this app.
         let _ = unsafe { DwmSetWindowAttribute(window, attribute, (&raw const value).cast(), size_of::<i32>() as u32) };
     };
     set(DWMWA_TRANSITIONS_FORCEDISABLED, 1);
     set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
-    // SAFETY: a window of this app, on its thread.
-    unsafe {
-        let extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        let wanted = extended & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
-        if wanted != extended {
-            SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
-        }
-    }
 }
 
 /// The desktop itself and the taskbars.
@@ -124,6 +125,7 @@ fn seen(window: HWND) -> Option<Seen> {
         if extended & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
             || dwm::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloaked| cloaked != 0)
             || is_shell(window)
+            || window.0 as isize == CHAT.load(Ordering::Acquire)
         {
             return None;
         }

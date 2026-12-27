@@ -254,7 +254,7 @@ pub struct IslandView {
     pub menu: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<Stop>,
-    /// It has grown into a chat, which lies in it: there is nothing else to draw.
+    /// It has grown into a chat, which lies in it. Of the rest only the pill of the control is drawn, as a line above it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
 }
