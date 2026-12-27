@@ -12,14 +12,9 @@ import { pageWords } from './pageWords';
 
 const NOT_SAVED: MessageKey = 'Nie udało się zapisać automatyzacji.';
 
-/** `settings.routinesEnabled`: absent is off. */
+/** `settings.routinesEnabled`: the user agreed that agents start by themselves. It is no pause; absent is no. */
 export const useRoutinesOn = (): boolean => useStore((st) => st.s.settings.routinesEnabled) === true;
 export const setRoutinesOn = (on: boolean): void => update((st) => updateSettings(st, { routinesEnabled: on ? true : undefined }));
-
-/** The pause of all work that starts by itself, which the panel of the tasks has too: it holds the automations as well. */
-export const useAllPaused = (): boolean => useStore((st) => st.s.automation.paused);
-export const endPause = (): Promise<boolean> =>
-  told(window.mc.automation('set_paused', { paused: false }).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))));
 
 /** The error of an answer, or of a call that got none: a message key or what the system said. */
 export async function errorOf(call: () => Promise<{ ok: boolean; error?: string }>, fallback: MessageKey): Promise<string | null> {

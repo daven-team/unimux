@@ -268,9 +268,11 @@ describe('DashboardBody', () => {
     expect(refreshNow).toHaveBeenLastCalledWith('waits');
     expect(ui.toastRows().map((row: { text: string }) => row.text)).toEqual([en('Nie udało się zmienić pulpitu.')]);
   });
-  it('offers no refresh and no consent while every script is paused', async () => {
+  it.each(['the pause', 'the one the scripts had in earlier builds'])('offers no refresh and no consent during %s', async (which) => {
     const { useStore } = await import(/* @vite-ignore */ base + 'store') as any;
-    const pauseAll = (paused?: boolean) => useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, dashboardScriptsPaused: paused } } }));
+    const pauseAll = (paused = false) => useStore.setState((st: any) => ({
+      s: which === 'the pause' ? { ...st.s, automation: { ...st.s.automation, paused } } : { ...st.s, settings: { ...st.s.settings, dashboardScriptsPaused: paused || undefined } },
+    }));
     const dashboard = rich();
     const card = { ...dashboard.cards[0], refreshPaused: undefined, id: 'waits', lastRefresh: { at: 1, ok: false, kind: 'consent' } } as Card;
     pauseAll(true);

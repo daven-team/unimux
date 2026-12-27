@@ -152,16 +152,17 @@ describe('the list', () => {
 
   it('keeps the agents, the activity, the pause and the cleaning in "..." of the panel', async () => {
     await show({ tasks: [task('a', 'in_progress'), task('c', 'completed')], messages: [message('old', { readAt: now })] });
-    expect((await menu('right-panel-more')).map((row) => row.textContent)).toEqual(['Agenci', 'Aktywność', 'Wstrzymaj zadania', 'Usuń zakończone', 'Usuń przeczytane']);
-    await click(get('team-pause')!);
+    expect((await menu('right-panel-more')).map((row) => row.textContent)).toEqual(['Agenci', 'Aktywność', 'Wstrzymaj wszystko', 'Usuń zakończone', 'Usuń przeczytane']);
+    await click(get('team-pause-all')!);
     expect(automation).toHaveBeenCalledWith('set_paused', { paused: true });
     await click(get('team-task-a')!);
     expect(head.childElementCount, 'a page has its own').toBe(0);
   });
 
-  it('says that the tasks are paused, with the way on', async () => {
+  it('says that everything is paused, with the one way on', async () => {
     await show({ paused: true, tasks: [task('a', 'queued')] });
-    expect(text('team-paused')).toBe('Zadania są wstrzymane.Wznów');
+    expect(text('team-paused')).toBe('Automatyzacje są wstrzymane.Wznów');
+    expect((await menu('right-panel-more')).map((row) => row.textContent)).toEqual(['Agenci', 'Aktywność']);
     await click(get('team-resume')!);
     expect(automation).toHaveBeenCalledWith('set_paused', { paused: false });
   });

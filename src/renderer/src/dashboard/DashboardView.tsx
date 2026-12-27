@@ -6,6 +6,7 @@ import { CARD_SPANS, type Card, type CardSize, type Dashboard, type ReadOnlyCaus
 import type { MessageKey } from '../../../shared/i18n';
 import { createProject } from '../actions';
 import { useI18n } from '../i18n';
+import { useCardsPaused, usePagePause } from '../pause';
 import { useStore } from '../store';
 import { Callout } from '../ui/Callout';
 import { PageArt } from '../ui/PageArt';
@@ -19,7 +20,6 @@ import { CARDS_TAB, dashboardRequests } from './dashboardRequests';
 import { loadDashboard, useDashboard, useDashboardFailed, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
 import { PageView } from './PageView';
-import { usePause } from './pause';
 import { projectNames } from './ProjectName';
 import './dashboard.css';
 
@@ -179,12 +179,12 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
   const isEmpty = hasNothing || (!page && wasEmpty.current && draft.trim() !== '' && requests.length === 0);
   useEffect(() => { wasEmpty.current = isEmpty; }, [isEmpty]);
 
-  // ---- the pause of every script ----
+  // ---- the pause ----
 
-  const pause = usePause(setSaid);
+  const pause = usePagePause({ place: 'dashboard', isPaused: useCardsPaused(), say: setSaid });
   const more: MenuItem[] = [
     ...(cards.some((card) => card.refresh) ? [{ id: 'scripts', label: tr('Skrypty odświeżania'), icon: 'terminal', testId: 'dashboard-scripts', onSelect: () => setDialog('scripts') } satisfies MenuItem] : []),
-    pause.item,
+    ...(pause.item ? [pause.item] : []),
   ];
 
   const tabs: TabDef[] = [
@@ -216,7 +216,7 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
         primary={projectId ? { label: tr('Dodaj'), icon: 'plus', testId: 'dashboard-add', onClick: () => setDialog('add') } : undefined}
         more={more}
         moreTestId="dashboard-more"
-        notice={damaged || pause.note ? <>{damaged}{pause.note}</> : undefined}
+        notice={damaged || pause.line ? <>{damaged}{pause.line}</> : undefined}
       >
         {requests.length > 0 && <Suspense fallback={null}><RequestRows dashboard={dashboard} tab={tab} onTab={setTab} onWords={setSaid} /></Suspense>}
         {page ? <PageView key={page.id} page={page} projectName={projects.get(page.projectId ?? '')} readOnly={readOnly} />
@@ -234,17 +234,17 @@ const LOADING = (
   </div>
 );
 
-/** Before the dashboard is read, and when it cannot be: the pause of the scripts does not depend on it. */
+/** Before the dashboard is read, and when it cannot be: the pause does not depend on it. */
 function UnreadDashboard() {
   const { tr } = useI18n();
   const failed = useDashboardFailed();
   const [said, setSaid] = useState('');
-  const pause = usePause(setSaid);
+  const pause = usePagePause({ place: 'dashboard', isPaused: useCardsPaused(), say: setSaid });
   const state: PageState = failed ? { kind: 'error', onRetry: () => { void loadDashboard(); } } : { kind: 'loading', shape: LOADING };
   return (
     <>
       <div role="status" className="sr-only" data-testid="dashboard-status">{said}</div>
-      <PageFrame ref={pause.frame} className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} more={[pause.item]} moreTestId="dashboard-more" notice={pause.note} />
+      <PageFrame ref={pause.frame} className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} more={pause.item ? [pause.item] : undefined} moreTestId="dashboard-more" notice={pause.line ?? undefined} />
     </>
   );
 }

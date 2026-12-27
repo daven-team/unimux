@@ -231,7 +231,7 @@ export function useTeam(isShown: boolean): Team | null {
       }
     },
     reassign: async (ids, cellId) => {
-      if (getS().automation.paused) { toast(tr('Zadania są wstrzymane.'), 'error'); return; }
+      if (getS().automation.paused) { toast(tr('Automatyzacje są wstrzymane.'), 'error'); return; }
       let isAny = false;
       for (const id of ids) {
         const task = openTask(id);

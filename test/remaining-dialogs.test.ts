@@ -157,6 +157,14 @@ describe('the question of an agent', () => {
     expect([mc.answerConfirm.mock.calls[1], tid('dialog-mcp-app'), document.activeElement === outside]).toEqual([['q2', true], null, true]);
   });
 
+  it('has the buttons of the question where they are not the usual ones', async () => {
+    await show(h(McpAppDialog));
+    await act(async () => mcp.receiveDialog('confirm', { id: 'p', cell: 'c', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', buttons: { allow: 'Wznów', deny: 'Nie teraz' } }));
+    expect([tid('dialog-mcp-app-deny')!.textContent, tid('dialog-mcp-app-allow')!.textContent, document.activeElement === tid('dialog-mcp-app-deny')]).toEqual(['Nie teraz', 'Wznów', true]);
+    await press(document.activeElement!, 'Escape');
+    expect(mc.answerConfirm.mock.calls).toEqual([['p', false]]);
+  });
+
   it('is the top layer over an open dialog', async () => {
     await show(h('div', null, h(Modals), h(McpAppDialog)));
     await act(async () => { store.setUi({ modal: { kind: 'changelog' } }); });

@@ -385,6 +385,35 @@ describe('flows on the page of the automations', () => {
     expect(await axeViolations(mounted!.container)).toEqual([]);
   });
 
+  it('asks to end the pause before it starts one, and keeps the variables after a no', async () => {
+    const setHeld = (paused: boolean) => store.useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } }));
+    mc.automation = vi.fn(async (_operation: string, { paused }: { paused: boolean }) => setHeld(paused));
+    await show([workflow({ inputs: ['branch'], steps: [notify('a', '{{branch}}')] }), workflow({ id: 'v', name: 'Plain' })]);
+    await act(async () => setHeld(true));
+    try {
+      await click('workflow-open-w');
+      await click('workflow-open-v');
+      await click('workflow-run-v');
+      expect($('dialog-confirm')!.textContent).toBe('Resume automations?They are paused, so this will not start now.Not nowResume');
+      await click('confirm-cancel');
+      await settle();
+      expect([workflows.run.mock.calls.length, store.getS().automation.paused]).toEqual([0, true]);
+      await click('workflow-run-w');
+      await typeInto(field('workflow-var-branch'), 'main');
+      await click('workflow-start');
+      await settle();
+      await click('confirm-cancel');
+      await settle();
+      expect(field('workflow-var-branch').value).toBe('main');
+      await click('workflow-start');
+      await settle();
+      await click('confirm-ok');
+      await settle();
+      expect(workflows.run.mock.calls).toEqual([['w', { branch: 'main' }]]);
+      expect([store.getS().automation.paused, $('dialog-workflow-vars')]).toEqual([false, null]);
+    } finally { await act(async () => setHeld(false)); }
+  });
+
   it('runs a workflow, with a question for its variables', async () => {
     await show([workflow({ inputs: ['branch'], steps: [notify('a', 'The branch to build: {{branch}}')] }), workflow({ id: 'v', name: 'Plain' })]);
     await click('workflow-open-w');

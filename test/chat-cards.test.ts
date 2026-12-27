@@ -370,6 +370,28 @@ describe('chat cards', () => {
     expect(mounted.container.textContent).toBe('I cannot ask for your permission right now, so I refuse everything that needs it. Try in a new chat.');
   });
 
+  it('has the way on beside a message of a group that waits for the end of the pause', async () => {
+    const { useStore }: any = await import(/* @vite-ignore */ `${src}store`);
+    const automation = vi.fn(async () => undefined);
+    Object.assign(window.mc, { automation });
+    const setHeld = (paused: boolean) => act(async () => useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })));
+    const resume = () => mounted!.container.querySelector('button');
+    const notice = (key: string) => row('notice', { kind: 'notice', id: 'notice:0', level: 'info', key, params: {} });
+    await setHeld(true);
+    try {
+      mounted = await mount(notice('Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.'));
+      expect(resume()!.textContent).toBe('Resume');
+      await act(async () => resume()!.click());
+      expect(automation.mock.calls).toEqual([['set_paused', { paused: false }]]);
+      await setHeld(false);
+      expect(resume(), 'it goes on').toBeNull();
+      await mounted.unmount();
+      await setHeld(true);
+      mounted = await mount(notice('Wiadomość trafiła do: {name}.'));
+      expect(resume()).toBeNull();
+    } finally { await setHeld(false); }
+  });
+
   it('shows messages and notices', async () => {
     const user = { kind: 'user', id: 'u1', turnId: 't:1', text: 'Fix <b>it</b>\nplease', attachments: [{ kind: 'path', path: 'src/main.rs', mime: null }], at: 1 };
     mounted = await mount(row('user', user));

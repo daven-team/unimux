@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { intervalText, type ScriptInfo } from '../../../shared/dashboard';
 import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
+import { PausedLine, setPaused, useCardsPaused } from '../pause';
 import { useStore } from '../store';
 import { Badge, Button, Dialog, EmptyState, IconButton, Item, PanelList, Skeleton, Tooltip, type Tone } from '../ui';
 import { refreshNow, useDashboard, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
-import { PausedNote, pauseAll, useAllPaused } from './pause';
 import { commandText, failReason } from './scriptText';
 import { useScripts } from './useScripts';
 import './dashboard.css';
@@ -40,7 +40,7 @@ function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; 
   const command = commandText(script.argv);
   const consent = CONSENT[script.consent];
   const allowed = script.consent === 'allowed';
-  // The core starts and asks nothing while the card or every script is paused.
+  // The core starts and asks nothing while the card or everything is paused.
   const stopped = paused || allPaused;
   return (
     <Item
@@ -64,7 +64,7 @@ function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; 
   );
 }
 
-/** The scripts of the cards; `allPaused` is the pause of every script. A `readOnly` dashboard runs and changes nothing. */
+/** The scripts of the cards; `allPaused`: everything is paused. A `readOnly` dashboard runs and changes nothing. */
 export function DashboardScriptsList({ scripts, allPaused = false, readOnly = false }: { scripts: readonly ScriptInfo[]; allPaused?: boolean; readOnly?: boolean }) {
   const { tr } = useI18n();
   const [now, setNow] = useState(() => Date.now());
@@ -87,7 +87,7 @@ export function ScriptsDialog({ onClose }: { onClose: () => void }) {
   const { tr } = useI18n();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
-  const allPaused = useAllPaused();
+  const allPaused = useCardsPaused();
   const { scripts, failed } = useScripts();
   const readOnly = useDashboard()?.readOnly === true;
   const threads = useOwnerThreads(scripts ?? NONE);
@@ -102,11 +102,11 @@ export function ScriptsDialog({ onClose }: { onClose: () => void }) {
   const resume = (): void => {
     // The button goes with its line.
     body.current?.closest<HTMLElement>('.ui-dialog')?.focus();
-    pauseAll(false);
+    void setPaused(false);
   };
   return (
     <Dialog open size="lg" title={tr('Skrypty odświeżania')} testId="dialog-dashboard-scripts" onClose={onClose}>
-      <div ref={body}>{allPaused && <PausedNote testId="dashboard-scripts-paused" resumeTestId="dashboard-scripts-resume" onResume={resume} />}</div>
+      <div ref={body}>{allPaused && <PausedLine place="dashboard-scripts" onResume={resume} />}</div>
       {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} />
         : failed ? <p className="dash-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}
     </Dialog>

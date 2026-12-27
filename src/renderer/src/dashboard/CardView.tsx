@@ -5,6 +5,7 @@ import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { useCardsPaused } from '../pause';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
@@ -14,7 +15,6 @@ import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { refreshNow, userChange } from './dashboardStore';
-import { useAllPaused } from './pause';
 import { ProjectName } from './ProjectName';
 import { failReason } from './scriptText';
 
@@ -49,7 +49,7 @@ function dragWholeCard(e: DragEvent<HTMLElement>): void {
 /** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
 function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last'>) {
   const { tr, language } = useI18n();
-  const allPaused = useAllPaused();
+  const allPaused = useCardsPaused();
   const { refresh, lastRefresh } = card;
   const refreshPaused = card.refreshPaused || allPaused;
   const last = refresh ? lastRefresh : undefined;
@@ -110,7 +110,7 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
     });
     if (confirmed) await userChange({ kind: 'remove', id });
   };
-  const allPaused = useAllPaused();
+  const allPaused = useCardsPaused();
   const paused = card.refreshPaused === true;
   const refreshItems: MenuItem[] = card.refresh ? [
     { id: 'refresh', label: tr('Odśwież teraz'), icon: 'refresh', disabled: paused || allPaused, testId: 'dashboard-card-refresh', onSelect: () => { void refreshNow(id); } },

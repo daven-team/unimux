@@ -1,7 +1,9 @@
 import { useContext, useState } from 'react';
 import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
+import { setPaused, usePaused } from '../../pause';
 import { useStore } from '../../store';
+import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Problem } from '../../ui/Problem';
 import type { Action } from '../../ui/types';
@@ -17,6 +19,9 @@ import { useThreadValue } from '../threadStore';
 import { chatWire } from '../wire';
 import { RoutedRequests, useRowThread } from './threadContext';
 
+/** The message of a group waits for the end of the pause (`WAITS_FOR_TEAM` in `orchestration/conductor.rs`). */
+const WAITS_FOR_TEAM = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.';
+
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
   const { tr } = useI18n();
   const threadId = useRowThread();
@@ -26,6 +31,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const requests = useThreadValue(threadId, (m) => routedHere(m, id));
   const routed = useContext(RoutedRequests);
   const settings = useStore((st) => st.s.settings);
+  const isHeld = usePaused() && key === WAITS_FOR_TEAM;
   const [isSending, setSending] = useState(false);
   const code = START_REFUSALS[key];
 
@@ -47,7 +53,12 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   // The service sends keys of the message tables; one it does not know yet shows as it is.
   const text = tr(key as MessageKey, params);
   if (level === 'info') {
-    const line = <div className="chat-notice-line">{text}</div>;
+    const line = (
+      <div className="chat-notice-line">
+        {text}
+        {isHeld && <Button size="sm" testId={`chat-notice-resume-${id}`} onClick={() => void setPaused(false)}>{tr('Wznów')}</Button>}
+      </div>
+    );
     return routed && requests ? <routed.Rows ids={requests.split(',')}>{line}</routed.Rows> : line;
   }
   const raw = code === 'versionBlocked' || code === 'versionTooOld' ? text : null;

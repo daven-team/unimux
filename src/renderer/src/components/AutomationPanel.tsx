@@ -7,6 +7,7 @@ import { leadOf, messageThreads, stuckAgents, taskLists } from '../../../shared/
 import { RightHead } from '../shell/RightHead';
 import { isTabShown, keepTeam, useFrame } from '../shell/rightPanelStore';
 import { useI18n } from '../i18n';
+import { PausedLine, setPaused } from '../pause';
 import { useStore } from '../store';
 import { ActivityPage } from '../team/ActivityPage';
 import { AgentPage } from '../team/AgentPage';
@@ -20,7 +21,6 @@ import { NO_VIEWS, setViews, useTeamStore, viewsOf, type View } from '../team/te
 import { useReach } from '../team/useReach';
 import { useTeam, type Team } from '../team/useTeam';
 import { Button } from '../ui/Button';
-import { Callout } from '../ui/Callout';
 import { Item } from '../ui/Item';
 import { ITEM_FOCUS_ATTR, PanelList } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
@@ -77,7 +77,6 @@ function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onO
   const read = messages.filter((message) => message.readAt).length;
   const isEmpty = tasks.length === 0 && messages.length === 0;
   const canGive = team.recipients.length > 0;
-  const setPaused = (next: boolean) => void team.run('set_paused', { paused: next });
   const openTask = (id: string) => onOpen({ page: 'task', id });
   const openAgent = (id: string) => onOpen({ page: 'agent', id });
   const give = <Button size="sm" icon="plus" testId="team-new-task" onClick={() => onOpen({ page: 'new' })}>{tr('Nowe zadanie')}</Button>;
@@ -85,7 +84,7 @@ function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onO
     { id: 'agents', label: tr('Agenci'), testId: 'team-open-agents', onSelect: () => onOpen({ page: 'agents' }) },
     { id: 'activity', label: tr('Aktywność'), testId: 'team-open-activity', onSelect: () => onOpen({ page: 'activity' }) },
     { separator: true },
-    { id: 'pause', label: tr(paused ? 'Wznów zadania' : 'Wstrzymaj zadania'), testId: 'team-pause', disabled: busy, onSelect: () => setPaused(!paused) },
+    ...(paused ? [] : [{ id: 'pause-all', label: tr('Wstrzymaj wszystko'), testId: 'team-pause-all', disabled: busy, onSelect: () => void setPaused(true) }]),
     ...(finished > 0 || read > 0 ? [{ separator: true as const }] : []),
     ...(finished > 0 ? [{ id: 'remove-done', label: tr('Usuń zakończone'), testId: 'team-remove-done', danger: true, onSelect: () => void team.removeAll('task', finished) }] : []),
     ...(read > 0 ? [{ id: 'remove-read', label: tr('Usuń przeczytane'), testId: 'team-remove-read', danger: true, onSelect: () => void team.removeAll('message', read) }] : []),
@@ -93,11 +92,7 @@ function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onO
   return (
     <div className="team-scroll" data-testid="team-list">
       <RightHead more={more} />
-      {paused && (
-        <Callout tone="warning" testId="team-paused" className="team-notice" actions={<Button size="sm" testId="team-resume" disabled={busy} onClick={() => setPaused(false)}>{tr('Wznów')}</Button>}>
-          {tr('Zadania są wstrzymane.')}
-        </Callout>
-      )}
+      {paused && <PausedLine place="team" className="team-notice" disabled={busy} onResume={() => void setPaused(false)} />}
       <CutOff isShown={isShown} />
       <StuckAgents team={team} agents={down} />
       {isEmpty ? <PanelEmpty className="team-empty" data-testid="team-empty" actions={canGive ? give : undefined}><p>{tr('Napisz agentowi, żeby podzielił pracę. Zadania pokażą się tutaj.')}</p></PanelEmpty> : <>
