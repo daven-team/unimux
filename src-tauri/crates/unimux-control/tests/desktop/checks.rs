@@ -560,6 +560,37 @@ async fn a_chosen_line_out_of_sight_is_told() {
     assert!(about.question.iter().any(|text| text == "> Pozycja 2") && !about.is_cut, "{about:?}");
 }
 
+/// `Usunąć 3 pliki?` is about what is chosen in the window behind it.
+async fn a_question_tells_what_is_chosen_behind_it() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let text = desk.look().await;
+    let line = number(&text, "\"Pozycja 2\"");
+    for (is_chosen, pages) in [(false, 0), (true, 0), (true, 2)] {
+        if is_chosen {
+            desk.run(click(line)).await.unwrap();
+        }
+        if pages > 0 {
+            let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages };
+            desk.run(down).await.unwrap();
+            assert!(!desk.look().await.contains("\"Pozycja 2\""));
+        }
+        used.ask(program::QUESTION);
+        let is_seen = |w: &isize| class_of(*w) == "#32770" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool();
+        eventually("no question", || order().iter().any(is_seen)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let text = desk.look().await;
+        let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+        desk.run(act).await.unwrap();
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+        let count = about.question.iter().filter(|text| **text == "> Pozycja 2").count();
+        assert_eq!((count, about.is_unsure, about.is_cut), (usize::from(is_chosen), !is_chosen, false), "{about:?}");
+        eventually("the question stays", || !order().iter().any(is_seen)).await;
+    }
+}
+
 async fn a_typed_code_is_told_to_nobody_but_the_user() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
@@ -746,6 +777,11 @@ async fn another_program_in_the_window_is_hidden() {
     assert_eq!(desk.user.asked(), 1);
     desk.run(click(number(&text, "\"Zapisz\""))).await.unwrap();
     assert_eq!((used.count("pressed 101"), other.count("pressed 101"), desk.user.asked()), (1, 0, 2));
+    // The user hears that there is more in the window than the question tells, also where the name of the button asks.
+    desk.run(click(number(&text, "\"Usu\u{144}\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert_eq!((about.why, about.is_unsure), (Why::Name, true));
     // Nor is it in a picture.
     let act = Action::Picture { target: Target::Window(1), area: None };
     let whole = desk.run(act).await.unwrap().picture.unwrap();
@@ -1497,6 +1533,7 @@ const CHECKS: &[Check] = checks![
     a_question_with_an_ok_asks_too,
     lines_out_of_sight_belong_to_the_question,
     a_chosen_line_out_of_sight_is_told,
+    a_question_tells_what_is_chosen_behind_it,
     a_typed_code_is_told_to_nobody_but_the_user,
     a_question_drawn_in_the_window_asks_too,
     a_yes_is_not_taken_for_another_question,
