@@ -223,8 +223,7 @@ fn escaped(text: &str) -> String {
 /// What a call says of itself in one word, and with a number or a yes. Every other value may be a text of the user: what is typed,
 /// looked for or waited for, and what a later version or a mistake of the agent calls by another name.
 const WORDS: [&str; 4] = ["action", "name", "program", "direction"];
-const COUNTS: [&str; 11] =
-    ["window", "element", "page", "pages", "x", "y", "width", "height", "seconds", "double", "replace"];
+const COUNTS: [&str; 11] = ["window", "element", "page", "pages", "x", "y", "width", "height", "seconds", "double", "replace"];
 /// Longer is no word of a call, and no number of a window.
 const LONGEST_WORD: usize = 80;
 

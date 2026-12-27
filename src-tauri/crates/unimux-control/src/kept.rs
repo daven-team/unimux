@@ -178,7 +178,7 @@ fn named(node: &mut Node, found: &mut Vec<String>, out: &mut Vec<u32>) {
 
 /// What an element tells beside its name, and the plain texts in it.
 fn texts(node: &Node, out: &mut Vec<String>) {
-    for text in node.value.iter().chain(&node.visible).chain(Some(&node.name).filter(|_| node.kind == Kind::Text)) {
+    for text in node.value.iter().chain(&node.visible).chain((node.kind == Kind::Text).then_some(&node.name)) {
         let text = text.trim();
         if text.chars().count() >= SHORTEST && text != MASK {
             out.push(text.into());
