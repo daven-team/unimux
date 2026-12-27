@@ -470,8 +470,16 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let (lab, _) = lab("agentMode=off");
     let team =
         AutomationService::new(lab.ctx.state.clone(), Arc::new(NoDeps), Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))));
-    let to_claude =
-        CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", prompt: "x", id: "one", keep: true };
+    let to_claude = CellPrompt {
+        project_id: "p",
+        profile_id: "claude",
+        last: None,
+        name: "Report",
+        prompt: "x",
+        id: "one",
+        keep: true,
+        waits: false,
+    };
     let send = async |last: Option<&str>, prompt: &str| {
         let prompt = CellPrompt { last, prompt, ..to_claude };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
@@ -492,8 +500,18 @@ async fn a_cell_is_used_again_only_while_it_works() {
     let long = send(Some(&first), &"x".repeat(20_001)).await;
     assert!(long.unwrap_err().starts_with("Polecenie jest za długie"));
 
-    // A new cell without a last one, and when that ended; all in one grid.
+    // A new cell without a last one, and when that ended; all in one grid. The user's own click works during a pause too.
+    let pause = |paused: bool| {
+        let edit = move |state: &Value| {
+            let mut state = state.clone();
+            state["automation"]["paused"] = json!(paused);
+            Ok(state)
+        };
+        lab.ctx.state.change(edit, None, false).unwrap();
+    };
+    pause(true);
     let second = send(None, "Three").await.unwrap();
+    pause(false);
     lab.ctx.cells.set_alive(&first, false);
     let third = send(Some(&first), "Four").await.unwrap();
     assert!(first != second && second != third && first != third);
@@ -519,7 +537,16 @@ async fn a_provider_that_is_turned_off_gets_no_prompt() {
         lab.ctx.state.change(edit, None, false).unwrap();
     };
     let send = async |last: Option<&str>| {
-        let prompt = CellPrompt { project_id: "p", profile_id: "g", last, name: "Report", prompt: "x", id: "one", keep: true };
+        let prompt = CellPrompt {
+            project_id: "p",
+            profile_id: "g",
+            last,
+            name: "Report",
+            prompt: "x",
+            id: "one",
+            keep: true,
+            waits: false,
+        };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell)
     };
     gemini_is(true);
@@ -562,8 +589,16 @@ async fn no_cell_is_made_for_a_cli_that_is_not_installed_or_while_unimux_quits()
         AutomationService::new(lab.ctx.state.clone(), deps, Arc::new(now_ms), Arc::new(|f| drop(tokio::spawn(f))))
     };
     let send = async |team| {
-        let prompt =
-            CellPrompt { project_id: "p", profile_id: "claude", last: None, name: "Report", prompt: "x", id: "one", keep: true };
+        let prompt = CellPrompt {
+            project_id: "p",
+            profile_id: "claude",
+            last: None,
+            name: "Report",
+            prompt: "x",
+            id: "one",
+            keep: true,
+            waits: false,
+        };
         send_to_cell(&lab.ctx, &team, prompt).await.map(|to| to.cell).unwrap_err()
     };
     assert_eq!(send(team(Arc::new(NoCli))).await, "Dostawca nie jest zainstalowany");

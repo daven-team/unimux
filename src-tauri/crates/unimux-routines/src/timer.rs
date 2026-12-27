@@ -197,13 +197,13 @@ impl RoutineEngine {
         self.next_wake()
     }
 
-    /// Runs a routine for the user and answers the id of the run, also when the routine or all routines are off. Its schedule
-    /// and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
+    /// Runs a routine for the user and answers the id of the run, also when the routine is off or everything is paused. Its
+    /// schedule and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
     pub async fn run_now(&self, id: &str) -> Result<String, String> {
         self.run_for(id, None).await
     }
 
-    /// [`RoutineEngine::run_now`] for an agent, with what the user agreed to.
+    /// [`RoutineEngine::run_now`] for an agent, with what the user agreed to. It starts nothing during a pause.
     pub async fn run_now_for_agent(&self, id: &str, agreed: Vec<Agreed>) -> Result<String, String> {
         self.run_for(id, Some(agreed)).await
     }
@@ -212,7 +212,7 @@ impl RoutineEngine {
         let (now, paused) = (self.deps.now_ms(), self.deps.paused());
         let run_id = self.edit(|data| {
             let routine = data.routine(id).ok_or(NOT_FOUND)?;
-            let refused = if paused {
+            let refused = if paused && agreed.is_some() {
                 Some(PAUSED)
             } else if data.busy(id) {
                 Some(BUSY)

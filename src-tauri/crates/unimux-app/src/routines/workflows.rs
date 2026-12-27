@@ -528,12 +528,10 @@ impl AppWorkflowDeps {
                     id: &prompt_id,
                     // The runner sends the step again after a restart.
                     keep: false,
+                    waits: true,
                 };
                 let to = {
                     let _one = self.grids.lock().await;
-                    if self.paused() {
-                        return Err(PAUSED.into());
-                    }
                     self.check(&ctx, run, agreed::full_cli(&ctx, profile_id))?;
                     send_to_cell(&ctx, &team, cell_prompt).await.map_err(of_the_runner)?
                 };

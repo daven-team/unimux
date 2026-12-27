@@ -1,5 +1,5 @@
 //! The scripts of routines and workflows. They run like the refresh scripts of the dashboard: only with the user's consent
-//! for their exact content, by the same runner and stopped by the same switch.
+//! for their exact content, by the same runner. A pause holds them before their step.
 
 use std::sync::Arc;
 
@@ -12,13 +12,9 @@ use unimux_routines::{ScriptOutcomeView, ScriptRef};
 use crate::context::AppContext;
 use crate::dashboard::DashboardService;
 
-// Polish keys of `src/shared/orchestrationMessages.ts` and `dashboardCalmMessages.ts`.
+// Polish keys of `src/shared/orchestrationMessages.ts`.
 const NEEDS_CONSENT: &str = "Skrypt wymaga Twojej zgody.";
-const SCRIPTS_PAUSED: &str = "Skrypty są wstrzymane. Wznów je na stronie Pulpit.";
 const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
-
-/// What `DashboardService::run_script_ref` says while the user paused every script.
-const PAUSED: &str = "paused";
 
 /// Whose script it is, for the consent and its question.
 #[derive(Debug, Clone)]
@@ -85,7 +81,6 @@ fn explained(outcome: ScriptOutcomeView) -> ScriptOutcomeView {
     }
     let message = match (outcome.fail, outcome.message.as_deref().map(str::trim)) {
         (Some(RefreshFailKind::Consent), _) => NEEDS_CONSENT.into(),
-        (Some(RefreshFailKind::Start), Some(PAUSED)) => SCRIPTS_PAUSED.into(),
         (_, Some(message)) if !message.is_empty() => message.into(),
         _ => SCRIPT_FAILED.into(),
     };
@@ -100,7 +95,6 @@ mod tests {
     fn every_failure_has_a_message_for_the_user() {
         let message = |kind, message: Option<&str>| explained(failed(kind, message.map(Into::into))).message.unwrap();
         assert_eq!(message(RefreshFailKind::Consent, None), NEEDS_CONSENT);
-        assert_eq!(message(RefreshFailKind::Start, Some("paused")), SCRIPTS_PAUSED);
         assert_eq!(message(RefreshFailKind::Exit, Some(" \n")), SCRIPT_FAILED);
         assert_eq!(message(RefreshFailKind::Exit, Some("Error: no network\n")), "Error: no network");
         let ok = ScriptOutcomeView { ok: true, fail: None, stdout: "{}".into(), message: None, at_ms: 1 };

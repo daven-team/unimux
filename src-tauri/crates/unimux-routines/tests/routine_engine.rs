@@ -730,15 +730,18 @@ async fn a_reused_cell_is_remembered() {
 
 #[tokio::test]
 async fn run_now_ignores_the_schedule_and_keeps_the_caps() {
-    let off = Routine { enabled: false, max_runs_per_day: 2, check_script: Some(script()), ..daily("09:00") };
+    let off = Routine { enabled: false, max_runs_per_day: 3, check_script: Some(script()), ..daily("09:00") };
     let (e, d) = engine_with(off);
     d.set_script(outcome(true, "{\"wake\": false}"));
     let id = e.run_now("r").await.unwrap();
     assert_eq!(d.turns()[0].1, format!("routine:r:{id}"));
     assert_eq!(e.run_now("r").await.unwrap_err(), "Poprzednie uruchomienie jeszcze trwa.");
     e.turn_finished(&id, true);
+    // A pause holds what an agent starts, not what the user does.
     d.set_paused(true);
-    assert_eq!(e.run_now("r").await.unwrap_err(), "Automatyzacja jest wstrzymana.");
+    assert_eq!(e.run_now_for_agent("r", Vec::new()).await.unwrap_err(), "Automatyzacja jest wstrzymana.");
+    let id = e.run_now("r").await.unwrap();
+    e.turn_finished(&id, true);
     d.set_paused(false);
     // Nothing would wake a run that waits while the routine is off.
     d.set_limit("claude", utc(2027, 1, 2, 0, 0));
