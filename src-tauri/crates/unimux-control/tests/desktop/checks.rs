@@ -509,6 +509,19 @@ async fn a_final_press_asks_every_time() {
     assert_eq!((about.window.as_str(), about.is_cut), ("Okno do sprawdzania", false));
 }
 
+async fn a_box_that_deletes_is_asked_about_with_its_state() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.write(109, "Usuń po wysłaniu");
+    let tick = click(number(&desk.look().await, "checkbox \"Usuń po wysłaniu\""));
+    for (count, turns_on) in [(2, true), (3, false)] {
+        desk.run(tick.clone()).await.unwrap();
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+        assert_eq!((desk.user.asked(), about.turns_on), (count, Some(turns_on)));
+    }
+}
+
 async fn a_question_with_an_ok_asks_too() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
@@ -897,7 +910,9 @@ async fn text_goes_into_a_field() {
     *desk.user.says.lock().unwrap() = Said::Yes;
     let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
     let asked = desk.user.asked.lock().unwrap().last().cloned();
-    assert!(matches!(asked, Some(Question::Rewrite { program, .. }) if program == "Okienko"));
+    let Some(Question::Rewrite { program, about, .. }) = asked else { panic!("{asked:?}") };
+    let lost = about.lost.unwrap();
+    assert!(program == "Okienko" && lost.text.contains("Druga linia") && lost.length > 11, "{lost:?}");
     assert!(done.text.contains("| Trzecia"), "{}", done.text);
     assert_eq!(desk.run(type_in(number(&text, "field \"Numer:\""), "1", true)).await, Err(ControlError::ReadOnly));
     assert_eq!(desk.run(type_in(number(&text, "\"Zapisz\""), "1", true)).await, Err(ControlError::NotFromHere));
@@ -1573,6 +1588,7 @@ const CHECKS: &[Check] = checks![
     tabs_trees_and_toolbars_work,
     what_needs_the_mouse_is_refused,
     a_final_press_asks_every_time,
+    a_box_that_deletes_is_asked_about_with_its_state,
     a_question_with_an_ok_asks_too,
     lines_out_of_sight_belong_to_the_question,
     a_chosen_line_out_of_sight_is_told,

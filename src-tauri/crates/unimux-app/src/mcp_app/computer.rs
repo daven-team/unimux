@@ -53,6 +53,9 @@ const BESIDE: &str = "Tekst obok: „{text}”";
 const CODE_NAME: &str = "Nazwa w kodzie: „{text}”";
 const UNKNOWN: &str = "Nie wiadomo, co robi ten element.";
 const UNREAD: &str = "Nie udało się odczytać całego okna.";
+const LOST: &str = "Zniknie tekst, który tam teraz jest (liczba znaków: {count}): „{text}”";
+const TURNS_ON: &str = "Teraz jest wyłączone. Ten krok to włączy.";
+const TURNS_OFF: &str = "Teraz jest włączone. Ten krok to wyłączy.";
 const TYPED: &str = "Tego nie da się cofnąć.";
 const ORDERS: &str = "Polecenia dla programu: „{text}”";
 const UNSURE: &str = "Okno może nie mówić wszystkiego o tym kroku. Zanim się zgodzisz, spójrz na nie.";
@@ -267,7 +270,7 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
 
 /// A question about one act: where it is and what makes it one to ask about, all of it in the words of the other program.
 fn act(text: ConfirmText, element: &str, about: About) -> ConfirmText {
-    let About { window, question, hint, row, why, typed, is_cut: _, is_unsure, may_be_secret } = about;
+    let About { window, question, hint, row, why, typed, lost, turns_on, is_cut: _, is_unsure, may_be_secret } = about;
     let is_named = !element.trim().is_empty();
     let mut text = if is_named { text.with("button", quoted(element)) } else { text };
     // Said as the reason, it is not said twice.
@@ -286,6 +289,8 @@ fn act(text: ConfirmText, element: &str, about: About) -> ConfirmText {
         Why::Typed => Some((TYPED, vec![])),
         Why::Orders(words) => Some(said(ORDERS, words)),
     });
+    text.notes.extend(turns_on.map(|turns_on| (if turns_on { TURNS_ON } else { TURNS_OFF }, vec![])));
+    text.notes.extend(lost.map(|lost| (LOST, vec![("count", lost.length.to_string()), ("text", quoted(&lost.text))])));
     text.notes.extend(is_unsure.then_some((UNSURE, vec![])));
     text.may_be_secret |= may_be_secret;
     // The whole text, in a place of its own.

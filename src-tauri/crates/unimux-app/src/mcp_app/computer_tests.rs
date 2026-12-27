@@ -1,3 +1,5 @@
+use unimux_control::model::Lost;
+
 use super::*;
 
 fn args(value: Value) -> Value {
@@ -43,6 +45,8 @@ fn about(why: Why) -> About {
         row: None,
         why,
         typed: None,
+        lost: None,
+        turns_on: None,
         is_cut: false,
         is_unsure: false,
         may_be_secret: false,
@@ -137,6 +141,20 @@ fn a_question_says_why_or_is_not_asked() {
     for cut in [final_step("OK", About { is_cut: true, ..typed() }), rewrite(About { is_cut: true, ..typed() })] {
         assert!(text_of("Claude", cut).is_none());
     }
+}
+
+/// What a yes takes away is told: the old text of a field, and whether a box is ticked now.
+#[test]
+fn a_question_says_what_was_there_before() {
+    let notes = |question| text_of("Claude", question).unwrap().notes;
+    let lost = Some(Lost { text: "Umowa \u{201d}najmu\u{201d}".into(), length: 27 });
+    let about = About { lost, typed: Some("ok".into()), ..about(Why::Typed) };
+    let told = notes(Question::Rewrite { program: "Bank".into(), field: "Note".into(), about });
+    assert_eq!(told[1..], [(TYPED, vec![]), (LOST, vec![("count", "27".into()), ("text", "Umowa 'najmu'".into())])]);
+    let box_of = |turns_on| notes(final_step("Delete after sending", About { turns_on, ..self::about(Why::Name) }));
+    assert_eq!(box_of(Some(true))[1..], [(TURNS_ON, vec![])]);
+    assert_eq!(box_of(Some(false))[1..], [(TURNS_OFF, vec![])]);
+    assert_eq!(box_of(None).len(), 1);
 }
 
 /// To start a program is no look at it, and an entry of the Start menu has no window.

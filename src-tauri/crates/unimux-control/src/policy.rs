@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::deeds;
 use crate::model::Barred;
 use crate::text::one_line;
 
@@ -2026,7 +2027,7 @@ const DEEDS: &[&str] = &[
 ];
 
 fn is_deed(words: &[String]) -> bool {
-    DEEDS.iter().any(|phrase| {
+    [DEEDS, deeds::MONEY, deeds::RIGHTS, deeds::PUBLIC, deeds::SYSTEM].into_iter().flatten().any(|phrase| {
         let is_whole = phrase.ends_with(" $");
         let phrase: Vec<&str> = phrase.trim_end_matches(" $").split(' ').collect();
         let is_at = |at: &[String]| at.iter().zip(&phrase).all(|(word, wanted)| word == wanted);
@@ -2036,6 +2037,93 @@ fn is_deed(words: &[String]) -> bool {
             None => false,
         }
     })
+}
+
+/// Whether a name only points at something: `here`, `click this link`, `Go ahead`. What it does stands beside it, or nowhere.
+pub fn is_pointing(name: &str) -> bool {
+    const POINTS: &[&str] = &[
+        "here", "click", "tap", "press", "ahead", "proceed", "tutaj", "tu", "tam", "kliknij", "klik", "kliknac", "nacisnij",
+        "stuknij", "dotknij", "hier", "klicken", "klick", "klicke", "tippen", "drucken", "aqui", "alli", "clic", "clique",
+        "clicar", "clica", "clicca", "pulse", "pulsa", "pulsar", "toque", "toca", "ici", "cliquez", "cliquer", "appuyez",
+        "appuyer",
+    ];
+    // Said of a link or a button, and of nothing else.
+    const THINGS: &[&str] =
+        &["link", "button", "lacze", "odnosnik", "przycisk", "knopf", "enlace", "boton", "lien", "bouton", "botao"];
+    const SMALL: &[&str] = &[
+        "this",
+        "that",
+        "these",
+        "the",
+        "a",
+        "it",
+        "to",
+        "on",
+        "in",
+        "now",
+        "please",
+        "just",
+        "go",
+        "and",
+        "ten",
+        "ta",
+        "te",
+        "tego",
+        "w",
+        "na",
+        "i",
+        "teraz",
+        "prosze",
+        "diesen",
+        "dieser",
+        "dieses",
+        "den",
+        "der",
+        "auf",
+        "bitte",
+        "jetzt",
+        "und",
+        "sie",
+        "el",
+        "la",
+        "este",
+        "esta",
+        "en",
+        "por",
+        "favor",
+        "ahora",
+        "haz",
+        "haga",
+        "sur",
+        "ce",
+        "le",
+        "cet",
+        "maintenant",
+        "svp",
+        "no",
+        "o",
+        "neste",
+        "nesta",
+        "agora",
+        "para",
+        "um",
+    ];
+    let words = words(name);
+    let is = |list: &[&str], word: &String| list.contains(&word.as_str());
+    let is_this = || {
+        words.len() > 1
+            && words.iter().any(|word| is(THINGS, word))
+            && words.iter().all(|word| is(THINGS, word) || is(SMALL, word))
+    };
+    let is_all = words.iter().all(|word| is(POINTS, word) || is(THINGS, word) || is(SMALL, word));
+    is_all && words.iter().any(|word| is(POINTS, word)) || is_this()
+}
+
+/// Whether a name is the one of a menu in many programs, and the one of a deed elsewhere: `Format` holds the fonts, or it empties
+/// a disk. Only what it does when it is pressed tells them apart.
+pub fn is_menu_title(name: &str) -> bool {
+    const TITLES: &[&str] = &["format", "formatieren", "formatear", "formater", "formatar", "formatuj", "release", "launch"];
+    matches!(words(name).as_slice(), [word] if TITLES.contains(&word.as_str()))
 }
 
 /// Whether a press on something with this name ends or does just what the name says. `Cancel` alone only leaves a question.

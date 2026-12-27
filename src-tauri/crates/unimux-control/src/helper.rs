@@ -371,6 +371,8 @@ mod tests {
             row: None,
             why: crate::model::Why::Text("Wysłać bez tematu?".into()),
             typed: None,
+            lost: None,
+            turns_on: None,
             is_cut: false,
             is_unsure: true,
             may_be_secret: false,

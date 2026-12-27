@@ -14,7 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
 };
 
-use super::final_press::{Around, Beyond, asks_first, asks_to_write, digest, is_reveal, row_of, texts_in, way_to};
+use super::final_press::{
+    Around, Beyond, asks_first, asks_to_write, digest, is_deed_of_menu, is_reveal, row_of, texts_in, way_to,
+};
 use super::frame::Frame;
 use super::program::{self, Known, Programs};
 use super::start::{self, Installed};
@@ -23,7 +25,7 @@ use super::{Hwnd, Rect, picture};
 use crate::helper::{Asked, Asks, Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
 use crate::kept;
 use crate::model::{
-    About, Action, Area, Barred, ControlError, Direction, MAX_ASKED, MAX_QUESTION, Outcome, Picture, PictureProblem, Step,
+    About, Action, Area, Barred, ControlError, Direction, Lost, MAX_ASKED, MAX_QUESTION, Outcome, Picture, PictureProblem, Step,
     StepKind, Target, Why,
 };
 use crate::policy::{self, Group, file_stem, path_of_key};
@@ -144,6 +146,30 @@ struct Server {
     earlier: u32,
     looks: HashMap<u32, Look>,
     installed: Option<Vec<Installed>>,
+    folded_out: Option<FoldedOut>,
+}
+
+/// An entry with a final name (`Delete`) that was pressed last: what came into sight with it belongs to it, also in a menu that
+/// is a window of its own and does not say so.
+struct FoldedOut {
+    /// The window, and what was in it before the press.
+    window: u32,
+    known: HashSet<u32>,
+    /// The last number of an element before the press.
+    last: u32,
+    /// The names down to it.
+    path: String,
+    /// It was a fold. Otherwise only what stands in a menu came with it.
+    is_fold: bool,
+}
+
+impl FoldedOut {
+    fn holds(&self, window: u32, seen: &Node, number: u32) -> bool {
+        let is_new = if window == self.window { !self.known.contains(&number) } else { number > self.last };
+        let mut way = Vec::new();
+        way_to(seen, number, &mut way);
+        is_new && (self.is_fold || way.iter().any(|node| matches!(node.kind, Kind::Menu | Kind::MenuItem)))
+    }
 }
 
 /// A window an action may use right now.
@@ -164,6 +190,7 @@ impl Server {
             earlier: start.numbers.window,
             looks: HashMap::new(),
             installed: None,
+            folded_out: None,
         })
     }
 
@@ -669,6 +696,12 @@ impl Server {
         Some(std::iter::once(seen.root).chain(chosen).collect())
     }
 
+    /// The path of the entry an element came with, when that one has a final name.
+    fn opened_by(&self, open: &Open, seen: &Seen, number: u32) -> Option<String> {
+        let out = self.folded_out.as_ref()?;
+        out.holds(open.number, &seen.root, number).then(|| out.path.clone())
+    }
+
     /// Reads the window until it holds still, and says whether the user is asked before `act` on the element. What was read
     /// last decides: a question that came up while the window was read is in the next reading.
     fn settled<T: std::fmt::Debug>(
@@ -685,14 +718,16 @@ impl Server {
             let title = program::title_of(open.window);
             let is_dialog = seen.is_dialog || is_question(open.window);
             let is_whole = seen.is_whole && seen.has_values && !seen.has_foreign;
-            let mut around = Around { root: &seen.root, title: &title, is_dialog, is_whole, beyond: Beyond::default() };
-            let Judged { act, why, is_rewrite, typed } = judge(&element, &around)?;
+            let opened_by = self.opened_by(open, &seen, number);
+            let beyond = Beyond { opened_by: opened_by.clone(), ..Beyond::default() };
+            let mut around = Around { root: &seen.root, title: &title, is_dialog, is_whole, beyond };
+            let Judged { act, why, lost, turns_on, typed } = judge(&element, &around)?;
             let mut way = Vec::new();
             way_to(&seen.root, number, &mut way);
             let whole;
             if why.is_some() {
                 let (part, is_question) = (around.scope(&way).number, around.is_question(&way));
-                around.beyond = self.beyond(open, &seen, part, is_question);
+                around.beyond = Beyond { opened_by, ..self.beyond(open, &seen, part, is_question) };
                 whole = around.beyond.put_under(&seen.root);
                 around.root = &whole;
                 way.clear();
@@ -703,8 +738,11 @@ impl Server {
             if let Some(why) = why
                 && agreed != Some(digest.as_str())
             {
-                let asks = if is_rewrite { Asks::Rewrite } else { Asks::Press };
-                return Ok(Settled::Asks(asked((&label, &element.help), &around, &way, (why, typed), asks, digest)));
+                let asks = if lost.is_some() { Asks::Rewrite } else { Asks::Press };
+                let mut asked = asked((&label, &element.help), &around, &way, (why, typed), asks, digest);
+                asked.about.is_unsure |= lost.as_ref().is_some_and(|lost| lost.length >= MAX_TOLD);
+                (asked.about.lost, asked.about.turns_on) = (lost, turns_on);
+                return Ok(Settled::Asks(asked));
             }
             count += 1;
             if last.replace(digest.clone()) == Some(digest) || count == READINGS {
@@ -730,7 +768,8 @@ impl Server {
             if way.last().is_some_and(|node| is_reveal(node)) {
                 return Err(ControlError::Password);
             }
-            Ok(Judged { act: press, why: asks_first(around, number, press), is_rewrite: false, typed: None })
+            let turns_on = way.last().and_then(|node| node.is_on).filter(|_| press == Press::Toggle).map(|is_on| !is_on);
+            Ok(Judged { act: press, why: asks_first(around, number, press), lost: None, turns_on, typed: None })
         };
         let (element, seen, label, press) = match self.settled(open, number, agreed, &judge)? {
             Settled::Asks(asked) => return Ok(Reply::Final(asked)),
@@ -738,6 +777,19 @@ impl Server {
         };
         let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
         let now = self.last_check(open, &element, call)?;
+        let above = self.opened_by(open, &seen, number);
+        let is_menu = press == Press::Expand || element.kind == Kind::MenuItem;
+        let path = match above.filter(|_| is_menu) {
+            Some(above) => Some(format!("{above} > {label}")),
+            None => is_deed_of_menu(&label).then(|| label.clone()),
+        };
+        self.folded_out = path.map(|path| FoldedOut {
+            window: open.number,
+            known: seen.elements.keys().copied().collect(),
+            last: self.reader.next,
+            path,
+            is_fold: press == Press::Expand,
+        });
         let mut step = Step::new(StepKind::Pressed, Some(&open.known.name));
         step.element = Some(label.clone());
         now.press(press).map_err(|why| why.of_step(&step))?;
@@ -759,15 +811,15 @@ impl Server {
             let mut way = Vec::new();
             way_to(around.root, number, &mut way);
             // There is only one way to write from behind: the whole value anew. A text somebody wrote does not survive it.
-            let is_rewrite = match (&value, way.last()) {
-                (Some(value), Some(node)) => element.is_written_in(value, node),
-                _ => false,
-            };
-            if is_rewrite && !replace {
+            let lost = value.as_ref().zip(way.last()).and_then(|(value, node)| {
+                let old = old_text(value, node);
+                (element.is_written_in(old, node)).then(|| lost(old, node))
+            });
+            if lost.is_some() && !replace {
                 return Err(ControlError::WouldRewrite);
             }
-            let why = asks_to_write(around, number, typed).or_else(|| is_rewrite.then_some(Why::Typed));
-            Ok(Judged { act: value, why, is_rewrite, typed: Some(typed.into()) })
+            let why = asks_to_write(around, number, typed).or_else(|| lost.is_some().then_some(Why::Typed));
+            Ok(Judged { act: value, why, lost, turns_on: None, typed: Some(typed.into()) })
         };
         let (element, seen, label, value) = match self.settled(open, number, agreed, &judge)? {
             Settled::Asks(asked) => return Ok(Reply::Final(asked)),
@@ -917,8 +969,28 @@ type Judge<'a, T> = dyn Fn(&Element, &Around) -> Result<Judged<T>, ControlError>
 struct Judged<T> {
     act: T,
     why: Option<Why>,
-    is_rewrite: bool,
+    /// The text that would be gone: it is asked about by itself.
+    lost: Option<Lost>,
+    turns_on: Option<bool>,
     typed: Option<String>,
+}
+
+/// Windows tells no more of a classic field, and not that there is more.
+const MAX_TOLD: usize = 4000;
+/// The beginning of a text that would be gone.
+const MAX_LOST: usize = 200;
+
+/// The text in a field: a document may tell its value as empty, and shows one.
+fn old_text<'a>(value: &'a str, node: &'a Node) -> &'a str {
+    let all = [Some(value), node.value.as_deref(), node.visible.as_deref()].into_iter().flatten();
+    all.reduce(|a, b| if b.trim().len() > a.trim().len() { b } else { a }).unwrap_or(value)
+}
+
+/// What the user hears of a text that would be gone. One that may be a code is not told: it stands in the field.
+fn lost(old: &str, node: &Node) -> Lost {
+    let is_code = node.is_code || node.is_secret() || node.may_be_code();
+    let text = if is_code { "***".into() } else { text::asked_text(old, MAX_LOST).0 };
+    Lost { text, length: old.trim_end().chars().count() }
 }
 
 enum Settled<T> {
@@ -1008,6 +1080,8 @@ fn asked_to_start(entry: &Installed) -> Option<Box<Asked>> {
         row: None,
         why,
         typed: None,
+        lost: None,
+        turns_on: None,
         is_cut: shown.is_cut,
         is_unsure: false,
         may_be_secret: false,
@@ -1042,7 +1116,8 @@ fn asked(
     let question = shown.question(&told.texts);
     let why = shown.why(why);
     let is_cut = shown.is_cut || told.is_cut;
-    let about = About { window, question, hint, row, why, typed, is_cut, is_unsure: told.is_unsure, may_be_secret };
+    let (lost, turns_on, is_unsure) = (None, None, told.is_unsure);
+    let about = About { window, question, hint, row, why, typed, lost, turns_on, is_cut, is_unsure, may_be_secret };
     Box::new(Asked { button, about, asks, digest })
 }
 
@@ -1571,6 +1646,40 @@ mod tests {
             read(&page(vec![node(7, Kind::List, "", vec![line(misses_value)]), asks]))
         };
         assert_eq!([true, false].map(|misses_value| of(misses_value).is_unsure), [true, false]);
+    }
+
+    #[test]
+    fn the_text_that_would_be_gone_is_told() {
+        let document = |name: &str| Node { is_box: true, ..node(20, Kind::Document, name, vec![]) };
+        let of = |value: &str, node: &Node| {
+            let lost = lost(old_text(value, node), node);
+            (lost.text, lost.length)
+        };
+        let notes = document("Tre\u{15b}\u{107}");
+        assert_eq!(of("Umowa najmu, 14 stron pracy", &notes), ("Umowa najmu, 14 stron pracy".into(), 27));
+        let long = "s\u{142}owo ".repeat(200);
+        let (text, length) = of(&long, &notes);
+        assert!(text.starts_with("s\u{142}owo") && text.ends_with("...") && text.chars().count() <= 203 && length == 1199);
+        // The program tells the value as empty, and shows a text.
+        let shows = Node { visible: Some("Umowa".into()), ..notes };
+        assert_eq!(of("", &shows), ("Umowa".into(), 5));
+        // It stands open in the window, and is written down nowhere else.
+        for name in ["Kod pocztowy", "Klucz", ""] {
+            assert_eq!(of("493817", &document(name)), ("***".into(), 6), "{name}");
+        }
+    }
+
+    #[test]
+    fn what_came_with_an_entry_belongs_to_it() {
+        let menu =
+            |number| node(1, Kind::Window, "", vec![node(3, Kind::Menu, "", vec![node(number, Kind::MenuItem, "All", vec![])])]);
+        let page = |number| node(1, Kind::Window, "", vec![node(number, Kind::Link, "Home", vec![])]);
+        let of = |is_fold| FoldedOut { window: 1, known: [5].into(), last: 7, path: "Delete".into(), is_fold };
+        assert!(of(true).holds(1, &menu(8), 8) && of(false).holds(1, &menu(8), 8) && of(true).holds(1, &page(8), 8));
+        // It had a number from an earlier time, and is back.
+        assert!(of(false).holds(1, &menu(6), 6) && !of(false).holds(2, &menu(6), 6) && of(false).holds(2, &menu(8), 8));
+        // It was there before, or it is the page after a button did what it does.
+        assert!(!of(true).holds(1, &menu(5), 5) && !of(false).holds(1, &page(8), 8));
     }
 
     #[test]

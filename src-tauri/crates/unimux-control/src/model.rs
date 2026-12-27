@@ -198,6 +198,12 @@ pub struct About {
     /// The whole text an agent wants to write, with every character in it: the app makes the ones nobody sees visible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
+    /// What stands in the field and is gone when the text comes in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<Lost>,
+    /// What the press makes of a box or a switch: on, or off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns_on: Option<bool>,
     /// Something here is longer than what is shown, or hidden as a secret, so the question may not offer a yes.
     pub is_cut: bool,
     /// The window does not say what the step is about, or it says more than what stands here. The user hears that.
@@ -206,6 +212,13 @@ pub struct About {
     /// A code may stand in it: the user reads it, and nothing of it is written down.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub may_be_secret: bool,
+}
+
+/// The beginning of a text, or `***` for one that may be a code, and how many characters it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lost {
+    pub text: String,
+    pub length: usize,
 }
 
 /// A picture of a window or a part of it (JPEG).

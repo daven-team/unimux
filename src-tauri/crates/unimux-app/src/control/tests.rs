@@ -99,6 +99,8 @@ fn orders() -> Asked {
         row: None,
         why: Why::Orders("--all".into()),
         typed: None,
+        lost: None,
+        turns_on: None,
         is_cut: false,
         is_unsure: false,
         may_be_secret: false,
@@ -138,6 +140,8 @@ fn pretend(request: &Request, acts: &Path) -> Option<Result<Reply, ControlError>
                     row: None,
                     why: Why::Name,
                     typed: typed.map(str::to_string),
+                    lost: None,
+                    turns_on: None,
                     is_cut,
                     is_unsure: false,
                     // The field may take one, or what stands beside the button.
