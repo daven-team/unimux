@@ -719,7 +719,8 @@ mod tests {
                         h.svc.send_queued(&t, id).await
                     };
                     let (stopped, sent) = tokio::join!(h.svc.stop_turn(&t), sends);
-                    (stopped.unwrap(), sent.unwrap());
+                    stopped.unwrap();
+                    sent.unwrap();
                 }
             }
             h.settle_for(Duration::from_secs(90)).await;
