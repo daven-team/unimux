@@ -3,14 +3,12 @@
  * program is told, never its arguments: those stand in the open step.
  */
 import type { ChatItem, ToolAction } from './chatEvents';
+import { controlLabel, controlStepOf, isControl } from './control';
 import type { MessageKey } from './i18n';
+import { LABEL_CHARS, type StepLabel } from './labelTypes';
 import { maskSecrets, shortText } from './secretMask';
 
-/** A message, or the words of the agent when it names its step itself. */
-export type StepLabel = { key: MessageKey; params?: Record<string, string> } | { text: string };
-
-/** The longest name or text in the line. */
-export const LABEL_CHARS = 80;
+export { LABEL_CHARS, type StepLabel };
 
 const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'fish', 'cmd', 'powershell', 'pwsh'];
 /** What stands before the command that counts, or does nothing by itself. */
@@ -242,6 +240,10 @@ export function stepLabel(item: ChatItem): StepLabel | null {
       return item.changes.length === 0 ? { key: 'Zmienia pliki' } : { key: 'Zmienia pliki: {count}', params: { count: String(item.changes.length) } };
     case 'toolCall': {
       if (item.action) return actionLabel(item.action, item.name);
+      if (isControl(item)) {
+        const step = controlStepOf(item);
+        return step ? controlLabel(step) : { key: 'Używa programu na tym komputerze' };
+      }
       const name = item.name.toLowerCase();
       const path = !item.server && READERS.includes(name) ? pathIn(item.inputSummary) : null;
       if (path) return { key: 'Czyta {name}', params: { name: fileName(path) } };
@@ -266,6 +268,8 @@ const PAST = {
   'Czyta {name}': ['Przeczytano {name}', 'Nie przeczytano {name}'],
   'Szuka w plikach': ['Przeszukano pliki', null],
   'Używa {name}': ['Użyto {name}', null],
+  // A click that failed may still have done something.
+  'Używa programu na tym komputerze': ['Użyto programu na tym komputerze', 'Próba użycia programu na tym komputerze'],
   'Szuka w internecie': ['Przeszukano internet', null],
   'Czeka na subagenta: {name}': ['Subagent: {name}', null],
 } as const satisfies Partial<Record<MessageKey, readonly [MessageKey, MessageKey | null]>>;

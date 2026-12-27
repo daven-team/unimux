@@ -286,6 +286,15 @@ async fn an_answer_after_five_minutes_counts() {
     assert_eq!(removing.await.unwrap(), Ok(json!({ "done": true })));
 }
 
+/// Without the switch of the build nobody would ask about a program, so nobody vouches for a use of one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_use_of_a_program_keeps_the_card_of_claude_while_the_control_is_switched_off() {
+    let lab = lab(json!({})).await;
+    let click = json!({ "action": "click", "window": 1, "element": 1 });
+    assert!(!lab.passes("unimux_more", json!({ "action": "call", "name": "computer", "arguments": click })).await);
+    assert!(!lab.passes("computer", click).await);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_card_goes_with_the_turn_and_with_the_client_that_gave_up() {
     let lab = lab(json!({})).await;

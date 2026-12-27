@@ -20,6 +20,15 @@
 .with-more { position: relative; flex: none; display: flex; align-items: center; }
 .with-more > .more { margin: 0 var(--space-3) 0 0; }
 .with-more.is-rest > .more { position: absolute; left: 50%; margin: 0 0 0 -14px; }
+/* The way to stop it is never cut: a long name gives way. */
+.with-stop { flex: none; display: flex; align-items: center; max-width: 424px; }
+.with-stop > .pill { flex: 0 1 auto; min-width: 0; padding-right: var(--space-4); }
+.stop { flex: none; width: auto; height: 24px; margin-right: var(--space-2); padding: 0 var(--space-5); display: flex; align-items: center; gap: var(--space-3); border-radius: var(--radius-pill); background: var(--surface-field); white-space: nowrap; }
+.stop:hover { background: var(--surface-track); }
+/* The line above a chat: as wide as the panel, 40 px high (`desk/life.rs`). */
+.has-chat #view > * { width: 400px; max-width: none; height: 40px; }
+.has-chat .with-stop > .pill { flex: 1; }
+.has-chat .stop { margin-right: var(--space-5); }
 .logo { flex: none; width: 18px; height: 18px; }
 
 .card { flex: none; width: 400px; padding: var(--space-6); display: grid; gap: var(--space-5); }

@@ -9,6 +9,11 @@ const ROUND: f64 = 0.552_284_75;
 /// Lines of samples per pixel row. The covered part of a row is exact along x.
 const ROWS_PER_PIXEL: usize = 16;
 
+/// How far the handles of the curve around a corner of this radius are from the corner.
+pub fn arc(radius: f64) -> f64 {
+    radius * (1.0 - ROUND)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seg {
     Line(f64, f64),
@@ -24,7 +29,7 @@ pub struct Outline {
     pub segs: Vec<Seg>,
     /// The last line runs along the edge of the screen and gets no hairline.
     pub open_end: bool,
-    /// A second shape in the same window that does not touch this one.
+    /// A second shape in the same window that does not touch this one. The page draws it itself.
     pub also: Option<Box<Outline>>,
 }
 
@@ -32,7 +37,7 @@ pub struct Outline {
 /// curves (`ear`) at both ends included. `corner` rounds the two corners towards the desktop.
 pub fn dock(size: (f64, f64), depth: f64, (top, bottom): (f64, f64), corner: f64, ear: f64, edge: Edge) -> Outline {
     let (r, l, c, e) = (size.0, size.0 - depth, corner, ear);
-    let (kc, ke) = (c * (1.0 - ROUND), e * ROUND);
+    let (kc, ke) = (arc(c), e * ROUND);
     let right = Outline {
         width: size.0,
         height: size.1,
@@ -58,7 +63,7 @@ pub fn dock(size: (f64, f64), depth: f64, (top, bottom): (f64, f64), corner: f64
 /// A rounded box `x, y, width, height` in a window of this size: the island, and the handle of a dock behind the edge.
 pub fn boxed((width, height): (f64, f64), [x, y, w, h]: [f64; 4], corner: f64) -> Outline {
     let (l, r, t, b) = (x, x + w, y, y + h);
-    let k = corner * (1.0 - ROUND);
+    let k = arc(corner);
     Outline {
         width,
         height,
@@ -83,13 +88,29 @@ impl Outline {
         Outline { also: Some(Box::new(other)), ..self }
     }
 
-    fn mirrored(self) -> Outline {
-        let turn = |x: f64| self.width - x;
+    fn turned(self, turn: impl Fn(f64, f64) -> (f64, f64)) -> Outline {
         let segs = self.segs.iter().map(|seg| match *seg {
-            Seg::Line(x, y) => Seg::Line(turn(x), y),
-            Seg::Curve([x1, y1, x2, y2, x, y]) => Seg::Curve([turn(x1), y1, turn(x2), y2, turn(x), y]),
+            Seg::Line(x, y) => {
+                let (x, y) = turn(x, y);
+                Seg::Line(x, y)
+            }
+            Seg::Curve([x1, y1, x2, y2, x, y]) => {
+                let ((x1, y1), (x2, y2), (x, y)) = (turn(x1, y1), turn(x2, y2), turn(x, y));
+                Seg::Curve([x1, y1, x2, y2, x, y])
+            }
         });
-        Outline { segs: segs.collect(), start: (turn(self.start.0), self.start.1), ..self }
+        Outline { segs: segs.collect(), start: turn(self.start.0, self.start.1), ..self }
+    }
+
+    /// At the other edge of its window.
+    pub fn mirrored(self) -> Outline {
+        let width = self.width;
+        self.turned(|x, y| (width - x, y))
+    }
+
+    /// The same lower in a window of another height.
+    pub fn moved(self, down: f64, height: f64) -> Outline {
+        Outline { height, ..self.turned(|x, y| (x, y + down)) }
     }
 
     pub fn svg(&self) -> String {
@@ -102,9 +123,6 @@ impl Outline {
         }
         if !self.open_end {
             d.push('Z');
-        }
-        if let Some(also) = &self.also {
-            d.push_str(&also.svg());
         }
         d
     }
@@ -186,11 +204,11 @@ impl Mask {
     fn set(&mut self, x: usize, y: usize) {
         self.bits[y * self.w + x] = true;
     }
-    fn has(&self, x: i32, y: i32) -> bool {
+    pub fn has(&self, x: i32, y: i32) -> bool {
         x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h && self.bits[y as usize * self.w + x as usize]
     }
     #[cfg(test)]
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.bits.iter().filter(|b| **b).count()
     }
     fn grown(&self) -> Mask {
@@ -237,12 +255,20 @@ impl Mask {
 }
 
 #[cfg(test)]
+impl Mask {
+    pub fn beyond(&self, touched: &Mask, limit: f64) -> usize {
+        let far = |x: i32, y: i32| self.has(x, y) && touched.distance(x, y, 3) > limit;
+        (0..self.h as i32).map(|y| (0..self.w as i32).filter(|x| far(*x, y)).count()).sum()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     impl Mask {
         /// How far the middle of a pixel is from the nearest touched pixel, in pixels (0 inside).
-        fn distance(&self, x: i32, y: i32, limit: i32) -> f64 {
+        pub fn distance(&self, x: i32, y: i32, limit: i32) -> f64 {
             let mut best = f64::MAX;
             for dy in -limit..=limit {
                 for dx in -limit..=limit {
@@ -322,7 +348,7 @@ mod tests {
         let both = dock((280.0, 304.0), 56.0, (0.0, 304.0), 16.0, 16.0, Edge::Right).with(note);
         let region = both.region(1.0);
         assert!(region.has(100, 150) && region.has(270, 20) && !region.has(220, 150) && !region.has(100, 20));
-        assert_eq!(both.svg().matches('M').count(), 2);
+        assert_eq!(both.svg().matches('M').count(), 1, "the page draws it, so the dock never changes its shape for it");
     }
 
     #[test]

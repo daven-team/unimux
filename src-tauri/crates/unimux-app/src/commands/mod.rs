@@ -97,7 +97,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 361);
+        assert_eq!(report.len(), 363);
         // The background (1.3.0).
         for channel in ["computer:get", "computer:setStartWithSystem", "computer:restart", "app:quit", "window:isShown"] {
             assert_eq!(report[channel], Status::Implemented, "{channel}");

@@ -7,6 +7,8 @@ use unimux_mcp::service::model;
 use unimux_mcp::service::spawn_log::{SpawnRecord, log_spawn};
 use unimux_state::StateController;
 
+use crate::control::Run;
+
 /// The event actions of app tools (AutomationPanel.tsx labels them).
 pub const OK: &str = "app_ok";
 pub const DENIED: &str = "app_denied";
@@ -60,6 +62,30 @@ pub fn record(
         None,
         false,
     );
+}
+
+/// Adds the entry about the programs that the agent of a cell used; its id finds the steps (`control::log`). The cell may be
+/// closed by now: the entry is for the project it was in. Whether there is one.
+pub fn record_control(state: &StateController, run: &Run) -> bool {
+    let detail: Vec<String> = run.programs.iter().map(|(program, steps)| format!("{program} ({steps})")).collect();
+    let done = state.change(
+        |s| {
+            let is_project =
+                |project: &&Value| project["id"].as_str().is_some() && project["id"].as_str() == run.project.as_deref();
+            let project = s["projects"].as_array().and_then(|projects| projects.iter().find(is_project));
+            let Some(project) = project else { return Err("project not found".into()) };
+            let mut next = s.clone();
+            let (id, detail) = (project["id"].as_str().unwrap_or_default(), detail.join(", "));
+            model::log(&mut next, id, crate::control::ACTIVITY, &detail, Some(&run.cell), now());
+            if let Some(event) = next["automation"]["events"].as_array_mut().and_then(|events| events.last_mut()) {
+                event["id"] = Value::from(run.id.as_str());
+            }
+            Ok(next)
+        },
+        None,
+        false,
+    );
+    done.is_ok()
 }
 
 /// Adds the entry of an agent that asked for agents: started, refused by a limit or denied by the user.

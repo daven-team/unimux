@@ -227,11 +227,19 @@ pub fn clean_name(name: &str) -> String {
     policy::plain_quotes(&clean(name, MAX_NAME))
 }
 
-/// The same for a question, with much more of it, and whether something is missing all the same.
+/// The same for a question, with much more of it, and whether something is missing all the same: cut off, or hidden as a
+/// secret.
 pub fn asked_name(name: &str) -> (String, bool) {
-    let whole = one_line(&mask(&visible(name, MAX_SEARCHED)), usize::MAX);
-    let is_cut = whole.chars().count() > MAX_ASKED;
-    (policy::plain_quotes(&one_line(&whole, MAX_ASKED)), is_cut)
+    asked_text(name, MAX_ASKED)
+}
+
+/// [`asked_name`] with at most `max` characters.
+pub fn asked_text(text: &str, max: usize) -> (String, bool) {
+    let seen = visible(text, MAX_SEARCHED);
+    let masked = mask(&seen);
+    let whole = one_line(&masked, usize::MAX);
+    let is_cut = masked != seen || whole.chars().count() > max || text.chars().nth(MAX_SEARCHED).is_some();
+    (policy::plain_quotes(&one_line(&whole, max)), is_cut)
 }
 
 /// The lines of a window. The root itself has none: its title stands above.

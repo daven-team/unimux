@@ -15,7 +15,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::{
-    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
+    WTS_CONNECTSTATE_CLASS, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_UNLOCK, WTSActive, WTSFreeMemory, WTSINFOEXW,
+    WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -24,7 +25,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, WM_NULL, WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SystemParametersInfoW, WM_NULL,
+    WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -46,6 +48,8 @@ pub struct Known {
     pub is_browser: bool,
     /// Its file, when the name does not say it.
     pub file: Option<String>,
+    /// Its folder, when it is none where programs are installed for everybody.
+    pub folder: Option<String>,
     /// It only runs the programs of others ([`Facts::is_host`]).
     pub is_host: bool,
 }
@@ -183,6 +187,9 @@ impl Programs {
             (facts.product, facts.original) = (names.product, names.original);
         }
         let name = facts.name();
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let folder = facts.path.as_deref().filter(|_| facts.package.is_none());
+        let folder = folder.and_then(|path| policy::strange_folder(path, &system));
         let file = facts.file().filter(|file| !name.eq_ignore_ascii_case(policy::file_stem(file)));
         Known {
             pid,
@@ -191,6 +198,7 @@ impl Programs {
             group: policy::group(&facts),
             is_browser: policy::is_browser(&facts),
             file,
+            folder,
             is_host: facts.is_host(),
         }
     }
@@ -496,20 +504,64 @@ fn children_of(window: Hwnd) -> Vec<Hwnd> {
     children
 }
 
-/// Whether the user locked the computer.
+/// Whether nobody can be at the computer: the user locked it, is signed out or on another one, or a screen saver runs. What
+/// Windows does not say counts as locked.
 pub fn is_locked() -> bool {
+    !is_present(session()) || has_screen_saver()
+}
+
+/// What Windows says about the session: who uses it, and whether it is locked.
+type SessionSaid = Option<(WTS_CONNECTSTATE_CLASS, u32)>;
+
+fn is_present(said: SessionSaid) -> bool {
+    said == Some((WTSActive, WTS_SESSIONSTATE_UNLOCK))
+}
+
+fn has_screen_saver() -> bool {
+    let mut runs = BOOL(0);
+    // SAFETY: Windows writes one BOOL there.
+    let read = unsafe {
+        SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, Some((&raw mut runs).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+    };
+    read.is_err() || runs.as_bool()
+}
+
+fn session() -> SessionSaid {
     // SAFETY: the block is read while it lives and freed after.
     unsafe {
         let mut block = PWSTR::null();
         let mut length = 0;
         if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut block, &mut length).is_err() {
-            return false;
+            return None;
         }
-        let is_locked = length as usize >= size_of::<WTSINFOEXW>() && {
-            let info = &*block.0.cast::<WTSINFOEXW>();
-            info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_LOCK
-        };
+        let said = (length as usize >= size_of::<WTSINFOEXW>()).then(|| &*block.0.cast::<WTSINFOEXW>());
+        let said = said.filter(|info| info.Level == 1).map(|info| {
+            let level = info.Data.WTSInfoExLevel1;
+            (level.SessionState, level.SessionFlags as u32)
+        });
         WTSFreeMemory(block.0.cast());
-        is_locked
+        said
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::System::RemoteDesktop::{WTS_SESSIONSTATE_LOCK, WTSConnected, WTSDisconnected};
+
+    use super::*;
+
+    #[test]
+    fn only_a_session_somebody_uses_is_no_locked_one() {
+        assert!(is_present(Some((WTSActive, WTS_SESSIONSTATE_UNLOCK))));
+        for said in [
+            None,
+            Some((WTSActive, WTS_SESSIONSTATE_LOCK)),
+            // `WTS_SESSIONSTATE_UNKNOWN`.
+            Some((WTSActive, u32::MAX)),
+            Some((WTSDisconnected, WTS_SESSIONSTATE_UNLOCK)),
+            Some((WTSConnected, WTS_SESSIONSTATE_UNLOCK)),
+        ] {
+            assert!(!is_present(said), "{said:?}");
+        }
     }
 }

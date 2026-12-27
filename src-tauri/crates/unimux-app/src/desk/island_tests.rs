@@ -193,8 +193,12 @@ fn every_state_has_its_word_and_its_mark() {
         thread.unseen_failure = serde_json::from_value(json!(kind)).unwrap();
         thread
     };
-    let mut missed = thread("t", "idle");
-    missed.missed = serde_json::from_value(json!({ "text": "npm test", "at": NOON })).unwrap();
+    let missed_tool = |text: &str| {
+        let mut thread = thread("t", "idle");
+        thread.missed = serde_json::from_value(json!({ "text": text, "at": NOON })).unwrap();
+        thread
+    };
+    let missed = missed_tool("npm test");
     let mut limited = failed("limit");
     limited.resume_at = Some(NOON + HOUR);
     let clock = local_fields((NOON + HOUR) as f64);
@@ -212,6 +216,28 @@ fn every_state_has_its_word_and_its_mark() {
         (with(|facts| asking(facts, vec![ask("t", "1", "ls")])), IslandKind::Ask, "Recenzent", "Czeka na zgodę".into(), "ls"),
         (chat(failed("provider")), IslandKind::Failed, "Recenzent", "Błąd".into(), "Błąd dostawcy."),
         (chat(missed), IslandKind::Ask, "Recenzent", "Nie doczekał się zgody".into(), "Nie doczekał się zgody: npm test"),
+        // No raw name of a tool: a chat that waits says the same in the window.
+        (
+            chat(missed_tool("WebFetch")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: internet",
+        ),
+        (
+            chat(missed_tool("github: create_issue")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: narzędzie github",
+        ),
+        (
+            chat(missed_tool("unimux: unimux_more")),
+            IslandKind::Ask,
+            "Recenzent",
+            "Nie doczekał się zgody".into(),
+            "Nie doczekał się zgody: działanie w unimux",
+        ),
         (chat(limited), IslandKind::Limit, "Recenzent", format!("Limit do {clock}"), &until),
         (chat(answered("t", NOON)), IslandKind::Ready, "Recenzent", "Gotowe".into(), "Zrobione."),
         (grid(consent), IslandKind::Ask, "Claude Code", "Czeka na zgodę".into(), ""),
@@ -656,14 +682,21 @@ fn a_cell_is_answered_only_with_a_whole_command_and_a_token() {
         Cell { token: None, ..asks.clone() },
         Cell { command: None, ..asks.clone() },
         Cell { command: Some(json!({ "command": "ls", "run_in_background": true })), ..asks.clone() },
-        Cell { command: Some(json!({ "command": "x".repeat(400) })), ..asks },
+        Cell { command: Some(json!({ "command": "x".repeat(400) })), ..asks.clone() },
     ];
-    for cell in less {
+    let shown = |cell: Cell| {
         let mut lab = Lab::new();
         lab.hears(|facts| facts.clis = vec![cell]);
-        let kinds: Vec<ButtonKind> = lab.opened().card.unwrap().buttons.iter().map(|button| button.kind).collect();
+        let card = lab.opened().card.unwrap();
+        let kinds: Vec<ButtonKind> = card.buttons.iter().map(|button| button.kind).collect();
         assert_eq!(kinds, [ButtonKind::Show]);
+        card.lead.unwrap()
+    };
+    for cell in less {
+        assert_eq!(shown(cell), "Chce uruchomić polecenie");
     }
+    // What the tool does, and not its name.
+    assert_eq!(shown(Cell { command: None, tool: Some("Edit".into()), ..asks }), "Chce zmienić pliki");
 }
 
 #[test]
@@ -790,4 +823,180 @@ fn every_text_is_there_in_every_language() {
         lab.act(IslandWord::Menu);
         assert!(!json!(lab.round(true)).to_string().contains("Ukryj"), "{language}");
     }
+}
+
+fn uses(program: &str) -> Pill {
+    Pill::Uses { actor: "thread:t".into(), name: "Claude".into(), program: program.into(), key: Some("Ctrl+Alt+Esc") }
+}
+
+/// Nothing else is as urgent, and no choice about the island hides it: not the island switched off, not "hide for an hour", not a
+/// user who has never worked with an agent.
+#[test]
+fn an_agent_in_a_program_is_before_everything_and_can_be_stopped() {
+    let mut lab = Lab::new();
+    lab.facts.behaviour.has_worked = false;
+    lab.facts.behaviour.island.on = false;
+    lab.facts.is_quiet = true;
+    lab.facts.is_in_front = true;
+    asking(&mut lab.facts, vec![ask("t", "a", "npm test")]);
+    lab.facts.control = Some(uses("Notatnik"));
+    lab.follow();
+    let view = lab.round(true).unwrap();
+    assert_eq!((view.kind, view.title.as_str(), view.open), (IslandKind::Control, "Claude używa: Notatnik", false));
+    assert_eq!(view.stop, Some(Stop { label: "Zatrzymaj".into(), key: Some("Ctrl+Alt+Esc".into()) }));
+    assert!(view.card.is_none(), "no request is answered beside it");
+    assert_eq!(lab.act(IslandWord::Stop), Some(Deed::StopControl));
+    // The pointer opens no card over it, and a click shows the chat.
+    lab.hover(true);
+    assert!(!lab.after(REST_MS * 2).unwrap().open);
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() })));
+}
+
+/// The desktop never gives a consent: there is no button for it, and whatever its page says only opens the question.
+#[test]
+fn a_consent_for_a_program_is_not_given_on_the_desktop() {
+    let mut lab = Lab::new();
+    for (actor, target) in [("thread:t", NoticeTarget::Thread { thread_id: "t".into() }), ("cell", NoticeTarget::Window)] {
+        lab.facts.control = Some(Pill::Asks { actor: actor.into(), name: "Claude".into() });
+        let view = lab.round(true).unwrap();
+        assert_eq!((view.kind, view.title.as_str()), (IslandKind::Control, "Claude pyta o zgodę"));
+        assert!(view.stop.is_none() && view.card.is_none() && view.rows.is_empty() && view.menu.is_none());
+        for word in [
+            IslandWord::Open { row: None },
+            IslandWord::Open { row: Some(0) },
+            IslandWord::Click { ticket: "t1".into(), n: 1 },
+            IslandWord::Menu,
+        ] {
+            assert_eq!(lab.act(word), Some(Deed::Open(target.clone())));
+        }
+    }
+}
+
+/// The question itself is a card in the chat: as one of the island it would have a yes.
+#[test]
+fn the_question_about_a_program_is_no_card_of_the_island() {
+    let mut lab = Lab::new();
+    let mut open = ask("t", "a", "x");
+    let app =
+        json!({ "titleKey": "{name} chce używać programu {program}", "params": { "name": "Claude", "program": "Notatnik" } });
+    let mut request = json!(open.request);
+    request["app"] = app;
+    open.request = serde_json::from_value(request).unwrap();
+    asking(&mut lab.facts, vec![open]);
+    lab.follow();
+    lab.round(true);
+    lab.hover(true);
+    let view = lab.after(REST_MS).unwrap();
+    let buttons = view.card.map(|card| card.buttons).unwrap_or_default();
+    assert!(buttons.iter().all(|button| button.kind == ButtonKind::Show), "{buttons:?}");
+}
+
+#[test]
+fn a_stopped_control_says_so_for_a_moment() {
+    let mut lab = Lab::new();
+    let until = NOON + 4_000;
+    lab.facts.control = Some(Pill::Stopped { until });
+    let view = lab.round(true).unwrap();
+    assert_eq!((view.title.as_str(), view.stop), ("Zatrzymano sterowanie. Wróci, gdy napiszesz do agenta.", None));
+    assert_eq!(lab.island.due(NOON), Some(until), "it looks again when that is over");
+    lab.facts.control = None;
+    lab.facts.now = until;
+    assert_ne!(lab.round(true).map(|view| view.kind), Some(IslandKind::Control));
+}
+
+// ---- a chat in it ----
+
+fn talks(facts: &mut Facts, host: Kind, id: &str) {
+    let target = NoticeTarget::Thread { thread_id: id.into() };
+    facts.chat = Some(crate::desk::small_chat::OpenChat { host, target, asked: 1 });
+}
+
+#[test]
+fn shown_whole_it_grows_into_the_chat_and_is_a_pill_again() {
+    let mut lab = Lab::new();
+    lab.follow();
+    lab.hears(|facts| asking(facts, vec![ask("t", "r1", "npm test")]));
+    let view = lab.opened();
+    assert_eq!(lab.press(&view, "Pokaż"), Some(Deed::Open(NoticeTarget::Thread { thread_id: "t".into() })));
+    let grown = lab.hears(|facts| talks(facts, Kind::Island, "t")).unwrap();
+    assert!(grown.chat && !grown.open && grown.card.is_none() && grown.title.is_empty(), "{grown:?}");
+    // Whatever happens elsewhere stays out of it.
+    let still = lab.hears(|facts| facts.asks.push(ask("u", "r2", "npm run build"))).unwrap();
+    assert!(still.chat);
+    // Closed, no card jumps open under the pointer.
+    let view = lab.hears(|facts| facts.chat = None).unwrap();
+    assert!(!view.chat && !view.open);
+    assert!(!lab.after(60_000).unwrap().open);
+    lab.hover(false);
+    lab.after(1_000);
+    assert!(lab.opened().open, "the next time it opens as ever");
+}
+
+#[test]
+fn a_chat_in_the_dock_changes_nothing_on_the_island() {
+    let mut lab = Lab::new();
+    lab.follow();
+    let view = lab.hears(|facts| talks(facts, Kind::Dock, "t")).unwrap();
+    assert!(!view.chat);
+}
+
+/// A window lies on its place, as when it told the news over it.
+#[test]
+fn a_chat_that_is_closed_goes_back_into_the_pill_also_where_there_is_no_place_for_one() {
+    let mut lab = Lab::new().covered();
+    lab.follow();
+    lab.hears(|facts| asking(facts, vec![ask("t", "r1", "npm test")]));
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    // The question was answered there.
+    let idle = |facts: &mut Facts| (facts.threads, facts.asks) = (vec![thread("t", "idle")], vec![]);
+    assert!(lab.hears(idle).unwrap().chat);
+    lab.facts.now += 60_000;
+    assert!(lab.island.goes_back(lab.facts.now));
+    let pill = lab.hears(|facts| facts.chat = None).unwrap();
+    assert!(!pill.chat && !pill.open && pill.kind == IslandKind::Rest);
+    let over = lab.facts.now + BACK_MS;
+    assert_eq!(lab.island.due(lab.facts.now), Some(over));
+    assert!(lab.after(BACK_MS - 1).is_some());
+    assert!(lab.after(1).is_none() && !lab.island.goes_back(over));
+    assert!(lab.after(1_000).is_none());
+}
+
+/// What is half written there would be gone, and its keys would go on in another program.
+#[test]
+fn only_the_user_closes_the_chat_on_the_island() {
+    let mut lab = Lab::new();
+    lab.follow();
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    lab.facts.behaviour.island.on = false;
+    assert!(lab.round(true).unwrap().chat, "the switch counts from the closing on");
+}
+
+/// Between all of it the chat with the user stands still: from the first act to the last, whoever uses the program.
+#[test]
+fn while_a_program_is_used_the_way_to_stop_it_stands_above_the_chat() {
+    let actor = unimux_mcp::approval::thread_key("t");
+    let begins = Pill::Begins { actor: actor.clone(), name: "Claude".into(), key: Some("Ctrl+Alt+Esc") };
+    let asks = |id: &str| Pill::Asks { actor: unimux_mcp::approval::thread_key(id), name: "Claude".into() };
+    let mut lab = Lab::new();
+    lab.follow();
+    lab.hears(|facts| talks(facts, Kind::Island, "t"));
+    let mut line = |control: Option<Pill>| {
+        let view = lab.hears(|facts| facts.control = control).unwrap();
+        assert!(view.chat, "{view:?}");
+        (view.kind, view.title, view.stop.is_some())
+    };
+    let control = |title: &str, stop| (IslandKind::Control, title.to_string(), stop);
+    assert_eq!(line(Some(begins)), control("Claude chce użyć programu", true));
+    assert_eq!(line(None), control("Claude chce użyć programu", true), "between two steps nobody says anything");
+    assert_eq!(line(Some(asks("t"))), control("Claude pyta o zgodę", false));
+    assert_eq!(line(Some(uses("Paint"))), control("Claude używa: Paint", true));
+    // Another agent: a click on the line shows its question here.
+    assert_eq!(line(Some(asks("u"))), control("Claude pyta o zgodę", false));
+    let open = Deed::Open(NoticeTarget::Thread { thread_id: "u".into() });
+    assert_eq!(lab.act(IslandWord::Open { row: None }), Some(open));
+    // It is over: the line stands a moment longer, and does nothing any more.
+    lab.facts.control = None;
+    assert_eq!(lab.round(true).unwrap().kind, IslandKind::Control);
+    assert_eq!(lab.act(IslandWord::Open { row: None }), None);
+    assert_eq!(lab.after(HEAD_MS).map(|view| (view.kind, view.chat, view.title)), Some((IslandKind::Rest, true, String::new())));
 }

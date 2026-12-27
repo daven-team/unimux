@@ -1,5 +1,6 @@
 /* The dock. Its sizes are in `unimux-app/src/desk/life.rs` too: 56 px wide, 48 px for a face, 12 px above the first and below
-   the last one (the free part it is pulled by), 12 px for the line, and the 16 px of the curves into the edge at both ends. */
+   the last one (the free part it is pulled by), 12 px for the line, and the 16 px of the curves into the edge at both ends.
+   Its window has room for the panel of a chat; which part of it is the dock comes with every view. */
 #panel { --slide: 150ms; position: fixed; inset: 0; transition: transform var(--slide) var(--ease-standard), clip-path var(--slide) var(--ease-standard); }
 #panel.is-still { transition: none; }
 #view {
@@ -7,14 +8,18 @@
   display: flex; flex-direction: column; align-items: center;
 }
 .is-left #view { right: auto; left: 0; }
-#view[hidden], #note[hidden] { display: none; }
+#view[hidden], #note[hidden], .is-gone #shape { display: none; }
+.is-growing #shape path { transition: d var(--dur-base) var(--ease-standard); }
 
 .seat, .tool, .line { position: relative; flex: none; width: 56px; height: 48px; }
 .picture { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); }
 .seat .picture::before {
   content: ''; position: absolute; inset: -3px; border-radius: var(--radius-lg);
 }
-.seat:hover .picture::before { background: var(--surface-active); }
+.seat:hover .picture::before { background: var(--surface-hover); }
+/* Lit means that its chat is open; the pointer alone lights nothing that much. */
+.seat[data-open] .picture::before, .tool[data-open] .picture, .tool[data-open]:hover .picture { background: var(--surface-active); }
+.tool[data-open] { color: var(--text-primary); }
 .seat .face { position: relative; }
 .picture > .mark, .picture > .provider {
   position: absolute; bottom: -2px; border-radius: 50%; background-color: var(--surface-chrome); box-shadow: 0 0 0 2px var(--surface-chrome);
@@ -63,7 +68,8 @@ body:not(.is-left)[data-mode='peek'] .mark { right: auto; left: -2px; }
 [data-mode='peek'] .provider { display: none; }
 
 #note {
-  position: absolute; top: calc(50% - 38px); right: 64px; width: 216px; height: 76px; padding: 0 var(--space-6);
+  position: absolute; top: 50%; right: 64px; width: 216px; height: 76px; margin-top: -38px; padding: 0 var(--space-6);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-chrome);
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--space-2);
 }
 .is-left #note { right: auto; left: 64px; }
@@ -73,5 +79,5 @@ body:not(.is-left)[data-mode='peek'] .mark { right: auto; left: -2px; }
 .hide:hover { color: var(--text-primary); }
 
 @media (prefers-reduced-motion: reduce) {
-  #panel, .is-sorted .seat { transition: none; }
+  #panel, .is-sorted .seat, .is-growing #shape path { transition: none; }
 }

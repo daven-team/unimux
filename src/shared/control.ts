@@ -1,0 +1,118 @@
+/**
+ * An agent uses a program of this computer (unimux-app src/control): what Settings know of it, and its steps in the words of the
+ * user. A step comes at the start of what the tool answered (mcp_app/computer.rs), so it is there also when the rest was cut.
+ * Agents of other makers name the calls in their own way, so their chats have no programs (unimux-mcp src/computer.rs).
+ */
+import type { ChatItem } from './chatEvents';
+import { LABEL_CHARS, type StepLabel } from './labelTypes';
+import { maskSecrets, shortText } from './secretMask';
+
+/** Whether an agent could begin now: `windows` this is another system, `paused` the user paused the agents, `keys` other programs hold every key that would stop it. */
+export type ControlStatus = 'ready' | 'windows' | 'paused' | 'keys';
+
+export interface ControlStep {
+  kind: 'programs' | 'opened' | 'looked' | 'pictured' | 'pressed' | 'typed' | 'scrolled' | 'waited' | 'done';
+  program?: string;
+  /** The name of what was pressed or written in. */
+  element?: string;
+  /** What was typed, without what looks like a key. */
+  text?: string;
+  /** It was sent, and nobody knows whether it happened. */
+  isUnsure?: boolean;
+}
+
+/** One of an agent in a cell, from the log of the control. */
+export interface LoggedStep extends ControlStep {
+  at: number;
+  /** A `data:` address. */
+  picture?: string;
+}
+
+export interface ControlApi {
+  /** `null`: this version has no control. */
+  status(): Promise<ControlStatus | null>;
+  /** The steps of a control of a cell, by the id of its entry in the activity; empty when they are gone. */
+  steps(id: string): Promise<LoggedStep[]>;
+}
+
+/** The activity of a cell that used a program. */
+export const CONTROL_ACTION = 'control';
+
+type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;
+
+/** Whether a step of a chat is a use of a program. The arguments may be cut. */
+export function isControl({ server, name, inputSummary }: ToolCall): boolean {
+  if (server !== 'unimux') return false;
+  return name === 'computer' || name === 'unimux_more' && /"action"\s*:\s*"call"/.test(inputSummary) && /"name"\s*:\s*"computer"/.test(inputSummary);
+}
+
+const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
+/** The answers of 1.3.0 test builds have it as it was typed. */
+const masked = (value: unknown): unknown => (typeof value === 'string' ? maskSecrets(value) : value);
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
+
+/** What a use of a program did; `null` while it runs and when nothing came back. */
+export function controlStepOf(item: ToolCall): ControlStep | null {
+  if (item.isError || !isControl(item)) return null;
+  try {
+    const step = JSON.parse(STEP.exec(item.resultSummary ?? '')?.[1] ?? 'null') as ControlStep | null;
+    return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(step.isUnsure === true && { isUnsure: true }) } : null;
+  } catch {
+    return null;
+  }
+}
+
+type Words = (step: { program: string; element: string; text: string }) => StepLabel;
+const NAMELESS: Partial<Record<ControlStep['kind'], Words>> = {
+  pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}', params: { program } }),
+  typed: ({ program }) => ({ key: 'Wpisano tekst w programie {program}', params: { program } }),
+};
+const UNSURE: Partial<Record<ControlStep['kind'], Words>> = {
+  pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}, nie wiadomo, czy zadziałało', params: { program } }),
+  typed: ({ program }) => ({ key: 'Wysłano tekst do programu {program}, nie wiadomo, czy dotarł', params: { program } }),
+};
+const WORDS: Record<ControlStep['kind'], Words> = {
+  programs: () => ({ key: 'Sprawdzono otwarte programy' }),
+  opened: ({ program }) => ({ key: 'Otwarto program {program}', params: { program } }),
+  looked: ({ program }) => ({ key: 'Odczytano okno programu {program}', params: { program } }),
+  pictured: ({ program }) => ({ key: 'Zrobiono zdjęcie okna programu {program}', params: { program } }),
+  pressed: ({ program, element }) => ({ key: 'Naciśnięto „{element}” w programie {program}', params: { program, element } }),
+  typed: ({ program, text }) => ({ key: 'Wpisano „{text}” w programie {program}', params: { program, text } }),
+  scrolled: ({ program }) => ({ key: 'Przewinięto okno programu {program}', params: { program } }),
+  waited: ({ program }) => ({ key: 'Poczekano na program {program}', params: { program } }),
+  done: () => ({ key: 'Zakończono używanie programów' }),
+};
+
+/** A step that is over, in one line. */
+export function controlLabel(step: ControlStep): StepLabel {
+  const [program, element, text] = [step.program, step.element, step.text].map((value) => shortText(value ?? '', LABEL_CHARS));
+  if (!program && step.kind !== 'programs' && step.kind !== 'done') return { key: 'Użyto programu na tym komputerze' };
+  if (step.isUnsure) return (UNSURE[step.kind] ?? (({ program: name }) => ({ key: 'Użyto programu {program}, nie wiadomo, czy zadziałało', params: { program: name } })))({ program, element, text });
+  const isNameless = step.kind === 'typed' ? !text : !element;
+  return ((isNameless && NAMELESS[step.kind]) || WORDS[step.kind])({ program, element, text });
+}
+
+/** What the program showed: the rest of the answer, which may be cut anywhere. */
+export function screenOf(item: ToolCall): string {
+  const all = item.resultSummary ?? '';
+  const rest = all.slice(STEP.exec(all)?.[0].length ?? 0);
+  const start = /^,"screen":"/.exec(rest);
+  if (!start) return '';
+  // To the closing quote, or to the last whole sign.
+  const found = /^(?:[^"\\]|\\(?:u[\da-fA-F]{4}|[^u]))*/.exec(rest.slice(start[0].length))?.[0] ?? '';
+  try {
+    // The first line tells the agent whose words these are.
+    return (JSON.parse(`"${found}"`) as string).replace(/^[^\n]*\n/, '').trim();
+  } catch {
+    return '';
+  }
+}
+
+/** The programs of a turn, each once. */
+export function usedPrograms(items: readonly ChatItem[]): string[] {
+  const used = items.flatMap((item) => {
+    const step = item.kind === 'toolCall' ? controlStepOf(item) : null;
+    return step?.program ? [shortText(step.program, LABEL_CHARS)] : [];
+  });
+  return [...new Set(used)];
+}

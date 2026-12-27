@@ -112,6 +112,15 @@ pub static GROUPS: &[GroupDef] = &[
 /// The group for the chat an Agent mode thread is. A terminal cell has none.
 pub const CHAT_GROUP: &str = "chat";
 
+/// The group that uses the programs of this computer. It is not among [`GROUPS`]: only an app with the control switched on has
+/// it, through a layer of its own ([`crate::computer`]), so without it no list, help or search names it.
+pub const COMPUTER_GROUP: &str = "computer";
+pub static COMPUTER: GroupDef = GroupDef {
+    name: COMPUTER_GROUP,
+    intro: "Sees and uses the programs of this computer (Windows), one agent at a time, behind the user's own windows. unimux asks the user about each program, and again before each final step such as send, pay or delete. Text comes first: look gives a window as numbered elements, click and type use those numbers. picture is for what the text does not say. End with done.",
+    example: "{\"action\":\"look\",\"program\":\"Notepad\"} then {\"action\":\"type\",\"window\":1,\"element\":4,\"text\":\"Hello\"} then {\"action\":\"done\"}",
+};
+
 /// The confirmation texts of the actions whose need to ask depends on their arguments or on what they find (Polish keys of
 /// src/shared/mcpAppMessages.ts, `{target}` filled in). The handlers pass them to `AppBridge::ask`.
 /// `git push`'s own question (its registry key): asked again by the handler when the first one could not name the branch.
@@ -333,6 +342,19 @@ const fn read(group: &'static str, action: &'static str, runs: Runs, fields: &'s
 }
 const fn write(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
     ActionDef { group, action, runs, gate: Gate::Write, idempotent: false, fields, confirm: None, target: &[] }
+}
+/// An action on a program of this computer ([`Gate::Control`]).
+const fn control(action: &'static str, fields: &'static [Field]) -> ActionDef {
+    ActionDef {
+        group: COMPUTER_GROUP,
+        action,
+        runs: Runs::Core,
+        gate: Gate::Control,
+        idempotent: false,
+        fields,
+        confirm: None,
+        target: &[],
+    }
 }
 /// A creating (or otherwise not repeatable) write: a retry after its client gave up gets the first outcome (5 minutes).
 const fn once(group: &'static str, action: &'static str, runs: Runs, fields: &'static [Field]) -> ActionDef {
@@ -913,7 +935,31 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     // (mcp_app/chat.rs), and automation_tools.rs keeps Claude from asking a second time ──
     once(CHAT_GROUP, "show", C, &[req("paths", Strings), opt("caption", Short)]),
     once(CHAT_GROUP, "ask", C, &[req("questions", Questions)]),
+    // ── computer (the core: unimux-control): programs of this computer. The control itself asks about each program and each
+    // final step, at every permission level (mcp_app/computer.rs) ──
+    control("programs", &[]),
+    control("open", &[req("program", Name)]),
+    control("look", &[opt("program", Name), opt("window", Int), opt("find", Short), opt("page", Int)]),
+    control(
+        "picture",
+        &[
+            opt("program", Name),
+            opt("window", Int),
+            opt("element", Int),
+            opt("x", Int),
+            opt("y", Int),
+            opt("width", Int),
+            opt("height", Int),
+        ],
+    ),
+    control("click", &[req("window", Int), req("element", Int), opt("double", Bool)]),
+    control("type", &[req("window", Int), req("element", Int), req("text", Text), opt("replace", Bool)]),
+    control("scroll", &[req("window", Int), req("direction", Choice(DIRECTIONS)), opt("element", Int), opt("pages", Int)]),
+    control("wait", &[req("window", Int), req("seconds", Int), opt("text", Short), opt("gone", Bool)]),
+    control("done", &[]),
 ];
+
+const DIRECTIONS: &[&str] = &["up", "down", "left", "right"];
 
 /// What the agent reads about a field in the group schema: the group's own words where a shared name means something else
 /// there, else those of the name.
@@ -974,6 +1020,18 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         (CHAT_GROUP, "paths") => "1-10 files, absolute or relative to your folder",
         (CHAT_GROUP, "caption") => "one line below them",
         (CHAT_GROUP, "questions") => "ask: 1-4",
+        (COMPUTER_GROUP, "program") => "name from programs, or of an installed program for open",
+        (COMPUTER_GROUP, "window") => "number from look",
+        (COMPUTER_GROUP, "element") => "number from the last look; picture: the part around it",
+        (COMPUTER_GROUP, "find") => "only the lines with this text",
+        (COMPUTER_GROUP, "page") => "next part of a long window, from 1",
+        (COMPUTER_GROUP, "x") => "x, y, width, height: a part of the last picture of the whole window",
+        (COMPUTER_GROUP, "double") => "opens an item that one press only chooses",
+        (COMPUTER_GROUP, "text") => "type: goes to the end of the field; wait: until the window has it",
+        (COMPUTER_GROUP, "replace") => "in place of what the field has",
+        (COMPUTER_GROUP, "pages") => "1-10 (default 1)",
+        (COMPUTER_GROUP, "seconds") => "1-30",
+        (COMPUTER_GROUP, "gone") => "until the window no longer has the text",
         _ => return name_doc(name),
     })
 }

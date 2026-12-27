@@ -89,6 +89,7 @@ const NEW_SETTINGS = {
   appearance: { cellGap: 14, density: 'compact' },
   mcpServers: [{ id: 'qa-server', name: 'qa', transport: 'stdio', command: 'qa-mcp', args: ['--stdio'], secretEnv: ['QA_TOKEN'], enabled: true, scope: {} }],
   memberWorktrees: false,
+  computerControl: false,
   dashboardScriptsPaused: true,
   routinesEnabled: true,
   modeToggleKey: 'Ctrl+Shift+J',

@@ -993,7 +993,7 @@ pub fn command_completed_local(key: &str, output_tail: &str) -> ThreadEvent {
     completed_local(key, body)
 }
 
-fn completed_local(key: &str, body: ItemBody) -> ThreadEvent {
+pub(crate) fn completed_local(key: &str, body: ItemBody) -> ThreadEvent {
     let id = ItemId(format!("local:{key}"));
     ThreadEvent::ItemCompleted { item: ChatItem { id, turn_id: TurnId(String::new()), started_at: 0, ended_at: Some(0), body } }
 }

@@ -15,7 +15,7 @@ import { dropConsent, useFieldCard } from '../questionAnswer';
 import type { Entry } from '../threadModel';
 import type { OpenQuestion } from '../threadStore';
 import { AnsweredQuestions, answersTo } from './AnsweredQuestions';
-import { AppQuestion, appOutcome, appTitle } from './AppQuestion';
+import { AppQuestion, appOutcome, appTitle, describedIds } from './AppQuestion';
 import { ChangedFiles } from './FileChangeCard';
 import { InputLines, linesOf } from './InputLines';
 import { shownPath } from './paths';
@@ -237,7 +237,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   };
   const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={isCareful} disabled={sending} onPick={pick} />;
   return (
-    <RequestCard request={request} title={titleOf(request, tr)} describedBy={app && app.lines.length > 0 ? moreId : undefined} isCareful={isCareful} onPick={pick}>
+    <RequestCard request={request} title={titleOf(request, tr)} describedBy={app && describedIds(app, moreId, tr)} isCareful={isCareful} onPick={pick}>
       <div className="chat-request__body">
         {app ? <AppQuestion app={app} moreId={moreId} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}

@@ -277,20 +277,42 @@ fn is_own_tool(name: &str) -> bool {
     name.starts_with("mcp__unimux") || name.starts_with("unimux")
 }
 
-/// What an agent wants to do with a tool: the ones every CLI brings in people's words, any other by its exact name, as a consent
-/// has to name it. Beside `TOOL_WORDS` of `src/shared/stateMarks.ts`.
+/// What an agent wants with a tool that every CLI brings, and what the tool is called when it only stands for what was asked.
+/// Beside `TOOL_WORDS` of `src/shared/stateMarks.ts`.
+fn tool_words(name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match name {
+        "Bash" | "PowerShell" | "shell" | "local_shell" | "exec_command" => ("Chce uruchomić polecenie", "polecenie"),
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => ("Chce zmienić pliki", "zmiana pliku"),
+        "WebFetch" | "WebSearch" => ("Chce skorzystać z internetu", "internet"),
+        "Read" | "NotebookRead" | "Glob" | "Grep" | "LS" => ("Chce odczytać pliki", "odczyt pliku"),
+        "Skill" => ("Chce użyć umiejętności", "umiejętność"),
+        "Task" | "Agent" => ("Chce uruchomić innego agenta", "inny agent"),
+        "ExitPlanMode" => ("Chce zatwierdzenia planu", "plan działania"),
+        _ => return None,
+    })
+}
+
+/// What an agent wants to do with a tool: in people's words, and any tool of a server by its exact name, as a consent has to
+/// name it.
 pub fn tool_lead(name: &str, say: Say) -> String {
-    let key = match name {
-        "Bash" | "PowerShell" | "shell" | "local_shell" | "exec_command" => "Chce uruchomić polecenie",
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => "Chce zmienić pliki",
-        "WebFetch" | "WebSearch" => "Chce skorzystać z internetu",
-        "Read" | "NotebookRead" | "Glob" | "Grep" | "LS" => "Chce odczytać pliki",
-        "Skill" => "Chce użyć umiejętności",
-        "Task" | "Agent" => "Chce uruchomić innego agenta",
-        "ExitPlanMode" => "Chce zatwierdzenia planu",
-        _ => return say("Chce użyć narzędzia: {name}", &[("name", name)]),
-    };
-    say(key, &[])
+    match tool_words(name) {
+        Some((lead, _)) => say(lead, &[]),
+        None => say("Chce użyć narzędzia: {name}", &[("name", name)]),
+    }
+}
+
+/// What a chat asked for, in one line: its command, file or plan as it is, a tool alone (`WebFetch`, `github: create_issue`) in
+/// people's words. As `requestText` of `src/shared/stateMarks.ts`.
+pub fn what_text(what: &str, say: Say) -> String {
+    if let Some((_, word)) = tool_words(what) {
+        return say(word, &[]);
+    }
+    let is_name = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    match what.split_once(": ").filter(|(server, tool)| is_name(server) && is_name(tool)) {
+        Some(("unimux", _)) => say("działanie w unimux", &[]),
+        Some((server, _)) => say("narzędzie {name}", &[("name", server)]),
+        None => what.to_string(),
+    }
 }
 
 /// A request of a chat. `folders`: where it works.

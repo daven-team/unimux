@@ -81,7 +81,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     chat: {
       start: (req) => t.invoke('chat:start', req),
-      send: (threadId, input, mode) => t.invoke('chat:send', threadId, input, mode),
+      send: (threadId, input, mode, byAgent) => t.invoke('chat:send', threadId, input, mode, byAgent),
       setQueue: (threadId, items) => t.invoke('chat:queue', threadId, items),
       sendQueued: (threadId, messageId) => t.invoke('chat:sendQueued', threadId, messageId),
       holdQueued: (threadId, messageId) => t.invoke('chat:queue:hold', threadId, messageId),
@@ -215,6 +215,7 @@ export function createMcApi(t: McTransport): McApi {
     reportCellStatus: (cellId, status, reason, hooked, cliEnded, exitCode, error, ask) => t.send('cell:runtime', cellId, status, reason, hooked, cliEnded, exitCode, error, ask),
     reportPromptSent: (cellId, itemId) => t.send('cell:runtime', cellId, 'prompt-sent', itemId),
     reportDraft: (cellId, draft) => t.send('cell:draft', cellId, draft),
+    reportEntered: (cellId, byUser) => t.send('cell:entered', cellId, byUser),
     pickFolder: () => t.invoke('dialog:pickFolder'),
     openFileDialog: () => t.invoke('dialog:openFile'),
     pickSoundFile: () => t.invoke('sound:pick'),
@@ -452,6 +453,11 @@ export function createMcApi(t: McTransport): McApi {
     dismissSwitchOffer: () => t.invoke('accounts:dismissSwitch'),
     makeMainCodexAccount: (id) => t.invoke('accounts:makeMainCodex', id),
     removeCodexAccount: (id) => t.invoke('accounts:removeCodex', id),
+    // ---- control of programs (1.3.0) ----
+    control: {
+      status: () => t.invoke('control:status'),
+      steps: (id) => t.invoke('control:steps', id),
+    },
     // ---- desk (1.3.0) ----
     desk: {
       chatState: () => t.invoke('desk:chatState'),
@@ -459,7 +465,6 @@ export function createMcApi(t: McTransport): McApi {
       chatTarget: () => t.invoke('desk:chatTarget'),
       chatSays: (says) => t.invoke('desk:chatSays', says),
       closeChat: () => t.invoke('desk:closeChat'),
-      dragChat: () => t.invoke('desk:dragChat'),
       pinAgent: (agentRef, on) => t.invoke('desk:pinAgent', agentRef, on),
       openInMain: (what) => t.invoke('desk:openInMain', what),
       takeHandover: () => t.invoke('desk:takeHandover'),

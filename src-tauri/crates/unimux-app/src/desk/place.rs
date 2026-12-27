@@ -13,8 +13,9 @@ pub struct Place {
     pub width: i32,
     pub height: i32,
     pub scale: f64,
-    /// The whole screen it is on.
+    /// The whole screen it is on, and its free area.
     pub screen: Rect,
+    pub work: Rect,
 }
 
 impl Place {
@@ -57,7 +58,7 @@ pub fn dock(monitors: &[Monitor], choice: &DockChoice, (width, height): (f64, f6
     };
     let free = (work.height - f64::from(pixels(base, scale))).max(0.0);
     let y = (work.y + (free * choice.offset.clamp(0.0, 1.0)).round()).min(work.bottom() - f64::from(height)) as i32;
-    Some(Place { x, y, width, height, scale, screen: monitor.bounds })
+    Some(Place { x, y, width, height, scale, screen: monitor.bounds, work })
 }
 
 /// Where a dock that follows the pointer goes: the screen under it and the nearer side edge of that screen, so it is always at
@@ -91,7 +92,7 @@ pub fn island(monitors: &[Monitor], (width, height): (f64, f64)) -> Option<Place
     let (work, scale) = (monitor.work_area, monitor.scale);
     let (width, height) = (pixels(width, scale).min(work.width as i32), pixels(height, scale).min(work.height as i32));
     let x = work.x as i32 + ((work.width - f64::from(width)) / 2.0).round() as i32;
-    Some(Place { x, y: work.y as i32, width, height, scale, screen: monitor.bounds })
+    Some(Place { x, y: work.y as i32, width, height, scale, screen: monitor.bounds, work })
 }
 
 /// A window of any program that the user could see: visible, not minimized, not on another virtual desktop.

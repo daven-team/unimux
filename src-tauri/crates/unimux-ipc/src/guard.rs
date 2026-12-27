@@ -109,7 +109,6 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "desk:chatTarget",
     "desk:chatSays",
     "desk:closeChat",
-    "desk:dragChat",
     "desk:pinAgent",
     "desk:openInMain",
     "desk:openAttention",

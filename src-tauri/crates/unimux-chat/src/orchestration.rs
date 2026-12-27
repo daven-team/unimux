@@ -89,10 +89,17 @@ pub struct TurnEnd {
 pub trait ThreadObserver: Send + Sync {
     /// A turn begins with the message `text`, which is empty when the provider began the turn on its own.
     fn turn_started(&self, _thread: &ThreadId, _origin: TurnOrigin, _text: &str) {}
+    /// Said right before [`ThreadObserver::turn_started`]: unimux itself sends the message of this turn (the word to go on after a
+    /// limit or with another account), or a message whose sender nobody knows any more. Its origin does not say so.
+    fn begins_alone(&self, _thread: &ThreadId) {}
+    /// The user sent a message, or one that waited: said at once, and its turn may begin much later. Not on the task of the thread.
+    fn user_wrote(&self, _thread: &ThreadId) {}
     /// The user said `text` into the running turn.
     fn message_joined(&self, _thread: &ThreadId, _text: &str) {}
     /// The log of the thread holds everything of the turn.
     fn turn_ended(&self, end: &TurnEnd);
+    /// Somebody stops the thread. Told before its provider is asked, which may take its time; not on the task of the thread.
+    fn stop_ordered(&self, _thread: &ThreadId) {}
     /// The status or `needs_you` of the thread changed.
     fn status_changed(&self, _thread: &ChatThread) {}
 }
@@ -110,7 +117,7 @@ mod tests {
     use crate::adapter::{AdapterCaps, SendMode};
     use crate::event::{FailKind, NoticeLevel, ThreadEvent};
     use crate::store::item_said;
-    use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid, text_delta_local};
+    use crate::testing::{Harness, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
     use crate::thread::{StartThreadRequest, ThreadStatus};
 
     /// Answers every message the same way and keeps what it was asked about.
@@ -152,6 +159,11 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         starts: Mutex<Vec<(TurnOrigin, String)>>,
+        /// How many turns had begun when it was said that the next one begins alone, or that the thread is stopped.
+        alone: Mutex<Vec<usize>>,
+        stops: Mutex<Vec<ThreadId>>,
+        /// How many turns had begun when the user wrote.
+        wrote: Mutex<Vec<usize>>,
         joins: Mutex<Vec<String>>,
         ends: Mutex<Vec<TurnEnd>>,
         statuses: Mutex<Vec<ThreadStatus>>,
@@ -160,6 +172,18 @@ mod tests {
     impl ThreadObserver for Recorder {
         fn turn_started(&self, _thread: &ThreadId, origin: TurnOrigin, text: &str) {
             self.starts.lock().push((origin, text.to_string()));
+        }
+
+        fn begins_alone(&self, _thread: &ThreadId) {
+            self.alone.lock().push(self.starts.lock().len());
+        }
+
+        fn user_wrote(&self, _thread: &ThreadId) {
+            self.wrote.lock().push(self.starts.lock().len());
+        }
+
+        fn stop_ordered(&self, thread: &ThreadId) {
+            self.stops.lock().push(thread.clone());
         }
 
         fn message_joined(&self, _thread: &ThreadId, text: &str) {
@@ -439,6 +463,135 @@ mod tests {
             let failed = matches!(ends[0].1, TurnStatus::Failed { kind: FailKind::ProcessExited, .. });
             assert!(if how == "crash" { failed } else { ends[0].1 == TurnStatus::Interrupted }, "{how}: {ends:?}");
         }
+    }
+
+    fn at_limit() -> TurnStatus {
+        TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false }
+    }
+
+    /// The word to go on after a change of the account, also when it waited in the queue over a restart of unimux.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_that_unimux_itself_begins_is_told_as_such() {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        h.svc.send(&t.id, input("work"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.svc.account_changed(&pid("claude"));
+        h.settle().await;
+        h.factory.release_hold(at_limit());
+        h.settle_for(Duration::from_secs(5)).await;
+        h.svc.send(&t.id, input("mine"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let texts: Vec<String> = seen.starts.lock().iter().map(|(_, text)| text.clone()).collect();
+        assert_eq!(texts, ["work", crate::policy::CONTINUE_TEXT, "mine"]);
+        assert_eq!(*seen.alone.lock(), [1], "only the second one");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_timer_of_a_limit_is_nobody_and_a_click_on_its_row_is_the_user() {
+        for by_click in [false, true] {
+            let h = harness(AdapterCaps::all());
+            let resets_at = (crate::service::ChatDeps::now_ms(&*h.deps) + 60 * 60_000) / 1000;
+            let window = crate::event::LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None };
+            let limits = ThreadEvent::Limits { provider: pid("claude"), windows: vec![window] };
+            h.factory.push_turn(vec![ScriptStep::Emit(limits), ScriptStep::EndTurn(at_limit())]);
+            let t = h.started_thread().await;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+            h.settle().await;
+            if by_click {
+                let turn = seen.ends.lock()[0].turn_id.clone();
+                h.svc.go_on(&t.id, turn, input("one")).await.unwrap();
+            } else {
+                h.svc.resume_at_reset(&t.id).await.unwrap();
+                h.deps.advance_clock(62 * 60_000);
+            }
+            h.settle_for(Duration::from_secs(40)).await;
+            assert_eq!(seen.starts.lock().len(), 2);
+            assert_eq!(*seen.alone.lock(), if by_click { vec![] } else { vec![1] });
+        }
+    }
+
+    /// Queued messages that the CLI reads in a turn of its own: the user's when it was they who said them into the turn before.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_the_cli_begins_for_a_queue_is_the_users_only_when_they_spoke() {
+        for spoke in [true, false] {
+            let h = harness(AdapterCaps::all());
+            let own = ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::Queue };
+            let end = ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status: TurnStatus::Completed, duration_ms: 0 };
+            let steps = [ScriptStep::Approval(command_request()), ScriptStep::Emit(end), ScriptStep::Emit(own)];
+            h.factory.push_turn(steps.into_iter().chain([ScriptStep::EndTurn(TurnStatus::Completed)]).collect());
+            let t = h.started_thread().await;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+            h.settle().await;
+            if spoke {
+                h.svc.send(&t.id, input("two"), SendMode::Steer).await.unwrap();
+                h.settle().await;
+                assert_eq!(*seen.joins.lock(), ["two"]);
+            }
+            let yes = crate::ApprovalDecision { option_id: "allow".into(), ..Default::default() };
+            h.svc.respond(&h.pending_request(&t.id), yes).await.unwrap();
+            h.settle().await;
+            assert_eq!(seen.starts.lock().last(), Some(&(TurnOrigin::Queue, String::new())));
+            assert_eq!(*seen.alone.lock(), if spoke { vec![] } else { vec![1] });
+        }
+    }
+
+    /// An agent sends a text of the library into a chat: with the word of the user, and yet no turn of theirs, wherever it waits
+    /// until then. What the user sends is told at once, before its turn.
+    #[tokio::test(start_paused = true)]
+    async fn a_text_that_an_agent_sends_begins_no_turn_of_the_user() {
+        let h = harness(AdapterCaps::all());
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await;
+        // Without a session, into a turn that runs, and behind it.
+        h.svc.send_for_agent(&t.id, input("agent 1"), None).await.unwrap();
+        h.settle().await;
+        h.svc.send_for_agent(&t.id, input("agent 2"), None).await.unwrap();
+        h.svc.send(&t.id, input("mine"), SendMode::Queue).await.unwrap();
+        assert_eq!(*seen.wrote.lock(), [1]);
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle_for(Duration::from_secs(5)).await;
+        let texts: Vec<String> = seen.starts.lock().iter().map(|(_, text)| text.clone()).collect();
+        assert_eq!(texts, ["agent 1", "agent 2", "mine"]);
+        assert_eq!(*seen.alone.lock(), [0, 1]);
+        // At rest with a session.
+        h.svc.send_for_agent(&t.id, input("agent 3"), None).await.unwrap();
+        h.settle().await;
+        h.svc.send(&t.id, input("mine too"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert_eq!((seen.starts.lock().len(), seen.alone.lock().clone()), (5, vec![0, 1, 3]));
+        assert_eq!(*seen.wrote.lock(), [1, 4]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_is_told_before_the_provider_is_asked() {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let (own, spawned) = (h.started_thread().await, h.started_thread().await);
+        for t in [&own, &spawned] {
+            h.svc.send(&t.id, input("one"), SendMode::Queue).await.unwrap();
+        }
+        h.settle().await;
+        let spawn = crate::thread::ThreadSpawn { by_thread_id: Some(own.id.0.clone()), by_cell_id: None, depth: 1, at: 1 };
+        h.svc.shared().index.update(&spawned.id, |t| t.spawn = Some(spawn.clone()));
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        let polled = |stop: BoxFuture<'_, ()>| _ = stop.now_or_never();
+        polled(async { _ = h.svc.stop_agent_started().await }.boxed());
+        polled(async { _ = h.svc.interrupt(&own.id).await }.boxed());
+        polled(async { _ = h.svc.stop_turn(&own.id).await }.boxed());
+        assert_eq!(*seen.stops.lock(), [spawned.id.clone(), own.id.clone(), own.id.clone()]);
+        assert!(seen.ends.lock().is_empty(), "no turn ended yet");
     }
 
     /// The end of the turn comes from the failed send, the end of the process later or never.

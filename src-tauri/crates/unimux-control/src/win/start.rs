@@ -137,6 +137,7 @@ mod tests {
             group: Group::MayUse,
             is_browser: false,
             file: None,
+            folder: None,
             is_host: false,
         };
         let of = |name: &str, orders: Option<&str>| {

@@ -2,7 +2,7 @@
  * The faces of agents: eight characters of our own, their moods, and which one stands for whom. No React and no styles, so the
  * window, the pages on the desktop and the pictures of notifications all draw the same outlines from here.
  */
-import { BUILTIN_PROVIDER_IDS, type BuiltinProviderId } from './providers.gen';
+import type { BuiltinProviderId } from './providers.gen';
 import type { ProviderId } from './providers';
 
 /** In the order the picker shows them (`AGENT_ICONS` of unimux-mcp). */
@@ -67,7 +67,7 @@ export function faceHash(text: string): number {
 }
 
 const FREE_FACES = FACE_IDS.flatMap((face) => Array.from({ length: FACE_TINTS }, (_, i) => ({ face, tint: i + 1 })))
-  .filter(({ face, tint }) => !BUILTIN_PROVIDER_IDS.some((id) => BUILT_IN_FACES[id].face === face && BUILT_IN_FACES[id].tint === tint));
+  .filter(({ face, tint }) => !Object.values(BUILT_IN_FACES).some((own) => own.face === face && own.tint === tint));
 
 /** The face of the agent that comes with a provider; one the user added gets a face none of ours has. */
 export function builtInFace(provider: ProviderId): { face: FaceId; tint: number } {

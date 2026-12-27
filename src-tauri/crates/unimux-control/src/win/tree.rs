@@ -12,7 +12,7 @@ use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface, Result as ComResult};
 
 use super::{Hwnd, Rect, program};
-use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED};
+use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
 use crate::policy::is_vault_address;
 use crate::text::{Kind, Node};
 
@@ -237,7 +237,7 @@ fn acted(result: ComResult<()>) -> Result<(), ControlError> {
         E_NOT_ENABLED => Err(ControlError::Disabled),
         code if NOT_DONE.contains(&code) => Err(ControlError::NotFromHere),
         // The program went away in the middle: it may have been because of the act.
-        _ => Err(ControlError::MayHaveHappened),
+        _ => Err(ControlError::MayHaveHappened { step: Box::new(Step::new(StepKind::Pressed, None)), why: None }),
     }
 }
 

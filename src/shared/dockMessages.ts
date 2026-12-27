@@ -17,4 +17,5 @@ export const dockMessages = {
   'Ukryj dok': ['Hide the dock', 'Dock ausblenden', 'Ocultar el dock', 'Masquer le dock', 'Ocultar a doca'],
   'Twoi agenci są też tutaj': ['Your agents are here too', 'Deine Agenten sind auch hier', 'Tus agentes también están aquí', 'Vos agents sont aussi ici', 'Os seus agentes também estão aqui'],
   'Dok jest ukryty. Pokażesz go w menu Widok.': ['The dock is hidden. Show it again in the View menu.', 'Das Dock ist ausgeblendet. Im Menü Ansicht zeigst du es wieder an.', 'El dock está oculto. Muéstralo de nuevo en el menú Ver.', 'Le dock est masqué. Affichez-le à nouveau dans le menu Affichage.', 'A doca está oculta. Mostre-a novamente no menu Ver.'],
+  'Czat jest otwarty': ['Chat is open', 'Chat ist geöffnet', 'El chat está abierto', 'Le chat est ouvert', 'O chat está aberto'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

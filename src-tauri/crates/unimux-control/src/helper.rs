@@ -76,6 +76,8 @@ pub struct Found {
     pub is_browser: bool,
     /// Its file, when the name does not say it.
     pub file: Option<String>,
+    /// Its folder, when programs are not installed there for everybody.
+    pub folder: Option<String>,
     /// What tells it from others of the same name: the entry of the Start menu, or the title of its window for a program that
     /// only runs others.
     pub detail: Option<String>,
@@ -102,6 +104,18 @@ pub enum Request {
     Rest,
 }
 
+/// What the question before an act is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Asks {
+    /// A press, or a text, that does something final.
+    Press,
+    /// A text somebody wrote would be written anew.
+    Rewrite,
+    /// An entry of the Start menu.
+    Start,
+}
+
 /// What the user is asked before an act.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,8 +123,7 @@ pub struct Asked {
     /// The name of the element as it is drawn.
     pub button: String,
     pub about: About,
-    /// A text somebody wrote would be written anew.
-    pub is_rewrite: bool,
+    pub asks: Asks,
     /// The element and everything around it. The act goes only while it is the same.
     pub digest: String,
 }
@@ -320,13 +333,14 @@ mod tests {
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Err(e), .. } if e == error));
         let about = About {
             window: "Poczta".into(),
+            question: vec!["Wysłać bez tematu?".into()],
             hint: Some("Ctrl+Enter".into()),
             row: None,
             why: crate::model::Why::Text("Wysłać bez tematu?".into()),
             typed: None,
             is_cut: false,
         };
-        let asked = Asked { button: "Wyślij".into(), about, is_rewrite: false, digest: "0a".into() };
+        let asked = Asked { button: "Wyślij".into(), about, asks: Asks::Press, digest: "0a".into() };
         let done = Reply::Final(Box::new(asked));
         let line =
             serde_json::to_string(&Outgoing::Answer { id: 1, answer: Ok(done.clone()), numbers: Numbers::default() }).unwrap();

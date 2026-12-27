@@ -38,7 +38,7 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
   chat: { files: ['settings/sections/ChatSection.tsx'] },
   alerts: { files: ['components/AlertsSettings.tsx'], also: ['alert-done', 'alert-attention', 'alert-error'] },
   providers: { files: ['providers/ProvidersSection.tsx', 'components/AccountsSettings.tsx'] },
-  behaviour: { files: ['settings/sections/BehaviourSection.tsx'] },
+  behaviour: { files: ['settings/sections/BehaviourSection.tsx', 'settings/sections/ControlSection.tsx'] },
   terminal: { files: ['settings/sections/TerminalSection.tsx'] },
   advanced: {
     files: ['settings/sections/AdvancedSection.tsx', 'agent/MediaSpaceRow.tsx', 'settings/sections/UsageSection.tsx'],
@@ -230,8 +230,7 @@ describe('the ids of earlier versions', () => {
     const known = SETTINGS_SECTIONS.find((s) => s.id === place.section);
     expect(known, `${section}.${row}`).toBeDefined();
     const isLeft = place.section === 'advanced' && LEFTOVERS.some(({ id }) => id === place.row);
-    // Control has no row until its track brings it: its group is all there is.
-    if (place.row !== undefined && place.row !== 'control' && !isLeft) expect(known!.rows.map((r) => r.id), `${section}.${row}`).toContain(place.row);
+    if (place.row !== undefined && !isLeft) expect(known!.rows.map((r) => r.id), `${section}.${row}`).toContain(place.row);
     return place;
   };
 

@@ -36,6 +36,7 @@ export function domainOf(channel) {
     ptyhost: 'pty',
     mcp: 'mcp',
     automation: 'mcp',
+    control: 'mcp',
     agents: 'agents',
     cli: 'agents',
     install: 'agents',

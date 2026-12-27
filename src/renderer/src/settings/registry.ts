@@ -155,6 +155,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'keep-awake', service: 'keepAwake', titleKey: 'Nie usypiaj komputera', keywords: ['uśpienie', 'bateria'] },
       { id: 'island', service: 'island', titleKey: 'Wyspa', descriptionKey: 'Mała pigułka u góry ekranu.' },
       { id: 'dock', service: 'dock', titleKey: 'Dok agentów', descriptionKey: 'Twoi agenci przy krawędzi ekranu.' },
+      { id: 'control', feature: 'computerControl', titleKey: 'Agenci mogą używać programów na tym komputerze', keywords: ['Sterowanie komputerem'] },
     ],
   },
   {

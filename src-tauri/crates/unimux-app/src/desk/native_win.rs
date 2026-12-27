@@ -3,10 +3,14 @@
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use unimux_platform::screen::{Monitor, Rect};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, ExtCreateRegion, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, RDH_RECTANGLES,
     RGNDATAHEADER, SetWindowRgn,
@@ -72,6 +76,31 @@ fn class_of(window: HWND) -> String {
     String::from_utf16_lossy(&name[..length.max(0) as usize])
 }
 
+/// Whether it is the dock or the island. From any thread.
+pub fn is_desk(window: HWND) -> bool {
+    class_of(window) == "UnimuxDesk"
+}
+
+/// The window of the small chat: it covers nothing, though it is one the user can switch to like to those that do.
+static CHAT: AtomicIsize = AtomicIsize::new(0);
+
+/// That window is gone, and its number may be given to another one.
+pub fn forget_chat() {
+    CHAT.store(0, Ordering::Release);
+}
+
+/// The window of the small chat is a piece of the shape around it: no frame, corner or shadow of its own, no fading in of the
+/// system. Before it shows.
+pub fn plain(window: HWND) {
+    CHAT.store(window.0 as isize, Ordering::Release);
+    let set = |attribute, value: i32| {
+        // SAFETY: a value of the size that is passed, for a window of this app.
+        let _ = unsafe { DwmSetWindowAttribute(window, attribute, (&raw const value).cast(), size_of::<i32>() as u32) };
+    };
+    set(DWMWA_TRANSITIONS_FORCEDISABLED, 1);
+    set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
+}
+
 /// The desktop itself and the taskbars.
 fn is_shell(window: HWND) -> bool {
     matches!(class_of(window).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
@@ -96,6 +125,7 @@ fn seen(window: HWND) -> Option<Seen> {
         if extended & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
             || dwm::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloaked| cloaked != 0)
             || is_shell(window)
+            || window.0 as isize == CHAT.load(Ordering::Acquire)
         {
             return None;
         }

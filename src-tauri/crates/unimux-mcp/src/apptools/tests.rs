@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::fake::FakeApp;
 use super::registry::{
-    APP_ACTIONS, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS, RECEIVER_MAY_MORE, TEAM_LEAD,
-    TELL_TAKEN_FROM, confirm_keys,
+    APP_ACTIONS, COMPUTER_GROUP, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS,
+    RECEIVER_MAY_MORE, TEAM_LEAD, TELL_TAKEN_FROM, confirm_keys,
 };
 use super::{AppActions, Gate, NO_ANSWER, SECRETS, asks, call_of, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
@@ -72,7 +72,8 @@ async fn call(tools: &Arc<McpTools<FakeAutomation>>, cell: &str, name: &str, arg
 fn every_action_is_unique_and_documented_by_its_group() {
     let mut seen = HashMap::new();
     for d in APP_ACTIONS {
-        assert!(GROUP_NAMES.contains(&d.group), "{}", d.group);
+        assert!(GROUP_NAMES.contains(&d.group) || d.group == COMPUTER_GROUP, "{}", d.group);
+        assert_eq!(d.gate == Gate::Control, d.group == COMPUTER_GROUP, "{}.{}", d.group, d.action);
         assert!(seen.insert((d.group, d.action), ()).is_none(), "{}.{} twice", d.group, d.action);
         assert_eq!(d.confirm.is_some(), matches!(d.gate, Gate::Confirm | Gate::AlwaysConfirm), "{}.{}", d.group, d.action);
         // Never a secret among the fields an agent may pass.
@@ -1148,8 +1149,11 @@ async fn no_tool_writes_the_settings() {
                 }
                 let r = call(&tools, cell, name, args).await;
                 assert!(r.is_err(), "{cell} {name} {action:?} {key}: {r:?}");
-                // A group action names the refused key (the strict schema), whatever else it misses.
-                if action.is_some() {
+                if name == COMPUTER_GROUP {
+                    // Not there without its layer (`computer_tests.rs` has the same with it).
+                    assert_eq!(r, Err(CallError::Unknown), "{cell} {action:?} {key}");
+                } else if action.is_some() {
+                    // A group action names the refused key (the strict schema), whatever else it misses.
                     assert!(format!("{r:?}").contains(key), "{cell} {name} {action:?} {key}: {r:?}");
                 }
             }

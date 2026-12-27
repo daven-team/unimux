@@ -33,7 +33,7 @@ async function panels(run) {
 
   const [x, y, width, height] = seen.dock.rect;
   const scale = seen.dock.scale;
-  expect(width === Math.round(280 * scale) && height === Math.round((56 + 12 + 48 * 5) * scale), `the dock has the size of its seats (${js(seen.dock)})`);
+  expect(width === Math.round(440 * scale) && height >= Math.round((56 + 12 + 48 * 5) * scale), `the window of the dock has room for its seats and a chat (${js(seen.dock)})`);
   expect(await desktop.ask('hit', x + width - 28 * scale, y + height / 2) === seen.dock.window, 'the pointer finds the dock');
   expect(await desktop.ask('hit', x + width - 60 * scale, y + height / 2) !== seen.dock.window, 'the place beside it belongs to the desktop');
   const [ix, iy, iwidth, iheight] = seen.island.rect;
@@ -97,7 +97,7 @@ async function panels(run) {
   await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);
   const big = (await run.look((l) => l.dock.scale === 1.5 * scale, 6000)).dock;
   await sleep(500);
-  expect(big.rect[2] === Math.round(420 * scale) && big.rect[0] + big.rect[2] === x + width, `another scale: as large as it should be, at the same edge (${js(big)})`);
+  expect(big.rect[2] === Math.round(660 * scale) && big.rect[0] + big.rect[2] === x + width, `another scale: as large as it should be, at the same edge (${js(big)})`);
   expect(await dock.evaluate('devicePixelRatio') === 1.5 * scale, 'and the page is sharp in it');
   await run.desk({ sky: { top: true } });
   await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);

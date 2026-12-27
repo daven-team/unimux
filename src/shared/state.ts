@@ -658,6 +658,7 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       mcpServers: normalizeMcpServers(r.settings?.mcpServers),
       // 1.3.0: a git worktree of their own for helper agents (written only when false).
       memberWorktrees: r.settings?.memberWorktrees === false ? false : undefined,
+      computerControl: r.settings?.computerControl === false ? false : undefined,
       // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
       dashboardScriptsPaused: r.settings?.dashboardScriptsPaused === true ? true : undefined,
       // 1.3.0: the user turned routines on (written only when true).

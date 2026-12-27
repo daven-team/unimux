@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use unimux_platform::screen::{Monitor, Rect};
 
 use super::super::service::BusyCell;
+use super::super::small_chat::OpenChat;
 use super::super::store::Edge;
 use super::*;
 
@@ -109,9 +110,15 @@ impl Lab {
 
 fn thread_of(deed: Option<Deed>) -> String {
     match deed {
-        Some(Deed::Open(NoticeTarget::Thread { thread_id })) => thread_id,
+        Some(Deed::Open(NoticeTarget::Thread { thread_id }) | Deed::Seat { target: NoticeTarget::Thread { thread_id }, .. }) => {
+            thread_id
+        }
         other => panic!("{other:?}"),
     }
+}
+
+fn seat(key: &str, is_open: bool, target: NoticeTarget) -> Option<Deed> {
+    Some(Deed::Seat { key: key.into(), is_open, target })
 }
 
 #[test]
@@ -660,7 +667,7 @@ fn a_new_chat_with_an_agent_of_a_project_is_in_that_project() {
     lab.facts.behaviour.dock.pins = Some(vec![who.into()]);
     lab.view();
     let new = NoticeTarget::NewChat { agent_ref: Some(who.into()), project_id: Some("p2".into()) };
-    assert_eq!(lab.act(json!({ "what": "open", "key": who })), Some(Deed::Open(new.clone())));
+    assert_eq!(lab.act(json!({ "what": "open", "key": who })), seat(who, false, new.clone()));
     lab.act(json!({ "what": "menu", "key": who }));
     assert_eq!(lab.pick(Some(0)), Some(Deed::Main(new.clone())));
     lab.act(json!({ "what": "menu", "key": who }));
@@ -702,11 +709,143 @@ fn the_free_part_pulls_the_dock_and_where_it_is_let_go_it_stays() {
 fn the_plus_asks_with_whom_and_pins_nobody() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
     let deed = lab.act(json!({ "what": "new" }));
-    assert_eq!(deed, Some(Deed::Open(NoticeTarget::NewChat { agent_ref: None, project_id: None })));
+    assert_eq!(deed, seat("new", false, NoticeTarget::NewChat { agent_ref: None, project_id: None }));
     // A pinned agent without a chat gets its first one.
     lab.facts.behaviour.dock.pins = Some(vec!["unimux:anna".into()]);
     assert_eq!(lab.keys(), ["unimux:anna"]);
     let deed = lab.act(json!({ "what": "open", "key": "unimux:anna" }));
     let new = NoticeTarget::NewChat { agent_ref: Some("unimux:anna".into()), project_id: None };
-    assert_eq!(deed, Some(Deed::Open(new)));
+    assert_eq!(deed, seat("unimux:anna", false, new));
+}
+
+// ── the chat that is open in it ──────────────────────────────────────────────
+
+impl Lab {
+    fn talks(&mut self, target: Option<NoticeTarget>) {
+        self.facts.chat = target.map(|target| OpenChat { host: Kind::Dock, target, asked: 1 });
+    }
+}
+fn at(thread: &str) -> Option<NoticeTarget> {
+    Some(NoticeTarget::Thread { thread_id: thread.into() })
+}
+
+#[test]
+fn the_seat_of_the_open_chat_is_marked_and_a_click_on_it_says_so() {
+    let helper = json!({ "status": "needsYou", "needsYou": true, "userWrote": false, "spawn": { "byThreadId": "a", "depth": 1, "at": 1 } });
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, json!({})), chat("h", ALL[2], 3, helper)]);
+    let view = lab.view();
+    assert_eq!((view.open, view.labels.open), (None, None));
+    let new = |agent: Option<&str>| Some(NoticeTarget::NewChat { agent_ref: agent.map(String::from), project_id: None });
+    // The chat of a helper lies under the agent that started it.
+    for (target, key) in [(at("b"), ALL[1]), (at("h"), ALL[0]), (new(Some(ALL[1])), ALL[1]), (new(None), "new")] {
+        lab.talks(target);
+        let view = lab.view();
+        assert_eq!((view.open.as_deref(), view.labels.open.as_deref()), (Some(key), Some("Czat jest otwarty")));
+        for word in [json!({ "what": "open", "key": ALL[0] }), json!({ "what": "open", "key": ALL[1] }), json!({ "what": "new" })]
+        {
+            let Some(Deed::Seat { key: clicked, is_open, .. }) = lab.act(word) else { panic!() };
+            assert_eq!(is_open, clicked == key, "{clicked} while {key}");
+        }
+    }
+    // In the island it is no matter of the dock.
+    lab.facts.chat = Some(OpenChat { host: Kind::Island, target: at("b").unwrap(), asked: 1 });
+    assert_eq!(lab.view().open, None);
+}
+
+/// The mark on the face is about the other chat: a click shows that one, and closes nothing.
+#[test]
+fn a_click_on_the_face_of_the_open_chat_shows_another_one_that_calls() {
+    for news in [asks("npm test"), json!({ "unread": 1 }), json!({ "unseenFailure": "provider", "status": "error" })] {
+        let mut lab = Lab::new(vec![chat("a", ALL[0], 5, json!({})), chat("b", ALL[0], 2, news.clone())]);
+        lab.talks(at("a"));
+        lab.view();
+        let click = json!({ "what": "open", "key": ALL[0] });
+        assert_eq!(lab.act(click.clone()), seat(ALL[0], false, at("b").unwrap()), "{news}");
+        // That one is open now: the next click closes it, whatever it still says.
+        lab.talks(at("b"));
+        lab.view();
+        assert_eq!(lab.act(click.clone()), seat(ALL[0], true, at("b").unwrap()), "{news}");
+        // Nobody calls: the open one closes, also when the agent has another one that is newer.
+        lab.set(chat("b", ALL[0], 9, json!({})));
+        lab.dock.shown.clear();
+        lab.talks(at("a"));
+        lab.view();
+        assert_eq!(lab.act(click), seat(ALL[0], true, at("b").unwrap()));
+    }
+}
+
+#[test]
+fn whoever_the_user_talks_to_has_a_seat_as_long_as_the_chat_is_open() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, json!({}))]);
+    lab.facts.behaviour.dock.pins = Some(vec![ALL[0].into()]);
+    assert_eq!(lab.keys(), [ALL[0]]);
+    lab.talks(at("b"));
+    assert_eq!(lab.keys(), ALL[..2]);
+    lab.wait(60_000);
+    assert_eq!(lab.keys(), ALL[..2]);
+    // Also on a crowded one.
+    lab.spot.room = 3;
+    lab.set(chat("c", ALL[2], 3, works()));
+    assert_eq!(lab.keys(), [ALL[1]]);
+    lab.spot.room = 20;
+    lab.set(chat("c", ALL[2], 3, json!({})));
+    lab.talks(None);
+    assert!(lab.keys().contains(&ALL[1].to_string()), "a moment longer, like every visitor");
+    lab.wait(LEAVES_MS);
+    assert_eq!(lab.keys(), [ALL[0]]);
+}
+
+#[test]
+fn over_a_window_it_stays_out_as_long_as_its_chat() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    lab.view();
+    lab.talks(at("a"));
+    lab.view();
+    (lab.spot.covered, lab.spot.free) = (true, false);
+    lab.wait(60_000);
+    assert!(!lab.view().tucked);
+    lab.talks(None);
+    assert!(!lab.view().tucked);
+    lab.wait(AWAY_MS - 1);
+    assert!(!lab.view().tucked, "it does not run away at once");
+    lab.wait(1);
+    assert!(lab.view().leaving);
+}
+
+/// The line lay over the chats: whoever uses the dock knows that it is there.
+#[test]
+fn the_first_line_goes_when_the_dock_is_used_and_never_stands_for_long() {
+    let first = || {
+        let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+        lab.facts.behaviour.dock_notice_seen = false;
+        assert!(lab.view().note.is_some());
+        lab.take(Some(&Deed::Behave(json!({ "dockNoticeSeen": true }))));
+        lab.hover(true);
+        assert!(lab.view().note.is_some(), "a pointer that only comes by is no use");
+        lab
+    };
+    let mut lab = first();
+    lab.talks(at("a"));
+    assert!(lab.view().note.is_none(), "a chat, with the pointer still there");
+    lab.talks(None);
+    assert!(lab.view().note.is_none(), "it does not come back");
+    for word in
+        [json!({ "what": "open", "key": ALL[0] }), json!({ "what": "new" }), json!({ "what": "menu" }), json!({ "what": "drag" })]
+    {
+        let mut lab = first();
+        lab.act(word.clone());
+        assert!(lab.view().note.is_none(), "{word}");
+    }
+    let mut lab = first();
+    lab.wait(FIRST_MS);
+    assert!(lab.view().note.is_some(), "somebody reads it");
+    for _ in 0..20 {
+        lab.wait(500);
+        lab.view();
+    }
+    assert!(lab.view().note.is_none(), "a pointer that was left there keeps nothing");
+    lab.hover(false);
+    lab.wait(60_000);
+    lab.hover(true);
+    assert!(lab.view().note.is_none(), "and none brings it back");
 }

@@ -11,7 +11,7 @@
 use serde_json::Value;
 
 use crate::apptools::more::MORE_TOOL;
-use crate::apptools::registry::CHAT_GROUP;
+use crate::apptools::registry::{CHAT_GROUP, COMPUTER_GROUP};
 use crate::apptools::{self, is_group, schema};
 use crate::automation_tools::{ROUTINE_NO_UPDATE_TOOL, WORKFLOW_ANSWER_TOOL};
 use crate::{catalog, schemas};
@@ -42,6 +42,9 @@ pub enum Pass {
     AsksItself,
     /// Unimux itself asks about some of these calls: the app looks which.
     MayAsk,
+    /// It uses a program of this computer. Unimux asks about each program and each final step on its own, at every permission
+    /// level and whatever the settings say; a card before each click would only teach the user to press yes.
+    Control,
 }
 
 /// Actions of a group that need no card, and why.
@@ -117,6 +120,12 @@ static UNASKED: &[Unasked] = &[
     row("routines", &["runNow"], Pass::MayAsk, "an agent with full access"),
     row("workflows", &["run"], Pass::MayAsk, "an agent with full access"),
     row("waits", &["create"], Pass::MayAsk, "a workflow with full access that starts after the wait"),
+    row(
+        COMPUTER_GROUP,
+        &["programs", "open", "look", "picture", "click", "type", "scroll", "wait", "done"],
+        Pass::Control,
+        "the control asks about the program before it reads or does anything there",
+    ),
     row("git", &["init", "clone", "checkout"], Pass::MayAsk, "a folder with files, or changes that are not committed"),
 ];
 
@@ -142,7 +151,7 @@ pub(crate) fn own_call(prompt_input: &Value) -> Option<OwnCall> {
         }
         MORE_TOOL => match input["action"].as_str()? {
             "search" => has_only(input, &["action", "query"]) && input.get("query").is_none_or(Value::is_string),
-            "describe" => has_only(input, &["action", "name"]) && is_group(input["name"].as_str()?),
+            "describe" => has_only(input, &["action", "name"]) && is_known(input["name"].as_str()?),
             "call" if has_only(input, &["action", "name", "arguments"]) => {
                 return group_call(input["name"].as_str()?, &input["arguments"]);
             }
@@ -169,9 +178,14 @@ pub fn left_to_unimux(pass: Pass) -> impl Iterator<Item = (&'static str, &'stati
     UNASKED.iter().filter(move |row| row.pass == pass).flat_map(|row| row.actions.iter().map(|action| (row.group, *action)))
 }
 
+/// A group, also the one that only an app with the control has.
+fn is_known(group: &str) -> bool {
+    is_group(group) || group == COMPUTER_GROUP
+}
+
 /// `help` alone or with a topic it knows.
 fn is_help(input: &Value) -> bool {
-    let known = |topic: &str| catalog::help(topic).is_some() || is_group(topic) || catalog::extra_help(topic).is_some();
+    let known = |topic: &str| catalog::help(topic).is_some() || is_known(topic) || catalog::extra_help(topic).is_some();
     has_only(input, &["topic"]) && input.get("topic").is_none_or(|topic| topic.as_str().is_some_and(known))
 }
 
@@ -362,7 +376,10 @@ mod tests {
                 Some(Pass::Open | Pass::OwnProject) => assert!(def.gate == Gate::Read || def.group == CHAT_GROUP, "{name}"),
                 // An action that always asks belongs to the row above: its card would be a second question.
                 Some(Pass::Harmless | Pass::MayAsk) | None => assert!(!asks && !is_asked_elsewhere, "{name}"),
+                Some(Pass::Control) => {}
             }
+            // Nothing else goes by the word of the control, and none of its actions by another reason.
+            assert_eq!(row_of(def).map(|row| row.pass) == Some(Pass::Control), def.gate == Gate::Control, "{name}");
         }
     }
 

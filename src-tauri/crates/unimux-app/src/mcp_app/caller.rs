@@ -130,6 +130,14 @@ fn level_of_flags(cli: &str, args: &str) -> Option<PermissionLevel> {
     }
 }
 
+/// The program that runs in a cell, as the user named its profile: an agent may give its cell any name, and not this one.
+pub fn cell_program(state: &Value, cell: &str) -> Option<String> {
+    let (_, _, c) = model::find(state, cell)?;
+    let id = c.get("profileId")?;
+    let profile = state.get("profiles")?.as_array()?.iter().find(|p| p.get("id") == Some(id))?;
+    text(profile.get("name")).or_else(|| text(profile.get("cli")))
+}
+
 /// What the dialogs call a cell; `None` for one that is gone.
 pub fn cell_name(state: &Value, cell: &str) -> Option<String> {
     cell_caller(state, cell).map(|c| c.name)

@@ -1,5 +1,6 @@
-//! The small chat as the user has it: what opens in it and what in the main window, where it stands, when it goes, and what it
-//! hands to the main window. The window itself is [`super::chat_window`].
+//! The small chat as the user has it: what opens in it and what in the main window, in which window of the desktop it lies, when
+//! it goes, and what it hands to the main window. The window itself is [`super::chat_window`]; the dock or the island draws the
+//! shape around it, and [`super::lay`] says when it shows and where.
 //!
 //! It closes by a click elsewhere as long as nobody pinned it and nothing in it would be lost; its page says both
 //! (`desk:chatSays`). Closed it is only hidden, so the next opening shows at once; after [`KEPT`] it is gone.
@@ -14,8 +15,8 @@ use tokio::sync::oneshot;
 use unimux_chat::{ApprovalKind, ChatThread, FailKind};
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
-use unimux_platform::screen::{Monitor, Rect};
 
+use super::life::Kind;
 use crate::chat_wiring::chat_if_running;
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
@@ -24,10 +25,6 @@ use crate::context::AppContext;
 const KEPT: Duration = Duration::from_secs(5 * 60);
 /// How long the main window may take to fetch what it is handed.
 const HAND_OVER: Duration = Duration::from_secs(10);
-/// Between the small chat and what it was opened from, and to the ends of the screen, in DIP.
-const GAP: f64 = 12.0;
-/// Its size as long as the user did not change it, in DIP.
-const SIZE: (f64, f64) = (380.0, 560.0);
 
 /// What the page says of itself.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -35,84 +32,127 @@ const SIZE: (f64, f64) = (380.0, 560.0);
 pub struct Says {
     /// The chat or the empty chat it shows now.
     pub shows: Option<NoticeTarget>,
+    /// Which opening it says that of ([`OpenChat::asked`]).
+    pub asked: u64,
     pub pinned: bool,
     /// Something typed was not sent, or a message is on its way.
     pub busy: bool,
 }
 
+/// The chat that is open, for whoever draws the shape around it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenChat {
+    /// The window it lies in.
+    pub host: Kind,
+    pub target: NoticeTarget,
+    /// Grows with every opening and every other chat that is asked for.
+    pub asked: u64,
+}
+
 #[derive(Default)]
 struct State {
+    host: Option<Kind>,
     /// What it was opened with, or shows since: the page asks for it when it starts.
     target: Option<NoticeTarget>,
     is_open: bool,
     is_pinned: bool,
+    /// The chat that is pinned in the dock while another one is open in the island: it comes back after that.
+    pinned: Option<NoticeTarget>,
     is_busy: bool,
     has_keys: bool,
     /// The chat the user has in front of them there, as the main window knows it.
     told: Option<String>,
     /// Grows with every opening and closing.
     round: u64,
-    /// The size the user gave it, in DIP.
-    size: Option<(f64, f64)>,
     /// The window that had the keyboard before, as a number.
     before: isize,
-    /// The last click on a face and when what it asked for was done, while nothing else opened or closed the window.
-    clicked: Option<(NoticeTarget, Instant)>,
+    /// Somebody asked for it just now: it gets the keyboard when it shows.
+    wants_keys: bool,
+    /// The seat of the last click on the dock and when what it asked for was done, while nothing else opened or closed it.
+    clicked: Option<(String, Instant)>,
 }
 
 /// Who asks for a chat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ask {
-    /// Whoever says that something waits (the island, a notification, the tray): the chat is there afterwards, always.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// A notification, the tray or the window: the chat is there afterwards, always.
     Show,
-    /// A face of the dock: a click on the one whose chat is in front closes it.
-    Face,
+    /// The island.
+    Island,
+    /// A row of a menu of the dock.
+    Dock,
+    /// A seat of the dock; a click on the one that is marked as open closes it.
+    Seat { key: String, is_open: bool },
+}
+
+/// What is on the screen now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Scene {
+    is_main_in_front: bool,
+    has_dock: bool,
+    has_island: bool,
+}
+
+impl Scene {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn now(ctx: &Arc<AppContext>, is_main_in_front: bool) -> Self {
+        let (desk, chosen) = (&ctx.desk, ctx.desk.store.behaviour());
+        let is_controlled = || {
+            let now = unimux_core::time::now_ms();
+            crate::control::of(ctx).is_some_and(|control| control.pill(now).is_some())
+        };
+        // One that was switched off only says where it went, and has no room for a chat.
+        let has_dock = desk.is_dock_shown() && chosen.dock.on;
+        let has_island = desk.is_island_shown() && (chosen.island.on || is_controlled());
+        Self { is_main_in_front, has_dock, has_island }
+    }
+}
+
+/// The window that gets the chat; `None`: the main one. Whoever works there reads it there, but a click on the dock always
+/// opens it from the dock.
+fn host_of(ask: &Ask, scene: Scene) -> Option<Kind> {
+    let Scene { is_main_in_front, has_dock, has_island } = scene;
+    let dock = has_dock.then_some(Kind::Dock);
+    let island = has_island.then_some(Kind::Island);
+    match ask {
+        Ask::Seat { .. } | Ask::Dock => Some(Kind::Dock),
+        _ if is_main_in_front => None,
+        Ask::Island => island.or(dock),
+        Ask::Show => dock.or(island),
+    }
 }
 
 /// What such a wish does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Click {
     Open,
-    /// It is open and shows something else, or lies behind other windows; a pinned one stays where it is.
+    /// It is open and shows something else, or has lost the keyboard.
     Change,
     Close,
     /// The second click of a double click: the first one did it.
     Nothing,
 }
 
-/// The same chat, or an empty one with the same agent.
-fn is_same(a: &NoticeTarget, b: &NoticeTarget) -> bool {
-    match (a, b) {
-        (NoticeTarget::NewChat { agent_ref: a, .. }, NoticeTarget::NewChat { agent_ref: b, .. }) => a == b,
-        _ => a == b,
-    }
-}
-
 impl State {
-    /// `at`: when the user clicked. `twice`: within this time two clicks are a double click.
-    fn click(&self, target: &NoticeTarget, ask: Ask, at: Instant, twice: Duration) -> Click {
-        // Counted from the end of the first one, which may have built the window: the user saw nothing before.
-        let is_second = |(clicked, done): &(NoticeTarget, Instant)| is_same(clicked, target) && at < *done + twice;
-        if ask == Ask::Face && self.clicked.as_ref().is_some_and(is_second) {
-            return Click::Nothing;
+    /// `at`: when the user clicked. `twice`: within this time two clicks are a double click. The seat counts and not the chat:
+    /// a click on it may lead to another chat of its agent by now.
+    fn click(&self, ask: &Ask, at: Instant, twice: Duration) -> Click {
+        if let Ask::Seat { key, is_open } = ask {
+            // Counted from the end of the first one, which may have built the window: the user saw nothing before.
+            if self.clicked.as_ref().is_some_and(|(clicked, done)| clicked == key && at < *done + twice) {
+                return Click::Nothing;
+            }
+            if self.is_open && *is_open {
+                return Click::Close;
+            }
         }
-        if !self.is_open {
-            return Click::Open;
-        }
-        let is_shown = self.target.as_ref().is_some_and(|shown| is_same(shown, target));
-        if ask == Ask::Face && is_shown && self.has_keys { Click::Close } else { Click::Change }
+        if self.is_open { Click::Change } else { Click::Open }
     }
 
-    /// The size to open with. `live`: that of the window while it is open, which the user may have changed just now.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn size(&self, live: Option<(f64, f64)>) -> (f64, f64) {
-        live.or(self.size).unwrap_or(SIZE)
-    }
-
-    /// Whether a click elsewhere closes it. While it is built and shown the keyboard may go and come back within a moment: that
-    /// is no click.
+    /// Whether a click elsewhere closes it. One that was asked for and is not on the screen yet had no keyboard to lose, and
+    /// while it is shown that may go and come back within a moment.
     fn goes(&self) -> bool {
-        self.is_open && !self.has_keys && !self.is_pinned && !self.is_busy
+        self.is_open && !self.wants_keys && !self.has_keys && !self.is_pinned && !self.is_busy
     }
 
     /// The chat the user has in front of them there; `None` also while nothing changed.
@@ -139,7 +179,6 @@ pub struct SmallChat {
     /// What the main window is to open, until it fetches it.
     handed: Mutex<Vec<Handed>>,
     /// One opening at a time: building the window takes a while.
-    #[cfg_attr(not(windows), allow(dead_code))]
     opening: Mutex<()>,
 }
 
@@ -151,16 +190,11 @@ pub fn is_for_it(ctx: &AppContext, target: &NoticeTarget) -> bool {
 /// Opens what waits: a chat in the small chat when it fits there, everything else in the main window. Not on the UI thread: it
 /// may build the window.
 pub fn open_attention(ctx: &Arc<AppContext>, target: &NoticeTarget) {
-    ask(ctx, target, Ask::Show);
+    ask(ctx, target, &Ask::Show);
 }
 
-/// The same for a click on a face of the dock, which also closes the chat it opened.
-pub fn click_face(ctx: &Arc<AppContext>, target: &NoticeTarget) {
-    ask(ctx, target, Ask::Face);
-}
-
-fn ask(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: Ask) {
-    if is_for_it(ctx, target) && open(ctx, target, ask) {
+pub fn ask(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: &Ask) {
+    if open(ctx, target, ask) {
         return;
     }
     if let Some(os) = ctx.os.get() {
@@ -195,46 +229,7 @@ fn fits(thread: &ChatThread, asks: &[ApprovalKind]) -> bool {
         && !asks.contains(&ApprovalKind::Plan)
 }
 
-/// What stands on the screen, in pixels: the dock with the height the pointer has on it, or else the island.
-#[derive(Debug, Clone, Copy, Default)]
-struct Beside {
-    dock: Option<(Rect, f64)>,
-    island: Option<Rect>,
-}
-
-fn screen_of(monitors: &[Monitor], (x, y): (f64, f64)) -> Option<&Monitor> {
-    let holds = |r: &Rect| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
-    monitors.iter().find(|m| holds(&m.bounds)).or_else(|| monitors.iter().find(|m| m.primary)).or_else(|| monitors.first())
-}
-
-/// Where the window goes: beside the dock with its middle at the face that was clicked, else under the island, else at the top
-/// of the main screen; always whole on the screen. `x, y, width, height` in pixels and the scale of that screen.
-fn spot(monitors: &[Monitor], beside: Beside, size: (f64, f64)) -> Option<([i32; 4], f64)> {
-    let at = match (beside.dock, beside.island) {
-        (Some((dock, y)), _) => (dock.x + dock.width / 2.0, y),
-        (None, Some(island)) => (island.x + island.width / 2.0, island.y),
-        (None, None) => (f64::NAN, f64::NAN),
-    };
-    let screen = screen_of(monitors, at)?;
-    let (work, scale) = (screen.work_area, screen.scale);
-    let gap = GAP * scale;
-    let width = (size.0 * scale).min(work.width);
-    let height = (size.1 * scale).min(work.height - 2.0 * gap);
-    let (x, y) = match (beside.dock, beside.island) {
-        (Some((dock, y)), _) => {
-            let is_right = dock.x + dock.width / 2.0 > work.x + work.width / 2.0;
-            (if is_right { dock.x - gap - width } else { dock.right() + gap }, y - height / 2.0)
-        }
-        (None, Some(island)) => (island.x + (island.width - width) / 2.0, island.bottom() + gap),
-        (None, None) => (work.x + (work.width - width) / 2.0, work.y + gap),
-    };
-    let x = x.min(work.right() - width).max(work.x);
-    let y = y.min(work.bottom() - gap - height).max(work.y + gap);
-    Some(([x, y, width, height].map(|v| v.round() as i32), scale))
-}
-
 /// The page of the small chat hears `event`; nothing without one.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn tell(ctx: &AppContext, event: &str, args: &Value) {
     ctx.events.emit_raw(&Scope::Window(DESK_CHAT.into()), event, args);
 }
@@ -247,40 +242,67 @@ fn tell_watched(ctx: &AppContext, news: Option<Option<String>>) {
 }
 
 impl SmallChat {
-    /// What it is to show.
-    pub fn target(&self) -> Option<NoticeTarget> {
-        self.state.lock().target.clone()
+    /// What is open now, for the dock and the island.
+    pub fn now(&self) -> Option<OpenChat> {
+        let state = self.state.lock();
+        let (host, target) = (state.host?, state.target.clone()?);
+        state.is_open.then_some(OpenChat { host, target, asked: state.round })
     }
 
-    fn opened(&self, target: &NoticeTarget) {
+    /// What the page hears when it shows, or starts: what to show, in which window, whether it is pinned, and which opening that
+    /// is.
+    fn words(&self) -> Option<[Value; 4]> {
+        let state = self.state.lock();
+        let at = if state.host == Some(Kind::Island) { "island" } else { "dock" };
+        Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned), json!(state.round)])
+    }
+
+    /// The same as one value, for a page that starts.
+    pub fn told(&self) -> Value {
+        let as_one =
+            |[target, at, pinned, asked]: [Value; 4]| json!({ "target": target, "at": at, "pinned": pinned, "asked": asked });
+        self.words().map_or(Value::Null, as_one)
+    }
+
+    fn opened(&self, target: &NoticeTarget, host: Kind) {
         let mut state = self.state.lock();
         state.round += 1;
+        // A pin belongs to the dock, and the chat with it waits there while another one is open in the island.
         if !state.is_open {
-            state.is_pinned = false;
+            (state.is_pinned, state.pinned) = (false, None);
+        } else if state.host != Some(host) {
+            let old = state.target.clone().filter(|_| state.is_pinned);
+            state.is_pinned = state.pinned.take().is_some();
+            state.pinned = old;
         }
-        state.is_open = true;
+        (state.is_open, state.host, state.wants_keys) = (true, Some(host), true);
         // Until its page says more: what was typed for another chat is kept there.
         state.is_busy = false;
         state.target = Some(target.clone());
         state.clicked = None;
     }
 
-    /// The round that begins with this closing; `None`: it was closed already.
+    /// The round that begins with this closing; `None`: it was closed already. The chat that is pinned in the dock is open again
+    /// then, without the keyboard.
     fn closed(&self) -> Option<u64> {
         let mut state = self.state.lock();
         if !std::mem::take(&mut state.is_open) {
             return None;
         }
-        (state.is_pinned, state.is_busy, state.has_keys) = (false, false, false);
+        (state.is_pinned, state.is_busy, state.has_keys, state.wants_keys) = (false, false, false, false);
         state.clicked = None;
         state.round += 1;
+        if let Some(pinned) = state.pinned.take() {
+            (state.is_open, state.is_pinned, state.host, state.target) = (true, true, Some(Kind::Dock), Some(pinned));
+        }
         Some(state.round)
     }
 
-    /// What a click on a face asked for is done: from now on the next one is another one after a while.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn clicked(&self, target: &NoticeTarget) {
-        self.state.lock().clicked = Some((target.clone(), Instant::now()));
+    /// What a click on a seat asked for is done: from now on the next one is another one after a while.
+    fn clicked(&self, ask: &Ask) {
+        if let Ask::Seat { key, .. } = ask {
+            self.state.lock().clicked = Some((key.clone(), Instant::now()));
+        }
     }
 
     /// Whether nobody opened it since `round`.
@@ -292,27 +314,38 @@ impl SmallChat {
 
 /// What the page says of itself.
 pub fn says(ctx: &AppContext, says: Says) {
-    let news = {
+    let (is_other, news) = {
         let mut state = ctx.desk.chat.state.lock();
+        // Of a chat before, or on its way while another one was asked for.
+        if says.asked != state.round {
+            return;
+        }
         (state.is_pinned, state.is_busy) = (says.pinned, says.busy);
-        if says.shows.is_some() {
+        let is_other = says.shows.is_some() && says.shows != state.target;
+        if is_other {
             state.target = says.shows;
         }
-        state.news()
+        (is_other, state.news())
     };
     tell_watched(ctx, news);
+    if is_other {
+        ctx.desk.chat_changed();
+    }
 }
 
-/// Hides it. `gives_back`: the program that had the keyboard before gets it again.
+/// Closes it: its page is empty and the keyboard is back at once, the window goes with the shape around it ([`super::lay`]).
+/// `gives_back`: the program that had the keyboard before gets it again. Only when the user closed it: else what they are typing
+/// would go on there.
 pub fn close(ctx: &Arc<AppContext>, gives_back: bool) {
     let Some(round) = ctx.desk.chat.closed() else { return };
     let news = ctx.desk.chat.state.lock().news();
     tell_watched(ctx, news);
     #[cfg(windows)]
-    os::hide(ctx, gives_back);
+    os::give_back(ctx, gives_back);
     #[cfg(not(windows))]
     let _ = gives_back;
     tell(ctx, "window:shown", &json!([false]));
+    ctx.desk.chat_changed();
     let weak = Arc::downgrade(ctx);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(KEPT).await;
@@ -320,6 +353,13 @@ pub fn close(ctx: &Arc<AppContext>, gives_back: bool) {
             super::chat_window::discard(&ctx);
         }
     });
+}
+
+/// Its page or its window is gone: there is nothing to show the pinned chat in either.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn lost(ctx: &Arc<AppContext>) {
+    ctx.desk.chat.state.lock().pinned = None;
+    close(ctx, false);
 }
 
 /// Gives the main window something to open, brings it up and closes the small chat. False when it did not fetch it in time:
@@ -406,29 +446,26 @@ pub fn pin(ctx: &AppContext, agent_ref: &str, on: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open(_ctx: &Arc<AppContext>, _target: &NoticeTarget, _ask: Ask) -> bool {
+fn open(_ctx: &Arc<AppContext>, _target: &NoticeTarget, _ask: &Ask) -> bool {
     false
 }
 
 #[cfg(windows)]
 use os::open;
 #[cfg(windows)]
-pub use os::{drag, follow};
+pub use os::{follow, look_again, run_step};
 
 #[cfg(windows)]
 mod os {
     use tauri::{Manager, WebviewWindow, WindowEvent};
-    use windows::Win32::Foundation::{HWND, POINT, RECT};
-    use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GA_ROOTOWNER, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible,
-        SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+        GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IsWindow, IsWindowVisible, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowPos,
     };
 
-    use super::super::life::Kind;
-    use super::super::service::PARKED;
+    use super::super::lay::Step;
     use super::super::{chat_window, native_win, window};
     use super::*;
 
@@ -449,188 +486,137 @@ mod os {
         handle(window).is_some_and(|hwnd| unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) } == hwnd)
     }
 
-    /// Runs `f` on the UI thread and waits for it, unless this is that thread.
-    fn on_ui(ctx: &AppContext, f: impl FnOnce() + Send + 'static) {
-        let Some(app) = ctx.app() else { return };
-        let (done, wait) = std::sync::mpsc::channel();
-        let run = move || {
-            f();
-            let _ = done.send(());
-        };
-        if app.run_on_main_thread(run).is_ok() {
-            let _ = wait.recv_timeout(Duration::from_secs(5));
-        }
-    }
-
-    fn rect_of(window: HWND) -> Option<Rect> {
-        let mut rect = RECT::default();
-        // SAFETY: a query with a buffer of this function.
-        unsafe { GetWindowRect(window, &mut rect) }.ok()?;
-        let [x, y, right, bottom] = [rect.left, rect.top, rect.right, rect.bottom].map(f64::from);
-        Some(Rect::new(x, y, right - x, bottom - y))
-    }
-
-    /// The size of the small chat as it is now, in DIP. On the UI thread.
-    fn size_of(window: HWND) -> Option<(f64, f64)> {
-        let rect = rect_of(window)?;
-        // SAFETY: a plain query.
-        let scale = f64::from(unsafe { GetDpiForWindow(window) }.max(1)) / 96.0;
-        Some((rect.width / scale, rect.height / scale))
-    }
-
-    /// What of a window on the desktop can be seen: its shape is smaller than the window. On the UI thread.
-    fn panel(kind: Kind) -> Option<Rect> {
-        let window = window::handle(kind)?;
-        // SAFETY: plain queries about our window.
-        let (is_visible, shape) = unsafe {
-            let mut shape = RECT::default();
-            let kind = GetWindowRgnBox(window, &mut shape);
-            (IsWindowVisible(window).as_bool(), (kind.0 > 1).then_some(shape))
-        };
-        let rect = rect_of(window).filter(|_| is_visible)?;
-        Some(match shape {
-            Some(s) => {
-                let [x, y, right, bottom] = [s.left, s.top, s.right, s.bottom].map(f64::from);
-                Rect::new(rect.x + x, rect.y + y, right - x, bottom - y)
-            }
-            None => rect,
-        })
-    }
-
-    fn beside() -> Beside {
-        let mut pointer = POINT::default();
-        // SAFETY: a query with a buffer of this function.
-        let _ = unsafe { GetCursorPos(&mut pointer) };
-        let (x, y) = (f64::from(pointer.x), f64::from(pointer.y));
-        let dock = panel(Kind::Dock).map(|dock| {
-            let is_on = x >= dock.x && x < dock.right() && y >= dock.y && y < dock.bottom();
-            (dock, if is_on { y } else { dock.y + dock.height / 2.0 })
-        });
-        Beside { dock, island: panel(Kind::Island) }
-    }
-
-    /// Puts the window at its place. On the UI thread.
-    fn place(window: HWND, size: (f64, f64), is_parked: bool) {
-        let mut monitors = native_win::sky().monitors;
-        if is_parked {
-            for monitor in &mut monitors {
-                monitor.bounds.x += PARKED;
-                monitor.work_area.x += PARKED;
-            }
-        }
-        let Some(([x, y, width, height], _)) = spot(&monitors, beside(), size) else { return };
-        // SAFETY: the live window, on its thread.
-        unsafe {
-            // First only there: on a screen of another scale Windows makes the window another size.
-            let _ = SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = SetWindowPos(window, Some(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE);
-        }
-    }
-
-    pub(super) fn open(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: Ask) -> bool {
+    pub(super) fn open(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: &Ask) -> bool {
         let at = Instant::now();
         let Some(app) = ctx.app().cloned() else { return false };
         let chat = &ctx.desk.chat;
         let _one = chat.opening.lock();
-        let is_offscreen = ctx.overrides.offscreen;
-        // Who works in the main window reads the chat there.
-        if !is_offscreen && app.get_webview_window(crate::windows::MAIN).is_some_and(|main| is_in_front(&main)) {
-            return false;
-        }
         // SAFETY: a plain query.
         let twice = Duration::from_millis(unsafe { GetDoubleClickTime() }.into());
-        let click = chat.state.lock().click(target, ask, at, twice);
+        let click = chat.state.lock().click(ask, at, twice);
         match click {
             Click::Nothing => return true,
             Click::Close => {
                 close(ctx, true);
-                chat.clicked(target);
+                chat.clicked(ask);
                 return true;
             }
             Click::Open | Click::Change => {}
         }
-        let window = match chat_window::ensure(&app, ctx) {
-            Ok(window) => window,
-            Err(why) => {
-                ctx.crash.warn(&format!("small chat: {why}"));
-                return false;
-            }
-        };
-        let (was_open, was_pinned) = {
-            let state = chat.state.lock();
-            (state.is_open, state.is_open && state.is_pinned)
-        };
-        if click == Click::Open {
-            // SAFETY: a plain query.
-            chat.state.lock().before = unsafe { GetForegroundWindow() }.0 as isize;
+        if !is_for_it(ctx, target) {
+            return false;
         }
-        chat.opened(target);
-        // Before it comes to the front: no key that is meant for the program there reaches what it showed before.
-        tell(ctx, "window:shown", &json!([true]));
-        tell(ctx, "desk:chatOpen", &json!([target]));
-        let (shown, me) = (window.clone(), ctx.clone());
-        on_ui(ctx, move || {
-            let Some(hwnd) = handle(&shown) else { return };
-            if !was_pinned {
-                let size = me.desk.chat.state.lock().size(size_of(hwnd).filter(|_| was_open));
-                place(hwnd, size, is_offscreen);
-            }
-            if is_offscreen {
-                crate::windows::show_without_focus(&shown);
-            } else {
-                let _ = shown.show();
-                let _ = shown.set_focus();
-            }
-        });
-        let news = {
-            let mut state = chat.state.lock();
-            // Nothing off screen ever has the keyboard: there an open one counts as if it had.
-            state.has_keys = is_offscreen || is_in_front(&window);
-            state.news()
-        };
-        tell_watched(ctx, news);
-        if ask == Ask::Face {
-            chat.clicked(target);
+        let main = app.get_webview_window(crate::windows::MAIN).filter(|_| !ctx.overrides.offscreen);
+        let scene = Scene::now(ctx, main.is_some_and(|main| is_in_front(&main)));
+        let Some(host) = host_of(ask, scene) else { return false };
+        // SAFETY: a plain query.
+        let before = unsafe { GetForegroundWindow() };
+        if small_chat(ctx).and_then(|window| handle(&window)) != Some(before) {
+            chat.state.lock().before = before.0 as isize;
         }
+        chat.opened(target, host);
+        // The shape grows at once, also while the window is still being built.
+        ctx.desk.chat_changed();
+        if let Err(why) = chat_window::ensure(&app, ctx) {
+            ctx.crash.warn(&format!("small chat: {why}"));
+            close(ctx, false);
+            return false;
+        }
+        ctx.desk.chat_changed();
+        chat.clicked(ask);
         true
     }
 
-    pub(super) fn hide(ctx: &Arc<AppContext>, gives_back: bool) {
-        let Some(window) = small_chat(ctx) else { return };
+    /// The program that had the keyboard before the chat gets it again.
+    pub(super) fn give_back(ctx: &Arc<AppContext>, gives_back: bool) {
         let before = std::mem::take(&mut ctx.desk.chat.state.lock().before);
-        let gives_back = gives_back && !ctx.overrides.offscreen;
+        let Some(window) = small_chat(ctx).filter(|_| gives_back && !ctx.overrides.offscreen) else { return };
         let Some(app) = ctx.app() else { return };
-        let ctx = ctx.clone();
         let _ = app.run_on_main_thread(move || {
-            let Some(hwnd) = handle(&window) else { return };
             let before = HWND(before as *mut _);
-            // SAFETY: the live window on its thread; another one that is gone answers with an error.
+            // While this one is in front it may say who is next.
+            // SAFETY: queries, and a window that is gone answers with an error.
             unsafe {
-                if let Some(size) = size_of(hwnd) {
-                    ctx.desk.chat.state.lock().size = Some(size);
-                }
-                // While this one is in front it may say who is next.
-                if gives_back && is_in_front(&window) && IsWindow(Some(before)).as_bool() && IsWindowVisible(before).as_bool() {
+                if is_in_front(&window) && IsWindow(Some(before)).as_bool() && IsWindowVisible(before).as_bool() {
                     let _ = SetForegroundWindow(before);
                 }
-                let _ = window.hide();
-                // One that was shown without the keyboard is hidden for the window library already.
-                let _ = ShowWindow(hwnd, SW_HIDE);
             }
         });
     }
 
-    /// The user pulls the window by its head: it stays from now on, also after a click elsewhere.
-    pub fn drag(ctx: &AppContext) {
-        ctx.desk.chat.state.lock().is_pinned = true;
-        if let Some(window) = small_chat(ctx).filter(|_| !ctx.overrides.offscreen) {
-            let _ = window.start_dragging();
+    /// Runs a step of [`super::super::lay`]. On the UI thread.
+    pub fn run_step(ctx: &Arc<AppContext>, step: Step) {
+        let Some(shown) = small_chat(ctx) else { return };
+        let Some(hwnd) = handle(&shown) else { return };
+        let place = |[x, y, width, height]: [i32; 4]| {
+            // SAFETY: the live window, on its thread.
+            unsafe {
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                // First only there: on a screen of another scale Windows makes the window another size.
+                let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | flags);
+                let _ = SetWindowPos(hwnd, None, x, y, width, height, flags);
+            }
+        };
+        match step {
+            Step::Move(rect) => place(rect),
+            Step::Empty => tell(ctx, "window:shown", &json!([false])),
+            Step::Hide => {
+                window::above(None);
+                crate::windows::hide(&shown);
+                // Out of sight with its host it is still open, and nothing in it is read.
+                tell(ctx, "window:shown", &json!([false]));
+            }
+            Step::Show(kind, rect) => {
+                let Some(words) = ctx.desk.chat.words() else { return };
+                place(rect);
+                // Before it comes to the front: no key that is meant for the program there reaches what it showed before.
+                tell(ctx, "window:shown", &json!([true]));
+                tell(ctx, "desk:chatOpen", &json!(words));
+                let wants_keys = std::mem::take(&mut ctx.desk.chat.state.lock().wants_keys);
+                let takes_keys = wants_keys && !ctx.overrides.offscreen;
+                native_win::plain(hwnd);
+                if takes_keys {
+                    // The window library gives the keyboard only to a window that it showed itself.
+                    let _ = shown.show();
+                } else {
+                    crate::windows::show_without_focus(&shown);
+                }
+                // It is a program one can switch to, and the system gives those a button every time they show.
+                let _ = shown.set_skip_taskbar(true);
+                window::above(Some((kind, hwnd)));
+                if takes_keys {
+                    let _ = shown.set_focus();
+                }
+                let news = {
+                    let mut state = ctx.desk.chat.state.lock();
+                    // Nothing off screen ever has the keyboard: there an open one counts as if it had.
+                    state.has_keys = ctx.overrides.offscreen || is_in_front(&shown);
+                    state.news()
+                };
+                tell_watched(ctx, news);
+            }
         }
     }
 
-    /// Follows the window from its beginning: Alt+F4 only hides it, and a click elsewhere too as long as nothing holds it.
+    /// Whether the user went elsewhere. A menu of the dock has the keyboard for its time, and is part of the same shape.
+    pub fn look_again(ctx: &Arc<AppContext>) {
+        let weak = Arc::downgrade(ctx);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SETTLES).await;
+            let Some(ctx) = weak.upgrade() else { return };
+            // SAFETY: a plain query.
+            let is_desk = native_win::is_desk(unsafe { GetForegroundWindow() });
+            // A dialog of it is no click elsewhere.
+            let is_here = is_desk || small_chat(&ctx).is_some_and(|me| is_in_front(&me));
+            if ctx.desk.chat.state.lock().goes() && !is_here {
+                close(&ctx, false);
+            }
+        });
+    }
+
+    /// Follows the window from its beginning: Alt+F4 only closes the chat, and a click elsewhere too as long as nothing holds it.
     pub fn follow(window: &WebviewWindow, ctx: &Arc<AppContext>) {
-        let (weak, me) = (Arc::downgrade(ctx), window.clone());
+        let weak = Arc::downgrade(ctx);
         window.on_window_event(move |event| {
             let Some(ctx) = weak.upgrade() else { return };
             match event {
@@ -646,21 +632,13 @@ mod os {
                     };
                     tell_watched(&ctx, news);
                     if !has_keys {
-                        let (weak, me) = (weak.clone(), me.clone());
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(SETTLES).await;
-                            let Some(ctx) = weak.upgrade() else { return };
-                            // A dialog of it is no click elsewhere.
-                            if ctx.desk.chat.state.lock().goes() && !is_in_front(&me) {
-                                close(&ctx, false);
-                            }
-                        });
+                        look_again(&ctx);
                     }
                 }
                 WindowEvent::Destroyed => {
-                    let _ = ctx.desk.chat.closed();
-                    let news = ctx.desk.chat.state.lock().news();
-                    tell_watched(&ctx, news);
+                    native_win::forget_chat();
+                    lost(&ctx);
+                    ctx.desk.chat_changed();
                 }
                 _ => {}
             }
@@ -685,41 +663,62 @@ mod tests {
         (dir, ctx)
     }
 
+    fn seat(key: &str, is_open: bool) -> Ask {
+        Ask::Seat { key: key.into(), is_open }
+    }
+
+    /// Who asks, and what is on the screen: the dock grows only for whoever works on the desktop, except for a click on it.
+    #[test]
+    fn a_chat_opens_out_of_what_was_clicked() {
+        let scene = |main, dock, island| Scene { is_main_in_front: main, has_dock: dock, has_island: island };
+        for (ask, main, dock, island, host) in [
+            (seat("a", false), true, true, true, Some(Kind::Dock)),
+            (Ask::Dock, true, true, true, Some(Kind::Dock)),
+            (Ask::Island, false, true, true, Some(Kind::Island)),
+            // The island went in the meantime: the dock, or the main window.
+            (Ask::Island, false, true, false, Some(Kind::Dock)),
+            (Ask::Island, false, false, false, None),
+            (Ask::Island, true, true, true, None),
+            (Ask::Show, true, true, true, None),
+            (Ask::Show, false, true, true, Some(Kind::Dock)),
+            (Ask::Show, false, false, true, Some(Kind::Island)),
+            (Ask::Show, false, false, false, None),
+        ] {
+            assert_eq!(host_of(&ask, scene(main, dock, island)), host, "{ask:?} {main} {dock} {island}");
+        }
+    }
+
     #[test]
     fn a_second_click_on_a_face_closes_it_and_another_face_changes_it() {
         let chat = SmallChat::default();
-        let click = |target: &NoticeTarget| chat.state.lock().click(target, Ask::Face, Instant::now(), TWICE);
-        assert_eq!(click(&thread("a")), Click::Open);
-        chat.opened(&thread("a"));
-        chat.state.lock().has_keys = true;
-        assert_eq!(click(&thread("a")), Click::Close);
-        assert_eq!(click(&thread("b")), Click::Change);
-        assert_eq!(click(&new_chat(None)), Click::Change);
-        // Behind another program (a pinned one) it comes to the front.
-        chat.state.lock().has_keys = false;
-        assert_eq!(click(&thread("a")), Click::Change);
+        let click = |key: &str, is_open| chat.state.lock().click(&seat(key, is_open), Instant::now(), TWICE);
+        assert_eq!(click("a", false), Click::Open);
+        chat.opened(&thread("a"), Kind::Dock);
+        // Also when another program has the keyboard: the face is lit, and what is lit goes out.
+        assert_eq!(click("a", true), Click::Close);
+        assert_eq!(click("b", false), Click::Change);
+        assert_eq!(chat.state.lock().click(&Ask::Dock, Instant::now(), TWICE), Click::Change);
         chat.closed();
-        assert_eq!(click(&thread("a")), Click::Open);
+        assert_eq!(click("a", true), Click::Open, "the dock did not hear yet that it is closed");
     }
 
     #[test]
     fn a_double_click_on_a_face_is_one_click() {
         let chat = SmallChat::default();
-        let face = |target: &NoticeTarget, after: u64| {
+        let face = |key: &str, is_open, after: u64| {
             let at =
                 chat.state.lock().clicked.as_ref().map_or_else(Instant::now, |(_, done)| *done + Duration::from_millis(after));
-            chat.state.lock().click(target, Ask::Face, at, TWICE)
+            chat.state.lock().click(&seat(key, is_open), at, TWICE)
         };
-        chat.opened(&thread("a"));
-        chat.state.lock().has_keys = true;
-        chat.clicked(&thread("a"));
-        assert_eq!(face(&thread("a"), 200), Click::Nothing, "it opened a moment ago");
-        assert_eq!(face(&thread("b"), 200), Click::Change, "another face is another click");
-        assert_eq!(face(&thread("a"), 600), Click::Close);
+        chat.opened(&thread("a"), Kind::Dock);
+        chat.clicked(&seat("a", false));
+        assert_eq!(face("a", true, 200), Click::Nothing, "it opened a moment ago");
+        assert_eq!(face("b", false, 200), Click::Change, "another face is another click");
+        assert_eq!(face("a", true, 600), Click::Close);
         chat.closed();
-        chat.clicked(&thread("a"));
-        assert_eq!(face(&thread("a"), 200), Click::Nothing, "it closed a moment ago");
-        assert_eq!(face(&thread("a"), 600), Click::Open);
+        chat.clicked(&seat("a", true));
+        assert_eq!(face("a", false, 200), Click::Nothing, "it closed a moment ago");
+        assert_eq!(face("a", false, 600), Click::Open);
     }
 
     /// A click that came while the first one still built the window is the second one of two.
@@ -727,46 +726,54 @@ mod tests {
     fn a_click_during_the_building_of_the_window_does_not_close_it() {
         let chat = SmallChat::default();
         let at = Instant::now();
-        chat.opened(&thread("a"));
-        chat.state.lock().has_keys = true;
-        chat.clicked(&thread("a"));
-        assert_eq!(chat.state.lock().click(&thread("a"), Ask::Face, at, Duration::ZERO), Click::Nothing);
+        chat.opened(&thread("a"), Kind::Dock);
+        chat.clicked(&seat("a", false));
+        assert_eq!(chat.state.lock().click(&seat("a", true), at, Duration::ZERO), Click::Nothing);
     }
 
     #[test]
     fn who_says_that_something_waits_never_closes_it() {
         let chat = SmallChat::default();
-        chat.opened(&thread("a"));
-        chat.state.lock().has_keys = true;
-        let show = || chat.state.lock().click(&thread("a"), Ask::Show, Instant::now(), TWICE);
+        chat.opened(&thread("a"), Kind::Dock);
+        let show = || chat.state.lock().click(&Ask::Show, Instant::now(), TWICE);
         assert_eq!(show(), Click::Change);
         chat.closed();
-        chat.clicked(&thread("a"));
+        chat.clicked(&seat("a", true));
         assert_eq!(show(), Click::Open, "also right after a click on the face closed it");
     }
 
     #[test]
-    fn it_keeps_the_size_the_user_gave_it() {
-        let mut state = State::default();
-        assert_eq!(state.size(None), SIZE);
-        state.size = Some((400.0, 600.0));
-        assert_eq!(state.size(None), (400.0, 600.0), "of the last time");
-        assert_eq!(state.size(Some((500.0, 700.0))), (500.0, 700.0), "made larger while it is open");
-    }
-
-    #[test]
-    fn an_empty_chat_with_an_agent_is_the_same_in_any_project() {
-        let mine = NoticeTarget::NewChat { agent_ref: Some("user:a".into()), project_id: Some("p".into()) };
-        assert!(is_same(&mine, &new_chat(Some("user:a"))));
-        assert!(!is_same(&mine, &new_chat(Some("user:b"))) && !is_same(&mine, &new_chat(None)) && !is_same(&mine, &thread("a")));
+    fn whoever_draws_the_shape_hears_what_is_open_and_the_page_where_it_lies() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        assert_eq!((chat.now(), chat.told()), (None, Value::Null));
+        chat.opened(&thread("a"), Kind::Dock);
+        let first = chat.now().unwrap();
+        assert_eq!((first.host, &first.target), (Kind::Dock, &thread("a")));
+        chat.state.lock().is_pinned = true;
+        let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true, "asked": first.asked });
+        assert_eq!(chat.told(), told);
+        chat.closed();
+        chat.opened(&thread("a"), Kind::Island);
+        let next = chat.now().unwrap();
+        assert!(next.host == Kind::Island && next.asked > first.asked, "asked for once more");
+        assert_eq!((&chat.told()["at"], &chat.told()["pinned"]), (&json!("island"), &json!(false)));
+        // The first message made a chat of the empty one: the same opening.
+        says(&ctx, Says { shows: Some(thread("b")), asked: next.asked, ..Says::default() });
+        assert_eq!(chat.now(), Some(OpenChat { target: thread("b"), ..next }));
+        chat.closed();
+        assert_eq!(chat.now(), None);
     }
 
     #[test]
     fn a_click_elsewhere_closes_it_unless_something_would_be_lost() {
         let (_dir, ctx) = context(json!({ "projects": [] }));
         let goes = |pinned, busy| {
-            ctx.desk.chat.opened(&thread("a"));
-            says(&ctx, Says { shows: None, pinned, busy });
+            ctx.desk.chat.opened(&thread("a"), Kind::Dock);
+            let asked = ctx.desk.chat.now().unwrap().asked;
+            says(&ctx, Says { shows: None, asked, pinned, busy });
+            // It is on the screen now.
+            ctx.desk.chat.state.lock().wants_keys = false;
             ctx.desk.chat.state.lock().goes()
         };
         assert!(goes(false, false));
@@ -779,26 +786,105 @@ mod tests {
         assert!(!ctx.desk.chat.state.lock().goes(), "closed already");
     }
 
+    /// The first time its window is built, which takes far longer than a menu of the dock is closed for.
+    #[cfg(windows)]
     #[test]
-    fn the_pin_goes_with_the_window_and_stays_for_another_chat() {
+    fn a_chat_that_was_asked_for_does_not_close_before_it_shows() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let look = || {
+            look_again(&ctx);
+            std::thread::sleep(Duration::from_millis(400));
+            ctx.desk.chat.now().is_some()
+        };
+        ctx.desk.chat.opened(&new_chat(None), Kind::Dock);
+        assert!(look(), "the menu it was picked from closed a moment ago");
+        ctx.desk.chat.state.lock().wants_keys = false;
+        assert!(!look(), "shown, and the user is elsewhere");
+    }
+
+    /// What the page says crosses the click on another face: the light would go back to the face before.
+    #[test]
+    fn what_is_said_of_the_chat_before_counts_no_more() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        chat.opened(&thread("a"), Kind::Dock);
+        let of_a = Says { shows: Some(thread("a")), asked: chat.now().unwrap().asked, pinned: true, busy: true };
+        chat.opened(&thread("b"), Kind::Dock);
+        says(&ctx, of_a.clone());
+        let now = chat.now().unwrap();
+        assert_eq!((&now.target, chat.told()["pinned"].clone()), (&thread("b"), json!(false)));
+        assert!(!chat.state.lock().is_busy);
+        says(&ctx, Says { shows: Some(thread("b")), asked: now.asked, ..of_a });
+        assert!(chat.state.lock().is_busy && chat.told()["pinned"] == true);
+    }
+
+    #[test]
+    fn a_dock_that_says_goodbye_gets_no_chat() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let host = || host_of(&Ask::Show, Scene::now(&ctx, false));
+        ctx.desk.window_is(Kind::Dock, true);
+        assert_eq!(host(), Some(Kind::Dock));
+        ctx.desk.store.set(&json!({ "dock": { "on": false } })).unwrap();
+        assert_eq!(host(), None, "the main window shows it");
+        ctx.desk.window_is(Kind::Island, true);
+        assert_eq!(host(), Some(Kind::Island));
+        ctx.desk.store.set(&json!({ "island": { "on": false } })).unwrap();
+        assert_eq!(host(), None);
+    }
+
+    #[test]
+    fn a_pin_stays_for_another_chat_of_the_dock_and_ends_with_the_closing() {
         let chat = SmallChat::default();
-        chat.opened(&thread("a"));
+        chat.opened(&thread("a"), Kind::Dock);
         chat.state.lock().is_pinned = true;
-        chat.opened(&thread("b"));
+        chat.opened(&thread("b"), Kind::Dock);
         assert!(chat.state.lock().is_pinned);
         chat.closed();
-        chat.opened(&thread("b"));
+        assert_eq!(chat.now(), None);
+        chat.opened(&thread("b"), Kind::Dock);
         assert!(!chat.state.lock().is_pinned);
+    }
+
+    /// Nobody may close what the user pinned: the island only borrows the window.
+    #[test]
+    fn a_pinned_chat_is_back_in_the_dock_when_the_one_on_the_island_is_closed() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        let open = || chat.now().map(|open| (open.host, open.target));
+        let pinned = || {
+            chat.opened(&thread("a"), Kind::Dock);
+            chat.state.lock().is_pinned = true;
+            chat.opened(&thread("b"), Kind::Island);
+            assert!(!chat.state.lock().is_pinned, "the island has no pin");
+            assert_eq!(open(), Some((Kind::Island, thread("b"))));
+        };
+        pinned();
+        chat.opened(&thread("c"), Kind::Island);
+        let round = chat.closed().unwrap();
+        assert_eq!(open(), Some((Kind::Dock, thread("a"))));
+        assert!(chat.state.lock().is_pinned && !chat.state.lock().wants_keys && !chat.is_spent(round));
+        chat.closed();
+        assert_eq!(open(), None, "closed itself it stays closed");
+        // A click on another face shows that one in the pinned window.
+        pinned();
+        chat.opened(&thread("c"), Kind::Dock);
+        assert!(chat.state.lock().is_pinned);
+        chat.closed();
+        assert_eq!(open(), None);
+        // Without its window there is nothing to come back in.
+        pinned();
+        lost(&ctx);
+        assert_eq!(open(), None);
     }
 
     #[test]
     fn a_closed_one_is_spent_only_when_nobody_opened_it_since() {
         let chat = SmallChat::default();
         assert_eq!(chat.closed(), None, "nothing to close");
-        chat.opened(&thread("a"));
+        chat.opened(&thread("a"), Kind::Dock);
         let round = chat.closed().unwrap();
         assert!(chat.is_spent(round));
-        chat.opened(&thread("a"));
+        chat.opened(&thread("a"), Kind::Dock);
         assert!(!chat.is_spent(round), "it is open");
         chat.closed();
         assert!(!chat.is_spent(round), "its time begins anew");
@@ -807,7 +893,7 @@ mod tests {
     #[test]
     fn the_main_window_hears_once_which_chat_is_in_front_of_the_user() {
         let chat = SmallChat::default();
-        chat.opened(&thread("a"));
+        chat.opened(&thread("a"), Kind::Dock);
         let news = |has_keys: bool| {
             let mut state = chat.state.lock();
             state.has_keys = has_keys;
@@ -816,7 +902,7 @@ mod tests {
         assert_eq!(news(true), Some(Some("a".into())));
         assert_eq!(news(true), None);
         assert_eq!(news(false), Some(None), "another program is in front");
-        chat.opened(&new_chat(Some("user:a")));
+        chat.opened(&new_chat(Some("user:a")), Kind::Dock);
         assert_eq!(news(true), None, "an empty chat is no chat");
     }
 
@@ -864,49 +950,10 @@ mod tests {
         }
     }
 
-    fn screens() -> Vec<Monitor> {
-        let screen = |name: &str, bounds: [f64; 4], work: [f64; 4], scale| Monitor {
-            name: name.into(),
-            bounds: Rect::new(bounds[0], bounds[1], bounds[2], bounds[3]),
-            work_area: Rect::new(work[0], work[1], work[2], work[3]),
-            scale,
-            primary: name == "A",
-        };
-        vec![
-            screen("B", [-2560.0, 0.0, 2560.0, 1440.0], [-2560.0, 0.0, 2560.0, 1392.0], 1.25),
-            screen("A", [0.0, 0.0, 1920.0, 1080.0], [0.0, 0.0, 1920.0, 1032.0], 1.0),
-        ]
-    }
-    fn at(beside: Beside, size: (f64, f64)) -> [i32; 4] {
-        spot(&screens(), beside, size).unwrap().0
-    }
-
-    #[test]
-    fn it_stands_beside_the_dock_at_the_face_and_whole_on_the_screen() {
-        let right = Rect::new(1864.0, 378.0, 56.0, 276.0);
-        let beside = |dock, y| Beside { dock: Some((dock, y)), island: Some(Rect::new(900.0, 8.0, 120.0, 32.0)) };
-        assert_eq!(at(beside(right, 500.0), SIZE), [1472, 220, 380, 560]);
-        assert_eq!(at(beside(right, 990.0), SIZE), [1472, 460, 380, 560], "12 px over the taskbar");
-        let left = Rect::new(0.0, 0.0, 56.0, 276.0);
-        assert_eq!(at(beside(left, 20.0), SIZE), [68, 12, 380, 560]);
-        // The other screen has another scale.
-        let other = Rect::new(-2560.0, 600.0, 70.0, 200.0);
-        assert_eq!(at(beside(other, 700.0), SIZE), [-2475, 350, 475, 700]);
-    }
-
-    #[test]
-    fn without_the_dock_it_stands_under_the_island_and_never_higher_than_the_screen() {
-        let island = Some(Rect::new(900.0, 8.0, 120.0, 32.0));
-        assert_eq!(at(Beside { dock: None, island }, SIZE), [770, 52, 380, 560]);
-        assert_eq!(at(Beside::default(), SIZE), [770, 12, 380, 560]);
-        assert_eq!(at(Beside::default(), (380.0, 3000.0)), [770, 12, 380, 1008]);
-        assert!(spot(&[], Beside::default(), SIZE).is_none());
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn what_is_handed_over_is_fetched_once_and_closes_the_small_chat() {
         let (_dir, ctx) = context(json!({ "projects": [] }));
-        ctx.desk.chat.opened(&thread("a"));
+        ctx.desk.chat.opened(&thread("a"), Kind::Dock);
         let what = json!({ "kind": "thread", "threadId": "a", "unsent": { "text": "half a word" } });
         let (asked, handed) = (ctx.clone(), what.clone());
         let asking = tokio::spawn(async move { open_in_main(&asked, handed).await });
@@ -925,7 +972,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_main_window_that_does_not_answer_leaves_the_text_where_it_is() {
         let (_dir, ctx) = context(json!({ "projects": [] }));
-        ctx.desk.chat.opened(&thread("a"));
+        ctx.desk.chat.opened(&thread("a"), Kind::Dock);
         assert!(!open_in_main(&ctx, json!({ "kind": "newAgent" })).await);
         assert!(ctx.desk.chat.state.lock().is_open);
         assert!(take_handover(&ctx).is_empty(), "it would open twice later");

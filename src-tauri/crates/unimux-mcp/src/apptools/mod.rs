@@ -54,6 +54,9 @@ pub enum Gate {
     Confirm,
     /// A change the user always allows first (writes to a server, data-changing queries, schedules).
     AlwaysConfirm,
+    /// Something on a program of this computer: blocked while paused, and it ends with its call, so nothing happens after a
+    /// stop. The control asks the user itself, whatever the settings say; its steps are its record.
+    Control,
 }
 
 /// The kind of an action field (its zod check and JSON Schema type, see [`schema`]).
@@ -119,7 +122,7 @@ pub struct AppCall {
     pub action: String,
     /// The checked arguments (`action` included; strings trimmed where the field says so).
     pub args: Value,
-    /// Reads: the client's cancellation. Changes: never fired (an allowed change finishes even when the client gave up).
+    /// Reads and the control of programs: the client's cancellation. Changes: never fired (an allowed change finishes even when the client gave up).
     pub cancel: CancellationToken,
     /// The call's progress reporter, when the client asked for progress (long actions may report their own steps).
     pub progress: Option<Progress>,
@@ -182,6 +185,8 @@ pub struct ConfirmText {
     pub prompt: Option<String>,
     /// The checked arguments of the call: the dialog lists every one, also what the question leaves out or cuts. Null: none.
     pub input: Value,
+    /// The `text` of `input` would be typed into a program: a chat shows all of it in the question and keeps it masked and cut.
+    pub is_typed: bool,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -218,6 +223,7 @@ impl ConfirmText {
             diff: None,
             prompt: None,
             input: Value::Null,
+            is_typed: false,
             pinned: Value::Null,
             asked_by_run: false,
             about: None,
@@ -359,7 +365,7 @@ pub fn asks(gate: Gate, state: &Value) -> bool {
     match gate {
         Gate::AlwaysConfirm => true,
         Gate::Confirm => confirm_on(state),
-        Gate::Read | Gate::Write => false,
+        Gate::Read | Gate::Write | Gate::Control => false,
     }
 }
 
@@ -683,7 +689,7 @@ impl AppTools {
         let target = target_of(&state, &cell, def, &call.args);
         call.owed.store(owed, Ordering::SeqCst);
         let is_thread = cell.starts_with(THREAD_ACTOR_PREFIX);
-        if gate == Gate::Read {
+        if matches!(gate, Gate::Read | Gate::Control) {
             call.cancel = ctx.cancel.clone();
             if is_thread {
                 call.gone = ctx.cancel.clone();

@@ -33,7 +33,7 @@ function pill(view: IslandView): HTMLElement {
   const { title, word, count, state, unread, kind, menu } = view;
   // Without words it is ours: the mark of unimux says whose faces they are.
   const parts = some(
-    (!title || kind === 'rest') && own(),
+    (!title || kind === 'rest' || kind === 'control') && own(),
     view.faces.length > 0 && faces(view, 24),
     title && el('span', word ? 'title' : 'title is-whole', title),
     word && el('span', 'word quiet', word),
@@ -44,7 +44,15 @@ function pill(view: IslandView): HTMLElement {
   const node = button('pill', label, () => tell({ what: 'open' }), ...parts);
   node.setAttribute('data-testid', 'desk-pill');
   // A line of its own, of a switch: as wide as it needs.
-  node.classList.toggle('is-notice', kind === 'rest' && title !== '');
+  node.classList.toggle('is-notice', kind === 'control' || kind === 'rest' && title !== '');
+  if (kind === 'control') {
+    node.setAttribute('data-testid', 'control-pill');
+    if (!view.stop) return node;
+    const { label: stop, key } = view.stop;
+    const end = button('stop', key ? `${stop} (${key})` : stop, () => tell({ what: 'stop' }), ...some(el('strong', '', stop), key && el('span', 'quiet', key)));
+    end.setAttribute('data-testid', 'control-stop');
+    return el('div', 'with-stop', node, end);
+  }
   if (!menu) return node;
   // At rest the button lies between the logo and the face, so nothing moves when it comes.
   return el('div', kind === 'rest' ? 'with-more is-rest' : 'with-more', node, more(menu));
@@ -116,8 +124,21 @@ let hasMoved = false;
 /** The system says that the pointer comes when the panel appears under it: that soon after a change nobody moved it. */
 const SETTLED_MS = 500;
 
+/** Rust hears that `v` is on the screen: its buttons count from then on. */
+const isOnScreen = (v: number): void => { requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v }))); };
+
 listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
+  const { width, height, x, y } = box;
+  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
+  // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.
+  document.body.classList.toggle('has-chat', view.chat === true);
+  if (view.chat) {
+    [drawn, node] = [view.v, undefined];
+    root.replaceChildren(...some(view.kind === 'control' && pill(view)));
+    isOnScreen(view.v);
+    return;
+  }
   // The same view on another outline: what lies under the pointer stays what it is.
   if (view.v !== drawn || !node) {
     drawn = view.v;
@@ -126,14 +147,11 @@ listen<IslandView>('desk:island', (view, { box }) => {
     root.replaceChildren(node);
   }
   changedAt = performance.now();
-  const { width, height, x, y } = box;
-  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
   const needs = node.getBoundingClientRect();
   const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
   // Its buttons count from the moment the user can see all of it.
-  const { v } = view;
-  if (size.width <= width && size.height <= height) requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v })));
+  if (size.width <= width && size.height <= height) isOnScreen(view.v);
 });
 root.addEventListener('contextmenu', () => tell({ what: 'menu' }));
 

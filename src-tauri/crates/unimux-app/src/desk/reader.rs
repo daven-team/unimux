@@ -15,7 +15,7 @@ use windows::core::{BSTR, Error, IUnknown, Result, implement};
 use windows_core::IUnknownImpl;
 
 use super::life::Kind;
-use super::view::{ButtonKind, CardState, DockView, IslandKind, IslandView, Seat};
+use super::view::{ButtonKind, CardState, DockView, IslandKind, IslandView, NEW, Seat};
 
 /// One line of what a window says. With a `word` it is a button, and that is what the page says at a click.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,9 +34,14 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
     match kind {
         Kind::Dock => {
             let Ok(view) = serde_json::from_value::<DockView>(view.clone()) else { return all };
+            // Which chat is open only shows by the light under its face.
+            let open = |key: &str, label: &str| match &view.labels.open {
+                Some(open) if view.open.as_deref() == Some(key) => format!("{label}, {open}"),
+                _ => label.to_string(),
+            };
             let seat = |seat: &Seat| Part {
                 menu: Some(json!({ "what": "menu", "key": seat.key })),
-                ..button(&seat.label, json!({ "what": "open", "key": seat.key }))
+                ..button(&open(&seat.key, &seat.label), json!({ "what": "open", "key": seat.key }))
             };
             // Behind the edge it is only out of sight: there is no pointer here that could bring it back.
             if let Some(note) = &view.note {
@@ -48,15 +53,19 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
             }
             all.extend(view.seats.iter().map(seat));
             if view.more > 0 {
-                let name = view.labels.more.unwrap_or_else(|| format!("+{}", view.more));
+                let name = view.labels.more.clone().unwrap_or_else(|| format!("+{}", view.more));
                 all.push(button(&name, json!({ "what": "more" })));
             }
             all.extend(view.terminals.iter().map(|t| button(&t.label, json!({ "what": "terminals" }))));
-            all.push(button(&view.labels.plus, json!({ "what": "new" })));
+            all.push(button(&open(NEW, &view.labels.plus), json!({ "what": "new" })));
             all.push(button(&view.labels.menu, json!({ "what": "menu" })));
         }
         Kind::Island => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
+            // The window of the chat says itself what is in it; who uses a program stands above it.
+            if view.chat && view.kind != IslandKind::Control {
+                return all;
+            }
             let words =
                 if view.open { [Some(view.title), view.place, view.count] } else { [Some(view.title), view.word, view.count] };
             let title = words.into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
@@ -66,6 +75,10 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
                     all.push(button(&title, json!({ "what": "open" })));
                 }
                 all.extend(view.menu.map(|menu| button(&menu, json!({ "what": "menu" }))));
+                all.extend(view.stop.map(|stop| {
+                    let label = stop.key.map_or(stop.label.clone(), |key| format!("{} ({key})", stop.label));
+                    button(&label, json!({ "what": "stop" }))
+                }));
                 return all;
             }
             // An answer opens unimux wherever it is clicked.
@@ -330,6 +343,8 @@ mod tests {
         assert_eq!(names(&parts(Kind::Dock, &views["peek"])), peek);
         assert_eq!(names(&parts(Kind::Dock, &views["first"]))[..2], ["Twoi agenci są też tutaj", "Ukryj dok"]);
         assert_eq!(names(&parts(Kind::Dock, &views["hidden"])), ["Dok jest ukryty. Pokażesz go w menu Widok."]);
+        let open = ["Claude Code", "Recenzent czeka na Ciebie, Czat jest otwarty", "Nowy czat", "Więcej"];
+        assert_eq!(names(&parts(Kind::Dock, &views["open"])), open);
     }
 
     #[test]
@@ -351,6 +366,13 @@ mod tests {
         let agents = ["Pracuje", "Claude Code: Eksport raportu", "Codex: Testy koszyka", "i jeszcze 3", "Więcej"];
         assert_eq!(names(&parts(Kind::Island, &views["agents"])), agents);
         assert!(parts(Kind::Island, &views["rest"]).is_empty());
+        assert!(parts(Kind::Island, &views["chat"]).is_empty(), "the window of the chat says what is in it");
+        let control = parts(Kind::Island, &views["control"]);
+        assert_eq!(names(&control), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
+        // The way to stop it is there above a chat too.
+        let mut above = views["control"].clone();
+        above["chat"] = json!(true);
+        assert_eq!(names(&parts(Kind::Island, &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
         let touched = parts(Kind::Island, &views["touched"]);
         assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
         assert_eq!(names(&parts(Kind::Island, &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);

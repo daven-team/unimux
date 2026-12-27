@@ -18,12 +18,13 @@ const host = (window as { chrome?: { webview?: Host } }).chrome?.webview;
 /** Says one of the words of the page (`DockWord`, `IslandWord`). */
 export const say = <Word>(word: Word): void => host?.postMessage(word);
 
-/** Draws every view Rust sends, on its outline. */
-export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, post: DeskPost<View>) => void): void {
+/** Draws every view Rust sends, on its outline. `before`: what the outline needs before it takes its new path. */
+export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, post: DeskPost<View>) => void, before?: (post: DeskPost<View>, view: View) => void): void {
   const outline = document.querySelector('#shape path')!;
   host?.addEventListener('message', ({ data }) => {
     const post = data as DeskPost<View>;
     if (post.event !== event || !post.view) return;
+    before?.(post, post.view);
     outline.setAttribute('d', post.path);
     draw(post.view, post);
   });

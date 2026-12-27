@@ -15,7 +15,7 @@ pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
         // The form that opens is the question.
         Pass::AsksItself if own.tool == "mcpServers" && own.args["action"] == "requestAdd" => return true,
         Pass::AsksItself | Pass::MayAsk => gate_of(bridge, thread, own).await,
-        Pass::Open | Pass::OwnProject | Pass::Harmless => None,
+        Pass::Open | Pass::OwnProject | Pass::Harmless | Pass::Control => None,
     };
     gate.is_some_and(|gate| asks(gate, &bridge.state()))
 }

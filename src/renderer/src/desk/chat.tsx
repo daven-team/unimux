@@ -1,7 +1,7 @@
 /** The small chat on the desktop: the conversation of the main window without the app around it. It raises no alerts and keeps
  *  its own drafts (agent/draftsPlace.ts); only the main window says which pictures of the drafts stay (agent/chatBoot.ts). */
 import { createRoot } from 'react-dom/client';
-import type { DeskChatState, DeskChatTarget } from '../../../shared/desk';
+import type { DeskChatOpen, DeskChatState } from '../../../shared/desk';
 import { watchSpinners } from '../../../shared/spinSync';
 import '../agent/chatPort';
 import '../theme/tokens.css';
@@ -27,7 +27,7 @@ import { TooltipHost } from '../ui/Tooltip';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { keepAnswers } from './smallAnswers';
 import { SmallChat } from './SmallChatView';
-import { keepStateReadOnly, sayAnew, sayNow, setPinned, show, takeState, useSmallChat } from './smallChat';
+import { keepStateReadOnly, sayAnew, sayNow, showOpened, takeState, useSmallChat } from './smallChat';
 import './smallChatHost';
 import './chat.css';
 
@@ -52,18 +52,16 @@ const take = (state: DeskChatState): Promise<void> => {
   return taking;
 };
 
-function open(target: DeskChatTarget): void {
+function open(asked: DeskChatOpen): void {
   holdAnswers(HOLD_MS);
   closeMenu();
-  show(target);
-  sayAnew();
+  showOpened(asked);
   requestAnimationFrame(focusComposer);
 }
 
 function close(): void {
   // The window has the keyboard again before this page hears what it opens with: until then nothing counts.
   holdAnswers(Infinity);
-  setPinned(false);
   closeMenu();
   flushComposerDrafts();
   sayAnew();
@@ -85,13 +83,14 @@ function onEscape(e: KeyboardEvent): void {
 
 async function start(): Promise<void> {
   // An event that comes during the first read is newer than its answer, and opens only once everything here listens.
-  let wanted: DeskChatTarget | null = null;
+  let wanted: DeskChatOpen | null = null;
   let isRead = false;
   window.mc.on('desk:chatState', (state) => void take(state));
-  window.mc.on('desk:chatOpen', (target) => {
-    wanted = target;
+  window.mc.on('desk:chatOpen', (target, at, pinned, asked) => {
+    const opened = { target, at, pinned, asked };
+    wanted = opened;
     holdAnswers(Infinity);
-    if (isRead) void taking.catch(() => undefined).then(() => open(target));
+    if (isRead) void taking.catch(() => undefined).then(() => open(opened));
   });
   onWindowShown((isShown) => {
     watchShown();
@@ -101,7 +100,7 @@ async function start(): Promise<void> {
   document.addEventListener('keydown', onEscape);
   void startChatWire();
   void initProviderLimits();
-  const [state, target] = await Promise.all([window.mc.desk.chatState(), window.mc.desk.chatTarget(), initThreadIndex().catch(() => undefined)]);
+  const [state, before] = await Promise.all([window.mc.desk.chatState(), window.mc.desk.chatTarget(), initThreadIndex().catch(() => undefined)]);
   keepAnswers();
   await take(state);
   useAgentUi.subscribe(({ visibleThreadId }, before) => { if (visibleThreadId !== before.visibleThreadId) watchShown(); });
@@ -113,7 +112,7 @@ async function start(): Promise<void> {
     window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   }
   isRead = true;
-  open(wanted ?? target ?? { kind: 'newChat' });
+  open(wanted ?? before ?? { target: { kind: 'newChat' }, at: 'dock', pinned: false, asked: 0 });
 }
 
 createRoot(document.getElementById('root')!).render(

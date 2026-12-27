@@ -39,6 +39,7 @@ pub mod testing;
 pub mod thread;
 pub mod thread_rules;
 pub mod trust;
+pub mod typed;
 pub mod usage_feed;
 pub mod wire;
 

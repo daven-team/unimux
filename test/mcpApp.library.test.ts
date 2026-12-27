@@ -226,9 +226,9 @@ describe('library', () => {
     await expect(send({ itemId: 's1', cellId: 'c2' })).rejects.toThrow('queue of the cell is full');
   });
 
-  it('send to a thread is a queued message, a refusal reaches the agent', async () => {
+  it('send to a thread is a queued message of the agent, a refusal reaches it', async () => {
     expect(await send({ itemId: 's1', threadId: 't1' })).toEqual({ queued: true, itemId: 's1', threadId: 't1' });
-    expect(chatSend).toHaveBeenCalledWith('t1', { text: 'Review the diff.\nBe strict.', attachments: [] }, 'queue');
+    expect(chatSend).toHaveBeenCalledWith('t1', { text: 'Review the diff.\nBe strict.', attachments: [] }, 'queue', true);
     chatSend.mockResolvedValue({ ok: false, code: 'unknownThread', message: 'no such thread' });
     await expect(send({ itemId: 's1', threadId: 't9' })).rejects.toThrow('no such thread');
     chatSend.mockResolvedValue({ ok: false, code: 'busy' });

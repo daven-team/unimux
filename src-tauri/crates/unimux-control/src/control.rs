@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -13,10 +12,10 @@ use parking_lot::Mutex;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::helper::{Asked as Wanted, Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
+use crate::helper::{Asked as Wanted, Asks, Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
 use crate::model::{About, Action, Actor, ControlError, Outcome, Step, StepKind};
-use crate::policy::Group;
-use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket};
+use crate::policy::{Group, place_of_key};
+use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket, Use};
 
 /// A question for the user. The app puts it into words, names the chat, and never shows the reason of the agent as a fact.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,9 +24,13 @@ pub enum Question {
     Program {
         program: String,
         only_look: bool,
+        /// It would be started.
+        starts: bool,
         is_browser: bool,
         /// The file of the program, when its name does not say it: a file may call itself anything.
         file: Option<String>,
+        /// The folder of the program, when it is none where programs are installed for everybody.
+        folder: Option<String>,
         /// The entry of the Start menu, or the title of the window of a program that only runs others (`python.exe`).
         detail: Option<String>,
     },
@@ -36,6 +39,8 @@ pub enum Question {
     Final { program: String, button: String, about: About },
     /// A new text in place of one somebody wrote: its format and the way back would be lost. Asked every time.
     Rewrite { program: String, field: String, about: About },
+    /// An entry of the Start menu that does more than to start its program, or something final. Asked every time.
+    Start { program: String, entry: String, about: About },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,12 +147,20 @@ impl Control {
         self.0.session.lock().state()
     }
 
-    /// The user stops the agent that uses a program (the pill, the key). Its turn goes on without the control.
+    /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it.
     pub fn stop(&self) {
-        let actor = self.0.session.lock().holder().map(String::from);
-        if let Some(actor) = actor {
-            self.stop_actor(&actor);
-        }
+        let state = self.0.session.lock().stop_all();
+        self.0.over(state);
+    }
+
+    /// What a call of `actor` begins with. Taken before anything else is looked at, everything that ends later ends the call.
+    pub fn ticket(&self, actor: &str) -> Ticket {
+        self.0.session.lock().ticket(actor)
+    }
+
+    /// Nobody watches the turn of `actor`, or it is over: what it was allowed goes, a stop and a no stay.
+    pub fn withdraw(&self, actor: &str) {
+        self.0.end(actor, |session| session.withdraw(actor));
     }
 
     /// The same for one chat, also while it only waits for a consent (the Stop of the chat).
@@ -155,19 +168,31 @@ impl Control {
         self.0.end(actor, |session| session.stop(actor));
     }
 
+    /// The user stopped `actor` and did not write to it since.
+    pub fn is_stopped(&self, actor: &str) -> bool {
+        self.0.session.lock().is_stopped(actor)
+    }
+
     /// The computer was locked. The control sees it by itself within a second; who hears it sooner may say so.
     pub fn lock(&self) {
         self.0.end_all(Ended::Locked);
     }
 
-    /// The user wrote to the agent: what was refused or stopped may be asked for again.
-    pub fn turn_began(&self, actor: &str) {
-        self.0.session.lock().new_turn(actor);
+    /// The stops and the refusals of the user so far: what they write to `actor` now may take back these, for
+    /// [`Self::turn_began`].
+    pub fn nos(&self, actor: &str) -> u64 {
+        self.0.session.lock().nos(actor)
     }
 
-    /// The turn is over: the frame and the pill go, an open question is withdrawn, the consents of the chat stay.
+    /// The turn of a message of the user began: what was refused or stopped before they wrote it (`written_at`, see
+    /// [`Self::nos`]) may be asked for again.
+    pub fn turn_began(&self, actor: &str, written_at: u64) {
+        self.0.session.lock().new_turn(actor, written_at);
+    }
+
+    /// The turn is over: the frame and the pill go, an open question is withdrawn, and so are the consents.
     pub fn turn_ended(&self, actor: &str) {
-        let state = self.0.session.lock().end_turn(actor);
+        let state = self.0.session.lock().withdraw(actor);
         self.0.void();
         self.0.rest(state);
     }
@@ -179,9 +204,11 @@ impl Control {
     }
 
     /// One action of an agent, from the question to the result. Dropped or cancelled, nothing happens that has not begun.
+    /// `ticket` is the one of [`Self::ticket`].
     pub async fn run(
         &self,
         actor: &Actor,
+        ticket: Ticket,
         action: Action,
         ask: &dyn Ask,
         cancel: &CancellationToken,
@@ -195,9 +222,7 @@ impl Control {
             self.0.end_all(Ended::Locked);
             return Err(ControlError::Locked);
         }
-        // Taken before the queue: what ends while this call waits there ends it too.
-        let ticket = self.0.session.lock().ticket(&actor.id);
-        let is_sent = AtomicBool::new(false);
+        let sent = Mutex::new(None);
         let run = async {
             let queue = self.0.queues.lock().entry(actor.id.clone()).or_default().clone();
             let _turn = queue.lock().await;
@@ -215,7 +240,7 @@ impl Control {
                         }
                     }
                 } => Err(why),
-                done = self.0.run(actor, action, ask, ticket, &is_sent) => done,
+                done = self.0.run(actor, action, ask, ticket, &sent) => done,
             }
         };
         let done = tokio::select! {
@@ -223,16 +248,26 @@ impl Control {
             _ = cancel.cancelled() => Err(ControlError::Cancelled),
             done = run => done,
         };
-        done.map_err(|why| match why {
-            // These say that nothing was done, or to try again. Of an act that went out and never came back nobody knows that.
-            ControlError::Failed | ControlError::NotResponding { .. } | ControlError::Cancelled | ControlError::Locked
-                if is_sent.load(Ordering::Acquire) =>
-            {
-                ControlError::MayHaveHappened
-            }
-            why => why,
+        let sent = sent.into_inner();
+        done.map_err(|why| match sent {
+            Some(step) => may_have_happened(step, why),
+            None => why,
         })
     }
+}
+
+/// `why` a call ended whose act went out and never came back: nobody knows whether it happened.
+fn may_have_happened(step: Step, why: ControlError) -> ControlError {
+    let why = match why {
+        // These say that nothing was done, or to try again.
+        ControlError::Failed
+        | ControlError::NotResponding { .. }
+        | ControlError::Cancelled
+        | ControlError::Locked
+        | ControlError::NoAnswer => None,
+        why => Some(why),
+    };
+    ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, ..step }), why: why.map(Box::new) }
 }
 
 impl Drop for Inner {
@@ -270,7 +305,7 @@ impl Inner {
         action: Action,
         ask: &dyn Ask,
         ticket: Ticket,
-        is_sent: &AtomicBool,
+        sent: &Mutex<Option<Step>>,
     ) -> Result<Outcome, ControlError> {
         let Some(target) = action.target() else {
             return match action {
@@ -293,7 +328,12 @@ impl Inner {
         if found.group == Group::OnlyLook && action.acts() && !open {
             return Err(ControlError::OnlyLook { program: found.name });
         }
-        let asked = self.consent(actor, &found, ask, ticket).await?;
+        let wanted = match found.group {
+            Group::OnlyLook if open => Use::Start,
+            Group::OnlyLook => Use::Look,
+            _ => Use::All,
+        };
+        let asked = self.consent(actor, &found, (wanted, open), ask, ticket).await?;
         self.enter(actor, &found, ticket)?;
         // The control follows the question at once: in between nothing ended.
         if let Some(asked) = asked {
@@ -305,13 +345,14 @@ impl Inner {
             _ => self.options.limit,
         };
         // An act is watched on its way, so it is not tried again after a helper that broke.
-        let is_sent = action.acts().then_some(is_sent);
+        let step = act_of(&action).map(|kind| Step::new(kind, Some(&found.name)));
+        let watched = step.clone().map(|step| (sent, step));
         let act =
             |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
-        let mut reply = self.call(act(None), limit, is_sent).await;
+        let mut reply = self.call(act(None), limit, watched.clone()).await;
         let mut count = 0;
         while let Ok(Reply::Final(wanted)) = reply {
-            let Wanted { button, about, is_rewrite, digest } = *wanted;
+            let Wanted { button, about, asks, digest } = *wanted;
             let program = found.name.clone();
             if self.session.lock().is_act_refused(&actor.id, &found.key, &button) {
                 return Err(ControlError::Refused { program });
@@ -322,9 +363,10 @@ impl Inner {
             }
             count += 1;
             let is_cut = about.is_cut;
-            let question = match is_rewrite {
-                true => Question::Rewrite { program, field: button.clone(), about },
-                false => Question::Final { program, button: button.clone(), about },
+            let question = match asks {
+                Asks::Press => Question::Final { program, button: button.clone(), about },
+                Asks::Rewrite => Question::Rewrite { program, field: button.clone(), about },
+                Asks::Start => Question::Start { program, entry: button.clone(), about },
             };
             let asked = self.asks(actor, &found.name, ticket);
             let said = ask.ask(actor, question).await;
@@ -332,7 +374,7 @@ impl Inner {
             self.enter(actor, &found, ticket)?;
             reply = match said {
                 // Nobody agrees to what is not shown whole.
-                Said::Yes if !is_cut => self.call(act(Some(digest)), limit, is_sent).await,
+                Said::Yes if !is_cut => self.call(act(Some(digest)), limit, watched.clone()).await,
                 Said::Yes => return Err(ControlError::NoAnswer),
                 Said::No => {
                     self.session.lock().refuse_act(&actor.id, &found.key, &button);
@@ -365,21 +407,21 @@ impl Inner {
         Ok(Outcome { text, picture: None, step: Step::new(StepKind::Programs, None) })
     }
 
-    /// Asks the user, unless this chat has the consent. The question counts as open until the caller lets it go.
+    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it go.
     async fn consent<'a>(
         &'a self,
         actor: &'a Actor,
         found: &'a Found,
+        (wanted, starts): (Use, bool),
         ask: &dyn Ask,
         ticket: Ticket,
     ) -> Result<Option<Asked<'a>>, ControlError> {
         let refused = || ControlError::Refused { program: found.name.clone() };
-        let to_use = found.group == Group::MayUse;
         {
             let mut session = self.session.lock();
             // Before the clock looks: a computer that slept is just awake again.
             session.drop_idle(Instant::now(), self.options.idle);
-            if session.is_enough(&actor.id, &found.key, to_use) {
+            if session.is_enough(&actor.id, &found.key, wanted) {
                 return Ok(None);
             }
             if session.is_refused(&actor.id, &found.key) {
@@ -388,15 +430,17 @@ impl Inner {
         }
         let question = Question::Program {
             program: found.name.clone(),
-            only_look: !to_use,
+            only_look: found.group == Group::OnlyLook,
+            starts,
             is_browser: found.is_browser,
             file: found.file.clone(),
+            folder: found.folder.clone(),
             detail: found.detail.clone(),
         };
         let asked = self.asks(actor, &found.name, ticket);
         match ask.ask(actor, question).await {
             Said::Yes => {
-                let is_allowed = self.session.lock().allow(&actor.id, &found.key, to_use, ticket, Instant::now());
+                let is_allowed = self.session.lock().allow(&actor.id, &found.key, wanted, ticket, Instant::now());
                 if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
             }
             Said::No => {
@@ -420,23 +464,25 @@ impl Inner {
         Ok(())
     }
 
-    /// One answer of the helper, which is started when none runs. `is_sent` belongs to an act: it is set while nobody knows
-    /// what came of it. Everything else is tried again after a helper that broke.
+    /// One answer of the helper, which is started when none runs. `sent` belongs to an act: its step stands there while nobody
+    /// knows what came of it. Everything else is tried again after a helper that broke.
     async fn call(
         self: &Arc<Self>,
         request: Request,
         limit: Duration,
-        is_sent: Option<&AtomicBool>,
+        sent: Option<(&Mutex<Option<Step>>, Step)>,
     ) -> Result<Reply, ControlError> {
         let link = self.link()?;
-        if let Some(is_sent) = is_sent {
-            is_sent.store(true, Ordering::Release);
-        }
+        let is_act = sent.is_some();
+        let sent = sent.map(|(sent, step)| {
+            *sent.lock() = Some(step);
+            sent
+        });
         let answer = link.call(request.clone(), limit).await;
         *self.last_call.lock() = Instant::now();
         let answer = match answer {
             Some(Err(ControlError::Failed)) if link.is_dead() => {
-                if is_sent.is_some() {
+                if is_act {
                     return Err(ControlError::Failed);
                 }
                 self.link()?.call(request, limit).await.unwrap_or(Err(ControlError::Failed))
@@ -449,8 +495,8 @@ impl Inner {
             }
         };
         // The helper came back: what it says is what happened.
-        if let Some(is_sent) = is_sent {
-            is_sent.store(false, Ordering::Release);
+        if let Some(sent) = sent {
+            *sent.lock() = None;
         }
         if answer == Err(ControlError::Locked) {
             self.end_all(Ended::Locked);
@@ -546,6 +592,11 @@ impl Inner {
 
     fn end_all(&self, why: Ended) {
         let state = self.session.lock().end_all(why);
+        self.over(state);
+    }
+
+    /// Everything ended for everybody: the helper goes at once.
+    fn over(&self, state: Option<ControlState>) {
         self.void();
         self.drop_link();
         if let Some(state) = state {
@@ -634,7 +685,18 @@ async fn clock(inner: Weak<Inner>) {
     }
 }
 
-/// The running programs for the agent, each on a line.
+/// The step of an action that changes something in a program.
+fn act_of(action: &Action) -> Option<StepKind> {
+    match action {
+        Action::Open { .. } => Some(StepKind::Opened),
+        Action::Click { .. } => Some(StepKind::Pressed),
+        Action::Type { .. } => Some(StepKind::Typed),
+        Action::Scroll { .. } => Some(StepKind::Scrolled),
+        _ => None,
+    }
+}
+
+/// The running programs for the agent, each on a line. Of two with one name each has its file: that is how to ask for it.
 fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
     if rows.is_empty() {
         return "No program has a window right now.".into();
@@ -642,11 +704,15 @@ fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
     let line = |row: &Row| {
         let what = match row.group {
             Group::Never(_) => " (never used by agents)",
-            _ if is_allowed(&row.key) => " (allowed in this chat)",
+            _ if is_allowed(&row.key) => " (allowed in this turn)",
             Group::OnlyLook => " (only to look at, the user is asked first)",
             Group::MayUse => " (the user is asked first)",
         };
-        format!("{}{what}", crate::text::one_line(&row.name, 60))
+        let name = crate::text::one_line(&row.name, 60);
+        let is_same = |other: &&Row| other.name.to_lowercase() == row.name.to_lowercase();
+        let place =
+            if rows.iter().filter(is_same).count() > 1 { format!(" ({})", place_of_key(&row.key)) } else { String::new() };
+        format!("{name}{place}{what}")
     };
     let lines: Vec<String> = rows.iter().map(line).collect();
     format!("Programs with a window:\n{}", lines.join("\n"))
@@ -672,7 +738,7 @@ mod tests {
     async fn only_windows_has_it() {
         let control = Control::new(ControlOptions::new(PathBuf::new(), Scope::All, |_| {}));
         let actor = Actor { id: "a".into(), name: "A".into(), color: None, attended: true };
-        let done = control.run(&actor, Action::Programs, &Nobody, &CancellationToken::new()).await;
+        let done = control.run(&actor, control.ticket("a"), Action::Programs, &Nobody, &CancellationToken::new()).await;
         assert_eq!(done, Err(ControlError::NotAvailable));
     }
 }

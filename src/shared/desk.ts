@@ -54,12 +54,15 @@ export interface DeskDock {
   terminals: { waiting: number; working: number; label: string } | null;
   /** A line beside the dock for some seconds: `hide` is its button; `alone`: the dock itself is gone already. */
   note?: { text: string; hide?: string; alone?: true };
-  labels: { plus: string; more?: string; menu: string };
+  /** The seat whose chat is open beside the dock: the key of an agent, or `new` for the plus. */
+  open?: string;
+  /** `open`: what a screen reader says of that seat. */
+  labels: { plus: string; more?: string; menu: string; open?: string };
 }
 
 // ---- the island ----
 
-export type IslandKind = 'ask' | 'failed' | 'limit' | 'ready' | 'working' | 'rest';
+export type IslandKind = 'ask' | 'failed' | 'limit' | 'ready' | 'working' | 'control' | 'rest';
 
 export interface IslandButton {
   /** What a click sends back beside the ticket. */
@@ -119,6 +122,10 @@ export interface IslandView {
   rest?: string;
   /** The label of the button for the menu: of a card, and of a pill under the pointer that has no card. */
   menu?: string;
+  /** The button that stops an agent in a program of this computer, and the key that does the same. */
+  stop?: { label: string; key?: string };
+  /** It has grown into a chat, which lies in it. Of the rest only the pill of the control is drawn, as a line above it. */
+  chat?: true;
 }
 
 // ---- what the user chose for this computer ----
@@ -212,9 +219,23 @@ export interface DeskChatState {
 /** A chat, an empty chat with an agent, or the list to choose one from. */
 export type DeskChatTarget = Extract<NoticeTarget, { kind: 'thread' | 'newChat' }>;
 
+/** The window of the desktop the small chat lies in. */
+export type DeskChatHost = 'dock' | 'island';
+
+/** What the small chat is to show, and where. The same four are sent with `desk:chatOpen`. */
+export interface DeskChatOpen {
+  target: DeskChatTarget;
+  at: DeskChatHost;
+  pinned: boolean;
+  /** The number of this opening: the page says it with everything it says of itself. */
+  asked: number;
+}
+
 /** What the small chat says of itself; its window closes by a click elsewhere only while nothing holds it. */
 export interface DeskChatSays {
   shows: DeskChatTarget | null;
+  /** Of which opening that is: what was said of the one before counts no more. */
+  asked: number;
   pinned: boolean;
   /** Something typed was not sent, or a message is on its way. */
   busy: boolean;
@@ -261,11 +282,9 @@ export interface DeskApi {
   chatState(): Promise<DeskChatState>;
   openAttention(target: AttentionTarget): Promise<void>;
   /** What the small chat was opened with, or showed last. */
-  chatTarget(): Promise<DeskChatTarget | null>;
+  chatTarget(): Promise<DeskChatOpen | null>;
   chatSays(says: DeskChatSays): Promise<void>;
   closeChat(): Promise<void>;
-  /** The window follows the pointer, whose button is down, and stays open from now on. */
-  dragChat(): Promise<void>;
   /** Gives an agent a place in the dock, or takes it. */
   pinAgent(agentRef: string, on: boolean): Promise<void>;
   /** Shows it in the main window. False when that did not take it: what was typed is still only here. */
@@ -286,6 +305,10 @@ export interface DeskPost<View> {
   path: string;
   /** The box of the panel in the page. */
   box: { x: number; y: number; width: number; height: number };
+  /** The dock: which part of the window it has; a chat beside it may reach higher and lower. */
+  strip?: { top: number; height: number };
+  /** The path of the dock alone, out of which the one with the chat grows. */
+  from?: string;
 }
 
 /** All a page may say; anything else is dropped (`desk/view.rs`). */
@@ -310,5 +333,7 @@ export type IslandWord =
   /** The size the content needs. */
   | { what: 'size'; v: number; width: number; height: number }
   | { what: 'menu' }
+  /** The control of a program ends. */
+  | { what: 'stop' }
   /** `moved`: since the last view came, so it does not only lie where the view appeared. */
   | { what: 'hover'; on: boolean; moved?: true };

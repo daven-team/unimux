@@ -36,7 +36,8 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
-import type { Behaviour, BehaviourApi, DeskApi, DeskChatState, DeskChatTarget } from '../../../shared/desk';
+import type { ControlApi } from '../../../shared/control';
+import type { Behaviour, BehaviourApi, DeskApi, DeskChatHost, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
 import type { ChatWork, CloseQuestion } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
@@ -139,6 +140,8 @@ export interface McApi {
   reportPromptSent(cellId: string, itemId: string): void;
   /** 1.3.0: whether the user typed something into the cell without pressing Enter (`CellSignals.draft`). */
   reportDraft(cellId: string, draft: boolean): void;
+  /** 1.3.0: a text was sent to the agent of the cell: the user wrote it and pressed Enter, or (`byUser: false`) unimux did. */
+  reportEntered(cellId: string, byUser: boolean): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
   /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit', 'cancel' or, to a close, 'background'. */
@@ -524,13 +527,16 @@ export interface McApi {
   /** The user's own MCP servers: test, import and secrets. */
   mcpServers: McpServersApi;
 
+  // ---- control of programs (1.3.0) ----
+  /** An agent uses a program of this computer (unimux-app src/control). */
+  control: ControlApi;
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */
   desk: DeskApi;
   /** Only to the small chat, in place of `state:changed`. */
   on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
   /** The small chat is to show this now. */
-  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget) => void): () => void;
+  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean, asked: number) => void): () => void;
   /** The chat the user has in front of them in the small window, or null; only the main window hears it. */
   on(channel: 'desk:watching', cb: (threadId: string | null) => void): () => void;
   /** Something waits for the main window (`desk.takeHandover`). */

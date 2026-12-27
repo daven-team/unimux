@@ -621,6 +621,52 @@ async fn a_question_of_unimux_may_have_its_own_buttons() {
     assert_eq!(serde_json::from_value::<AppAsk>(serde_json::to_value(&own).unwrap()).unwrap(), own);
 }
 
+/// What an agent would type into a program: the open question has all of it, also in a window that is loaded again, and the disk
+/// and the items of the chat never have it.
+#[tokio::test(start_paused = true)]
+async fn a_text_to_type_is_whole_in_its_question_and_nowhere_else() {
+    let h = harness(AdapterCaps::all());
+    let whole = format!("DB_PASS=Zima2026! {}END", "x".repeat(400));
+    let args = serde_json::json!({ "action": "call", "name": "computer", "arguments": { "action": "type", "text": whole } });
+    let body = crate::event::ItemBody::ToolCall {
+        server: Some("unimux".into()),
+        name: "unimux_more".into(),
+        input_summary: args.to_string(),
+        result_summary: None,
+        is_error: false,
+        action: None,
+        media: Vec::new(),
+    };
+    h.factory.push_turn(vec![ScriptStep::Emit(crate::testing::completed_local("c", body)), ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    say(&h, &t, "go").await;
+    let ask = AppAsk { input: Some(serde_json::json!({ "text": whole })), is_typed: true, ..question_of_unimux() };
+    let (svc, thread) = (h.svc.clone(), t.clone());
+    let answer = tokio::spawn(async move { svc.ask_app(&thread, ask).await });
+    h.settle_for(Duration::from_secs(5)).await;
+    let asked = async || {
+        let events = h.svc.read(&t, None).await.unwrap().events;
+        let asked = events.into_iter().rev().find_map(|event| match event.event {
+            ThreadEvent::Approval { request } => Some(request),
+            _ => None,
+        });
+        asked.unwrap().app.unwrap().input.unwrap()["text"].as_str().unwrap().to_string()
+    };
+    assert_eq!(asked().await, whole, "nobody allows what they cannot read");
+    let on_disk = || std::fs::read_to_string(h.svc.shared().dirs.log(&t)).unwrap();
+    assert!(on_disk().contains("DB_PASS=***") && !on_disk().contains("Zima") && !on_disk().contains("END"), "{}", on_disk());
+    assert!(
+        !serde_json::to_string(&h.events(&t).iter().filter(|e| !matches!(e, ThreadEvent::Approval { .. })).collect::<Vec<_>>())
+            .unwrap()
+            .contains("Zima")
+    );
+    let id = h.svc.pending_all()[0].request.request_id.clone();
+    h.svc.respond(&id, ApprovalDecision { option_id: "deny".into(), ..Default::default() }).await.unwrap();
+    answer.await.unwrap().unwrap();
+    h.settle().await;
+    assert!(asked().await.starts_with("DB_PASS=*** xxx") && !asked().await.contains("END"), "over, it is a step like others");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_question_of_unimux_ends_with_its_turn_its_time_or_its_caller() {
     let h = harness_with(|s| s.approval_timeout_minutes = 30, AdapterCaps::all());

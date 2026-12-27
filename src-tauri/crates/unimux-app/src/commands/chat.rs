@@ -620,6 +620,8 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (ctx, order) = (weak.clone(), order.clone());
         async move {
             let (thread, mut message, mode): (ThreadId, Value, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            // An agent sends a text of the library, and the user only agreed to it.
+            let by_agent = call.arg(3) == &Value::Bool(true);
             from_page::<UserInput>(&call, 1, message.clone())?;
             let turn = order.wait(&thread).await;
             let brought = match bring(&chat, &thread, &mut message).await {
@@ -628,6 +630,7 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             };
             let input = from_page(&call, 1, message)?;
             let sent = match reopen(&ctx, &chat, &thread).await {
+                Ok(before) if by_agent => turn.hand_over(chat.send_for_agent(&thread, input, before)).await,
                 Ok(None) => turn.hand_over(chat.send(&thread, input, mode)).await,
                 Ok(Some(before)) => turn.hand_over(chat.send_after(&thread, input, mode, before)).await,
                 Err(refused) => Err(refused),
@@ -654,7 +657,7 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
     action(r, ctx, "chat:interrupt", |chat, call| async move {
-        let thread = call.arg_as(0)?;
+        let thread: ThreadId = call.arg_as(0)?;
         Ok(chat.stop_turn(&thread).await.map(empty))
     });
     let weak = Arc::downgrade(ctx);

@@ -233,6 +233,10 @@ static TABLE: &[Row] = &[
     row("waits", &["create"], "a wait of the caller", Sometimes, &[]),
     row("waits", &["list", "close"], NOTHING, Passes, &[]),
     row("chat", &["show", "ask"], "a picture, a file or a question in the own chat", Passes, &[]),
+    // The control asks about each program and each final step by itself; nothing it does acts again later. What is typed stands
+    // in the program of the user, who sees it in the chat with each step.
+    row("computer", &["programs", "look", "picture", "wait", "done"], NOTHING, Passes, &[]),
+    row("computer", &["open", "click", "type", "scroll"], "uses a program the user allowed for this chat", Passes, &[]),
     // `call` is the action it calls.
     row("help", &[], NOTHING, Passes, &[]),
     row("get_context", &[], NOTHING, Passes, &[]),

@@ -14,11 +14,11 @@ use unimux_chat::{AskKind, ChatThread, FailKind, Standstill, ThreadId, ThreadSta
 use unimux_core::i18n::translate;
 use unimux_platform::screen::Monitor;
 
-use super::life::Spotted;
+use super::life::{Kind, Spotted};
 use super::place;
 use super::service::{Agent, Deed, Facts};
 use super::store::DockChoice;
-use super::view::{DockView, DockWord, Face, Labels, Mood, Note, Seat, State, TERMINALS, Terminals};
+use super::view::{DockView, DockWord, Face, Labels, Mood, NEW, Note, Seat, State, TERMINALS, Terminals};
 use crate::commands::os::NoticeTarget;
 
 /// More faces than this are a number.
@@ -34,6 +34,8 @@ const AWAY_MS: i64 = 700;
 const SLIDE_MS: i64 = 160;
 /// The line beside a dock that shows up for the first time, and the one in the place of a dock the user has just hidden.
 const FIRST_MS: i64 = 6_000;
+/// A pointer that lies there keeps the first line no longer than this.
+const FIRST_MOST_MS: i64 = 12_000;
 const GOODBYE_MS: i64 = 4_000;
 /// The dock the user has just asked for stays so long over a window, so they see where it goes.
 const ASKED_MS: i64 = 5_000;
@@ -260,8 +262,11 @@ pub struct Dock {
     cells: HashMap<String, i64>,
     /// The cell a click on their seat opens, also while the seat only stands on for its last seconds.
     cell: Option<String>,
-    /// Until when the first line stands beside the dock.
+    /// Until when the first line stands beside the dock, and the latest time a pointer can keep it.
     first: Option<i64>,
+    first_most: i64,
+    /// The seat whose chat is open.
+    open: Option<String>,
     /// It was switched off when it was looked at last. The user asked for it, and until when it stays out because of that.
     was_off: bool,
     is_asked: bool,
@@ -294,6 +299,14 @@ impl Dock {
             return Some(DockView { note: Some(Note { text, hide: None, alone: true }), ..empty(facts) });
         }
         let groups = groups(facts);
+        let open = open_seat(facts, &groups);
+        if open.is_some() {
+            self.end_note(facts.now);
+        } else if self.open.is_some() && self.over.is_none() {
+            // As after the pointer: it stays for a moment.
+            self.left = Some(facts.now);
+        }
+        self.open = open;
         let pins = pins_of(facts, &groups);
         if !choice.on || groups.is_empty() && pins.is_empty() {
             (self.all, self.seated, self.tuck) = (Vec::new(), Vec::new(), Tuck::New);
@@ -307,10 +320,12 @@ impl Dock {
         }
         if is_first && spot.shown {
             self.first = Some(facts.now + FIRST_MS);
+            self.first_most = facts.now + FIRST_MOST_MS;
             self.deeds.push(Deed::Behave(json!({ "dockNoticeSeen": true })));
         }
         if self.over.is_some() {
-            self.first = self.first.map(|until| until.max(facts.now + AWAY_MS));
+            let latest = (facts.now + AWAY_MS).min(self.first_most);
+            self.first = self.first.map(|until| if facts.now <= until { until.max(latest) } else { until });
         }
         let has_note = is_first || self.first.is_some_and(|until| facts.now < until);
         if let Some(until) = self.first.filter(|_| has_note) {
@@ -324,7 +339,7 @@ impl Dock {
             self.ask_again(until);
         }
         self.settle(facts, &groups, &pins, spot.room);
-        self.tuck(facts.now, spot, has_note || self.is_asked || self.asked.is_some());
+        self.tuck(facts.now, spot, has_note || self.is_asked || self.asked.is_some() || self.open.is_some());
 
         let mut view = self.compose(facts, &groups);
         view.note = has_note.then(|| Note {
@@ -338,6 +353,12 @@ impl Dock {
             self.peek(facts, &groups, &mut view);
         }
         Some(view)
+    }
+
+    /// Whoever uses the dock knows that it is there: the first line goes.
+    fn end_note(&mut self, now: i64) {
+        self.first = self.first.map(|until| until.min(now));
+        self.first_most = self.first_most.min(now);
     }
 
     /// The user wants to see it now, also over a window that covers its place.
@@ -421,7 +442,8 @@ impl Dock {
             if pins.contains(&held.key) {
                 continue;
             }
-            let leaves = if group_of(&held.key).is_some_and(|group| self.has_news(group)) {
+            let is_open = self.open.as_ref() == Some(&held.key);
+            let leaves = if is_open || group_of(&held.key).is_some_and(|group| self.has_news(group)) {
                 None
             } else if held.is_pinned || self.removed.contains_key(&held.key) {
                 continue;
@@ -437,6 +459,10 @@ impl Dock {
             groups.iter().filter(|g| self.has_news(g) && !next.iter().any(|held| held.key == g.agent.agent_ref)).collect();
         come.sort_by_key(|group| group.used_at());
         next.extend(come.iter().map(|g| Held { key: g.agent.agent_ref.clone(), is_pinned: false, leaves: None }));
+        // Whoever the user talks to has a seat, so one sees whose chat it is.
+        let open = self.open.iter().filter(|key| agent_of(facts, key).is_some());
+        let open: Vec<&String> = open.filter(|key| !next.iter().any(|held| held.key == **key)).collect();
+        next.extend(open.into_iter().map(|key| Held { key: key.clone(), is_pinned: false, leaves: None }));
         self.all = next;
 
         if !facts.cells.is_empty() {
@@ -456,7 +482,10 @@ impl Dock {
         if self.all.len() > most {
             most = MOST.min(room.saturating_sub(others + 1));
         }
-        let waits = |held: &Held| group_of(&held.key).is_some_and(|g| g.longest_wait(&HashSet::new()).is_some());
+        let waits = |held: &Held| {
+            let is_open = self.open.as_ref() == Some(&held.key);
+            is_open || group_of(&held.key).is_some_and(|g| g.longest_wait(&HashSet::new()).is_some())
+        };
         let mut seats: Vec<(usize, &Held)> = self.all.iter().enumerate().collect();
         seats.sort_by_key(|(at, held)| (!waits(held), *at));
         seats.truncate(most);
@@ -550,19 +579,24 @@ impl Dock {
         view.more = without.len() as u32;
         view.labels.more = (!without.is_empty()).then(|| without.join(", "));
         view.terminals = self.has_terminals.then(|| terminals(facts));
+        view.labels.open = self.open.is_some().then(|| say(facts, "Czat jest otwarty"));
+        view.open = self.open.clone();
         view
     }
 
     /// What the user did there.
     pub fn act(&mut self, facts: &Facts, word: DockWord) -> Option<Deed> {
+        if !matches!(word, DockWord::Ready | DockWord::Hover { .. }) {
+            self.end_note(facts.now);
+        }
         match word {
             DockWord::Ready => None,
             DockWord::Hover { on } => {
                 (self.over, self.left) = if on { (Some(facts.now), None) } else { (None, Some(facts.now)) };
                 None
             }
-            DockWord::Open { key } => self.chat_of(facts, &key).map(Deed::Open),
-            DockWord::New => Some(Deed::Open(NoticeTarget::NewChat { agent_ref: None, project_id: None })),
+            DockWord::Open { key } => self.chat_of(facts, &key).map(|target| self.seat(facts, key, target)),
+            DockWord::New => Some(self.seat(facts, NEW.into(), NoticeTarget::NewChat { agent_ref: None, project_id: None })),
             DockWord::Terminals => {
                 let cell = self.cell.clone().map(|cell_id| NoticeTarget::Cell { cell_id });
                 Some(Deed::Open(cell.unwrap_or(NoticeTarget::Window)))
@@ -618,6 +652,22 @@ impl Dock {
         }
     }
 
+    /// The seat of the open chat closes it, unless another chat of its agent has something to say: the mark on the face is about
+    /// that one, so it is the one to see.
+    fn seat(&self, facts: &Facts, key: String, target: NoticeTarget) -> Deed {
+        let calls = |thread: &&ChatThread| {
+            let failed = thread.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
+            needs(thread, Seen::default()) || failed || thread.unread > 0
+        };
+        let other = match &target {
+            NoticeTarget::Thread { thread_id } if facts.chat_in(Kind::Dock) != Some(&target) => {
+                facts.threads.iter().filter(calls).any(|thread| thread.id.0 == *thread_id)
+            }
+            _ => false,
+        };
+        Deed::Seat { is_open: self.open.as_ref() == Some(&key) && !other, key, target }
+    }
+
     /// The row of the menu that was picked; `None`: it was closed.
     pub fn picked(&mut self, facts: &Facts, row: Option<usize>) -> Option<Deed> {
         let menu = std::mem::take(&mut self.menu);
@@ -657,6 +707,12 @@ impl Dock {
         if self.is_dragged {
             self.pulled = place::dragged(monitors, at, grab, height, choice).or(self.pulled.take());
         }
+    }
+
+    /// The pointer pulls it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn is_pulled(&self) -> bool {
+        self.is_dragged
     }
 
     /// It was let go: there it stays.
@@ -706,6 +762,22 @@ impl Dock {
         *self = Dock { goodbye: Some(facts.now + GOODBYE_MS), shown: std::mem::take(&mut self.shown), ..Dock::default() };
         Deed::Behave(json!({ "dock": { "on": false }, "dockNoticeSeen": true }))
     }
+}
+
+/// The seat of the chat that is open beside the dock: that of its agent, of the one that started a helper, or the plus while
+/// an agent is still to be chosen.
+fn open_seat(facts: &Facts, groups: &[Group]) -> Option<String> {
+    let agent = match facts.chat_in(Kind::Dock)? {
+        NoticeTarget::Thread { thread_id } => {
+            let has = |group: &&Group| group.chats.iter().chain(&group.helpers).any(|thread| thread.id.0 == *thread_id);
+            let of_group = groups.iter().find(has).map(|group| group.agent.agent_ref.clone());
+            let own = || facts.threads.iter().find(|thread| thread.id.0 == *thread_id).map(|thread| thread.agent_ref.clone());
+            of_group.or_else(own)
+        }
+        NoticeTarget::NewChat { agent_ref, .. } => agent_ref.clone(),
+        _ => None,
+    };
+    Some(agent.unwrap_or_else(|| NEW.into()))
 }
 
 fn agent_of<'a>(facts: &'a Facts, key: &str) -> Option<&'a Agent> {
@@ -817,7 +889,8 @@ fn empty(facts: &Facts) -> DockView {
         terminals: None,
         note: None,
         pins: 0,
-        labels: Labels { plus: say(facts, "Nowy czat"), more: None, menu: say(facts, "Więcej") },
+        open: None,
+        labels: Labels { plus: say(facts, "Nowy czat"), more: None, menu: say(facts, "Więcej"), open: None },
     }
 }
 

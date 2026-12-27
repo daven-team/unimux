@@ -64,6 +64,7 @@ use crate::thread_rules::{
     title_from_message,
 };
 use crate::trust::{FolderPlace, FolderTrust, UntrustedFolder};
+use crate::typed;
 use crate::wire::{Coalescer, WireSink};
 
 /// Events per `read` page.
@@ -1278,7 +1279,7 @@ fn fold_standing(events: &mut Vec<PersistedEvent>, standing: Vec<ThreadEvent>) {
 
 /// The message whose session starts comes last: a page holds what was said before it.
 fn fold_starting(events: &mut Vec<PersistedEvent>, starting: Option<WaitingMessage>, next_seq: u64) {
-    let last = |WaitingMessage { message, origin }| PersistedEvent {
+    let last = |WaitingMessage { message, origin, .. }| PersistedEvent {
         seq: next_seq,
         at: message.created_at,
         event: ThreadEvent::Starting { message: Some(message), origin },
@@ -1322,8 +1323,14 @@ fn count_open(events: &[PersistedEvent]) -> usize {
 }
 
 /// A message of the user for the thread itself.
-fn user_message(input: UserInput, mode: SendMode, before: Option<Before>, reply: oneshot::Sender<Result<(), ChatError>>) -> Cmd {
-    Cmd::Send { input, mode, origin: TurnOrigin::User, again: false, before, reply }
+fn user_message(
+    input: UserInput,
+    mode: SendMode,
+    by_agent: bool,
+    before: Option<Before>,
+    reply: oneshot::Sender<Result<(), ChatError>>,
+) -> Cmd {
+    Cmd::Send { input, mode, origin: TurnOrigin::User, again: false, by_agent, before, reply }
 }
 
 pub(crate) fn unknown_thread(thread: &ThreadId) -> ChatError {
@@ -1861,7 +1868,19 @@ impl ChatService {
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
     /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
-        self.send_with(thread, input, mode, None).await
+        self.send_with(thread, input, mode, false, None).await
+    }
+
+    /// The same for an agent that sends a text with the word of the user: they agreed to the text, and may be gone when the turn
+    /// begins, so it is none of theirs ([`crate::orchestration::ThreadObserver::begins_alone`]). `before`: see
+    /// [`ChatService::send_after`].
+    pub async fn send_for_agent(
+        &self,
+        thread: &ThreadId,
+        input: UserInput,
+        before: Option<BoxFuture<'static, Result<(), ChatError>>>,
+    ) -> Result<(), ChatError> {
+        self.send_with(thread, input, SendMode::Queue, true, before).await
     }
 
     /// `send` into an archived thread that `before` brings back, which may take long: Git makes its worktree. The thread has
@@ -1873,7 +1892,12 @@ impl ChatService {
         mode: SendMode,
         before: BoxFuture<'static, Result<(), ChatError>>,
     ) -> Result<(), ChatError> {
-        self.send_with(thread, input, mode, Some(before)).await
+        self.send_with(thread, input, mode, false, Some(before)).await
+    }
+
+    /// Said before the thread hears of it: what comes after was not known to the user when they wrote.
+    fn user_wrote(&self, thread: &ThreadId) {
+        self.shared.notify(|observer| observer.user_wrote(thread));
     }
 
     async fn send_with(
@@ -1881,9 +1905,13 @@ impl ChatService {
         thread: &ThreadId,
         input: UserInput,
         mode: SendMode,
+        by_agent: bool,
         before: Option<Before>,
     ) -> Result<(), ChatError> {
-        let own = |input, before| self.ask(thread, move |reply| user_message(input, mode, before, reply));
+        if !by_agent {
+            self.user_wrote(thread);
+        }
+        let own = |input, before| self.ask(thread, move |reply| user_message(input, mode, by_agent, before, reply));
         let interceptor = self.shared.interceptor.lock().clone();
         if let Some(interceptor) = interceptor
             && let Some(mut t) = self.shared.index.get(thread).filter(|t| t.channel_id.is_some())
@@ -1931,7 +1959,7 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, before: None, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: false, by_agent: false, before: None, reply }).await?
     }
 
     /// `send_as` for a message that was refused before: the thread already says why it could not start, so it does not say so
@@ -1943,7 +1971,7 @@ impl ChatService {
         mode: SendMode,
         origin: TurnOrigin,
     ) -> Result<(), ChatError> {
-        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, before: None, reply }).await?
+        self.ask(thread, |reply| Cmd::Send { input, mode, origin, again: true, by_agent: false, before: None, reply }).await?
     }
 
     /// Replaces the queue of `thread`.
@@ -1968,6 +1996,7 @@ impl ChatService {
     /// automation or the provider cannot steer. A thread at rest starts with it. In a channel it goes to the members it is for,
     /// as it would have when it was sent ([`SendInterceptor::hand_out`]).
     pub async fn send_queued(&self, thread: &ThreadId, id: String) -> Result<(), ChatError> {
+        self.user_wrote(thread);
         let before = self.shared.prepared(thread, None);
         self.ask(thread, |reply| Cmd::SendQueued { id, before, reply }).await?
     }
@@ -1979,6 +2008,7 @@ impl ChatService {
         id: String,
         before: BoxFuture<'static, Result<(), ChatError>>,
     ) -> Result<(), ChatError> {
+        self.user_wrote(thread);
         let before = self.shared.prepared(thread, Some(before));
         self.ask(thread, |reply| Cmd::SendQueued { id, before, reply }).await?
     }
@@ -1997,12 +2027,14 @@ impl ChatService {
 
     /// Stops the turn that runs; the queue goes on after it. For the app: a stop of the user is [`ChatService::stop_turn`].
     pub async fn interrupt(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        self.shared.notify(|observer| observer.stop_ordered(thread));
         self.ask(thread, |reply| Cmd::Interrupt { by_user: false, reply }).await?
     }
 
     /// The user stops the turn that runs or the start: what they queued waits until they send one of the messages.
     /// A new one goes out alone.
     pub async fn stop_turn(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        self.shared.notify(|observer| observer.stop_ordered(thread));
         self.ask(thread, |reply| Cmd::Interrupt { by_user: true, reply }).await?
     }
 
@@ -2010,8 +2042,15 @@ impl ChatService {
     /// out before the queue, and an open question stays open. Nothing happens when `turn` is no longer the last one: two clicks
     /// are one turn.
     pub async fn go_on(&self, thread: &ThreadId, turn: TurnId, input: UserInput) -> Result<(), ChatError> {
+        self.user_wrote(thread);
         let before = self.shared.prepared(thread, None);
-        self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: false, before, reply }).await?
+    }
+
+    /// The same when nobody clicked: the timer of [`crate::resume`].
+    pub(crate) async fn go_on_by_itself(&self, thread: &ThreadId, turn: TurnId, input: UserInput) -> Result<(), ChatError> {
+        let before = self.shared.prepared(thread, None);
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: true, before, reply }).await?
     }
 
     /// `go_on` in an archived thread that `before` brings back (see [`ChatService::send_after`]).
@@ -2022,8 +2061,9 @@ impl ChatService {
         input: UserInput,
         before: BoxFuture<'static, Result<(), ChatError>>,
     ) -> Result<(), ChatError> {
+        self.user_wrote(thread);
         let before = self.shared.prepared(thread, Some(before));
-        self.ask(thread, |reply| Cmd::GoOn { turn, input, before, reply }).await?
+        self.ask(thread, |reply| Cmd::GoOn { turn, input, by_itself: false, before, reply }).await?
     }
 
     /// The user edits the queued message `id`: it does not go out meanwhile, nor does what they had queued behind it. `None`: they
@@ -2128,6 +2168,9 @@ impl ChatService {
         item: ItemId,
         answers: Option<BTreeMap<String, Answer>>,
     ) -> Result<(), ChatError> {
+        if answers.is_some() {
+            self.user_wrote(thread);
+        }
         // A message to an archived thread brings it back; this one goes to the agent itself, not to the others of a channel.
         let before = answers.is_some().then(|| self.shared.prepared(thread, None)).flatten();
         self.ask(thread, |reply| Cmd::AnswerQuestion { item, answers, before, reply }).await?
@@ -2150,10 +2193,16 @@ impl ChatService {
             return Err(unknown_thread(thread));
         }
         let (dirs, id) = (self.shared.dirs.clone(), thread.clone());
-        match cursor {
-            Some(cursor) => read_store(move || read_page(&dirs, &id, Some(&cursor), PAGE_EVENTS)).await,
-            None => self.newest_page(thread).await,
-        }
+        // Before the log is read: one that is settled meanwhile says so at its end.
+        let open = self.shared.broker.pending(thread);
+        let mut page = match cursor {
+            Some(cursor) => read_store(move || read_page(&dirs, &id, Some(&cursor), PAGE_EVENTS)).await?,
+            None => self.newest_page(thread).await?,
+        };
+        typed::restore(&mut page.events, &open);
+        // One that came meanwhile.
+        typed::restore(&mut page.events, &self.shared.broker.pending(thread));
+        Ok(page)
     }
 
     async fn newest_page(&self, thread: &ThreadId) -> Result<ThreadPage, ChatError> {
@@ -2468,6 +2517,7 @@ impl ChatService {
         let starting = self.agent_starting().len();
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
+        targets.iter().for_each(|t| self.shared.notify(|observer| observer.stop_ordered(&t.id)));
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
         let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }));
         let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();

@@ -24,7 +24,7 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, Interface, PWSTR, w};
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::life::{Kind, Sight};
 use super::native_win;
@@ -41,7 +41,8 @@ pub enum Tale {
     Word(String),
     /// The page or the window is gone, or could not be built.
     Died(String),
-    /// The pointer pulls the window (see [`drag`]): where it is on the screens, and how far down the window it took hold, 0 to 1.
+    /// The pointer pulls the window (see [`drag`]): where it is on the screens, and how far down the dock it took hold, 0 to 1.
+    /// The window may be higher than the dock, and by another part of it while it is pulled.
     Dragged { x: i32, y: i32, grab: f64 },
     /// The button is up again.
     Dropped,
@@ -92,6 +93,8 @@ struct Parts {
     culture: Cell<i32>,
     /// The panel on the screen, without the free part of the window beside it.
     panel: Cell<RECT>,
+    /// How far down the window the dock begins and how high it is, in pixels.
+    strip: Cell<(f64, f64)>,
     /// The message the page has.
     posted: RefCell<String>,
 }
@@ -101,7 +104,7 @@ struct Slot {
     /// Also while its page is still to come.
     window: Option<HWND>,
     parts: Option<Rc<Parts>>,
-    /// How far down the window the button went down, 0 to 1; `None` while it is up.
+    /// How far down the dock the button went down, 0 to 1; `None` while it is up.
     down: Option<f64>,
     is_dragged: bool,
     /// Where on the screen a button of the mouse went down last; `None`: a screen reader pressed something after that.
@@ -119,7 +122,11 @@ thread_local! {
     static ISLAND: RefCell<Slot> = RefCell::default();
     /// A menu of a window is open. It is no higher than the windows on the desktop, so none of them is put on top meanwhile.
     static HAS_MENU: Cell<bool> = const { Cell::new(false) };
+    /// The window of the small chat and the one of ours it lies in: it is always the higher one of the two.
+    static CHAT: Cell<Option<(Kind, HWND)>> = const { Cell::new(None) };
 }
+
+const CLASS: PCWSTR = w!("UnimuxDesk");
 
 /// No borrow lasts while the browser or Windows is called: both come back into the window procedure.
 fn slot<T>(kind: Kind, f: impl FnOnce(&mut Slot) -> T) -> T {
@@ -136,11 +143,6 @@ fn parts(kind: Kind) -> Option<Rc<Parts>> {
 
 fn kind_of(window: HWND) -> Option<Kind> {
     Kind::ALL.into_iter().find(|kind| slot(*kind, |slot| slot.window == Some(window)))
-}
-
-/// The window itself, also while its page is still to come.
-pub fn handle(kind: Kind) -> Option<HWND> {
-    slot(kind, |slot| slot.window)
 }
 
 /// What the window says to a screen reader now.
@@ -202,9 +204,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 native_win::disable_children(window);
                 // A drag may leave the window.
                 SetCapture(window);
-                let mut rect = RECT::default();
-                let _ = GetClientRect(window, &mut rect);
-                let grab = f64::from(point(l).y) / f64::from(rect.bottom.max(1));
+                let (top, height) = parts(kind).map_or((0.0, 1.0), |parts| parts.strip.get());
+                let grab = (f64::from(point(l).y) - top) / height.max(1.0);
                 let at = on_screen(window, point(l));
                 slot(kind, |slot| (slot.down, slot.pressed) = (Some(grab.clamp(0.0, 1.0)), Some(at)));
                 hand_on(COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN, 0, point(l));
@@ -353,7 +354,6 @@ pub fn build(kind: Kind, place: &Place, environment: &ICoreWebView2Environment) 
 
 fn start(kind: Kind, place: &Place, environment: &ICoreWebView2Environment) -> windows::core::Result<()> {
     destroy(kind);
-    let class = w!("UnimuxDesk");
     // SAFETY: a window class and a window of this module, on the UI thread.
     let window = unsafe {
         let module = GetModuleHandleW(None)?;
@@ -361,13 +361,13 @@ fn start(kind: Kind, place: &Place, environment: &ICoreWebView2Environment) -> w
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(procedure),
             hInstance: module.into(),
-            lpszClassName: class,
+            lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         });
         CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
-            class,
+            CLASS,
             w!("unimux"),
             WS_POPUP,
             place.x,
@@ -456,6 +456,7 @@ fn fill(
             said: RefCell::default(),
             culture: Cell::default(),
             panel: Cell::default(),
+            strip: Cell::new((0.0, f64::from(place.height))),
             posted: RefCell::default(),
         };
         slot(kind, |slot| slot.parts = Some(Rc::new(own)));
@@ -560,7 +561,9 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
         let is_visible = IsWindowVisible(parts.window).as_bool();
         native_win::cut(parts.window, region);
         let order = if HAS_MENU.get() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
-        let _ = SetWindowPos(parts.window, Some(HWND_TOPMOST), place.x, place.y, size.0, size.1, SWP_NOACTIVATE | order);
+        let below = below_of(kind);
+        let _ = SetWindowPos(parts.window, Some(below), place.x, place.y, size.0, size.1, SWP_NOACTIVATE | order);
+        parts.strip.set((sight.strip.0 * place.scale, sight.strip.1 * place.scale));
         let [x, y, width, height] = sight.shape.spot.map(|v| (v * place.scale).round() as i32);
         let (left, top) = (place.x + x, place.y + y);
         parts.panel.set(RECT { left, top, right: left + width, bottom: top + height });
@@ -597,8 +600,31 @@ pub fn cut(kind: Kind, region: &[[i32; 4]]) {
 /// Above the other windows again: another program may have put its own there.
 pub fn raise(kind: Kind) {
     if let Some(parts) = parts(kind).filter(|_| !HAS_MENU.get()) {
-        // SAFETY: the live window, on its thread.
-        let _ = unsafe { SetWindowPos(parts.window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
+        put_below(parts.window, below_of(kind));
+    }
+}
+
+fn put_below(window: HWND, below: HWND) {
+    // SAFETY: a live window of this app, on its thread; one that is gone answers with an error.
+    let _ = unsafe { SetWindowPos(window, Some(below), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
+}
+
+/// What a window of ours goes behind: the chat that lies in it, put on top first, or nothing.
+fn below_of(kind: Kind) -> HWND {
+    match CHAT.get().filter(|(host, _)| *host == kind && !HAS_MENU.get()) {
+        Some((_, chat)) => {
+            put_below(chat, HWND_TOPMOST);
+            chat
+        }
+        None => HWND_TOPMOST,
+    }
+}
+
+/// The small chat lies in this window from now on, in front of it; `None`: in none.
+pub fn above(chat: Option<(Kind, HWND)>) {
+    CHAT.set(chat);
+    if let Some((kind, _)) = chat {
+        raise(kind);
     }
 }
 
@@ -648,4 +674,158 @@ pub fn run(kind: Kind, script: &str, done: impl FnOnce(String) + 'static) {
     }));
     // SAFETY: the live page, on its thread.
     let _ = unsafe { parts.core.ExecuteScript(&HSTRING::from(script), &done) };
+}
+
+/// Real windows, on a desktop of their own that nobody sees.
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Graphics::Gdi::HBRUSH;
+
+    use super::super::joined::{self, STAGE};
+    use super::super::life::{Life, Order, Sky, Views};
+    use super::super::store::Behaviour;
+    use super::*;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn CreateDesktopW(name: PCWSTR, device: usize, mode: usize, flags: u32, access: u32, security: usize) -> isize;
+        fn SetThreadDesktop(desktop: isize) -> i32;
+        fn CloseDesktop(desktop: isize) -> i32;
+    }
+
+    fn alone(test: impl FnOnce() + Send + 'static) {
+        let run = move || {
+            let name = HSTRING::from(format!("unimux-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+            // SAFETY: a new thread without windows; the desktop goes with its last window and handle.
+            unsafe {
+                const GENERIC_ALL: u32 = 0x1000_0000;
+                let desktop = CreateDesktopW(PCWSTR(name.as_ptr()), 0, 0, 0, GENERIC_ALL, 0);
+                assert!(desktop != 0 && SetThreadDesktop(desktop) != 0, "no desktop of its own");
+                test();
+                CloseDesktop(desktop);
+            }
+        };
+        std::thread::spawn(run).join().unwrap();
+    }
+
+    /// A visible window that knows nothing of the others, high above the usual ones.
+    fn made([x, y, width, height]: [i32; 4]) -> HWND {
+        // SAFETY: plain calls with a class of this test; one that is there already stays.
+        unsafe {
+            unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+                // SAFETY: what Windows gave.
+                unsafe { DefWindowProcW(window, message, w, l) }
+            }
+            let class = w!("UnimuxTest");
+            let info = WNDCLASSW {
+                lpfnWndProc: Some(plain),
+                lpszClassName: class,
+                hbrBackground: HBRUSH::default(),
+                ..Default::default()
+            };
+            RegisterClassW(&info);
+            let styles = WS_POPUP | WS_VISIBLE;
+            CreateWindowExW(WS_EX_TOPMOST, class, w!(""), styles, x, y, width, height, None, None, None, None).unwrap()
+        }
+    }
+
+    /// Ours from the highest to the lowest.
+    fn order(all: &[(HWND, &'static str)]) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        // SAFETY: plain queries.
+        unsafe {
+            let mut next = GetTopWindow(None);
+            while let Ok(window) = next {
+                found.extend(all.iter().filter(|(own, _)| *own == window).map(|(_, name)| *name));
+                next = GetWindow(window, GW_HWNDNEXT);
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_chat_stays_in_front_of_the_window_it_lies_in() {
+        alone(|| {
+            let [dock, chat, other] = [(); 3].map(|()| made([0, 0, 100, 100]));
+            let all = [(dock, "dock"), (chat, "chat"), (other, "other")];
+            let raise = |kind| put_below(dock, below_of(kind));
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["dock", "other", "chat"]);
+            CHAT.set(Some((Kind::Dock, chat)));
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["chat", "dock", "other"]);
+            // Another program put its own there; the next look takes both up again.
+            put_below(other, HWND_TOPMOST);
+            assert_eq!(order(&all), ["other", "chat", "dock"]);
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["chat", "dock", "other"]);
+            assert_eq!(below_of(Kind::Island), HWND_TOPMOST, "the other window has nothing to do with it");
+            above(None);
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["dock", "chat", "other"]);
+        });
+    }
+
+    /// The clicks: in the panel the chat, around it the dock, and everywhere else the program behind.
+    #[test]
+    fn beside_the_joined_shape_the_pointer_finds_the_program_behind() {
+        alone(|| {
+            let behind = made([0, 0, 1920, 1080]);
+            let bounds = unimux_platform::screen::Rect::new(0.0, 0.0, 1920.0, 1080.0);
+            let screen =
+                unimux_platform::screen::Monitor { name: "A".into(), bounds, work_area: bounds, scale: 1.0, primary: true };
+            let sky = Sky { monitors: vec![screen], ..Sky::default() };
+            let view = serde_json::json!({ "edge": "right", "tucked": false, "seats": [], "more": 1, "terminals": null, "open": "new",
+                "labels": { "plus": "", "menu": "" } });
+            let views = Views { dock: serde_json::from_value(view).unwrap(), ..Views::default() };
+            let mut life = Life::default();
+            life.main_shown(0);
+            life.round(10_000, 0, &Behaviour::default(), &sky, |_, _| views.clone());
+            life.ready(Kind::Dock, 10_000);
+            let (orders, _) = life.round(10_000, 0, &Behaviour::default(), &sky, |_, _| views);
+            let Some(Order::Show(Kind::Dock, sight)) = orders.into_iter().next() else { panic!() };
+            let place = &sight.place;
+            let dock = made([place.x, place.y, place.width, place.height]);
+            native_win::cut(dock, &sight.shape.outline.region(1.0).rects());
+            let chat = made(sight.chat_place().unwrap());
+            // SAFETY: plain queries.
+            let hit = |x: f64, y: f64| unsafe {
+                let found = WindowFromPoint(POINT { x: place.x + x as i32, y: place.y + y as i32 });
+                [(dock, "dock"), (chat, "chat"), (behind, "behind")]
+                    .into_iter()
+                    .find(|(own, _)| *own == found)
+                    .map(|(_, name)| name)
+            };
+            let [x, y, width, height] = sight.chat.unwrap();
+            let middle = y + height / 2.0;
+            assert_eq!(hit(x + width / 2.0, middle), Some("chat"));
+            assert_eq!(hit(x + 2.0, middle), Some("dock"), "the hairline and the round corners");
+            assert_eq!(hit(STAGE - 28.0, middle), Some("dock"));
+            assert_eq!(hit(1.0, middle), Some("behind"));
+            assert_eq!(hit(x + 1.0, y + 1.0), Some("behind"), "outside the round corner");
+            assert_eq!(hit(STAGE - 28.0, y + 20.0), Some("behind"), "over the dock, beside the panel");
+            assert!(y + height + joined::MARGIN < 1080.0);
+        });
+    }
+
+    /// Whoever went to another program with a half written reply comes back with Alt+Tab, and the dock does not hide from it.
+    #[test]
+    fn one_can_switch_to_the_window_of_the_chat_and_it_covers_nothing() {
+        alone(|| {
+            let [chat, other] = [[10, 10, 100, 100], [20, 20, 200, 200]].map(made);
+            assert!(!native_win::is_desk(chat));
+            // SAFETY: a live window of this test.
+            unsafe { SetWindowLongPtrW(chat, GWL_EXSTYLE, (WS_EX_APPWINDOW | WS_EX_TOPMOST).0 as isize) };
+            let found = || native_win::sky().windows.iter().map(|seen| seen.rect.width as i32).collect::<Vec<_>>();
+            assert_eq!(found(), [200, 100]);
+            native_win::plain(chat);
+            // SAFETY: a plain query.
+            let extended = unsafe { GetWindowLongPtrW(chat, GWL_EXSTYLE) } as u32;
+            assert!(extended & WS_EX_APPWINDOW.0 != 0 && extended & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 == 0);
+            assert_eq!(found(), [200]);
+            native_win::forget_chat();
+            assert_eq!(found(), [200, 100]);
+            let _ = other;
+        });
+    }
 }

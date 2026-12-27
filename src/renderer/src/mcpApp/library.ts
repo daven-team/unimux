@@ -192,7 +192,7 @@ export const libraryActions: GroupHandlers = {
       addToQueue(cellId, text);
       return { queued: true, itemId: id, cellId };
     }
-    const failure = await chatFailure(() => window.mc.chat.send(threadId!, { text, attachments: [] }, 'queue'));
+    const failure = await chatFailure(() => window.mc.chat.send(threadId!, { text, attachments: [] }, 'queue', true));
     // A key stands for a text in the user's language that says what to do (a folder without trust); else the service's own words.
     if (failure) throw new Error(failure.key ? tr(failureText(failure)) : failure.message ?? failure.code);
     return { queued: true, itemId: id, threadId };

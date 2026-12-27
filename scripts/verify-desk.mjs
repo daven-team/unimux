@@ -193,7 +193,8 @@ async function pulled(run, page) {
   expect(js(pins) === js(['builtin:codex', 'builtin:claude']), `a face pulled down changes places (${js(pins)})`);
 
   const [right, , width, height] = dock.rect;
-  const grip = [width - 28 * scale, 20 * scale];
+  // The window is higher than the dock in it.
+  const grip = [width - 28 * scale, (await page.evaluate(`document.getElementById('view').offsetTop`) + 20) * scale];
   await mouse('down', ...grip);
   await mouse('move', grip[0], grip[1] + 12);
   await sleep(400);
@@ -248,6 +249,19 @@ async function somebodyWaits(run) {
   const head = await until(() => chat.evaluate(`document.querySelector(${js(tid('small-chat-head'))})?.textContent ?? ''`), (text) => text.includes('Second'), 15000);
   expect(/Codex/.test(head) && head.includes('Second'), `a click opens its chat in the small window (${js(head)})`);
   await shot(chat, 'dock-chat.png');
+  const lit = () => page.evaluate(`[...document.querySelectorAll('[data-open]')].map((node) => node.title)`);
+  await sleep(600);
+  const joined = (await run.desk({ look: true })).dock;
+  const [left, top, , height] = joined.rect;
+  expect(js(joined.rect) === js(dock.rect), `the dock stands still while its chat grows (${js(joined.rect)})`);
+  expect((await lit()).length === 1 && /Codex/.test((await lit())[0]), `the face of the open chat is lit (${js(await lit())})`);
+  const over = await run.desktop.ask('hit', left + 200 * joined.scale, top + height / 2);
+  expect(over !== joined.window && over !== 0, 'the window of the chat lies in the shape, in front of the dock');
+  expect(await run.desktop.ask('hit', left + 7 * joined.scale, top + height / 2) === joined.window, 'and around it is the dock itself');
+  expect(![joined.window, over].includes(await run.desktop.ask('hit', left + 1, top + height / 2)), 'beside the shape the pointer finds the program behind');
+  await shot(page, 'dock-joined.png');
+  await run.desktop.ask('click', joined.window, ...await page.evaluate(middle('[data-open]')));
+  expect(await until(() => run.desktop.ask('hit', left + 200 * joined.scale, top + height / 2), (window) => window !== over, 3000) !== over && (await lit()).length === 0, 'a second click takes it back into the dock');
   chat.close();
   page.close();
 }

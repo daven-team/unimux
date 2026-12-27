@@ -6,13 +6,13 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 395,
-  "invokeMethods": 343,
-  "sendMethods": 49,
+  "methods": 397,
+  "invokeMethods": 344,
+  "sendMethods": 50,
   "syncMembers": 3,
-  "channels": 361,
-  "invokeChannels": 313,
-  "sendChannels": 48,
+  "channels": 363,
+  "invokeChannels": 314,
+  "sendChannels": 49,
   "events": 73
  },
  "ports": [
@@ -279,6 +279,13 @@
    "domain": "pty",
    "methods": [
     "reportDraft"
+   ]
+  },
+  "cell:entered": {
+   "kind": "send",
+   "domain": "pty",
+   "methods": [
+    "reportEntered"
    ]
   },
   "cell:kill": {
@@ -765,6 +772,20 @@
     "contextUsage"
    ]
   },
+  "control:status": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "control.status"
+   ]
+  },
+  "control:steps": {
+   "kind": "invoke",
+   "domain": "mcp",
+   "methods": [
+    "control.steps"
+   ]
+  },
   "conv:export": {
    "kind": "invoke",
    "domain": "agents",
@@ -1038,13 +1059,6 @@
    "domain": "desk",
    "methods": [
     "desk.closeChat"
-   ]
-  },
-  "desk:dragChat": {
-   "kind": "invoke",
-   "domain": "desk",
-   "methods": [
-    "desk.dragChat"
    ]
   },
   "desk:openAttention": {
@@ -3379,6 +3393,21 @@
      "name": "target",
      "type": "DeskChatTarget",
      "optional": false
+    },
+    {
+     "name": "at",
+     "type": "DeskChatHost",
+     "optional": false
+    },
+    {
+     "name": "pinned",
+     "type": "boolean",
+     "optional": false
+    },
+    {
+     "name": "asked",
+     "type": "number",
+     "optional": false
     }
    ]
   },
@@ -3921,10 +3950,15 @@
      "name": "mode",
      "type": "SendMode",
      "optional": false
+    },
+    {
+     "name": "byAgent",
+     "type": "true",
+     "optional": true
     }
    ],
    "returns": "Promise<ChatResult<{}>>",
-   "call": "t.invoke('chat:send', threadId, input, mode)"
+   "call": "t.invoke('chat:send', threadId, input, mode, byAgent)"
   },
   {
    "path": "chat.setQueue",
@@ -5822,6 +5856,26 @@
    ],
    "returns": "void",
    "call": "t.send('cell:draft', cellId, draft)"
+  },
+  {
+   "path": "reportEntered",
+   "kind": "send",
+   "channel": "cell:entered",
+   "domain": "pty",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "byUser",
+     "type": "boolean",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('cell:entered', cellId, byUser)"
   },
   {
    "path": "pickFolder",
@@ -9356,6 +9410,30 @@
    "call": "t.invoke('accounts:removeCodex', id)"
   },
   {
+   "path": "control.status",
+   "kind": "invoke",
+   "channel": "control:status",
+   "domain": "mcp",
+   "params": [],
+   "returns": "Promise<ControlStatus | null>",
+   "call": "t.invoke('control:status')"
+  },
+  {
+   "path": "control.steps",
+   "kind": "invoke",
+   "channel": "control:steps",
+   "domain": "mcp",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<LoggedStep[]>",
+   "call": "t.invoke('control:steps', id)"
+  },
+  {
    "path": "desk.chatState",
    "kind": "invoke",
    "channel": "desk:chatState",
@@ -9385,7 +9463,7 @@
    "channel": "desk:chatTarget",
    "domain": "desk",
    "params": [],
-   "returns": "Promise<DeskChatTarget | null>",
+   "returns": "Promise<DeskChatOpen | null>",
    "call": "t.invoke('desk:chatTarget')"
   },
   {
@@ -9411,15 +9489,6 @@
    "params": [],
    "returns": "Promise<void>",
    "call": "t.invoke('desk:closeChat')"
-  },
-  {
-   "path": "desk.dragChat",
-   "kind": "invoke",
-   "channel": "desk:dragChat",
-   "domain": "desk",
-   "params": [],
-   "returns": "Promise<void>",
-   "call": "t.invoke('desk:dragChat')"
   },
   {
    "path": "desk.pinAgent",

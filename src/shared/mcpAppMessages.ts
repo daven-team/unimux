@@ -1,3 +1,5 @@
+import type { controlMessages } from './controlMessages';
+
 // 1.2.8: unimux tools for agents (MCP app tools): the confirmation and password dialog of the main window, every action an
 // agent asks to be allowed (the keys of unimux-mcp's registry, `{target}` filled in), the Activity entries. Each row: English,
 // German, Spanish, French, Portuguese. Polish is the key.
@@ -118,4 +120,4 @@ export const mcpAppMessages = {
 } as const;
 
 /** Every action key an agent's confirmation can show (the dialog translates the key it gets from the app core). */
-export type McpConfirmKey = Extract<keyof typeof mcpAppMessages, `${string}{target}${string}`>;
+export type McpConfirmKey = Extract<keyof typeof mcpAppMessages, `${string}{target}${string}`> | Extract<keyof typeof controlMessages, `{name} chce ${string}`>;

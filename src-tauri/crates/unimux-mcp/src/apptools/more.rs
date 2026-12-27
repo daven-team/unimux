@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::registry::{GROUPS, GroupDef};
+use super::registry::{COMPUTER, GROUPS, GroupDef};
 use super::{AppTools, clip, fail, is_group, schema};
 use crate::automation::{Automation, OpError};
 use crate::catalog::{self, CatalogVariant, Role};
@@ -84,11 +84,9 @@ fn words_of(g: &GroupDef) -> String {
 /// The groups the variant does not list, and with `team` the team tools, that match a word of `query`, those that match most
 /// words first; all of them without words.
 fn search(variant: CatalogVariant, team: bool, query: &str) -> Value {
-    let words: Vec<String> =
-        query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let words = words_in(query);
     let hidden = variant.deferred().into_iter().filter_map(|name| GROUPS.iter().find(|g| g.name == name));
-    let row = |g: &GroupDef| json!({ "name": g.name, "actions": schema::action_names(g.name), "summary": clip(g.intro, SUMMARY_CHARS) });
-    let mut found: Vec<(usize, Value)> = hidden.map(|g| (hits(g, &words), row(g))).collect();
+    let mut found: Vec<(usize, Value)> = hidden.map(|g| (hits(g, &words), found_row(g))).collect();
     for tool in TEAM_TOOLS.iter().filter(|_| team).filter_map(|name| team_tool(name)) {
         let (name, text) = (tool["name"].as_str().unwrap_or_default(), tool["description"].as_str().unwrap_or_default());
         found.push((count(&format!("{name} {text}"), &words), json!({ "name": name, "summary": clip(text, SUMMARY_CHARS) })));
@@ -98,8 +96,21 @@ fn search(variant: CatalogVariant, team: bool, query: &str) -> Value {
         found.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
         found.truncate(SEARCH_MAX);
     }
-    let rows: Vec<Value> = found.into_iter().map(|(_, row)| row).collect();
-    json!({ "tools": rows })
+    json!({ "tools": found.into_iter().map(|(_, row)| row).collect::<Vec<_>>() })
+}
+
+fn found_row(g: &GroupDef) -> Value {
+    json!({ "name": g.name, "actions": schema::action_names(g.name), "summary": clip(g.intro, SUMMARY_CHARS) })
+}
+
+fn words_in(query: &str) -> Vec<String> {
+    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// The row of the group that uses programs, when `query` finds it (`crate::computer`).
+pub(crate) fn computer_row(query: &str) -> Option<Value> {
+    let words = words_in(query);
+    (words.is_empty() || hits(&COMPUTER, &words) > 0).then(|| found_row(&COMPUTER))
 }
 
 /// Runs `unimux_more` for the caller of `ctx`, whose list is `variant`.

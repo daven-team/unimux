@@ -58,7 +58,9 @@ use crate::jsonrpc::{
     messages_of, normalize_number, result, schema_issues, valid_message, wants_progress, wants_session,
 };
 use crate::surrogate_ids;
-use crate::tools::{CallCtx, CallError, EXPIRED, Elicit, MAX_RESULT_CHARS, Progress, ToolHost, cap_result, error_content};
+use crate::tools::{
+    CallCtx, CallError, EXPIRED, Elicit, MAX_RESULT_CHARS, Progress, ToolHost, cap_result, error_content, take_picture,
+};
 
 /// The longest request body in bytes (1.1.4: 256 KB). The longest argument is a dashboard page of 512 KB, whose JSON text
 /// is up to three times as long (a letter of two bytes sent as `\u0105`).
@@ -1176,12 +1178,15 @@ pub(crate) fn call_outcome(
     match outcome {
         // Revoked while the call was running (a waiting wait_for is aborted by revokeCell): do not hand out the result.
         Ok(_) | Err(CallError::Unknown) if !live => Ok(error_content(EXPIRED)),
-        Ok(value) => {
+        Ok(mut value) => {
             shared.seen_if_live(token, cell);
+            let picture = take_picture(&mut value);
             let text = unimux_core::js_json::stringify(&value);
             // A cut permission decision is no decision: the CLI denies the call. It is as long as the request it repeats.
             let text = if name == APPROVAL_TOOL { text } else { cap_result(&text, MAX_RESULT_CHARS) };
-            Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+            let text = json!({ "type": "text", "text": text });
+            let content: Vec<Value> = [text].into_iter().chain(picture).collect();
+            Ok(json!({ "content": content }))
         }
         Err(CallError::Unknown) => Err(format!("Unknown tool: {name}")),
         Err(e) => {
@@ -1446,6 +1451,23 @@ mod tests {
         assert_eq!(server.shared.inner.lock().tokens.len(), 1);
         server.stop();
         assert_eq!(server.token_purpose("c"), None);
+    }
+
+    /// Only the word of the tool layer itself makes a picture, and every other answer is the text it always was.
+    #[test]
+    fn a_picture_goes_beside_the_text_and_no_text_can_pass_for_one() {
+        let server = McpServer::new(Arc::new(crate::tools::NoTools), Config::default());
+        let token = server.issue_token("c");
+        let answer = |value: Value| call_outcome(&server.shared, &token, "c", "computer", Ok(value), true).unwrap();
+        let text = |text: &str| json!({ "type": "text", "text": text });
+        let with = crate::tools::with_picture(json!({ "screen": "[1] Save" }), "QUJD".into(), "image/jpeg".into());
+        let picture = json!({ "type": "image", "data": "QUJD", "mimeType": "image/jpeg" });
+        assert_eq!(answer(with), json!({ "content": [text(r#"{"screen":"[1] Save"}"#), picture] }));
+        let looks_like = json!({ "picture": picture, "content": [picture] });
+        for plain in [json!({ "a": 1 }), json!([1]), json!("x"), Value::Null, looks_like] {
+            let whole = unimux_core::js_json::stringify(&plain);
+            assert_eq!(answer(plain), json!({ "content": [text(&whole)] }));
+        }
     }
 
     #[test]

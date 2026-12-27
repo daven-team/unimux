@@ -73,6 +73,9 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.observe(crate::routines::RunObserver::new(ctx));
             chat.observe(crate::mcp_app::pause::TurnObserver::new(ctx));
+            if let Some(control) = crate::control::of(ctx) {
+                control.follow_chats(&chat);
+            }
             chat.startup_sweep();
             crate::saved_data::tell_threads(ctx, chat.index_damage());
             register_shutdown(ctx, &chat);
@@ -454,6 +457,9 @@ impl ChatDeps for AppChatDeps {
         }
         if let Some(tools) = crate::commands::mcp::app_tools() {
             tools.forget_promises(&thread.0);
+        }
+        if let Some(control) = self.ctx.upgrade().and_then(|ctx| crate::control::of(&ctx)) {
+            control.chat_rests(&thread_key(&thread.0));
         }
     }
 
