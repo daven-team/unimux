@@ -1,13 +1,17 @@
 //! The question about the pause over a real chat service whose provider is a script: once, where the user talks to the agent.
 use std::time::Duration;
 
-use unimux_chat::{ApprovalOption, TurnStatus};
+use unimux_chat::testing::ScriptStep;
+use unimux_chat::{ApprovalOption, StartThreadRequest, TurnStatus, UserInput};
+use unimux_mcp::apptools::AppTools;
 use unimux_mcp::host::plain_ctx;
+use unimux_providers::ProviderId;
 
 use super::*;
+use crate::mcp_app::Emit;
 use crate::mcp_app::db_query::tests::nth_confirm;
 use crate::mcp_app::in_chat::tests::{Lab, MINE, OTHER, answer, asked_of, card, lab as chat_lab, until, works};
-use crate::mcp_app::tests::last;
+use crate::mcp_app::tests::{Member, last};
 
 fn pause(lab: &Lab, paused: bool) {
     lab.change(|s| match paused {
@@ -74,7 +78,7 @@ async fn a_yes_in_the_chat_ends_the_pause_and_the_same_call_goes_on() {
     answer(&lab.chat, &open, true, None).await;
     let started = starting.await.unwrap().unwrap();
     assert!(started["threadId"].is_string(), "{started}");
-    assert!(!is_paused(&lab) && !scripts_paused(&lab.ctx.state.get()));
+    assert!(!is_paused(&lab));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -152,6 +156,11 @@ async fn an_automation_is_saved_first_and_then_asks_to_start_by_itself() {
     assert_ne!(asked_of(&first)["actionKey"], RESUME_ASK);
     let open = after_yes(&lab, &first).await;
     assert_eq!(asked_of(&open)["actionKey"], RESUME_ASK);
+    assert_eq!(
+        asked_of(&open)["notes"],
+        json!([{ "key": HELD_LATER, "params": {} }]),
+        "it is made, so not that it does not start"
+    );
     let service = crate::routines::RoutineService::ensure(&lab.ctx);
     assert_eq!(service.engine.list().len(), 1, "saved before the question");
     answer(&lab.chat, &open, false, None).await;
@@ -250,6 +259,124 @@ async fn a_cell_is_asked_in_the_dialog() {
     assert_eq!(starting.await.unwrap().unwrap_err().describe(), KEPT);
     let again = lab.call_with("agents", start(), plain_ctx("plain", false));
     assert_eq!(again.await.unwrap().unwrap_err().describe(), KEPT, "once until it rests");
+}
+
+/// To end the pause for a call that cannot run anyway would only wake everything else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_cannot_run_anyway_says_so_and_asks_nothing() {
+    let lab = lab().await;
+    let error = |lab: &Lab, group: &str, args: Value| {
+        let calling = lab.call(group, args);
+        async move { calling.await.unwrap().unwrap_err().describe() }
+    };
+    let empty = json!({ "action": "start", "agentRef": "builtin:claude", "prompt": " " });
+    assert_eq!(error(&lab, "agents", empty).await, "prompt must not be empty.");
+    let unknown = json!({ "action": "start", "agentRef": "unimux:nobody", "prompt": "x" });
+    assert!(!error(&lab, "agents", unknown).await.contains("pause"));
+    lab.change(|s| s["settings"]["agentMode"] = json!({ "caps": { "maxDepth": 0 } }));
+    let limit = error(&lab, "agents", start()).await;
+    assert!(limit != PAUSED && limit != KEPT, "{limit}");
+    for receiver in [json!({}), json!({ "cellId": "plain", "threadId": OTHER })] {
+        let mut args = json!({ "action": "send", "itemId": "s" });
+        args.as_object_mut().unwrap().extend(receiver.as_object().unwrap().clone());
+        assert_eq!(error(&lab, "library", args).await, "Give exactly one of cellId and threadId.");
+    }
+    let gone = json!({ "action": "send", "itemId": "s", "cellId": "gone" });
+    assert_eq!(error(&lab, "library", gone).await, "Cell not found: gone.");
+    no_card(&lab).await;
+    assert!(is_paused(&lab));
+}
+
+/// The wait is there either way; the question says that nothing wakes the agent until then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_asks_to_go_on_and_stays_after_a_no() {
+    let lab = lab().await;
+    let wait = |name: &str| json!({ "action": "create", "name": name, "timeoutMinutes": 30 });
+    let making = lab.call("waits", wait("ci"));
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["notes"], json!([{ "key": HELD_LATER, "params": {} }]));
+    let service = crate::routines::RoutineService::ensure(&lab.ctx);
+    assert_eq!(service.waits.list(None).len(), 1, "saved before the question");
+    answer(&lab.chat, &open, false, None).await;
+    let made = making.await.unwrap().unwrap();
+    assert!(made["paused"].is_string() && made["command"].is_string(), "{made}");
+    next_turn(&lab, true).await;
+    let making = lab.call("waits", wait("deploy"));
+    answer(&lab.chat, &card(&lab.chat).await, true, None).await;
+    let made = making.await.unwrap().unwrap();
+    assert!(made.get("paused").is_none() && !is_paused(&lab), "{made}");
+}
+
+/// Nobody is there to ask, and a pause that holds only the starts would let the rest of the run go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_of_a_run_changes_nothing_until_the_user_writes_to_it() {
+    let lab = lab().await;
+    // The script ends the turns in the order they began.
+    lab.factory.release_hold(TurnStatus::Completed);
+    until("the end of the first turn", || lab.ctx.pauses.turn_of(&thread_key(MINE), None).is_none()).await;
+    let run = AutomationOrigin::Workflow { run_id: "r".into(), step_id: "s".into() };
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let request = StartThreadRequest {
+        project_id: "p".into(),
+        provider: ProviderId::new(ProviderId::CLAUDE),
+        automation: Some(run),
+        origin: Some(TurnOrigin::Workflow),
+        initial_message: Some(UserInput { text: "go".into(), ..Default::default() }),
+        ..Default::default()
+    };
+    let id = lab.chat.start(request).await.unwrap().id;
+    let key = thread_key(&id.0);
+    let turn = || lab.ctx.pauses.turn_of(&key, None);
+    until("the turn of the run", || turn().is_some()).await;
+    let ask = |group: &str, args: Value| lab.call_with(group, args, plain_ctx(&key, false));
+    let remove = || json!({ "action": "remove", "noteId": "n" });
+    for (group, args) in [("agents", start()), ("notes", remove())] {
+        assert_eq!(ask(group, args).await.unwrap().unwrap_err().describe(), PAUSED, "{group}");
+    }
+    ask("agents", json!({ "action": "list" })).await.unwrap().unwrap();
+    // Also where no question would stop it.
+    lab.change(|s| s["settings"]["agentToolsConfirm"] = json!(false));
+    assert_eq!(ask("notes", remove()).await.unwrap().unwrap_err().describe(), PAUSED);
+    no_card(&lab).await;
+    // The user writes to it: now it works for them.
+    lab.factory.release_hold(TurnStatus::Completed);
+    until("the end of the turn", || turn().is_none()).await;
+    works(&lab.chat, &lab.factory, &id.0).await;
+    until("the turn of the user", || turn().is_some()).await;
+    let starting = ask("agents", start());
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["actionKey"], RESUME_ASK);
+    answer(&lab.chat, &open, true, None).await;
+    starting.await.unwrap().unwrap();
+}
+
+/// A cell that works when the user pauses everything is not to ask at once; after its rest it may.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cell_that_worked_when_the_pause_began_asks_only_after_its_rest() {
+    let lab = chat_lab(json!({})).await;
+    let team = crate::commands::automation::create(&lab.ctx);
+    let sent = crate::mcp_app::tests::Sent::default();
+    let events = sent.clone();
+    let emit: Emit = Arc::new(move |event, payload| events.lock().push((event.to_string(), payload)));
+    let bridge = AppBridge::new(&lab.ctx, Some(&team), emit, Arc::new(|_| {}));
+    bridge.window_ready();
+    let tools = Arc::new(AppTools::new(bridge.clone()));
+    let begin = || {
+        let (tools, member) = (tools.clone(), Member(Arc::clone(&lab.ctx)));
+        tokio::spawn(async move { tools.call(&member, "agents", start(), &plain_ctx("plain", false)).await })
+    };
+    team.statuses.set("plain", "working");
+    pause(&lab, true);
+    assert_eq!(begin().await.unwrap().unwrap_err().describe(), KEPT);
+    assert!(last(&sent, "mcp:confirm").is_none());
+    team.statuses.set("plain", "ready");
+    team.statuses.set("plain", "working");
+    let starting = begin();
+    let question = nth_confirm(&sent, 0).await;
+    assert_eq!(question["actionKey"], RESUME_ASK);
+    bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
+    starting.await.unwrap().unwrap();
+    assert!(!is_paused(&lab));
 }
 
 /// Making and showing goes on during a pause, without a word about it.

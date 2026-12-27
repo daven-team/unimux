@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::orchestration::{ThreadObserver, TurnEnd};
-use unimux_chat::{ThreadId, TurnOrigin};
+use unimux_chat::{AutomationOrigin, ThreadId, TurnOrigin};
 use unimux_mcp::approval::thread_key;
 use unimux_mcp::apptools::{Said, THREAD_ACTOR_PREFIX};
 use unimux_mcp::service::model::{self, Stand};
@@ -22,12 +22,12 @@ use super::AppBridge;
 use super::caller::{CallerKind, caller_of};
 use super::routines::WAKES;
 use crate::context::AppContext;
-use crate::dashboard::scheduler::scripts_paused;
 use crate::routines::routines_on;
 
 // Polish keys of `src/shared/automationsMessages.ts`.
 const RESUME_ASK: &str = "Wznowić automatyzacje?";
 const HELD_NOW: &str = "Są wstrzymane, więc to teraz nie ruszy.";
+const HELD_LATER: &str = "Zapisane, ale automatyzacje są wstrzymane, więc samo nie ruszy.";
 const RESUME: &str = "Wznów";
 const NOT_NOW: &str = "Nie teraz";
 
@@ -44,15 +44,21 @@ pub enum Needs {
     Clock,
     /// The refresh of a card.
     Refresh,
+    /// A wait that wakes an agent.
+    Wake,
 }
 
 impl Needs {
     pub fn held(self, state: &Value) -> bool {
         match self {
-            Needs::Start => model::paused(state),
             Needs::Clock => model::paused(state) || !routines_on(state),
-            Needs::Refresh => scripts_paused(state),
+            Needs::Start | Needs::Refresh | Needs::Wake => model::paused(state),
         }
+    }
+
+    /// What stands below the question: what was made is there already, only work that was asked for now does not start.
+    fn text(self) -> &'static str {
+        if self == Needs::Start { HELD_NOW } else { HELD_LATER }
     }
 }
 
@@ -89,14 +95,14 @@ impl Pauses {
         book.asking.remove(&actor);
     }
 
-    fn turn_of(&self, actor: &str, team: Option<&AutomationService>) -> Option<u64> {
+    pub(crate) fn turn_of(&self, actor: &str, team: Option<&AutomationService>) -> Option<u64> {
         match actor.starts_with(THREAD_ACTOR_PREFIX) {
             true => self.book.lock().turns.get(actor).map(|(turn, _)| *turn),
             false => Some(team.map_or(0, |team| team.statuses.rests(actor))),
         }
     }
 
-    fn is_by_user(&self, actor: &str) -> bool {
+    pub(crate) fn is_by_user(&self, actor: &str) -> bool {
         self.book.lock().turns.get(actor).is_some_and(|(_, by_user)| *by_user)
     }
 
@@ -191,7 +197,7 @@ pub async fn resume(bridge: &AppBridge, call: &AppCall, needs: Needs) -> Result<
             }
         }
     };
-    let mut question = ConfirmText::new(RESUME_ASK, "").note(HELD_NOW, []);
+    let mut question = ConfirmText::new(RESUME_ASK, "").note(needs.text(), []);
     question.buttons = Some((RESUME, NOT_NOW));
     if needs == Needs::Clock && !routines_on(&bridge.state()) {
         question = question.note(WAKES, []);
@@ -240,6 +246,22 @@ async fn is_users(bridge: &AppBridge, actor: &str) -> bool {
             caller.user_started && !caller.automated || by_user()
         }
         CallerKind::Cell => model::stand_in(&bridge.state(), actor) != Some(Stand::Started),
+    }
+}
+
+/// Whether a pause does not concern what the agent does now: it works for the user, or in a run that they started themselves
+/// during this pause.
+pub async fn is_attended(bridge: &AppBridge, actor: &str) -> bool {
+    if is_users(bridge, actor).await {
+        return true;
+    }
+    let (Some(thread), Ok(ctx)) = (actor.strip_prefix(THREAD_ACTOR_PREFIX), bridge.ctx()) else { return false };
+    let thread = crate::chat_wiring::chat_if_running(&ctx).and_then(|chat| chat.thread(&ThreadId(thread.to_string())));
+    let (Some(origin), Some(service)) = (thread.and_then(|thread| thread.automation), ctx.routines.get()) else { return false };
+    match origin {
+        AutomationOrigin::Routine { run_id, .. } => service.engine.is_by_hand(&run_id),
+        AutomationOrigin::Workflow { run_id, .. } => service.workflows.runner.is_by_hand(&run_id),
+        _ => false,
     }
 }
 

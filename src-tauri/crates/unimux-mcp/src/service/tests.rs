@@ -1143,6 +1143,75 @@ async fn a_pause_holds_only_what_starts_work() {
     assert!(f.err("set_paused", json!({ "paused": false }), Some(COORDINATOR)).await.contains("controlled by the user"));
 }
 
+/// The end of the pause changes none of these refusals, so each of them comes before it.
+#[tokio::test]
+async fn what_could_not_run_anyway_says_so_in_a_pause_too() {
+    let f = fixture();
+    let task = |cell: &str| json!({ "cellId": cell, "title": "t", "prompt": "p" });
+    let first = f.ok("create_task", task(WORKER), Some(COORDINATOR)).await["id"].clone();
+    let mut second = task(WORKER);
+    second["dependsOn"] = json!([first]);
+    let second = f.ok("create_task", second, Some(COORDINATOR)).await["id"].clone();
+    let closed = f.ok("create_task", task(WORKER), Some(COORDINATOR)).await["id"].clone();
+    f.ok("update_task", json!({ "taskId": closed, "status": "cancelled" }), None).await;
+    *f.deps.deliver_error.lock() = Some("busy".into());
+    let message = f.ok("send_message", json!({ "toCellId": COORDINATOR, "text": "x" }), Some(WORKER)).await["id"].clone();
+    f.ok("set_paused", json!({ "paused": true }), None).await;
+    let lead = Some(COORDINATOR);
+    assert_eq!(f.err("deliver_message", json!({ "messageId": message }), lead).await, "Only the sender can retry delivery.");
+    assert_eq!(f.err("deliver_message", json!({ "messageId": message }), Some(WORKER)).await, PAUSED);
+    assert_eq!(f.err("deliver_task", json!({ "taskId": closed }), lead).await, "Task is already closed.");
+    assert_eq!(f.ok("deliver_task", json!({ "taskId": second }), lead).await["blockedBy"], json!([first]));
+    let before = f.get();
+    assert_eq!(f.err("deliver_message", json!({ "messageId": message }), None).await, PAUSED);
+    assert_eq!(*f.get(), *before, "what is held stays as it is");
+    // A full list of tasks is full after the pause too.
+    let full: Vec<Value> = (0..model::PROJECT_ITEM_LIMIT)
+        .map(|n| json!({ "id": format!("t{n}"), "projectId": PROJECT, "cellId": WORKER, "status": "queued", "updatedAt": 1 }))
+        .collect();
+    f.service
+        .edit(false, |s| {
+            s["automation"]["messages"] = full.iter().map(|t| json!({ "id": t["id"], "projectId": PROJECT })).collect();
+            s["automation"]["tasks"] = json!(full);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(f.err("create_task", task(WORKER), lead).await, task_limit());
+    assert_eq!(f.err("send_message", json!({ "toCellId": WORKER, "text": "x" }), lead).await, message_limit());
+}
+
+/// Review finding: what waited for a task that was completed in a pause was never told of it.
+#[tokio::test]
+async fn the_end_of_the_pause_tells_what_it_held() {
+    let f = fixture();
+    let first = f.ok("create_task", json!({ "cellId": WORKER, "title": "A", "prompt": "a" }), Some(COORDINATOR)).await;
+    let next = json!({ "cellId": WORKER, "title": "B", "prompt": "b", "dependsOn": [first["id"]] });
+    let next = str_of(&f.ok("create_task", next, Some(COORDINATOR)).await["id"]);
+    let last = json!({ "cellId": WORKER, "title": "C", "prompt": "c", "dependsOn": [next] });
+    let last = str_of(&f.ok("create_task", last, Some(COORDINATOR)).await["id"]);
+    f.ok("set_paused", json!({ "paused": true }), None).await;
+    let done = json!({ "taskId": first["id"], "status": "completed", "result": { "summary": "ok" } });
+    f.ok("update_task", done, Some(WORKER)).await;
+    assert_eq!((&f.task(&next)["delivery"], &f.task(&next)["deliveryError"]), (&json!("pending"), &json!(PAUSED)));
+    f.deps.calls.lock().delivered.clear();
+    // However the pause ends: here the way the yes in a chat ends it.
+    let resumed = |s: &mut Value| {
+        model::end_pause(s);
+        Ok(())
+    };
+    f.service.edit(false, resumed).unwrap();
+    for _ in 0..200 {
+        if f.task(&next)["delivery"] == "native" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!((&f.task(&next)["delivery"], f.task(&next).get("deliveryError")), (&json!("native"), None));
+    let told = f.deps.calls.lock().delivered.clone();
+    assert!(told.len() == 1 && told[0].0 == WORKER && told[0].1.contains(&next), "{told:?}");
+    assert_eq!(f.task(&last)["delivery"], "pending", "it still waits for the other one");
+}
+
 /// There is one pause. The switch of the scripts comes from an earlier build and goes with it; that automations may start by
 /// themselves is no pause.
 #[tokio::test]
@@ -1162,6 +1231,11 @@ async fn the_end_of_the_pause_ends_the_one_of_the_scripts_too() {
     let mut bare = json!({ "settings": { "language": "pl" } });
     model::end_pause(&mut bare);
     assert_eq!(bare, json!({ "settings": { "language": "pl" } }));
+    // Alone it is the pause too: nobody reads two answers about it.
+    let mut old = json!({ "settings": { "dashboardScriptsPaused": true } });
+    assert!(model::paused(&old));
+    model::end_pause(&mut old);
+    assert!(!model::paused(&old));
 }
 
 // automation "reports unavailable or failing runtime restart without typing into the agent shell", automation-team "starts

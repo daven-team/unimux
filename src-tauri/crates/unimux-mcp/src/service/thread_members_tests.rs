@@ -91,8 +91,10 @@ impl AutomationDeps for ThreadDeps {
         let refused = from.is_some_and(|from| from != "thread:L") && self.choosy.lock().iter().any(|t| t == thread_id);
         if refused { Err(TAKES_NO_TEXT.into()) } else { Ok(()) }
     }
-    fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
-        self.asked.lock().push(lead_thread_id.to_string());
+    fn thread_task_allowed(&self, lead_thread_id: &str, takes: bool) -> Result<(), String> {
+        if takes {
+            self.asked.lock().push(lead_thread_id.to_string());
+        }
         self.refusal.lock().clone().map_or(Ok(()), Err)
     }
 }

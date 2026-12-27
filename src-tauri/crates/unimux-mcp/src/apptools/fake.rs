@@ -42,6 +42,7 @@ pub struct FakeApp {
     owed: Arc<AtomicBool>,
     may_more: Arc<Mutex<Vec<String>>>,
     resume: Arc<Mutex<Option<Resume>>>,
+    unattended: Arc<Mutex<Vec<String>>>,
 }
 
 impl Default for FakeApp {
@@ -66,6 +67,7 @@ impl FakeApp {
             owed: Arc::default(),
             may_more: Arc::default(),
             resume: Arc::default(),
+            unattended: Arc::default(),
         }
     }
     /// The next confirmations wait until the answer is let go.
@@ -103,6 +105,10 @@ impl FakeApp {
     /// What becomes of the question whether to end the pause (`AppActions::resume`); without it the pause stays.
     pub fn resume_with(&self, f: impl Fn() -> Result<(), OpError> + Send + Sync + 'static) {
         *self.resume.lock() = Some(Arc::new(f));
+    }
+    /// An agent that the user did not start.
+    pub fn works_alone(&self, actor: &str) {
+        self.unattended.lock().push(actor.to_string());
     }
     /// Who asked to end the pause, for which group and action.
     pub fn resumes(&self) -> Vec<(String, String, String)> {
@@ -165,6 +171,10 @@ impl AppActions for FakeApp {
             }
             resume.map_or_else(|| Err(OpError::message(crate::service::PAUSED)), |resume| resume())
         })
+    }
+    fn is_unattended(&self, actor: &str) -> BoxFuture<'static, bool> {
+        let is_unattended = self.unattended.lock().iter().any(|alone| alone == actor);
+        Box::pin(async move { is_unattended })
     }
     fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {
         Ok(self.owed.swap(false, SeqCst))

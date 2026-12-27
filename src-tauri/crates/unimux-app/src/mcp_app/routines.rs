@@ -137,6 +137,12 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let project = own_project(bridge, call).await?;
     let service = service_of(bridge).await?;
     let before = named_routine(&service, call, &project)?;
+    // Said before the user ends a pause for it.
+    if call.action == "runNow"
+        && let Some(refused) = before.as_ref().and_then(|routine| service.engine.refusal(&routine.id))
+    {
+        return Err(english(refused));
+    }
     if !matches!(call.action.as_str(), "create" | "update") {
         return Ok(ConfirmText { target: before.map_or(text.target, |routine| routine.name), ..text });
     }

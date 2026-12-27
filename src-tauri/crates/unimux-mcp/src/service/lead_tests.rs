@@ -552,6 +552,52 @@ async fn a_held_call_goes_on_once_the_user_ends_the_pause() {
     assert_eq!(s.app.resumes().len(), 5);
 }
 
+/// Review finding: the user was asked to end the pause for calls that were refused right after their yes.
+#[tokio::test]
+async fn nobody_ends_a_pause_for_a_call_that_cannot_run() {
+    let s = setup_with(|st| {
+        st["snippets"] =
+            json!([{ "id": "own", "name": "Own", "text": "x" }, { "id": "far", "name": "F", "text": "x", "projectId": OTHER }]);
+    });
+    let agents = s.split().await;
+    s.app.may_more(&[&agents[0], &agents[1]]);
+    let state = s.get();
+    let page = model::tasks(&state).iter().find(|task| task["cellId"] == json!(agents[0])).unwrap()["id"].clone();
+    let done = s.told(MEMBER, "create_task", json!({ "cellId": agents[0], "title": "D", "prompt": "d" })).await["id"].clone();
+    s.told(MEMBER, "update_task", json!({ "taskId": done, "status": "completed", "result": { "summary": "ok" } })).await;
+    let asked = s.asked();
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+
+    let unknown = json!({ "cellId": agents[1], "title": "t", "prompt": "p", "dependsOn": ["nope"] });
+    let cases = [
+        ("create_task", unknown, "Task dependency not found"),
+        ("create_task", json!({ "cellId": "nope", "title": "t", "prompt": "p" }), "must be an active agent"),
+        ("send_message", json!({ "toCellId": "nope", "text": "x" }), "must be an active agent"),
+        ("update_task", json!({ "taskId": "nope", "cellId": agents[1] }), "Task not found"),
+        ("update_task", json!({ "taskId": done, "cellId": agents[1] }), "already completed"),
+    ];
+    for (name, args, own) in cases {
+        let said = s.refused(MEMBER, name, args.clone()).await;
+        assert!(said.contains(own), "{name} {args}: {said}");
+    }
+    // Without a conversation to go on with it cannot restart: that is no refusal, and nobody is asked either.
+    let told = s.told(MEMBER, "update_agent", json!({ "cellId": agents[0], "restart": true })).await;
+    assert_eq!(told["restartReason"], NO_CONFIRMED_SESSION);
+    // The task is that agent's already.
+    s.app.allow(false);
+    s.told(MEMBER, "update_task", json!({ "taskId": page, "cellId": agents[0] })).await;
+    for (cell, snippet) in [("nope", "own"), (WORKER, "nope"), (WORKER, "far")] {
+        let said = s.err(LEAD, "snippets", json!({ "action": "apply", "cellId": cell, "snippetId": snippet })).await;
+        assert!(!said.contains(crate::service::PAUSED), "{cell} {snippet}: {said}");
+    }
+    assert!(s.app.resumes().is_empty(), "{:?}", s.app.resumes());
+    assert!(s.asked() <= asked + 1);
+    // What could run is asked about.
+    s.refused(MEMBER, "send_message", json!({ "toCellId": agents[1], "text": "x" })).await;
+    s.err(LEAD, "snippets", json!({ "action": "apply", "cellId": WORKER, "snippetId": "own" })).await;
+    assert_eq!(s.app.resumes().len(), 2);
+}
+
 /// Only an agent of a team hears of the pause: another one would send the user somewhere instead of trying.
 #[tokio::test]
 async fn only_a_team_reads_that_it_is_paused() {

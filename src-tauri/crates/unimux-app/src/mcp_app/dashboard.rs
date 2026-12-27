@@ -440,7 +440,6 @@ mod tests {
 
     use super::*;
     use crate::context::AppContext;
-    use crate::dashboard::scheduler::scripts_paused;
     use crate::dashboard::tests::{seed_cell_runs, wait_for, watched};
     use crate::mcp_app::tests::{Sent, bridge_over, call, state};
 
@@ -834,7 +833,7 @@ mod tests {
             };
             let (set, ()) = tokio::join!(run(&b, args.clone()), answer);
             assert_eq!(set, Ok(json!({ "ok": true, "consent": "allowed", "firstRun": first })), "{field}");
-            assert_eq!(scripts_paused(&ctx.state.get()), !allow);
+            assert_eq!(model::paused(&ctx.state.get()), !allow);
         }
         assert_eq!(run(&b, args.clone()).await.unwrap()["firstRun"], "not run yet", "asked once");
         let end = |state: &Value| {

@@ -11,6 +11,7 @@ use unimux_routines::model::LOCAL_ZONE;
 use unimux_routines::{Trigger, Wait, WaitOwner, clock_text, notify_argv, notify_command_line, notify_powershell_line};
 
 use super::caller::{CallerKind, caller_of};
+use super::pause::{self, Needs};
 use super::routines::{arg, blocking, own_project, service_of};
 use super::workflows::{full_followers, names_of};
 use super::{AppBridge, not_implemented};
@@ -18,6 +19,7 @@ use crate::routines::RoutineService;
 
 const NO_CALLER: &str = "You have no project.";
 const CHANGED: &str = "What starts with this changed while the user was asked. Do it again.";
+const HELD: &str = "The wait is saved, but it wakes you only once the user resumes the automations.";
 const NOTE: &str = "Add --payload-file <path> to pass data.";
 const POWERSHELL_NOTE: &str = "Add --payload-file <path> to pass data, in the line for PowerShell before the |.";
 
@@ -55,6 +57,10 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             if cfg!(windows) {
                 answer["powershell"] = json!(notify_powershell_line(&argv));
                 answer["note"] = json!(POWERSHELL_NOTE);
+            }
+            // It is there, whatever becomes of the question.
+            if pause::resume(&bridge, &call, Needs::Wake).await.is_err() {
+                answer["paused"] = json!(HELD);
             }
             Ok(answer)
         }

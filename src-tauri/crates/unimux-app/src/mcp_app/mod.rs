@@ -60,7 +60,7 @@ use unimux_ipc::{Call, Caller, Reply, Scope};
 use unimux_mcp::approval::{thread_key, thread_of};
 use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial, find, target_of};
-use unimux_mcp::service::model;
+use unimux_mcp::service::{PAUSED, model};
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::unasked::OwnCall;
 use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
@@ -310,6 +310,10 @@ impl AppBridge {
         if (texts.is_empty() || gate == Gate::Read) && !owed {
             return Ok(true);
         }
+        // Nobody is there to ask, and with the questions turned off nobody would know.
+        if model::paused(&self.state()) && !pause::is_attended(self, &call.cell).await {
+            return Err(OpError::message(PAUSED));
+        }
         if !owed && !asks(gate, &self.state()) {
             return Ok(true);
         }
@@ -512,12 +516,21 @@ impl AppActions for AppBridge {
     fn resume(&self, call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
         let (me, call) = (self.arc(), call.clone());
         Box::pin(async move {
+            let is_start = (call.group.as_str(), call.action.as_str()) == ("agents", "start");
+            if is_start {
+                agents::check_start(&me, &call).await?;
+            }
             let goes_on = pause::resume(&me, &call, pause::Needs::Start).await;
-            if goes_on.is_err() && (call.group.as_str(), call.action.as_str()) == ("agents", "start") {
+            if goes_on.is_err() && is_start {
                 agents::log_held(&me, &call).await;
             }
             goes_on
         })
+    }
+
+    fn is_unattended(&self, actor: &str) -> BoxFuture<'static, bool> {
+        let (me, actor) = (self.arc(), actor.to_string());
+        Box::pin(async move { !pause::is_attended(&me, &actor).await })
     }
 
     fn profile_text(&self, state: &Value, profile_id: &str) -> String {

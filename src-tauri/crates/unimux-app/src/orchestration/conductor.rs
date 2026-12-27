@@ -492,7 +492,7 @@ impl Conductor {
 
     /// Whether the lead `thread_id` may hand out one more task for the message it works on; the task counts from now on.
     /// Every other thread may.
-    pub fn task_allowed(&self, thread_id: &str) -> Result<(), String> {
+    pub fn task_allowed(&self, thread_id: &str, takes: bool) -> Result<(), String> {
         let id = ThreadId(thread_id.to_string());
         let Some(channel) = self.ports.thread(&id).and_then(|t| self.led_channel(&t)) else { return Ok(()) };
         let max = channel.max_auto_assignments_per_request;
@@ -500,7 +500,7 @@ impl Conductor {
             if lead.used >= max {
                 return Err(format!("Assignment limit for this request reached ({max})."));
             }
-            lead.used += 1;
+            lead.used += u32::from(takes);
             Ok(())
         })
     }

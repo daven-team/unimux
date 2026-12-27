@@ -71,6 +71,13 @@ fn start(lab: &Lab, workflow: &Workflow) -> String {
     lab.service.workflows.run(&workflow.id, BTreeMap::new()).unwrap()
 }
 
+/// The user pauses all that starts by itself, or ends that.
+fn pause(ctx: &AppContext, paused: bool) {
+    let mut state = ctx.state.get().as_ref().clone();
+    state["automation"]["paused"] = json!(paused);
+    set(ctx, "", state);
+}
+
 fn set(ctx: &AppContext, pointer: &str, value: Value) {
     let edit = |state: &Value| {
         let mut state = state.clone();
@@ -523,11 +530,57 @@ async fn a_routine_that_ends_during_a_pause_starts_its_workflow_after_it() {
     let parked = || runs().pop().filter(|run| run.waits_for == Some(WaitsFor::PauseEnd));
     let run = wait_for("the run to wait", parked).await;
     assert_eq!((&run.workflow_id, run.status, run.log.len()), (&workflow.id, RunState::Running, 0));
-    // What the user or an agent starts is still refused.
-    assert_eq!(lab.service.workflows.run(&workflow.id, BTreeMap::new()), Err(PAUSED.into()));
+    // An agent starts nothing.
+    let by_agent = lab.service.workflows.run_for_agent(&workflow.id, BTreeMap::new(), Vec::new());
+    assert_eq!(by_agent, Err(PAUSED.into()));
     set(&lab.ctx, "/automation/paused", json!(false));
     wait_for("the approval", || (runs()[0].status == RunState::WaitingApproval).then_some(())).await;
     assert_eq!(runs().len(), 1);
+}
+
+/// Review finding: a run by hand made the user start every automation again. The pause holds what starts by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_by_hand_goes_through_a_pause_and_waits_for_the_next_one() {
+    let (lab, factory) = lab("agentMode=on");
+    crate::routines::wire(&lab.ctx);
+    pause(&lab.ctx, true);
+    let workflow = save(&lab, json!([ask("a"), approval("ok"), prompt("b", "builtin:claude", "")]));
+    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let run = start(&lab, &workflow);
+    let runner = &lab.service.workflows.runner;
+    let status = |wanted: RunState| run_of(&lab, &run).status.eq(&wanted).then_some(());
+    wait_for("the approval behind the first step", || status(RunState::WaitingApproval)).await;
+    assert!(runner.is_by_hand(&run) && run_of(&lab, &run).waits_for.is_none());
+    // The user ends that pause and later begins another one.
+    pause(&lab.ctx, false);
+    wait_for("the end of the pause", || (!runner.is_by_hand(&run)).then_some(())).await;
+    pause(&lab.ctx, true);
+    assert!(lab.service.workflows.approve(&run, "ok", true, None).await);
+    wait_for("the run to wait", || (run_of(&lab, &run).waits_for == Some(WaitsFor::PauseEnd)).then_some(())).await;
+}
+
+/// Review finding: the pause of the scripts of an earlier build, alone, held no check script and no step any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_old_pause_of_the_scripts_holds_everything_that_starts_by_itself() {
+    let (lab, _factory) = lab("agentMode=on");
+    crate::routines::wire(&lab.ctx);
+    let mut state = lab.ctx.state.get().as_ref().clone();
+    state["settings"]["dashboardScriptsPaused"] = json!(true);
+    set(&lab.ctx, "", state);
+    let workflow = save(&lab, json!([approval("ok")]));
+    let run = lab.service.workflows.run_triggered(&workflow.id, BTreeMap::new(), None).unwrap();
+    wait_for("the run to wait", || (run_of(&lab, &run).waits_for == Some(WaitsFor::PauseEnd)).then_some(())).await;
+    // The timer skips what is due by the same word.
+    let deps = crate::routines::deps::AppRoutineDeps::new(&lab.ctx);
+    assert!(unimux_routines::RoutineDeps::paused(&deps));
+    let resumed = |state: &Value| {
+        let mut next = state.clone();
+        model::end_pause(&mut next);
+        Ok(next)
+    };
+    lab.ctx.state.change(resumed, None, false).unwrap();
+    wait_for("the approval", || (run_of(&lab, &run).status == RunState::WaitingApproval).then_some(())).await;
+    assert!(!unimux_routines::RoutineDeps::paused(&deps));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

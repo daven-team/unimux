@@ -10,7 +10,6 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use serde_json::Value;
 use tokio::sync::Notify;
 use unimux_core::time::now_ms;
 use unimux_dashboard::apply::RefreshResult;
@@ -54,6 +53,9 @@ struct State {
     armed: bool,
     /// The cards whose scripts run or wait for a free place.
     running: HashSet<String>,
+    /// The cards that the user refreshes during a pause, which holds only what starts by itself: until the run, also when it
+    /// needs their consent first.
+    by_hand: HashSet<String>,
     /// unimux quits.
     stopped: bool,
 }
@@ -100,12 +102,6 @@ impl Drop for Running {
         self.service.scheduler.state.lock().running.remove(&self.id);
         self.service.wake_scheduler();
     }
-}
-
-/// The user paused everything: no card refreshes by itself. `settings.dashboardScriptsPaused` was a pause of its own in earlier
-/// builds of 1.3.0. Nothing sets it any more, and the end of the pause takes it away ([`model::end_pause`]).
-pub fn scripts_paused(state: &Value) -> bool {
-    model::paused(state) || state["settings"]["dashboardScriptsPaused"] == true
 }
 
 /// Whether the card found out after its last consent (0 without one) that it needs another one.
@@ -162,12 +158,13 @@ impl DashboardService {
 
     /// The cards that are refreshed on their own, without the running ones, and when (ms since the epoch).
     fn schedule(&self, state: &State) -> Vec<(String, i64)> {
-        if state.stopped || self.store.read_only().is_some() || self.all_paused() {
+        if state.stopped || self.store.read_only().is_some() {
             return Vec::new();
         }
-        let now = now_ms();
+        let (now, paused) = (now_ms(), self.all_paused());
         self.store.read(|dashboard| {
-            let idle = dashboard.cards.iter().filter(|card| !state.running.contains(&card.id));
+            let is_held = |card: &Card| paused && !state.by_hand.contains(&card.id);
+            let idle = dashboard.cards.iter().filter(|card| !state.running.contains(&card.id) && !is_held(card));
             idle.filter_map(|card| Some((card.id.clone(), self.due_at(card, now)?))).collect()
         })
     }
@@ -185,7 +182,13 @@ impl DashboardService {
     }
 
     pub(super) fn all_paused(&self) -> bool {
-        self.ctx.upgrade().is_none_or(|ctx| scripts_paused(&ctx.state.get()))
+        self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
+    }
+
+    /// The pause began or ended.
+    pub(super) fn pause_changed(&self) {
+        self.scheduler.state.lock().by_hand.clear();
+        self.wake_scheduler();
     }
 
     /// The card, while it has this refresh.
@@ -216,11 +219,15 @@ impl DashboardService {
         }
     }
 
-    /// Refreshes a card now. False when it was not started: scripts or the card are paused, it has no refresh, it cannot run,
-    /// or the user has to allow it first and is asked now. Reads and writes files, so not on an async worker.
+    /// Refreshes a card now, for the user, also when everything is paused. False when it was not started: the card is paused, it
+    /// has no refresh, it cannot run, or the user has to allow it first and is asked now. Reads and writes files, so not on an
+    /// async worker.
     pub fn refresh_now(&self, card_id: &str) -> bool {
         let spec = self.store.read(|d| d.cards.iter().find(|card| card.id == card_id)?.refresh.clone());
         let Some(spec) = spec.filter(|_| self.store.read_only().is_none()) else { return false };
+        if self.all_paused() {
+            self.scheduler.state.lock().by_hand.insert(card_id.to_owned());
+        }
         match self.card_script(card_id, &spec) {
             Ok(_) => {
                 let mut state = self.scheduler.state.lock();
@@ -230,9 +237,17 @@ impl DashboardService {
                 !state.stopped
             }
             Err(blocked) => {
+                self.answered(card_id, matches!(blocked, Blocked::NoConsent(_)));
                 self.blocked(card_id, &spec, blocked);
                 false
             }
+        }
+    }
+
+    /// The run by hand is over, unless it still waits for a consent.
+    fn answered(&self, id: &str, waits: bool) {
+        if !waits {
+            self.scheduler.state.lock().by_hand.remove(id);
         }
     }
 
@@ -321,7 +336,8 @@ impl DashboardService {
 
     /// [`DashboardService::check`] for a card that still has this refresh.
     fn card_script(&self, id: &str, spec: &RefreshSpec) -> Result<ScriptRequest, Blocked> {
-        let card = self.card_with(id, spec).filter(|card| !card.refresh_paused && !self.all_paused()).ok_or(Blocked::Off)?;
+        let is_held = || self.all_paused() && !self.scheduler.state.lock().by_hand.contains(id);
+        let card = self.card_with(id, spec).filter(|card| !card.refresh_paused && !is_held()).ok_or(Blocked::Off)?;
         self.check(&card_subject(id), &spec.argv, card.project_id.as_deref())
     }
 
@@ -339,6 +355,7 @@ impl DashboardService {
             }
         };
         let ended = self.scheduler.runner.run_checked(prepare).await;
+        self.answered(&id, matches!(ended, Err(Blocked::NoConsent(_))));
         let service = self.clone();
         let written = tokio::task::spawn_blocking(move || match ended {
             Ok(outcome) => service.ran(&id, &spec, started.get_or_init(Started::default), outcome),
@@ -438,7 +455,7 @@ impl DashboardService {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
     use unimux_dashboard::consent::ConsentRecord;
     use unimux_dashboard::model::{BodyFrom, CardBody, Scalar};
     use unimux_dashboard::scripts::{resolve_interpreter, scrubbed_env};
@@ -702,15 +719,50 @@ mod tests {
             } else {
                 lab.pause_all(true);
             }
-            assert!(!lab.service.refresh_now("a"));
             // A change of the dashboard wakes nothing either.
             lab.result(now_ms() - 900_000);
             assert!(!lab.armed() && lab.idle() && lab.runs() == 0);
             lab.resume();
             wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
-            assert!(!scripts_paused(&lab.rig.ctx.state.get()));
+            assert!(!model::paused(&lab.rig.ctx.state.get()));
             lab.rig.ctx.saver.stop();
         }
+    }
+
+    /// Review finding: one refresh by hand made the user start every automation again.
+    #[tokio::test]
+    async fn a_refresh_by_hand_runs_in_a_pause_and_only_that() {
+        let lab = lab_with(FIVE);
+        lab.pause_all(true);
+        // The consent it needs first belongs to the same click.
+        assert!(!lab.service.refresh_now("a"));
+        let question = lab.question(0).await;
+        lab.answer(&question, true).await;
+        wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
+        wait_for("the end", || lab.idle().then_some(())).await;
+        assert!(lab.service.refresh_now("a"));
+        wait_for("the second run", || (lab.runs() == 2).then_some(())).await;
+        wait_for("the end", || lab.idle().then_some(())).await;
+        // Later it does not refresh by itself, and a pause of its own still holds it.
+        lab.result(now_ms() - 900_000);
+        assert!(!lab.armed() && lab.runs() == 2);
+        lab.service.apply(Change::PauseRefresh { id: "a".into(), paused: true }, &Actor::user()).unwrap();
+        assert!(!lab.service.refresh_now("a"));
+        lab.rig.ctx.saver.stop();
+    }
+
+    /// Once the user ended the pause they asked nothing of the next one.
+    #[tokio::test]
+    async fn a_refresh_by_hand_ends_with_its_pause() {
+        let lab = lab_with(FIVE);
+        lab.pause_all(true);
+        assert!(!lab.service.refresh_now("a"));
+        let question = lab.question(0).await;
+        lab.resume();
+        lab.pause_all(true);
+        lab.answer(&question, true).await;
+        assert!(!lab.armed() && lab.idle() && lab.runs() == 0);
+        lab.rig.ctx.saver.stop();
     }
 
     #[tokio::test]

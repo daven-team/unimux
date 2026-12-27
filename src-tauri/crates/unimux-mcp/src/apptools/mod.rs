@@ -299,6 +299,10 @@ pub trait AppActions: Send + Sync + 'static {
     fn resume(&self, _call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
         Box::pin(async { fail(crate::service::PAUSED) })
     }
+    /// Whether the agent works without the user: a routine, a workflow or another agent started it. A pause holds its changes.
+    fn is_unattended(&self, _actor: &str) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
+    }
     /// Whether the provider of an Agent mode thread left out its own question about this call because unimux would ask
     /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call;
     /// an error refuses a call that comes too long after.
@@ -558,7 +562,7 @@ impl AppTools {
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
     /// `gate` (Settings > Advanced may turn [`Gate::Confirm`] off, but not for a call that owes a question, [`Self::owes`]). A
-    /// denial is recorded in Activity, and `Err` answers the call.
+    /// denial is recorded in Activity, and `Err` answers the call. A pause refuses it for an agent that works without the user.
     #[allow(clippy::too_many_arguments)]
     pub async fn team_confirm(
         &self,
@@ -570,10 +574,14 @@ impl AppTools {
         action: &str,
         text: ConfirmText,
     ) -> Result<(), Value> {
+        let target = text.target.clone();
+        if crate::service::model::paused(state) && self.app.is_unattended(cell).await {
+            self.app.record(cell, group, action, &target, crate::service::PAUSED);
+            return Err(json!({ "denied": true, "reason": crate::service::PAUSED }));
+        }
         if !owed && !asks(gate, state) {
             return Ok(());
         }
-        let target = text.target.clone();
         let said = self.app.confirm(cell, text).await;
         if said == Said::Yes {
             return Ok(());
@@ -683,11 +691,19 @@ impl AppTools {
             let run = self.app.run(call, def).shared();
             return self.wait(run, ctx).await;
         }
+        // Nobody asked for it right now, and nobody watches: what the user paused does not go on with it, also not when the
+        // questions are turned off. What it shows in its own chat changes nothing; a start hears of the pause below.
+        let is_paused = crate::service::model::paused(&state);
+        let is_free = def.group == registry::CHAT_GROUP || registry::is_held(def);
+        if is_paused && !is_free && self.app.is_unattended(&cell).await {
+            self.app.record(&cell, def.group, def.action, &target, crate::service::PAUSED);
+            return fail(crate::service::PAUSED);
+        }
         // The settings may have changed since the provider left the question to unimux.
         let ask = asks(gate, &state) || owed && matches!(gate, Gate::Confirm | Gate::AlwaysConfirm);
         let key = (def.idempotent || changes)
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
-        let held = registry::is_held(def) && crate::service::model::paused(&state);
+        let held = registry::is_held(def) && is_paused;
         let waiting = self.entry(key, def, call, target, Before { held, ask }, is_thread);
         let entry = waiting.0.clone();
         let (answer, retry) = {
@@ -827,8 +843,8 @@ struct Before {
     ask: bool,
 }
 
-/// The change itself: the end of a pause that holds it, the user's confirmation when the gate asks, the app's run, the Activity record. Answers the target as
-/// the app named it ([`AppActions::describe`]) with the outcome.
+/// The change itself: the end of a pause that holds it, the user's confirmation when the gate asks, the app's run, the Activity
+/// record. Answers the target as the app named it ([`AppActions::describe`]) with the outcome.
 async fn work(
     app: Arc<dyn AppActions>,
     mut call: AppCall,

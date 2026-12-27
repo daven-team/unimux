@@ -615,6 +615,51 @@ async fn a_held_call_asks_to_end_the_pause_once_it_could_run() {
     assert_eq!(app.resumes().len(), 3);
 }
 
+/// Review finding: an agent of a routine wrote to servers and databases during a pause, with the questions turned off without
+/// anybody knowing. What the user asks for in a chat goes on as ever.
+#[tokio::test]
+async fn a_pause_holds_the_changes_of_an_agent_that_works_alone() {
+    let (automation, app, tools) = setup();
+    app.works_alone("alone");
+    app.changes_when(|_, args| args["sql"].as_str().is_some_and(|sql| sql.starts_with("UPDATE")));
+    automation.change(|s| {
+        let cells = s["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
+        let mut alone = cells.iter().find(|cell| cell["id"] == "plain").cloned().unwrap();
+        alone["id"] = json!("alone");
+        cells.push(alone);
+        s["automation"]["paused"] = json!(true);
+    });
+    let changes = [
+        ("git", json!({ "action": "push" })),
+        ("databases", json!({ "action": "query", "connectionId": "c1", "sql": "UPDATE t SET a = 1" })),
+        ("notes", json!({ "action": "open", "noteId": "n1" })),
+    ];
+    let read = json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" });
+    for asks in [true, false] {
+        let (ran, asked) = (app.runs().len(), app.confirms().len());
+        automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(asks));
+        for (group, args) in &changes {
+            let refused = call(&tools, "alone", group, args.clone()).await;
+            assert_eq!(refused, Err(CallError::Tool(crate::service::PAUSED.into())), "{group}");
+        }
+        assert_eq!((app.runs().len(), app.confirms().len(), app.resumes().len()), (ran, asked, 0));
+        call(&tools, "alone", "databases", read.clone()).await.unwrap();
+        for (group, args) in &changes {
+            call(&tools, "plain", group, args.clone()).await.unwrap();
+        }
+        assert_eq!(app.runs().len(), ran + changes.len() + 1);
+    }
+    let team = super::AppTools::new(Arc::new(app.clone()));
+    let text = || super::ConfirmText::new("x", "Review");
+    let state = crate::Automation::state(&automation);
+    let denied = team.team_confirm(&state, "alone", Gate::Confirm, false, "snippets", "remove", text()).await;
+    assert_eq!(denied.unwrap_err()["reason"], crate::service::PAUSED);
+    team.team_confirm(&state, "plain", Gate::Confirm, false, "snippets", "remove", text()).await.unwrap();
+    // Without a pause it works as ever.
+    automation.change(|s| s["automation"]["paused"] = json!(false));
+    call(&tools, "alone", "git", json!({ "action": "push" })).await.unwrap();
+}
+
 /// The chat stopped its agent while the card was open: the question goes with it and nothing runs.
 #[tokio::test]
 async fn a_chat_that_gives_up_takes_the_question_about_the_pause_back() {

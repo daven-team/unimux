@@ -265,6 +265,35 @@ async fn account_changes_reach_only_a_running_service() {
     assert_eq!(plan.iter().filter(|(p, n)| *p == phase::STOP_SERVICES && n == "chat shutdown").count(), 1);
 }
 
+/// Without that every agent of the user would only hear that automation is paused, or be asked again and again.
+#[tokio::test]
+async fn the_chat_of_the_app_tells_the_pause_which_turn_goes_on() {
+    let ctx = test_context_with(
+        DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() },
+        json!({ "version": 1, "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }] }),
+    );
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let chat = ensure_made(&ctx, || ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone()));
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() };
+    let id = chat.start(req).await.unwrap().id;
+    let actor = unimux_mcp::approval::thread_key(&id.0);
+    let turn = || ctx.pauses.turn_of(&actor, None);
+    let settle = || tokio::time::sleep(Duration::from_millis(100));
+    let mut last = None;
+    for words in ["one", "two"] {
+        assert_eq!(turn(), None);
+        factory.push_turn(vec![ScriptStep::Hold]);
+        chat.send(&id, input(words), SendMode::Queue).await.unwrap();
+        settle().await;
+        assert!(turn().is_some() && turn() != last, "{words}");
+        assert!(ctx.pauses.is_by_user(&actor));
+        last = turn();
+        factory.release_hold(TurnStatus::Completed);
+        settle().await;
+    }
+}
+
 /// The turns that end while the chat stops still hand their usage in; the steps of one phase run at the same time.
 #[tokio::test]
 async fn the_quit_stops_the_usage_ledger_after_the_chat() {

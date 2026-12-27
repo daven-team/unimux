@@ -344,8 +344,8 @@ impl AutomationDeps for AppDeps {
         conductor::takes_text(&*self.ctx()?, thread_id, from)
     }
 
-    fn thread_task_allowed(&self, lead_thread_id: &str) -> Result<(), String> {
-        self.ctx()?.conductor.get().map_or(Ok(()), |c| c.task_allowed(lead_thread_id))
+    fn thread_task_allowed(&self, lead_thread_id: &str, takes: bool) -> Result<(), String> {
+        self.ctx()?.conductor.get().map_or(Ok(()), |c| c.task_allowed(lead_thread_id, takes))
     }
 }
 

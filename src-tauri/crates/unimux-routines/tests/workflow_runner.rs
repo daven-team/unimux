@@ -489,6 +489,24 @@ async fn a_paused_run_waits_before_its_next_step() {
     assert_eq!((d.prompts().len(), waits(&r)), (2, (RunState::Cancelled, None)));
 }
 
+/// The user's own start is nothing that starts by itself, so the pause that goes on holds none of its steps; the next one does.
+#[tokio::test]
+async fn a_run_by_hand_goes_through_its_pause_and_waits_in_the_next() {
+    let (r, d) = runner();
+    let steps = vec![prompt("a", "one", ""), prompt("b", "two", ""), prompt("c", "three", "")];
+    d.pause(true);
+    let id = r.begin(&wf(steps), vars(&[])).unwrap();
+    r.start_by_hand(&id);
+    r.proceed(&id).await;
+    r.turn_finished(&id, "a", None, true).await;
+    assert_eq!((d.prompts(), r.is_held(&id)), (vec!["one".to_string(), "two".into()], false));
+    d.pause(false);
+    r.go_on().await;
+    d.pause(true);
+    r.turn_finished(&id, "b", None, true).await;
+    assert_eq!((d.prompts().len(), r.runs(None)[0].waits_for, r.is_held(&id)), (2, Some(WaitsFor::PauseEnd), true));
+}
+
 /// The pause begins between the check of the runner and the start of the agent.
 #[tokio::test]
 async fn a_prompt_that_the_pause_refused_is_sent_after_it() {

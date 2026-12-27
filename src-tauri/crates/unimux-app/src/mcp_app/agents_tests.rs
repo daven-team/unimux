@@ -704,6 +704,27 @@ async fn an_agent_starts_nothing_in_a_folder_the_user_does_not_trust() {
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), 3, "no thread was made");
 }
 
+/// The end of a pause would not help these, so the user is not asked to end it for them.
+#[tokio::test]
+async fn a_start_that_the_folder_or_the_permission_refuses_asks_nothing_about_a_pause() {
+    let hold = |state: &Value| {
+        let mut next = state.clone();
+        next["automation"]["paused"] = json!(true);
+        Ok(next)
+    };
+    let refused = |lab: &Lab, agent: &str| lab.bridge.resume(&call_of("plain", &start_args(agent)));
+    let untrusted = lab_trusting(|data| FolderTrust::open(data.join(TRUST_FILE), TrustPlaces::default()));
+    untrusted.ctx.state.change(hold, None, false).unwrap();
+    assert_eq!(error(refused(&untrusted, "unimux:reviewer").await.map(|()| Value::Null)), FOLDER_UNTRUSTED);
+    let lab = lab();
+    write(&lab, "root", &REVIEWER.replace("reviewer", "root").replace("ask", "full"));
+    lab.ctx.state.change(hold, None, false).unwrap();
+    assert_eq!(error(refused(&lab, "unimux:root").await.map(|()| Value::Null)), FULL_ACCESS);
+    for lab in [&untrusted, &lab] {
+        assert!(last(&lab.sent, "mcp:confirm").is_none() && model::paused(&lab.ctx.state.get()));
+    }
+}
+
 /// The file of a project never gives full access, and on a provider that asks nobody its agent is not started at all.
 #[tokio::test]
 async fn an_agent_of_a_project_file_has_no_full_access() {

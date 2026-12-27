@@ -57,7 +57,8 @@ const COMMAND_SHOWN: usize = 2000;
 const NAME_SHOWN: usize = 200;
 const RESTORE_CHANGED: &str = "The archived grid changed while the user was asked, so it was not restored. Call it again: the user is then asked about what is in it now.";
 const PROJECTS_CHANGED: &str = "The projects changed while the user was asked, so the folder stayed. Call it again: the user is then asked about what is there now.";
-/// The window says the same of the item (src/renderer/src/mcpApp/library.ts).
+/// The window says the same of these two (src/renderer/src/mcpApp/library.ts).
+const ONE_RECEIVER: &str = "Give exactly one of cellId and threadId.";
 const SEND_CHANGED: &str = "The item or its receiver changed while the user was asked, so nothing was sent. Call it again: the user is then asked about them as they are now.";
 const UPDATE_CHANGED: &str =
     "The prompt changed while the user was asked, so it stayed. Call it again: the user is then asked about it as it is now.";
@@ -515,16 +516,8 @@ async fn send_question(
 /// `library send`: the text becomes a prompt of an agent, and any agent may have put it into the Library without a question, so
 /// the question shows all of it. What goes out is the text the user saw: the window gets it with the call and sends nothing else.
 /// What nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call is the window's to refuse.
-/// Refuses a `library send` of an item or to a receiver that is not there.
-pub(super) async fn check_send(bridge: &AppBridge, call: &AppCall) -> Result<(), OpError> {
-    match receiver(call) {
-        Some(receiver) => send_question(bridge, call, &receiver).await.map(|_| ()),
-        None => Ok(()),
-    }
-}
-
 async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
-    let Some(receiver) = receiver(call) else { return bridge.window(call).await };
+    let receiver = receiver(call).ok_or_else(|| OpError::message(ONE_RECEIVER))?;
     let (gate, question) = send_question(bridge, call, &receiver).await?;
     if !bridge.ask_text(call, gate, question.clone()).await? {
         return Ok(json!({ "denied": true }));
@@ -539,6 +532,12 @@ async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpErr
     let mut agreed = call.clone();
     agreed.args["agreedText"] = json!(question.prompt);
     bridge.window(&agreed).await
+}
+
+/// Refuses a `library send` that names no item or no single receiver that is there.
+pub(super) async fn check_send(bridge: &AppBridge, call: &AppCall) -> Result<(), OpError> {
+    let receiver = receiver(call).ok_or_else(|| OpError::message(ONE_RECEIVER))?;
+    send_question(bridge, call, &receiver).await.map(|_| ())
 }
 
 #[cfg(test)]

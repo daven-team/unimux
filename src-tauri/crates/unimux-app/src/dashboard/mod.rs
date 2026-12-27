@@ -20,6 +20,7 @@ use unimux_dashboard::model::{Card, Page, RefreshSpec};
 use unimux_dashboard::scripts::scrubbed_env_from;
 use unimux_dashboard::{Actor, Change, Dashboard, DashboardStore, Refusal, apply_change};
 use unimux_ipc::{Events, Scope};
+use unimux_mcp::service::model;
 
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
@@ -209,10 +210,10 @@ impl DashboardService {
         });
         let me = Arc::downgrade(&service);
         ctx.state.on_change(move |change| {
-            if scheduler::scripts_paused(change.previous) != scheduler::scripts_paused(&change.snapshot.state)
+            if model::paused(change.previous) != model::paused(&change.snapshot.state)
                 && let Some(service) = me.upgrade()
             {
-                service.wake_scheduler();
+                service.pause_changed();
             }
         });
         // The cards of the last run of unimux.

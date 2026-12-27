@@ -119,6 +119,9 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         let workflow = existing(&service, call, &project)?;
         // What a run needs is said before the user ends a pause for it.
         if call.action == "run" {
+            if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
+                return Err(english(BUSY));
+            }
             vars_of(call, &workflow)?;
         }
         return Ok(ConfirmText { target: workflow.name, ..text });
