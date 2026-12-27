@@ -189,10 +189,18 @@ try {
   assert.equal(await evaluate(`/Koordynator|Wykonawca|MCP/.test(document.querySelector(${js(tid('team-panel'))}).textContent)`), false);
   await screenshot('agents');
   await until(() => evaluate(TEAM_LIST), 'back on the list');
-  await fromMore('team-pause');
+  await fromMore('team-pause-all');
   await until(async () => (await snapshot()).state.automation.paused, 'pause control');
-  const denied = await coordinator.callTool({ name: 'send_message', arguments: { toCellId: 'smoke-worker', text: 'Denied while paused' } });
+  // unimux asks whether to end the pause; an agent in the middle of its turn is refused without a question.
+  const send = () => coordinator.callTool({ name: 'send_message', arguments: { toCellId: 'smoke-worker', text: 'Denied while paused' } });
+  let denied = null;
+  const denying = send().then((answer) => { denied = answer; });
+  const keepPause = `(() => { const no = document.querySelector(${js(tid('dialog-mcp-app-deny'))}); no?.click(); return !!no; })()`;
+  await until(async () => denied !== null || evaluate(keepPause), 'the question about the pause or its answer');
+  await denying;
   assert.equal(denied.isError, true);
+  assert.equal((await send()).isError, true, 'the user is asked again');
+  assert.equal((await snapshot()).state.automation.paused, true);
   await until(() => evaluate(`!!document.querySelector(${js(tid('team-resume'))})`), 'the line about the pause');
   await evaluate(`document.querySelector(${js(tid('team-resume'))}).click()`);
   await until(async () => !(await snapshot()).state.automation.paused, 'resume control');
