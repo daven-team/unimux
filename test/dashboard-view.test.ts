@@ -268,23 +268,31 @@ describe('DashboardBody', () => {
     expect(refreshNow).toHaveBeenLastCalledWith('waits');
     expect(ui.toastRows().map((row: { text: string }) => row.text)).toEqual([en('Nie udało się zmienić pulpitu.')]);
   });
-  it('offers no refresh and no consent while every script is paused', async () => {
+  it.each(['the pause', 'the one the scripts had in earlier builds'])('refreshes a card and shows its consent also during %s', async (which) => {
     const { useStore } = await import(/* @vite-ignore */ base + 'store') as any;
-    const pauseAll = (paused?: boolean) => useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, dashboardScriptsPaused: paused } } }));
+    const pauseAll = (paused = false) => useStore.setState((st: any) => ({
+      s: which === 'the pause' ? { ...st.s, automation: { ...st.s.automation, paused } } : { ...st.s, settings: { ...st.s.settings, dashboardScriptsPaused: paused || undefined } },
+    }));
     const dashboard = rich();
     const card = { ...dashboard.cards[0], refreshPaused: undefined, id: 'waits', lastRefresh: { at: 1, ok: false, kind: 'consent' } } as Card;
     pauseAll(true);
     try {
       mounted = await mount(react.createElement(react.Fragment, null, h(view.DashboardBody, { dashboard: { ...dashboard, cards: [card] } }), h(menus.ContextMenuHost, {})));
-      expect(find('dashboard-show-consent')).toBeNull();
-      expect(find('dashboard-card-waits')!.textContent).toContain(en('Odświeżanie wstrzymane'));
+      expect(find('dashboard-show-consent')).not.toBeNull();
       await click(find('dashboard-card-waits')!.querySelector('[aria-haspopup="menu"]'));
-      expect(find('dashboard-card-refresh')!.getAttribute('aria-disabled')).toBe('true');
+      expect(find('dashboard-card-refresh')!.getAttribute('aria-disabled')).not.toBe('true');
       expect(find('dashboard-card-pause')!.textContent).toBe(en('Wstrzymaj odświeżanie'));
+      await mounted.unmount();
+      // What refreshes by itself stands still.
+      const went = { ...card, lastRefresh: { at: 1, ok: true } };
+      mounted = await mount(h(view.DashboardBody, { dashboard: { ...dashboard, cards: [went] } }));
+      expect(find('dashboard-card-waits')!.textContent).toContain(en('Odświeżanie wstrzymane'));
+      await mounted.unmount();
+      mounted = await mount(h(view.DashboardBody, { dashboard: { ...dashboard, cards: [{ ...card, refreshPaused: true }] } }));
+      expect(find('dashboard-show-consent')).toBeNull();
     } finally {
       await act(async () => { pauseAll(); });
     }
-    expect(find('dashboard-show-consent')).not.toBeNull();
   });
   it('moves a card dropped on another one', async () => {
     const dashboard = rich();

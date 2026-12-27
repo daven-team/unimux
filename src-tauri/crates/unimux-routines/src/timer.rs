@@ -91,6 +91,8 @@ struct State {
     on: bool,
     /// The runs of this process whose turn may still run.
     begun: HashSet<String>,
+    /// The runs that the user started themselves during the pause that goes on.
+    by_hand: HashSet<String>,
 }
 
 /// A run that was claimed: it is in the file, and later due times see that it is open.
@@ -112,7 +114,7 @@ impl RoutineEngine {
             run.end(RunStatus::Failed, Some("interrupted"), now);
         }
         Arc::new(RoutineEngine {
-            state: Mutex::new(State { store, on: false, begun: HashSet::new() }),
+            state: Mutex::new(State { store, on: false, begun: HashSet::new(), by_hand: HashSet::new() }),
             deps,
             version: watch::Sender::new(0),
         })
@@ -197,29 +199,43 @@ impl RoutineEngine {
         self.next_wake()
     }
 
-    /// Runs a routine for the user and answers the id of the run, also when the routine or all routines are off. Its schedule
-    /// and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
+    /// Runs a routine for the user and answers the id of the run, also when the routine is off or everything is paused. Its
+    /// schedule and its check script do not matter, the limits do. `Err` is a Polish message key or the error of the start.
     pub async fn run_now(&self, id: &str) -> Result<String, String> {
         self.run_for(id, None).await
     }
 
-    /// [`RoutineEngine::run_now`] for an agent, with what the user agreed to.
+    /// [`RoutineEngine::run_now`] for an agent, with what the user agreed to. It starts nothing during a pause.
     pub async fn run_now_for_agent(&self, id: &str, agreed: Vec<Agreed>) -> Result<String, String> {
         self.run_for(id, Some(agreed)).await
     }
 
+    /// Why the routine cannot run now, whatever a pause holds: a Polish message key.
+    pub fn refusal(&self, id: &str) -> Option<&'static str> {
+        Self::refusal_in(&self.state.lock().store.data, id, self.deps.now_ms())
+    }
+
+    /// Whether the user started the run themselves during the pause that goes on.
+    pub fn is_by_hand(&self, run_id: &str) -> bool {
+        self.state.lock().by_hand.contains(run_id)
+    }
+
+    /// The pause of automation ended: the next one holds everything again.
+    pub fn go_on(&self) {
+        self.state.lock().by_hand.clear();
+    }
+
+    fn refusal_in(data: &Data, id: &str, now: i64) -> Option<&'static str> {
+        let Some(routine) = data.routine(id) else { return Some(NOT_FOUND) };
+        if data.busy(id) { Some(BUSY) } else { data.capped(routine, now).then_some(DAILY_CAP) }
+    }
+
     async fn run_for(&self, id: &str, agreed: Option<Vec<Agreed>>) -> Result<String, String> {
         let (now, paused) = (self.deps.now_ms(), self.deps.paused());
+        let by_hand = paused && agreed.is_none();
         let run_id = self.edit(|data| {
-            let routine = data.routine(id).ok_or(NOT_FOUND)?;
-            let refused = if paused {
-                Some(PAUSED)
-            } else if data.busy(id) {
-                Some(BUSY)
-            } else {
-                data.capped(routine, now).then_some(DAILY_CAP)
-            };
-            if let Some(refused) = refused {
+            let held = || (paused && !by_hand).then_some(PAUSED);
+            if let Some(refused) = Self::refusal_in(data, id, now).or_else(held) {
                 return Err(refused);
             }
             let run_id = data.add_run(id, now);
@@ -228,6 +244,9 @@ impl RoutineEngine {
             }
             Ok(run_id)
         })?;
+        if by_hand {
+            self.state.lock().by_hand.insert(run_id.clone());
+        }
         self.perform(&Job { routine_id: id.into(), run_id: run_id.clone(), check: false, manual: true }).await?;
         Ok(run_id)
     }

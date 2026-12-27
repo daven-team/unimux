@@ -6,7 +6,7 @@
 //   2. nesting 0: a start is refused and Activity says `depthLimit`;
 //   3. nesting 2 (set in Settings) and one start a minute: the first start goes, the second is refused with `rateMinute`;
 //   4. Activity has the start and both refusals;
-//   5. automation paused: refused with `paused`;
+//   5. automation paused: unimux asks whether to end that, and after a no it is refused with `paused`;
 //   6. File > "Stop agents started by agents…" and its confirmation stop the started thread, and Activity says so;
 //   7. nothing new in the real profile.
 // Prints `ok   <check>` for each and `verify-agent-caps: ok` at the end. Exit code 1 at the first check that fails.
@@ -133,8 +133,12 @@ async function check({ page, chat, ui }, client) {
   ok(`Activity has the start ("${spawn}") and both refusals`);
 
   await page.evaluate(`window.mc.automation('set_paused', { paused: true })`);
-  await refusedWith('paused', 3, /paused by the user/);
-  ok('automation paused: a start is refused (paused)');
+  const refused = refusedWith('paused', 3, /stay paused/);
+  await ui.see(tid('dialog-mcp-app-deny'), 'the question about the pause');
+  await ui.shot('caps-paused');
+  await ui.click(tid('dialog-mcp-app-deny'));
+  await refused;
+  ok('automation paused: a start asks whether to end that, and the user keeps the pause (paused)');
 
   const status = (is) => waitFor(page, `window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(started.threadId)})?.status === ${js(is)})`, 30000, `the thread ${is}`);
   await status('working');

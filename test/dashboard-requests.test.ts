@@ -19,7 +19,14 @@ vi.mock('../src/renderer/src/agent/agentUi', async (original) => ({ ...await ori
 const get = vi.fn<() => Promise<Dashboard>>();
 const pickFolder = vi.fn(async () => null);
 const listeners = new Map<string, Set<(value?: unknown) => void>>();
+/** What the app does with `set_paused`: its end also takes away the pause that the scripts had in earlier builds. */
+const automation = vi.fn(async (_operation: string, { paused }: { paused: boolean }) => {
+  store.useStore.setState((st: any) => ({
+    s: { ...st.s, automation: { ...st.s.automation, paused }, settings: { ...st.s.settings, ...(paused ? {} : { dashboardScriptsPaused: undefined }) } },
+  }));
+});
 const mc: Record<string, unknown> = {
+  automation,
   platform: 'win32', pickFolder,
   dashboard: { get, userChange: async () => ({ ok: true }), refreshNow: async () => ({ ok: false }), scripts: async () => [] },
   chat: { list: async () => threads },
@@ -58,6 +65,7 @@ const inRow = (part: string) => row()!.querySelector<HTMLElement>(`[data-testid^
 const clickInRow = async (part: string) => { await act(async () => { inRow(part)!.focus(); inRow(part)!.click(); }); await settle(); };
 const focused = () => (document.activeElement as HTMLElement).dataset.testid;
 const said = () => $('dashboard-status')!.textContent;
+const isPaused = (): boolean => store.getS().automation.paused;
 
 const chat = (id: string, more: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', provider: 'claude', title: id, status: 'working', createdAt: 1, updatedAt: 1, unread: 0, ...more });
 const tell = (id: string, more: object = {}) => emit('chat:threads', { upserts: [chat(id, more)], removed: [] });
@@ -69,11 +77,11 @@ const has = (part: Partial<Dashboard>): Dashboard => ({ ...emptyDashboard(), rev
 const change = async (part: Partial<Dashboard>) => { get.mockResolvedValue(has(part)); await emit('dashboard:changed', revision); };
 
 let mounted: Mounted | null = null;
-async function show(part: Partial<Dashboard> = {}, { settings = {}, hasProject = true }: { settings?: object; hasProject?: boolean } = {}) {
+async function show(part: Partial<Dashboard> = {}, { settings = {}, hasProject = true, isPaused = false }: { settings?: object; hasProject?: boolean; isPaused?: boolean } = {}) {
   get.mockResolvedValue(has(part));
   store.useStore.setState((st: any) => ({
     s: {
-      ...st.s, activeProjectId: hasProject ? 'p' : null,
+      ...st.s, activeProjectId: hasProject ? 'p' : null, automation: { ...st.s.automation, paused: isPaused },
       projects: hasProject ? [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }] : [],
       settings: { ...st.s.settings, language: 'en', dashboardScriptsPaused: undefined, ...settings },
     },
@@ -339,51 +347,60 @@ describe('a Dashboard with cards', () => {
     expect(await axeViolations($('dialog-dashboard-add')!)).toEqual([]);
   });
 
-  it('has the scripts and their pause in "...", and one line while they are paused', async () => {
+  it('has the scripts and the pause of everything in "...", and one line while it lasts', async () => {
     await show({ cards: [card('a', { refresh })] });
     expect($('dashboard-paused')).toBeNull();
     await click('dashboard-more');
+    expect($('dashboard-pause-all')!.textContent).toBe('Pause all');
     await click('dashboard-pause-all');
-    expect(store.getS().settings.dashboardScriptsPaused).toBe(true);
-    expect($('dashboard-paused')!.textContent).toContain('The refresh of the cards and the scripts of automations are paused.');
-    expect(said()).toContain('are paused.');
-    await act(async () => { $('dashboard-resume')!.focus(); });
+    // One pause: the one of the automations and the tasks, and none of its own.
+    expect([isPaused(), store.getS().settings.dashboardScriptsPaused]).toEqual([true, undefined]);
+    expect($('dashboard-paused')!.textContent).toBe('Automations are paused.Resume');
+    expect([said(), focused()]).toEqual(['Automations are paused.', 'dashboard-resume']);
     await click('dashboard-resume');
-    expect([store.getS().settings.dashboardScriptsPaused, $('dashboard-paused'), said()]).toEqual([undefined, null, 'The scripts run again.']);
-    expect($('dashboard-view')!.contains(document.activeElement)).toBe(true);
+    expect([isPaused(), $('dashboard-paused'), said(), focused()]).toEqual([false, null, 'Automations are running again.', 'dashboard-more']);
     await click('dashboard-more');
     await click('dashboard-scripts');
     await vi.waitFor(() => expect($('dialog-dashboard-scripts')).not.toBeNull(), { timeout: 20_000 });
   });
 
-  it('has the pause without a script on a card too: it also holds the scripts of the automations', async () => {
-    await show({ cards: [card('a')] });
-    await click('dashboard-more');
-    expect([$('dashboard-scripts'), $('dashboard-pause-all')!.textContent]).toEqual([null, 'Pause all scripts']);
-    await click('dashboard-pause-all');
-    expect(store.getS().settings.dashboardScriptsPaused).toBe(true);
-    await mounted!.unmount();
-    await show({}, { settings: { dashboardScriptsPaused: true } });
-    expect($('dashboard-paused')).not.toBeNull();
-    await click('dashboard-more');
-    expect([$('dashboard-pause-all'), $('dashboard-resume-all')!.textContent]).toEqual([null, 'Resume all scripts']);
-    await click('dashboard-resume-all');
-    expect(store.getS().settings.dashboardScriptsPaused).toBeUndefined();
+  it('says that everything is paused with nothing on it too, and without a project', async () => {
+    for (const how of [{}, { hasProject: false }]) {
+      await show({}, { isPaused: true, ...how });
+      expect($('dashboard-view')!.dataset.pageState).toBe('hasProject' in how ? 'noProject' : 'empty');
+      expect($('dashboard-more'), 'the line has the way back').toBeNull();
+      await click('dashboard-resume');
+      expect([isPaused(), $('dashboard-paused')]).toEqual([false, null]);
+      await mounted!.unmount();
+    }
+  });
+
+  it('ends the pause that the scripts had of their own in an earlier build', async () => {
+    await show({ cards: [card('a')] }, { settings: { dashboardScriptsPaused: true } });
+    expect($('dashboard-paused')!.textContent).toContain('Automations are paused.');
+    await click('dashboard-resume');
+    expect([store.getS().settings.dashboardScriptsPaused, $('dashboard-paused')]).toEqual([undefined, null]);
+  });
+
+  it('keeps the line when the pause could not be ended', async () => {
+    await show({}, { isPaused: true });
+    automation.mockRejectedValueOnce(new Error('Nie udało się zapisać danych.'));
+    await click('dashboard-resume');
+    expect([isPaused(), $('dashboard-paused') !== null, said()]).toEqual([true, true, '']);
   });
 
   it('can be paused and resumed while the Dashboard cannot be read', async () => {
-    await show({}, { settings: { dashboardScriptsPaused: true } });
+    await show({}, { isPaused: true });
     await mounted!.unmount();
     get.mockRejectedValue(new Error('no'));
     mounted = await mount(h('div', null, h(view.default), h(ui.ContextMenuHost)));
     await settle();
     expect($('dashboard-view')!.dataset.pageState).toBe('error');
-    await act(async () => { $('dashboard-resume')!.focus(); });
     await click('dashboard-resume');
-    expect([store.getS().settings.dashboardScriptsPaused, $('dashboard-paused'), said(), focused()]).toEqual([undefined, null, 'The scripts run again.', 'dashboard-more']);
+    expect([isPaused(), $('dashboard-paused'), said(), focused()]).toEqual([false, null, 'Automations are running again.', 'dashboard-more']);
     await click('dashboard-more');
     await click('dashboard-pause-all');
-    expect([store.getS().settings.dashboardScriptsPaused, $('dashboard-paused') !== null]).toEqual([true, true]);
+    expect([isPaused(), $('dashboard-paused') !== null]).toEqual([true, true]);
   });
 
   it('offers nothing new while it is read-only', async () => {

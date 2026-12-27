@@ -382,13 +382,48 @@ impl<A: Automation> Run<'_, A> {
     }
 
     async fn exec(&self, op: &str, args: Value, cancel: bool) -> R<Value> {
-        let token = if cancel { Some(self.ctx.cancel.clone()) } else { None };
-        self.a.execute(op, args, self.actor(), token).await
+        let token = || cancel.then(|| self.ctx.cancel.clone());
+        match self.a.execute(op, args.clone(), self.actor(), token()).await {
+            Err(e) if self.may_go_on(op, &args, &e).await? => self.a.execute(op, args, self.actor(), token()).await,
+            answer => answer,
+        }
     }
 
     /// A grid operation with the app tools' scope (the host's own word, never in the arguments).
     async fn exec_app(&self, op: &str, args: Value, scope: AppScope) -> R<Value> {
-        self.a.execute_app(op, args, self.actor(), scope).await
+        match self.a.execute_app(op, args.clone(), self.actor(), scope).await {
+            Err(e) if self.may_go_on(op, &args, &e).await? => self.a.execute_app(op, args, self.actor(), scope).await,
+            answer => answer,
+        }
+    }
+
+    /// Whether only the pause held an operation, which did nothing yet, and the user ended it now: then it runs once more.
+    async fn may_go_on(&self, op: &str, args: &Value, refusal: &OpError) -> R<bool> {
+        if !crate::service::is_held(op, refusal) {
+            return Ok(false);
+        }
+        self.resume(op, args).await.map(|()| true)
+    }
+
+    /// Asks the user to end the pause that holds `op`: `Ok` once nothing holds it any more.
+    async fn resume(&self, op: &str, args: &Value) -> R<()> {
+        match self.app {
+            Some(app) if crate::service::model::paused(&self.a.state()) => app.resume(self.ctx, op, args).await,
+            Some(_) => Ok(()),
+            None => fail(crate::service::PAUSED),
+        }
+    }
+
+    /// Before a question of `op` that a pause would make useless: asks the user to end it, unless `op` could not run anyway.
+    async fn resume_before(&self, op: &str, args: &Value) -> R<()> {
+        if !crate::service::model::paused(&self.a.state()) {
+            return Ok(());
+        }
+        match self.a.look(op, args.clone(), self.actor()).await {
+            Some(refusal) if crate::service::is_held(op, &refusal) => self.resume(op, args).await,
+            Some(refusal) => Err(refusal),
+            None => Ok(()),
+        }
     }
 
     fn say(&self, key: &str, params: &[(&str, String)]) -> String {
@@ -532,8 +567,15 @@ impl<A: Automation> Run<'_, A> {
     /// 1.3.0: the user's yes made the caller the lead of agents whose profiles the question named, so what it tells them is not
     /// asked about, except when one may do more than the lead itself: then with the whole text, whatever the settings say. The
     /// same for its agents among each other; what goes to the lead is a report. `Some`: the user said no, that is the answer.
-    /// `beside`: what the text does not say about it, by the names that the user knows.
-    async fn ask_to_tell(&self, action: &str, to: Option<&Value>, title: &str, text: &str, beside: Beside) -> R<Option<Value>> {
+    /// `args` are those of the operation `action`; `beside`: what the text does not say about it, by the names that the user knows.
+    async fn ask_to_tell(
+        &self,
+        (action, args): (&str, &Value),
+        to: Option<&Value>,
+        title: &str,
+        text: &str,
+        beside: Beside,
+    ) -> R<Option<Value>> {
         use crate::service::model::{Stand, stand_in};
         let state = self.a.state();
         let Some(to) = to.and_then(Value::as_str).filter(|to| *to != self.actor()) else { return Ok(None) };
@@ -542,10 +584,7 @@ impl<A: Automation> Run<'_, A> {
         if !in_team || stand_in(&state, to) != Some(Stand::Started) {
             return Ok(None);
         }
-        // Not left to the service: the user may let the agents go on before it looks.
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
+        self.resume_before(action, args).await?;
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let target = self.name_of(to).unwrap_or_else(|| to.to_string());
         let told = [title, text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
@@ -582,22 +621,23 @@ impl<A: Automation> Run<'_, A> {
             "send_message" => {
                 let to = self.resolve_cell_id(js::get(Some(&a), "toCellId")).await?;
                 let text = js::get(Some(&a), "text").and_then(Value::as_str).unwrap_or_default();
-                if let Some(denial) = self.ask_to_tell("send_message", to.as_ref(), "", text, Beside::default()).await? {
+                let args = Obj::spread(Some(&a)).set("toCellId", to.clone()).value();
+                let op = ("send_message", &args);
+                if let Some(denial) = self.ask_to_tell(op, to.as_ref(), "", text, Beside::default()).await? {
                     return Ok(denial);
                 }
-                let args = Obj::spread(Some(&a)).set("toCellId", to).value();
                 Ok(created(&self.exec("send_message", args, false).await?, None))
             }
             "create_task" => {
                 let cell = self.resolve_cell_id(js::get(Some(&a), "cellId")).await?;
                 let part = |key: &str| js::get(Some(&a), key).and_then(Value::as_str).unwrap_or_default();
                 let beside = Beside { input: waits_for(&self.a.state(), &a), taken_from: None };
-                if let Some(denial) =
-                    self.ask_to_tell("create_task", cell.as_ref(), part("title"), part("prompt"), beside).await?
-                {
+                let args = Obj::spread(Some(&a)).set("cellId", cell.clone()).value();
+                let op = ("create_task", &args);
+                if let Some(denial) = self.ask_to_tell(op, cell.as_ref(), part("title"), part("prompt"), beside).await? {
                     return Ok(denial);
                 }
-                let t = self.exec("create_task", Obj::spread(Some(&a)).set("cellId", cell).value(), false).await?;
+                let t = self.exec("create_task", args, false).await?;
                 let state = self.a.state();
                 let open = js::get(Some(&a), "dependsOn").and_then(Value::as_array).map(|ids| {
                     let tasks = tasks_of(&state);
@@ -683,7 +723,8 @@ impl<A: Automation> Run<'_, A> {
             .set("cwd", g("cwd"))
             .set("profile", g("profileId"))
             .set("model", g("model"))
-            .set("paused", js::or_undefined(c.get("paused")))
+            // Only a team waits for the end of a pause. For all others it holds nothing that unimux does not ask about itself.
+            .set("paused", js::or_undefined(c.get("paused")).filter(|_| !js::is_str(c.get("role"), "member")))
             .put("inbox", json!({ "openTasks": self.open_count(&state, actor), "unreadMessages": unread }))
             .set("profiles", if truthy(js::get(Some(a), "profiles")) { g("profiles") } else { None })
             .compact()
@@ -717,7 +758,6 @@ impl<A: Automation> Run<'_, A> {
             .set("cwd", g("cwd"))
             .set("provider", g("provider"))
             .set("agent", g("agent"))
-            .set("paused", crate::service::model::paused(&state).then(|| json!(true)))
             .set("profiles", profiles)
             .compact()
             .value())
@@ -911,10 +951,11 @@ impl<A: Automation> Run<'_, A> {
             let mut args = Obj::spread(Some(a));
             if reassign {
                 let cell = self.resolve_cell_id(js::get(Some(a), "cellId")).await?;
-                if let Some(denial) = self.ask_to_reassign(a, cell.as_ref()).await? {
+                let moved = args.set("cellId", cell.clone()).value();
+                if let Some(denial) = self.ask_to_reassign(&moved, cell.as_ref()).await? {
                     return Ok(denial);
                 }
-                args = args.set("cellId", cell);
+                args = Obj::spread(Some(&moved));
             }
             self.exec("update_task", args.value(), false).await
         };
@@ -945,7 +986,7 @@ impl<A: Automation> Run<'_, A> {
         let Some(task) = tasks_of(&state).iter().find(|t| js::strict_eq(t.get("id"), wanted)) else { return Ok(None) };
         let part = |key: &str| task.get(key).and_then(Value::as_str).unwrap_or_default();
         let beside = Beside { input: waits_for(&state, task), taken_from: self.name_of(part("cellId")) };
-        self.ask_to_tell("update_task", to, part("title"), part("prompt"), beside).await
+        self.ask_to_tell(("update_task", a), to, part("title"), part("prompt"), beside).await
     }
 
     async fn get_tasks(&self, a: &Value) -> R<Value> {
@@ -1084,9 +1125,6 @@ impl<A: Automation> Run<'_, A> {
             };
         };
         if let Some(key) = key {
-            if crate::service::model::paused(&state) {
-                return fail(crate::service::PAUSED);
-            }
             let text = apptools::ConfirmText::new(key, target.clone()).with_input(parsed.clone());
             let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "snippets", "save", text).await;
             if let Err(denial) = asked {
@@ -1104,11 +1142,9 @@ impl<A: Automation> Run<'_, A> {
         let args = schemas::operation("apply_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
         let get = || self.exec("get_snippet", json!({ "snippetId": args["snippetId"] }), false);
         let snippet = get().await?;
-        let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        self.resume_before("apply_snippet", &args).await?;
+        let state = self.a.state();
         let cell = args["cellId"].as_str().unwrap_or_default();
         let target = self.a.card(cell).and_then(|card| card.name).map_or_else(|| cell.to_string(), |name| js::to_string(&name));
         let part = |key: &str| snippet[key].as_str().unwrap_or_default().to_string();
@@ -1145,9 +1181,6 @@ impl<A: Automation> Run<'_, A> {
             return self.exec("save_preset", args, false).await;
         }
         let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
         let told = |state: &Value| crate::service::told_to(cells, |profile| app.profile_text(state, profile));
@@ -1174,9 +1207,6 @@ impl<A: Automation> Run<'_, A> {
             return fail(crate::service::GLOBAL_SNIPPET);
         }
         let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone())

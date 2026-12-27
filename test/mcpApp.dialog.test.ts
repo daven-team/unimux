@@ -54,6 +54,20 @@ describe('McpAppDialog', () => {
     expect(dialog.askerLabel(state([]), {}, ask)).toBe('Claude');
   });
 
+  it('asks a question of unimux in its own words and with its own buttons', async () => {
+    const [queue, { useStore }] = await Promise.all(['mcpDialogs', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
+    const buttons = { allow: 'Wznów', deny: 'Nie teraz' };
+    const notes = [{ key: 'Są wstrzymane, więc to teraz nie ruszy.', params: {} }];
+    const body = (more: object) => html(react.createElement(dialog.ConfirmBody, { dialog: { kind: 'confirm', id: 'r', cell: 'gone', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', notes, ...more } }));
+    expect(body({ buttons })).toContain('<p class="mcp-app-text">Resume automations?</p>');
+    expect(body({ buttons })).toContain('They are paused, so this will not start now.');
+    expect(body({})).toContain('Agent Dev wants to: Resume automations?');
+    queue.receiveDialog('confirm', { id: 'r', cell: 'gone', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', notes, buttons });
+    expect(queue.dialogQueue()[0].buttons).toEqual(buttons);
+    queue.receiveDialog('confirm', { id: 'r', done: true });
+  });
+
   it('tells what expired without an answer, and nothing about a question that was withdrawn', async () => {
     const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
@@ -82,6 +96,14 @@ describe('McpAppDialog', () => {
     ask('e');
     queue.receiveDialog('confirm', { id: 'e', done: true, expired: true });
     expect(shown()).toEqual([['The agent Dev got no answer in time, so it did not do this: delete the note Plan', true]]);
+    toasts.clearToasts();
+  });
+
+  it('says that the pause stays when the question about it got no answer', async () => {
+    const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    queue.receiveDialog('confirm', { id: 'p', cell: 'gone', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', buttons: { allow: 'Wznów', deny: 'Nie teraz' } });
+    queue.receiveDialog('confirm', { id: 'p', done: true, expired: true });
+    expect(toasts.toastRows().map(({ text }: any) => text)).toEqual(['Automations are still paused.']);
     toasts.clearToasts();
   });
 

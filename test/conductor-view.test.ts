@@ -440,6 +440,25 @@ describe('a request in the conversation of the lead', () => {
     expect([q('conductor-request-old'), q('conductor-request-told'), q('conductor-correct') !== null]).toEqual([null, null, true]);
   });
 
+  it('offers to go on only at the newest notice of a message that still waits', async () => {
+    const [{ ChatRowView }, { rowsOf }] = [await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`), await import(/* @vite-ignore */ `${src}agent/threadModel`)];
+    const WAITS = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.';
+    const waits = { type: 'notice', level: 'info', key: WAITS, params: {} };
+    chat.channels.requests.mockResolvedValue([request()]);
+    await upsert(LEAD);
+    await push(waits, { type: 'userMessage', itemId: 'later', text: 'And this', attachments: [] }, waits);
+    store.update((s: any) => ({ ...s, automation: { ...s.automation, paused: true } }));
+    const model = wire.chatWire().store('lead').get();
+    const told = rowsOf(model).filter((row: any) => row.entryIds.some((id: string) => model.entries.get(id)?.key === WAITS));
+    await show(rows.GroupChat, { thread: LEAD, children: h('div', { 'data-testid': 'rows' }, ...told.map((row: any) => h(ChatRowView, { key: row.key, threadId: 'lead', row }))) });
+    const lines = () => [...q('rows').querySelectorAll('.chat-notice-line')].map((line) => line.textContent);
+    expect(lines()).toEqual(['Wiadomość czekała na wznowienie automatyzacji.', `${WAITS}Wznów`]);
+    // It went; another pause later is not about it.
+    chat.channels.requests.mockResolvedValue([request({ queued: [] })]);
+    await emit('chat:conductor', 'c');
+    expect(lines()).toEqual(['Wiadomość czekała na wznowienie automatyzacji.', 'Wiadomość czekała na wznowienie automatyzacji.']);
+  });
+
   it('shows a task as begun once its member works, in the colours of the list of agents', async () => {
     chat.channels.requests.mockResolvedValue([request({ queued: [], tasks: { 'unimux:reviewer': 't1', 'unimux:tester': 't2' } })]);
     await upsert(LEAD, thread('rev', 'unimux:reviewer', { status: 'needsYou' }), thread('test', 'unimux:tester', { status: 'idle' }));

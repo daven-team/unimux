@@ -483,7 +483,7 @@ pub struct ApprovalRequest {
     pub questions: Option<Vec<ApprovalQuestion>>,
     /// Unimux itself asks, and not the agent ([`crate::ChatService::ask_app`]). No adapter sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub app: Option<AppAsk>,
+    pub app: Option<Box<AppAsk>>,
 }
 
 impl ApprovalRequest {

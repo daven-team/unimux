@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { intervalText, type ScriptInfo } from '../../../shared/dashboard';
 import { formatAgo, type MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
+import { PausedLine, setPaused, usePaused } from '../pause';
 import { useStore } from '../store';
 import { Badge, Button, Dialog, EmptyState, IconButton, Item, PanelList, Skeleton, Tooltip, type Tone } from '../ui';
 import { refreshNow, useDashboard, userChange } from './dashboardStore';
 import { cardOwner, useOwnerNames, useOwnerRoutines, useOwnerThreads } from './owners';
-import { PausedNote, pauseAll, useAllPaused } from './pause';
 import { commandText, failReason } from './scriptText';
 import { useScripts } from './useScripts';
 import './dashboard.css';
@@ -34,14 +34,12 @@ function LastRun({ script, now }: { script: ScriptInfo; now: number }) {
   return <span className="dash-script-line is-failed" title={[text, last.message, at].filter(Boolean).join('\n')}>{text}</span>;
 }
 
-function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; allPaused: boolean; readOnly: boolean; now: number }) {
+function ScriptItem({ script, readOnly, now }: { script: ScriptInfo; readOnly: boolean; now: number }) {
   const { tr, language } = useI18n();
   const { cardId, paused } = script;
   const command = commandText(script.argv);
   const consent = CONSENT[script.consent];
   const allowed = script.consent === 'allowed';
-  // The core starts and asks nothing while the card or every script is paused.
-  const stopped = paused || allPaused;
   return (
     <Item
       testId={`dashboard-script-${cardId}`}
@@ -55,17 +53,17 @@ function ScriptItem({ script, allPaused, readOnly, now }: { script: ScriptInfo; 
       </>}
       meta={<Badge tone={consent.tone}>{tr(consent.label)}</Badge>}
       actions={readOnly ? undefined : <>
-        {allowed ? null : <Button size="sm" disabled={stopped} testId="dashboard-script-consent" onClick={() => { void refreshNow(cardId); }}>{tr('Pokaż zgodę')}</Button>}
+        {allowed ? null : <Button size="sm" disabled={paused} testId="dashboard-script-consent" onClick={() => { void refreshNow(cardId); }}>{tr('Pokaż zgodę')}</Button>}
         <IconButton size="sm" icon={paused ? 'play' : 'pause'} label={tr(paused ? 'Wznów odświeżanie' : 'Wstrzymaj odświeżanie')} testId="dashboard-script-pause"
           onClick={() => { void userChange({ kind: 'pauseRefresh', id: cardId, paused: !paused }); }} />
-        <IconButton size="sm" icon="refresh" label={tr('Odśwież teraz')} disabled={stopped || !allowed} testId="dashboard-script-run" onClick={() => { void refreshNow(cardId); }} />
+        <IconButton size="sm" icon="refresh" label={tr('Odśwież teraz')} disabled={paused || !allowed} testId="dashboard-script-run" onClick={() => { void refreshNow(cardId); }} />
       </>}
     />
   );
 }
 
-/** The scripts of the cards; `allPaused` is the pause of every script. A `readOnly` dashboard runs and changes nothing. */
-export function DashboardScriptsList({ scripts, allPaused = false, readOnly = false }: { scripts: readonly ScriptInfo[]; allPaused?: boolean; readOnly?: boolean }) {
+/** The scripts of the cards. A `readOnly` dashboard runs and changes nothing. */
+export function DashboardScriptsList({ scripts, readOnly = false }: { scripts: readonly ScriptInfo[]; readOnly?: boolean }) {
   const { tr } = useI18n();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -76,7 +74,7 @@ export function DashboardScriptsList({ scripts, allPaused = false, readOnly = fa
   if (scripts.length === 0) return <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} />;
   return (
     <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-script-list">
-      {scripts.map((script) => <ScriptItem key={script.cardId} script={script} allPaused={allPaused} readOnly={readOnly} now={now} />)}
+      {scripts.map((script) => <ScriptItem key={script.cardId} script={script} readOnly={readOnly} now={now} />)}
     </PanelList>
   );
 }
@@ -87,7 +85,7 @@ export function ScriptsDialog({ onClose }: { onClose: () => void }) {
   const { tr } = useI18n();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
-  const allPaused = useAllPaused();
+  const allPaused = usePaused();
   const { scripts, failed } = useScripts();
   const readOnly = useDashboard()?.readOnly === true;
   const threads = useOwnerThreads(scripts ?? NONE);
@@ -102,12 +100,12 @@ export function ScriptsDialog({ onClose }: { onClose: () => void }) {
   const resume = (): void => {
     // The button goes with its line.
     body.current?.closest<HTMLElement>('.ui-dialog')?.focus();
-    pauseAll(false);
+    void setPaused(false);
   };
   return (
     <Dialog open size="lg" title={tr('Skrypty odświeżania')} testId="dialog-dashboard-scripts" onClose={onClose}>
-      <div ref={body}>{allPaused && <PausedNote testId="dashboard-scripts-paused" resumeTestId="dashboard-scripts-resume" onResume={resume} />}</div>
-      {shown ? <DashboardScriptsList scripts={shown} allPaused={allPaused} readOnly={readOnly} />
+      <div ref={body}>{allPaused && <PausedLine place="dashboard-scripts" onResume={resume} />}</div>
+      {shown ? <DashboardScriptsList scripts={shown} readOnly={readOnly} />
         : failed ? <p className="dash-note">{tr('Nie udało się wczytać tego widoku.')}</p> : <Skeleton lines={2} />}
     </Dialog>
   );

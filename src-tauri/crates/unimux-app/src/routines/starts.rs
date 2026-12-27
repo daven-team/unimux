@@ -11,7 +11,7 @@ use unimux_chat::{
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
 use unimux_core::utf16;
-use unimux_mcp::service::{AutomationService, model};
+use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{Agreed, Routine};
 
 use super::agreed;
@@ -204,6 +204,8 @@ pub struct CellPrompt<'a> {
     pub id: &'a str,
     /// See [`queue`].
     pub keep: bool,
+    /// A pause of automation holds it: nobody asked for it right now.
+    pub waits: bool,
 }
 
 /// The cell a prompt went to. It waits there until the CLI can take it.
@@ -218,10 +220,13 @@ pub struct ToCell {
 pub async fn send_to_cell(
     ctx: &Arc<AppContext>,
     team: &Arc<AutomationService>,
-    CellPrompt { project_id, profile_id, last, name, prompt, id, keep }: CellPrompt<'_>,
+    CellPrompt { project_id, profile_id, last, name, prompt, id, keep, waits }: CellPrompt<'_>,
 ) -> Result<ToCell, String> {
     still_open(ctx)?;
     let state = ctx.state.get();
+    if waits && model::paused(&state) {
+        return Err(service::PAUSED.into());
+    }
     let project = project(&state, project_id).ok_or(NO_PROJECT)?;
     // The team service would take the first profile instead.
     let cli = model::text(profile(&state, profile_id).ok_or(NO_PROFILE)?, "cli").unwrap_or_default();

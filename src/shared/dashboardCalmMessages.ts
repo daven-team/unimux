@@ -12,11 +12,4 @@ export const dashboardCalmMessages = {
   // What came of it.
   '{name} pracuje nad tym...': ['{name} is working on it...', '{name} arbeitet daran...', '{name} está trabajando en ello...', '{name} y travaille...', '{name} está a tratar disso...'],
   'Agent odpowiedział, ale nic nie dodał.': ['The agent answered but added nothing.', 'Der Agent hat geantwortet, aber nichts hinzugefügt.', 'El agente respondió, pero no añadió nada.', 'L’agent a répondu, mais n’a rien ajouté.', 'O agente respondeu, mas não adicionou nada.'],
-  // The pause of every script.
-  'Wstrzymaj wszystkie skrypty': ['Pause all scripts', 'Alle Skripte pausieren', 'Pausar todos los scripts', 'Suspendre tous les scripts', 'Pausar todos os scripts'],
-  'Wznów wszystkie skrypty': ['Resume all scripts', 'Alle Skripte fortsetzen', 'Reanudar todos los scripts', 'Reprendre tous les scripts', 'Retomar todos os scripts'],
-  'Odświeżanie kart i skrypty automatyzacji są wstrzymane.': ['The refresh of the cards and the scripts of automations are paused.', 'Die Aktualisierung der Karten und die Skripte der Automatisierungen sind pausiert.', 'La actualización de las tarjetas y los scripts de las automatizaciones están en pausa.', 'L’actualisation des cartes et les scripts des automatisations sont en pause.', 'A atualização dos cartões e os scripts das automações estão em pausa.'],
-  'Skrypty znów działają.': ['The scripts run again.', 'Die Skripte laufen wieder.', 'Los scripts vuelven a funcionar.', 'Les scripts fonctionnent à nouveau.', 'Os scripts voltam a funcionar.'],
-  // Why the script of an automation did not run.
-  'Skrypty są wstrzymane. Wznów je na stronie Pulpit.': ['Scripts are paused. Resume them on the Dashboard page.', 'Skripte sind pausiert. Setze sie auf der Seite Dashboard fort.', 'Los scripts están en pausa. Reanúdalos en la página Panel.', 'Les scripts sont en pause. Reprenez-les sur la page Tableau de bord.', 'Os scripts estão em pausa. Retome-os na página Painel.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

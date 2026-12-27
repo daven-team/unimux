@@ -186,6 +186,11 @@ pub struct AppAsk {
     /// The button that refuses has the focus.
     #[serde(default)]
     pub cancel_first: bool,
+    /// The words of the buttons, where the usual ones do not fit the question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deny_key: Option<String>,
     /// The change as a unified diff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<String>,

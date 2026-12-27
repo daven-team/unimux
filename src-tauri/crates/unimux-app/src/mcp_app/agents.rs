@@ -54,6 +54,7 @@ const USER_ONLY: &str = "Only the user can stop this thread.";
 const FOLDER_UNTRUSTED: &str = "The user does not trust the folder of this project yet, so no agent was started. Ask the user to open a chat in this project in Agent mode, send a message and confirm the folder.";
 const CHANGED: &str = "The provider, model or permission of the agent changed while the user was asked. Start it again.";
 const NO_BIN: &str = "The bin of the computer did not take the file, so nothing was deleted. The user can delete it in unimux.";
+const NO_PROMPT: &str = "prompt must not be empty.";
 const GONE: &str = "unimux does not know the agent that asks.";
 const MAX_DISPLAY_NAME: usize = 60;
 const MAX_TITLE: usize = 80;
@@ -727,8 +728,16 @@ async fn log_start(
     record_spawn(&ctx.state, &rec);
 }
 
-/// Whether the limits for agents starting agents make [`start`] ask.
-async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<bool, OpError> {
+/// A start as the limits for agents starting agents see it.
+struct Wanted {
+    caller: Caller,
+    project: String,
+    launch: Launch,
+    caps: SpawnCaps,
+    decided: CapDecision,
+}
+
+async fn wanted(bridge: &AppBridge, call: &AppCall, agent: &str, paused: bool) -> Result<Wanted, OpError> {
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
     let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
     let launch = launch_of(bridge, agent).await?;
@@ -738,16 +747,65 @@ async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<b
         target_provider: launch.provider.clone(),
         target_permission: launch.permission,
     };
-    let state = bridge.state();
-    let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
-    let decided = decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state));
-    Ok(matches!(decided, CapDecision::Confirm(_)))
+    let caps = AgentModeSettings::from_json(bridge.state().pointer("/settings/agentMode")).caps;
+    let decided = decide(&request, &live_counts(bridge, &project).await?, &caps, paused);
+    Ok(Wanted { caller, project, launch, caps, decided })
+}
+
+/// Whether the limits for agents starting agents make [`start`] ask.
+async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<bool, OpError> {
+    let wanted = wanted(bridge, call, agent, model::paused(&bridge.state())).await?;
+    Ok(matches!(wanted.decided, CapDecision::Confirm(_)))
+}
+
+fn is_untrusted(bridge: &AppBridge, provider: &ProviderId, project: &str) -> Result<bool, OpError> {
+    let folder = crate::chat_wiring::ensure_chat(&bridge.ctx()?).check_project(provider, project);
+    Ok(folder.is_err_and(|error| error.code == ChatErrorCode::FolderUntrusted))
+}
+
+/// Refuses a start that the end of a pause would not make possible, so nobody ends one for it.
+pub async fn check_start(bridge: &AppBridge, call: &AppCall) -> Result<(), OpError> {
+    if !model::paused(&bridge.state()) {
+        return Ok(());
+    }
+    if arg(call, "prompt").unwrap_or_default().trim().is_empty() {
+        return Err(OpError::message(NO_PROMPT));
+    }
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    let Wanted { caller, project, launch, caps, decided } = wanted(bridge, call, agent, false).await?;
+    let provider = &launch.provider;
+    let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
+    if let CapDecision::Refuse(reason) = decided {
+        log(SpawnOutcome::Refused(&word_of(reason))).await;
+        return Err(refusal(reason, &caps));
+    }
+    if is_untrusted(bridge, provider, &project)? {
+        log(SpawnOutcome::Refused("folderUntrusted")).await;
+        return Err(OpError::message(FOLDER_UNTRUSTED));
+    }
+    Ok(())
+}
+
+/// What Activity calls a reason.
+fn word_of(reason: RefuseReason) -> String {
+    serde_json::to_value(reason).ok().and_then(|word| word.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// The user keeps the pause, so this start does not come to its limits: Activity has it like every refused one.
+pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    let (Ok(launch), Some(caller), Ok(Some(project))) =
+        (launch_of(bridge, agent).await, caller_of(bridge, &call.cell).await, project_arg(bridge, call).await)
+    else {
+        return;
+    };
+    log_start(bridge, call, &caller, agent, &project, launch.provider.as_str(), SpawnOutcome::Refused("paused")).await;
 }
 
 async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
     let prompt = arg(call, "prompt").unwrap_or_default();
     if prompt.trim().is_empty() {
-        return Err(OpError::message("prompt must not be empty."));
+        return Err(OpError::message(NO_PROMPT));
     }
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
     let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
@@ -775,15 +833,13 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
         let agreed = |r: &ConfirmReason| allowed.as_ref().is_some_and(|(_, reasons)| reasons.contains(r));
         match decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state)) {
             CapDecision::Refuse(reason) => {
-                let word = serde_json::to_value(reason).unwrap_or_default();
-                log(SpawnOutcome::Refused(word.as_str().unwrap_or_default())).await;
+                log(SpawnOutcome::Refused(&word_of(reason))).await;
                 return Err(refusal(reason, &caps));
             }
             CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
                 drop(one);
                 // The user is not asked about a start that the folder would refuse after the answer.
-                let folder = crate::chat_wiring::ensure_chat(&bridge.ctx()?).check_project(provider, &project);
-                if folder.is_err_and(|error| error.code == ChatErrorCode::FolderUntrusted) {
+                if is_untrusted(bridge, provider, &project)? {
                     log(SpawnOutcome::Refused("folderUntrusted")).await;
                     return Err(OpError::message(FOLDER_UNTRUSTED));
                 }

@@ -208,12 +208,15 @@ async function run() {
   await until(`!${element('dialog-dashboard-scripts')}`, 'the dialog closed', 5000);
   await press('dashboard-more');
   await press('dashboard-pause-all');
-  await until('window.mc.loadSnapshot().then((s) => s.state.settings.dashboardScriptsPaused === true)', 'the pause in the settings');
+  await until('window.mc.loadSnapshot().then((s) => s.state.automation.paused === true)', 'the pause');
   assert.deepEqual(await refreshNow(cardId), { ok: false });
   await sleep(500);
   assert.equal(await present('consent-dialog'), false, 'a paused script asks');
   await until(`!!${element('dashboard-paused')}`, 'the line of the pause');
-  ok('the scripts of the cards list it, and the pause of every script stops it');
+  await press('dashboard-resume');
+  await until('window.mc.loadSnapshot().then((s) => s.state.automation.paused === false)', 'the end of the pause');
+  await until(`!${element('dashboard-paused')}`, 'the line gone');
+  ok('the scripts of the cards list it, and the pause of everything stops it');
 
   await openDashboard();
   await until(`!!${element(card)}?.querySelector('[aria-haspopup="menu"]')`, 'the menu button of the card');

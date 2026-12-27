@@ -1,6 +1,6 @@
-// Restart check of the pause of every refresh script (scripts/verify-restart-existing-data.mjs, plan 11 DB-2.5): the seed gets
-// `settings.dashboardScriptsPaused: true` before the first start and keeps it; the edit resumes them from "..." of the
-// Dashboard, and after a quit and a restart the setting is still gone (it is written only when true).
+// Restart check of the pause that the refresh scripts had of their own in earlier builds of 1.3.0
+// (scripts/verify-restart-existing-data.mjs): the seed gets `settings.dashboardScriptsPaused: true` before the first start and
+// keeps it; the edit ends the one pause from the line of the Dashboard, and after a quit and a restart the setting is still gone.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitFor } from '../tauri-app.mjs';
@@ -30,8 +30,7 @@ export async function check(page, phase) {
 
 export async function edit(page) {
   await page.evaluate("(window.__mc.useStore.getState().setUi({ railView: 'dashboard' }), true)");
-  await click(page, tid('dashboard-more'), '"..." of the Dashboard');
-  await click(page, tid('dashboard-resume-all'), 'the end of the pause');
+  await click(page, tid('dashboard-resume'), 'the end of the pause');
   await waitFor(page, 'window.mc.loadSnapshot().then((snap) => snap.state.settings.dashboardScriptsPaused === undefined)', 10000, 'the pause saved as off');
   // The page closed again, so the next module finds the normal window.
   await page.evaluate('(window.__mc.useStore.getState().setUi({ railView: null }), true)');

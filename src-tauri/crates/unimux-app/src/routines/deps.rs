@@ -223,6 +223,8 @@ impl RoutineDeps for AppRoutineDeps {
                         id: &run.run_id,
                         // Nobody sends it again after a restart.
                         keep: true,
+                        // The timer skips what is due during a pause; the user's own click runs it.
+                        waits: false,
                     };
                     let to = starts::send_to_cell(&ctx, &team, cell_prompt).await?;
                     let answer = format!("{WAITS_THERE}cell:{}", to.cell);

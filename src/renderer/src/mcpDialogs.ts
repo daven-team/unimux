@@ -61,8 +61,9 @@ let expiredNote: { id: number; count: number } | null = null;
  */
 function tellExpired(dialog: McpDialog): void {
   const name = brief(askerLabel(getS(), getUi().sessionTitles, dialog, tr));
-  const last = dialog.kind === 'confirm'
-    ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: questionText(dialog, tr) })
+  // The only question in words of its own is the one about the pause.
+  const last = dialog.kind === 'confirm' && dialog.buttons ? tr('Automatyzacje są nadal wstrzymane.')
+    : dialog.kind === 'confirm' ? tr('Agent {name} nie doczekał się odpowiedzi, więc tego nie zrobił: {action}', { name, action: questionText(dialog, tr) })
     : tr('Pytanie agenta {name} o dostęp do {target} wygasło bez odpowiedzi.', { name, target: brief(dialog.target) });
   const old = expiredNote && toastRows().some((row) => row.id === expiredNote?.id) ? expiredNote : null;
   if (old) dismissToast(old.id);

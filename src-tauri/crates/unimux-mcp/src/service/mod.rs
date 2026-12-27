@@ -141,9 +141,9 @@ pub trait AutomationDeps: Send + Sync + 'static {
     fn thread_takes_text(&self, _thread_id: &str, _from: Option<&str>) -> Result<(), String> {
         Ok(())
     }
-    /// 1.3.0: whether a thread may create one more task for the request it works on. Asked last, right before the task is
-    /// stored; the error is what the agent reads.
-    fn thread_task_allowed(&self, _lead_thread_id: &str) -> Result<(), String> {
+    /// 1.3.0: whether a thread may create one more task for the request it works on; the error is what the agent reads. With
+    /// `takes` the task counts, so that is asked last, right before it is stored.
+    fn thread_task_allowed(&self, _lead_thread_id: &str, _takes: bool) -> Result<(), String> {
         Ok(())
     }
 }
@@ -172,6 +172,8 @@ pub(crate) const LEAD_SAVES_NO_PRESET: &str =
 /// 1.3.0: what the lead of new agents reads once.
 const LEADS_NOW: &str = "You lead these agents now. Your team tools run through unimux_more {action:\"call\", name, arguments}: wait_for {taskIds}, create_task, send_message, get_tasks, update_task, list_agents, read_inbox, update_agent. describe shows their fields.";
 pub const PAUSED: &str = "Automation is paused by the user.";
+/// The pause came while the worktrees were made or the user was asked. Never [`PAUSED`], which says that nothing happened yet.
+const PAUSED_MEANWHILE: &str = "Automation was paused by the user meanwhile, so nothing was started.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
 
@@ -182,10 +184,23 @@ fn message_limit() -> String {
     format!("Message limit reached ({} unread messages in this project). Read some first.", model::PROJECT_ITEM_LIMIT)
 }
 
-const READS: [&str; 8] =
-    ["get_context", "read_inbox", "list_agents", "list_library", "get_snippet", "get_tasks", "get_messages", "wait_for"];
 const UI_ONLY: [&str; 4] = ["set_paused", "set_role", "mark_pasted", "remove_items"];
-const PAUSE_FREE: [&str; 5] = ["set_paused", "set_role", "update_task", "acknowledge_message", "remove_items"];
+/// 1.3.0: what a pause of automation holds: the operations that give an agent something to do. Each refuses with [`PAUSED`]
+/// once it knows that it could run and before it does anything, so the MCP host may ask the user and call it again.
+/// `update_task` only for another agent, `update_agent` only to restart one, the grids only with agents of the caller.
+const HELD: [&str; 9] = [
+    "add_agents",
+    "apply_snippet",
+    "create_grid",
+    "create_task",
+    "deliver_message",
+    "deliver_task",
+    "send_message",
+    "update_agent",
+    "update_task",
+];
+/// The ones of [`HELD`] that the MCP host asks about before it runs them ([`Automation::look`]).
+const LOOKED_AT: [&str; 4] = ["apply_snippet", "create_task", "send_message", "update_task"];
 /// What a member (an agent cell without a team role, 1.2.8) may run; team operations need a role.
 const MEMBER_OPS: [&str; 5] = ["get_context", "list_library", "get_snippet", "save_snippet", "remove_snippet"];
 /// 1.2.8: the grid operations every agent cell may run with the app tools' scope (`app`, set by the MCP host).
@@ -215,6 +230,11 @@ pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
 pub(crate) const OUTSIDE_DIR: &str = "Cell folders outside the project are not available to agents.";
 /// An agent saves and removes only its own project's snippets; a global one is the user's.
 pub(crate) const GLOBAL_SNIPPET: &str = "Global snippets can only be removed by the user.";
+
+/// Whether `error` says that only the pause holds the operation `op`, which did nothing yet.
+pub(crate) fn is_held(op: &str, error: &OpError) -> bool {
+    HELD.contains(&op) && matches!(error, OpError::Message(text) if text == PAUSED)
+}
 
 pub(crate) fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
     Err(OpError::Message(text.into()))
@@ -438,6 +458,16 @@ impl AutomationService {
             clock,
             spawn,
         });
+        let weak = service.me.clone();
+        service.state.on_change(move |change| {
+            if model::paused(change.previous)
+                && !model::paused(&change.snapshot.state)
+                && let Some(me) = weak.upgrade()
+            {
+                let held = me.clone();
+                (me.spawn)(Box::pin(async move { held.deliver_held().await }));
+            }
+        });
         service.cancel_orphans();
         service
     }
@@ -615,7 +645,7 @@ impl AutomationService {
     ) -> BoxFuture<'static, Result<Value, OpError>> {
         let me = self.arc();
         let (op, actor) = (op.to_string(), actor.map(str::to_string));
-        Box::pin(async move { me.run(op, input, actor, cancel, None).await })
+        Box::pin(async move { me.run(op, input, actor, cancel, None, false).await })
     }
 
     /// 1.2.8: [`Self::execute_op`] of an agent's grid operation with the app tools' scope ([`Automation::execute_app`]).
@@ -628,9 +658,10 @@ impl AutomationService {
     ) -> BoxFuture<'static, Result<Value, OpError>> {
         let me = self.arc();
         let (op, actor) = (op.to_string(), actor.to_string());
-        Box::pin(async move { me.run(op, input, Some(actor), None, Some(scope)).await })
+        Box::pin(async move { me.run(op, input, Some(actor), None, Some(scope), false).await })
     }
 
+    /// `looks`: see [`Automation::look`], for the [`LOOKED_AT`].
     async fn run(
         self: Arc<Self>,
         op: String,
@@ -638,6 +669,7 @@ impl AutomationService {
         actor: Option<String>,
         cancel: Option<CancellationToken>,
         scope: Option<AppScope>,
+        looks: bool,
     ) -> Result<Value, OpError> {
         let Some(schema) = schemas::operation(&op) else { return fail("Unknown operation.") };
         let mut a = schema.parse(&input).map_err(OpError::Invalid)?;
@@ -663,17 +695,11 @@ impl AutomationService {
                 return fail(no_team(&found.cell));
             }
         }
-        if model::paused(&state)
-            && !READS.contains(&op.as_str())
-            && !PAUSE_FREE.contains(&op.as_str())
-            && !(op == "create_grid" && actor.is_none())
-        {
-            return fail(PAUSED);
-        }
         let str_arg = |k: &str| a.get(k).and_then(Value::as_str).map(str::to_string);
         let num_arg = |k: &str, d: usize| a.get(k).and_then(Value::as_u64).map_or(d, |n| n as usize);
         let now = self.now();
         let batch = actor.is_some();
+        let is_held = looks || model::paused(&state);
         match op.as_str() {
             "get_context" => {
                 let Some(act) = actor else { return Ok(json!({ "paused": model::paused(&state) })) };
@@ -818,7 +844,7 @@ impl AutomationService {
                     return fail("Snippet not found in this project.");
                 };
                 let input = json!({ "cellId": cell, "title": snippet.get("name"), "prompt": snippet.get("text") });
-                self.execute_op("create_task", input, actor, None).await
+                self.create_or_look(input, actor, looks).await
             }
             "close_grid" => {
                 // Not cancelled by a disconnect: stopped agents are archived either way; a retry gets the first answer.
@@ -984,6 +1010,14 @@ impl AutomationService {
                 {
                     return fail(refusal);
                 }
+                let thread = actor.and_then(as_thread);
+                if let Some(thread) = thread {
+                    self.deps.thread_task_allowed(thread, !is_held).map_err(OpError::Message)?;
+                }
+                if is_held {
+                    has_room(&state, now, Kind::Task, &pid).map_err(OpError::Message)?;
+                    return fail(PAUSED);
+                }
                 let mut task = a.as_object().cloned().unwrap_or_default();
                 if let Some(deps) = a.get("dependsOn").and_then(Value::as_array) {
                     let mut unique: Vec<Value> = Vec::new();
@@ -993,9 +1027,6 @@ impl AutomationService {
                         }
                     }
                     task.insert("dependsOn".into(), Value::Array(unique));
-                }
-                if let Some(thread) = actor.and_then(as_thread) {
-                    self.deps.thread_task_allowed(thread).map_err(OpError::Message)?;
                 }
                 let task_id = model::uid();
                 task.insert("id".into(), json!(task_id));
@@ -1008,10 +1039,7 @@ impl AutomationService {
                 let task = Value::Object(task);
                 let title = js::to_string(task.get("title"));
                 self.edit(batch, |s| {
-                    model::make_room(s, now, Some((&pid, 1)), None);
-                    if model::project_count(model::tasks(s), &pid) >= model::PROJECT_ITEM_LIMIT {
-                        return Err(task_limit());
-                    }
+                    make_room_for(s, now, Kind::Task, &pid)?;
                     model::items_mut(s, "tasks").push(task);
                     model::log(s, &pid, "task_created", &title, actor, now);
                     Ok(())
@@ -1045,12 +1073,16 @@ impl AutomationService {
                     .collect();
                 Ok(Value::Array(rows))
             }
-            "update_task" => self.update_task(a, actor).await,
+            "update_task" => self.update_task(a, actor, looks).await,
             "send_message" => {
                 let to = str_arg("toCellId").unwrap_or_default();
                 let found = target_in(&state, self.members(), &to, actor)?;
                 self.takes_text(&to, actor)?;
                 let pid = found.project_id().to_string();
+                if is_held {
+                    has_room(&state, now, Kind::Message, &pid).map_err(OpError::Message)?;
+                    return fail(PAUSED);
+                }
                 let mut message = a.as_object().cloned().unwrap_or_default();
                 let message_id = model::uid();
                 message.insert("id".into(), json!(message_id));
@@ -1061,10 +1093,7 @@ impl AutomationService {
                 let message = Value::Object(message);
                 let detail = utf16::slice(text(&message, "text").unwrap_or_default(), 0, 140);
                 self.edit(batch, |s| {
-                    model::make_room(s, now, None, Some((&pid, 1)));
-                    if model::project_count(model::messages(s), &pid) >= model::PROJECT_ITEM_LIMIT {
-                        return Err(message_limit());
-                    }
+                    make_room_for(s, now, Kind::Message, &pid)?;
                     model::items_mut(s, "messages").push(message);
                     model::log(s, &pid, "message", &detail, actor, now);
                     Ok(())
@@ -1119,7 +1148,10 @@ impl AutomationService {
             "set_paused" => {
                 let paused = a["paused"] == json!(true);
                 self.edit(false, |s| {
-                    model::automation_mut(s).insert("paused".into(), json!(paused));
+                    match paused {
+                        true => drop(model::automation_mut(s).insert("paused".into(), json!(true))),
+                        false => model::end_pause(s),
+                    }
                     Ok(())
                 })?;
                 Ok(json!({ "paused": paused }))
@@ -1145,8 +1177,8 @@ impl AutomationService {
                 })?;
                 Ok(json!({ "cellId": cell, "role": role }))
             }
-            "deliver_task" => self.deliver(Kind::Task, &str_arg("taskId").unwrap_or_default(), actor).await,
-            "deliver_message" => self.deliver(Kind::Message, &str_arg("messageId").unwrap_or_default(), actor).await,
+            "deliver_task" => self.deliver_as(Kind::Task, &str_arg("taskId").unwrap_or_default(), actor, true).await,
+            "deliver_message" => self.deliver_as(Kind::Message, &str_arg("messageId").unwrap_or_default(), actor, true).await,
             "remove_items" => {
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
@@ -1277,7 +1309,13 @@ impl AutomationService {
         Value::Object(o)
     }
 
-    async fn update_task(self: &Arc<Self>, a: Value, actor: Option<&str>) -> Result<Value, OpError> {
+    /// `create_task`, or only the look at it.
+    fn create_or_look(&self, input: Value, actor: Option<&str>, looks: bool) -> BoxFuture<'static, Result<Value, OpError>> {
+        let (me, actor) = (self.arc(), actor.map(str::to_string));
+        Box::pin(async move { me.run("create_task".into(), input, actor, None, None, looks).await })
+    }
+
+    async fn update_task(self: &Arc<Self>, a: Value, actor: Option<&str>, looks: bool) -> Result<Value, OpError> {
         let state = self.state.get();
         let task_id = js::to_string(a.get("taskId"));
         let Some(task) = model::tasks(&state).iter().find(|t| id(t) == task_id).cloned() else {
@@ -1289,11 +1327,10 @@ impl AutomationService {
             leads_in(&state, self.members(), actor, &task_cell, Some(&task))?;
         }
         if let Some(cell) = a.get("cellId").and_then(Value::as_str) {
-            // Another agent gets the task: that waits like a new one, unlike a word about its state.
-            if actor.is_some() && model::paused(&state) {
-                return fail(PAUSED);
-            }
-            return self.reassign(&task, cell, actor).await;
+            return self.reassign(&task, cell, actor, looks).await;
+        }
+        if looks {
+            return fail(PAUSED);
         }
         let Some(status) = a.get("status").and_then(Value::as_str).map(str::to_string) else {
             return fail("Pass status (in_progress, blocked, completed, cancelled), or cellId to reassign the task.");
@@ -1345,7 +1382,7 @@ impl AutomationService {
                 "blocked" => "needs_attention",
                 _ => "ready",
             };
-            self.statuses.set(&task_cell, s);
+            self.statuses.set_told(&task_cell, s);
         }
         if is_closed(&next) {
             if let Some(act) = actor.filter(|act| *act != task_cell) {
@@ -1361,7 +1398,7 @@ impl AutomationService {
 
     /// update_task {taskId, cellId} (coordinator): a queued task moves to another agent and is delivered there; a cancelled
     /// one becomes a new task for that agent (teamPanel.reassignInput). Others cannot move.
-    async fn reassign(self: &Arc<Self>, task: &Value, cell: &str, actor: Option<&str>) -> Result<Value, OpError> {
+    async fn reassign(self: &Arc<Self>, task: &Value, cell: &str, actor: Option<&str>, looks: bool) -> Result<Value, OpError> {
         let state = self.state.get();
         coordinator_in(&state, self.members(), actor)?;
         let found = target_in(&state, self.members(), cell, actor)?;
@@ -1382,7 +1419,7 @@ impl AutomationService {
             if !list(task, "dependsOn").is_empty() {
                 input["dependsOn"] = task["dependsOn"].clone();
             }
-            return self.execute_op("create_task", input, actor, None).await;
+            return self.create_or_look(input, actor, looks).await;
         }
         if status != "queued" {
             return fail(format!(
@@ -1391,6 +1428,10 @@ impl AutomationService {
         }
         if text(task, "cellId") == Some(cell) {
             return Ok(task.clone());
+        }
+        // Another agent gets the task: that waits like a new one, unlike a word about its state.
+        if looks || actor.is_some() && model::paused(&state) {
+            return fail(PAUSED);
         }
         let now = self.now();
         let mut next = task.as_object().cloned().unwrap_or_default();
@@ -1431,6 +1472,17 @@ impl AutomationService {
     }
 
     async fn deliver(self: &Arc<Self>, kind: Kind, item_id: &str, actor: Option<&str>) -> Result<Value, OpError> {
+        self.deliver_as(kind, item_id, actor, false).await
+    }
+
+    /// `is_asked`: the call asks for just that, so it hears of the pause as a refusal, and the item stays as it is.
+    async fn deliver_as(
+        self: &Arc<Self>,
+        kind: Kind,
+        item_id: &str,
+        actor: Option<&str>,
+        is_asked: bool,
+    ) -> Result<Value, OpError> {
         let state = self.state.get();
         let key = if kind == Kind::Task { "tasks" } else { "messages" };
         let Some(item) =
@@ -1465,11 +1517,12 @@ impl AutomationService {
         }
         let outcome: Result<(), String> = async {
             let state = self.state.get();
+            target_in(&state, self.members(), &cell, actor).map_err(|e| e.describe())?;
+            self.takes_text(&cell, text(&item, "fromCellId")).map_err(|e| e.describe())?;
+            // After what no end of the pause would change.
             if model::paused(&state) {
                 return Err(PAUSED.to_string());
             }
-            target_in(&state, self.members(), &cell, actor).map_err(|e| e.describe())?;
-            self.takes_text(&cell, text(&item, "fromCellId")).map_err(|e| e.describe())?;
             // A short notice, not the text: the agent reads the item itself (read_inbox), so nothing long is typed.
             let from = match item.get("fromCellId").filter(|f| truthy(Some(f))) {
                 Some(f) => {
@@ -1495,6 +1548,9 @@ impl AutomationService {
         .await;
         self.book.lock().delivering.remove(item_id);
         let error = outcome.err();
+        if is_asked && error.as_deref() == Some(PAUSED) {
+            return fail(PAUSED);
+        }
         let status = if error.is_some() { "pending" } else { "native" };
         let e = error.clone();
         self.edit(actor.is_some(), |s| {
@@ -1533,6 +1589,36 @@ impl AutomationService {
         }
     }
 
+    /// The pause ended: what it held is told now. An agent that does not run hears of it once it starts.
+    async fn deliver_held(self: &Arc<Self>) {
+        let state = self.state.get();
+        let is_told = |item: &&Value| text(item, "deliveryError") == Some(PAUSED);
+        if [model::tasks(&state), model::messages(&state)].into_iter().flatten().any(|item| is_told(&item)) {
+            let _ = self.edit(false, |s| {
+                for key in ["tasks", "messages"] {
+                    for item in model::items_mut(s, key).iter_mut().filter(|item| is_told(&&**item)) {
+                        if let Some(item) = item.as_object_mut() {
+                            item.shift_remove("deliveryError");
+                        }
+                    }
+                }
+                Ok(())
+            });
+        }
+        let waits = |item: &&Value| text(item, "delivery") == Some("pending");
+        let tasks = model::tasks(&state).iter().filter(|task| waits(task) && !is_closed(task)).filter_map(|t| text(t, "cellId"));
+        let messages = model::messages(&state).iter().filter(waits).filter_map(|message| text(message, "toCellId"));
+        let mut agents: Vec<&str> = Vec::new();
+        for agent in tasks.chain(messages) {
+            if !agents.contains(&agent) {
+                agents.push(agent);
+            }
+        }
+        for agent in agents.into_iter().filter(|agent| as_thread(agent).is_some() || self.runs(agent)) {
+            self.deliver_pending_to(agent).await;
+        }
+    }
+
     /// The agent started: its pending items (not told while it did not run) are told now.
     async fn deliver_pending_to(self: &Arc<Self>, cell: &str) {
         let state = self.state.get();
@@ -1562,6 +1648,20 @@ impl AutomationService {
             let _ = self.deliver(Kind::Message, &message, None).await;
         }
     }
+}
+
+/// Makes room for one more item of the project; an error when there is none.
+fn make_room_for(state: &mut Value, now: i64, kind: Kind, project: &str) -> Result<(), String> {
+    let (one, is_task) = (Some((project, 1)), kind == Kind::Task);
+    model::make_room(state, now, one.filter(|_| is_task), one.filter(|_| !is_task));
+    let (items, limit) =
+        if is_task { (model::tasks(state), task_limit as fn() -> String) } else { (model::messages(state), message_limit as _) };
+    if model::project_count(items, project) >= model::PROJECT_ITEM_LIMIT { Err(limit()) } else { Ok(()) }
+}
+
+/// Whether [`make_room_for`] would find room, without a change.
+fn has_room(state: &Value, now: i64, kind: Kind, project: &str) -> Result<(), String> {
+    make_room_for(&mut state.clone(), now, kind, project)
 }
 
 /// The agent's open tasks in a list_agents row.
@@ -1633,5 +1733,14 @@ impl Automation for AutomationService {
     }
     fn execute_app(&self, op: &str, args: Value, actor: &str, scope: AppScope) -> BoxFuture<'static, Result<Value, OpError>> {
         self.execute_scoped(op, args, actor, scope)
+    }
+    fn look(&self, op: &str, args: Value, actor: &str) -> BoxFuture<'static, Option<OpError>> {
+        let (me, op, actor) = (self.arc(), op.to_string(), actor.to_string());
+        Box::pin(async move {
+            if !LOOKED_AT.contains(&op.as_str()) {
+                return Some(OpError::message(PAUSED));
+            }
+            me.run(op, args, Some(actor), None, None, true).await.err()
+        })
     }
 }

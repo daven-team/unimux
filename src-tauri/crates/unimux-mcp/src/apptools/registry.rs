@@ -440,6 +440,13 @@ const DB_FIELDS: &[Field] = &[
     opt("dbIndex", Int),
 ];
 
+/// The actions that start the work of an agent: a pause of automation holds them, and nothing else an agent asks for.
+pub const HELD: [(&str, &str); 4] = [("agents", "start"), ("library", "send"), ("routines", "runNow"), ("workflows", "run")];
+
+pub fn is_held(def: &ActionDef) -> bool {
+    HELD.contains(&(def.group, def.action))
+}
+
 /// Every app action. Gates follow the spec's Safety section: removals, push, publish and removing a worktree ask
 /// ([`Gate::Confirm`], skipped when Settings > Agents turns the questions off); installing a key on a server and what runs later
 /// without the user always ask

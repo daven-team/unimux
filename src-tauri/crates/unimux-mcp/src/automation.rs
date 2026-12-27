@@ -68,6 +68,11 @@ pub trait Automation: Send + Sync + 'static {
         let _ = scope;
         self.execute(op, args, actor, None)
     }
+    /// 1.3.0: why an operation would not run in a pause: its own refusal, or that automation is paused, also when it is not
+    /// any more; `None` when a pause does not hold it. Nothing changes. For what the MCP host asks the user about first.
+    fn look(&self, _op: &str, _args: Value, _actor: &str) -> BoxFuture<'static, Option<OpError>> {
+        Box::pin(async { Some(OpError::message(crate::service::PAUSED)) })
+    }
 }
 
 /// An agent's name and project, as its state or thread holds them.

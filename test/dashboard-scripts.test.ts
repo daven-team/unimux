@@ -16,7 +16,14 @@ const refreshNow = vi.fn<(cardId: string) => Promise<{ ok: boolean }>>();
 const get = vi.fn<() => Promise<unknown>>();
 const userChange = vi.fn<(change: UserChange) => Promise<unknown>>();
 const listeners = new Map<string, Set<(arg: unknown) => void>>();
+/** What the app does with `set_paused`: its end also takes away the pause that the scripts had in earlier builds. */
+const automation = vi.fn(async (_operation: string, { paused }: { paused: boolean }) => {
+  store.useStore.setState((st: any) => ({
+    s: { ...st.s, automation: { ...st.s.automation, paused }, settings: { ...st.s.settings, ...(paused ? {} : { dashboardScriptsPaused: undefined }) } },
+  }));
+});
 const mc: Record<string, unknown> = {
+  automation,
   platform: 'win32',
   dashboard: { get, scripts, refreshNow, userChange },
   chat: { list: async () => [] },
@@ -53,7 +60,7 @@ const button = (id: string, which: string) => row(id).querySelector<HTMLButtonEl
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const emit = (channel: string, arg: unknown) => act(async () => { for (const cb of listeners.get(channel) ?? []) cb(arg); });
 const shown = () => document.querySelector('[data-testid="dialog-dashboard-scripts"]')!;
-const pauseAll = (paused?: boolean) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, dashboardScriptsPaused: paused } })); });
+const pauseAll = (paused: boolean) => act(() => automation('set_paused', { paused }));
 
 let mounted: Mounted | null = null;
 beforeEach(() => {
@@ -94,18 +101,20 @@ describe('DashboardScriptsList', () => {
 });
 
 describe('the dialog', () => {
-  it('runs nothing while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
+  it('runs one by hand also while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
     scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true })]);
     mounted = await mount(scriptsDialog());
     const note = () => shown().querySelector<HTMLElement>('[data-testid="dashboard-scripts-paused"]');
     const saysPaused = () => ['a', 'b'].map((id) => row(id).textContent!.includes(en('Odświeżanie wstrzymane')));
     expect([note(), button('a', 'run')!.disabled, ...saysPaused()]).toEqual([null, false, false, true]);
     await pauseAll(true);
-    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([true, false, true]);
-    expect(note()!.textContent).toContain(en('Odświeżanie kart i skrypty automatyzacji są wstrzymane.'));
+    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([false, false, true]);
+    await click(button('a', 'run'));
+    expect(refreshNow.mock.calls).toEqual([['a']]);
+    expect(note()!.textContent).toContain(en('Automatyzacje są wstrzymane.'));
     expect(await axeViolations(shown())).toEqual([]);
     await click(note()!.querySelector('button'));
-    expect([store.getS().settings.dashboardScriptsPaused, note(), button('a', 'run')!.disabled, document.activeElement]).toEqual([undefined, null, false, shown()]);
+    expect([store.getS().automation.paused, note(), button('a', 'run')!.disabled, document.activeElement]).toEqual([false, null, false, shown()]);
   });
   it('runs, pauses and asks for one script', async () => {
     scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true }), script({ cardId: 'c', consent: 'missing' }), script({ cardId: 'd', consent: 'missing', paused: true })]);

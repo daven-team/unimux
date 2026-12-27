@@ -105,8 +105,8 @@ describe('the words of the page', () => {
     }
     expect(pageWords('spawn EIO')).toBe('spawn EIO');
     // Each of them is said by the engine or by a saved run; these only by runs of an earlier build.
-    const OLD = ['Skrypty są wstrzymane w ustawieniach.', 'Tura agenta nie powiodła się.'];
-    expect(translate('en', pageWords(OLD[0]) as never)).toBe('Scripts are paused. Resume them on the Dashboard page.');
+    const OLD = ['Skrypty są wstrzymane w ustawieniach.', 'Skrypty są wstrzymane. Wznów je na stronie Pulpit.', 'Tura agenta nie powiodła się.'];
+    expect(translate('en', pageWords(OLD[0]) as never)).toBe('Automations were paused.');
     const { readFileSync, readdirSync } = await import('node:fs');
     const sources = ['unimux-routines/src', 'unimux-app/src'].flatMap((dir) => {
       const path = `src-tauri/crates/${dir}`;

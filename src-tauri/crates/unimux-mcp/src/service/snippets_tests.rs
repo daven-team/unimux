@@ -237,19 +237,14 @@ async fn remove_refuses_global_and_other_projects_snippets_without_asking() {
 }
 
 #[tokio::test]
-async fn remove_skips_the_question_when_the_setting_is_off_and_is_blocked_while_paused() {
+async fn remove_skips_the_question_when_the_setting_is_off_and_asks_nothing_about_a_pause() {
     let s = setup();
-    s.change(|st| st["automation"]["paused"] = json!(true));
-    assert_eq!(s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await, Err(CallError::Tool(PAUSED.into())));
-    assert!(s.app.confirms().is_empty());
-    // Reads keep working while paused.
-    assert!(s.call("dev", json!({ "action": "list" })).await.is_ok());
     s.change(|st| {
-        st["automation"]["paused"] = json!(false);
+        st["automation"]["paused"] = json!(true);
         st["settings"]["agentToolsConfirm"] = json!(false);
     });
     s.call("dev", json!({ "action": "remove", "snippetId": "own" })).await.unwrap();
-    assert!(s.app.confirms().is_empty());
+    assert!(s.app.confirms().is_empty() && s.app.resumes().is_empty());
     assert_eq!(s.snippet_ids(), ["global", "theirs"]);
 }
 

@@ -19,6 +19,8 @@ struct Inner {
     reports: HashMap<String, Report>,
     /// The last prompt of its queue that was typed into the cell.
     sent: HashMap<String, String>,
+    /// How often the agent of a cell came to rest: the same number twice is the same turn.
+    rests: HashMap<String, u64>,
 }
 
 /// What the report behind a status said beyond it; a status set without one has none.
@@ -77,9 +79,32 @@ impl StatusMap {
         self.inner.lock().sent.get(cell).is_some_and(|sent| sent == item_id)
     }
 
+    /// [`StatusMap::set`] with what the agent says of its task: its turn goes on.
+    pub fn set_told(&self, cell: &str, status: &str) {
+        let rests = self.rests(cell);
+        self.put(cell, status, None);
+        self.inner.lock().rests.insert(cell.to_string(), rests);
+    }
+
+    /// Changes with every turn of the agent.
+    pub fn rests(&self, cell: &str) -> u64 {
+        self.inner.lock().rests.get(cell).copied().unwrap_or_default()
+    }
+
+    /// The cells whose agent works now.
+    pub fn working(&self) -> Vec<String> {
+        self.inner.lock().map.iter().filter(|(_, status)| *status == "working").map(|(cell, _)| cell.clone()).collect()
+    }
+
     fn put(&self, cell: &str, status: &str, report: Option<Report>) {
+        // A CLI without hooks says at the end of a turn only that it needs somebody.
+        let ended = |says: &Report| !says.hooked || says.reason.as_deref() == Some("error");
+        let is_turn = status == "working" || status == "needs_attention" && !report.as_ref().is_some_and(ended);
         let (changed, says_more) = {
             let mut inner = self.inner.lock();
+            if !is_turn {
+                *inner.rests.entry(cell.to_string()).or_default() += 1;
+            }
             let changed = inner.map.get(cell).and_then(Value::as_str) != Some(status);
             let says_more = report.is_some() && inner.reports.get(cell) != report.as_ref();
             match report {
@@ -188,5 +213,30 @@ mod tests {
         assert_eq!((waiting.has_changed().unwrap(), map.report("a")), (false, Some(failed)));
         map.set("a", "working");
         assert_eq!(map.report("a"), None);
+    }
+
+    /// A question in the middle of a turn, and what the agent says of its task, are no end of it.
+    #[test]
+    fn the_same_turn_has_the_same_number() {
+        let map = StatusMap::new(Arc::new(|| 0));
+        let report = |reason: &str, hooked| Report { reason: Some(reason.into()), hooked, error: None };
+        map.set("a", "working");
+        let turn = map.rests("a");
+        map.set("a", "needs_attention");
+        map.set_reported("a", "needs_attention", report("attention", true));
+        map.set_told("a", "ready");
+        map.set("a", "working");
+        assert_eq!((map.rests("a"), map.working()), (turn, vec!["a".to_string()]));
+        for end in [("ready", None), ("exited", None), ("needs_attention", Some(report("error", true)))] {
+            let before = map.rests("a");
+            map.put("a", end.0, end.1);
+            assert_ne!(map.rests("a"), before);
+            map.set("a", "working");
+        }
+        // A CLI without hooks only falls silent.
+        let before = map.rests("a");
+        map.set_reported("a", "needs_attention", report("done", false));
+        assert_ne!(map.rests("a"), before);
+        assert!(map.working().is_empty());
     }
 }

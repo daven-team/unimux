@@ -704,6 +704,27 @@ async fn an_agent_starts_nothing_in_a_folder_the_user_does_not_trust() {
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), 3, "no thread was made");
 }
 
+/// The end of a pause would not help these, so the user is not asked to end it for them.
+#[tokio::test]
+async fn a_start_that_the_folder_or_the_permission_refuses_asks_nothing_about_a_pause() {
+    let hold = |state: &Value| {
+        let mut next = state.clone();
+        next["automation"]["paused"] = json!(true);
+        Ok(next)
+    };
+    let refused = |lab: &Lab, agent: &str| lab.bridge.resume(&call_of("plain", &start_args(agent)));
+    let untrusted = lab_trusting(|data| FolderTrust::open(data.join(TRUST_FILE), TrustPlaces::default()));
+    untrusted.ctx.state.change(hold, None, false).unwrap();
+    assert_eq!(error(refused(&untrusted, "unimux:reviewer").await.map(|()| Value::Null)), FOLDER_UNTRUSTED);
+    let lab = lab();
+    write(&lab, "root", &REVIEWER.replace("reviewer", "root").replace("ask", "full"));
+    lab.ctx.state.change(hold, None, false).unwrap();
+    assert_eq!(error(refused(&lab, "unimux:root").await.map(|()| Value::Null)), FULL_ACCESS);
+    for lab in [&untrusted, &lab] {
+        assert!(last(&lab.sent, "mcp:confirm").is_none() && model::paused(&lab.ctx.state.get()));
+    }
+}
+
 /// The file of a project never gives full access, and on a provider that asks nobody its agent is not started at all.
 #[tokio::test]
 async fn an_agent_of_a_project_file_has_no_full_access() {
@@ -713,8 +734,7 @@ async fn an_agent_of_a_project_file_has_no_full_access() {
     assert_eq!(error(run(&lab, start_args("project:p:pi")).await), FULL_ACCESS);
 }
 
-/// The pause refuses a start that comes through the tools of an agent too, and that refusal is in Activity; every other
-/// change is stopped before its handler.
+/// The pause holds a start that comes through the tools of an agent too, and that is in Activity.
 #[tokio::test]
 async fn a_paused_start_through_the_tools_is_in_activity() {
     let lab = lab();
@@ -723,16 +743,19 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
     let member = Member(Arc::clone(&lab.ctx));
     let ctx = unimux_mcp::host::plain_ctx("plain", false);
     let before = threads(&lab.bridge, Some("p")).await.len();
-    for args in [start_args("unimux:reviewer"), json!({ "action": "stop", "threadId": CHILD })] {
-        let refused = tools.call(&member, "agents", args, &ctx).await;
-        assert_eq!(error(refused), "Automation is paused by the user.");
-    }
+    // The user keeps the pause.
+    let no = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!(question["actionKey"], "Wznowić automatyzacje?");
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+    };
+    let (refused, ()) = tokio::join!(tools.call(&member, "agents", start_args("unimux:reviewer"), &ctx), no);
+    assert_eq!(error(refused), crate::mcp_app::pause::KEPT);
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), before);
     let state = lab.ctx.state.get();
     let events = state["automation"]["events"].as_array().unwrap();
     let refused: Vec<_> = events.iter().filter(|e| e["action"] == "agent_spawn_refused").map(|e| &e["detail"]).collect();
     assert_eq!(refused, ["Builder -> reviewer (depth 1, claude): paused"]);
-    assert!(!events.iter().any(|e| e["detail"].as_str().unwrap().starts_with("agents stop")), "{events:?}");
     assert_eq!(events.len(), 1, "one row for the refused start: {events:?}");
 }
 

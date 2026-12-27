@@ -102,8 +102,8 @@ impl AutomationDeps for TeamDeps {
         self.0.take_back(id, task);
         Box::pin(async {})
     }
-    fn thread_task_allowed(&self, lead: &str) -> Result<(), String> {
-        self.0.conductor.lock().upgrade().map_or(Ok(()), |c| c.task_allowed(lead))
+    fn thread_task_allowed(&self, lead: &str, takes: bool) -> Result<(), String> {
+        self.0.conductor.lock().upgrade().map_or(Ok(()), |c| c.task_allowed(lead, takes))
     }
 }
 
@@ -1837,9 +1837,9 @@ async fn the_app_sees_channel_threads_as_team_members() {
     let [ThreadEvent::UserMessage { .. }, ThreadEvent::Notice { level, key, params }] = &log[..] else { panic!("{log:?}") };
     assert_eq!((*level, key.as_str(), params["name"].as_str()), (NoticeLevel::Warning, NOT_STARTED, "Codex"));
 
-    assert_eq!(conductor.task_allowed(&lead.0), Ok(()));
-    assert!(conductor.task_allowed(&lead.0).is_err());
-    assert_eq!(conductor.task_allowed(&member.thread_id), Ok(()));
+    assert_eq!(conductor.task_allowed(&lead.0, true), Ok(()));
+    assert!(conductor.task_allowed(&lead.0, true).is_err());
+    assert_eq!(conductor.task_allowed(&member.thread_id, true), Ok(()));
     // Taken out of the channel: the lead does not see it and nothing new starts it.
     let without = json!({ "id": "ch", "name": "Team", "projectId": "p1", "leadAgentRef": "builtin:claude",
         "memberAgentRefs": ["builtin:gemini"] });

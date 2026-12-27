@@ -6,6 +6,7 @@ import { createProject } from '../actions';
 import { freeTitle } from '../catalog/agentForm';
 import { useAgentNames } from '../catalog/useAgentNames';
 import { tr as trNow, useI18n } from '../i18n';
+import { setPaused, usePagePause, usePaused } from '../pause';
 import { toast, useStore } from '../store';
 import { Button, IconButton, openMenuAt, useConfirm } from '../ui';
 import { PageFrame, type PageState } from '../ui/PageFrame';
@@ -20,7 +21,7 @@ import { FlowArt } from './FlowArt';
 import { forgetWanted, useWantedRoutine, useWantedRun, useWantsNew } from './openRuns';
 import { AskForm, RequestRows } from './RequestRows';
 import { RoutineEditor } from './RoutineEditor';
-import { endPause, routineOf, setRoutineEnabled, setRoutinesOn, useAllPaused, useRoutinesOn } from './routineActions';
+import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
 import { useOpenWaits, WaitsList } from './WaitsList';
 import { WakesNote } from './WakesNote';
 import { newWorkflow, saveWorkflow, startWorkflow } from './workflowActions';
@@ -103,23 +104,21 @@ export function AutomationsPage() {
   // ---- the pause of them all ----
 
   const startsSome = someStart({ routines, workflows });
-  const isTeamPaused = useAllPaused();
-  /** The user paused them here, so the line says so also when none starts by itself. */
-  const [hasPaused, setHasPaused] = useState(false);
-  const isOff = !isOn && (startsSome || hasPaused);
-  const isPaused = !!items?.length && (isTeamPaused || isOff);
-  function pauseAll(): void {
-    setHasPaused(true);
-    setRoutinesOn(false);
-    moveTo.current = 'resume';
-  }
-  async function resumeAll(): Promise<void> {
-    if (isTeamPaused && !await endPause()) return;
-    if (isOff) setRoutinesOn(true);
-    setHasPaused(false);
-    setSaid(tr('Automatyzacje znów działają.'));
-    moveTo.current = 'more';
-  }
+  const isHeld = usePaused();
+  /** The user has not agreed yet that agents start by themselves: the button asks for it. */
+  const isOff = !isOn && startsSome;
+  const isPaused = isHeld || isOff;
+  const pause = usePagePause({
+    place: 'automations',
+    isPaused,
+    say: setSaid,
+    words: isOff && <WakesNote testId="automations-paused-wakes" />,
+    resume: async () => {
+      if (isHeld && !await setPaused(false)) return false;
+      if (isOff) setRoutinesOn(true);
+      return true;
+    },
+  });
   const wasPaused = useRef<boolean | null>(null);
   useEffect(() => {
     if (!items) return;
@@ -129,19 +128,12 @@ export function AutomationsPage() {
 
   // ---- where the keyboard goes when its element is gone ----
 
-  const content = useRef<HTMLElement>(null);
-  const moveTo = useRef<'resume' | 'more' | null>(null);
-  useEffect(() => {
-    const target = moveTo.current;
-    if (target === null || (target === 'resume') !== isPaused) return;
-    moveTo.current = null;
-    content.current?.querySelector<HTMLElement>(target === 'resume' ? '.automation-notice--paused button' : '.ui-page__buttons > :last-child')?.focus({ preventScroll: true });
-  });
+  const content = pause.frame;
   // The field of the empty page went with it: to what came in its place.
   useEffect(() => {
     if (wasEmpty.current && !isEmpty && document.activeElement === document.body) content.current?.querySelector<HTMLElement>('.page-request:last-child, .automation__main')?.focus();
     wasEmpty.current = isEmpty;
-  }, [isEmpty]);
+  }, [isEmpty, content]);
 
   // ---- what the user does ----
 
@@ -251,16 +243,10 @@ export function AutomationsPage() {
         state={state}
         controls={controls()}
         primary={projectId && waiting.length === 0 ? { ...newButton, label: tr('Nowa automatyzacja') } : undefined}
-        more={isOn && !isTeamPaused && items?.length ? [{ id: 'pause-all', label: tr('Wstrzymaj wszystko'), icon: 'pause', testId: 'automations-pause-all', onSelect: pauseAll }] : undefined}
+        more={pause.item && items?.length ? [pause.item] : undefined}
         moreTestId="automations-more"
+        notice={pause.line ?? undefined}
       >
-        {isPaused && (
-          <div className="automation-notice automation-notice--paused" data-testid="automations-paused">
-            <span>{tr('Automatyzacje są wstrzymane.')}</span>
-            <Button size="sm" testId="automations-resume" onClick={() => void resumeAll()}>{tr('Wznów')}</Button>
-            {!isOn && startsSome && <WakesNote testId="automations-paused-wakes" />}
-          </div>
-        )}
         {runsFailed && (
           <div className="automation-notice" data-testid="automations-runs-failed">
             <span>{tr('Nie udało się wczytać uruchomień.')}</span>

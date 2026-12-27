@@ -9,3 +9,4 @@ export const Sample = ({ id, c, testId }: { id: string; c: boolean; testId?: str
   <span data-testid={c ? `brace-{'${id}'}` : 'after-brace'} />
   <Menu items={[{ label: 'x', testId: 'menu-item-own', onClick: () => {} }, { label: 'y', testId: `menu-dyn-${id}` }]} />
 </div>;
+export const pause = () => usePagePause({ place: 'page', isPaused: true });

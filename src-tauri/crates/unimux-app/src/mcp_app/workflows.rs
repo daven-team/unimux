@@ -18,14 +18,15 @@ use unimux_routines::{
     validate_workflow,
 };
 
+use super::pause::{self, Needs};
 use super::routines::{
-    OFF, agreed_to_wake, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of,
+    OFF, SAVED, agreed_to_wake, arg, blocking, check_target, english, own_project, profile_name, profile_text, project_of,
     says_it_wakes, service_of, tell_made, wake, would_wake,
 };
 use super::{AppBridge, not_implemented};
 use crate::routines::agreed::{self, targets};
 use crate::routines::workflows::BUSY;
-use crate::routines::{RoutineService, routines_on, shown};
+use crate::routines::{RoutineService, shown};
 
 const BAD_TRIGGER: &str = "trigger must be manual, routine:<routineId> or wait:<name>.";
 const INPUTS_NEED_MANUAL: &str = "inputs are only for the trigger manual: nothing gives them to the other runs.";
@@ -37,12 +38,11 @@ const USERS_TURN: &str = "The run waits for the user, who answers the approval i
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     let project = own_project(&bridge, &call).await?;
     let service = service_of(&bridge).await?;
-    let on = routines_on(&bridge.state());
     match call.action.as_str() {
         "list" => {
             let own = service.workflows.store.list(Some(&project));
             let mut answer = json!({ "workflows": own.iter().map(|w| view(&service, w)).collect::<Vec<_>>() });
-            if !on && own.iter().any(|w| w.trigger != Trigger::Manual) {
+            if Needs::Clock.held(&bridge.state()) && own.iter().any(|w| w.trigger != Trigger::Manual) {
                 answer["note"] = json!(OFF);
             }
             Ok(answer)
@@ -89,10 +89,12 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             let wakes = draft.trigger != Trigger::Manual && agreed_to_wake(&bridge, &call, &service);
             let saved = blocking(move || service.workflows.save(draft)).await?.map_err(|key| english(&key))?;
             tell_made(&bridge, &call, &saved.id);
-            let on = on || wakes && wake(&bridge)?;
+            if wakes {
+                wake(&bridge)?;
+            }
             let mut answer = json!({ "workflowId": saved.id });
-            if !on && saved.trigger != Trigger::Manual {
-                answer["note"] = json!(OFF);
+            if saved.trigger != Trigger::Manual && pause::resume(&bridge, &call, Needs::Clock).await.is_err() {
+                answer["note"] = json!(SAVED);
             }
             Ok(answer)
         }
@@ -114,7 +116,15 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let project = own_project(bridge, call).await?;
     let service = service_of(bridge).await?;
     if call.action != "create" {
-        return Ok(ConfirmText { target: existing(&service, call, &project)?.name, ..text });
+        let workflow = existing(&service, call, &project)?;
+        // What a run needs is said before the user ends a pause for it.
+        if call.action == "run" {
+            if service.workflows.runner.runs(Some(&workflow.id)).iter().any(WorkflowRunState::is_open) {
+                return Err(english(BUSY));
+            }
+            vars_of(call, &workflow)?;
+        }
+        return Ok(ConfirmText { target: workflow.name, ..text });
     }
     let draft = drafted(bridge, &service, call, &project).await?;
     let state = bridge.state();

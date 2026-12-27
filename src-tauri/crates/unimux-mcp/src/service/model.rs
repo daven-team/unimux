@@ -57,7 +57,18 @@ pub fn messages(state: &Value) -> &[Value] {
 }
 
 pub fn paused(state: &Value) -> bool {
-    truthy(state.pointer("/automation/paused"))
+    truthy(state.pointer("/automation/paused")) || state.pointer("/settings/dashboardScriptsPaused") == Some(&json!(true))
+}
+
+/// Ends the pause, however it is written ([`paused`]).
+/// Whether automations may start by themselves (`settings.routinesEnabled`) is the user's consent and no pause.
+pub fn end_pause(state: &mut Value) {
+    if paused(state) {
+        automation_mut(state).insert("paused".into(), json!(false));
+    }
+    if let Some(settings) = state.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.shift_remove("dashboardScriptsPaused");
+    }
 }
 
 /// `state.automation` as an object to edit (created with the defaults when missing).

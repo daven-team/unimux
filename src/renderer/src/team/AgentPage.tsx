@@ -13,11 +13,11 @@ import { dropReplyDraft, setReplyDraft, useTeamStore } from './teamStore';
 import type { Team } from './useTeam';
 
 function Message({ team, message }: { team: Team; message: AgentMessage }) {
-  const { tr, busy, paused } = team;
+  const { tr, busy } = team;
   const { id, text, readAt } = message;
   const items: MenuItem[] = [
     { id: 'copy', label: tr('Kopiuj treść'), onSelect: () => team.copy(`[Unimux message ${id}]\n${text}\nUse read_inbox with acknowledge:true to mark it read.`) },
-    ...(!readAt && message.delivery === 'pending' ? [{ id: 'deliver', label: tr('Wyślij ponownie'), disabled: busy || paused, onSelect: () => void team.run('deliver_message', { messageId: id }) }] : []),
+    ...(!readAt && message.delivery === 'pending' ? [{ id: 'deliver', label: tr('Wyślij ponownie'), disabled: busy, onSelect: () => void team.start('deliver_message', { messageId: id }) }] : []),
     readAt
       ? { id: 'remove', label: tr('Usuń'), danger: true, disabled: busy, onSelect: () => void team.remove('message', [id]) }
       : { id: 'read', label: tr('Oznacz jako przeczytane'), disabled: busy, onSelect: () => void team.run('acknowledge_message', { messageId: id }) },
@@ -35,11 +35,11 @@ function Message({ team, message }: { team: Team; message: AgentMessage }) {
 }
 
 function Reply({ team, cellId }: { team: Team; cellId: string }) {
-  const { tr, busy, paused } = team;
+  const { tr, busy } = team;
   const text = useTeamStore((st) => st.replies[cellId] ?? '');
   const label = tr('Wiadomość do {name}', { name: team.name(cellId) });
-  const canSend = !!text.trim() && !busy && !paused;
-  const send = () => { if (canSend) void team.run('send_message', { toCellId: cellId, text: text.trim() }).then((ok) => { if (ok) dropReplyDraft(cellId, text); }); };
+  const canSend = !!text.trim() && !busy;
+  const send = () => { if (canSend) void team.start('send_message', { toCellId: cellId, text: text.trim() }).then((ok) => { if (ok) dropReplyDraft(cellId, text); }); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();

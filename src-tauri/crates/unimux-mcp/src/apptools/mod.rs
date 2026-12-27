@@ -1,7 +1,7 @@
 //! 1.2.8 app tools: grouped tools (`projects`, `grids`, `ssh`, `databases`, `git`, `notes`, `files`, and since 1.3.0 `usage`,
 //! `threads`, `library`, `skills`, `mcpServers`, `agents`, `dashboard`, `routines`, `workflows` and `waits`, each with an `action` field) that let an agent manage unimux the way the user does with the mouse. The server side is here: the registry
 //! ([`registry::APP_ACTIONS`]), the schemas ([`schema`]) and the dispatch ([`AppTools::call`]): access, the secret-field
-//! fence, the argument check, pause, the user's confirmation, the 5 minute retry memory, progress, the Activity record and
+//! fence, the argument check, the pause ([`registry::HELD`]), the user's confirmation, the 5 minute retry memory, progress, the Activity record and
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
 //! `unimux-app/src/mcp_app`): core actions call the registered IPC commands, window actions run in the main window.
 
@@ -46,9 +46,9 @@ pub enum Runs {
 /// What an action needs before it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
-    /// Runs while automation is paused; never recorded.
+    /// Never recorded.
     Read,
-    /// A change: blocked while paused, recorded in Activity.
+    /// A change: recorded in Activity.
     Write,
     /// A change the user allows first, unless Settings > Advanced turned the questions off (`agentToolsConfirm`).
     Confirm,
@@ -193,6 +193,8 @@ pub struct ConfirmText {
     pub notes: Vec<(&'static str, Vec<(&'static str, String)>)>,
     /// The files the change runs, with what is in them.
     pub files: Vec<AskedFile>,
+    /// The words of the buttons that say yes and no, where the usual ones do not fit the question.
+    pub buttons: Option<(&'static str, &'static str)>,
 }
 
 /// A file of a question ([`ConfirmText::files`]).
@@ -221,6 +223,7 @@ impl ConfirmText {
             about: None,
             notes: Vec::new(),
             files: Vec::new(),
+            buttons: None,
         }
     }
 
@@ -285,16 +288,20 @@ pub trait AppActions: Send + Sync + 'static {
     /// A change finished after its client gave up: tell the cell's agent (its MCP inbox) and the user.
     fn late(&self, _cell: &str, _group: &str, _action: &str, _target: &str, _outcome: &Result<Value, OpError>) {}
     /// A [`Gate::Read`] action whose arguments make it a change (a `databases query` that is not read-only, `dashboard pages`
-    /// that does more than list). It then runs as one: blocked while paused, finished when its client gives up, a retry gets
-    /// its outcome, recorded in Activity. Its handler asks the user itself.
+    /// that does more than list). It then runs as one: finished when its client gives up, a retry gets its outcome, recorded in
+    /// Activity. Its handler asks the user itself.
     fn changes(&self, _def: &'static ActionDef, _args: &Value) -> bool {
         false
     }
-    /// A change that reaches its handler while automation is paused: the handler refuses it before it does anything, so that
-    /// the refusal is logged like its other ones (`agents start`: the limits for agents starting agents), or it is nothing
-    /// the pause is about (`chat show`).
-    fn checks_pause(&self, _def: &'static ActionDef) -> bool {
-        false
+    /// Automation is paused and the call would start the work of an agent: asks the user to end the pause, when the caller is an
+    /// agent of theirs. `Ok` once nothing holds the call any more, whoever ended the pause. A refused `agents start` is in
+    /// Activity then.
+    fn resume(&self, _call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
+        Box::pin(async { fail(crate::service::PAUSED) })
+    }
+    /// Whether the agent works without the user: a routine, a workflow or another agent started it. A pause holds its changes.
+    fn is_unattended(&self, _actor: &str) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
     }
     /// Whether the provider of an Agent mode thread left out its own question about this call because unimux would ask
     /// ([`crate::approval::ApprovalBridge::vouches`]). Then unimux asks, also when its reason is gone by now. Told once a call;
@@ -555,7 +562,7 @@ impl AppTools {
 
     /// The user's question for a change a team tool makes (1.2.8: `snippets remove`), asked like the registry asks for
     /// `gate` (Settings > Advanced may turn [`Gate::Confirm`] off, but not for a call that owes a question, [`Self::owes`]). A
-    /// denial is recorded in Activity, and `Err` answers the call.
+    /// denial is recorded in Activity, and `Err` answers the call. A pause refuses it for an agent that works without the user.
     #[allow(clippy::too_many_arguments)]
     pub async fn team_confirm(
         &self,
@@ -567,10 +574,14 @@ impl AppTools {
         action: &str,
         text: ConfirmText,
     ) -> Result<(), Value> {
+        let target = text.target.clone();
+        if crate::service::model::paused(state) && self.app.is_unattended(cell).await {
+            self.app.record(cell, group, action, &target, crate::service::PAUSED);
+            return Err(json!({ "denied": true, "reason": crate::service::PAUSED }));
+        }
         if !owed && !asks(gate, state) {
             return Ok(());
         }
-        let target = text.target.clone();
         let said = self.app.confirm(cell, text).await;
         if said == Said::Yes {
             return Ok(());
@@ -583,6 +594,15 @@ impl AppTools {
     /// Whether this call of a team tool owes the user a question ([`AppActions::owes_question`]).
     pub fn owes(&self, cell: &str, tool: &str, args: &Value) -> Result<bool, OpError> {
         self.app.owes_question(&call_of(cell, tool, "", args.clone()))
+    }
+
+    /// [`AppActions::resume`] for a call of a team tool.
+    pub async fn resume(&self, ctx: &CallCtx, tool: &str, args: &Value) -> Result<(), OpError> {
+        let mut call = call_of(&ctx.cell, "team", tool, args.clone());
+        if ctx.cell.starts_with(THREAD_ACTOR_PREFIX) {
+            call.gone = ctx.cancel.clone();
+        }
+        self.app.resume(&call).await
     }
 
     /// [`AppActions::profile_text`].
@@ -657,9 +677,6 @@ impl AppTools {
         let mut call = AppCall { progress: ctx.progress.clone(), ..call_of(&cell, def.group, def.action, parsed) };
         // Before anything refuses the call: a question that is owed belongs to this call and to no later one.
         let owed = self.app.owes_question(&call)?;
-        if gate != Gate::Read && crate::service::model::paused(&state) && !self.app.checks_pause(def) {
-            return fail(crate::service::PAUSED);
-        }
         if let Some(text) = refused(&*self.app, &state, &cell, def, &call.args) {
             return fail(text);
         }
@@ -674,11 +691,20 @@ impl AppTools {
             let run = self.app.run(call, def).shared();
             return self.wait(run, ctx).await;
         }
+        // Nobody asked for it right now, and nobody watches: what the user paused does not go on with it, also not when the
+        // questions are turned off. What it shows in its own chat changes nothing; a start hears of the pause below.
+        let is_paused = crate::service::model::paused(&state);
+        let is_free = def.group == registry::CHAT_GROUP || registry::is_held(def);
+        if is_paused && !is_free && self.app.is_unattended(&cell).await {
+            self.app.record(&cell, def.group, def.action, &target, crate::service::PAUSED);
+            return fail(crate::service::PAUSED);
+        }
         // The settings may have changed since the provider left the question to unimux.
         let ask = asks(gate, &state) || owed && matches!(gate, Gate::Confirm | Gate::AlwaysConfirm);
         let key = (def.idempotent || changes)
             .then(|| format!("{cell}\0{}\0{}\0{}", def.group, def.action, unimux_core::js_json::stringify(&call.args)));
-        let waiting = self.entry(key, def, call, target, ask, is_thread);
+        let held = registry::is_held(def) && is_paused;
+        let waiting = self.entry(key, def, call, target, Before { held, ask }, is_thread);
         let entry = waiting.0.clone();
         let (answer, retry) = {
             let mut e = entry.lock();
@@ -713,7 +739,7 @@ impl AppTools {
         def: &'static ActionDef,
         call: AppCall,
         target: String,
-        ask: bool,
+        before: Before,
         is_thread: bool,
     ) -> Waiting {
         let now = Instant::now();
@@ -744,7 +770,7 @@ impl AppTools {
         let (app, e, book_ref) = (self.app.clone(), entry.clone(), self.book.clone());
         tokio::spawn(async move {
             let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
-            let (target, result) = work(app.clone(), call, def, target, ask).await;
+            let (target, result) = work(app.clone(), call, def, target, before).await;
             let abandoned = {
                 let mut ent = e.lock();
                 ent.running = false;
@@ -808,29 +834,43 @@ fn call_of(cell: &str, group: &str, action: &str, args: Value) -> AppCall {
     }
 }
 
-/// The change itself: the user's confirmation when the gate asks, the app's run, the Activity record. Answers the target as
-/// the app named it ([`AppActions::describe`]) with the outcome.
+/// What has to be settled before a change runs.
+#[derive(Clone, Copy)]
+struct Before {
+    /// The pause holds it.
+    held: bool,
+    /// The gate asks the user.
+    ask: bool,
+}
+
+/// The change itself: the end of a pause that holds it, the user's confirmation when the gate asks, the app's run, the Activity
+/// record. Answers the target as the app named it ([`AppActions::describe`]) with the outcome.
 async fn work(
     app: Arc<dyn AppActions>,
     mut call: AppCall,
     def: &'static ActionDef,
     target: String,
-    ask: bool,
+    Before { held, ask }: Before,
 ) -> (String, Result<Value, OpError>) {
     let (cell, group, action) = (call.cell.clone(), call.group.clone(), call.action.clone());
-    // The handler of such an action wrote its own Activity record of the pause.
-    let has_record = |e: &OpError| app.checks_pause(def) && e.describe() == crate::service::PAUSED;
     let text = match app.describe(&call, def, ConfirmText::new(def.confirm.unwrap_or_default(), target.clone())).await {
         Ok(text) => text,
         // Refused before anyone is asked: the arguments do not name one thing the action could act on.
         Err(e) => {
-            if !has_record(&e) {
-                app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
-            }
+            app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
             return (target, Err(e));
         }
     };
     let target = text.target.clone();
+    // The app writes its own record of a start that the pause held.
+    let is_start = (def.group, def.action) == ("agents", "start");
+    // Before the question of the action: a yes to that would be for nothing.
+    if held && let Err(e) = app.resume(&call).await {
+        if !is_start {
+            app.record(&cell, &group, &action, &target, &clip(&e.describe(), 200));
+        }
+        return (target, Err(e));
+    }
     // The run checks that what the dialog named still holds (the branch a push takes may change while the user reads it).
     call.pinned = text.pinned.clone();
     if ask && !text.asked_by_run {
@@ -853,6 +893,7 @@ async fn work(
         Ok(_) => "ok".to_string(),
         Err(e) => clip(&e.describe(), 200),
     };
+    let has_record = |e: &OpError| is_start && e.describe() == crate::service::PAUSED;
     if !result.as_ref().is_err_and(has_record) {
         app.record(&cell, &group, &action, &target, &outcome);
     }

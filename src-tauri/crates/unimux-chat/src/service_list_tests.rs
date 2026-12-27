@@ -587,7 +587,7 @@ async fn unimux_asks_in_the_chat_and_hears_the_first_answer() {
     ] {
         let (t, answer) = app_asks(&h).await;
         let open = h.svc.pending_all().pop().expect("a request, also with full access");
-        assert_eq!((&open.thread, open.request.app), (&t, Some(question_of_unimux())));
+        assert_eq!((&open.thread, open.request.app), (&t, Some(Box::new(question_of_unimux()))));
         let shown = h.thread(&t);
         assert_eq!((shown.status, shown.asks.unwrap().text.as_str()), (ThreadStatus::NeedsYou, "Zezwól; Odmów"));
         let id = open.request.request_id;
@@ -603,6 +603,22 @@ async fn unimux_asks_in_the_chat_and_hears_the_first_answer() {
         h.factory.release_hold(TurnStatus::Completed);
         h.settle().await;
     }
+}
+
+/// A question may have its own words on the buttons; one that was saved before they existed loads and has the usual ones.
+#[tokio::test(start_paused = true)]
+async fn a_question_of_unimux_may_have_its_own_buttons() {
+    let own = AppAsk { allow_key: Some("Wznów".into()), deny_key: Some("Nie teraz".into()), ..question_of_unimux() };
+    let labels = |ask: AppAsk| {
+        let request = crate::approvals::app_request(ask, |key, _| key.to_string());
+        request.options.into_iter().map(|option| option.label).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(own.clone()), ["Wznów", "Nie teraz"]);
+    assert_eq!(labels(question_of_unimux()), ["Zezwól", "Odmów"]);
+    let saved = serde_json::to_value(question_of_unimux()).unwrap();
+    assert!(saved.get("allowKey").is_none() && saved.get("denyKey").is_none(), "{saved}");
+    assert_eq!(serde_json::from_value::<AppAsk>(saved).unwrap(), question_of_unimux());
+    assert_eq!(serde_json::from_value::<AppAsk>(serde_json::to_value(&own).unwrap()).unwrap(), own);
 }
 
 #[tokio::test(start_paused = true)]

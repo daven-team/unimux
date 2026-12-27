@@ -27,8 +27,9 @@ export const PAGE_WORDS: Readonly<Record<string, MessageKey>> = {
   'Profil tego zadania już nie istnieje.': 'Profil tej automatyzacji już nie istnieje.',
   'Projekt tego zadania już nie istnieje.': NO_PROJECT,
   'Projekt tego przepływu pracy już nie istnieje.': NO_PROJECT,
-  // Of runs saved before the switch moved from the settings to the Dashboard.
-  'Skrypty są wstrzymane w ustawieniach.': 'Skrypty są wstrzymane. Wznów je na stronie Pulpit.',
+  // Of runs saved while the scripts had a pause of their own.
+  'Skrypty są wstrzymane w ustawieniach.': 'Automatyzacje były wstrzymane.',
+  'Skrypty są wstrzymane. Wznów je na stronie Pulpit.': 'Automatyzacje były wstrzymane.',
   'Tura agenta nie powiodła się.': 'Agent nie dokończył pracy.',
 };
 

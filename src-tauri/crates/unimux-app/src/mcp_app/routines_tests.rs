@@ -68,6 +68,22 @@ impl Lab {
         (question, result)
     }
 
+    /// The questions of a call, one for each answer.
+    async fn answered(&self, args: Value, answers: &[bool]) -> (Vec<Value>, Result<Value, String>) {
+        self.sent.lock().clear();
+        let answering = async {
+            let mut questions = Vec::new();
+            for (n, allow) in answers.iter().enumerate() {
+                let question = crate::mcp_app::db_query::tests::nth_confirm(&self.sent, n).await;
+                self.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), *allow);
+                questions.push(question);
+            }
+            questions
+        };
+        let (result, questions) = tokio::join!(self.call(args), answering);
+        (questions, result)
+    }
+
     /// The error of a call that must be refused without a question.
     async fn refused(&self, args: Value) -> String {
         self.sent.lock().clear();
@@ -331,7 +347,8 @@ async fn the_first_automation_wakes_them_when_the_question_said_so() {
     // One that is off starts nothing, so its question says nothing of it.
     let (question, made) = lab.asked(with(nightly(), json!({ "enabled": false })), true).await;
     assert!(!says_wakes(&question), "{question}");
-    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+    // It waits for nothing, so nobody is asked and no note speaks of a pause.
+    assert_eq!((&made.unwrap()["note"], on()), (&Value::Null, false));
 
     let (question, denied) = lab.asked(nightly(), false).await;
     assert!(says_wakes(&question), "{question}");
@@ -348,9 +365,13 @@ async fn an_automation_beside_others_that_are_paused_wakes_nothing() {
     switch(&lab, false);
     let mine = lab.saved(json!({}));
     let on = || routines_on(&lab.ctx.state.get());
-    let (question, made) = lab.asked(nightly(), true).await;
-    assert!(!says_wakes(&question), "{question}");
-    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+    let (questions, made) = lab.answered(nightly(), &[true, false]).await;
+    // The first one is about the automation, the second one about letting them all run: that one says what it means.
+    assert_eq!(questions.iter().map(says_wakes).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(questions[1]["actionKey"], "Wznowić automatyzacje?");
+    assert_eq!((&made.unwrap()["note"], on()), (&json!(SAVED), false));
+    let (_, made) = lab.answered(with(nightly(), json!({ "name": "Later" })), &[true]).await;
+    assert_eq!(made.unwrap()["note"], json!(SAVED), "asked once in a turn");
 
     // Another one came while the user was asked: the promise was about one automation.
     for routine in lab.routines() {
@@ -364,7 +385,7 @@ async fn an_automation_beside_others_that_are_paused_wakes_nothing() {
         lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), true);
     };
     let (made, ()) = tokio::join!(lab.call(nightly()), answer);
-    assert_eq!((&made.unwrap()["note"], on()), (&json!(OFF), false));
+    assert_eq!((&made.unwrap()["note"], on()), (&json!(SAVED), false));
 }
 
 #[tokio::test]
@@ -397,20 +418,18 @@ async fn a_run_that_owes_a_question_asks() {
 }
 
 #[tokio::test]
-async fn an_agent_runs_a_routine_only_while_they_are_on() {
+async fn an_agent_runs_a_routine_while_they_do_not_start_by_themselves() {
     let lab = lab();
     // The start fails: the profile is gone.
     let target = json!({ "kind": "cell", "projectId": "p", "profileId": "gone", "cellMode": "new" });
     let mine = lab.saved(json!({ "target": target }));
     let run = json!({ "action": "runNow", "routineId": mine.id });
     switch(&lab, false);
-    assert_eq!(lab.call(run.clone()).await, Err(OFF.into()));
+    // The user asked for this one run; that they start by themselves is another thing, and stays as it is.
+    let gone = lab.refused(run).await;
+    assert_ne!(gone, OFF);
+    assert!(!routines_on(&lab.ctx.state.get()));
     let listed = lab.call(json!({ "action": "list" })).await.unwrap();
     assert_eq!((&listed["on"], &listed["note"]), (&json!(false), &json!(OFF)));
-    assert!(lab.service().engine.history(&mine.id).is_empty());
-
-    switch(&lab, true);
-    lab.call(run).await.unwrap_err();
-    let listed = lab.call(json!({ "action": "list" })).await.unwrap();
     assert_eq!(listed["routines"][0]["lastRun"]["status"], "failed", "{listed}");
 }

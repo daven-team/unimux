@@ -595,7 +595,10 @@ impl AutomationService {
                 );
             }
         }
-        // Last, so the user is only asked about a grid that can be made.
+        // Last, so the user is only asked about a grid that can be made; first about the pause, which would stop it anyway.
+        if actor.is_some() && team > 0 && model::paused(&state) {
+            return fail(super::PAUSED);
+        }
         if leads && !may_lead(&a) {
             return fail(LEAD_NEEDS_CONFIRM);
         }
@@ -722,8 +725,8 @@ impl AutomationService {
             }
             let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
             validate_cells(s, cells).map_err(e)?;
-            if model::paused(s) && actor.is_some() {
-                return Err(super::PAUSED.into());
+            if model::paused(s) && actor.is_some() && cells.iter().any(is_team) {
+                return Err(super::PAUSED_MEANWHILE.into());
             }
             if latest.get("path") != project.get("path") {
                 return Err("Project folder changed while creating worktrees.".into());
@@ -954,7 +957,7 @@ impl AutomationService {
     }
 
     /// The cell's terminal runs an agent that has not exited (an unknown runtime counts as running).
-    fn runs(&self, cell: &str) -> bool {
+    pub(super) fn runs(&self, cell: &str) -> bool {
         self.deps.is_cell_running(cell).unwrap_or(true) && self.statuses.get(cell).as_deref() != Some("exited")
     }
 
@@ -1207,20 +1210,20 @@ impl AutomationService {
         // 1.3.0: a lead starts none of its agents again without a question: the user may have ended it, and one that works loses
         // what it does. What cannot be done is said without one.
         let has_role = truthy(found.get("role"));
-        let mut kept: Option<&str> = None;
-        let mut _slot: Option<TeamSlots> = None;
-        if let Some(act) = actor.filter(|_| is_lead && restart) {
-            if running && model::confirmed_session(&state, &found).is_none() {
-                kept = Some(NO_CONFIRMED_SESSION);
-            } else if running || has_role {
-                if !running {
-                    // Held until it runs: the limit counts it like a new one.
-                    _slot = Some(self.reserve_team(&state, act, 1, vec![cell.clone()])?);
-                }
-                if !confirmed(&a) {
-                    return fail(if running { RESTART_STOPS } else { RESTART_STARTS });
-                }
-            }
+        let lead = actor.filter(|_| is_lead && restart);
+        let is_lost = lead.is_some() && running && model::confirmed_session(&state, &found).is_none();
+        let kept = is_lost.then_some(NO_CONFIRMED_SESSION);
+        let restarts = restart && kept.is_none() && (running || has_role);
+        // Held until it runs: the limit counts it like a new one.
+        let _slot = match lead.filter(|_| restarts && !running) {
+            Some(act) => Some(self.reserve_team(&state, act, 1, vec![cell.clone()])?),
+            None => None,
+        };
+        if restarts && model::paused(&state) {
+            return fail(super::PAUSED);
+        }
+        if lead.is_some() && restarts && !confirmed(&a) {
+            return fail(if running { RESTART_STOPS } else { RESTART_STARTS });
         }
         let detail = a
             .get("name")

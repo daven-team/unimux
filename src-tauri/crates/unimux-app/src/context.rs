@@ -160,6 +160,8 @@ pub struct AppContext {
     /// `loaded`, verify-tauri-normalize).
     #[cfg(feature = "test-bridge")]
     pub test_loaded: Value,
+    /// 1.3.0: who was asked in this turn whether to end the pause of automation.
+    pub pauses: crate::mcp_app::pause::Pauses,
     /// 1.3.0 (plan 07): the usage ledger, started after the first paint when the `usageLedger` switch is on
     /// (`ledger_wiring::ensure_ledger`).
     pub ledger: OnceLock<Arc<unimux_usage::LedgerService>>,
@@ -320,6 +322,7 @@ impl AppContext {
             hooks,
             cells,
             startup_steps: Default::default(),
+            pauses: Default::default(),
             ssh,
             ssh_link: OnceLock::new(),
             #[cfg(feature = "test-bridge")]

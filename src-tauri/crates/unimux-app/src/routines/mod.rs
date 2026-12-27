@@ -318,12 +318,13 @@ fn follow_later(ctx: &Weak<AppContext>) {
     });
 }
 
-/// The user ended the pause of automation: the workflows go on.
+/// The user ended the pause of automation: the workflows go on, and the next pause holds also what they started in this one.
 fn go_on_later(ctx: &Weak<AppContext>) {
     let ctx = ctx.clone();
     tauri::async_runtime::spawn(async move {
         let service = ctx.upgrade().and_then(|ctx| ctx.routines.get().cloned());
         if let Some(service) = service {
+            service.engine.go_on();
             service.workflows.runner.go_on().await;
         }
     });

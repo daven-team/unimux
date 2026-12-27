@@ -299,7 +299,7 @@ export function GroupChat({ thread, children }: { thread: ChatThread | null; chi
   const threads = useChannelThreads(channel ?? NO_CHANNEL);
   const group = useMemo(() => channel && thread && { channel, lead: thread, requests, threads }, [channel, thread, requests, threads]);
   const isLead = channel !== null;
-  const routed = useMemo(() => (isLead ? { Rows: RequestRows, open: requests.filter((r) => !r.done).map((r) => r.id) } : null), [isLead, requests]);
+  const routed = useMemo(() => (isLead ? { Rows: RequestRows, open: requests.filter((r) => !r.done).map((r) => r.id), isHeld: requests.some((r) => !r.done && r.queued.length > 0) } : null), [isLead, requests]);
   // The same tree without a group: the conversation stays as it is while the groups are read.
   return <RoutedRequests.Provider value={routed}><Group.Provider value={group}>{children}</Group.Provider></RoutedRequests.Provider>;
 }

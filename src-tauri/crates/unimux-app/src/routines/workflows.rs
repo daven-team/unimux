@@ -155,33 +155,23 @@ impl Workflows {
         true
     }
 
-    /// Starts a run and answers its id at once; `workflows:run` tells how it goes on. `Err` is a Polish message key.
+    /// Starts a run for the user and answers its id at once; `workflows:run` tells how it goes on. A pause does not hold it: it
+    /// holds what starts by itself. `Err` is a Polish message key.
     pub fn run(&self, id: &str, vars: BTreeMap<String, Value>) -> Result<String, String> {
-        self.run_with(id, vars, Vec::new(), None)
+        self.begin(id, vars, Vec::new(), None, self.deps.paused())
     }
 
     /// [`Workflows::run`] for an agent: what it gives is data for the agents of the steps, and `agreed` is what the user agreed
-    /// to for it.
+    /// to for it. Nothing starts while automation is paused.
     pub fn run_for_agent(&self, id: &str, vars: BTreeMap<String, Value>, agreed: Vec<Agreed>) -> Result<String, String> {
-        let data_vars = vars.keys().cloned().collect();
-        self.run_with(id, vars, data_vars, Some(agreed))
-    }
-
-    /// See [`WorkflowRunner::begin_with`]. Nothing the user or an agent asks for starts while automation is paused.
-    fn run_with(
-        &self,
-        id: &str,
-        vars: BTreeMap<String, Value>,
-        data_vars: Vec<String>,
-        agreed: Option<Vec<Agreed>>,
-    ) -> Result<String, String> {
         if !self.deps.closing() && self.deps.paused() {
             return Err(PAUSED.into());
         }
-        self.begin(id, vars, data_vars, agreed)
+        let data_vars = vars.keys().cloned().collect();
+        self.begin(id, vars, data_vars, Some(agreed), false)
     }
 
-    /// [`Workflows::run_with`] for what set the workflow off by itself, which comes only once: while automation is paused the run
+    /// [`Workflows::run`] for what set the workflow off by itself, which comes only once: while automation is paused the run
     /// waits before its first step until the pause ends, and the user sees it.
     pub(super) fn run_triggered(
         &self,
@@ -189,7 +179,7 @@ impl Workflows {
         vars: BTreeMap<String, Value>,
         agreed: Option<Vec<Agreed>>,
     ) -> Result<String, String> {
-        self.begin(id, vars, Vec::new(), agreed)
+        self.begin(id, vars, Vec::new(), agreed, false)
     }
 
     fn begin(
@@ -198,6 +188,7 @@ impl Workflows {
         vars: BTreeMap<String, Value>,
         data_vars: Vec<String>,
         agreed: Option<Vec<Agreed>>,
+        by_hand: bool,
     ) -> Result<String, String> {
         let workflow = self.store.get(id).ok_or(NOT_FOUND)?;
         if self.deps.closing() {
@@ -208,6 +199,9 @@ impl Workflows {
             RunError::NotFound => NOT_FOUND.to_string(),
             RunError::Invalid(key) => key,
         })?;
+        if by_hand {
+            self.runner.start_by_hand(&run_id);
+        }
         let (runner, begun) = (self.runner.clone(), run_id.clone());
         tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
         Ok(run_id)
@@ -477,7 +471,8 @@ impl AppWorkflowDeps {
 
     async fn prompt(self: &Arc<Self>, run: &WorkflowRunState, step: &Step, prompt: String) -> Result<String, String> {
         let ctx = self.ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting()).ok_or(CLOSING)?;
-        if self.paused() {
+        let is_held = || self.runner().is_none_or(|runner| runner.is_held(&run.run_id));
+        if is_held() {
             return Err(PAUSED.into());
         }
         let Step::Prompt { id, title, target, outputs, .. } = step else { return Err("This step has no prompt.".into()) };
@@ -528,12 +523,11 @@ impl AppWorkflowDeps {
                     id: &prompt_id,
                     // The runner sends the step again after a restart.
                     keep: false,
+                    // Also a pause that begins meanwhile.
+                    waits: self.runner().is_none_or(|runner| !runner.is_by_hand(&run.run_id)),
                 };
                 let to = {
                     let _one = self.grids.lock().await;
-                    if self.paused() {
-                        return Err(PAUSED.into());
-                    }
                     self.check(&ctx, run, agreed::full_cli(&ctx, profile_id))?;
                     send_to_cell(&ctx, &team, cell_prompt).await.map_err(of_the_runner)?
                 };

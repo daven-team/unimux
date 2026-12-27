@@ -6,7 +6,7 @@ import { RULES } from '../scripts/state-rewrite.mjs';
 // @ts-expect-error plain ESM script without types
 import { worstCaseState } from '../scripts/state-worst-case.mjs';
 // @ts-expect-error plain ESM script without types
-import { ALLOWED_COPY, HELD_PLACES, assertSafeTestRoot, copyPlan, holdBack, offLines, startScript } from '../scripts/test-build.mjs';
+import { ALLOWED_COPY, HELD_PLACES, NOT_PAUSED, assertSafeTestRoot, copyPlan, holdBack, keptLines, offLines, startScript } from '../scripts/test-build.mjs';
 import { messages } from '../src/shared/messages';
 import { normalizeState } from '../src/shared/state';
 import type { AppState, Cell } from '../src/shared/types';
@@ -50,11 +50,39 @@ describe('the copy of the saved state', () => {
     expect(state.sshHosts.some((h) => h.reconnectOnStart)).toBe(false);
     expect((state.settings.mcpServers ?? []).some((m) => m.enabled)).toBe(false);
     expect((state.detachedWindows ?? []).map((w) => (w.target.kind === 'file' ? w.target.reopen.kind : w.target.kind))).toEqual(['grid', 'project', 'local', 'diff']);
-    expect(state.automation.paused).toBe(true);
+    expect([...state.automation.tasks, ...state.automation.messages].filter((item) => item.delivery === 'pending')).toEqual([]);
     expect(state.settings).toMatchObject({
-      accountSwitch: { enabled: false, codex: false }, resumeAfterLoginChange: false, sshRestoreSessions: false, updateMode: 'manual', backgroundLoad: 'visible', dashboardScriptsPaused: true,
+      accountSwitch: { enabled: false, codex: false }, resumeAfterLoginChange: false, sshRestoreSessions: false, updateMode: 'manual', backgroundLoad: 'visible',
     });
     expect(state.settings.routinesEnabled).toBeUndefined();
+  });
+
+  it('pauses nothing, so what the user makes in it works at once', () => {
+    const paused = worstCaseState(NOW);
+    paused.automation.paused = true;
+    paused.settings.dashboardScriptsPaused = true;
+    for (const state of [paused, worstCaseState(NOW)].map((s) => holdBack(s).state as AppState)) {
+      expect(state.automation.paused).toBe(false);
+      expect(state.settings).not.toHaveProperty('dashboardScriptsPaused');
+      expect(normalizeState(structuredClone(state), 'win32')!.automation.paused).toBe(false);
+    }
+  });
+
+  it('counts what waited for an agent as delivered, and says how much', () => {
+    const task = { id: 'a', projectId: 'p', cellId: 'c', title: 'T', prompt: 'P', status: 'queued', delivery: 'pending', deliveryError: 'gone', createdAt: 1, updatedAt: 1 };
+    const message = { id: 'm', projectId: 'p', toCellId: 'c', text: 'x', delivery: 'pending', createdAt: 1 };
+    const done = { ...task, id: 'b', delivery: 'startup' };
+    const { state, off } = holdBack({ projects: [], settings: {}, automation: { paused: true, tasks: [task, done], messages: [message], events: [] } });
+    const { deliveryError: _gone, ...rest } = task;
+    expect(state.automation).toEqual({ paused: false, tasks: [{ ...rest, delivery: 'native' }, done], messages: [{ ...message, delivery: 'native' }], events: [] });
+    expect(offLines(off).find((line: string) => line.startsWith('Stare zadania'))).toContain('(2)');
+  });
+
+  it('says of the data of the last time that it stays as it is, and whether it is paused', () => {
+    const said = (state: object): number => keptLines(JSON.stringify(state)).length;
+    expect([said({ automation: { paused: false } }), said({ automation: { paused: true } }), said({ settings: { dashboardScriptsPaused: true } })]).toEqual([1, 2, 2]);
+    expect(keptLines('{')).toHaveLength(1);
+    expect(keptLines('{}')[0]).toContain('nic w nich nie zmieniono');
   });
 
   it('keeps every name, path, host, command and text as it is', () => {
@@ -64,7 +92,8 @@ describe('the copy of the saved state', () => {
       expect(state[key as keyof AppState], key).toEqual(before[key]);
     }
     expect(state.sshHosts).toEqual(before.sshHosts.map(({ reconnectOnStart: _gone, ...h }: AppState['sshHosts'][number]) => h));
-    expect(state.automation).toEqual({ ...before.automation, paused: true });
+    const words = (s: AppState) => ({ ...s.automation, paused: false, ...Object.fromEntries((['tasks', 'messages'] as const).map((list) => [list, s.automation[list].map(({ delivery: _d, deliveryError: _e, ...item }) => item)])) });
+    expect(words(state)).toEqual(words(before));
     const plain = (s: AppState) => s.projects.map((p) => ({ ...p, ...Object.fromEntries((['tabs', 'archive'] as const).map((list) => [list, p[list].map((t) => ({ ...t, cells: t.cells.map(({ heldBack: _h, promptQueue, ssh, ...c }) => ({ ...c, items: promptQueue?.items, host: ssh?.hostId, cwd: ssh?.cwd })) }))])) }));
     expect(plain(state)).toEqual(plain(before));
     expect(before).toEqual(worstCaseState(NOW));
@@ -77,7 +106,10 @@ describe('the copy of the saved state', () => {
 
   it('has a line for every switch the rewrite of the state turns off', () => {
     const switches = RULES.filter((r: { rule: unknown }) => r.rule === 'unset' || typeof r.rule === 'object').map((r: { place: string }) => r.place);
-    expect([...HELD_PLACES].sort()).toEqual([...switches, 'detachedWindows[]'].sort());
+    // The two exceptions, by name.
+    expect(NOT_PAUSED).toEqual(['automation.paused', 'settings.dashboardScriptsPaused']);
+    const instead = ['automation.tasks[].delivery', 'automation.messages[].delivery'];
+    expect([...HELD_PLACES].sort()).toEqual([...switches.filter((place: string) => !NOT_PAUSED.includes(place)), ...instead, 'detachedWindows[]'].sort());
   });
 
   it('says in Polish what is off and names the controls as the app does', () => {

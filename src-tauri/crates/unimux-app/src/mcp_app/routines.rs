@@ -23,6 +23,7 @@ use unimux_routines::{
 };
 
 use super::caller::caller_of;
+use super::pause::{self, Needs};
 use super::workflows::{full_followers, names_of};
 use super::{AppBridge, agents, not_implemented};
 use crate::commands::os::language;
@@ -30,10 +31,13 @@ use crate::context::AppContext;
 use crate::routines::{RoutineService, agreed, cli_of, routines_on, shown};
 
 const NO_PROJECT: &str = "You have no project.";
-pub(super) const OFF: &str = "Automations are paused: the user resumes them on the Automations page of unimux.";
+/// Where automations are listed. It names no page: the user is asked in the chat when it matters.
+pub(super) const OFF: &str = "Nothing starts by itself until the user resumes the automations.";
+/// What was made or changed is there, and the user did not want to resume them now.
+pub(super) const SAVED: &str = "Saved. It starts once the user resumes the automations.";
 /// The key of what the question of the first automation says: allowing it lets all of them run (`WAKES` in
 /// `src/renderer/src/routines/automations.ts`).
-const WAKES: &str = "unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.";
+pub(super) const WAKES: &str = "unimux uruchomi agenta sam, gdy jest włączony. Zużywa to Twoją subskrypcję.";
 const NOTHING: &str = "Give at least one field to change.";
 const CHANGED: &str = "The routine changed meanwhile. List the routines again.";
 const NOT_REMOVED: &str = "The schedule could not be saved.";
@@ -62,9 +66,9 @@ const PLAIN: [&str; 8] = ["name", "prompt", "enabled", "timezone", "missedPolicy
 pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
     let project = own_project(&bridge, &call).await?;
     let service = service_of(&bridge).await?;
-    let on = routines_on(&bridge.state());
     match call.action.as_str() {
         "list" => {
+            let on = !Needs::Clock.held(&bridge.state());
             let own = service.engine.list().into_iter().filter(|routine| project_of(routine) == project);
             let mut answer = json!({ "on": on, "routines": own.map(|r| view(&service, &r, on)).collect::<Vec<_>>() });
             if !on {
@@ -84,10 +88,13 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             if before.is_none() {
                 tell_made(&bridge, &call, &saved.id);
             }
-            let on = on || wakes && wake(&bridge)?;
+            if wakes {
+                wake(&bridge)?;
+            }
             let mut answer = json!({ "routineId": saved.id, "schedule": schedule_text(&saved) });
-            if !on {
-                answer["note"] = json!(OFF);
+            // It is saved, whatever becomes of the question.
+            if saved.enabled && pause::resume(&bridge, &call, Needs::Clock).await.is_err() {
+                answer["note"] = json!(SAVED);
             } else if let Some(at) = next_due(&saved, service.now()) {
                 answer["nextRun"] = json!(clock_text(&saved.timezone, at));
             }
@@ -103,10 +110,6 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         }
         "runNow" => {
             let routine = existing(&service, &call, &project)?;
-            // The user may start one while they are off; an agent is not the user.
-            if !on {
-                return Err(OpError::message(OFF));
-            }
             let Some(agreed) = agreed_to_run(&bridge, &call, &service, &routine).await? else {
                 return Ok(json!({ "denied": true }));
             };
@@ -134,6 +137,12 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let project = own_project(bridge, call).await?;
     let service = service_of(bridge).await?;
     let before = named_routine(&service, call, &project)?;
+    // Said before the user ends a pause for it.
+    if call.action == "runNow"
+        && let Some(refused) = before.as_ref().and_then(|routine| service.engine.refusal(&routine.id))
+    {
+        return Err(english(refused));
+    }
     if !matches!(call.action.as_str(), "create" | "update") {
         return Ok(ConfirmText { target: before.map_or(text.target, |routine| routine.name), ..text });
     }

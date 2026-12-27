@@ -194,6 +194,9 @@ struct Entry {
     interrupted: bool,
     /// What the run does next once automation is not paused any more.
     parked: Option<Effect>,
+    /// The user started it during a pause of automation, which does not hold it: until that pause ends. A restart forgets it, as
+    /// what goes on then goes on by itself.
+    by_hand: bool,
     /// The run ended, but its file could not be written: tried again before the next change of any run. Until then its error
     /// says so and this has the one of its own.
     unsaved: Option<EndError>,
@@ -217,7 +220,7 @@ impl WorkflowRunner {
             let interrupted = state.is_open() && !state.read_only;
             // Automation may not be paused any more.
             state.waits_for = state.waits_for.filter(|waits| *waits != WaitsFor::PauseEnd);
-            Entry { interrupted, state, gate: Arc::default(), parked: None, unsaved: None }
+            Entry { interrupted, state, gate: Arc::default(), parked: None, by_hand: false, unsaved: None }
         };
         let runs = load(&runs_dir).into_iter().map(entry).collect();
         Arc::new(WorkflowRunner { dir: runs_dir, deps, runs: Mutex::new(runs), announcing: Mutex::new(()) })
@@ -282,10 +285,25 @@ impl WorkflowRunner {
                 return Err(RunError::Busy);
             }
             self.save(&state).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
-            runs.push(Entry { state, gate: Arc::default(), interrupted: false, parked: None, unsaved: None });
+            runs.push(Entry { state, gate: Arc::default(), interrupted: false, parked: None, by_hand: false, unsaved: None });
         }
         self.announce(&run_id);
         Ok(run_id)
+    }
+
+    /// The user starts the run themselves while automation is paused: called before [`WorkflowRunner::proceed`].
+    pub fn start_by_hand(&self, run_id: &str) {
+        self.with_entry(run_id, |entry| entry.by_hand = true);
+    }
+
+    /// Whether a pause of automation holds the run now.
+    pub fn is_held(&self, run_id: &str) -> bool {
+        self.deps.paused() && !self.is_by_hand(run_id)
+    }
+
+    /// See [`WorkflowRunner::start_by_hand`].
+    pub fn is_by_hand(&self, run_id: &str) -> bool {
+        self.with_entry(run_id, |entry| entry.by_hand).unwrap_or(false)
     }
 
     /// Goes with a run that [`WorkflowRunner::begin`] noted up to the first step that waits.
@@ -359,6 +377,7 @@ impl WorkflowRunner {
 
     /// The pause of automation ended: the runs that waited for it go on.
     pub async fn go_on(&self) {
+        self.runs.lock().iter_mut().for_each(|entry| entry.by_hand = false);
         let parked = self.ids(|entry| entry.parked.is_some());
         let interrupted = self.ids(|entry| entry.interrupted && entry.state.waits_for == Some(WaitsFor::PauseEnd));
         let parked = join_all(parked.iter().map(|run_id| self.unpark(run_id)));
@@ -534,7 +553,7 @@ impl WorkflowRunner {
             Effect::Notify(_) => false,
             Effect::Prompt(_) | Effect::Script(_) => run.is_open(),
         };
-        let waits = self.deps.paused() && self.run(run_id).is_some_and(|run| waits(&run));
+        let waits = self.is_held(run_id) && self.run(run_id).is_some_and(|run| waits(&run));
         let mut effect = Some(effect);
         if waits {
             self.with_entry(run_id, |entry| entry.parked = effect.take());
@@ -544,7 +563,7 @@ impl WorkflowRunner {
                 run.resent &= !is_prompt;
                 Some(())
             });
-            if self.deps.paused() {
+            if self.is_held(run_id) {
                 return None;
             }
             // The pause may have ended before `go_on` could see that the run waits for that.

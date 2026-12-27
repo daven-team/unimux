@@ -28,6 +28,7 @@ pub mod guard;
 pub mod in_chat;
 pub mod mcp_servers;
 pub mod own_question;
+pub mod pause;
 pub mod routines;
 pub mod skills;
 pub mod spawn_ledger;
@@ -59,7 +60,7 @@ use unimux_ipc::{Call, Caller, Reply, Scope};
 use unimux_mcp::approval::{thread_key, thread_of};
 use unimux_mcp::apptools::registry::{CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial, find, target_of};
-use unimux_mcp::service::model;
+use unimux_mcp::service::{PAUSED, model};
 use unimux_mcp::tools::BoxFuture;
 use unimux_mcp::unasked::OwnCall;
 use unimux_mcp::{AppActions, AppCall, AutomationService, ConfirmText, OpError};
@@ -186,6 +187,13 @@ impl AppBridge {
         emit: Emit,
         attention: Attention,
     ) -> Arc<Self> {
+        let (c, team) = (Arc::downgrade(ctx), automation.map(Arc::downgrade));
+        ctx.state.on_change(move |change| {
+            if let Some(ctx) = c.upgrade() {
+                let team = team.as_ref().and_then(Weak::upgrade);
+                ctx.pauses.follow(change.previous, &change.snapshot.state, team.as_deref());
+            }
+        });
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             ctx: Arc::downgrade(ctx),
@@ -278,9 +286,8 @@ impl AppBridge {
 
     /// For a handler whose need to ask depends on its arguments or on what it found (a query that writes, checkout with
     /// local changes, clone into a non-empty folder, git trust): Ok(true) to go on, Ok(false) when the user denied (answer
-    /// `{"denied": true}` then; a question that nobody answered is marked in [`AppCall::unanswered`]), an error while
-    /// automation is paused. [`Gate::Confirm`] asks only while Settings > Agents asks before removing, pushing and writing to
-    /// servers; [`Gate::AlwaysConfirm`] always.
+    /// `{"denied": true}` then; a question that nobody answered is marked in [`AppCall::unanswered`]). [`Gate::Confirm`] asks
+    /// only while Settings > Agents asks before removing, pushing and writing to servers; [`Gate::AlwaysConfirm`] always.
     pub async fn ask_text(&self, call: &AppCall, gate: Gate, text: ConfirmText) -> Result<bool, OpError> {
         self.ask_all(call, gate, vec![text]).await
     }
@@ -291,7 +298,7 @@ impl AppBridge {
         self.ask_all(call, gate, text.into_iter().collect()).await
     }
 
-    /// The user's own answer to a question that the pause and the settings do not touch.
+    /// The user's own answer to a question that the settings do not touch.
     pub async fn user_says(&self, call: &AppCall, text: ConfirmText) -> Said {
         self.user_says_all(call, vec![text]).await
     }
@@ -303,11 +310,11 @@ impl AppBridge {
         if (texts.is_empty() || gate == Gate::Read) && !owed {
             return Ok(true);
         }
-        let state = self.state();
-        if model::paused(&state) {
-            return Err(OpError::message("Automation is paused by the user."));
+        // Nobody is there to ask, and with the questions turned off nobody would know.
+        if model::paused(&self.state()) && !pause::is_attended(self, &call.cell).await {
+            return Err(OpError::message(PAUSED));
         }
-        if !owed && !asks(gate, &state) {
+        if !owed && !asks(gate, &self.state()) {
             return Ok(true);
         }
         let texts = if texts.is_empty() { vec![self.plain_question(call).await] } else { texts };
@@ -406,6 +413,9 @@ impl AppBridge {
         if text.input.is_object() {
             request.insert("input".into(), text.input);
         }
+        if let Some((yes, no)) = text.buttons {
+            request.insert("buttons".into(), json!({ "allow": yes, "deny": no }));
+        }
         if !text.notes.is_empty() {
             let params =
                 |params: Vec<(&str, String)>| params.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<BTreeMap<_, _>>();
@@ -503,10 +513,24 @@ impl AppActions for AppBridge {
         }
     }
 
-    /// The limits for agents starting agents refuse a start during the pause, and Activity says so. What an agent shows or asks changes
-    /// nothing outside its own chat, where the user goes on during the pause, so it passes.
-    fn checks_pause(&self, def: &'static ActionDef) -> bool {
-        matches!((def.group, def.action), ("agents", "start") | ("chat", "show" | "ask"))
+    fn resume(&self, call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
+        let (me, call) = (self.arc(), call.clone());
+        Box::pin(async move {
+            let is_start = (call.group.as_str(), call.action.as_str()) == ("agents", "start");
+            if is_start {
+                agents::check_start(&me, &call).await?;
+            }
+            let goes_on = pause::resume(&me, &call, pause::Needs::Start).await;
+            if goes_on.is_err() && is_start {
+                agents::log_held(&me, &call).await;
+            }
+            goes_on
+        })
+    }
+
+    fn is_unattended(&self, actor: &str) -> BoxFuture<'static, bool> {
+        let (me, actor) = (self.arc(), actor.to_string());
+        Box::pin(async move { !pause::is_attended(&me, &actor).await })
     }
 
     fn profile_text(&self, state: &Value, profile_id: &str) -> String {
@@ -570,6 +594,10 @@ impl AppActions for AppBridge {
                 ("waits", "close") => waits::named(&me, &call).await,
                 ("chat", _) => Some(chat::named(&call)),
                 ("git", _) => return git::describe(&me, &call, text).await,
+                ("library", "send") => {
+                    guard::check_send(&me, &call).await?;
+                    None
+                }
                 ("projects", "remove") => return Ok(me.names_what_works(&arg("projectId"), text)),
                 _ => None,
             };

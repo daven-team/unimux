@@ -10,6 +10,7 @@ use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::dashboard::tests::wait_for;
 use crate::mcp_app::tests::{Sent, bridge_over, last, sent_event};
+use crate::routines::routines_on;
 
 const ROOT: &str = "---\nname: root\ndescription: May do anything.\nunimux:\n  permission: full\n---\nWork.\n";
 

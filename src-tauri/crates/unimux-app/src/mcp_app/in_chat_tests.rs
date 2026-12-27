@@ -22,12 +22,12 @@ use crate::mcp_app::db_query::tests::nth_confirm;
 use crate::mcp_app::tests::{EVENT_WAIT, Member, Sent, bridge_over, last, sent_event};
 use crate::mcp_app::{PROMISE_KEPT, PROMISES_MOST, TOO_LATE, own_question};
 
-const MINE: &str = "11111111-1111-4111-8111-111111111111";
-const OTHER: &str = "22222222-2222-4222-8222-222222222222";
+pub(crate) const MINE: &str = "11111111-1111-4111-8111-111111111111";
+pub(crate) const OTHER: &str = "22222222-2222-4222-8222-222222222222";
 const KEY: &str = "33333333-3333-4333-8333-333333333333";
 
 /// Waits in real time, also on a paused clock.
-async fn until(what: &str, mut is: impl FnMut() -> bool) {
+pub(crate) async fn until(what: &str, mut is: impl FnMut() -> bool) {
     let deadline = std::time::Instant::now() + EVENT_WAIT;
     while !is() {
         assert!(std::time::Instant::now() < deadline, "{what}");
@@ -72,13 +72,13 @@ pub(crate) async fn answer(chat: &ChatService, card: &OpenApproval, allow: bool,
     chat.respond(&card.request.request_id, decision).await.unwrap();
 }
 
-struct Lab {
-    ctx: TestContext,
-    bridge: Arc<AppBridge>,
-    tools: Arc<AppTools>,
-    sent: Sent,
-    chat: Arc<ChatService>,
-    factory: Arc<ScriptedFactory>,
+pub(crate) struct Lab {
+    pub(crate) ctx: TestContext,
+    pub(crate) bridge: Arc<AppBridge>,
+    pub(crate) tools: Arc<AppTools>,
+    pub(crate) sent: Sent,
+    pub(crate) chat: Arc<ChatService>,
+    pub(crate) factory: Arc<ScriptedFactory>,
     files: tempfile::TempDir,
 }
 
@@ -103,7 +103,7 @@ fn hub(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>) {
 }
 
 /// A Claude thread that works in the project `p`, a git repository with one commit and the remote `origin`.
-async fn lab(settings: Value) -> Lab {
+pub(crate) async fn lab(settings: Value) -> Lab {
     let files = tempfile::tempdir().unwrap();
     let project = files.path().join("project");
     std::fs::create_dir(&project).unwrap();
@@ -133,6 +133,7 @@ async fn lab(settings: Value) -> Lab {
     let deps = Arc::new(FakeDeps::default().with_project_root("p", &project));
     let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat.clone()).is_ok());
+    chat.observe(crate::mcp_app::pause::TurnObserver::new(&ctx));
     works(&chat, &factory, MINE).await;
     let (bridge, sent) = bridge_over(
         &ctx,
@@ -157,11 +158,11 @@ impl Lab {
         project
     }
 
-    fn call(&self, group: &str, args: Value) -> tokio::task::JoinHandle<Result<Value, OpError>> {
+    pub(crate) fn call(&self, group: &str, args: Value) -> tokio::task::JoinHandle<Result<Value, OpError>> {
         self.call_with(group, args, plain_ctx(&thread_key(MINE), false))
     }
 
-    fn call_with(
+    pub(crate) fn call_with(
         &self,
         group: &str,
         args: Value,
@@ -187,7 +188,7 @@ impl Lab {
         false
     }
 
-    fn change(&self, f: impl Fn(&mut Value)) {
+    pub(crate) fn change(&self, f: impl Fn(&mut Value)) {
         let next = |s: &Value| {
             let mut s = s.clone();
             f(&mut s);
@@ -196,7 +197,7 @@ impl Lab {
         self.ctx.state.change(next, None, false).unwrap();
     }
 
-    async fn window_answers(&self) {
+    pub(crate) async fn window_answers(&self) {
         let request = sent_event(&self.sent, "mcp:app-action").await;
         self.bridge.window.answer(&json!({ "id": request["id"], "ok": true, "result": { "done": true } }));
     }
@@ -840,7 +841,14 @@ mod dashboard {
         let setting = lab.call("dashboard", args.clone());
         let open = card(&lab.chat).await;
         answer(&lab.chat, &open, true, None).await;
-        assert_eq!(setting.await.unwrap().unwrap()["consent"], "allowed");
+        // The scripts are paused, so the user is asked whether it may run now; the script stays allowed after a no.
+        until("the next card", || lab.chat.pending_all().iter().any(|now| now.request.request_id != open.request.request_id))
+            .await;
+        let paused = card(&lab.chat).await;
+        assert_eq!(asked_of(&paused)["actionKey"], "Wznowić automatyzacje?");
+        answer(&lab.chat, &paused, false, None).await;
+        let set = setting.await.unwrap().unwrap();
+        assert_eq!((&set["consent"], &set["firstRun"]), (&json!("allowed"), &json!("not run yet")));
         assert_eq!(refresh().unwrap().every_seconds, 900);
 
         // Allowed once, so unimux asks nothing more: the card of Claude is the question about this call.

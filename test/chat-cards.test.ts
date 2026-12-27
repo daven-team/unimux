@@ -370,6 +370,42 @@ describe('chat cards', () => {
     expect(mounted.container.textContent).toBe('I cannot ask for your permission right now, so I refuse everything that needs it. Try in a new chat.');
   });
 
+  it('has the way on beside a message of a group that waits for the end of the pause', async () => {
+    const { useStore }: any = await import(/* @vite-ignore */ `${src}store`);
+    const automation = vi.fn(async () => undefined);
+    Object.assign(window.mc, { automation });
+    const setHeld = (paused: boolean) => act(async () => useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })));
+    const resume = () => mounted!.container.querySelector('button');
+    const notice = (key: string) => row('notice', { kind: 'notice', id: 'notice:0', level: 'info', key, params: {} });
+    const WAITS = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.';
+    const field = document.body.appendChild(document.createElement('textarea'));
+    (await import(/* @vite-ignore */ `${src}agent/composerField`)).setComposerField(field);
+    await setHeld(true);
+    try {
+      mounted = await mount(notice(WAITS));
+      const said = () => mounted!.container.querySelector('[role="status"]')!.textContent;
+      expect([resume()!.textContent, said()]).toEqual(['Resume', '']);
+      automation.mockRejectedValueOnce(new Error('no'));
+      await act(async () => { resume()!.focus(); resume()!.click(); });
+      expect([document.activeElement, said()], 'the pause stays').toEqual([resume(), '']);
+      automation.mockClear();
+      await act(async () => resume()!.click());
+      expect(automation.mock.calls).toEqual([['set_paused', { paused: false }]]);
+      expect([document.activeElement, said()]).toEqual([field, 'Automations are running again.']);
+      await setHeld(false);
+      expect(resume(), 'it goes on').toBeNull();
+      expect(mounted.container.textContent).toContain('The message waited until automations were resumed.');
+      await mounted.unmount();
+      await setHeld(true);
+      mounted = await mount(notice('Wiadomość trafiła do: {name}.'));
+      expect(resume()).toBeNull();
+    } finally {
+      await setHeld(false);
+      (await import(/* @vite-ignore */ `${src}agent/composerField`)).setComposerField(null);
+      field.remove();
+    }
+  });
+
   it('shows messages and notices', async () => {
     const user = { kind: 'user', id: 'u1', turnId: 't:1', text: 'Fix <b>it</b>\nplease', attachments: [{ kind: 'path', path: 'src/main.rs', mime: null }], at: 1 };
     mounted = await mount(row('user', user));

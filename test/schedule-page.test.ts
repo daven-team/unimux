@@ -86,7 +86,8 @@ beforeEach(() => {
   waits.mockReset().mockResolvedValue([]);
   startRequest.mockReset().mockResolvedValue({ threadId: 't9' });
   threads = [];
-  automation.mockReset().mockResolvedValue({});
+  automation.mockReset().mockImplementation(async (_operation, input) => { setHeld((input as { paused: boolean }).paused); });
+  setHeld(false);
   for (const call of [routines.save, routines.remove, routines.runNow]) call.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(async () => { await mounted?.unmount(); mounted = null; toasts.clearToasts(); });
@@ -99,7 +100,9 @@ const settle = () => act(async () => { await new Promise((resolve) => { setTimeo
 const emit = async (channel: string, value?: unknown) => { await act(async () => { for (const cb of listeners.get(channel) ?? []) cb(value); }); await settle(); };
 const requests = () => [...document.querySelectorAll<HTMLElement>('.page-request')].map((el) => el.querySelector('.page-request__words')!.textContent);
 const said = () => $('automations-status')!.textContent;
-const setPaused = (paused: boolean) => act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })); });
+const setHeld = (paused: boolean): void => { store.useStore.setState((st: any) => ({ s: { ...st.s, automation: { ...st.s.automation, paused } } })); };
+const setPaused = (paused: boolean) => act(async () => { setHeld(paused); });
+const isHeld = (): boolean => store.getS().automation.paused;
 
 /** The pages of the rail need the feature. */
 async function enableAgentMode() {
@@ -498,12 +501,13 @@ describe('the pause and the runs that cannot be read', () => {
     $('automations-more')!.focus();
     await click('automations-more');
     await click('automations-pause-all');
-    expect(isOn()).toBe(false);
+    // The one pause of the tasks and the cards too. That agents may start by themselves stays agreed.
+    expect([isHeld(), isOn()]).toEqual([true, true]);
     expect(document.activeElement).toBe($('automations-resume'));
     expect(said()).toBe('Automations are paused.');
     expect($('automations-paused-wakes')).toBeNull();
     await click('automations-resume');
-    expect(isOn()).toBe(true);
+    expect([isHeld(), isOn()]).toEqual([false, true]);
     expect(document.activeElement).toBe($('automations-more'));
     expect(said()).toBe('Automations are running again.');
   });
@@ -511,6 +515,46 @@ describe('the pause and the runs that cannot be read', () => {
   it('says what the subscription pays for beside the button that lets them run', async () => {
     await show([view('r')], {});
     expect($('automations-paused-wakes')!.textContent).toBe(WAKES);
+  });
+
+  it('says it while the page has nothing, no project or nothing read yet, and there is one way back', async () => {
+    await setPaused(true);
+    await show([], {});
+    expect($('automations-page')!.dataset.pageState).toBe('empty');
+    expect($('automations-paused')!.textContent).toBe('Automations are paused.Resume');
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await click('automations-resume');
+    // Nothing here starts by itself, so nothing is agreed to.
+    expect([isHeld(), isOn(), $('automations-paused')]).toEqual([false, false, null]);
+    // There is no "..." here, and the button went: the keyboard goes on, not from the top of the window.
+    expect(document.activeElement!.closest('[data-testid="automations-page"]')).not.toBeNull();
+    await mounted!.unmount();
+    await setPaused(true);
+    routines.list.mockReturnValue(new Promise(() => undefined));
+    mounted = await mount(h(page.AutomationsPage));
+    expect([$('automations-page')!.dataset.pageState, $('automations-paused') !== null]).toEqual(['loading', true]);
+    await mounted.unmount();
+    routines.list.mockResolvedValue([]);
+    store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: null, projects: [] } }));
+    mounted = await mount(h(page.AutomationsPage));
+    await settle();
+    expect([$('automations-page')!.dataset.pageState, $('automations-paused') !== null]).toEqual(['noProject', true]);
+  });
+
+  it('ends both with one press: the pause, and that they may not start by themselves yet', async () => {
+    await setPaused(true);
+    await show([view('r')], {});
+    expect($('automations-paused-wakes')!.textContent).toBe(WAKES);
+    await click('automations-resume');
+    expect([isHeld(), isOn(), $('automations-paused')]).toEqual([false, true, null]);
+  });
+
+  it('keeps the pause it could not end', async () => {
+    await setPaused(true);
+    await show([view('r')], {});
+    automation.mockRejectedValue(new Error('no'));
+    await click('automations-resume');
+    expect([isHeld(), isOn(), $('automations-paused') !== null]).toEqual([true, false, true]);
   });
 
   it('shows and ends the pause of the panel of the tasks', async () => {
@@ -523,7 +567,6 @@ describe('the pause and the runs that cannot be read', () => {
     await click('automations-resume');
     expect(automation.mock.calls).toEqual([['set_paused', { paused: false }]]);
     expect(isOn()).toBe(true);
-    await setPaused(false);
     expect($('automations-paused')).toBeNull();
     expect($('automations-more')).not.toBeNull();
   });
@@ -580,7 +623,7 @@ describe('when automations may run', () => {
     expect($('automations-paused')).toBeNull();
     await click('automations-more');
     await click('automations-pause-all');
-    expect(isOn()).toBe(false);
+    expect([isHeld(), isOn()]).toEqual([true, true]);
   });
 
   it('a change of the one the user had paused wakes nothing', async () => {

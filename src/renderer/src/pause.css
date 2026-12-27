@@ -1,0 +1,1 @@
+.paused-line { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin: 0; color: var(--text-secondary); }

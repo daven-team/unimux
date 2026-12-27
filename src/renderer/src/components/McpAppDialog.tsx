@@ -74,7 +74,7 @@ export function ConfirmBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'co
   const action = actionText(dialog, tr);
   return <>
     <Asker dialog={dialog} name={name} />
-    <p className="mcp-app-text">{tr('Agent {name} chce: {action}', { name, action })}</p>
+    <p className="mcp-app-text">{dialog.buttons ? action : tr('Agent {name} chce: {action}', { name, action })}</p>
     {dialog.notes?.map((note, i) => <p key={i} className="mcp-app-text" data-testid="mcp-app-note">{visibleText(tr(note.key as MessageKey, note.params))}</p>)}
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
     {dialog.prompt && <PromptText text={dialog.prompt} heading={tr(toldHeading(dialog.actionKey))} />}
@@ -119,8 +119,8 @@ export function McpAppDialog() {
       onKeyDown={(e) => e.stopPropagation()}
       footer={dialog.kind === 'confirm' && <>
         {/* Deny has the focus: an Enter typed for something else never allows. */}
-        <Button key={dialog.id} testId="dialog-mcp-app-deny" autoFocus onClick={close}>{tr('Odmów')}</Button>
-        <Button testId="dialog-mcp-app-allow" variant="primary" onClick={() => answerConfirm(dialog.id, true)}>{tr('Zezwól')}</Button>
+        <Button key={dialog.id} testId="dialog-mcp-app-deny" autoFocus onClick={close}>{tr(dialog.buttons?.deny ?? 'Odmów')}</Button>
+        <Button testId="dialog-mcp-app-allow" variant="primary" onClick={() => answerConfirm(dialog.id, true)}>{tr(dialog.buttons?.allow ?? 'Zezwól')}</Button>
       </>}
     >
       <div key={dialog.id} className="mcp-app-body">

@@ -26,13 +26,13 @@ beforeAll(async () => {
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
 
 const options = [{ id: 'allowOnce', label: 'Zezwól', kind: 'allowOnce' }, { id: 'deny', label: 'Odmów', kind: 'deny' }];
-const requestOf = (ask: Partial<AppAsk>) => {
+const requestOf = (ask: Partial<AppAsk>, buttons = options) => {
   const app = { params: {}, lines: [], cancelFirst: true, ...ask };
-  return { requestId: 'r', kind: 'tool', summary: 'raw', details: { input: ['raw'] }, options, app };
+  return { requestId: 'r', kind: 'tool', summary: 'raw', details: { input: ['raw'] }, options: buttons, app };
 };
-async function draw(ask: Partial<AppAsk>) {
+async function draw(ask: Partial<AppAsk>, buttons = options) {
   await mounted?.unmount();
-  mounted = await mount(React.createElement(cards.ApprovalCard, { request: requestOf(ask), cwd: 'C:\\p', isShown: true, takesReason: true }));
+  mounted = await mount(React.createElement(cards.ApprovalCard, { request: requestOf(ask, buttons), cwd: 'C:\\p', isShown: true, takesReason: true }));
   const text = (selector: string) => [...mounted!.container.querySelectorAll(selector)].map((el) => el.textContent);
   return { title: text('.chat-request__title')[0], body: text('.chat-request__body')[0], text };
 }
@@ -46,6 +46,13 @@ describe('a question of unimux in a chat', () => {
     const note = await draw({ titleKey: 'usunąć notatkę {target}', params: { target: 'Plan' }, input: { action: 'remove', noteId: 'n1' } });
     expect([note.title, note.body]).toEqual(['Delete the note Plan?', '']);
     expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
+  it('has the words of its own buttons', async () => {
+    const own = [{ ...options[0], label: 'Wznów' }, { ...options[1], label: 'Nie teraz' }];
+    const app = { titleKey: 'Wznowić automatyzacje?', allowKey: 'Wznów', denyKey: 'Nie teraz', notes: [{ key: 'Są wstrzymane, więc to teraz nie ruszy.', params: {} }] };
+    const ask = await draw(app, own);
+    expect([ask.title, ask.body, ask.text('button')]).toEqual(['Resume automations?', 'They are paused, so this will not start now.', ['Not now', 'Resume']]);
   });
 
   it('shows a query whole, once, also when it came cut', async () => {
@@ -176,6 +183,20 @@ describe('a question of unimux in a chat', () => {
       lines: [{ key: 'wysyłać zapisane hasło logowania hosta SSH {target} na adres {address}', params: { target: 'web', address: 'evil:22' } }],
     });
     expect(both).toBe('Set a startup command for the SSH host web that runs on the server at every connection: htop; Send the saved login password of the SSH host web to evil:22');
+  });
+
+  it('says how a question with buttons of its own ended in the words of the buttons', async () => {
+    const pause = { titleKey: 'Wznowić automatyzacje?', params: {}, allowKey: 'Wznów', denyKey: 'Nie teraz' };
+    const left = async (ask: Partial<AppAsk>, kind: string, by = 'user') => {
+      await mounted?.unmount();
+      mounted = await mount(React.createElement(cards.OutcomeRow, { entry: { kind: 'approval', request: requestOf(ask), outcome: { optionId: kind, kind, by } } }));
+      return mounted.container.textContent;
+    };
+    expect(await left(pause, 'allowOnce')).toMatch(/^Resume(?!d)/);
+    expect(await left(pause, 'deny')).toMatch(/^Not now/);
+    expect(await left(pause, 'cancel')).toMatch(/^Not now/);
+    expect(await left(pause, 'cancel', 'timeout')).toMatch(/^No approval in time/);
+    expect(await left({ titleKey: 'usunąć notatkę {target}', params: { target: 'x' } }, 'deny')).toMatch(/^Denied/);
   });
 
   it('puts a sentence too long for a title below another one, whole', async () => {

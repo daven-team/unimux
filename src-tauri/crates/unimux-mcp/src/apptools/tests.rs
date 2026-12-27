@@ -258,7 +258,8 @@ async fn more_call_keeps_gates() {
     let secret = json!({ "action": "addHost", "label": "x", "address": "a", "password": "p" });
     assert_eq!(more("ssh", secret).await, Err(CallError::Tool(SECRETS.into())));
     automation.change(|s| s["automation"]["paused"] = json!(true));
-    assert_eq!(more("ssh", remove).await, Err(CallError::Tool("Automation is paused by the user.".into())));
+    let start = json!({ "action": "start", "agentRef": "unimux:a", "prompt": "Go." });
+    assert_eq!(more("agents", start).await, Err(CallError::Tool("Automation is paused by the user.".into())));
     let search = json!({ "action": "search" });
     let r = call_from(McpClientKind::Codex, &tools, "gone", "unimux_more", search).await;
     assert_eq!(r, Err(CallError::Tool(super::DISABLED.into())));
@@ -519,18 +520,167 @@ async fn unknown_action_is_a_readable_error() {
     assert!(matches!(call(&tools, "sh", "notes", json!({ "action": "list" })).await, Err(CallError::Tool(_))));
 }
 
+/// What the user asks for in a chat and only makes or shows something waits for no pause.
 #[tokio::test]
-async fn paused_blocks_writes_not_reads() {
+async fn a_pause_refuses_nothing_that_only_makes_or_shows() {
     let (automation, app, tools) = setup();
     automation.change(|s| s["automation"]["paused"] = json!(true));
+    let card = json!({ "kind": "stat", "value": 1 });
+    let calls = [
+        ("notes", json!({ "action": "create", "name": "a", "text": "b" })),
+        ("agents", json!({ "action": "create", "name": "r", "description": "d", "instructions": "i" })),
+        ("dashboard", json!({ "action": "add", "title": "t", "request": "r", "size": "small", "body": card })),
+        ("routines", json!({ "action": "create", "name": "R", "prompt": "Go.", "scheduleKind": "daily", "time": "02:00" })),
+        ("projects", json!({ "action": "create", "name": "x", "path": "/x" })),
+    ];
+    for (group, args) in &calls {
+        let ran = json!({ "ran": format!("{group}.{}", args["action"].as_str().unwrap()) });
+        assert_eq!(call(&tools, "plain", group, args.clone()).await, Ok(ran), "{group}");
+    }
+    assert!(app.records().iter().all(|record| record.4 == "ok"), "{:?}", app.records());
+    assert_eq!(app.records().len(), calls.len());
+    // Reads are never recorded, and what asks by itself still does.
     assert_eq!(call(&tools, "plain", "notes", json!({ "action": "list" })).await.unwrap(), json!({ "ran": "notes.list" }));
-    assert_eq!(
-        call(&tools, "plain", "notes", json!({ "action": "create", "name": "a", "text": "b" })).await,
-        Err(CallError::Tool("Automation is paused by the user.".into()))
-    );
-    assert_eq!(app.runs().len(), 1);
-    // Reads are never recorded.
-    assert!(app.records().is_empty());
+    assert_eq!(app.records().len(), calls.len());
+    app.allow(false);
+    let remove = json!({ "action": "removeKey", "keyId": "k1" });
+    assert_eq!(call(&tools, "plain", "ssh", remove).await.unwrap(), json!({ "denied": true }));
+}
+
+/// Every action is here, so that a new one gets a decision: does a pause of automation hold it?
+#[test]
+fn every_action_is_held_by_a_pause_or_not() {
+    let free: [(&str, &str); 16] = [
+        ("projects", "list get create update remove open folderCreate folderRename folderRemove move"),
+        ("grids", "list open restore"),
+        (
+            "ssh",
+            "hosts getHost addHost updateHost removeHost keys generateKey updateKey removeKey identities addIdentity \
+             updateIdentity removeIdentity test installKey open knownHosts forgetKnownHost",
+        ),
+        ("databases", "list get add update remove duplicate test open createSqlite query"),
+        (
+            "git",
+            "status log diff branches init clone stage unstage commit fetch pull push checkout worktrees createWorktree \
+             removeWorktree githubStatus publish",
+        ),
+        ("notes", "list get create update append remove open"),
+        ("files", "open"),
+        ("usage", "limits summary session"),
+        ("threads", "search read"),
+        ("library", "list read create update delete"),
+        ("skills", "list read create update disable enable delete"),
+        ("mcpServers", "list test enable disable requestAdd"),
+        ("agents", "list read create update delete stop status"),
+        ("dashboard", "list add update move resize remove setRefresh pages"),
+        ("routines", "list create update delete"),
+        ("workflows", "list status create"),
+    ];
+    let own = [("waits", "create list close"), ("chat", "show ask")];
+    let free = free.iter().chain(&own).flat_map(|(group, actions)| actions.split_whitespace().map(|action| (*group, action)));
+    let mut decided: Vec<(&str, &str)> = free.chain(super::registry::HELD).collect();
+    let mut all: Vec<(&str, &str)> = APP_ACTIONS.iter().map(|d| (d.group, d.action)).collect();
+    decided.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(all, decided);
+}
+
+#[tokio::test]
+async fn a_held_call_asks_to_end_the_pause_once_it_could_run() {
+    let (automation, app, tools) = setup();
+    automation.change(|s| s["automation"]["paused"] = json!(true));
+    let start = json!({ "action": "start", "agentRef": "unimux:a", "prompt": "Go." });
+    // Without a yes nothing runs, and Activity says why; a start has its own record there.
+    let refused = Err(CallError::Tool("Automation is paused by the user.".into()));
+    let now = json!({ "action": "runNow", "routineId": "r" });
+    assert_eq!(call(&tools, "plain", "routines", now.clone()).await, refused);
+    assert_eq!(app.records()[0].4, "Automation is paused by the user.");
+    assert_eq!(call(&tools, "plain", "agents", start.clone()).await, refused);
+    assert_eq!((app.runs().len(), app.resumes().len(), app.records().len()), (0, 2, 1));
+    // The arguments are looked at first: nobody ends a pause for a call that cannot run.
+    app.describe_as(|call, text| match call.args["agentRef"] == "nobody" {
+        true => Err(crate::OpError::message("Agent not found.")),
+        false => Ok(text),
+    });
+    let nobody = json!({ "action": "start", "agentRef": "nobody", "prompt": "Go." });
+    assert_eq!(call(&tools, "plain", "agents", nobody).await, Err(CallError::Tool("Agent not found.".into())));
+    assert_eq!(app.resumes().len(), 2);
+    // With a yes the same call goes on.
+    app.resume_with(|| Ok(()));
+    assert_eq!(call(&tools, "plain", "agents", start).await, Ok(json!({ "ran": "agents.start" })));
+    assert_eq!((app.runs().len(), app.resumes().len()), (1, 3));
+    // Without a pause nobody is asked.
+    automation.change(|s| s["automation"]["paused"] = json!(false));
+    call(&tools, "plain", "routines", now).await.unwrap();
+    assert_eq!(app.resumes().len(), 3);
+}
+
+/// Review finding: an agent of a routine wrote to servers and databases during a pause, with the questions turned off without
+/// anybody knowing. What the user asks for in a chat goes on as ever.
+#[tokio::test]
+async fn a_pause_holds_the_changes_of_an_agent_that_works_alone() {
+    let (automation, app, tools) = setup();
+    app.works_alone("alone");
+    app.changes_when(|_, args| args["sql"].as_str().is_some_and(|sql| sql.starts_with("UPDATE")));
+    automation.change(|s| {
+        let cells = s["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap();
+        let mut alone = cells.iter().find(|cell| cell["id"] == "plain").cloned().unwrap();
+        alone["id"] = json!("alone");
+        cells.push(alone);
+        s["automation"]["paused"] = json!(true);
+    });
+    let changes = [
+        ("git", json!({ "action": "push" })),
+        ("databases", json!({ "action": "query", "connectionId": "c1", "sql": "UPDATE t SET a = 1" })),
+        ("notes", json!({ "action": "open", "noteId": "n1" })),
+    ];
+    let read = json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" });
+    for asks in [true, false] {
+        let (ran, asked) = (app.runs().len(), app.confirms().len());
+        automation.change(|s| s["settings"]["agentToolsConfirm"] = json!(asks));
+        for (group, args) in &changes {
+            let refused = call(&tools, "alone", group, args.clone()).await;
+            assert_eq!(refused, Err(CallError::Tool(crate::service::PAUSED.into())), "{group}");
+        }
+        assert_eq!((app.runs().len(), app.confirms().len(), app.resumes().len()), (ran, asked, 0));
+        call(&tools, "alone", "databases", read.clone()).await.unwrap();
+        for (group, args) in &changes {
+            call(&tools, "plain", group, args.clone()).await.unwrap();
+        }
+        assert_eq!(app.runs().len(), ran + changes.len() + 1);
+    }
+    let team = super::AppTools::new(Arc::new(app.clone()));
+    let text = || super::ConfirmText::new("x", "Review");
+    let state = crate::Automation::state(&automation);
+    let denied = team.team_confirm(&state, "alone", Gate::Confirm, false, "snippets", "remove", text()).await;
+    assert_eq!(denied.unwrap_err()["reason"], crate::service::PAUSED);
+    team.team_confirm(&state, "plain", Gate::Confirm, false, "snippets", "remove", text()).await.unwrap();
+    // Without a pause it works as ever.
+    automation.change(|s| s["automation"]["paused"] = json!(false));
+    call(&tools, "alone", "git", json!({ "action": "push" })).await.unwrap();
+}
+
+/// The chat stopped its agent while the card was open: the question goes with it and nothing runs.
+#[tokio::test]
+async fn a_chat_that_gives_up_takes_the_question_about_the_pause_back() {
+    let (automation, app, tools) = setup();
+    app.threads_in("p");
+    automation.change(|s| s["automation"]["paused"] = json!(true));
+    app.hold_answers();
+    app.resume_with(|| Ok(()));
+    let ctx = plain_ctx("thread:t1", false);
+    let cancel = ctx.cancel.clone();
+    let now = json!({ "action": "runNow", "routineId": "r" });
+    let running = tokio::spawn(tools.clone().call("routines".into(), Some(now), ctx));
+    while app.resumes().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    cancel.cancel();
+    assert_eq!(running.await.unwrap(), Err(CallError::Aborted));
+    while app.records().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert!(app.runs().is_empty());
 }
 
 #[tokio::test]
@@ -769,12 +919,12 @@ async fn a_read_that_changes_runs_as_a_change() {
     app.delay(Duration::ZERO);
     assert_eq!(call(&tools, "plain", "databases", update.clone()).await.unwrap(), json!({ "ran": "databases.query" }));
     assert_eq!(app.runs().len(), 1);
-    // A read stays a read: never recorded; and a change is blocked while automation is paused.
+    // A read stays a read: never recorded; and a pause holds neither.
     call(&tools, "plain", "databases", json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" })).await.unwrap();
     assert_eq!(app.records().len(), 1);
     automation.change(|s| s["automation"]["paused"] = json!(true));
     let other = json!({ "action": "query", "connectionId": "c1", "sql": "UPDATE t SET a = 2" });
-    assert_eq!(call(&tools, "plain", "databases", other).await, Err(CallError::Tool("Automation is paused by the user.".into())));
+    assert_eq!(call(&tools, "plain", "databases", other).await.unwrap(), json!({ "ran": "databases.query" }));
     call(&tools, "plain", "databases", json!({ "action": "query", "connectionId": "c1", "sql": "SELECT 1" })).await.unwrap();
 }
 
