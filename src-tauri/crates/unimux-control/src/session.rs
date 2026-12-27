@@ -556,8 +556,8 @@ mod tests {
 
     #[test]
     fn a_no_is_for_all_who_work_for_the_one_the_user_talks_to() {
-        type Holds = fn(&Session, &str) -> bool;
-        let ways: [(fn(&mut Session, &str), Holds); 3] = [
+        type Way = (fn(&mut Session, &str), fn(&Session, &str) -> bool);
+        let ways: [Way; 3] = [
             (|s, who| s.refuse(who, "x"), |s, who| s.is_refused(who, "x")),
             (|s, who| s.refuse_act(who, "x", "Usuń"), |s, who| s.is_act_refused(who, "x", "Usuń")),
             (|s, who| _ = s.stop(who), |s, who| s.is_stopped(who)),
