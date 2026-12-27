@@ -573,9 +573,8 @@ async fn close_grid_guards_archives_and_hides_ssh_cells() {
     assert!(f.err("close_grid", json!({ "gridId": grid }), Some(OUTSIDER)).await.contains("access denied"));
     assert!(f.err("close_grid", json!({ "gridId": grid }), Some(COORDINATOR)).await.contains("unfinished"));
     assert!(f.deps.calls.lock().stopped.is_empty());
+    // It starts nobody, so a pause does not hold it.
     f.ok("set_paused", json!({ "paused": true }), None).await;
-    assert!(f.err("close_grid", json!({ "gridId": grid, "cancelTasks": true }), Some(COORDINATOR)).await.contains("paused"));
-    f.ok("set_paused", json!({ "paused": false }), None).await;
     let result = f.ok("close_grid", json!({ "gridId": grid, "cancelTasks": true }), Some(COORDINATOR)).await;
     assert_eq!(result, json!({ "archivedGridId": grid, "stoppedCellIds": [ids[0]] }));
     assert_eq!(f.deps.calls.lock().stopped, vec![ids.clone()]);
@@ -1003,21 +1002,26 @@ async fn gated(op: &str, input: Value, meanwhile: impl FnOnce(&Fixture)) -> (Fix
 // existing grid changes while additions are prepared"
 #[tokio::test]
 async fn rechecks_pause_and_the_grid_after_the_worktrees_and_rolls_them_back() {
-    let (f, r) = gated("create_grid", json!({ "name": "Paused", "cells": [{ "profileId": "codex", "worktree": true }] }), |f| {
-        f.state
-            .change(
-                |s| {
-                    let mut s = s.clone();
-                    s["automation"]["paused"] = json!(true);
-                    Ok(s)
-                },
-                None,
-                false,
-            )
-            .unwrap();
-    })
+    let (f, r) = gated(
+        "create_grid",
+        json!({ "name": "Paused", "cells": [{ "profileId": "codex", "prompt": "x", "worktree": true }] }),
+        |f| {
+            f.state
+                .change(
+                    |s| {
+                        let mut s = s.clone();
+                        s["automation"]["paused"] = json!(true);
+                        Ok(s)
+                    },
+                    None,
+                    false,
+                )
+                .unwrap();
+        },
+    )
     .await;
-    assert!(r.unwrap_err().contains("paused"));
+    // Not the refusal that lets the host ask and call again: a worktree was there already.
+    assert_eq!(r.unwrap_err(), PAUSED_MEANWHILE);
     assert_eq!(f.deps.calls.lock().removed.len(), 1);
     assert!(f.deps.calls.lock().started.is_empty());
     assert_eq!(list(&f.get()["projects"][0], "tabs").len(), 1);
@@ -1095,8 +1099,69 @@ async fn colors_models_peer_identities_grid_updates_and_pause() {
     let team = f.tab(TEAM);
     assert_eq!((team["name"].clone(), team["color"].clone()), (json!("Renamed"), json!("#abcdef")));
     f.ok("set_paused", json!({ "paused": true }), None).await;
-    assert!(f.err("update_agent", json!({ "cellId": WORKER, "model": "new" }), Some(WORKER)).await.contains("paused"));
+    f.ok("update_agent", json!({ "cellId": WORKER, "model": "new" }), Some(COORDINATOR)).await;
+    let restart = json!({ "cellId": WORKER, "restart": true });
+    assert_eq!(f.err("update_agent", restart, Some(COORDINATOR)).await, PAUSED);
     assert_eq!(f.deps.calls.lock().restarts, 0);
+}
+
+/// 1.3.0: a pause holds what gives an agent something to do, and nothing that only makes or changes something.
+#[tokio::test]
+async fn a_pause_holds_only_what_starts_work() {
+    let f = fixture();
+    let task = f.ok("create_task", json!({ "cellId": WORKER, "title": "t", "prompt": "p" }), Some(COORDINATOR)).await;
+    let snippet = f.ok("save_snippet", json!({ "name": "s", "text": "x", "autoSend": false }), Some(COORDINATOR)).await;
+    f.ok("set_paused", json!({ "paused": true }), None).await;
+    let state = f.get();
+    let held = [
+        ("create_task", json!({ "cellId": WORKER, "title": "t", "prompt": "p" })),
+        ("send_message", json!({ "toCellId": WORKER, "text": "x" })),
+        ("apply_snippet", json!({ "cellId": WORKER, "snippetId": snippet["id"] })),
+        ("update_task", json!({ "taskId": task["id"], "cellId": COORDINATOR })),
+        ("create_grid", json!({ "name": "A", "cells": [{ "profileId": "codex", "prompt": "x" }] })),
+        ("add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex", "role": "worker" }] })),
+    ];
+    for (op, input) in held {
+        assert_eq!(f.err(op, input, Some(COORDINATOR)).await, PAUSED, "{op}");
+    }
+    assert_eq!(*f.get(), *state, "a refusal changes nothing");
+    // What could not run anyway is said first: nobody is asked about the pause for it.
+    let nobody = json!({ "cellId": "nope", "title": "t", "prompt": "p" });
+    assert_ne!(f.err("create_task", nobody, Some(COORDINATOR)).await, PAUSED);
+    f.ok("create_grid", json!({ "name": "Plain", "cells": [{ "profileId": "codex" }] }), Some(COORDINATOR)).await;
+    let preset = json!({ "name": "Kit", "cells": [{ "profileId": "codex" }] });
+    for (op, input) in [
+        ("save_snippet", json!({ "name": "s2", "text": "x", "autoSend": false })),
+        ("save_preset", preset),
+        ("update_grid", json!({ "gridId": TEAM, "name": "New" })),
+    ] {
+        f.ok(op, input, Some(COORDINATOR)).await;
+    }
+    // The user's own click starts agents.
+    f.ok("add_agents", json!({ "gridId": TEAM, "cells": [{ "profileId": "codex", "prompt": "x" }] }), None).await;
+    // An agent never ends the pause.
+    assert!(f.err("set_paused", json!({ "paused": false }), Some(COORDINATOR)).await.contains("controlled by the user"));
+}
+
+/// There is one pause. The switch of the scripts comes from an earlier build and goes with it; that automations may start by
+/// themselves is no pause.
+#[tokio::test]
+async fn the_end_of_the_pause_ends_the_one_of_the_scripts_too() {
+    let mut state = initial();
+    (state["settings"]["dashboardScriptsPaused"], state["settings"]["routinesEnabled"]) = (json!(true), json!(false));
+    let f = fixture_with(FakeDeps::new(), state);
+    f.ok("set_paused", json!({ "paused": true }), None).await;
+    assert_eq!(f.get()["settings"]["dashboardScriptsPaused"], true);
+    f.ok("set_paused", json!({ "paused": false }), None).await;
+    let state = f.get();
+    assert_eq!(
+        (state["automation"]["paused"].clone(), state["settings"]["routinesEnabled"].clone()),
+        (json!(false), json!(false))
+    );
+    assert!(state["settings"].get("dashboardScriptsPaused").is_none());
+    let mut bare = json!({ "settings": { "language": "pl" } });
+    model::end_pause(&mut bare);
+    assert_eq!(bare, json!({ "settings": { "language": "pl" } }));
 }
 
 // automation "reports unavailable or failing runtime restart without typing into the agent shell", automation-team "starts

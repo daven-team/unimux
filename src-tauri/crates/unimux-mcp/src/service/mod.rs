@@ -172,6 +172,8 @@ pub(crate) const LEAD_SAVES_NO_PRESET: &str =
 /// 1.3.0: what the lead of new agents reads once.
 const LEADS_NOW: &str = "You lead these agents now. Your team tools run through unimux_more {action:\"call\", name, arguments}: wait_for {taskIds}, create_task, send_message, get_tasks, update_task, list_agents, read_inbox, update_agent. describe shows their fields.";
 pub const PAUSED: &str = "Automation is paused by the user.";
+/// The pause came while the worktrees were made or the user was asked. Never [`PAUSED`], which says that nothing happened yet.
+const PAUSED_MEANWHILE: &str = "Automation was paused by the user meanwhile, so nothing was started.";
 const ACCESS_DENIED: &str = "Project access denied.";
 const AGENT_NOT_FOUND: &str = "Agent cell not found.";
 
@@ -182,10 +184,21 @@ fn message_limit() -> String {
     format!("Message limit reached ({} unread messages in this project). Read some first.", model::PROJECT_ITEM_LIMIT)
 }
 
-const READS: [&str; 8] =
-    ["get_context", "read_inbox", "list_agents", "list_library", "get_snippet", "get_tasks", "get_messages", "wait_for"];
 const UI_ONLY: [&str; 4] = ["set_paused", "set_role", "mark_pasted", "remove_items"];
-const PAUSE_FREE: [&str; 5] = ["set_paused", "set_role", "update_task", "acknowledge_message", "remove_items"];
+/// 1.3.0: what a pause of automation holds: the operations that give an agent something to do. Each refuses with [`PAUSED`]
+/// once it knows that it could run and before it does anything, so the MCP host may ask the user and call it again.
+/// `update_task` only for another agent, `update_agent` only to restart one, the grids only with agents of the caller.
+const HELD: [&str; 9] = [
+    "add_agents",
+    "apply_snippet",
+    "create_grid",
+    "create_task",
+    "deliver_message",
+    "deliver_task",
+    "send_message",
+    "update_agent",
+    "update_task",
+];
 /// What a member (an agent cell without a team role, 1.2.8) may run; team operations need a role.
 const MEMBER_OPS: [&str; 5] = ["get_context", "list_library", "get_snippet", "save_snippet", "remove_snippet"];
 /// 1.2.8: the grid operations every agent cell may run with the app tools' scope (`app`, set by the MCP host).
@@ -215,6 +228,11 @@ pub(crate) const CLOSE_NEEDS_CONFIRM: &str =
 pub(crate) const OUTSIDE_DIR: &str = "Cell folders outside the project are not available to agents.";
 /// An agent saves and removes only its own project's snippets; a global one is the user's.
 pub(crate) const GLOBAL_SNIPPET: &str = "Global snippets can only be removed by the user.";
+
+/// Whether `error` says that only the pause holds the operation `op`, which did nothing yet.
+pub(crate) fn is_held(op: &str, error: &OpError) -> bool {
+    HELD.contains(&op) && matches!(error, OpError::Message(text) if text == PAUSED)
+}
 
 pub(crate) fn fail<T>(text: impl Into<String>) -> Result<T, OpError> {
     Err(OpError::Message(text.into()))
@@ -663,13 +681,6 @@ impl AutomationService {
                 return fail(no_team(&found.cell));
             }
         }
-        if model::paused(&state)
-            && !READS.contains(&op.as_str())
-            && !PAUSE_FREE.contains(&op.as_str())
-            && !(op == "create_grid" && actor.is_none())
-        {
-            return fail(PAUSED);
-        }
         let str_arg = |k: &str| a.get(k).and_then(Value::as_str).map(str::to_string);
         let num_arg = |k: &str, d: usize| a.get(k).and_then(Value::as_u64).map_or(d, |n| n as usize);
         let now = self.now();
@@ -984,6 +995,9 @@ impl AutomationService {
                 {
                     return fail(refusal);
                 }
+                if model::paused(&state) {
+                    return fail(PAUSED);
+                }
                 let mut task = a.as_object().cloned().unwrap_or_default();
                 if let Some(deps) = a.get("dependsOn").and_then(Value::as_array) {
                     let mut unique: Vec<Value> = Vec::new();
@@ -1050,6 +1064,9 @@ impl AutomationService {
                 let to = str_arg("toCellId").unwrap_or_default();
                 let found = target_in(&state, self.members(), &to, actor)?;
                 self.takes_text(&to, actor)?;
+                if model::paused(&state) {
+                    return fail(PAUSED);
+                }
                 let pid = found.project_id().to_string();
                 let mut message = a.as_object().cloned().unwrap_or_default();
                 let message_id = model::uid();
@@ -1119,7 +1136,10 @@ impl AutomationService {
             "set_paused" => {
                 let paused = a["paused"] == json!(true);
                 self.edit(false, |s| {
-                    model::automation_mut(s).insert("paused".into(), json!(paused));
+                    match paused {
+                        true => drop(model::automation_mut(s).insert("paused".into(), json!(true))),
+                        false => model::end_pause(s),
+                    }
                     Ok(())
                 })?;
                 Ok(json!({ "paused": paused }))
@@ -1145,8 +1165,8 @@ impl AutomationService {
                 })?;
                 Ok(json!({ "cellId": cell, "role": role }))
             }
-            "deliver_task" => self.deliver(Kind::Task, &str_arg("taskId").unwrap_or_default(), actor).await,
-            "deliver_message" => self.deliver(Kind::Message, &str_arg("messageId").unwrap_or_default(), actor).await,
+            "deliver_task" => self.deliver_again(Kind::Task, &str_arg("taskId").unwrap_or_default(), actor).await,
+            "deliver_message" => self.deliver_again(Kind::Message, &str_arg("messageId").unwrap_or_default(), actor).await,
             "remove_items" => {
                 let project = project_in(&state, self.members(), str_arg("projectId").as_deref(), actor)?;
                 let pid = id(&project).to_string();
@@ -1289,10 +1309,6 @@ impl AutomationService {
             leads_in(&state, self.members(), actor, &task_cell, Some(&task))?;
         }
         if let Some(cell) = a.get("cellId").and_then(Value::as_str) {
-            // Another agent gets the task: that waits like a new one, unlike a word about its state.
-            if actor.is_some() && model::paused(&state) {
-                return fail(PAUSED);
-            }
             return self.reassign(&task, cell, actor).await;
         }
         let Some(status) = a.get("status").and_then(Value::as_str).map(str::to_string) else {
@@ -1345,7 +1361,7 @@ impl AutomationService {
                 "blocked" => "needs_attention",
                 _ => "ready",
             };
-            self.statuses.set(&task_cell, s);
+            self.statuses.set_told(&task_cell, s);
         }
         if is_closed(&next) {
             if let Some(act) = actor.filter(|act| *act != task_cell) {
@@ -1392,6 +1408,10 @@ impl AutomationService {
         if text(task, "cellId") == Some(cell) {
             return Ok(task.clone());
         }
+        // Another agent gets the task: that waits like a new one, unlike a word about its state.
+        if actor.is_some() && model::paused(&state) {
+            return fail(PAUSED);
+        }
         let now = self.now();
         let mut next = task.as_object().cloned().unwrap_or_default();
         next.insert("cellId".into(), json!(cell));
@@ -1428,6 +1448,17 @@ impl AutomationService {
     /// `from`: who wrote the text (None: the user).
     fn takes_text(&self, agent: &str, from: Option<&str>) -> Result<(), OpError> {
         as_thread(agent).map_or(Ok(()), |thread| self.deps.thread_takes_text(thread, from).map_err(OpError::Message))
+    }
+
+    /// [`Self::deliver`] for a call that asks for just that, which hears of the pause as a refusal.
+    async fn deliver_again(self: &Arc<Self>, kind: Kind, item_id: &str, actor: Option<&str>) -> Result<Value, OpError> {
+        let state = self.state.get();
+        let items = if kind == Kind::Task { model::tasks(&state) } else { model::messages(&state) };
+        let waits = |item: &&Value| id(item) == item_id && text(item, "delivery") == Some("pending");
+        if model::paused(&state) && items.iter().any(|item| waits(&item)) {
+            return fail(PAUSED);
+        }
+        self.deliver(kind, item_id, actor).await
     }
 
     async fn deliver(self: &Arc<Self>, kind: Kind, item_id: &str, actor: Option<&str>) -> Result<Value, OpError> {

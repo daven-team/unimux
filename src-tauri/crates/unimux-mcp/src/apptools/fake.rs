@@ -17,6 +17,7 @@ use crate::tools::BoxFuture;
 type Runner = Arc<dyn Fn(&AppCall) -> Result<Value, OpError> + Send + Sync>;
 /// `"<group>.<action>"` and the arguments: does the read change something?
 type Changes = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
+type Resume = Arc<dyn Fn() -> Result<(), OpError> + Send + Sync>;
 type Describe = Arc<dyn Fn(&AppCall, ConfirmText) -> Result<ConfirmText, OpError> + Send + Sync>;
 
 #[derive(Default)]
@@ -25,6 +26,7 @@ struct Book {
     confirms: Vec<(String, ConfirmText)>,
     records: Vec<(String, String, String, String, String)>,
     lates: Vec<(String, String, String, Result<Value, OpError>)>,
+    resumes: Vec<(String, String, String)>,
 }
 
 #[derive(Clone)]
@@ -39,6 +41,7 @@ pub struct FakeApp {
     held: Arc<Mutex<Option<Arc<Notify>>>>,
     owed: Arc<AtomicBool>,
     may_more: Arc<Mutex<Vec<String>>>,
+    resume: Arc<Mutex<Option<Resume>>>,
 }
 
 impl Default for FakeApp {
@@ -62,6 +65,7 @@ impl FakeApp {
             held: Arc::default(),
             owed: Arc::default(),
             may_more: Arc::default(),
+            resume: Arc::default(),
         }
     }
     /// The next confirmations wait until the answer is let go.
@@ -95,6 +99,14 @@ impl FakeApp {
     /// Nobody answers a confirmation in time.
     pub fn stay_silent(&self) {
         *self.said.lock() = Said::Nothing;
+    }
+    /// What becomes of the question whether to end the pause (`AppActions::resume`); without it the pause stays.
+    pub fn resume_with(&self, f: impl Fn() -> Result<(), OpError> + Send + Sync + 'static) {
+        *self.resume.lock() = Some(Arc::new(f));
+    }
+    /// Who asked to end the pause, for which group and action.
+    pub fn resumes(&self) -> Vec<(String, String, String)> {
+        self.book.lock().resumes.clone()
     }
     /// How long every run takes.
     pub fn delay(&self, d: Duration) {
@@ -138,6 +150,20 @@ impl AppActions for FakeApp {
                 held.notified().await;
             }
             said
+        })
+    }
+    fn resume(&self, call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
+        self.book.lock().resumes.push((call.cell.clone(), call.group.clone(), call.action.clone()));
+        let resume = self.resume.lock().clone();
+        let (held, gone) = (self.held.lock().clone(), call.gone.clone());
+        Box::pin(async move {
+            if let Some(held) = held {
+                tokio::select! {
+                    () = held.notified() => {}
+                    () = gone.cancelled() => return Err(OpError::message(crate::service::PAUSED)),
+                }
+            }
+            resume.map_or_else(|| Err(OpError::message(crate::service::PAUSED)), |resume| resume())
         })
     }
     fn owes_question(&self, _call: &AppCall) -> Result<bool, OpError> {

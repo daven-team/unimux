@@ -60,6 +60,17 @@ pub fn paused(state: &Value) -> bool {
     truthy(state.pointer("/automation/paused"))
 }
 
+/// Ends every pause: the one of automation and the one that earlier builds of 1.3.0 had for the scripts of the Dashboard.
+/// Whether automations may start by themselves (`settings.routinesEnabled`) is the user's consent and no pause.
+pub fn end_pause(state: &mut Value) {
+    if paused(state) {
+        automation_mut(state).insert("paused".into(), json!(false));
+    }
+    if let Some(settings) = state.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.shift_remove("dashboardScriptsPaused");
+    }
+}
+
 /// `state.automation` as an object to edit (created with the defaults when missing).
 pub fn automation_mut(state: &mut Value) -> &mut Map<String, Value> {
     if !state.get("automation").is_some_and(Value::is_object) {

@@ -509,12 +509,56 @@ async fn no_task_moves_to_another_agent_while_the_user_has_paused_them() {
     let asked = s.asked();
     let there = json!({ "taskId": page, "cellId": agents[1] });
     assert!(s.refused(MEMBER, "update_task", there.clone()).await.contains(crate::service::PAUSED));
+    assert_eq!(s.app.resumes().len(), 1, "asked about the pause before the text");
     // Also straight at the service, where no question can be asked.
     let e = s.service.execute("update_task", there, MEMBER, None).await.unwrap_err();
     assert_eq!((e.describe().as_str(), s.asked()), (crate::service::PAUSED, asked));
     let state = s.get();
     assert_eq!(model::tasks(&state).iter().find(|task| task["id"] == page).unwrap()["cellId"], json!(agents[0]));
     s.told(MEMBER, "update_task", json!({ "taskId": page, "status": "cancelled" })).await;
+}
+
+/// One yes ends the pause, and the same call goes on: once, with its own question after that.
+#[tokio::test]
+async fn a_held_call_goes_on_once_the_user_ends_the_pause() {
+    let s = setup();
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+    assert_eq!(s.err(MEMBER, "create_grid", work()).await, crate::service::PAUSED);
+    assert_eq!((s.asked(), s.tabs(PROJECT).len(), s.app.resumes().len()), (0, 1, 1), "no question for nothing");
+
+    let state = s.state.clone();
+    s.app.resume_with(move || {
+        let resumed = |state: &Value| {
+            let mut state = state.clone();
+            model::end_pause(&mut state);
+            Ok(state)
+        };
+        state.change(resumed, None, false).map(|_| ()).map_err(OpError::Message)
+    });
+    let agents = s.split().await;
+    assert_eq!((s.asked(), s.tabs(PROJECT).len(), agents.len(), s.app.resumes().len()), (1, 2, 2, 2));
+
+    // A text that needs no question of its own.
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+    let before = model::messages(&s.get()).len();
+    s.told(MEMBER, "send_message", json!({ "toCellId": agents[0], "text": "hi" })).await;
+    assert_eq!((model::messages(&s.get()).len(), s.app.resumes().len()), (before + 1, 3));
+
+    // Whoever says yes while the pause stays is not asked in a circle.
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+    s.app.resume_with(|| Ok(()));
+    let more = json!({ "toCellId": agents[0], "text": "again" });
+    assert_eq!(s.refused(MEMBER, "send_message", more).await, crate::service::PAUSED);
+    assert_eq!(s.app.resumes().len(), 5);
+}
+
+/// Only an agent of a team hears of the pause: another one would send the user somewhere instead of trying.
+#[tokio::test]
+async fn only_a_team_reads_that_it_is_paused() {
+    let s = setup();
+    s.service.execute_op("set_paused", json!({ "paused": true }), None, None).await.unwrap();
+    assert!(s.ok(MEMBER, "get_context", json!({})).await.get("paused").is_none());
+    assert_eq!(s.ok(WORKER, "get_context", json!({})).await["paused"], true);
 }
 
 #[tokio::test]

@@ -595,7 +595,10 @@ impl AutomationService {
                 );
             }
         }
-        // Last, so the user is only asked about a grid that can be made.
+        // Last, so the user is only asked about a grid that can be made; first about the pause, which would stop it anyway.
+        if actor.is_some() && team > 0 && model::paused(&state) {
+            return fail(super::PAUSED);
+        }
         if leads && !may_lead(&a) {
             return fail(LEAD_NEEDS_CONFIRM);
         }
@@ -722,8 +725,8 @@ impl AutomationService {
             }
             let latest = scope_project_in(s, Some(&pid), actor, scope).map_err(e)?;
             validate_cells(s, cells).map_err(e)?;
-            if model::paused(s) && actor.is_some() {
-                return Err(super::PAUSED.into());
+            if model::paused(s) && actor.is_some() && cells.iter().any(is_team) {
+                return Err(super::PAUSED_MEANWHILE.into());
             }
             if latest.get("path") != project.get("path") {
                 return Err("Project folder changed while creating worktrees.".into());
@@ -1206,6 +1209,9 @@ impl AutomationService {
         let running = self.runs(&cell);
         // 1.3.0: a lead starts none of its agents again without a question: the user may have ended it, and one that works loses
         // what it does. What cannot be done is said without one.
+        if restart && model::paused(&state) {
+            return fail(super::PAUSED);
+        }
         let has_role = truthy(found.get("role"));
         let mut kept: Option<&str> = None;
         let mut _slot: Option<TeamSlots> = None;

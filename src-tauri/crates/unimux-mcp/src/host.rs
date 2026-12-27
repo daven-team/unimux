@@ -382,13 +382,36 @@ impl<A: Automation> Run<'_, A> {
     }
 
     async fn exec(&self, op: &str, args: Value, cancel: bool) -> R<Value> {
-        let token = if cancel { Some(self.ctx.cancel.clone()) } else { None };
-        self.a.execute(op, args, self.actor(), token).await
+        let token = || cancel.then(|| self.ctx.cancel.clone());
+        match self.a.execute(op, args.clone(), self.actor(), token()).await {
+            Err(e) if self.may_go_on(op, &args, &e).await? => self.a.execute(op, args, self.actor(), token()).await,
+            answer => answer,
+        }
     }
 
     /// A grid operation with the app tools' scope (the host's own word, never in the arguments).
     async fn exec_app(&self, op: &str, args: Value, scope: AppScope) -> R<Value> {
-        self.a.execute_app(op, args, self.actor(), scope).await
+        match self.a.execute_app(op, args.clone(), self.actor(), scope).await {
+            Err(e) if self.may_go_on(op, &args, &e).await? => self.a.execute_app(op, args, self.actor(), scope).await,
+            answer => answer,
+        }
+    }
+
+    /// Whether only the pause held an operation, which did nothing yet, and the user ended it now: then it runs once more.
+    async fn may_go_on(&self, op: &str, args: &Value, refusal: &OpError) -> R<bool> {
+        if !crate::service::is_held(op, refusal) {
+            return Ok(false);
+        }
+        self.resume(op, args).await.map(|()| true)
+    }
+
+    /// Asks the user to end the pause that holds `op`: `Ok` once nothing holds it any more.
+    async fn resume(&self, op: &str, args: &Value) -> R<()> {
+        match self.app {
+            Some(app) if crate::service::model::paused(&self.a.state()) => app.resume(self.ctx, op, args).await,
+            Some(_) => Ok(()),
+            None => fail(crate::service::PAUSED),
+        }
     }
 
     fn say(&self, key: &str, params: &[(&str, String)]) -> String {
@@ -542,9 +565,9 @@ impl<A: Automation> Run<'_, A> {
         if !in_team || stand_in(&state, to) != Some(Stand::Started) {
             return Ok(None);
         }
-        // Not left to the service: the user may let the agents go on before it looks.
+        // Before the question about the text, which the pause would hold anyway.
         if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
+            self.resume(action, &beside.input).await?;
         }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let target = self.name_of(to).unwrap_or_else(|| to.to_string());
@@ -683,7 +706,8 @@ impl<A: Automation> Run<'_, A> {
             .set("cwd", g("cwd"))
             .set("profile", g("profileId"))
             .set("model", g("model"))
-            .set("paused", js::or_undefined(c.get("paused")))
+            // Only a team waits for the end of a pause. For all others it holds nothing that unimux does not ask about itself.
+            .set("paused", js::or_undefined(c.get("paused")).filter(|_| !js::is_str(c.get("role"), "member")))
             .put("inbox", json!({ "openTasks": self.open_count(&state, actor), "unreadMessages": unread }))
             .set("profiles", if truthy(js::get(Some(a), "profiles")) { g("profiles") } else { None })
             .compact()
@@ -717,7 +741,6 @@ impl<A: Automation> Run<'_, A> {
             .set("cwd", g("cwd"))
             .set("provider", g("provider"))
             .set("agent", g("agent"))
-            .set("paused", crate::service::model::paused(&state).then(|| json!(true)))
             .set("profiles", profiles)
             .compact()
             .value())
@@ -1084,9 +1107,6 @@ impl<A: Automation> Run<'_, A> {
             };
         };
         if let Some(key) = key {
-            if crate::service::model::paused(&state) {
-                return fail(crate::service::PAUSED);
-            }
             let text = apptools::ConfirmText::new(key, target.clone()).with_input(parsed.clone());
             let asked = app.team_confirm(&state, self.actor(), apptools::Gate::Confirm, false, "snippets", "save", text).await;
             if let Err(denial) = asked {
@@ -1104,11 +1124,12 @@ impl<A: Automation> Run<'_, A> {
         let args = schemas::operation("apply_snippet").expect("an operation schema").parse(&args).map_err(OpError::Invalid)?;
         let get = || self.exec("get_snippet", json!({ "snippetId": args["snippetId"] }), false);
         let snippet = get().await?;
-        let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
+        // An agent that is not there is refused below.
+        if self.a.card(args["cellId"].as_str().unwrap_or_default()).is_some() {
+            self.resume("apply_snippet", &args).await?;
+        }
+        let state = self.a.state();
         let cell = args["cellId"].as_str().unwrap_or_default();
         let target = self.a.card(cell).and_then(|card| card.name).map_or_else(|| cell.to_string(), |name| js::to_string(&name));
         let part = |key: &str| snippet[key].as_str().unwrap_or_default().to_string();
@@ -1145,9 +1166,6 @@ impl<A: Automation> Run<'_, A> {
             return self.exec("save_preset", args, false).await;
         }
         let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
         let told = |state: &Value| crate::service::told_to(cells, |profile| app.profile_text(state, profile));
@@ -1174,9 +1192,6 @@ impl<A: Automation> Run<'_, A> {
             return fail(crate::service::GLOBAL_SNIPPET);
         }
         let state = self.a.state();
-        if crate::service::model::paused(&state) {
-            return fail(crate::service::PAUSED);
-        }
         let Some(app) = self.app else { return fail("unimux cannot ask the user to allow this right now.") };
         let name = s.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let text = apptools::ConfirmText::new(apptools::registry::CONFIRM_SNIPPET_REMOVE, name.clone())
