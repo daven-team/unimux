@@ -44,8 +44,12 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let c = c.clone();
         async move {
             let (Some(c), Some(cell)) = (c.upgrade(), call.arg(0).as_str()) else { return };
+            let is_users = call.arg(1) == &Value::Bool(true);
+            if is_users {
+                c.pauses.user_wrote(cell);
+            }
             if let Some(control) = crate::control::of(&c).filter(|_| c.cells.is_alive(cell)) {
-                control.entered(cell, call.arg(1) == &Value::Bool(true));
+                control.entered(cell, is_users);
             }
         }
     });

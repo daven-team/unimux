@@ -548,6 +548,9 @@ impl AppWorkflowDeps {
                     };
                     let ended = match prompt_taken(&me.ctx, &team, &turn, still).await {
                         Some(true) => {
+                            if let Some(ctx) = me.ctx.upgrade() {
+                                ctx.pauses.works_alone(&turn.cell, &run_id, &team);
+                            }
                             cell_turn(&me.ctx, &team, &turn, still, at_limit, read_usage_now).await.map(|ok| (ok, None))
                         }
                         never => never.map(|_| (false, Some(NOT_TAKEN.to_string()))),

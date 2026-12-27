@@ -146,7 +146,7 @@ async function settledProbe(page, percent, label = 'main') {
  * start had a bare title bar; ours has the controls of the page left of the buttons, and there a click belongs to the page.
  */
 async function compareHitMap(wc, page, rect, percent, tag) {
-  const isControl = (x, y) => page.evaluate(`!!document.elementFromPoint(${x} / devicePixelRatio, ${y} / devicePixelRatio)?.closest('.titlebar button, .titlebar input, .titlebar .no-drag')`);
+  const isControl = (x, y) => page.evaluate(`!!document.elementFromPoint(${x} / devicePixelRatio, ${y} / devicePixelRatio)?.closest('[data-testid="titlebar"] :is(button, input, [class~="no-drag"])')`);
   const ref = manifest.scales[percent];
   const [cx, cy, cw] = rect.client;
   let mismatch = 0;

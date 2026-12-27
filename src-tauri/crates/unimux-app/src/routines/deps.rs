@@ -332,6 +332,9 @@ pub(super) fn follow_cell(ctx: &Arc<AppContext>, team: Arc<AutomationService>, t
 async fn follow_prompt(ctx: &Weak<AppContext>, engine: &RoutineEngine, team: &AutomationService, turn: &CellTurn) -> bool {
     // The run goes away with its routine.
     let Some(taken) = prompt_taken(ctx, team, turn, || engine.has_run(&turn.id)).await else { return false };
+    if let Some(ctx) = ctx.upgrade().filter(|_| taken) {
+        ctx.pauses.works_alone(&turn.cell, &turn.id, team);
+    }
     while !prompt_gone(engine, &turn.id, taken) {
         tokio::time::sleep(START_NOTED).await;
     }

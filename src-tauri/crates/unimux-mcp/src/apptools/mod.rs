@@ -689,6 +689,10 @@ impl AppTools {
         let target = target_of(&state, &cell, def, &call.args);
         call.owed.store(owed, Ordering::SeqCst);
         let is_thread = cell.starts_with(THREAD_ACTOR_PREFIX);
+        // Programs of this computer are left alone during a pause, whoever asks.
+        if gate == Gate::Control && crate::service::model::paused(&state) {
+            return fail(crate::service::PAUSED);
+        }
         if matches!(gate, Gate::Read | Gate::Control) {
             call.cancel = ctx.cancel.clone();
             if is_thread {

@@ -578,8 +578,9 @@ fn every_action_is_held_by_a_pause_or_not() {
         ("workflows", "list status create"),
     ];
     let own = [("waits", "create list close"), ("chat", "show ask")];
+    let control = APP_ACTIONS.iter().filter(|d| d.gate == Gate::Control).map(|d| (d.group, d.action));
     let free = free.iter().chain(&own).flat_map(|(group, actions)| actions.split_whitespace().map(|action| (*group, action)));
-    let mut decided: Vec<(&str, &str)> = free.chain(super::registry::HELD).collect();
+    let mut decided: Vec<(&str, &str)> = free.chain(super::registry::HELD).chain(control).collect();
     let mut all: Vec<(&str, &str)> = APP_ACTIONS.iter().map(|d| (d.group, d.action)).collect();
     decided.sort_unstable();
     all.sort_unstable();

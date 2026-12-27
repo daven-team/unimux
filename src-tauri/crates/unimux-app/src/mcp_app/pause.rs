@@ -73,6 +73,8 @@ struct Book {
     last_turn: u64,
     /// The turns of the threads that work, and whether the user began them.
     turns: HashMap<String, (u64, bool)>,
+    /// The cells that got their prompt from an automation: the turn of it, and the id of the run.
+    alone: HashMap<String, (u64, String)>,
     /// Who is not asked any more in this turn.
     kept: HashMap<String, u64>,
     /// Held while an agent waits for the answer: its other calls wait for the same one.
@@ -104,6 +106,25 @@ impl Pauses {
 
     pub(crate) fn is_by_user(&self, actor: &str) -> bool {
         self.book.lock().turns.get(actor).is_some_and(|(_, by_user)| *by_user)
+    }
+
+    /// The CLI of a cell took the prompt of a run: until its turn ends, or the user writes there, it works for that run.
+    pub fn works_alone(&self, cell: &str, run_id: &str, team: &AutomationService) {
+        // Its turn was over before anybody looked.
+        if team.statuses.get(cell).as_deref() != Some("ready") {
+            self.book.lock().alone.insert(cell.to_string(), (team.statuses.rests(cell), run_id.to_string()));
+        }
+    }
+
+    /// The user sent something to the agent of the cell.
+    pub fn user_wrote(&self, cell: &str) {
+        self.book.lock().alone.remove(cell);
+    }
+
+    /// The run a cell works for now.
+    fn run_in(&self, cell: &str, team: &AutomationService) -> Option<String> {
+        let book = self.book.lock();
+        book.alone.get(cell).filter(|(turn, _)| *turn == team.statuses.rests(cell)).map(|(_, run)| run.clone())
     }
 
     fn keep(&self, actor: &str, turn: Option<u64>) {
@@ -245,8 +266,14 @@ async fn is_users(bridge: &AppBridge, actor: &str) -> bool {
             let by_user = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by_user(actor));
             caller.user_started && !caller.automated || by_user()
         }
-        CallerKind::Cell => model::stand_in(&bridge.state(), actor) != Some(Stand::Started),
+        CallerKind::Cell => {
+            model::stand_in(&bridge.state(), actor) != Some(Stand::Started) && run_in_cell(bridge, actor).is_none()
+        }
     }
+}
+
+fn run_in_cell(bridge: &AppBridge, cell: &str) -> Option<String> {
+    bridge.ctx().ok()?.pauses.run_in(cell, &*bridge.automation()?)
 }
 
 /// Whether a pause does not concern what the agent does now: it works for the user, or in a run that they started themselves
@@ -255,7 +282,11 @@ pub async fn is_attended(bridge: &AppBridge, actor: &str) -> bool {
     if is_users(bridge, actor).await {
         return true;
     }
-    let (Some(thread), Ok(ctx)) = (actor.strip_prefix(THREAD_ACTOR_PREFIX), bridge.ctx()) else { return false };
+    let Ok(ctx) = bridge.ctx() else { return false };
+    let Some(thread) = actor.strip_prefix(THREAD_ACTOR_PREFIX) else {
+        let (Some(run), Some(service)) = (run_in_cell(bridge, actor), ctx.routines.get()) else { return false };
+        return service.engine.is_by_hand(&run) || service.workflows.runner.is_by_hand(&run);
+    };
     let thread = crate::chat_wiring::chat_if_running(&ctx).and_then(|chat| chat.thread(&ThreadId(thread.to_string())));
     let (Some(origin), Some(service)) = (thread.and_then(|thread| thread.automation), ctx.routines.get()) else { return false };
     match origin {

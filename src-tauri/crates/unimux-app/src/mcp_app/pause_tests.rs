@@ -379,6 +379,40 @@ async fn a_cell_that_worked_when_the_pause_began_asks_only_after_its_rest() {
     assert!(!is_paused(&lab));
 }
 
+/// A cell that a routine or a workflow gave its prompt works for that run: the pause holds it and it asks nothing, until its turn
+/// ends or the user writes to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cell_that_works_for_an_automation_is_not_the_users() {
+    let lab = chat_lab(json!({ "agentToolsConfirm": false })).await;
+    let team = crate::commands::automation::create(&lab.ctx);
+    let sent = crate::mcp_app::tests::Sent::default();
+    let events = sent.clone();
+    let emit: Emit = Arc::new(move |event, payload| events.lock().push((event.to_string(), payload)));
+    let bridge = AppBridge::new(&lab.ctx, Some(&team), emit, Arc::new(|_| {}));
+    bridge.window_ready();
+    let tools = Arc::new(AppTools::new(bridge.clone()));
+    let call = |group: &'static str, args: Value| {
+        let (tools, member) = (tools.clone(), Member(Arc::clone(&lab.ctx)));
+        tokio::spawn(async move { tools.call(&member, group, args, &plain_ctx("plain", false)).await })
+    };
+    let note = || json!({ "action": "create", "name": "Shopping", "text": "milk" });
+    pause(&lab, true);
+    team.statuses.set("plain", "working");
+    lab.ctx.pauses.works_alone("plain", "run", &team);
+    assert!(!is_users(&bridge, "plain").await && !is_attended(&bridge, "plain").await);
+    assert_eq!(call("agents", start()).await.unwrap().unwrap_err().describe(), PAUSED);
+    assert_eq!(call("notes", note()).await.unwrap().unwrap_err().describe(), PAUSED);
+    assert!(last(&sent, "mcp:confirm").is_none());
+
+    lab.ctx.pauses.user_wrote("plain");
+    assert!(is_attended(&bridge, "plain").await, "the user writes to it");
+    lab.ctx.pauses.works_alone("plain", "run", &team);
+    team.statuses.set("plain", "ready");
+    assert!(is_attended(&bridge, "plain").await, "its turn is over");
+    lab.ctx.pauses.works_alone("plain", "run", &team);
+    assert!(is_attended(&bridge, "plain").await, "it was over before anybody looked");
+}
+
 /// Making and showing goes on during a pause, without a word about it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_only_makes_or_changes_something_asks_nothing() {
