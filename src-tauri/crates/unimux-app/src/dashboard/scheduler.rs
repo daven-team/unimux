@@ -21,6 +21,7 @@ use unimux_dashboard::scripts::{
     next_run_at, parse_output, path_of,
 };
 use unimux_dashboard::{Actor, Change, Dashboard, Refusal};
+use unimux_mcp::service::model;
 
 use super::consent_flow::{ConsentScript, ConsentSubject};
 use super::{CLOSING, DashboardService, NO_CONSENTS, NO_PROJECT, ScriptVars, card_subject, project_root, spawn};
@@ -101,9 +102,10 @@ impl Drop for Running {
     }
 }
 
-/// `settings.dashboardScriptsPaused`: the user stopped every script.
-pub(super) fn scripts_paused(state: &Value) -> bool {
-    state["settings"]["dashboardScriptsPaused"] == true
+/// The user paused everything: no card refreshes by itself. `settings.dashboardScriptsPaused` was a pause of its own in earlier
+/// builds of 1.3.0. Nothing sets it any more, and the end of the pause takes it away ([`model::end_pause`]).
+pub fn scripts_paused(state: &Value) -> bool {
+    model::paused(state) || state["settings"]["dashboardScriptsPaused"] == true
 }
 
 /// Whether the card found out after its last consent (0 without one) that it needs another one.
@@ -247,18 +249,15 @@ impl DashboardService {
         let Some(service) = self.me.upgrade() else { return failed(RefreshFailKind::Start, CLOSING) };
         let prepare = {
             let (subject, script) = (subject.to_owned(), script.clone());
-            move || match service.all_paused() {
-                true => Err(Blocked::Off),
-                false => service.check(&subject, &script.argv, Some(&script.project_id)),
-            }
+            // What a pause holds waits before its step or is skipped by the timer: a script never fails for it.
+            move || service.check(&subject, &script.argv, Some(&script.project_id))
         };
         match self.scheduler.runner.run_checked(prepare).await {
             Ok(ScriptOutcome { ok, fail, stdout, stderr_tail, .. }) => {
                 let message = Some(stderr_tail.trim().to_owned()).filter(|text| !ok && !text.is_empty());
                 ScriptOutcomeView { ok, fail, stdout, message, at_ms: now_ms() }
             }
-            Err(Blocked::Off) => failed(RefreshFailKind::Start, "paused"),
-            Err(Blocked::Closing) => failed(RefreshFailKind::Start, CLOSING),
+            Err(Blocked::Off | Blocked::Closing) => failed(RefreshFailKind::Start, CLOSING),
             Err(Blocked::Broken(message)) => failed(RefreshFailKind::Start, &message),
             Err(Blocked::NoConsent(script)) => {
                 let changed = self.consents.consents().hash_of(subject).is_some();
@@ -506,10 +505,30 @@ mod tests {
         fn pause_all(&self, paused: bool) {
             let pause = |state: &Value| {
                 let mut next = state.clone();
-                next["settings"] = json!({ "dashboardScriptsPaused": paused });
+                next["automation"]["paused"] = json!(paused);
                 Ok(next)
             };
             self.rig.ctx.state.change(pause, None, false).unwrap();
+        }
+
+        /// The pause that the scripts had of their own in earlier builds.
+        fn old_pause(&self) {
+            let pause = |state: &Value| {
+                let mut next = state.clone();
+                next["settings"]["dashboardScriptsPaused"] = json!(true);
+                Ok(next)
+            };
+            self.rig.ctx.state.change(pause, None, false).unwrap();
+        }
+
+        /// The user presses `Wznów`.
+        fn resume(&self) {
+            let end = |state: &Value| {
+                let mut next = state.clone();
+                model::end_pause(&mut next);
+                Ok(next)
+            };
+            self.rig.ctx.state.change(end, None, false).unwrap();
         }
     }
 
@@ -675,16 +694,23 @@ mod tests {
 
     #[tokio::test]
     async fn global_pause_stops_runs_and_resume_wakes_the_scheduler() {
-        let lab = lab_with(FIVE);
-        lab.grant("card:a");
-        lab.pause_all(true);
-        assert!(!lab.service.refresh_now("a"));
-        // A change of the dashboard wakes nothing either.
-        lab.result(now_ms() - 900_000);
-        assert!(!lab.armed() && lab.idle() && lab.runs() == 0);
-        lab.pause_all(false);
-        wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
-        lab.rig.ctx.saver.stop();
+        for old in [false, true] {
+            let lab = lab_with(FIVE);
+            lab.grant("card:a");
+            if old {
+                lab.old_pause();
+            } else {
+                lab.pause_all(true);
+            }
+            assert!(!lab.service.refresh_now("a"));
+            // A change of the dashboard wakes nothing either.
+            lab.result(now_ms() - 900_000);
+            assert!(!lab.armed() && lab.idle() && lab.runs() == 0);
+            lab.resume();
+            wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
+            assert!(!scripts_paused(&lab.rig.ctx.state.get()));
+            lab.rig.ctx.saver.stop();
+        }
     }
 
     #[tokio::test]
@@ -832,10 +858,10 @@ mod tests {
         let ran = run().await;
         assert_eq!((ran.ok, ran.fail, ran.stdout.trim()), (true, None, r#"{"value":5,"caption":"x"}"#));
 
+        // A pause that comes before a free place does not fail the run: its next step waits, this one began.
         lab.pause_all(true);
-        let paused = run().await;
-        assert_eq!((paused.fail, paused.message.as_deref()), (Some(RefreshFailKind::Start), Some("paused")));
-        assert_eq!((lab.runs(), lab.asked().len()), (1, 1));
+        assert!(run().await.ok);
+        assert_eq!((lab.runs(), lab.asked().len()), (2, 1));
         lab.rig.ctx.saver.stop();
     }
 

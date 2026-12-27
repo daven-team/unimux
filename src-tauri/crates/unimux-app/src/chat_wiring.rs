@@ -68,6 +68,7 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
             let chat = ChatService::new(Arc::new(AppChatDeps::new(ctx)), ctx.data_dir.clone());
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.observe(crate::routines::RunObserver::new(ctx));
+            chat.observe(crate::mcp_app::pause::TurnObserver::new(ctx));
             chat.startup_sweep();
             crate::saved_data::tell_threads(ctx, chat.index_damage());
             register_shutdown(ctx, &chat);

@@ -744,6 +744,17 @@ async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<b
     Ok(matches!(decided, CapDecision::Confirm(_)))
 }
 
+/// The user keeps the pause, so this start does not come to its limits: Activity has it like every refused one.
+pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
+    let agent = arg(call, "agentRef").unwrap_or_default();
+    let (Ok(launch), Some(caller), Ok(Some(project))) =
+        (launch_of(bridge, agent).await, caller_of(bridge, &call.cell).await, project_arg(bridge, call).await)
+    else {
+        return;
+    };
+    log_start(bridge, call, &caller, agent, &project, launch.provider.as_str(), SpawnOutcome::Refused("paused")).await;
+}
+
 async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
     let prompt = arg(call, "prompt").unwrap_or_default();
     if prompt.trim().is_empty() {

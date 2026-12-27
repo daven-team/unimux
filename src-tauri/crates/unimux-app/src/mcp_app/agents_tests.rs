@@ -713,8 +713,7 @@ async fn an_agent_of_a_project_file_has_no_full_access() {
     assert_eq!(error(run(&lab, start_args("project:p:pi")).await), FULL_ACCESS);
 }
 
-/// The pause refuses a start that comes through the tools of an agent too, and that refusal is in Activity; every other
-/// change is stopped before its handler.
+/// The pause holds a start that comes through the tools of an agent too, and that is in Activity.
 #[tokio::test]
 async fn a_paused_start_through_the_tools_is_in_activity() {
     let lab = lab();
@@ -723,16 +722,19 @@ async fn a_paused_start_through_the_tools_is_in_activity() {
     let member = Member(Arc::clone(&lab.ctx));
     let ctx = unimux_mcp::host::plain_ctx("plain", false);
     let before = threads(&lab.bridge, Some("p")).await.len();
-    for args in [start_args("unimux:reviewer"), json!({ "action": "stop", "threadId": CHILD })] {
-        let refused = tools.call(&member, "agents", args, &ctx).await;
-        assert_eq!(error(refused), "Automation is paused by the user.");
-    }
+    // The user keeps the pause.
+    let no = async {
+        let question = sent_event(&lab.sent, "mcp:confirm").await;
+        assert_eq!(question["actionKey"], "Wznowić automatyzacje?");
+        lab.bridge.dialogs.answer_confirm(question["id"].as_str().unwrap(), false);
+    };
+    let (refused, ()) = tokio::join!(tools.call(&member, "agents", start_args("unimux:reviewer"), &ctx), no);
+    assert_eq!(error(refused), crate::mcp_app::pause::KEPT);
     assert_eq!(threads(&lab.bridge, Some("p")).await.len(), before);
     let state = lab.ctx.state.get();
     let events = state["automation"]["events"].as_array().unwrap();
     let refused: Vec<_> = events.iter().filter(|e| e["action"] == "agent_spawn_refused").map(|e| &e["detail"]).collect();
     assert_eq!(refused, ["Builder -> reviewer (depth 1, claude): paused"]);
-    assert!(!events.iter().any(|e| e["detail"].as_str().unwrap().starts_with("agents stop")), "{events:?}");
     assert_eq!(events.len(), 1, "one row for the refused start: {events:?}");
 }
 

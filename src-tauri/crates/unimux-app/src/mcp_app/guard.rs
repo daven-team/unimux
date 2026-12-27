@@ -36,9 +36,9 @@ use unimux_mcp::apptools::registry::{
     SNIPPET_SENDS_ITSELF, SPAWN_OTHER_PROJECT, SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, confirm_on, find, target_of};
-use unimux_mcp::service::model::{Stand, stand_in};
+use unimux_mcp::service::model::{self, Stand, stand_in};
 use unimux_mcp::service::spawn_log::{SpawnOutcome, SpawnRecord, spawned_cells};
-use unimux_mcp::service::{archived_team, restore_refusal, told_to, told_without_role};
+use unimux_mcp::service::{PAUSED, archived_team, restore_refusal, told_to, told_without_role};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 use unimux_state::normalize::remote::normalize_address;
 
@@ -46,6 +46,7 @@ use super::AppBridge;
 use super::activity::record_spawn;
 use super::caller::{Caller, caller_of, cell_name, thread_name, threads};
 use super::git::project_of;
+use super::pause::{self, Needs};
 use super::routines::profile_text;
 use crate::commands::os::language;
 use crate::routines::agreed;
@@ -343,6 +344,12 @@ async fn restore(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         Some(slots) => slots.cells.clone(),
         None => archived_team(&bridge.state(), &call.cell, id),
     };
+    let works = |cell: &Value| {
+        ["role", "startupPrompt"].iter().any(|key| !s(cell, key).is_empty()) || !list(&cell["promptQueue"], "items").is_empty()
+    };
+    if !team.is_empty() || archived_grid(&bridge.state(), id).is_some_and(|(_, grid)| list(grid, "cells").iter().any(works)) {
+        pause::resume(bridge, call, Needs::Start).await?;
+    }
     let state = bridge.state();
     let grid = archived_grid(&state, id).map(|(_, grid)| grid);
     let starting = |cell: &&Value| team.iter().any(|id| id == s(cell, "id"));
@@ -508,6 +515,14 @@ async fn send_question(
 /// `library send`: the text becomes a prompt of an agent, and any agent may have put it into the Library without a question, so
 /// the question shows all of it. What goes out is the text the user saw: the window gets it with the call and sends nothing else.
 /// What nobody knows is refused here, so nothing goes out unasked; anything else wrong with the call is the window's to refuse.
+/// Refuses a `library send` of an item or to a receiver that is not there.
+pub(super) async fn check_send(bridge: &AppBridge, call: &AppCall) -> Result<(), OpError> {
+    match receiver(call) {
+        Some(receiver) => send_question(bridge, call, &receiver).await.map(|_| ()),
+        None => Ok(()),
+    }
+}
+
 async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let Some(receiver) = receiver(call) else { return bridge.window(call).await };
     let (gate, question) = send_question(bridge, call, &receiver).await?;
@@ -516,6 +531,10 @@ async fn library_send(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpErr
     }
     if send_question(bridge, call, &receiver).await.map(|(_, now)| now).as_ref() != Ok(&question) {
         return Err(OpError::message(SEND_CHANGED));
+    }
+    // Paused while the user read the question.
+    if model::paused(&bridge.state()) {
+        return Err(OpError::message(PAUSED));
     }
     let mut agreed = call.clone();
     agreed.args["agreedText"] = json!(question.prompt);
@@ -797,6 +816,13 @@ mod tests {
         );
         lab.bridge.window.answer(&json!({ "id": action["id"], "ok": true, "result": { "queued": true } }));
         assert_eq!(own.await.unwrap(), Ok(json!({ "queued": true })));
+        // Everything was paused while the user read the question: nothing goes out.
+        let late = send(json!({ "itemId": "s1", "cellId": "other" }));
+        let request = nth_confirm(&lab.sent, 3).await;
+        set(&lab.ctx, |st| st["automation"]["paused"] = json!(true));
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), true);
+        assert_eq!(late.await.unwrap(), Err(OpError::message(PAUSED)));
+        set(&lab.ctx, |st| st["automation"]["paused"] = json!(false));
         // Another text, or none, by the time the user said yes: nothing goes out.
         lab.sent.lock().clear();
         for (n, snippets) in [json!([{ "id": "s1", "name": "Review", "text": "Delete it" }]), json!([])].into_iter().enumerate() {
@@ -1108,10 +1134,18 @@ mod tests {
             list(&lab.bridge.state()["automation"], "events").iter().filter(|e| e["action"] == "agent_spawn").cloned().collect();
         assert_eq!(spawns.len(), 1, "{events}");
         assert!(spawns[0]["detail"].as_str().unwrap().ends_with(" (depth 1, claude)"), "{events}");
+        // Its agents would work, so a pause holds it, and says so before the question about them. A plain grid goes on.
+        set(&lab.ctx, |st| st["automation"] = json!({ "paused": true, "events": [] }));
+        let held = restoring("g-team");
+        let request = nth_confirm(&lab.sent, 3).await;
+        assert_eq!(request["actionKey"], "Wznowić automatyzacje?");
+        lab.bridge.dialogs.answer_confirm(request["id"].as_str().unwrap(), false);
+        assert_eq!(held.await.unwrap(), Err(OpError::message(pause::KEPT)));
+        set(&lab.ctx, |st| st["automation"]["paused"] = json!(false));
         // A coordinator restores a team without a question, like its create_grid.
         set(&lab.ctx, |st| st["projects"][0]["tabs"][0]["cells"][0]["role"] = json!("coordinator"));
         assert!(archived_team(&lab.bridge.state(), "plain", "g-team").is_empty());
-        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 3);
+        assert_eq!(lab.sent.lock().iter().filter(|(e, p)| e == "mcp:confirm" && p.get("done").is_none()).count(), 4);
     }
 
     /// Who started an agent is what keeps it from leading a team of its own, and a restored one was started by nobody.

@@ -35,6 +35,8 @@ pub struct Caller {
     pub agent_ref: Option<String>,
     /// The routine that started the thread.
     pub routine: Option<String>,
+    /// A routine or a workflow started the thread.
+    pub automated: bool,
     /// The CLI's own session, when one started.
     pub session_id: Option<String>,
     pub user_started: bool,
@@ -73,6 +75,7 @@ fn cell_caller(state: &Value, cell: &str) -> Option<Caller> {
         permission: level_of_profile(profile).unwrap_or(PermissionLevel::Ask),
         agent_ref: text(c.get("agentRef")),
         routine: None,
+        automated: false,
         session_id: text(c.pointer("/session/id")),
         user_started: true,
         worktree: text(c.pointer("/worktree/path")),
@@ -153,6 +156,7 @@ async fn thread_caller(bridge: &AppBridge, id: &str) -> Option<Caller> {
         provider: Some(t.provider.as_str().to_string()),
         permission: t.permission,
         agent_ref: Some(t.agent_ref),
+        automated: t.automation.is_some(),
         routine: t.automation.and_then(|origin| match origin {
             AutomationOrigin::Routine { routine_id, .. } => Some(routine_id),
             _ => None,

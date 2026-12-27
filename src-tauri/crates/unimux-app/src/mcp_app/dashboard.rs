@@ -16,6 +16,7 @@ use unimux_mcp::apptools::registry::CONFIRM_CARD_REFRESH;
 use unimux_mcp::apptools::{AskedFile, Gate};
 use unimux_mcp::{AppCall, ConfirmText, OpError};
 
+use super::pause::{self, Needs};
 use super::skills::project_arg;
 use super::{AppBridge, not_implemented};
 use crate::dashboard::actor::{Owner, owner_of};
@@ -239,8 +240,9 @@ async fn set_refresh(
         SetRefreshOutcome::Cleared => json!({ "ok": true, "cleared": true }),
         SetRefreshOutcome::Allowed => {
             let first = match &spec {
-                Some(spec) => service.first_run(&id, spec).await,
-                None => None,
+                // The card has its script, whatever becomes of the question.
+                Some(spec) if pause::resume(bridge, call, Needs::Refresh).await.is_ok() => service.first_run(&id, spec).await,
+                _ => None,
             };
             json!({ "ok": true, "consent": "allowed", "firstRun": first_run(first) })
         }
@@ -434,9 +436,11 @@ mod tests {
     use unimux_mcp::AppActions;
     use unimux_mcp::apptools::dashboard_help::{CARDS_HELP, CHARTS_HELP, DASHBOARD_SCRIPTS_HELP};
     use unimux_mcp::apptools::{APP_ACTIONS, ActionDef, THREAD_ACTOR_PREFIX};
+    use unimux_mcp::service::model;
 
     use super::*;
     use crate::context::AppContext;
+    use crate::dashboard::scheduler::scripts_paused;
     use crate::dashboard::tests::{seed_cell_runs, wait_for, watched};
     use crate::mcp_app::tests::{Sent, bridge_over, call, state};
 
@@ -780,7 +784,8 @@ mod tests {
         let overrides = DevOverrides { features: Some("dashboard=on".into()), offscreen: true, ..DevOverrides::default() };
         let (_dir, ctx, _router) = crate::cells::test_ctx_with(overrides, state);
         let os = crate::commands::os::tests::recording(&ctx);
-        let (b, _sent) = bridge_over(&ctx, &[crate::commands::chat::register]);
+        let (b, sent) = bridge_over(&ctx, &[crate::commands::chat::register]);
+        b.window_ready();
         let seen = watched(&ctx);
         seed_card(&ctx, "c", "plain", Some("p"));
         let args = json!({ "action": "setRefresh", "cardId": "c", "argv": ["node", "n.js"], "everySeconds": 900.0 });
@@ -806,6 +811,38 @@ mod tests {
         let asked = || seen.of("dashboard:consent").len();
         assert_eq!(run(&b, args.clone()).await.unwrap()["firstRun"], "ok");
         assert_eq!(asked(), 2);
+        // Everything is paused, also when only the scripts were in an earlier build: the card has its script, and the user is
+        // asked whether it may run now.
+        let hold = |field: &'static str| {
+            let hold = move |state: &Value| {
+                let mut next = state.clone();
+                next[if field == "paused" { "automation" } else { "settings" }][field] = json!(true);
+                Ok(next)
+            };
+            ctx.state.change(hold, None, false).unwrap();
+        };
+        for (nth, (field, allow, first)) in
+            [("dashboardScriptsPaused", true, "ok"), ("paused", true, "ok"), ("paused", false, "not run yet")]
+                .into_iter()
+                .enumerate()
+        {
+            hold(field);
+            let answer = async {
+                let question = crate::mcp_app::db_query::tests::nth_confirm(&sent, nth).await;
+                assert_eq!(question["actionKey"], "Wznowić automatyzacje?");
+                b.dialogs.answer_confirm(question["id"].as_str().unwrap(), allow);
+            };
+            let (set, ()) = tokio::join!(run(&b, args.clone()), answer);
+            assert_eq!(set, Ok(json!({ "ok": true, "consent": "allowed", "firstRun": first })), "{field}");
+            assert_eq!(scripts_paused(&ctx.state.get()), !allow);
+        }
+        assert_eq!(run(&b, args.clone()).await.unwrap()["firstRun"], "not run yet", "asked once");
+        let end = |state: &Value| {
+            let mut next = state.clone();
+            model::end_pause(&mut next);
+            Ok(next)
+        };
+        ctx.state.change(end, None, false).unwrap();
         // A changed one asks, and what it prints is not for the agent.
         std::fs::write(project.path().join("n.js"), "console.log('SECRET'); console.error('SECRET'); process.exit(1)").unwrap();
         let running = tokio::spawn({
