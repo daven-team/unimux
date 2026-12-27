@@ -142,6 +142,8 @@ export interface McApi {
   reportDraft(cellId: string, draft: boolean): void;
   /** 1.3.0: a text was sent to the agent of the cell: the user wrote it and pressed Enter, or (`byUser: false`) unimux did. */
   reportEntered(cellId: string, byUser: boolean): void;
+  /** 1.3.0: the user pressed Esc or Ctrl+C in the terminal of an agent, or stopped the agents of its grid. */
+  reportInterrupted(cellId: string): void;
   /** True while quitting must ask first (an agent is working and the confirmation is on): main then sends 'app:confirm-quit'. */
   setQuitGuard(ask: boolean): void;
   /** The answer to 'app:confirm-quit': 'asking' at once (the dialog is open), then 'quit', 'cancel' or, to a close, 'background'. */

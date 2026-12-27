@@ -999,6 +999,119 @@ async fn a_consent_in_a_cell_ends_with_the_turn_of_the_user() {
     lab.is_quiet(2);
 }
 
+/// What a cell goes on with in the background has nobody who watches it, and neither has its helper.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_that_goes_on_behind_a_turn_of_a_cell_has_no_consent() {
+    let lab = Lab::new(json!({})).await;
+    let turns = Turns(Arc::downgrade(&lab.control));
+    lab.control.entered("plain", true);
+    lab.control.hears(&hook("prompt"));
+    works(&lab.chat, &lab.factory, OF_CELL).await;
+    turns.turn_started(&ThreadId(OF_CELL.into()), TurnOrigin::Agent, "go");
+    lab.cell_asks(0, click(1), true).await.unwrap();
+    lab.call("plain", json!({ "action": "done" })).await.unwrap().unwrap();
+    let helps = lab.call(&thread_key(OF_CELL), click(1));
+    lab.say(true).await;
+    helps.await.unwrap().unwrap();
+    let hangs = lab.call(&thread_key(OF_CELL), click(8));
+    until("it hangs", || lab.tried() == 3).await;
+    lab.control.hears(&hook("stopbg"));
+    lab.refused(hangs).await;
+    assert_eq!(lab.refused(lab.call("plain", click(1))).await, NO_TURN);
+    assert!(lab.refused(lab.call(&thread_key(OF_CELL), click(1))).await.contains("Nobody watches this run"));
+    lab.is_quiet(2);
+    lab.control.entered("plain", true);
+    lab.control.hears(&hook("prompt"));
+    lab.cell_asks(1, click(1), true).await.unwrap();
+}
+
+/// No CLI says that Esc broke its turn off. The key does, and for whoever missed it the next prompt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_of_a_cell_that_is_broken_off_is_over() {
+    let lab = Lab::new(json!({})).await;
+    let is_stopped = || lab.control.control.is_stopped("plain");
+    lab.control.broken_off("plain");
+    assert!(!is_stopped(), "there was nothing to break off");
+    let prompts = || {
+        lab.control.entered("plain", true);
+        lab.control.hears(&hook("prompt"));
+    };
+    prompts();
+    lab.cell_asks(0, click(1), true).await.unwrap();
+    prompts();
+    lab.cell_asks(1, click(1), true).await.unwrap();
+    let hangs = lab.call("plain", click(8));
+    until("it hangs", || lab.tried() == 3).await;
+    lab.control.broken_off("plain");
+    let why = lab.refused(hangs).await;
+    assert!(why.contains("The user stopped the control."), "{why}");
+    assert_eq!(lab.refused(lab.call("plain", click(1))).await, NO_TURN);
+    // What begins by itself afterwards is not the user.
+    lab.control.hears(&hook("prompt"));
+    assert!(is_stopped());
+    prompts();
+    assert!(!is_stopped());
+    lab.cell_asks(2, click(1), false).await.unwrap_err();
+    lab.is_quiet(2);
+}
+
+/// The user answers a question of the CLI, or picks something in a menu: that is no word to its agent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_enter_that_no_prompt_follows_lifts_no_stop() {
+    let lab = Lab::new(json!({})).await;
+    lab.control.entered("plain", true);
+    lab.control.hears(&hook("prompt"));
+    lab.cell_asks(0, click(1), true).await.unwrap();
+    lab.board.press();
+    lab.control.entered("plain", true);
+    assert!(lab.control.control.is_stopped("plain"));
+    assert!(lab.refused(lab.call("plain", click(1))).await.contains("The user stopped the control."));
+    lab.is_quiet(1);
+}
+
+/// The turn that the consent of a helper came from is over at once, also when the next one is there already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_helper_keeps_no_consent_of_the_turn_before() {
+    let lab = Lab::working(json!({})).await;
+    works(&lab.chat, &lab.factory, CHILD).await;
+    works(&lab.chat, &lab.factory, GRANDCHILD).await;
+    let turns = Turns(Arc::downgrade(&lab.control));
+    let mine = ThreadId(MINE.into());
+    let helper = thread_key(GRANDCHILD);
+    turns.turn_started(&ThreadId(CHILD.into()), TurnOrigin::Agent, "go");
+    turns.turn_started(&ThreadId(GRANDCHILD.into()), TurnOrigin::Agent, "go");
+    let end = TurnEnd {
+        thread: lab.chat.thread(&mine).unwrap(),
+        turn_id: unimux_chat::TurnId("t".into()),
+        origin: TurnOrigin::User,
+        status: unimux_chat::TurnStatus::Completed,
+        last_text: None,
+    };
+    let first = lab.call(&helper, click(1));
+    lab.say(true).await;
+    first.await.unwrap().unwrap();
+    lab.call(&helper, click(1)).await.unwrap().unwrap();
+    turns.turn_ended(&end);
+    turns.turn_started(&mine, TurnOrigin::Queue, "it waited");
+    let again = lab.call(&helper, click(1));
+    lab.say(true).await;
+    again.await.unwrap().unwrap();
+    // One that began without a word about the end of the last one.
+    turns.turn_started(&mine, TurnOrigin::User, "go");
+    let again = lab.call(&helper, click(1));
+    lab.say(true).await;
+    again.await.unwrap().unwrap();
+    // What is on its way ends with the stop of the one it works for.
+    let hangs = lab.call(&helper, click(8));
+    until("it hangs", || lab.tried() == 5).await;
+    let stopped = Instant::now();
+    turns.stop_ordered(&mine);
+    lab.refused(hangs).await;
+    assert!(stopped.elapsed() < Duration::from_millis(500), "{:?}", stopped.elapsed());
+    assert!(lab.refused(lab.call(&helper, click(1))).await.contains("The user stopped the control."));
+    lab.is_quiet(4);
+}
+
 /// Codex tells only the end, other CLIs nothing: there the Enter of the user is the beginning, and what unimux sends the end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_the_word_of_a_cli_its_turn_is_what_the_user_sent() {

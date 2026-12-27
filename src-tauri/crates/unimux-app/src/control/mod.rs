@@ -25,6 +25,7 @@ use unimux_agents::hooks::HookSignal;
 use unimux_chat::{AutomationOrigin, ChatService, ChatThread, ThreadId, ThreadObserver, TurnEnd, TurnOrigin};
 use unimux_control::{
     Action, Actor, Ask, Control, ControlError, ControlOptions, ControlState, Outcome, Phase, Picture, Scope, Step, StepKind,
+    Ticket,
 };
 use unimux_core::features::FeatureId;
 use unimux_mcp::approval::{thread_key, thread_of};
@@ -159,6 +160,11 @@ struct Now {
     begins: Vec<(String, String)>,
     /// The chats whose turn runs.
     turns: HashMap<String, Turn>,
+    /// The number of the turn that began last in any chat.
+    last_turn: u64,
+    /// The turns that made the user be there for each agent when it did something last ([`ControlService::watched`]): what it
+    /// was allowed holds as long as every one of them runs.
+    basis: HashMap<String, Basis>,
     /// The chats whose next turn unimux begins by itself.
     alone: HashSet<String>,
     /// What the user had stopped and refused in a chat when they wrote to it last ([`Control::nos`]).
@@ -167,7 +173,24 @@ struct Now {
     runs: HashMap<String, Run>,
 }
 
+/// The turns between an agent and the user, its own first, each by its chat or cell and its number.
+type Basis = Vec<(String, u64)>;
+
 impl Now {
+    /// Whether all of these turns still run.
+    fn runs(&self, basis: &Basis) -> bool {
+        basis.iter().all(|(actor, number)| match thread_of(actor) {
+            Some(_) => self.turns.get(actor).is_some_and(|turn| turn.number == *number),
+            None => self.cells.number(actor) == *number,
+        })
+    }
+
+    /// The agents that work for `actor` in the turn that runs there.
+    fn helpers_of(&self, actor: &str) -> Vec<String> {
+        let leans = |basis: &Basis| basis.iter().skip(1).any(|(at, _)| at == actor);
+        self.basis.iter().filter(|(_, basis)| leans(basis)).map(|(helper, _)| helper.clone()).collect()
+    }
+
     /// See [`Now::written`]. Of a message from before this start nobody knows, and then nothing is stopped yet.
     fn written_to(&self, actor: &str) -> u64 {
         self.written.get(actor).copied().unwrap_or_default()
@@ -339,9 +362,17 @@ impl ControlService {
         match signal {
             HookSignal::Hook { cell, event, .. } if event == "prompt" => {
                 let written = self.now.lock().cells.prompted(cell, now);
-                self.cell_turn(cell, written);
+                // The turn before may have been broken off: of that one nothing holds.
+                self.turn_over(cell);
+                // Only the user takes back a stop or a no, with what they wrote after it.
+                if let Some(written) = written {
+                    self.control.turn_began(cell, written);
+                }
             }
-            HookSignal::Hook { cell, event, .. } if event == "stop" || event == "fail" => self.cell_rests(cell, true),
+            // What goes on in the background after it (`stopbg`) has nobody who watches it.
+            HookSignal::Hook { cell, event, .. } if matches!(event.as_str(), "stop" | "stopbg" | "fail") => {
+                self.cell_rests(cell, true);
+            }
             HookSignal::Codex { cell, .. } => self.cell_rests(cell, false),
             HookSignal::CliExit { cell, .. } => self.cell_over(cell),
             _ => {}
@@ -353,37 +384,40 @@ impl ControlService {
         if is_users {
             let nos = self.control.nos(cell);
             let written = self.now.lock().cells.entered(cell, nos, Instant::now());
-            if written.is_some() {
-                self.cell_turn(cell, written);
+            if let Some(written) = written {
+                self.control.turn_began(cell, written);
             }
-        } else {
-            self.now.lock().cells.delivered(cell);
-            self.cell_turn(cell, None);
+            return;
+        }
+        let is_users = {
+            let mut now = self.now.lock();
+            now.cells.delivered(cell);
+            now.cells.turn(cell) == Some(true)
+        };
+        if !is_users {
+            self.turn_over(cell);
         }
     }
 
-    /// Only the user takes back a stop or a no, with what they wrote after it, and what they allowed is for their own turns.
-    /// `written`: [`Control::nos`] when they wrote what begins this turn; `None`: nobody did.
-    fn cell_turn(&self, cell: &str, written: Option<u64>) {
-        if let Some(written) = written {
-            self.control.turn_began(cell, written);
-        } else if self.now.lock().cells.turn(cell) != Some(true) {
-            self.control.withdraw(cell);
+    /// The user pressed Esc or Ctrl+C in the terminal of a cell, or stopped the agents of a grid: the same as the stop of a chat.
+    /// Where it only closed a menu, the next word of the user makes up for it.
+    pub fn broken_off(&self, cell: &str) {
+        if self.now.lock().cells.broken_off(cell) {
+            self.control.stop_actor(cell);
+            self.helpers_rest(cell);
         }
     }
 
     /// The CLI says that its turn is over, and `all` that it tells every prompt too.
     fn cell_rests(&self, cell: &str, all: bool) {
         self.now.lock().cells.ended(cell, all, Instant::now());
-        self.control.withdraw(cell);
-        self.look_after_helpers();
+        self.turn_over(cell);
     }
 
     /// The CLI of a cell ended, or the cell is closed: what the user stopped stays stopped until they write.
     fn cell_over(&self, cell: &str) {
         self.now.lock().cells.gone(cell);
-        self.control.withdraw(cell);
-        self.look_after_helpers();
+        self.turn_over(cell);
     }
 
     /// What the window of a cell sees. Work after rest is no word of the user: a CLI goes on by itself too.
@@ -403,19 +437,13 @@ impl ControlService {
         cancel: &CancellationToken,
     ) -> Result<Outcome, Refused> {
         let is_paused = || self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()));
-        // Before anything is looked at: a turn that ends from here on takes the call with it.
-        let ticket = self.control.ticket(&actor.id);
         if is_paused() {
             return Err(Refused::Paused { was_sent: false });
         }
-        let may = |attended: bool| match self.watched(&actor.id) {
-            _ if !attended => Err(Refused::Control(ControlError::Unattended)),
-            Watched::Yes => Ok(()),
-            Watched::No => Err(Refused::Control(ControlError::Unattended)),
-            Watched::Stopped => Err(Refused::Control(ControlError::Stopped)),
-            Watched::NoTurn => Err(Refused::NoTurn),
-        };
-        may(actor.attended)?;
+        if !actor.attended {
+            return Err(Refused::Control(ControlError::Unattended));
+        }
+        let (basis, ticket) = self.stand(&actor.id)?;
         let lost_pills = self.lost_pills.load(SeqCst);
         let busy = match action.target() {
             Some(_) if cfg!(windows) => {
@@ -425,7 +453,9 @@ impl ControlService {
                 let busy = self.hold(&actor.id).ok_or(Refused::NoKey)?;
                 self.wait_for_pill(actor, cancel).await?;
                 // That took a while.
-                may(true)?;
+                if !self.now.lock().runs(&basis) {
+                    return Err(Refused::NoTurn);
+                }
                 Some(busy)
             }
             _ => None,
@@ -447,9 +477,34 @@ impl ControlService {
         })
     }
 
-    /// Whether the user is there for what `actor` does now. A helper has the turn of the agent that made it, up to the one the
-    /// user talks to; nobody is there for a routine, a workflow, or an agent whose maker is gone.
+    /// What a call of `actor` stands on: the turns that make the user be there, and its ticket. What was allowed in other turns
+    /// is gone, and a turn that ends from here on takes the call with it.
+    fn stand(&self, actor: &str) -> Result<(Basis, Ticket), Refused> {
+        let mut basis = Basis::new();
+        match self.watched_by(actor, &mut basis) {
+            Watched::Yes => {}
+            Watched::No => return Err(Refused::Control(ControlError::Unattended)),
+            Watched::Stopped => return Err(Refused::Control(ControlError::Stopped)),
+            Watched::NoTurn => return Err(Refused::NoTurn),
+        }
+        let before = self.now.lock().basis.insert(actor.to_string(), basis.clone());
+        if before.is_some_and(|before| before != basis) {
+            self.control.withdraw(actor);
+        }
+        let ticket = self.control.ticket(actor);
+        // Whatever of them ended before the ticket is seen here, and everything later voids it.
+        if self.now.lock().runs(&basis) { Ok((basis, ticket)) } else { Err(Refused::NoTurn) }
+    }
+
+    #[cfg(test)]
     fn watched(&self, actor: &str) -> Watched {
+        self.watched_by(actor, &mut Basis::new())
+    }
+
+    /// Whether the user is there for what `actor` does now. A helper has the turn of the agent that made it, up to the one the
+    /// user talks to; nobody is there for a routine, a workflow, or an agent whose maker is gone. `basis` gets the turns that
+    /// make it so.
+    fn watched_by(&self, actor: &str, basis: &mut Basis) -> Watched {
         let Some(ctx) = self.ctx.upgrade() else { return Watched::No };
         let (mut at, mut seen, mut is_there) = (actor.to_string(), HashSet::new(), false);
         while seen.len() < MAX_CHAIN && seen.insert(at.clone()) {
@@ -458,7 +513,13 @@ impl ControlService {
                 return Watched::Stopped;
             }
             let Some(thread) = thread_of(&at) else {
-                let turn = self.now.lock().cells.turn(&at);
+                let (turn, number) = {
+                    let now = self.now.lock();
+                    (now.cells.turn(&at), now.cells.number(&at))
+                };
+                if !is_there {
+                    basis.push((at.clone(), number));
+                }
                 return match turn {
                     _ if model::find(&ctx.state.get(), &at).is_none() => Watched::No,
                     _ if is_there => Watched::Yes,
@@ -474,6 +535,9 @@ impl ControlService {
                 return Watched::No;
             }
             let turn = self.now.lock().turns.get(&at).copied();
+            if let Some(turn) = turn.filter(|_| !is_there) {
+                basis.push((at.clone(), turn.number));
+            }
             is_there |= turn.is_some_and(|turn| turn.is_users);
             if !is_there {
                 match turn.map(|turn| turn.origin) {
@@ -496,22 +560,17 @@ impl ControlService {
         Watched::No
     }
 
-    /// A turn ended: the helpers of its agent that go on have nobody any more.
-    fn look_after_helpers(&self) {
-        let of_others = |now: &Now| -> Vec<String> {
-            let turns = now.turns.iter().filter(|(_, turn)| !turn.is_users);
-            turns.map(|(actor, _)| actor.clone()).collect()
-        };
-        if of_others(&self.now.lock()).is_empty() {
-            return;
-        }
-        let me = self.me.clone();
-        // Not on the task of the chat that ended.
-        tauri::async_runtime::spawn_blocking(move || {
-            let Some(me) = me.upgrade() else { return };
-            let helpers = of_others(&me.now.lock());
-            helpers.iter().filter(|helper| me.watched(helper) != Watched::Yes).for_each(|helper| me.control.withdraw(helper));
-        });
+    /// The turn of `actor` is over, also when the next one began already: what the user allowed in it is gone, for the agent and
+    /// for the ones that work for it.
+    fn turn_over(&self, actor: &str) {
+        self.control.withdraw(actor);
+        self.helpers_rest(actor);
+    }
+
+    /// The agents that work for `actor` have nobody any more.
+    fn helpers_rest(&self, actor: &str) {
+        let helpers = self.now.lock().helpers_of(actor);
+        helpers.iter().for_each(|helper| self.control.withdraw(helper));
     }
 
     // ---- the pill ----
@@ -802,6 +861,8 @@ impl ControlService {
             let mut now = self.now.lock();
             now.written.remove(actor);
             now.alone.remove(actor);
+            now.basis.remove(actor);
+            now.cells.forget(actor);
         }
         self.control.closed(actor);
     }
@@ -809,8 +870,7 @@ impl ControlService {
     /// The session of a chat ended, or it is archived: nothing that runs of it counts. What the user stopped stays stopped.
     pub fn chat_rests(&self, actor: &str) {
         self.now.lock().turns.remove(actor);
-        self.control.withdraw(actor);
-        self.look_after_helpers();
+        self.turn_over(actor);
     }
 
     /// Hears the turns of the chats.
@@ -893,13 +953,15 @@ impl ThreadObserver for Turns {
         let written = {
             let mut now = me.now.lock();
             let is_users = !now.alone.remove(&actor) && matches!(origin, TurnOrigin::User | TurnOrigin::Queue);
-            now.turns.insert(actor.clone(), Turn { origin, is_users });
+            now.last_turn += 1;
+            let number = now.last_turn;
+            now.turns.insert(actor.clone(), Turn { origin, is_users, number });
             is_users.then(|| now.written_to(&actor))
         };
-        // Only the user takes back a stop or a no, and what they allowed is for their own turns.
-        match written {
-            Some(written) => me.control.turn_began(&actor, written),
-            None => me.control.withdraw(&actor),
+        // Only the user takes back a stop or a no, and what they allowed is for the one turn.
+        me.turn_over(&actor);
+        if let Some(written) = written {
+            me.control.turn_began(&actor, written);
         }
     }
 
@@ -930,13 +992,15 @@ impl ThreadObserver for Turns {
         let actor = thread_key(&end.thread.id.0);
         me.now.lock().turns.remove(&actor);
         me.control.turn_ended(&actor);
-        me.look_after_helpers();
+        me.helpers_rest(&actor);
     }
 
     /// The provider may take its time to end the turn; what the agent does with a program ends now.
     fn stop_ordered(&self, thread: &ThreadId) {
         if let Some(me) = self.0.upgrade() {
-            me.control.stop_actor(&thread_key(&thread.0));
+            let actor = thread_key(&thread.0);
+            me.control.stop_actor(&actor);
+            me.helpers_rest(&actor);
         }
     }
 

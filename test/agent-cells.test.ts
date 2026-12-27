@@ -13,6 +13,7 @@ const launchSpec = vi.fn<(agentRef: string, projectId: string) => Promise<object
 const cellSignals = vi.fn<(cellId: string) => Promise<object | null>>();
 const reportDraft = vi.fn();
 const reportEntered = vi.fn();
+const reportInterrupted = vi.fn();
 const list = vi.fn<(projectId: string) => Promise<AgentEntry[]>>();
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
@@ -24,7 +25,7 @@ const PROFILES: Profile[] = [{ ...DEFAULT_PROFILES[0], id: 'claude-review' }, ..
 
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, spawnCell, cellSignals, reportDraft, reportEntered, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
+    platform: 'win32', on: () => () => undefined, spawnCell, cellSignals, reportDraft, reportEntered, reportInterrupted, killCell: () => undefined, applyStateEdit: () => new Promise(() => undefined),
     catalog: { launchSpec, list },
   };
   vi.stubGlobal('mc', new Proxy(mc, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
@@ -226,6 +227,54 @@ describe('a cell whose terminal this window takes over', () => {
     type('\r');
     expect(reportEntered).toHaveBeenLastCalledWith('own', true);
     expect(reportEntered).toHaveBeenCalledTimes(4);
+  });
+
+  it('an answer to the CLI and a text that is gone again are no word to the agent', async () => {
+    seed({ id: 'menu', profileId: 'claude' });
+    cellSignals.mockResolvedValue(null);
+    await act(async () => { actions.ensureStarted('menu'); });
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    const type = (...keys: string[]) => keys.forEach((key) => (terminals as any).entries.get('menu').term.input(key, true));
+    reportEntered.mockClear();
+    // Of a CLI that says nothing a digit is an answer.
+    type('1', '\r');
+    for (const gone of [['a', 'b', '\x7f', '\x7f'], ['a', 'b', '\x1b'], ['a', 'b', '\x03'], ['a', 'b', '\x15'], ['\x1b[200~ab\x1b[201~', '\x17'], ['\x7f', '\x7f', 'a', 'b', '\x7f\x7f']]) type(...gone, '\r');
+    expect(reportEntered).not.toHaveBeenCalled();
+    type('a', 'b', 'c', '\x7f', '\r');
+    expect(reportEntered).toHaveBeenCalledTimes(1);
+    // What answers a question of the CLI, however long it is.
+    terminals.hook('menu', 'prompt');
+    terminals.hook('menu', 'notify', { kind: 'question', immediate: true });
+    type('2', 'b', 'l', 'u', 'e', '\r');
+    expect(reportEntered).toHaveBeenCalledTimes(1);
+    terminals.hook('menu', 'notify', { kind: 'question', immediate: true });
+    type('2');
+    terminals.hook('menu', 'stop');
+    type('g', 'o', '\r');
+    expect(reportEntered).toHaveBeenCalledTimes(2);
+    // After Esc at a question they write to the agent again.
+    terminals.hook('menu', 'notify', { kind: 'question', immediate: true });
+    type('\x1b', 'g', 'o', '\r');
+    expect(reportEntered).toHaveBeenCalledTimes(3);
+  });
+
+  it('tells of every key that breaks a turn off', async () => {
+    seed({ id: 'broken', profileId: 'claude' });
+    cellSignals.mockResolvedValue(null);
+    await act(async () => { actions.ensureStarted('broken'); });
+    const { terminals } = await import(/* @vite-ignore */ `${base}terminals/TerminalManager`);
+    const { term } = (terminals as any).entries.get('broken');
+    reportInterrupted.mockClear();
+    term.input('\x1b[A', true);
+    term.input('x', true);
+    expect(reportInterrupted).not.toHaveBeenCalled();
+    term.input('\x1b', true);
+    term.input('\x03', true);
+    expect(reportInterrupted.mock.calls).toEqual([['broken'], ['broken']]);
+    // The button for all agents of a grid presses the same key.
+    store.setUi({ statuses: { broken: 'working' } });
+    (await import(/* @vite-ignore */ `${base}gridActions`)).interruptGridAgents('p', 't');
+    expect(reportInterrupted).toHaveBeenCalledTimes(3);
   });
 });
 
