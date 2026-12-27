@@ -182,7 +182,7 @@ fn is_control(server: Option<&str>, name: &str, input: &str) -> bool {
     }
     let name = of_unimux.unwrap_or(name);
     if name != MORE {
-        return name == TOOL;
+        return is_tool(name);
     }
     let Some(leaves) = leaves(input) else { return true };
     let mut names = leaves.iter().filter(|leaf| leaf.keys == ["name"]).peekable();
@@ -190,10 +190,15 @@ fn is_control(server: Option<&str>, name: &str, input: &str) -> bool {
         || names.any(|leaf| {
             let said = &input[leaf.at.clone()];
             match leaf.is_whole {
-                true => unescaped(said) == TOOL,
-                false => TOOL.starts_with(said.trim_end_matches("...").trim_end_matches('\u{2026}')),
+                true => is_tool(&unescaped(said)),
+                false => TOOL.starts_with(said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start()),
             }
         })
+}
+
+/// Another spelling of the name is refused (`unimux-mcp/src/computer.rs`), and what the agent wrote with it is no less secret.
+fn is_tool(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case(TOOL)
 }
 
 /// The inside of a JSON text, which may end anywhere, as a text.
@@ -215,20 +220,39 @@ fn escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
-/// Whether what stands under these keys may be a typed text. Some agents give the arguments as one text, with all that is in it.
-fn is_typed(keys: &[String], is_text: bool) -> bool {
-    keys.iter().any(|key| key == "text") || is_text && keys.last().is_some_and(|key| key == "arguments")
+/// What a call says of itself in one word, and with a number or a yes. Every other value may be a text of the user: what is typed,
+/// looked for or waited for, and what a later version or a mistake of the agent calls by another name.
+const WORDS: [&str; 4] = ["action", "name", "program", "direction"];
+const COUNTS: [&str; 11] =
+    ["window", "element", "page", "pages", "x", "y", "width", "height", "seconds", "double", "replace"];
+/// Longer is no word of a call, and no number of a window.
+const LONGEST_WORD: usize = 80;
+
+/// Whether what stands under these keys is kept. Some agents give the arguments as one text, with all that is in it.
+fn is_plain(keys: &[String], is_text: bool, said: &str) -> bool {
+    let key = match keys {
+        [key] => key,
+        [outer, key] if outer == "arguments" && key != "name" => key,
+        _ => return false,
+    };
+    match is_text {
+        true => WORDS.contains(&key.as_str()) && said.chars().count() <= LONGEST_WORD,
+        false => COUNTS.contains(&key.as_str()) && (matches!(said, "true" | "false" | "null") || said.len() <= 5),
+    }
+}
+
+/// Only the dots of a cut: nothing was there.
+fn is_dots(leaf: &Leaf, input: &str) -> bool {
+    !leaf.is_whole && cut(input, leaf.at.start)
 }
 
 fn without_text(input: &str) -> String {
-    let Some(leaves) = leaves(input) else {
-        // Nobody can tell what is in it. What stands before the arguments says what was called.
-        let end = [r#""arguments""#, r#""text""#].into_iter().filter_map(|key| input.find(key)).min().unwrap_or(0);
-        return format!("{}{MASK}", &input[..end]);
-    };
+    // Nobody can tell what is in one that is no JSON.
+    let Some(leaves) = leaves(input) else { return MASK.into() };
     let mut out = String::with_capacity(input.len());
     let mut last = 0;
-    for leaf in leaves.iter().filter(|leaf| is_typed(&leaf.keys, leaf.is_text) && !leaf.at.is_empty()) {
+    let is_kept = |leaf: &Leaf| is_plain(&leaf.keys, leaf.is_text, &input[leaf.at.clone()]) || is_dots(leaf, input);
+    for leaf in leaves.iter().filter(|leaf| !leaf.at.is_empty() && !is_kept(leaf)) {
         out.push_str(&input[last..leaf.at.start]);
         out.push_str(&if leaf.is_text { MASK.to_string() } else { json!(MASK).to_string() });
         last = leaf.at.end;
@@ -247,9 +271,17 @@ fn hide_text(value: &mut Value, keys: &mut Vec<String>) {
                 keys.pop();
             }
         }
-        Value::Array(all) => all.iter_mut().for_each(|value| hide_text(value, keys)),
-        value if is_typed(keys, value.is_string()) => *value = Value::from(MASK),
-        _ => {}
+        Value::Array(all) => {
+            keys.push(String::new());
+            all.iter_mut().for_each(|value| hide_text(value, keys));
+            keys.pop();
+        }
+        value => {
+            let said = value.as_str().map_or_else(|| value.to_string(), str::to_string);
+            if !is_plain(keys, value.is_string(), &said) {
+                *value = Value::from(MASK);
+            }
+        }
     }
 }
 
@@ -328,12 +360,23 @@ pub(crate) fn restore(events: &mut [PersistedEvent], open: &[ApprovalRequest]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::event::ChatItem;
     use crate::ids::{ItemId, TurnId};
 
     const SECRET: &str = "DB_PASS=Zima2026!";
+
+    /// A call whose arguments come first and are longer than any provider map keeps.
+    pub(crate) fn long_call(tool: &str) -> Value {
+        json!({ "action": "call", "arguments": { "text": "buy milk ".repeat(800) }, "name": tool })
+    }
+
+    /// What a provider map made of [`long_call`] still says which tool it was.
+    pub(crate) fn names_its_tool(body: &ItemBody, tool: &str) {
+        let ItemBody::ToolCall { input_summary, .. } = body else { panic!("{body:?}") };
+        assert!(input_summary.len() < 3000 && input_summary.starts_with(&format!(r#"{{"name":"{tool}""#)), "{input_summary}");
+    }
 
     /// What `hide` makes of the arguments and the answer of a call.
     fn hidden_of(server: Option<&str>, name: &str, input: &str, result: Option<&str>) -> (String, Option<String>) {
@@ -406,6 +449,47 @@ mod tests {
         let theirs = args.to_string();
         for (server, name) in [(Some("desk"), "computer"), (None, "computer"), (None, "mcp__desk__computer")] {
             assert_eq!(hidden_of(server, name, &theirs, None).0, theirs, "{server:?} {name}");
+        }
+    }
+
+    /// What the agent looks for or waits for is a code as well, and so may be what a later version calls by another name.
+    #[test]
+    fn a_call_keeps_only_what_can_be_no_text_of_the_user() {
+        use crate::event::ApprovalKind;
+        let calls = [
+            json!({ "action": "look", "program": "Bank", "find": "493817" }),
+            json!({ "action": "wait", "window": 1, "text": "493817", "seconds": 5 }),
+            json!({ "action": "look", "window": 1, "page": 2, "later": "493817" }),
+            json!({ "action": "look", "window": 493_817, "find": { "a": ["493817"] } }),
+            json!({ "action": ["493817"], "direction": { "program": "493817" }, "name": "493817" }),
+        ];
+        for args in calls {
+            let call = json!({ "action": "call", "name": "computer", "arguments": args });
+            let whole = call.to_string();
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let (input, _) = hidden("unimux_more", &format!("{}...", &whole[..end]), None);
+                assert!(!input.contains("4938"), "{input}");
+            }
+            let input = hidden("unimux_more", &whole, None).0;
+            assert!(input.starts_with(r#"{"action":"call","name":"computer","arguments":{"action":"#), "{input}");
+            for key in ["program", "window", "page", "seconds"] {
+                if args["window"] != 493_817 && args.get(key).is_some() {
+                    assert!(input.contains(&format!("\"{key}\":{}", args[key])), "{key}: {input}");
+                }
+            }
+            // Alone, as a provider that lists the tool calls it, and in the question of a provider.
+            assert!(!hidden("computer", &args.to_string(), None).0.contains(r#""later":"4938"#));
+            let request = ApprovalRequest {
+                request_id: crate::ids::RequestId("r".into()),
+                kind: ApprovalKind::Tool,
+                summary: "unimux_more".into(),
+                details: json!({ "tool": "mcp__unimux__unimux_more", "input": call }),
+                options: Vec::new(),
+                questions: None,
+                app: None,
+            };
+            let log = serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+            assert!(!log.contains("4938") && log.contains("computer"), "{log}");
         }
     }
 

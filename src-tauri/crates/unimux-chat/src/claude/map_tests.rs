@@ -941,3 +941,12 @@ fn a_call_that_asks_the_user_has_all_its_questions_and_no_choices() {
     assert!(long.len() < 3_000 && read(&long).iter().all(|text| text.ends_with("...")));
     assert_eq!(summary_of(json!({ "questions": "none" })), r#"{"questions":"none"}"#);
 }
+
+#[test]
+fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+    for tool in ["notes", "computer"] {
+        let ev = mapper().on_line(&assistant_tool_use("t", "mcp__unimux__unimux_more", crate::typed::tests::long_call(tool)));
+        let ThreadEvent::ItemStarted { item } = &ev[0] else { panic!("{ev:?}") };
+        crate::typed::tests::names_its_tool(&item.body, tool);
+    }
+}

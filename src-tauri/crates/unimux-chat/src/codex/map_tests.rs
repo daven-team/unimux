@@ -708,3 +708,13 @@ fn retries_and_compaction_show_as_an_activity() {
     assert_eq!(m.on_notification("item/completed", &item), [ThreadEvent::Activity { activity: Activity::None }]);
     assert!(m.unknown_counts().is_empty());
 }
+
+#[test]
+fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+    for tool in ["notes", "computer"] {
+        let call = json!({ "type": "mcpToolCall", "id": "m", "server": "unimux", "tool": "unimux_more", "status": "inProgress",
+            "arguments": crate::typed::tests::long_call(tool) });
+        let item = only_item(mapper().on_notification("item/started", &started(call)));
+        crate::typed::tests::names_its_tool(&item.body, tool);
+    }
+}

@@ -690,12 +690,13 @@ mod tests {
         h.settle_for(Duration::from_secs(40)).await;
         assert_eq!((seen.starts.lock().len(), seen.alone.lock().clone()), (2, vec![1]));
 
-        // The user sends the message of an agent, at rest and while the session starts.
-        for is_starting in [false, true] {
+        // The user sends the message of an agent: at rest, while the session starts and while a turn stops.
+        for when in ["rest", "start", "stop"] {
             let h = harness(AdapterCaps::all());
-            if is_starting {
+            if when == "start" {
                 h.factory.delay_start(Duration::from_secs(60));
             }
+            h.factory.delay_stop(Duration::from_secs(if when == "stop" { 5 } else { 0 }));
             h.factory.push_turn(vec![ScriptStep::Hold]);
             let t = h.started_thread().await.id;
             let seen = Arc::new(Recorder::default());
@@ -704,16 +705,28 @@ mod tests {
             h.settle_for(Duration::from_secs(1)).await;
             h.svc.send_for_agent(&t, input("agent"), None).await.unwrap();
             h.settle_for(Duration::from_secs(1)).await;
-            if !is_starting {
-                h.svc.stop_turn(&t).await.unwrap();
-                h.settle().await;
+            let id = queued_id(&h, &t, "agent");
+            match when {
+                "rest" => {
+                    h.svc.stop_turn(&t).await.unwrap();
+                    h.settle().await;
+                    h.svc.send_queued(&t, id).await.unwrap();
+                }
+                "start" => h.svc.send_queued(&t, id).await.unwrap(),
+                _ => {
+                    let sends = async {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        h.svc.send_queued(&t, id).await
+                    };
+                    let (stopped, sent) = tokio::join!(h.svc.stop_turn(&t), sends);
+                    (stopped.unwrap(), sent.unwrap());
+                }
             }
-            h.svc.send_queued(&t, queued_id(&h, &t, "agent")).await.unwrap();
             h.settle_for(Duration::from_secs(90)).await;
             h.factory.release_hold(TurnStatus::Completed);
             h.settle_for(Duration::from_secs(5)).await;
-            assert!(seen.starts.lock().iter().any(|(_, text)| text == "agent"), "{is_starting}");
-            assert!(seen.alone.lock().is_empty(), "{is_starting}");
+            assert!(seen.starts.lock().iter().any(|(_, text)| text == "agent"), "{when}");
+            assert!(seen.alone.lock().is_empty(), "{when}");
         }
     }
 

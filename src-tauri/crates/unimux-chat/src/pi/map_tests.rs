@@ -408,3 +408,17 @@ fn retries_and_compaction_show_as_an_activity() {
     assert_eq!(feed(&mut m, &events), expected);
     assert!(m.unknown_counts().is_empty());
 }
+
+#[test]
+fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+    for tool in ["notes", "computer"] {
+        let args = crate::typed::tests::long_call(tool);
+        let call = json!({ "type": "tool_execution_start", "toolCallId": "t", "toolName": "unimux_more", "args": args });
+        let events = feed(&mut mapper(Path::new("/p")), &[call]);
+        let item = events.iter().find_map(|event| match event {
+            ThreadEvent::ItemStarted { item } => Some(item),
+            _ => None,
+        });
+        crate::typed::tests::names_its_tool(&item.unwrap().body, tool);
+    }
+}

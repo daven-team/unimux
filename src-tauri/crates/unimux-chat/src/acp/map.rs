@@ -800,6 +800,16 @@ mod tests {
     }
 
     #[test]
+    fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+        for tool in ["notes", "computer"] {
+            let mut frame = call("c", "completed", json!([]));
+            (frame["title"], frame["rawInput"]) = (json!("unimux_more"), crate::typed::tests::long_call(tool));
+            let (body, _) = found_in(&mut AcpMapper::new(), frame).remove(0);
+            crate::typed::tests::names_its_tool(&body, tool);
+        }
+    }
+
+    #[test]
     fn the_pictures_of_a_call_come_when_it_ends() {
         let block = |content: Value| json!({ "type": "content", "content": content });
         let blob = json!({ "type": "resource", "resource": { "uri": "file:///p/chart.png", "blob": encoded(&png()) } });
