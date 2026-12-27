@@ -24,7 +24,7 @@ describe('testid helpers', () => {
   });
   it('reads rendered ids and id prefixes', () => {
     const r = renderedTestIds(['test/fixtures/testids-sample.tsx']);
-    expect([...r.exact].sort()).toEqual(['after-brace', 'chain-a', 'chain-c', 'confirm-ok', 'fallback', 'menu-item-own', 'or-default', 'toast']);
+    expect([...r.exact].sort()).toEqual(['after-brace', 'chain-a', 'chain-c', 'confirm-ok', 'fallback', 'menu-item-own', 'or-default', 'page-pause-all', 'page-paused', 'page-resume', 'toast']);
     expect([...r.prefixes].sort()).toEqual(['brace-{\'', 'cell-head-', 'chain-b-', 'menu-dyn-', 'nested-', 'quote-', 'rail-tile-']);
   });
 });
