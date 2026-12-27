@@ -1,5 +1,5 @@
-//! Report and cost queries over the usage ledger: the serde mirrors of contract 7.4 and the SQL behind `ledger:report`
-//! and `ledger:costs`.
+//! Report and cost queries over the usage ledger: the serde mirrors of contract 7.4 and what is behind `ledger:report`
+//! (the sums per day of `day_sums`) and `ledger:costs` (SQL).
 //!
 //! Definitions:
 //! - record cost = `reported_cost_usd`, else `est_cost_usd`; a sum of costs is `None` when no record in it has one.
@@ -15,17 +15,19 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::types::Value;
 use rusqlite::{Connection, Row, params_from_iter};
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::TokenCounts;
 
+use crate::day_sums::DaySum;
 use crate::days;
 use crate::ledger::{Ledger, LedgerError};
 use crate::pricing::PriceTable;
 
 /// Periods the report accepts; any other value becomes `DEFAULT_DAYS`.
 pub const REPORT_DAYS: [u32; 3] = [7, 30, 90];
+/// The longest of them.
+const MAX_DAYS: u32 = 90;
 pub const DEFAULT_DAYS: u32 = 30;
 /// Periods longer than this are bucketed by week.
 pub const WEEKLY_ABOVE_DAYS: u32 = 45;
@@ -148,7 +150,6 @@ pub struct UsageReport {
     pub by_project: Vec<BreakdownRow>,
     pub by_agent: Vec<BreakdownRow>,
     pub by_account: Vec<BreakdownRow>,
-    pub by_role: Vec<BreakdownRow>,
     pub missing_usage: Vec<MissingUsage>,
     pub unpriced: Vec<UnpricedRow>,
     /// Providers with a counted plan of an unknown price: paid, saved and value per dollar leave them out. Filled by the
@@ -188,7 +189,7 @@ const INPUT_ALL: &str = "(COALESCE(r.input_cached, 0) + COALESCE(r.input_uncache
 /// Largest number of ids bound in one `IN (...)`.
 const IN_CHUNK: usize = 500;
 
-/// The four aggregate columns every query reads: usd, processed tokens, cached reads, all input.
+/// The four aggregate columns of `ledger:costs`: usd, processed tokens, cached reads, all input.
 fn agg_columns() -> String {
     format!("SUM({COST}), SUM({PROCESSED}), SUM(COALESCE(r.input_cached, 0)), SUM({INPUT_ALL})")
 }
@@ -228,34 +229,34 @@ impl Agg {
         })
     }
 
+    fn add(&mut self, sum: &DaySum) {
+        self.usd = add_usd(self.usd, sum.usd);
+        self.tokens += sum.tokens;
+        self.cached += sum.cached;
+        self.input_all += sum.input_all;
+    }
+
     fn hit_rate(&self) -> Option<f64> {
         hit_rate(self.cached, self.input_all)
     }
 }
 
-/// The `WHERE` part shared by the report queries (records aliased `r`) and its bound values.
-struct Filter {
-    sql: String,
-    args: Vec<Value>,
+/// What a report counts: the chosen providers (none chosen: all), project and agent.
+struct Filter<'a> {
+    providers: Option<&'a [String]>,
+    project_id: Option<&'a str>,
+    agent_ref: Option<&'a str>,
 }
 
-impl Filter {
-    fn new(from: &str, to: &str, providers: Option<&[String]>, project_id: Option<&str>, agent_ref: Option<&str>) -> Filter {
-        let mut sql = "r.day >= ? AND r.day <= ?".to_string();
-        let mut args = vec![Value::Text(from.to_string()), Value::Text(to.to_string())];
-        if let Some(list) = providers.filter(|l| !l.is_empty()) {
-            sql.push_str(&format!(" AND r.provider IN ({})", vec!["?"; list.len()].join(", ")));
-            args.extend(list.iter().map(|p| Value::Text(p.clone())));
-        }
-        if let Some(p) = project_id {
-            sql.push_str(" AND r.project_id = ?");
-            args.push(Value::Text(p.to_string()));
-        }
-        if let Some(a) = agent_ref {
-            sql.push_str(" AND r.agent_id = ?");
-            args.push(Value::Text(a.to_string()));
-        }
-        Filter { sql, args }
+impl Filter<'_> {
+    fn provider(&self, provider: &str) -> bool {
+        self.providers.is_none_or(|l| l.is_empty() || l.iter().any(|p| p == provider))
+    }
+
+    fn takes(&self, sum: &DaySum) -> bool {
+        self.provider(&sum.provider)
+            && self.project_id.is_none_or(|p| sum.project_id.as_deref() == Some(p))
+            && self.agent_ref.is_none_or(|a| sum.agent_id.as_deref() == Some(a))
     }
 }
 
@@ -268,15 +269,14 @@ fn cost_source(reported: u64, estimated: u64) -> CostSource {
     }
 }
 
-/// `(key, aggregate)` per group of `key_sql`.
-fn grouped(conn: &Connection, f: &Filter, key_sql: &str, join: &str, extra: &str) -> rusqlite::Result<Vec<(String, Agg)>> {
-    let sql = format!("SELECT {key_sql} AS k, {} FROM records r {join} WHERE {} {extra} GROUP BY k", agg_columns(), f.sql);
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(f.args.iter()), |row| Ok((row.get::<_, String>(0)?, Agg::read(row, 1)?)))?;
-    rows.collect()
+/// Adds `sum` to the group of `key`; a record without one is in no group.
+fn add_to<'a>(groups: &mut BTreeMap<&'a str, Agg>, key: Option<&'a str>, sum: &DaySum) {
+    if let Some(key) = key {
+        groups.entry(key).or_default().add(sum);
+    }
 }
 
-fn breakdown(rows: Vec<(String, Agg)>, total_usd: Option<f64>, total_tokens: u64) -> Vec<BreakdownRow> {
+fn breakdown(rows: BTreeMap<&str, Agg>, total_usd: Option<f64>, total_tokens: u64) -> Vec<BreakdownRow> {
     let by_usd = total_usd.is_some_and(|u| u > 0.0);
     let mut out: Vec<BreakdownRow> = rows
         .into_iter()
@@ -288,7 +288,14 @@ fn breakdown(rows: Vec<(String, Agg)>, total_usd: Option<f64>, total_tokens: u64
             } else {
                 0.0
             };
-            BreakdownRow { label: key.clone(), key, usd: a.usd, share, tokens: a.tokens, cache_hit_rate: a.hit_rate() }
+            BreakdownRow {
+                label: key.to_string(),
+                key: key.to_string(),
+                usd: a.usd,
+                share,
+                tokens: a.tokens,
+                cache_hit_rate: a.hit_rate(),
+            }
         })
         .collect();
     out.sort_by(|a, b| b.share.partial_cmp(&a.share).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.key.cmp(&b.key)));
@@ -305,82 +312,58 @@ impl Ledger {
         let bucket = if period > WEEKLY_ABOVE_DAYS { Bucket::Week } else { Bucket::Day };
         let step: i64 = if bucket == Bucket::Week { 7 } else { 1 };
         let count = ((i64::from(period) + step - 1) / step).max(1) as usize;
-        let providers = q.providers.as_deref();
-        let f = Filter::new(&from, &to, providers, q.project_id.as_deref(), q.agent_ref.as_deref());
-        let activity_window = (days::parse_day(&from), days::parse_day(&to));
+        let filter =
+            Filter { providers: q.providers.as_deref(), project_id: q.project_id.as_deref(), agent_ref: q.agent_ref.as_deref() };
 
-        let report = self.read(|conn| {
-            // One read transaction, so every query sees the same snapshot while the writer goes on.
-            let tx = conn.unchecked_transaction()?;
-
-            let (total, reported, estimated): (Agg, u64, u64) = tx.query_row(
-                &format!(
-                    "SELECT {}, SUM(CASE WHEN r.reported_cost_usd IS NOT NULL THEN 1 ELSE 0 END),
-                        SUM(CASE WHEN r.reported_cost_usd IS NULL AND r.est_cost_usd IS NOT NULL THEN 1 ELSE 0 END)
-                     FROM records r WHERE {}",
-                    agg_columns(),
-                    f.sql
-                ),
-                params_from_iter(f.args.iter()),
-                |row| Ok((Agg::read(row, 0)?, to_u64(row.get(4)?), to_u64(row.get(5)?))),
-            )?;
-
-            let mut series: Vec<DailyRow> = (0..count)
-                .map(|i| DailyRow { day: days::add_days(&from, i as i64 * step), by_provider: BTreeMap::new() })
-                .collect();
-            {
-                let mut stmt = tx.prepare(&format!(
-                    "SELECT r.day, r.provider, {} FROM records r WHERE {} GROUP BY r.day, r.provider",
-                    agg_columns(),
-                    f.sql
-                ))?;
-                let rows = stmt.query_map(params_from_iter(f.args.iter()), |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, Agg::read(row, 2)?))
-                })?;
-                for row in rows {
-                    let (day, provider, a) = row?;
-                    let offset = days::days_between(&from, &day);
-                    let Some(slot) = usize::try_from(offset / step).ok().and_then(|i| series.get_mut(i)) else { continue };
-                    let cell = slot.by_provider.entry(provider).or_insert(ProviderDay { usd: None, tokens: 0 });
-                    cell.usd = add_usd(cell.usd, a.usd);
-                    cell.tokens += a.tokens;
+        self.keep_days_from(&days::add_days(&to, -(i64::from(MAX_DAYS) - 1)));
+        let days = self.sums(&from, &to)?;
+        let mut series: Vec<DailyRow> =
+            (0..count).map(|i| DailyRow { day: days::add_days(&from, i as i64 * step), by_provider: BTreeMap::new() }).collect();
+        let mut total = Agg::default();
+        let (mut reported, mut estimated) = (0, 0);
+        let (mut models, mut providers, mut projects) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let (mut agents, mut accounts) = (BTreeMap::new(), BTreeMap::new());
+        let mut without_price: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+        for (i, sums) in days.iter().enumerate() {
+            for sum in sums.iter().filter(|s| filter.takes(s)) {
+                let slot = series[i / step as usize].by_provider.entry(sum.provider.clone());
+                let slot = slot.or_insert(ProviderDay { usd: None, tokens: 0 });
+                slot.usd = add_usd(slot.usd, sum.usd);
+                slot.tokens += sum.tokens;
+                total.add(sum);
+                reported += sum.reported;
+                estimated += sum.estimated;
+                add_to(&mut models, Some(&sum.model), sum);
+                add_to(&mut providers, Some(&sum.provider), sum);
+                add_to(&mut projects, Some(sum.project_id.as_deref().unwrap_or("none")), sum);
+                add_to(&mut agents, sum.agent_id.as_deref(), sum);
+                add_to(&mut accounts, sum.account_key.as_deref(), sum);
+                if sum.unpriced > 0 {
+                    *without_price.entry((&sum.provider, &sum.model)).or_insert(0) += sum.unpriced_tokens;
                 }
             }
+        }
+        let rows = |by: BTreeMap<&str, Agg>| breakdown(by, total.usd, total.tokens);
+        let mut unpriced: Vec<UnpricedRow> = without_price
+            .into_iter()
+            .map(|((provider, model), tokens)| UnpricedRow { provider: provider.to_string(), model: model.to_string(), tokens })
+            .collect();
+        // Sorted by provider and model already.
+        unpriced.sort_by_key(|row| std::cmp::Reverse(row.tokens));
 
-            let b = |key: &str, join: &str, extra: &str| -> rusqlite::Result<Vec<BreakdownRow>> {
-                Ok(breakdown(grouped(&tx, &f, key, join, extra)?, total.usd, total.tokens))
-            };
-            let by_model = b("r.model", "", "")?;
-            let by_provider = b("r.provider", "", "")?;
-            let by_project = b("COALESCE(r.project_id, 'none')", "", "")?;
-            let by_agent = b("r.agent_id", "", "AND r.agent_id IS NOT NULL")?;
-            let by_account = b("r.account_key", "", "AND r.account_key IS NOT NULL")?;
-            let by_role = b("COALESCE(c.team_role, 'none')", "LEFT JOIN cell_roles c ON c.cell_id = r.cell_id", "")?;
-
-            let unpriced = {
-                let mut stmt = tx.prepare(&format!(
-                    "SELECT r.provider, r.model, SUM({PROCESSED}) AS t FROM records r
-                     WHERE {} AND r.reported_cost_usd IS NULL AND r.est_cost_usd IS NULL
-                     GROUP BY r.provider, r.model ORDER BY t DESC, r.provider, r.model",
-                    f.sql
-                ))?;
-                let rows = stmt.query_map(params_from_iter(f.args.iter()), |row| {
-                    Ok(UnpricedRow { provider: row.get(0)?, model: row.get(1)?, tokens: to_u64(row.get(2)?) })
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
+        let activity_window = (days::parse_day(&from), days::parse_day(&to));
+        let (missing_usage, history_from) = self.read(|conn| {
             // Activity has a time, not a day: read a window one day wider on each side, then keep the turns whose
             // ledger day is in range.
             let mut missing: BTreeMap<String, u64> = BTreeMap::new();
             if let (Some(a), Some(z)) = activity_window {
-                let mut stmt = tx.prepare("SELECT provider, at FROM activity WHERE has_usage = 0 AND at >= ?1 AND at < ?2")?;
+                let mut stmt = conn.prepare("SELECT provider, at FROM activity WHERE has_usage = 0 AND at >= ?1 AND at < ?2")?;
                 let rows = stmt.query_map([(a - 1) * 86_400_000, (z + 2) * 86_400_000], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
                 })?;
                 for row in rows {
                     let (provider, at) = row?;
-                    if providers.is_some_and(|l| !l.is_empty() && !l.contains(&provider)) {
+                    if !filter.provider(&provider) {
                         continue;
                     }
                     let day = self.day_of(at);
@@ -392,38 +375,40 @@ impl Ledger {
             let mut missing_usage: Vec<MissingUsage> =
                 missing.into_iter().map(|(provider, turns)| MissingUsage { provider, turns }).collect();
             missing_usage.sort_by(|a, b| b.turns.cmp(&a.turns).then_with(|| a.provider.cmp(&b.provider)));
-
-            let history_from: Option<String> = tx.query_row("SELECT MIN(day) FROM records", [], |r| r.get(0))?;
-            tx.finish()?;
-
-            Ok(UsageReport {
-                from_day: from.clone(),
-                to_day: to.clone(),
-                history_from,
-                bucket,
-                totals: ReportTotals {
-                    api_usd: total.usd,
-                    tokens: total.tokens,
-                    cache_hit_rate: total.hit_rate(),
-                    paid_usd: None,
-                    saved_usd: None,
-                    value_per_dollar: None,
-                },
-                series,
-                by_model,
-                by_provider,
-                by_project,
-                by_agent,
-                by_account,
-                by_role,
-                missing_usage,
-                unpriced,
-                unknown_plans: Vec::new(),
-                cost_source: cost_source(reported, estimated),
-                prices_verified_at: PriceTable::embedded().oldest_verified(),
-            })
+            let history_from: Option<String> = conn.query_row("SELECT MIN(day) FROM records", [], |r| r.get(0))?;
+            Ok((missing_usage, history_from))
         })?;
-        Ok(report)
+
+        Ok(UsageReport {
+            totals: ReportTotals {
+                api_usd: total.usd,
+                tokens: total.tokens,
+                cache_hit_rate: total.hit_rate(),
+                paid_usd: None,
+                saved_usd: None,
+                value_per_dollar: None,
+            },
+            by_model: rows(models),
+            by_provider: rows(providers),
+            by_project: rows(projects),
+            by_agent: rows(agents),
+            by_account: rows(accounts),
+            series,
+            missing_usage,
+            unpriced,
+            unknown_plans: Vec::new(),
+            cost_source: cost_source(reported, estimated),
+            prices_verified_at: PriceTable::embedded().oldest_verified(),
+            from_day: from,
+            to_day: to,
+            history_from,
+            bucket,
+        })
+    }
+
+    /// Reads the days of the longest period ending with `today` that are not known yet, so its report is at once there.
+    pub fn read_ahead(&self, today: &str) -> Result<(), LedgerError> {
+        self.sums(&days::add_days(today, -(i64::from(MAX_DAYS) - 1)), today).map(|_| ())
     }
 
     /// The cost of each asked session and thread that has records, keyed by its id.
@@ -445,16 +430,8 @@ impl Ledger {
     /// The number of distinct days from `from` through `to` (`YYYY-MM-DD`, inclusive) that have records, optionally of
     /// the given providers only. 0 when the ledger cannot be read.
     pub fn days_with_data(&self, from: &str, to: &str, providers: Option<&[String]>) -> u32 {
-        let f = Filter::new(from, to, providers, None, None);
-        self.read(|conn| {
-            conn.query_row(
-                &format!("SELECT COUNT(DISTINCT r.day) FROM records r WHERE {}", f.sql),
-                params_from_iter(f.args.iter()),
-                |row| row.get::<_, i64>(0),
-            )
-        })
-        .map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX))
-        .unwrap_or(0)
+        let filter = Filter { providers, project_id: None, agent_ref: None };
+        self.sums(from, to).map_or(0, |days| days.iter().filter(|sums| sums.iter().any(|s| filter.takes(s))).count() as u32)
     }
 }
 
@@ -631,7 +608,6 @@ mod tests {
             },
         ];
         assert_eq!(l.insert(&batch, &prices).unwrap(), 5);
-        l.note_cell("c1", Some("worker")).unwrap();
         l.record_activity(&TurnActivity {
             turn_id: "t1:1".into(),
             thread_id: "t1".into(),
@@ -681,7 +657,6 @@ mod tests {
         let l = seed();
         let r = l.report(&q(30), "2026-12-21").unwrap();
         assert!((r.by_provider.iter().map(|b| b.share).sum::<f64>() - 1.0).abs() < 1e-9);
-        assert_eq!(r.by_role.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(), ["worker", "none"]);
         assert_eq!(r.by_account.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(), ["acct-a"]);
         assert_eq!(r.missing_usage, vec![MissingUsage { provider: "opencode".into(), turns: 1 }]);
         let only = l.report(&ReportQuery { providers: Some(vec!["codex".into()]), ..q(30) }, "2026-12-21").unwrap();

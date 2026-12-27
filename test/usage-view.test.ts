@@ -124,7 +124,8 @@ describe('usage view', () => {
     expect(usageShares(report, 'model', 'cost').get('mystery')).toBeNull();
   });
   it('sorts by tokens when tokens are counted', () => {
-    const ranked = { ...report, byAccount: report.byRole };
+    const row = (key: string, usd: number, tokens: number) => ({ key, label: key, usd, share: 0, tokens, cacheHitRate: null });
+    const ranked = { ...report, byAccount: [row('worker', 4, 10), row('none', 3.5, 20)] };
     expect(tableRows(ranked, 'account', 'cost', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['worker', 'none']);
     expect(tableRows(ranked, 'account', 'tokens', (_d, k) => k, 'en').map((r) => r.key)).toEqual(['none', 'worker']);
   });

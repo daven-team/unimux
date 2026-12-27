@@ -192,6 +192,12 @@ export function withUsageFilter(q: ReportQuery, dim: UsageFilterDim, value: stri
   return next;
 }
 
+/** Whether two queries ask for the same numbers: every choice makes a new object, also the one that was there before. */
+export function isSameUsageQuery(a: ReportQuery, b: ReportQuery): boolean {
+  const key = (q: ReportQuery) => JSON.stringify([q.days, q.providers ?? [], q.projectId ?? '', q.agentRef ?? '']);
+  return key(a) === key(b);
+}
+
 /**
  * The filter lists: the keys of the unfiltered report's breakdowns. `label` answers `null` for a key that cannot be named (a
  * project that was removed), which is left out. The chosen value always stays in its list, also when the period has no data

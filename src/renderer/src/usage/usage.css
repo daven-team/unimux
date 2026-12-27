@@ -9,6 +9,15 @@
 .usage-filters { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .usage-filter { width: 200px; max-width: 100%; }
 
+/* The numbers of the choice before stand under no other: they are gone from the click on, their place and the cards stay. The
+   placeholder comes only when the new ones take longer. It is made visible after a wait, not moved, so it also comes with
+   reduced motion. */
+.usage-figures { position: relative; display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.usage-figures[data-waiting] > :not(.ui-card, .usage-wait),
+.usage-figures[data-waiting] > .ui-card > .ui-card__body > :not(.usage-breakdown-tabs) { visibility: hidden; }
+.usage-wait { position: absolute; top: 0; left: 0; visibility: hidden; animation: usage-wait 0s 200ms forwards; }
+@keyframes usage-wait { to { visibility: visible; } }
+
 .usage-sum { display: flex; flex-direction: column; gap: var(--space-1); }
 .usage-sum-main, .usage-sum-rest { margin: 0; }
 .usage-sum-number { font-size: calc(var(--text-2xl) * 1.6); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1.25; }

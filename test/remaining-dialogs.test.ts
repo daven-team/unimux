@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The sign-in, install, agent question, conversation search and changelog dialogs, the help card, the language screen and the
 // start and fallback screens on the design system (1.3.0): their hooks, keyboard, focus and layers.
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -19,6 +20,7 @@ const hit = (id: string, title: string) => ({
 const mc = {
   startLogin: vi.fn(), cancelLogin: vi.fn(), makeMainAccount: vi.fn(), installOptions: vi.fn(), startInstall: vi.fn(), cancelInstall: vi.fn(),
   getChangelog: vi.fn(), answerConfirm: vi.fn(async () => true), search: vi.fn(), openExternal: vi.fn(),
+  searchProject: vi.fn(), replaceInProject: vi.fn(),
 };
 const handlers = new Map<string, Set<(payload: unknown) => void>>();
 const emit = (channel: string, payload: unknown) => act(async () => { for (const fn of handlers.get(channel) ?? []) fn(payload); });
@@ -181,6 +183,134 @@ describe('the conversation search', () => {
     await typeInto(query, 'palette');
     await press(query, 'Escape');
     expect(store.getUi().modal).toBeNull();
+  });
+});
+
+describe('the conversation search and its answers', () => {
+  const answers: { answer: (total: number) => Promise<void>; fail: () => Promise<void> }[] = [];
+  const status = () => tid('conv-status')!.textContent;
+  const choose = async (label: string, value: string) => { await click(document.querySelector(`[aria-label="${label}"]`)); await click(tid(`select-option-${value}`)); };
+  beforeEach(async () => {
+    answers.length = 0;
+    await open({ modal: { kind: 'conversations' } });
+    await vi.waitFor(() => expect(status()).toBe('Rozmowy: 2 z 2'));
+    mc.search.mockImplementation(() => new Promise((resolve, reject) => {
+      answers.push({
+        answer: (total) => act(async () => resolve({ hits: total ? [hit('a', 'First')] : [], total, conversations: 2, projects: [], indexing: null, tookMs: 3 })),
+        fail: () => act(async () => reject(new Error('no index'))),
+      });
+    }));
+  });
+  const asked = (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count));
+
+  it('a new period does not stand over the count of the old one, while typing says nothing new before the answer', async () => {
+    await typeInto(tid('conv-query') as HTMLInputElement, 'pal');
+    expect(status()).toBe('Rozmowy: 2 z 2');
+    await asked(1);
+    await answers[0].answer(1);
+    expect(status()).toBe('Rozmowy: 1 z 2');
+    await choose('Okres', '7d');
+    expect([status(), all('[role="option"].conv-hit').length]).toEqual(['Wczytywanie\u2026', 1]);
+    // The days of the period are counted from now: a letter typed later is no other period.
+    await asked(2);
+    await answers[1].answer(0);
+    expect([status(), tid('conv-search')!.textContent]).toEqual(['Rozmowy: 0 z 2', expect.stringContaining('Żadna rozmowa nie pasuje do zapytania.')]);
+    await typeInto(tid('conv-query') as HTMLInputElement, 'pale');
+    expect(status()).toBe('Rozmowy: 0 z 2');
+    await choose('Okres', '30d');
+    expect([status(), tid('conv-search')!.textContent]).toEqual(['Wczytywanie\u2026', expect.not.stringContaining('Żadna rozmowa')]);
+  });
+  it('nothing acts on the conversations of the filters before', async () => {
+    const query = tid('conv-query') as HTMLInputElement;
+    const body = tid('conv-search')!;
+    const isHidden = () => [body.hasAttribute('inert'), body.hasAttribute('data-waiting'), query.getAttribute('aria-expanded'), query.hasAttribute('aria-activedescendant')];
+    expect(isHidden()).toEqual([false, false, 'true', true]);
+    await choose('Okres', '7d');
+    expect(isHidden()).toEqual([true, true, 'false', false]);
+    // A conversation that was resumed closes the search.
+    await press(query, 'Enter');
+    await press(query, 'Enter', { ctrlKey: true });
+    await act(async () => { tid('conv-search-result-0')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    await click(tid('conv-resume'));
+    expect(store.getUi().modal).toEqual({ kind: 'conversations' });
+    await asked(1);
+    await answers[0].answer(1);
+    expect(isHidden()).toEqual([false, false, 'true', true]);
+    // The words are another matter: their old results stay in sight while one types.
+    await typeInto(query, 'pal');
+    expect(isHidden()).toEqual([false, false, 'true', true]);
+    const css = readFileSync('src/renderer/src/components/conversationSearch.css', 'utf8');
+    expect(css).toContain('.conv-body[data-waiting] > * > * { visibility: hidden; }');
+  });
+  it('a search that broke off says so, without the results of another one', async () => {
+    await choose('Okres', '7d');
+    await asked(1);
+    await answers[0].fail();
+    expect([status(), all('.conv-hit').length]).toEqual(['Wyszukiwanie nie powiodło się: no index', 0]);
+    expect(tid('conv-search')!.textContent).not.toMatch(/Żadna rozmowa|Nie znaleziono/);
+  });
+});
+
+describe('find and replace', () => {
+  const match = (line: number) => ({ line, column: 1, text: 'foobar', preview: 'foobar', matchStart: 0, matchLength: 6 });
+  const three = { ok: true, matches: 3, scanned: 2, skipped: 1, truncated: false, files: [{ path: 'a.ts', matches: [match(1), match(2)] }, { path: 'b.ts', matches: [match(1)] }] };
+  const none = { ...three, matches: 0, files: [], skipped: 0 };
+  const answers: ((result: unknown) => Promise<void>)[] = [];
+  const asked = (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count));
+  const buttons = () => ['find-replace-all', 'find-file-replace', 'find-match-replace'].map((id) => tid(id) as HTMLButtonElement);
+  const state = () => [tid('find-status')!.textContent, buttons()[0].textContent, ...buttons().map((b) => b.disabled)];
+  const found = ['Znaleziono 3 w 2 plikach \u00b7 Pominięto 1 plików (binarne lub duże).', 'Zamień wszystko (3)', false, false, false];
+  const searching = ['Wyszukiwanie\u2026', 'Zamień wszystko', true, true, true];
+  beforeEach(async () => {
+    answers.length = 0;
+    mc.searchProject.mockImplementation(() => new Promise((resolve) => { answers.push((result) => act(async () => resolve(result))); }));
+    mc.replaceInProject.mockResolvedValue({ ok: true, replaced: 1, files: [{ path: 'a.ts', replaced: 1 }] });
+    await act(async () => store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [{ id: 'p', name: 'web', path: 'C:/p', color: '#888', tabs: [], archive: [], activeTabId: null }] } })));
+    await open({ modal: { kind: 'search', projectId: 'p' } });
+    await typeInto(tid('find-query') as HTMLInputElement, 'foobar');
+    await asked(1);
+    await answers[0](three);
+    expect(state()).toEqual(found);
+  });
+  afterEach(async () => {
+    await typeInto(tid('find-query') as HTMLInputElement, '');
+    await act(async () => store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [] } })));
+  });
+  const pressAll = async () => { for (const b of buttons()) await click(b); };
+
+  it('replaces nothing by the count of other words or filters', async () => {
+    await typeInto(tid('find-query') as HTMLInputElement, 'o');
+    expect(state()).toEqual(searching);
+    await pressAll();
+    await asked(2);
+    expect(state()).toEqual(searching);
+    await pressAll();
+    expect([mc.replaceInProject.mock.calls, tid('dialog-confirm')]).toEqual([[], null]);
+    await answers[1](three);
+    expect(state()).toEqual(found);
+    await click(tid('find-toggle-case'));
+    expect(state()).toEqual(searching);
+    await asked(3);
+    await answers[2](none);
+    expect(tid('find-status')!.textContent).toBe('Brak wyników');
+    // The window remembers it for the next time.
+    await click(tid('find-toggle-case'));
+  });
+  it('replaces with the options the shown result was found with', async () => {
+    await click(buttons()[0]);
+    expect(tid('dialog-confirm')!.textContent).toContain('Zamienić 3 wystąpień w 2 plikach?');
+    await click(document.querySelector('[data-value="replace"]'));
+    expect(mc.replaceInProject.mock.calls).toEqual([['p', { options: expect.objectContaining({ query: 'foobar', caseSensitive: false }), replacement: '', scope: { kind: 'all' } }]]);
+  });
+  it('waits for the new search after a replace, so the same count is never replaced twice', async () => {
+    await click(buttons()[1]);
+    expect(mc.replaceInProject.mock.calls.map(([, request]) => request.scope)).toEqual([{ kind: 'file', path: 'a.ts' }]);
+    expect(state()).toEqual(searching);
+    await pressAll();
+    expect(mc.replaceInProject).toHaveBeenCalledTimes(1);
+    await asked(2);
+    await answers[1](none);
+    expect(tid('find-status')!.textContent).toBe('Brak wyników');
   });
 });
 

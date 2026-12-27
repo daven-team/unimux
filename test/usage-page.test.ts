@@ -300,6 +300,173 @@ describe('UsagePage', () => {
     expect(find('usage-hero')!.textContent).toContain('7,50');
     expect(find('usage-hero')!.textContent).not.toContain('999');
   });
+  /** A read that ends when the test says so. */
+  const slowReads = () => {
+    const reads: { query: ReportQuery; answer: (usd: number) => Promise<void>; fail: () => Promise<void> }[] = [];
+    readReport.mockImplementation((query) => new Promise((resolve, reject) => {
+      reads.push({
+        query,
+        answer: (usd) => act(async () => resolve(withSum(usd))),
+        fail: () => act(async () => reject(new Error('busy'))),
+      });
+    }));
+    return reads;
+  };
+  const withSum = (apiUsd: number): UsageReport => ({ ...report, totals: { ...report.totals, apiUsd, cacheHitRate: apiUsd / 100 } });
+  const sum = () => find('usage-figure-api')?.textContent!.replace(/\s/g, ' ') ?? null;
+  const isWaiting = () => {
+    const figures = find('usage-figures')!;
+    return [figures.getAttribute('aria-busy') === 'true', figures.hasAttribute('data-waiting'), find('usage-waiting') !== null];
+  };
+  const change = () => act(async () => { for (const cb of [...listeners]) cb(); });
+
+  it('hides the numbers of the old period from the click until the new ones are there', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    expect([sum(), isWaiting()]).toEqual(['12,00 $', [false, false, false]]);
+    await click(find('usage-tab-project'));
+    const reads = slowReads();
+    await click(find('usage-period-90'));
+    expect([find('usage-period-90')!.getAttribute('aria-checked'), isWaiting()]).toEqual(['true', [true, true, true]]);
+    await reads[0].answer(18);
+    expect([sum(), isWaiting()]).toEqual(['18,00 $', [false, false, false]]);
+    // The chosen table is still the chosen one.
+    expect(find('usage-table-project')!.hidden).toBe(false);
+    expect(reads.map(({ query }) => query)).toEqual([{ days: 90 }]);
+  });
+  it('a filter hides the old numbers as a period does', async () => {
+    mounted = await mount(h(UsagePage));
+    await choose('usage-filter');
+    const reads = slowReads();
+    await click(find('usage-filter-provider'));
+    await click(find('select-option-codex'));
+    expect(isWaiting()).toEqual([true, true, true]);
+    // The report of the filter, and the one that names what can be chosen.
+    await reads[0].answer(3);
+    expect(isWaiting()).toEqual([true, true, true]);
+    await reads[1].answer(7);
+    expect([sum(), isWaiting()]).toEqual(['3,00 $', [false, false, false]]);
+  });
+  it('shows a read that ran to its end although something changed meanwhile, and reads once more', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    await click(find('usage-period-90'));
+    for (let i = 0; i < 3; i++) await change();
+    expect(reads).toHaveLength(1);
+    await reads[0].answer(18);
+    expect([sum(), isWaiting()]).toEqual(['18,00 $', [false, false, false]]);
+    expect(reads.map(({ query }) => query)).toEqual([{ days: 90 }, { days: 90 }]);
+    await change();
+    await reads[1].answer(19);
+    expect([sum(), reads.length]).toEqual(['19,00 $', 3]);
+    await reads[2].answer(20);
+    expect([sum(), reads.length]).toEqual(['20,00 $', 3]);
+  });
+  it('keeps the numbers of the period when a refresh fails, and shows none of another one when a new period fails', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    await change();
+    await reads[0].fail();
+    expect([sum(), find('usage-retry'), isWaiting()]).toEqual(['12,00 $', null, [false, false, false]]);
+    await click(find('usage-period-90'));
+    await reads[1].fail();
+    expect([sum(), find('usage-retry') !== null, find('usage-tables')]).toEqual([null, true, null]);
+    // Nor in "O tych kwotach": the menu is gone with the numbers.
+    expect(find('usage-more')).toBeNull();
+    await click(find('usage-retry'));
+    await reads[2].answer(18);
+    expect([sum(), find('usage-retry')]).toEqual(['18,00 $', null]);
+  });
+  it('"O tych kwotach" cannot be chosen before the numbers of the period are there, and never opens later by itself', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    await click(find('usage-period-90'));
+    await choose('usage-about-open');
+    expect(find('usage-about')).toBeNull();
+    await press(find('usage-about-open')!, 'Escape');
+    await reads[0].fail();
+    await click(find('usage-period-7'));
+    await reads[1].answer(6);
+    expect([sum(), find('usage-about')]).toEqual(['6,00 $', null]);
+    await choose('usage-about-open');
+    expect(find('usage-figure-cache')!.textContent).toContain('6');
+  });
+  it('a period read before shows its numbers at once and reads them again behind', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    // Back before the other period was read, and back after it.
+    await click(find('usage-period-90'));
+    await click(find('usage-period-30'));
+    expect([sum(), isWaiting()]).toEqual(['12,00 $', [false, false, false]]);
+    await reads[1].answer(13);
+    expect(sum()).toBe('13,00 $');
+    await click(find('usage-period-90'));
+    expect(isWaiting()).toEqual([true, true, true]);
+    await reads[2].answer(18);
+    await click(find('usage-period-30'));
+    expect([sum(), isWaiting()]).toEqual(['13,00 $', [false, false, false]]);
+    // The numbers are right also when the PC could not read them again.
+    await reads[3].fail();
+    expect([sum(), find('usage-retry')]).toEqual(['13,00 $', null]);
+    await click(find('usage-period-90'));
+    expect(sum()).toBe('18,00 $');
+    await reads[4].answer(19);
+    expect(sum()).toBe('19,00 $');
+    expect(reads.map(({ query }) => query.days)).toEqual([90, 30, 90, 30, 90]);
+  });
+  it('a filter is another question than none, and taking it away shows the known numbers', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    await choose('usage-filter');
+    slowReads();
+    await click(find('usage-filter-provider'));
+    await click(find('select-option-codex'));
+    expect(isWaiting()).toEqual([true, true, true]);
+    await click(find('usage-filter-provider'));
+    await click(find('select-option-'));
+    expect([sum(), isWaiting()]).toEqual(['12,00 $', [false, false, false]]);
+  });
+  it('trying again takes the message away until the read ends, so a second failure is a new one', async () => {
+    readReport.mockResolvedValue(withSum(12));
+    mounted = await mount(h(UsagePage));
+    const reads = slowReads();
+    await click(find('usage-period-90'));
+    await reads[0].fail();
+    const first = document.querySelector('[role="alert"]');
+    expect(first).not.toBeNull();
+    await click(find('usage-retry'));
+    expect([document.querySelector('[role="alert"]'), isWaiting()]).toEqual([null, [true, true, true]]);
+    await reads[1].fail();
+    const second = document.querySelector('[role="alert"]');
+    expect([second !== null, second === first, sum()]).toEqual([true, false, null]);
+    // A period that failed starts anew when it is chosen again.
+    await click(find('usage-period-7'));
+    await click(find('usage-period-90'));
+    expect([find('usage-retry'), isWaiting()]).toEqual([null, [true, true, true]]);
+  });
+  it('trying again after the very first read failed holds the place of the figures', async () => {
+    const reads = slowReads();
+    mounted = await mount(h(UsagePage));
+    await reads[0].fail();
+    await click(find('usage-retry'));
+    expect([find('usage-retry'), find('usage-loading') !== null]).toEqual([null, true]);
+    await reads[1].answer(12);
+    expect(sum()).toBe('12,00 $');
+  });
+  it('hides the waiting figures by its styles, and shows the placeholder a little later without a motion to turn off', () => {
+    const css = readFileSync('src/renderer/src/usage/usage.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim().replace(/\s+/g, ' '), body.trim()]);
+    const bodyOf = (selector: string) => rules.filter(([s]) => s === selector).map(([, body]) => body);
+    expect(bodyOf('.usage-figures[data-waiting] > :not(.ui-card, .usage-wait), .usage-figures[data-waiting] > .ui-card > .ui-card__body > :not(.usage-breakdown-tabs)')).toEqual(['visibility: hidden;']);
+    expect(bodyOf('.usage-wait')).toEqual([expect.stringMatching(/visibility: hidden; animation: usage-wait 0s 200ms forwards;/)]);
+    expect(css).toMatch(/@keyframes usage-wait \{ to \{ visibility: visible; \} \}/);
+    // Without its animation the placeholder would never come.
+    expect(css).not.toMatch(/prefers-reduced-motion|animation: none/);
+  });
   it('takes the filter lists from the report without filters', async () => {
     mounted = await mount(h(UsagePage));
     await choose('usage-filter');

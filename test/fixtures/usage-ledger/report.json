@@ -136,24 +136,6 @@
       "cacheHitRate": null
     }
   ],
-  "byRole": [
-    {
-      "key": "worker",
-      "label": "worker",
-      "usd": 4.0,
-      "share": 0.5333333333333333,
-      "tokens": 1000000,
-      "cacheHitRate": 0.0
-    },
-    {
-      "key": "none",
-      "label": "none",
-      "usd": 3.5,
-      "share": 0.4666666666666667,
-      "tokens": 1000500,
-      "cacheHitRate": 1.0
-    }
-  ],
   "missingUsage": [
     {
       "provider": "opencode",

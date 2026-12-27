@@ -1,6 +1,7 @@
 /** What the usage ledger knows about a thread or an agent, for as long as something shows it. */
 import { useEffect, useState } from 'react';
 import type { SessionCost } from '../../../shared/usageLedger';
+import { readAgain } from '../usage/readAgain';
 import { todayCost } from './costText';
 import { getThread, useThreads } from './threadIndex';
 
@@ -12,18 +13,13 @@ function useLedger<T>(key: string | null, read: () => Promise<T>, concerns: (thr
   const [known, setKnown] = useState<{ key: string; value: T } | null>(null);
   useEffect(() => {
     if (key === null) return;
-    let last = 0;
-    const load = () => {
-      const mine = ++last;
-      read().then((value) => { if (mine === last) setKnown({ key, value }); }, () => undefined);
-    };
-    load();
+    const reader = readAgain(read, (value) => setKnown({ key, value }));
     const off = window.mc.on('ledger:changed', ({ sessionIds, threadIds }) => {
       const isReset = sessionIds.length === 0 && threadIds.length === 0;
-      if (isReset || threadIds.some(concerns)) load();
+      if (isReset || threadIds.some(concerns)) reader.again();
     });
     return () => {
-      last = -1;
+      reader.stop();
       off();
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps

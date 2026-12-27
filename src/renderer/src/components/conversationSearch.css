@@ -11,6 +11,8 @@
 .conv-info { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-6); padding: var(--space-4) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
 
 .conv-body { display: grid; flex: 1; grid-template-columns: minmax(320px, 42%) minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--border-subtle); }
+/* What other filters found: out of sight, its place stays. */
+.conv-body[data-waiting] > * > * { visibility: hidden; }
 .conv-results { display: flex; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); }
 .conv-list { gap: var(--space-2); padding: var(--space-4); }
 .conv-hit { display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid transparent; border-radius: var(--radius-sm); cursor: default; }

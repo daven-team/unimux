@@ -194,6 +194,18 @@ describe('cost of an agent today', () => {
     await act(async () => answerFirst(today(1)));
     expect(tip()).toContain('$3.00');
   });
+  it('a change during a read does not lose its answer', async () => {
+    const answers: ((r: UsageReport) => void)[] = [];
+    report.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    await emit('chat:threads', { upserts: [thread('main')], removed: [] });
+    await show();
+    await ledgerChanged('main');
+    await ledgerChanged('main');
+    await act(async () => answers[0](today(1)));
+    expect([tip(), answers.length]).toEqual(['Today: $1.00', 2]);
+    await act(async () => answers[1](today(3)));
+    expect([tip(), answers.length]).toEqual(['Today: $3.00', 2]);
+  });
   it('starts again at midnight', async () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 22, 23, 59) });
     report.mockResolvedValue(today(1.5));
