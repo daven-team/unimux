@@ -826,7 +826,7 @@ pub fn only_looks(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::policy::{asks_final, is_final};
+    use crate::policy::{asks_final, is_ending, is_final};
 
     fn is_harmless(name: &str) -> bool {
         is_known(name) || only_looks(name)
@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn no_known_word_is_a_final_one() {
         for word in [LOOKS, LOOKS_LAST, ALONE, KNOWN, FILLERS].concat() {
-            assert!(!is_final(word) && !asks_final(word), "{word}");
+            assert!(!is_final(word) && !asks_final(word) && !is_ending(word), "{word}");
             assert_eq!(words(word).join(" "), word, "as the rules compare it");
         }
     }

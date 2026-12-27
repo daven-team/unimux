@@ -341,7 +341,11 @@ impl Part {
     /// Whether the list of a line has a chosen one. A line of an unknown list counts only where there is a single list.
     fn answered(&self) -> impl Fn(&Line) -> bool + use<> {
         let lists = |is_chosen: bool| -> HashSet<Option<u32>> {
-            self.lines.iter().filter(|line| line.is_chosen || !is_chosen && line.says == Says::Listed).map(|line| line.list).collect()
+            self.lines
+                .iter()
+                .filter(|line| line.is_chosen || !is_chosen && line.says == Says::Listed)
+                .map(|line| line.list)
+                .collect()
         };
         let (chosen, all) = (lists(true), lists(false));
         let is_single = all.iter().flatten().count() <= 1;
@@ -948,7 +952,10 @@ fn quiet_press(element: &Node, press: Press, said: &str, parts: &[&Node]) -> Opt
         return None;
     }
     // To choose a mail named "Send me the invoice when you are back" sends nothing.
-    let is_final = |text: &str| policy::is_final(text) && !(is_choice && text.split_whitespace().count() > 6);
+    let is_final = |text: &str| {
+        let is_deed = kind == Kind::MenuItem && policy::is_ending(text);
+        (policy::is_final(text) || is_deed) && !(is_choice && text.split_whitespace().count() > 6)
+    };
     // What is folded out holds much more than its own name.
     if !matches!(kind, Kind::Group | Kind::Choice)
         && let Some(why) = says_final(element, &texts_of(parts), parts, &is_final)
@@ -1595,6 +1602,110 @@ mod tests {
                 assert!(asks(&page(vec![text(3, "Witaj"), Node { kind, ..button(name) }])), "{kind:?} {name}");
             }
         }
+    }
+
+    #[test]
+    fn an_entry_that_acts_asks_and_an_ordinary_one_goes() {
+        let asks = |name: &str| {
+            [Kind::MenuItem, Kind::Link].map(|kind| asks(&page(vec![text(3, "Witaj"), Node { kind, ..button(name) }])))
+        };
+        for name in [
+            "Mark as paid",
+            "Oznacz jako zap\u{142}acone",
+            "Als bezahlt markieren",
+            "Marcar como pagado",
+            "Marquer comme pay\u{e9}",
+            "Marcar como pago",
+            "Rozwi\u{105}\u{17c} umow\u{119}",
+            "Wstrzymaj konto",
+            "Suspend user",
+            "Konto pausieren",
+            "Suspender cuenta",
+            "Suspendre le compte",
+            "Decline",
+            "Reject",
+            "Odrzu\u{107}",
+            "Anfrage ablehnen",
+            "Rechazar",
+            "Refuser",
+            "Rejeitar",
+            "Revert",
+            "Rollback",
+            "Roll back to this version",
+            "Cofnij wszystkie zmiany",
+            "Undo all changes",
+            "Alle \u{c4}nderungen r\u{fc}ckg\u{e4}ngig machen",
+            "Deshacer todo",
+            "Desfazer tudo",
+            "Kill",
+            "Kill process",
+            "Drop",
+            "Drop collection",
+            "Zabij proces",
+            "Upload",
+            "Upload files",
+            "Datei hochladen",
+            "Subir archivo",
+            "T\u{e9}l\u{e9}verser",
+            "Carregar ficheiro",
+            "Wgraj plik",
+            "Start free trial",
+            "Start your 30-day free trial",
+            "Kostenlos testen",
+            "Essai gratuit",
+            "Prueba gratis",
+            "Teste gr\u{e1}tis",
+            "Wypr\u{f3}buj za darmo",
+            "Apply now",
+            "Jetzt bewerben",
+            "Postuler",
+            "Aplikuj",
+            "Invite",
+            "Zapro\u{15b}",
+            "Freunde einladen",
+            "Invitar",
+            "Inviter des amis",
+            "Convidar",
+            "Add friend",
+            "Dodaj do znajomych",
+            "Book",
+            "Book a table",
+            "Zabukuj",
+        ] {
+            assert_eq!(asks(name), [true; 2], "{name}");
+        }
+        for name in [
+            "Address book",
+            "Book reviews",
+            "Books",
+            "Drop shadow",
+            "Drop-down list",
+            "Uploads",
+            "Undo",
+            "Cofnij",
+            "Wstrzymaj",
+            "Pause",
+            "Applications",
+            "Freunde",
+            "Kontakt",
+            "Statystyka wyraz\u{f3}w",
+            "Pogrubienie",
+            "Insert table",
+            "Zmie\u{144} nazw\u{119}",
+            "Killer whales",
+            "Rejected orders",
+            "Odrzucone faktury",
+            "Invitations",
+            "Zaproszenia",
+            "About us",
+            "Pricing",
+            "Regulamin",
+        ] {
+            assert_eq!(asks(name), [false; 2], "{name}");
+        }
+        // The same where the program calls the press a fold.
+        let entry = |name: &str| page(vec![node(9, Kind::MenuItem, name, vec![])]);
+        assert!(asks_with(&entry("Reject"), Press::Expand) && !asks_with(&entry("Insert"), Press::Expand));
     }
 
     #[test]

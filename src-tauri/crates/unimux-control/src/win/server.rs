@@ -1452,7 +1452,10 @@ mod tests {
         // A command everybody knows is no receiver.
         let commands = ["Nowy", "Usu\u{144}", "Zamknij", "Anuluj"].map(|name| node(31, Kind::Button, name, vec![]));
         let about = read(&page(commands.into_iter().chain([subject(), send()]).collect()));
-        assert_eq!((about.question, about.is_unsure), (["Temat", "Temat: Wypowiedzenie umowy"].map(String::from).to_vec(), false));
+        assert_eq!(
+            (about.question, about.is_unsure),
+            (["Temat", "Temat: Wypowiedzenie umowy"].map(String::from).to_vec(), false)
+        );
     }
 
     #[test]

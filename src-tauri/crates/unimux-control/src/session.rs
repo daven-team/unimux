@@ -222,9 +222,8 @@ impl Session {
     }
 
     pub fn is_act_refused(&self, actor: &str, key: &str, element: &str) -> bool {
-        let acts = || {
-            self.nos_of(actor).filter_map(|what| if let What::Act(key, element) = what { Some((key, element)) } else { None })
-        };
+        let acts =
+            || self.nos_of(actor).filter_map(|what| if let What::Act(key, element) = what { Some((key, element)) } else { None });
         acts().any(|act| act == (&key.to_string(), &element.to_string())) || acts().count() >= MAX_REFUSED
     }
 

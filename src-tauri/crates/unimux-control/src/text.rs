@@ -494,7 +494,10 @@ fn around(line: &str, find: &str) -> String {
     let length = MAX_VALUE + find.chars().count();
     let part: String = line.chars().skip(from).take(length).collect();
     let bar = if line.contains(MAY_BE_CODE) || line.trim_start().starts_with(CODE_BAR) { CODE_BAR } else { "|" };
-    let (before, after) = (if from > 0 { format!("{bar} ...") } else { String::new() }, if from + length < line.chars().count() { "..." } else { "" });
+    let (before, after) = (
+        if from > 0 { format!("{bar} ...") } else { String::new() },
+        if from + length < line.chars().count() { "..." } else { "" },
+    );
     format!("{before}{part}{after}")
 }
 
