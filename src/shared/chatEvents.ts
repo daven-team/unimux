@@ -146,6 +146,9 @@ export interface AppAsk {
   files?: AppAskFile[];
   /** The button that refuses has the focus. */
   cancelFirst: boolean;
+  /** The words of the buttons, where the usual ones do not fit; `options` of the request have them. */
+  allowKey?: string;
+  denyKey?: string;
   /** The change as a unified diff. */
   diff?: string;
   /** What another agent will be told. */

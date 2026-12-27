@@ -56,6 +56,7 @@ fn line_of(key: &str, params: Vec<(&'static str, String)>) -> AppAskLine {
 /// Everything the dialog would show; `None` without a question. The first question is the title, so also what is left of the
 /// card says what it was about.
 fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
+    let buttons = texts.first()?.buttons;
     let diff = texts.iter_mut().find_map(|text| text.diff.take());
     let prompt = texts.iter_mut().find_map(|text| text.prompt.take());
     let input: Value = texts.first_mut()?.input.take();
@@ -77,6 +78,8 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
         notes,
         files,
         cancel_first: true,
+        allow_key: buttons.map(|(yes, _)| yes.into()),
+        deny_key: buttons.map(|(_, no)| no.into()),
         diff,
         prompt,
         input: input.is_object().then_some(input),

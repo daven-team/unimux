@@ -71,14 +71,19 @@ pub(crate) fn app_request(ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> Str
     let title = say(&ask.title_key, &ask.params);
     let lines = |lines: &[AppAskLine]| lines.iter().map(|line| say(&line.key, &line.params)).collect::<Vec<String>>();
     let questions: Vec<String> = [title].into_iter().chain(lines(&ask.lines)).collect();
+    let (allow, deny) = (ask.allow_key.as_deref(), ask.deny_key.as_deref());
+    let options = vec![
+        option(APP_ALLOWS, allow.unwrap_or(notices::ALLOW), OptionKind::AllowOnce),
+        option("deny", deny.unwrap_or(notices::DENY), OptionKind::Deny),
+    ];
     ApprovalRequest {
         request_id: RequestId(String::new()),
         kind: ApprovalKind::Tool,
         summary: questions.join("; "),
         details: serde_json::json!({ "input": lines(&ask.notes) }),
-        options: vec![option(APP_ALLOWS, notices::ALLOW, OptionKind::AllowOnce), option("deny", notices::DENY, OptionKind::Deny)],
+        options,
         questions: None,
-        app: Some(ask),
+        app: Some(Box::new(ask)),
     }
 }
 
