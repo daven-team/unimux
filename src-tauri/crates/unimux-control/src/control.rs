@@ -760,3 +760,18 @@ mod tests {
         assert_eq!(done, Err(ControlError::NotAvailable));
     }
 }
+
+#[cfg(test)]
+mod sent_tests {
+    use super::*;
+
+    /// Nobody heard which field a text went into, so it is kept as one that may be a code.
+    #[test]
+    fn a_text_nobody_heard_back_from_may_be_a_code() {
+        for (kind, is_code) in [(StepKind::Typed, true), (StepKind::Pressed, false)] {
+            let why = may_have_happened(Step::new(kind, Some("Notepad")), ControlError::Cancelled);
+            let ControlError::MayHaveHappened { step, .. } = why else { panic!("{why:?}") };
+            assert_eq!((step.is_unsure, step.may_be_secret), (true, is_code));
+        }
+    }
+}
