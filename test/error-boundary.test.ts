@@ -50,4 +50,11 @@ describe('ErrorBoundary', () => {
     const app = readFileSync('src/renderer/src/App.tsx', 'utf8');
     expect(app).toMatch(/^const modals = <ErrorBoundary name="modals" fallback=\{\(retry\) => <PanelFallback /m);
   });
+
+  it('a bar at the bottom that fails to draw keeps its row, so the terminals keep theirs', () => {
+    const app = readFileSync('src/renderer/src/App.tsx', 'utf8');
+    expect(app).toMatch(/^const statusBar = <ErrorBoundary name="statusbar" fallback=\{\(\) => <footer className="statusbar" \/>\}><StatusBar \/>/m);
+    // Right after the work, in the third row.
+    expect(app).toMatch(/<\/div>\n {6}\{statusBar\}\n/);
+  });
 });

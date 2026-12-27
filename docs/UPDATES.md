@@ -2,7 +2,7 @@
 
 An update is never installed without your click. Development builds do not install updates.
 
-A new version shows as a button in the title bar, left of the search. To check manually, use **Check for updates** in **Settings > General**. When an update fails, the button says **Update failed** and a click tries again. Where the app cannot replace itself, the button opens the download page. The first start of a new version offers **What's new** there once; later you find it in the **File** menu.
+A new version shows as a button in the title bar, left of the search. To check manually, click the version at the bottom left of the window, or use **Check for updates** in **Settings > General**. When an update fails, the button says **Update failed** and a click tries again. Where the app cannot replace itself, the button opens the download page. **What's new** is always at the bottom right of the main window and in the **File** menu.
 
 Agent conversations are restored after an update through their CLI resume support; a turn in progress is lost.
 
