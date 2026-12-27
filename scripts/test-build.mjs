@@ -8,7 +8,8 @@
 //
 // Unlike the checks, the app the user starts then has their real folders, CLIs and sign-ins. So the copy keeps every name,
 // path and text, and only what would act by itself at a start is off: every switch that scripts/state-rewrite.mjs always
-// sets or removes, and the detached tabs that would connect to a server. The data folder of unimux is only read, and from it
+// sets or removes, and the detached tabs that would connect to a server. Nothing is paused: what the user makes there works
+// at once, and old tasks and messages count as delivered. The data folder of unimux is only read, and from it
 // only state.json: no accounts, no vault, no tokens.
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,17 +68,23 @@ const DETACHED = 'detachedWindows[]';
 /** Detached tabs whose window connects to a server or a database as soon as it opens. */
 const CONNECTS = new Set(['remote', 'db', 'redis']);
 
+/**
+ * What the copy does not take from scripts/state-rewrite.mjs, which pauses everything: with that, nothing new could be tried
+ * either. So there is no pause here, and what was left to deliver counts as delivered instead.
+ */
+export const NOT_PAUSED = Object.freeze(['automation.paused', 'settings.dashboardScriptsPaused']);
+const DELIVERIES = Object.freeze(['automation.tasks[].delivery', 'automation.messages[].delivery']);
+
 /** [places, what the user is told when one of them was changed]. Without a text: part of another line, or of a closed grid. */
 const OFF = [
   [[cell('heldBack')], (n) => `Komórki w siatkach (${n}): żaden agent ani terminal nie startuje sam i żadna rozmowa się nie wznawia. Włączenie: „Uruchom ponownie” na komórce, w komórce SSH „Połącz”. Zamknięta siatka otwarta na nowo startuje swoje komórki od razu.`],
   [[cell('promptQueue.paused')], (n) => `Kolejki promptów (${n}): wstrzymane. Włączenie: „Wznów kolejkę” w komórce.`],
-  [['automation.paused'], () => 'Zadania i wiadomości agentów: wstrzymane. Włączenie: panel po prawej > „Zadania” > „Wznów”.'],
+  [DELIVERIES, (n) => `Stare zadania i wiadomości agentów (${n}): zostają na liście, ale nikt ich już nie dostanie sam. Nowe działają od razu.`],
   [['settings.sshRestoreSessions'], () => 'Przywracanie sesji SSH przy starcie: wyłączone. Włączenie: Ustawienia > Terminal i SSH > „Przywracaj połączenia SSH”.'],
   [['sshHosts[].reconnectOnStart'], (n) => `Hosty SSH (${n}): nie łączą się same przy starcie. Włączenie: edycja hosta > „Łącz ponownie po uruchomieniu aplikacji”.`],
   [[DETACHED], (n) => `Osobne okna z plikiem z serwera albo z tabelą bazy (${n}): usunięte z kopii, bo łączyłyby się od razu. Otwórz je na nowo z panelu „SFTP” albo „Bazy danych”.`],
   [['settings.accountSwitch.enabled', 'settings.accountSwitch.codex'], () => 'Switcher kont: wyłączony. Włączenie: Ustawienia > Dostawcy i konta > „Przełączaj konta, gdy skończy się limit”.'],
   [['settings.resumeAfterLoginChange'], () => 'Wznawianie sesji po zmianie konta: wyłączone. Włączenie: Ustawienia > Dostawcy i konta > „Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code”.'],
-  [['settings.dashboardScriptsPaused'], () => 'Odświeżanie kart i skrypty automatyzacji: wstrzymane. Włączenie: Pulpit > „Więcej” > „Wznów wszystkie skrypty”.'],
   [['settings.routinesEnabled'], () => 'Automatyzacje: jeszcze nie działają same. Włącza je zapisanie pierwszej z porą albo „Wznów” na ich stronie.'],
   [['settings.mcpServers[].enabled'], (n) => `Własne narzędzia (${n}): wyłączone. Włączenie: Ustawienia > Zaawansowane > „Własne narzędzia”.`],
   [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Zaawansowane > Inne zmienione ustawienia > „Wczytywanie sesji w tle po uruchomieniu”.'],
@@ -98,7 +105,7 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 
 /**
  * The state as it is, without anything that starts, connects or runs by itself: only the places whose rule in
- * scripts/state-rewrite.mjs is a fixed value or a removal change. The state passed in is not changed.
+ * scripts/state-rewrite.mjs is a fixed value or a removal change, but for NOT_PAUSED. The state passed in is not changed.
  */
 export function holdBack(state) {
   const off = new Map();
@@ -117,13 +124,24 @@ export function holdBack(state) {
     // Also a switch that the file does not have: its default may be on.
     for (const key of Object.keys(type.fields ?? {})) {
       const rule = ruleOf(placeOf(key));
-      if (!isRecord(rule) || out[key] === rule.set) continue;
+      if (!isRecord(rule) || out[key] === rule.set || NOT_PAUSED.includes(placeOf(key))) continue;
       note(placeOf(key));
       out[key] = rule.set;
     }
     return out;
   };
   const next = walk(state, stateType(), '');
+  if (isRecord(next.automation)) next.automation.paused = false;
+  if (isRecord(next.settings)) delete next.settings.dashboardScriptsPaused;
+  for (const [i, list] of ['tasks', 'messages'].entries()) {
+    if (!Array.isArray(next.automation?.[list])) continue;
+    next.automation[list] = next.automation[list].map((item) => {
+      if (item?.delivery !== 'pending') return item;
+      note(DELIVERIES[i]);
+      const { deliveryError: _gone, ...rest } = item;
+      return { ...rest, delivery: 'native' };
+    });
+  }
   if (Array.isArray(next.detachedWindows)) {
     next.detachedWindows = next.detachedWindows.filter((w) => {
       const connects = CONNECTS.has(w?.target?.reopen?.kind);
@@ -132,6 +150,17 @@ export function holdBack(state) {
     });
   }
   return { state: next, off };
+}
+
+/** What is said when the data of the last time stays: this script does not change it, so it may still be paused. */
+export function keptLines(json) {
+  let state = null;
+  try { state = JSON.parse(json); } catch { /* The app says so itself. */ }
+  const isPaused = state?.automation?.paused === true || state?.settings?.dashboardScriptsPaused === true;
+  return [
+    'Dane testowe z poprzedniego razu zostały i nic w nich nie zmieniono. Nowa kopia: --fresh albo inny --root.',
+    ...(isPaused ? ['Automatyzacje są w nich wstrzymane. Włączenie: „Wznów” na stronie „Automatyzacje” albo „Pulpit”.'] : []),
+  ];
 }
 
 // ── the script ───────────────────────────────────────────────────────────────
@@ -176,7 +205,7 @@ function main() {
     renameSync(`${to}.new`, to);
   }
 
-  if (kept) console.log('Dane testowe z poprzedniego razu zostały, razem z tym, co w nich włączono. Nowa kopia: --fresh.');
+  if (kept) for (const line of keptLines(readFileSync(win32.join(data, 'state.json'), 'utf8'))) console.log(line);
   else if (!copies.length) console.log('Nie ma zapisanego stanu unimux do skopiowania: wersja testowa wystartuje pusta.');
   else {
     console.log('\nKopia Twojego stanu jest gotowa. Projekty, siatki, notatki, snippety, hosty i bazy są na miejscu. Wyłączone na start:');
