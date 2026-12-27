@@ -84,6 +84,13 @@ describe('the steps in words', () => {
     expect(controlStepOf(call('{"step":{"kind":"constructor"}}'))).toBeNull();
   });
 
+  // The tool, the chat that hides what was typed and this one have to mean the same calls.
+  it('knows the calls that unimux runs, and no other spelling', () => {
+    const calls = JSON.parse(readFileSync('test/fixtures/control-calls.json', 'utf8')) as { about: string; input: unknown; runs: boolean }[];
+    expect(calls.filter(({ runs }) => runs)).not.toHaveLength(0);
+    for (const { about, input, runs } of calls) expect([about, isControl(call(null, { inputSummary: JSON.stringify(input) }))]).toEqual([about, runs]);
+  });
+
   it('never says that nothing happened when something may have', () => {
     const now = stepLabel(call(null))!;
     expect(said(now)).toBe('Używa programu na tym komputerze');

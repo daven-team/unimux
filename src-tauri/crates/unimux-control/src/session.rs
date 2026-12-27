@@ -116,6 +116,8 @@ struct No {
     /// The agent it was said to, and the last of the ones it works for: the one the user talks to.
     who: Vec<String>,
     what: What,
+    /// Which one of all that the user said it was ([`Session::nos`]).
+    at: u64,
 }
 
 #[derive(Default)]
@@ -128,8 +130,8 @@ pub struct Session {
     refused: Vec<No>,
     /// Each agent that works for others, itself first, up to the one the user talks to.
     chains: HashMap<String, Vec<String>>,
-    /// How often the user stopped or refused something, by chat. What they wrote before the last time takes nothing of it back.
-    nos: HashMap<String, u64>,
+    /// How often the user stopped or refused something, whomever. What they wrote before one of them takes nothing of it back.
+    nos: u64,
     holder: Option<Holder>,
     /// The open questions, the oldest first; of one chat they come one by one. The user may take the time an answer has: it is no
     /// idle time.
@@ -174,8 +176,8 @@ impl Session {
     }
 
     fn say_no_to(&mut self, who: Vec<String>, what: What) {
-        who.iter().for_each(|one| *self.nos.entry(one.clone()).or_default() += 1);
-        self.refused.push(No { who, what });
+        self.nos += 1;
+        self.refused.push(No { who, what, at: self.nos });
     }
 
     pub fn is_stopped(&self, actor: &str) -> bool {
@@ -207,9 +209,10 @@ impl Session {
         is_valid
     }
 
-    /// The stops and the refusals of the user so far, for [`Self::new_turn`].
-    pub fn nos(&self, actor: &str) -> u64 {
-        self.nos.get(actor).copied().unwrap_or_default()
+    /// The stops and the refusals of the user so far, for [`Self::new_turn`]. One count for all: which of them are for an agent is
+    /// known only by the one it works for.
+    pub fn nos(&self) -> u64 {
+        self.nos
     }
 
     pub fn refuse(&mut self, actor: &str, key: &str) {
@@ -367,10 +370,11 @@ impl Session {
     }
 
     /// The user stops whoever uses a program: who that is may change until the key arrives, so everybody who has a consent, the
-    /// control or an open question is stopped, and nothing that runs counts any more.
-    pub fn stop_all(&mut self) -> Option<ControlState> {
-        self.at_it().iter().for_each(|actor| self.say_no(actor, What::Everything));
-        self.end_all(Ended::Stopped)
+    /// control or an open question is stopped, and nothing that runs counts any more. Whether there was anybody.
+    pub fn stop_all(&mut self) -> (bool, Option<ControlState>) {
+        let all = self.at_it();
+        all.iter().for_each(|actor| self.say_no(actor, What::Everything));
+        (!all.is_empty(), self.end_all(Ended::Stopped))
     }
 
     /// The turn of `actor` is over, or nobody is at it any more: its consents and its control go, and what it still waits for is
@@ -382,21 +386,26 @@ impl Session {
     /// The chat is closed.
     pub fn close(&mut self, actor: &str) -> Option<ControlState> {
         let state = self.forget(actor, Ended::Closed);
-        self.new_turn(actor, self.nos(actor));
+        self.new_turn(actor, self.nos);
         self.chains.remove(actor);
         state
     }
 
     /// A message of the user began a turn: what was refused or stopped may be asked for again. `written_at`: [`Self::nos`] when
-    /// they wrote it. One that waited while they said no lifts nothing. To write to a helper lifts it for this one alone, and to
-    /// write to the one it works for lifts it for all.
+    /// they wrote it: what they said after that stays, also what they said to the ones `actor` works for. To write to a helper
+    /// lifts it for this one alone, and to write to the one it works for lifts it for all.
     pub fn new_turn(&mut self, actor: &str, written_at: u64) {
-        if written_at != self.nos(actor) {
-            return;
-        }
+        let chain = self.chain(actor);
         // It has the turn of the user itself now.
         self.chains.remove(actor);
         self.refused.retain_mut(|no| {
+            if no.at > written_at {
+                // From here on nothing else says that it is for this one too.
+                if no.who.iter().any(|who| chain.contains(who)) && !no.who.iter().any(|who| who == actor) {
+                    no.who.insert(0, actor.to_string());
+                }
+                return true;
+            }
             let is_whole = no.who.last().is_none_or(|root| root == actor);
             no.who.retain(|who| who != actor);
             !is_whole && !no.who.is_empty()
@@ -495,7 +504,7 @@ mod tests {
         assert!(!s.is_allowed("a", "x") && s.is_stopped("a") && s.is_allowed("b", "x"));
         // A question that was open during the stop allows nothing any more.
         assert!(!s.allow("a", "x", Use::All, ticket, now) && !s.is_allowed("a", "x"));
-        s.new_turn("a", s.nos("a"));
+        s.new_turn("a", s.nos());
         assert!(!s.is_stopped("a") && !s.is_allowed("a", "x"));
     }
 
@@ -504,7 +513,7 @@ mod tests {
         let mut s = Session::default();
         s.refuse("a", "x");
         assert!(s.is_refused("a", "x") && !s.is_refused("a", "y") && !s.is_refused("b", "x"));
-        s.new_turn("a", s.nos("a"));
+        s.new_turn("a", s.nos());
         assert!(!s.is_refused("a", "x"));
     }
 
@@ -521,12 +530,12 @@ mod tests {
             |s| s.refuse_act("a", "x", "Usuń"),
         ];
         for (nth, no) in ways.into_iter().enumerate() {
-            let written = s.nos("a");
+            let written = s.nos();
             no(&mut s);
             let holds = |s: &Session| s.is_stopped("a") || s.is_refused("a", "x") || s.is_act_refused("a", "x", "Usuń");
             s.new_turn("a", written);
             assert!(holds(&s), "{nth}");
-            s.new_turn("a", s.nos("a"));
+            s.new_turn("a", s.nos());
             assert!(!holds(&s), "{nth}");
         }
     }
@@ -541,7 +550,7 @@ mod tests {
             s.refuse_act("a", "x", name);
         }
         assert!(s.is_act_refused("a", "y", "Kup") && !s.is_act_refused("b", "y", "Kup"));
-        s.new_turn("a", s.nos("a"));
+        s.new_turn("a", s.nos());
         assert!(!s.is_act_refused("a", "x", "Usuń"));
     }
 
@@ -569,9 +578,9 @@ mod tests {
                 let refused = |s: &Session| ["m", "h", "g", "d", "o"].map(|who| holds(s, who));
                 assert_eq!(refused(&s), [true, true, true, true, false], "{nth} {said_to}");
                 // Written to a helper, it is taken back for that one alone.
-                s.new_turn("g", s.nos("g"));
+                s.new_turn("g", s.nos());
                 assert_eq!(refused(&s), [true, true, false, true, false], "{nth} {said_to}");
-                s.new_turn("m", s.nos("m"));
+                s.new_turn("m", s.nos());
                 assert_eq!(refused(&s), [false; 5], "{nth} {said_to}");
             }
         }
@@ -582,6 +591,27 @@ mod tests {
             s.refuse_act(who, "x", name);
         }
         assert!(["m", "h", "g", "d"].iter().all(|who| s.is_act_refused(who, "y", "Zapłać")) && !s.is_act_refused("o", "y", "x"));
+    }
+
+    /// What waited for a helper while the user stopped the others lifts nothing, whether the helper did something before or not.
+    #[test]
+    fn a_no_to_the_family_is_later_than_what_the_user_wrote_to_one_of_it() {
+        for said_to in ["m", "h", "d"] {
+            let mut s = family();
+            let written = s.nos();
+            s.stop(said_to);
+            s.new_turn("g", written);
+            assert_eq!(["m", "h", "g", "d", "o"].map(|who| s.is_stopped(who)), [true, true, true, true, false], "{said_to}");
+            // A no before it is lifted, the one after it is not.
+            let mut s = family();
+            s.refuse("m", "x");
+            let written = s.nos();
+            s.refuse("m", "y");
+            s.new_turn("g", written);
+            assert_eq!((s.is_refused("g", "x"), s.is_refused("g", "y")), (false, true), "{said_to}");
+            s.new_turn("m", s.nos());
+            assert!(!s.is_refused("g", "y") && !s.is_refused("m", "y"));
+        }
     }
 
     #[test]
@@ -620,7 +650,8 @@ mod tests {
         s.enter(&actor("a"), "X", now, 0).unwrap();
         s.asked(&actor("c"), "X", 0);
         let tickets = ["a", "b", "c", "d"].map(|who| (who, s.ticket(who)));
-        assert_eq!(s.stop_all().unwrap().ended, Some(Ended::Stopped));
+        assert_eq!(s.stop_all().1.unwrap().ended, Some(Ended::Stopped));
+        assert!(!s.stop_all().0, "nobody is left");
         for (who, ticket) in tickets {
             assert_eq!(s.why_void(who, ticket), Some(Ended::Stopped), "{who}");
             assert_eq!((s.is_allowed(who, "x"), s.is_stopped(who)), (false, who != "d"), "{who}");

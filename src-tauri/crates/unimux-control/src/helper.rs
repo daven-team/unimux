@@ -120,6 +120,9 @@ pub enum Request {
         /// What the user agreed to ([`Asked::digest`]).
         agreed: Option<String>,
         color: Option<u32>,
+        /// Texts that a picture must not show.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        typed: Vec<String>,
     },
     /// The control is over: the frame goes.
     Rest,
@@ -352,6 +355,7 @@ mod tests {
             key: "k".into(),
             agreed: None,
             color: Some(1),
+            typed: vec!["493817".into()],
         };
         let line = serde_json::to_string(&Incoming::Ask { id: 7, request: act.clone() }).unwrap();
         assert!(!line.contains('\n'));

@@ -336,7 +336,7 @@ fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
 }
 
 /// A question of unimux without the words of the other program and of the agent: a code is among them, and nobody can tell where.
-pub(crate) fn masked(app: &AppAsk) -> AppAsk {
+pub fn masked(app: &AppAsk) -> AppAsk {
     let mut app = app.clone();
     let words = app.notes.iter_mut().chain(&mut app.lines).map(|line| &mut line.params).chain([&mut app.params]);
     for (_, text) in words.flatten().filter(|(key, _)| !matches!(key.as_str(), "name" | "program")) {
@@ -490,6 +490,19 @@ pub(crate) mod tests {
             };
             let log = serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
             assert!(!log.contains("4938") && log.contains("computer"), "{log}");
+        }
+    }
+
+    /// Whatever unimux runs, and whatever it refuses for its spelling, keeps no text (`test/fixtures/control-calls.json`).
+    #[test]
+    fn no_spelling_of_the_name_keeps_the_text() {
+        let list = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/control-calls.json");
+        let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(list).unwrap()).unwrap();
+        for one in list {
+            let mut input = one["input"].clone();
+            input["arguments"]["text"] = json!(SECRET);
+            let (kept, _) = hidden("unimux_more", &input.to_string(), None);
+            assert!(!kept.contains("Zima") && kept.contains("***"), "{}: {kept}", one["about"]);
         }
     }
 

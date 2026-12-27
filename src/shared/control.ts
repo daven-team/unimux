@@ -40,7 +40,7 @@ export const CONTROL_ACTION = 'control';
 
 type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;
 
-/** The text of `key` at the top of a JSON object that may be cut: what stands deeper is in the arguments, and may have any name. */
+/** The text of `key` at the top of a JSON object that may be cut, as it stands there: what stands deeper is in the arguments, and may have any name. */
 function topText(json: string, key: string): string | undefined {
   let depth = 0;
   for (const [all, first, , second] of json.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:\s*"((?:[^"\\]|\\.)*)")?|[{}[\]]/g)) {
@@ -50,7 +50,7 @@ function topText(json: string, key: string): string | undefined {
   return undefined;
 }
 
-/** Whether a step of a chat is a use of a program. The arguments may be cut. */
+/** Whether a step of a chat is a use of a program: only what unimux runs under this very name (unimux-mcp src/computer.rs, `test/fixtures/control-calls.json`). The arguments may be cut. */
 export function isControl({ server, name, inputSummary }: ToolCall): boolean {
   if (server !== 'unimux') return false;
   return name === 'computer' || name === 'unimux_more' && topText(inputSummary, 'action') === 'call' && topText(inputSummary, 'name') === 'computer';

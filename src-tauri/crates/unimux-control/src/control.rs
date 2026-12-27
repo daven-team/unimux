@@ -64,6 +64,7 @@ pub trait Ask: Send + Sync {
 
 type OnState = Arc<dyn Fn(ControlState) + Send + Sync>;
 type IsLocked = Arc<dyn Fn() -> bool + Send + Sync>;
+type Typed = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// How often one act is asked about when the window changes while the user thinks about it.
 const MAX_ASKED_AGAIN: usize = 3;
@@ -85,6 +86,8 @@ pub struct ControlOptions {
     pub limit: Duration,
     /// Whether the user locked the computer: Windows is asked.
     pub is_locked: IsLocked,
+    /// What agents typed and may be a code: the app hides it in every text, and no picture may show it.
+    pub typed: Typed,
 }
 
 impl ControlOptions {
@@ -101,6 +104,7 @@ impl ControlOptions {
             is_locked: Arc::new(crate::win::is_locked),
             #[cfg(not(windows))]
             is_locked: Arc::new(|| false),
+            typed: Arc::new(Vec::new),
         }
     }
 }
@@ -168,10 +172,12 @@ impl Control {
         self.0.session.lock().stands_on(actor, chain);
     }
 
-    /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it.
-    pub fn stop(&self) {
-        let state = self.0.session.lock().stop_all();
+    /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it. Whether there
+    /// was anybody.
+    pub fn stop(&self) -> bool {
+        let (was_there, state) = self.0.session.lock().stop_all();
         self.0.over(state);
+        was_there
     }
 
     /// What a call of `actor` begins with. Taken before anything else is looked at, everything that ends later ends the call.
@@ -204,10 +210,10 @@ impl Control {
         self.0.end_all(Ended::Locked);
     }
 
-    /// The stops and the refusals of the user so far: what they write to `actor` now may take back these, for
+    /// The stops and the refusals of the user so far: what they write to an agent now may take back these, for
     /// [`Self::turn_began`].
-    pub fn nos(&self, actor: &str) -> u64 {
-        self.0.session.lock().nos(actor)
+    pub fn nos(&self) -> u64 {
+        self.0.session.lock().nos()
     }
 
     /// The turn of a message of the user began: what was refused or stopped before they wrote it (`written_at`, see
@@ -379,8 +385,11 @@ impl Inner {
         let text = if let Action::Type { text, .. } = &action { Some(text.clone()) } else { None };
         let step = act_of(&action).map(|kind| Step { text, ..Step::new(kind, Some(&found.name)) });
         let watched = step.clone().map(|step| (sent, step));
-        let act =
-            |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
+        let typed = if matches!(action, Action::Picture { .. }) { (self.options.typed)() } else { Vec::new() };
+        let act = |agreed: Option<String>| {
+            let (act, key, typed) = (action.clone(), found.key.clone(), typed.clone());
+            Request::Act { act, key, agreed, color: actor.color, typed }
+        };
         let mut reply = self.call(act(agreed), limit, watched.clone()).await;
         let mut count = 0;
         while let Ok(Reply::Final(wanted)) = reply {

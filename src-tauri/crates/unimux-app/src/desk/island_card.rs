@@ -321,6 +321,8 @@ pub fn of_request(ask: &OpenApproval, folders: &[&str], say: Say) -> Drawn {
     let details = &request.details;
     let answer = |id: &str| Press::Chat(Box::new(ask.clone()), ApprovalDecision { option_id: id.into(), ..Default::default() });
     if let Some(app) = &request.app {
+        // The desktop is seen by whoever stands at it, and in every recording of the screen: a code is only in the card of the chat.
+        let app = if app.may_be_secret { &unimux_chat::typed::masked(app) } else { app };
         let values =
             |params: &BTreeMap<String, String>| params.iter().map(|(k, v)| (k.clone(), one_line(v, 80))).collect::<Vec<_>>();
         let words = |key: &str, params: &BTreeMap<String, String>| {

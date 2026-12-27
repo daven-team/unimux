@@ -131,6 +131,21 @@ async fn it_is_found_explained_and_called_behind_the_discovery_tool() {
     assert_eq!(lab.app.runs().len(), 2);
 }
 
+/// What runs here a chat has to know as a use of a program, or it would keep what was typed: `unimux-chat/src/typed.rs` and
+/// `src/shared/control.ts` read the same list.
+#[tokio::test]
+async fn only_the_one_spelling_runs() {
+    let list = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/control-calls.json");
+    let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(list).unwrap()).unwrap();
+    assert!(list.len() > 5);
+    for one in list {
+        let lab = lab();
+        let done = call(&lab.with, MORE_TOOL, one["input"].clone()).await;
+        let has_run = !lab.app.runs().is_empty();
+        assert_eq!((has_run, done.is_ok()), (one["runs"] == true, one["runs"] == true), "{}: {done:?}", one["about"]);
+    }
+}
+
 /// The questions are the control's own: the registry asks nothing in its name, with whatever settings, and the pause ends it all.
 #[tokio::test]
 async fn the_pause_refuses_it_and_no_setting_speaks_for_the_user() {

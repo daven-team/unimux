@@ -880,6 +880,31 @@ async fn what_waited_during_a_stop_does_not_lift_it() {
     turns.turn_started(&me, TurnOrigin::User, "go on");
     assert!(!is_stopped(&mine));
 
+    // Written to a helper before the user stopped the one that works for it: the stop is later, and for the whole family.
+    let (child, grandchild) = (ThreadId(CHILD.into()), ThreadId(GRANDCHILD.into()));
+    for did_something in [false, true] {
+        turns.turn_started(&me, TurnOrigin::User, "go");
+        turns.turn_started(&child, TurnOrigin::Agent, "go");
+        turns.turn_started(&grandchild, TurnOrigin::Agent, "go");
+        if did_something {
+            lab.control.stand(&thread_key(CHILD)).unwrap();
+        }
+        lab.control.stand(&thread_key(GRANDCHILD)).unwrap();
+        turns.user_wrote(&child);
+        lab.control.control.stop_actor(&thread_key(GRANDCHILD));
+        turns.turn_started(&child, TurnOrigin::Queue, "it waited");
+        assert!(lab.refused(lab.call(&thread_key(CHILD), click(1))).await.contains("The user stopped the control."));
+        turns.message_joined(&child, "it waited too");
+        assert!(is_stopped(&thread_key(CHILD)) && is_stopped(&mine));
+        turns.user_wrote(&child);
+        turns.message_joined(&child, "go on");
+        assert!(!is_stopped(&thread_key(CHILD)) && is_stopped(&mine));
+        turns.user_wrote(&me);
+        turns.turn_started(&me, TurnOrigin::User, "all of you");
+        assert!(!is_stopped(&mine));
+        turns.turn_ended(&end_of(&lab, MINE));
+    }
+
     lab.control.entered("plain", true);
     lab.control.hears(&hook("prompt"));
     lab.control.entered("plain", true);
@@ -892,6 +917,17 @@ async fn what_waited_during_a_stop_does_not_lift_it() {
     assert!(is_stopped("plain"), "the prompt is not there yet");
     lab.control.hears(&hook("prompt"));
     assert!(!is_stopped("plain"));
+}
+
+/// The end of a turn of `thread`, as the chat tells it.
+fn end_of(lab: &Lab, thread: &str) -> TurnEnd {
+    TurnEnd {
+        thread: lab.chat.thread(&ThreadId(thread.into())).unwrap(),
+        turn_id: unimux_chat::TurnId("t".into()),
+        origin: TurnOrigin::User,
+        status: unimux_chat::TurnStatus::Completed,
+        last_text: None,
+    }
 }
 
 /// An agent sends a text of the library, which the user agreed to: its turn is still none of theirs.
@@ -933,6 +969,23 @@ async fn a_stop_is_for_every_agent_with_a_consent() {
         assert!(lab.refused(lab.call(&thread_key(actor), click(1))).await.contains("The user stopped the control."), "{actor}");
     }
     lab.is_quiet(2);
+}
+
+/// Between two controls nobody uses a program, and what was allowed still holds: the stop is about that too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_between_two_controls_takes_the_consent() {
+    let lab = Lab::working(json!({})).await;
+    lab.control.stop();
+    let mine = lab.mine(click(1));
+    lab.say(true).await;
+    mine.await.unwrap().expect("a stop without anybody is none");
+    assert_eq!(lab.control.now.lock().stopped_until, 0);
+    lab.mine(json!({ "action": "done" })).await.unwrap().unwrap();
+    until("the key is free", || !lab.board.is_held()).await;
+    lab.control.stop();
+    assert!(matches!(lab.control.pill(unimux_core::time::now_ms()), Some(Pill::Stopped { .. })), "the user sees that it is over");
+    assert!(lab.refused(lab.mine(click(1))).await.contains("The user stopped the control."));
+    lab.is_quiet(1);
 }
 
 /// Whichever way a chat is stopped, its agent has no program from that moment on.
@@ -1246,6 +1299,83 @@ async fn work_that_goes_on_behind_a_turn_of_a_cell_has_no_consent() {
     lab.cell_asks(1, click(1), true).await.unwrap();
 }
 
+/// Its process is killed or started again, and no CLI says a word of that: the turn and what the user allowed in it are gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cell_whose_process_is_gone_has_no_turn_and_no_consent() {
+    let lab = Lab::new(json!({})).await;
+    // Cells of its own: the events of the terminals reach every lab.
+    let cells = ["gone", "again", "lost"];
+    lab.change(|s| {
+        for id in cells {
+            let cell = json!({ "id": id, "name": id, "profileId": "claude" });
+            s["projects"][0]["tabs"][0]["cells"].as_array_mut().unwrap().push(cell);
+        }
+    });
+    let ctx: Arc<AppContext> = Arc::clone(&lab.ctx);
+    let mut asks = 0;
+    for cell in cells {
+        lab.ctx.cells.set_alive(cell, true);
+        lab.control.entered(cell, true);
+        let running = lab.call(cell, click(1));
+        let asked = nth_confirm(&lab.sent, asks).await;
+        asks += 1;
+        lab.bridge.dialogs.answer_confirm(asked["id"].as_str().unwrap(), true);
+        running.await.unwrap().unwrap();
+        assert!(lab.control.control.state().is_some() && lab.board.is_held());
+        match cell {
+            "gone" => crate::commands::pty::kill_cells_and_wait(&ctx, &[cell.to_string()]).await,
+            // One that takes the place of the process that runs.
+            "again" => crate::commands::pty::host().spawning(cell),
+            _ => crate::commands::pty::host().spawn_refused(&ctx, cell),
+        }
+        assert_eq!((lab.control.control.state(), lab.control.pill(unimux_core::time::now_ms())), (None, None), "{cell}");
+        until("the key is free", || !lab.board.is_held()).await;
+        assert_eq!(lab.refused(lab.call(cell, click(1))).await, NO_TURN, "{cell}");
+        // The next process begins with a prompt of unimux.
+        lab.ctx.cells.cli_starts(cell, true, true);
+        lab.ctx.cells.set_alive(cell, true);
+        assert!(lab.refused(lab.call(cell, click(1))).await.contains("Nobody watches this run"), "{cell}");
+        assert_eq!(lab.did(), asks);
+    }
+}
+
+/// A helper of a cell or a chat may be in the middle of something when the turn it works for is over: that ends at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_helper_stops_at_once_with_the_turn_it_works_for() {
+    for of_cell in [false, true] {
+        for is_asking in [false, true] {
+            let lab = Lab::working(json!({})).await;
+            let turns = Turns(Arc::downgrade(&lab.control));
+            lab.control.entered("plain", true);
+            lab.control.hears(&hook("prompt"));
+            let helper = if of_cell { OF_CELL } else { CHILD };
+            works(&lab.chat, &lab.factory, helper).await;
+            turns.turn_started(&ThreadId(helper.into()), TurnOrigin::Agent, "go");
+            let first = lab.call(&thread_key(helper), click(1));
+            lab.say(true).await;
+            first.await.unwrap().unwrap();
+            let runs = lab.call(&thread_key(helper), click(if is_asking { 2 } else { 8 }));
+            if is_asking {
+                card(&lab.chat).await;
+            } else {
+                until("it hangs", || lab.tried() == 2).await;
+            }
+            let over = Instant::now();
+            if of_cell {
+                // Broken off with Esc, which nobody tells: the next prompt says that the turn before is over.
+                lab.control.entered("plain", true);
+                lab.control.hears(&hook("prompt"));
+            } else {
+                turns.turn_ended(&end_of(&lab, MINE));
+            }
+            lab.refused(runs).await;
+            assert!(over.elapsed() < Duration::from_millis(500), "{of_cell} {is_asking}: {:?}", over.elapsed());
+            until("the question goes", || lab.chat.pending_all().is_empty()).await;
+            lab.is_quiet(1);
+        }
+    }
+}
+
 /// No CLI says that Esc broke its turn off. The key does, and for whoever missed it the next prompt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_of_a_cell_that_is_broken_off_is_over() {
@@ -1301,13 +1431,7 @@ async fn a_helper_keeps_no_consent_of_the_turn_before() {
     let helper = thread_key(GRANDCHILD);
     turns.turn_started(&ThreadId(CHILD.into()), TurnOrigin::Agent, "go");
     turns.turn_started(&ThreadId(GRANDCHILD.into()), TurnOrigin::Agent, "go");
-    let end = TurnEnd {
-        thread: lab.chat.thread(&mine).unwrap(),
-        turn_id: unimux_chat::TurnId("t".into()),
-        origin: TurnOrigin::User,
-        status: unimux_chat::TurnStatus::Completed,
-        last_text: None,
-    };
+    let end = end_of(&lab, MINE);
     let first = lab.call(&helper, click(1));
     lab.say(true).await;
     first.await.unwrap().unwrap();
@@ -1546,7 +1670,10 @@ async fn a_typed_code_is_in_no_log_of_a_chat_or_a_cell() {
     assert!(!done.to_string().contains(CODE), "{done}");
     // From here on it is hidden wherever it stands, for every agent.
     let seen = lab.mine(looking()).await.unwrap().unwrap();
-    assert!(seen["screen"].as_str().unwrap().contains("***. The user allows") && !seen.to_string().contains(CODE), "{seen}");
+    let screen = seen["screen"].as_str().unwrap();
+    assert!(screen.contains("***. The user allows") && !seen.to_string().contains(CODE), "{seen}");
+    // The agent hears that the stars are not of the program, in the line that a chat takes away.
+    assert!(screen.lines().next().unwrap().starts_with("In the following *** stands for"), "{seen}");
     let pressing = lab.mine(click(4));
     assert_eq!(asked_of(&card(&lab.chat).await)["params"]["button"], format!("Copy {CODE}"));
     lab.has_no_code("a question that shows it is open").await;
@@ -1599,6 +1726,37 @@ async fn the_steps_of_a_control_without_an_end_are_kept() {
     next.log.prune(SystemTime::now());
     next.tidy();
     assert_eq!(next.steps(&id).len(), 3);
+}
+
+/// An entry that counts a step leads to it, however many of them come at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_entry_counts_a_step_that_is_not_written() {
+    let lab = Lab::new(json!({})).await;
+    let step = Step::new(StepKind::Looked, Some("Notepad"));
+    const COUNT: usize = 40;
+    for _ in 0..COUNT {
+        lab.control.write_down("plain", &step, None);
+    }
+    let mut counted = 0;
+    let deadline = Instant::now() + EVENT_WAIT;
+    while counted < COUNT {
+        assert!(Instant::now() < deadline, "{counted}");
+        let events = lab.events();
+        let Some(event) = events.first() else { continue };
+        let detail = event["detail"].as_str().unwrap();
+        counted = detail.strip_prefix("Notepad (").and_then(|rest| rest.strip_suffix(')')).unwrap().parse().unwrap();
+        assert!(lab.control.steps(event["id"].as_str().unwrap()).len() >= counted, "{counted}");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    // One that is over is about to get its entry, and until then nothing else says whose its steps are.
+    let run = lab.control.now.lock().end_run("plain").unwrap();
+    lab.change(|s| s["automation"]["events"] = json!([]));
+    lab.control.tidy();
+    assert_eq!(lab.control.steps(&run.id).len(), COUNT);
+    lab.control.tell_activity(run.clone());
+    until("the entry", || !lab.events().is_empty()).await;
+    until("it is told", || lab.control.now.lock().telling.is_empty()).await;
+    assert_eq!((lab.events()[0]["detail"].clone(), lab.control.steps(&run.id).len()), (json!("Notepad (40)"), COUNT));
 }
 
 /// Without an entry in the activity nothing leads to the steps, and they go.

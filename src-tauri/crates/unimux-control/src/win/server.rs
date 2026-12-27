@@ -209,7 +209,7 @@ impl Server {
                 };
                 Ok(Reply::Found(found(known, detail, title, starts)))
             }
-            Request::Act { act, key, agreed, color } => self.act(&act, &key, agreed.as_deref(), color, call),
+            Request::Act { act, key, agreed, color, typed: _ } => self.act(&act, &key, agreed.as_deref(), color, call),
             Request::Rest => Ok(Reply::Rested),
         }
     }

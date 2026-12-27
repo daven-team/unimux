@@ -100,7 +100,8 @@ impl<A: Automation> ToolHost for WithComputer<A> {
     }
 
     fn call(self: Arc<Self>, name: String, args: Option<Value>, ctx: CallCtx) -> BoxFuture<'static, Result<Value, CallError>> {
-        let text = |key: &str| args.as_ref().and_then(|args| args[key].as_str()).unwrap_or_default().trim().to_string();
+        // As it is: the chat tells by the same name whose texts it must not keep, and another spelling is refused as unknown.
+        let text = |key: &str| args.as_ref().and_then(|args| args[key].as_str()).unwrap_or_default().to_string();
         if name == COMPUTER_GROUP {
             return Box::pin(async move { self.run(args.unwrap_or_else(|| json!({})), &ctx).await });
         }

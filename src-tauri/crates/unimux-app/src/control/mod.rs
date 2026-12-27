@@ -13,12 +13,12 @@ pub mod keys;
 pub mod log;
 pub mod turns;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -37,6 +37,7 @@ use self::keys::{Held, Keys};
 use self::log::StepLog;
 use self::turns::{Cells, Turn};
 use crate::cells::CellReport;
+use crate::commands::pty::CellEvent;
 use crate::context::AppContext;
 
 /// The entry of Activity about a control in a terminal cell; its id is the name of its steps in [`StepLog`].
@@ -230,10 +231,21 @@ pub struct ControlService {
     is_pill_watched: AtomicBool,
     lost_pills: AtomicU64,
     log: Arc<StepLog>,
+    /// Steps on their way to the log, in their order.
+    to_write: Mutex<VecDeque<Written>>,
     /// The entries of the activity that lead to steps, as they were last.
     entries: Mutex<HashSet<String>>,
-    /// Entries are written one after the other: an older state of a control never comes after its last one.
+    /// Steps and entries are written one after the other: an older state of a control never comes after its last one.
     telling: Mutex<()>,
+}
+
+/// One step for the log.
+struct Written {
+    /// Its control as it is with this step: the entry counts no step that is not in the log yet.
+    run: Run,
+    at: i64,
+    step: Step,
+    picture: Option<Picture>,
 }
 
 /// What a test puts in place of the system.
@@ -295,6 +307,8 @@ impl ControlService {
     }
 
     fn new(ctx: &Arc<AppContext>, Parts { options, keys, pill_wait }: Parts) -> Arc<Self> {
+        let codes = Arc::<Codes>::default();
+        let typed = codes.clone();
         let service = Arc::new_cyclic(|me: &Weak<Self>| {
             let hears = me.clone();
             let on_state = move |state| {
@@ -305,8 +319,12 @@ impl ControlService {
             Self {
                 me: me.clone(),
                 ctx: Arc::downgrade(ctx),
-                codes: Arc::default(),
-                control: Control::new(ControlOptions { on_state: Arc::new(on_state), ..options }),
+                codes,
+                control: Control::new(ControlOptions {
+                    on_state: Arc::new(on_state),
+                    typed: Arc::new(move || typed.all()),
+                    ..options
+                }),
                 keys,
                 held: Mutex::default(),
                 is_free_asked: AtomicBool::new(false),
@@ -317,6 +335,7 @@ impl ControlService {
                 is_pill_watched: AtomicBool::new(false),
                 lost_pills: AtomicU64::new(0),
                 log: Arc::new(StepLog::new(&ctx.data_dir)),
+                to_write: Mutex::default(),
                 entries: Mutex::default(),
                 telling: Mutex::default(),
             }
@@ -389,6 +408,18 @@ impl ControlService {
                 me.closed(cell);
             }),
         );
+        // Only the process itself is gone when a cell is killed or started again: no CLI says so any more.
+        let of_process = told(Self::cell_over);
+        crate::commands::pty::host().on_cell("control", move |event| match event {
+            CellEvent::Spawning { cell }
+            | CellEvent::Exited { cell, .. }
+            | CellEvent::SpawnFailed { cell }
+            | CellEvent::Killed { cell }
+            | CellEvent::Lost { cell } => of_process(cell),
+            CellEvent::Started { .. } => {}
+        });
+        // That turn is nobody's, whatever its CLI tells later.
+        ctx.cells.on_prompted("control", told(|me, cell| me.entered(cell, false)));
         let of_cell = me.clone();
         ctx.cells.on_runtime("control", move |report| {
             if let Some(me) = of_cell.upgrade() {
@@ -428,7 +459,7 @@ impl ControlService {
     /// Something was sent to the terminal of a cell: the user wrote it and pressed Enter (`is_users`), or unimux did.
     pub fn entered(&self, cell: &str, is_users: bool) {
         if is_users {
-            let nos = self.control.nos(cell);
+            let nos = self.control.nos();
             let written = self.now.lock().cells.entered(cell, nos, Instant::now());
             if let Some(written) = written {
                 self.control.turn_began(cell, written);
@@ -474,14 +505,14 @@ impl ControlService {
     }
 
     /// One action of an agent. While one about a program runs the stop key is ours and the pill is on the screen, or nothing
-    /// happens at all.
+    /// happens at all. With it comes whether something that an agent typed is hidden in what came back ([`Codes::out_of`]).
     pub async fn run(
         &self,
         actor: &Actor,
         action: Action,
         ask: &dyn Ask,
         cancel: &CancellationToken,
-    ) -> Result<Outcome, Refused> {
+    ) -> Result<(Outcome, bool), Refused> {
         let is_paused = || self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()));
         if is_paused() {
             return Err(Refused::Paused { was_sent: false });
@@ -516,7 +547,7 @@ impl ControlService {
             Err(why) => Err(why),
         };
         match &done {
-            Ok(outcome) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
+            Ok((outcome, _)) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
             Err(ControlError::MayHaveHappened { step, .. }) => {
                 self.write_down(&actor.id, step, None);
                 self.tell_chat(&actor.id, step);
@@ -616,6 +647,21 @@ impl ControlService {
             };
         }
         Watched::No
+    }
+
+    /// The agent of a chat has a word of the user, who had said no `written` times when they wrote it. Whom it works for is told
+    /// first: what the user said to one of those meanwhile is for it too.
+    fn user_said(&self, actor: &str, written: u64) {
+        let chat = self.ctx.upgrade().and_then(|ctx| crate::chat_wiring::chat_if_running(&ctx));
+        let mut chain = vec![actor.to_string()];
+        while let Some(thread) = chain.last().filter(|_| chain.len() < MAX_CHAIN).and_then(|at| thread_of(at)) {
+            let spawn = chat.as_ref().and_then(|chat| chat.thread(&ThreadId(thread.to_string()))).and_then(|thread| thread.spawn);
+            let maker = spawn.and_then(|spawn| spawn.by_thread_id.map(|id| thread_key(&id)).or(spawn.by_cell_id));
+            let Some(maker) = maker.filter(|maker| !chain.contains(maker)) else { break };
+            chain.push(maker);
+        }
+        self.control.stands_on(actor, chain);
+        self.control.turn_began(actor, written);
     }
 
     /// The turn of `actor` is over, also when the next one began already: what the user allowed in it is gone, for the agent and
@@ -747,22 +793,22 @@ impl ControlService {
 
     /// The key, and the button of the pill: whoever uses a program or waits to is stopped, and its consents are gone.
     pub fn stop(&self) {
-        let at_it = self.control.state().into_iter().chain(self.control.asking());
-        let mut actors: HashSet<String> = at_it.map(|state| state.actor).collect();
-        {
-            let mut now = self.now.lock();
-            actors.extend(now.busy.iter().map(|(actor, _)| actor.clone()));
-            if actors.is_empty() {
-                return;
-            }
-            now.stopped_until = unimux_core::time::now_ms() + GOODBYE_MS;
+        let busy: HashSet<String> = self.now.lock().busy.iter().map(|(actor, _)| actor.clone()).collect();
+        let is_shown = !busy.is_empty() || self.control.state().is_some() || !self.control.asking().is_empty();
+        let says_goodbye = || self.now.lock().stopped_until = unimux_core::time::now_ms() + GOODBYE_MS;
+        // Before anything ends, or the pill would go for a moment.
+        if is_shown {
+            says_goodbye();
         }
-        // Who has a consent may be next: the user means everybody.
-        self.control.stop();
-        for actor in &actors {
-            self.control.stop_actor(actor);
+        // First and always: who has a consent may be next, also when nobody uses a program right now. The user means everybody.
+        let was_there = self.control.stop();
+        busy.iter().for_each(|actor| self.control.stop_actor(actor));
+        if was_there && !is_shown {
+            says_goodbye();
         }
-        self.tell_desk();
+        if was_there || is_shown {
+            self.tell_desk();
+        }
     }
 
     fn heard(&self, state: ControlState) {
@@ -842,7 +888,7 @@ impl ControlService {
             return;
         }
         self.begin_run_if_none(actor);
-        let (id, count) = {
+        {
             let mut now = self.now.lock();
             let Some(run) = now.runs.get_mut(actor) else { return };
             run.steps += 1;
@@ -852,23 +898,30 @@ impl ControlService {
                     None => run.programs.push((program.clone(), 1)),
                 }
             }
-            (run.id.clone(), run.steps)
-        };
-        let (me, step, picture) = (self.me.clone(), step.clone(), picture.cloned());
+            let written =
+                Written { run: run.clone(), at: unimux_core::time::now_ms(), step: step.clone(), picture: picture.cloned() };
+            // While the control still runs, so before whoever ends it writes the last entry.
+            self.to_write.lock().push_back(written);
+        }
+        let me = self.me.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let Some(me) = me.upgrade() else { return };
-            let Some(ctx) = me.ctx.upgrade() else { return };
-            if let Err(e) = me.log.add(&id, count, unimux_core::time::now_ms(), &step, picture.as_ref()) {
+            if let Some(me) = me.upgrade() {
+                me.write_steps(&me.telling.lock());
+            }
+        });
+    }
+
+    /// Writes the steps that wait, each and then its entry.
+    fn write_steps(&self, _alone: &MutexGuard<'_, ()>) {
+        let Some(ctx) = self.ctx.upgrade() else { return };
+        loop {
+            let Some(Written { run, at, step, picture }) = self.to_write.lock().pop_front() else { return };
+            if let Err(e) = self.log.add(&run.id, run.steps, at, &step, picture.as_ref()) {
                 ctx.crash.warn(&format!("control: a step was not written down: {e}"));
             }
             // With every step: unimux may end at any moment, and without an entry nothing leads to the steps.
-            let _alone = me.telling.lock();
-            let run = me.now.lock().runs.values().find(|run| run.id == id).cloned();
-            // One that is over has its last entry, or gets it next.
-            if let Some(run) = run {
-                crate::mcp_app::activity::record_control(&ctx.state, &run);
-            }
-        });
+            crate::mcp_app::activity::record_control(&ctx.state, &run);
+        }
     }
 
     /// An act went out and nobody knows whether it happened. The answer to the agent says so, but a chat that was stopped shows
@@ -898,9 +951,12 @@ impl ControlService {
         tauri::async_runtime::spawn_blocking(move || {
             let Some(me) = me.upgrade() else { return };
             let ctx = me.ctx.upgrade();
-            if let Some(ctx) = ctx.as_ref().filter(|_| run.steps > 0) {
-                let _alone = me.telling.lock();
-                crate::mcp_app::activity::record_control(&ctx.state, &run);
+            {
+                let alone = me.telling.lock();
+                me.write_steps(&alone);
+                if let Some(ctx) = ctx.as_ref().filter(|_| run.steps > 0) {
+                    crate::mcp_app::activity::record_control(&ctx.state, &run);
+                }
             }
             me.now.lock().telling.remove(&run.id);
             // Without an entry, or when it went again already, nothing leads to its steps.
@@ -1031,14 +1087,14 @@ impl ThreadObserver for Turns {
         // Only the user takes back a stop or a no, and what they allowed is for the one turn.
         me.turn_over(&actor);
         if let Some(written) = written {
-            me.control.turn_began(&actor, written);
+            me.user_said(&actor, written);
         }
     }
 
     fn user_wrote(&self, thread: &ThreadId) {
         if let Some(me) = self.0.upgrade() {
             let actor = thread_key(&thread.0);
-            let nos = me.control.nos(&actor);
+            let nos = me.control.nos();
             me.now.lock().written.insert(actor, nos);
         }
     }
@@ -1053,7 +1109,7 @@ impl ThreadObserver for Turns {
                 }
                 now.written_to(&actor)
             };
-            me.control.turn_began(&actor, written);
+            me.user_said(&actor, written);
         }
     }
 

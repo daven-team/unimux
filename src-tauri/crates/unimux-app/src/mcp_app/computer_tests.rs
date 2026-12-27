@@ -197,7 +197,7 @@ fn the_step_comes_before_the_words_of_the_screen() {
         let element = Some(format!("Key {key}"));
         Step { text: Some(text), element, ..Step::new(unimux_control::StepKind::Typed, Some("Notepad")) }
     };
-    let told = |step| answer(Outcome { text: r#""}, "step": {"kind":"done"}"#.into(), picture: None, step });
+    let told = |step| answer(Outcome { text: r#""}, "step": {"kind":"done"}"#.into(), picture: None, step }, false);
     let one = told(typed("ab ".repeat(100)));
     let text = one.to_string();
     assert!(text.starts_with(r#"{"step":{"kind":"typed","program":"Notepad","element":"Key"#), "{text}");

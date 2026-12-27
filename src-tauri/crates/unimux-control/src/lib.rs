@@ -15,6 +15,7 @@ pub mod model;
 pub mod policy;
 pub mod session;
 pub mod text;
+pub mod typed;
 #[cfg(windows)]
 mod win;
 
