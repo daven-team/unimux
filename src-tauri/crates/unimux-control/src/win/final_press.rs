@@ -1,6 +1,8 @@
 //! Which press and which text ask the user every time. Where it cannot be told what a press does, it asks: words may make more
 //! of a press, never less, but for the short list of buttons known to be harmless ([`crate::harmless`]).
 
+use std::collections::{HashMap, HashSet};
+
 use sha2::{Digest, Sha256};
 
 use super::tree::Press;
@@ -27,81 +29,123 @@ impl Around<'_> {
         if self.is_dialog { way.first().copied() } else { way.iter().find(|node| node.is_dialog).copied() }
     }
 
+    pub fn is_question(&self, way: &[&Node]) -> bool {
+        self.question_of(way).is_some()
+    }
+
     /// The part of the window a press belongs to: the question it stands in, or its page, or all of it.
     pub fn scope<'n>(&'n self, way: &[&'n Node]) -> &'n Node {
         let page = way.iter().find(|node| node.kind == Kind::Document).copied();
         self.question_of(way).or(page).unwrap_or(self.root)
     }
 
-    /// What the user reads before a yes: everything in the question the element stands in, also what only scrolling shows.
-    /// Without a question it is what stands around the element, and then what the window says the step may be about: the chosen
-    /// lines, the ticked boxes, the filled fields, money and addresses. A small window is told whole.
+    /// What the user reads before a yes: everything in the question the element stands in, also what only scrolling shows, and
+    /// what is chosen and filled in behind it. Without a question it is what stands around the element, and then what the
+    /// window says the step may be about: the chosen lines, the ticked boxes, the filled fields, money and addresses. A small
+    /// window is told whole. Words that are left out are never left out in silence: outside of a question the user hears that
+    /// there was more, and a question that is not whole is not asked.
     pub fn shown(&self, way: &[&Node], why: &Why) -> Told {
         let mut out = Told::default();
         let Some(element) = way.last() else { return out };
-        let inside = texts_in(element);
-        let own = inside.iter().filter(|text| !policy::is_wordless(&element.name) && !element.name.contains(**text));
         if let Some(question) = self.question_of(way) {
-            write_all(question, element.number, &mut out);
-            self.beyond.nodes.iter().for_each(|node| write_line(node, &mut out));
-            out.is_cut |= !self.beyond.is_whole;
+            let mut is_object = false;
+            write_all(question, element.number, &mut out, &mut is_object);
+            self.beyond.nodes.iter().for_each(|node| write_all(node, 0, &mut out, &mut is_object));
+            // Something in it was there and could not be read.
+            out.is_cut |= out.is_unsure || !self.is_whole || !self.beyond.is_whole || self.beyond.misses_chosen;
+            for line in self.behind(way) {
+                is_object |= line.is_chosen;
+                out.add(line);
+            }
+            out.is_unsure = !is_object && !is_record(element.kind) || !self.beyond.is_behind_whole;
         } else {
             out = self.around(way, element);
+            out.is_unsure |= !self.is_whole;
             // One of them made it ask, and the others are about it just as well.
             if matches!(why, Why::Text(_)) {
                 all_told(self.root, &policy::asks_final, &mut out.texts);
             }
         }
-        out.texts.extend(own.map(|text| (*text).to_string()));
+        if is_record(element.kind) {
+            let own = record(element, 0);
+            out.take_flags(&own);
+            out.texts.extend(own.texts.into_iter().filter(|text| *text != element.name));
+        } else {
+            let own = texts_in(element);
+            let is_new = |text: &&&str| policy::is_wordless(&element.name) || !element.name.contains(**text);
+            out.texts.extend(own.iter().filter(is_new).map(|text| (*text).to_string()));
+        }
         if let Why::Text(text) = why
             && !out.texts.iter().any(|told| told.contains(text.as_str()))
         {
             out.texts.push(text.clone());
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         out.texts.retain(|text| !text.trim().is_empty() && seen.insert(text.clone()));
         out
     }
 
+    /// What is chosen and filled in behind the question the element stands in: `Delete the selected files?` is about that.
+    fn behind(&self, way: &[&Node]) -> Vec<Line> {
+        let Some(question) = self.question_of(way) else { return Vec::new() };
+        let mut part = Part::default();
+        if question.number != self.root.number {
+            part.add(self.root, question.number, Place::default());
+        }
+        self.beyond.behind.iter().for_each(|node| part.add(node, 0, Place::default()));
+        part.lines.retain(|line| line.is_chosen || line.is_field);
+        part.lines
+    }
+
     /// What the window tells about a press that no question stands around.
     fn around(&self, way: &[&Node], element: &Node) -> Told {
-        let all = Part::of(self.scope(way), element.number);
         let mut out = Told { is_cut: self.beyond.misses_chosen, ..Told::default() };
-        let is_in_line = way.iter().rev().skip(1).any(|node| is_record(node.kind));
+        let row = row_of(way);
+        let is_in_line = row.is_some();
+        if let Some(row) = &row {
+            out.take_flags(row);
+        }
         let near = if is_in_line {
             // The line says it.
             Part::default()
         } else {
             let holders = way.iter().rev().skip(1).take_while(|node| !matches!(node.kind, Kind::Document | Kind::Window));
             let mut told = holders.map(|holder| Part::of(holder, element.number));
-            told.find(|part| part.lines.iter().any(|line| !policy::is_wordless(&line.text))).unwrap_or_else(|| {
+            let says = |line: &Line| !matches!(line.says, Says::Other | Says::Listed) && !policy::is_wordless(&line.text);
+            told.find(|part| part.lines.iter().any(says)).unwrap_or_else(|| {
                 let mut above = None;
-                text_above(self.root, element.number, &mut above);
+                // Another line of a list is not what it stands under.
+                let is_way = |node: &Node| !is_record(node.kind) || way.iter().any(|holder| holder.number == node.number);
+                text_above(self.root, element.number, &is_way, &mut above);
                 let line = above.map(|text| Line { text: text.into(), ..Line::default() });
                 Part { lines: line.into_iter().collect() }
             })
         };
-        let mut beyond = Part::default();
-        self.beyond.nodes.iter().for_each(|node| beyond.add(node, element.number, false));
-        beyond.lines.retain(|line| line.says != Says::Nothing);
-        let is_small = !is_in_line && all.is_small();
-        let is_near_small = near.is_small();
+        let mut all = Part::of(self.scope(way), element.number);
+        self.beyond.nodes.iter().for_each(|node| all.add(node, element.number, Place { list: None, ..Place::default() }));
+        let is_answered = all.answered();
         let mut has_object = is_in_line || is_record(element.kind);
-        let near = near.lines.into_iter().map(|line| (line, is_near_small));
-        for (line, is_told) in near.chain(all.lines.into_iter().chain(beyond.lines).map(|line| (line, is_small))) {
-            let is_other_line = is_in_line && line.says == Says::Listed;
-            has_object |= matches!(line.says, Says::Object | Says::Listed | Says::Text);
-            if is_other_line || line.says == Says::Nothing && !is_told {
-                out.is_unsure |= !is_in_line;
-                continue;
-            }
-            out.is_cut |= line.is_cut;
-            out.may_be_secret |= line.may_be_secret;
-            if line.says == Says::Text && line.text.chars().count() > MAX_BODY {
-                out.is_unsure = true;
-                out.texts.push(line.text.chars().take(MAX_BODY).chain("...".chars()).collect());
-            } else {
-                out.texts.push(line.text);
+        for part in [near, all] {
+            let (is_small, is_all_small) = (part.is_small(false), part.is_small(true));
+            for line in part.lines {
+                has_object |= matches!(line.says, Says::Object | Says::Text);
+                let is_told = match line.says {
+                    // The other lines of a list with a chosen one are not what the step is about.
+                    Says::Listed if is_in_line || is_answered(&line) => continue,
+                    // Nobody says which one it is: all of them or none, and the user hears that.
+                    Says::Listed => {
+                        out.is_unsure = true;
+                        is_all_small
+                    }
+                    Says::Other => !is_in_line && is_all_small,
+                    Says::Nothing => !is_in_line && is_small,
+                    _ => true,
+                };
+                if is_told {
+                    out.add(line);
+                } else {
+                    out.is_unsure |= !is_in_line;
+                }
             }
         }
         out.is_unsure |= !has_object || !self.beyond.is_whole;
@@ -143,7 +187,7 @@ impl Around<'_> {
 }
 
 /// What stands in the question for the user.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Told {
     pub texts: Vec<String>,
     /// A part of it cannot be told.
@@ -154,6 +198,26 @@ pub struct Told {
     pub may_be_secret: bool,
 }
 
+impl Told {
+    fn take_flags(&mut self, of: &Told) {
+        self.is_cut |= of.is_cut;
+        self.is_unsure |= of.is_unsure;
+        self.may_be_secret |= of.may_be_secret;
+    }
+
+    fn add(&mut self, line: Line) {
+        self.is_cut |= line.is_cut;
+        self.is_unsure |= line.is_unsure;
+        self.may_be_secret |= line.may_be_secret;
+        if line.says == Says::Text && line.text.chars().count() > MAX_BODY {
+            self.is_unsure = true;
+            self.texts.push(line.text.chars().take(MAX_BODY).chain("...".chars()).collect());
+        } else {
+            self.texts.push(line.text);
+        }
+    }
+}
+
 /// What belongs to a part of a window but is out of sight.
 pub struct Beyond {
     pub nodes: Vec<Node>,
@@ -161,11 +225,44 @@ pub struct Beyond {
     pub is_whole: bool,
     /// A chosen line may be among what was not read.
     pub misses_chosen: bool,
+    /// The same with the number of the element each one stands in, until [`Self::put_under`] puts them there.
+    pub under: Vec<(u32, Node)>,
+    /// The windows behind a question that is a window itself.
+    pub behind: Vec<Node>,
+    /// They were read, with what is chosen in them out of sight.
+    pub is_behind_whole: bool,
 }
 
 impl Default for Beyond {
     fn default() -> Self {
-        Self { nodes: Vec::new(), is_whole: true, misses_chosen: false }
+        Self {
+            nodes: Vec::new(),
+            is_whole: true,
+            misses_chosen: false,
+            under: Vec::new(),
+            behind: Vec::new(),
+            is_behind_whole: true,
+        }
+    }
+}
+
+impl Beyond {
+    /// The window with what is out of sight in its places. What has none there stays apart.
+    pub fn put_under(&mut self, root: &Node) -> Node {
+        fn put(node: &mut Node, all: &mut HashMap<u32, Vec<Node>>) {
+            node.children.iter_mut().for_each(|child| put(child, all));
+            node.children.extend(all.remove(&node.number).unwrap_or_default());
+        }
+        let mut root = root.clone();
+        let mut all: HashMap<u32, Vec<Node>> = HashMap::new();
+        for (number, node) in std::mem::take(&mut self.under) {
+            all.entry(number).or_default().push(node);
+        }
+        put(&mut root, &mut all);
+        let rest = !all.is_empty();
+        self.nodes.extend(all.into_values().flatten());
+        self.is_whole &= !rest;
+        root
     }
 }
 
@@ -184,21 +281,44 @@ enum Says {
     Way,
     /// A chosen line, a filled field, money, an address: what it is done with.
     Object,
-    /// The same in a line of a list that is not chosen.
+    /// A line of a list that is not chosen.
     Listed,
     /// A long text somebody wrote.
     Text,
+    /// Something to press that is no known command: a receiver, an article.
+    Other,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Line {
     text: String,
     says: Says,
     is_cut: bool,
+    is_unsure: bool,
     may_be_secret: bool,
+    is_chosen: bool,
+    is_field: bool,
+    /// The list it stands in; None when nobody knows.
+    list: Option<u32>,
 }
 
-/// What a part of a window tells beside the element: no other buttons, and of its lists what is chosen.
+/// Where a node stands in its part of the window.
+#[derive(Clone, Copy)]
+struct Place {
+    /// Inside of a line of a list.
+    is_in_line: bool,
+    /// Inside of a line that is told whole.
+    is_told: bool,
+    list: Option<u32>,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self { is_in_line: false, is_told: false, list: Some(0) }
+    }
+}
+
+/// What a part of a window tells beside the element.
 #[derive(Default)]
 struct Part {
     lines: Vec<Line>,
@@ -207,43 +327,99 @@ struct Part {
 impl Part {
     fn of(node: &Node, element: u32) -> Self {
         let mut out = Self::default();
-        out.add(node, element, false);
+        out.add(node, element, Place::default());
         out
     }
 
-    fn is_small(&self) -> bool {
-        let length: usize = self.lines.iter().map(|line| line.text.chars().count()).sum();
-        self.lines.len() <= MAX_SMALL_LINES && length <= MAX_SMALL
+    /// Whether a user reads all of it, `with_rest` also the lines nobody chose and what can be pressed.
+    fn is_small(&self, with_rest: bool) -> bool {
+        let lines = self.lines.iter().filter(|line| with_rest || !matches!(line.says, Says::Listed | Says::Other));
+        let (count, length) = lines.fold((0, 0), |(count, length), line| (count + 1, length + line.text.chars().count()));
+        count <= MAX_SMALL_LINES && length <= MAX_SMALL
+    }
+
+    /// Whether the list of a line has a chosen one. A line of an unknown list counts only where there is a single list.
+    fn answered(&self) -> impl Fn(&Line) -> bool + use<> {
+        let lists = |is_chosen: bool| -> HashSet<Option<u32>> {
+            self.lines.iter().filter(|line| line.is_chosen || !is_chosen && line.says == Says::Listed).map(|line| line.list).collect()
+        };
+        let (chosen, all) = (lists(true), lists(false));
+        let is_single = all.iter().flatten().count() <= 1;
+        move |line| match line.list {
+            Some(_) => chosen.contains(&line.list) || is_single && chosen.contains(&None),
+            None => is_single && !chosen.is_empty(),
+        }
     }
 
     fn write(&mut self, node: &Node, says: Says) {
         let mut told = Told::default();
         write_line(node, &mut told);
-        let (is_cut, may_be_secret) = (told.is_cut, told.may_be_secret);
-        self.lines.extend(told.texts.into_iter().map(|text| Line { text, says, is_cut, may_be_secret }));
+        let is_field = says == Says::Object && matches!(node.kind, Kind::Field);
+        self.lines.extend(told.texts.iter().map(|text| Line {
+            text: text.clone(),
+            says,
+            is_cut: told.is_cut,
+            is_unsure: told.is_unsure,
+            may_be_secret: told.may_be_secret,
+            is_field,
+            ..Line::default()
+        }));
     }
 
-    fn add(&mut self, node: &Node, element: u32, is_in_line: bool) {
+    fn add(&mut self, node: &Node, element: u32, at: Place) {
         use Kind::*;
-        if node.number == element && element != 0 || matches!(node.kind, Button | Link | MenuItem | Scenery | Progress | TitleBar)
-        {
+        if node.number == element && element != 0 || matches!(node.kind, Scenery | Progress | TitleBar) {
             return;
         }
-        let is_filled = node.value.as_ref().is_some_and(|value| !value.trim().is_empty());
-        if is_record(node.kind) {
-            let text = texts_of_line(node).join(", ");
-            if policy::is_wordless(&text) {
-                // Nobody can say which one it is.
-            } else if node.is_selected || has_tick(node) {
-                let says = if node.kind == TreeItem { Says::Way } else { Says::Object };
-                self.lines.push(Line { text: format!("> {text}"), says, ..Line::default() });
-            } else if policy::is_object(&text) {
-                self.lines.push(Line { text, says: Says::Listed, ..Line::default() });
-            }
-            node.children.iter().for_each(|child| self.add(child, element, true));
+        if matches!(node.kind, Button | Link | MenuItem | Tab) {
+            // In a line it is a part of the line.
+            let text = press_text(node).filter(|_| !at.is_in_line);
+            self.lines.extend(text.map(|text| Line { text, says: Says::Other, ..Line::default() }));
             return;
+        }
+        // The entries of a menu are what else can be done, and never what it is done with.
+        if node.kind == Menu {
+            return;
+        }
+        let is_filled = is_filled(node);
+        if is_record(node.kind) {
+            let is_chosen = node.is_selected || has_tick(node);
+            // A cell is a part of its line.
+            if !(at.is_in_line && node.kind != TreeItem && !is_chosen) {
+                let told = record(node, element);
+                let text = told.texts.join(", ");
+                let is_wordless = policy::is_wordless(&text);
+                let says = match node.kind {
+                    _ if !is_chosen => Says::Listed,
+                    TreeItem => Says::Way,
+                    _ => Says::Object,
+                };
+                if !is_wordless || is_chosen {
+                    self.lines.push(Line {
+                        text: if is_wordless { String::new() } else { format!("{}{text}", if is_chosen { "> " } else { "" }) },
+                        says,
+                        is_cut: told.is_cut,
+                        // Something is chosen, and nobody can say which one it is.
+                        is_unsure: told.is_unsure || is_wordless,
+                        may_be_secret: told.may_be_secret,
+                        is_chosen: is_chosen && !is_wordless,
+                        is_field: false,
+                        list: at.list,
+                    });
+                }
+            }
+            // The lines below a branch are lines of their own.
+            let is_told = (is_chosen || at.is_told) && node.kind != TreeItem;
+            let at = Place { is_in_line: true, is_told, ..at };
+            node.children.iter().for_each(|child| self.add(child, element, at));
+            return;
+        }
+        let mut at = at;
+        if matches!(node.kind, List | Table | Tree) {
+            at = Place { is_in_line: false, is_told: false, list: Some(node.number) };
         }
         match node.kind {
+            _ if at.is_told => {}
             // The name of a page is the title, and its address is no text.
             Document if !node.is_box && !node.children.is_empty() => {}
             Document => self.write(node, Says::Text),
@@ -259,30 +435,112 @@ impl Part {
                 }
             }
             // In a line it is the tick of the line.
-            CheckBox | Radio if is_in_line && policy::is_wordless(&node.name) => {}
+            CheckBox | Radio if at.is_in_line && policy::is_wordless(&node.name) => {}
             CheckBox | Radio if node.is_on == Some(true) || node.is_selected => self.write(node, Says::Way),
-            _ if !is_in_line && told(node, false).any(|text| !policy::is_wordless(text)) => {
-                let is_object = told(node, false).any(policy::is_object);
+            _ if !at.is_in_line => {
+                let is_object = is_object(node);
                 self.write(node, if is_object { Says::Object } else { Says::Nothing });
             }
             _ => {}
         }
-        node.children.iter().for_each(|child| self.add(child, element, is_in_line));
+        node.children.iter().for_each(|child| self.add(child, element, at));
     }
+}
+
+fn is_filled(node: &Node) -> bool {
+    node.value.as_ref().is_some_and(|value| !value.trim().is_empty())
+}
+
+/// Whether a node names money, an account or an address.
+fn is_object(node: &Node) -> bool {
+    [Some(&node.name), node.value.as_ref(), node.visible.as_ref()].into_iter().flatten().any(|text| policy::is_object(text))
 }
 
 fn is_record(kind: Kind) -> bool {
     matches!(kind, Kind::Item | Kind::Row | Kind::TreeItem)
 }
 
-/// Whether the box of a line is ticked. A line in it has its own.
+/// Whether the box of a line is ticked, also in a cell of it. A line below it has its own.
 fn has_tick(node: &Node) -> bool {
+    let is_other = |child: &Node| {
+        matches!(child.kind, Kind::List | Kind::Table | Kind::Tree) || is_record(child.kind) && node.kind == Kind::TreeItem
+    };
     let is_on = |node: &Node| node.kind == Kind::CheckBox && node.is_on == Some(true);
-    node.is_on == Some(true) || node.children.iter().any(|child| is_on(child) || !is_record(child.kind) && has_tick(child))
+    node.is_on == Some(true) || node.children.iter().any(|child| !is_other(child) && (is_on(child) || has_tick(child)))
+}
+
+/// What can be pressed, as the user reads it; None for a command everybody knows and for one without a word.
+fn press_text(node: &Node) -> Option<String> {
+    let is_command = |text: &str| {
+        let is_word = policy::words(text).len() == 1 && (policy::is_final(text) || policy::is_ending(text));
+        is_word || is_known(text) || policy::is_refusal(text) || policy::is_step(text) || policy::is_cancel(text)
+    };
+    let inside = texts_in(node).join(" ");
+    let inside = Some(inside.as_str()).filter(|text| !policy::is_wordless(text) && !node.name.contains(*text));
+    let name = Some(node.name.trim()).filter(|name| !policy::is_wordless(name));
+    let texts: Vec<&str> = name.into_iter().chain(inside).collect();
+    if texts.iter().all(|text| is_command(text)) {
+        return None;
+    }
+    let text = texts.join(": ");
+    Some(if node.kind == Kind::Link { text } else { format!("[{text}]") })
+}
+
+/// A line of a list as the user reads it: its name and its value, and everything in it that is no line of its own.
+fn record(line: &Node, element: u32) -> Told {
+    fn cells(node: &Node, is_branch: bool, element: u32, out: &mut Told) {
+        use Kind::*;
+        for child in &node.children {
+            let is_element = child.number == element && element != 0;
+            if is_element || matches!(child.kind, Scenery | Progress | TitleBar | Menu) || is_branch && is_record(child.kind) {
+                continue;
+            }
+            match child.kind {
+                // Lists in a line are too much for a line.
+                List | Table | Tree => {
+                    let mut inner = Told::default();
+                    write_all(child, element, &mut inner, &mut false);
+                    out.is_unsure |= !inner.texts.is_empty();
+                    continue;
+                }
+                Button | Link | MenuItem | Tab => {
+                    out.texts.extend(press_text(child));
+                    continue;
+                }
+                CheckBox | Radio if policy::is_wordless(&child.name) => {}
+                Document if !child.is_box && !child.children.is_empty() => {}
+                _ => write_as(child, false, out),
+            }
+            cells(child, is_branch, element, out);
+        }
+    }
+    let mut out = Told::default();
+    write_as(line, false, &mut out);
+    let own = out.texts.len();
+    cells(line, line.kind == Kind::TreeItem, element, &mut out);
+    let bare = |text: &str| policy::words(text).concat();
+    let inside = bare(&out.texts[own..].join(" "));
+    // Many programs give a line the texts of its cells as the name.
+    if out.texts.first().filter(|_| own > 0).is_some_and(|name| bare(name) == inside) {
+        out.texts.truncate(own);
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for text in std::mem::take(&mut out.texts) {
+        let is_said = |known: &String| known == &text || known.split([';', '\t', '\n']).any(|part| part.trim() == text);
+        if !seen.iter().any(is_said) {
+            seen.push(text);
+        }
+    }
+    out.texts = seen;
+    out
 }
 
 /// A line of a question as the user reads it: a box with its tick, a field with what is in it, a button in brackets.
 fn write_line(node: &Node, out: &mut Told) {
+    write_as(node, node.is_selected, out);
+}
+
+fn write_as(node: &Node, is_selected: bool, out: &mut Told) {
     use Kind::*;
     let name = node.name.trim();
     let value = match &node.value {
@@ -290,34 +548,38 @@ fn write_line(node: &Node, out: &mut Told) {
         Some(value) => Some(value.as_str()),
         None => node.visible.as_deref(),
     };
+    let mark = if is_selected && is_record(node.kind) { "> " } else { "" };
     let line = match (node.kind, value.filter(|value| !value.trim().is_empty())) {
-        (CheckBox | Radio, _) => format!("[{}] {name}", if node.is_on == Some(true) || node.is_selected { "x" } else { " " }),
+        (CheckBox | Radio, _) => format!("[{}] {name}", if node.is_on == Some(true) || is_selected { "x" } else { " " }),
         (Button | MenuItem | Tab, _) if !name.is_empty() => format!("[{name}]"),
-        (_, Some(value)) if name.is_empty() || value.contains(name) => value.into(),
-        (_, Some(value)) => format!("{name}: {value}"),
-        (_, None) if node.is_selected => format!("> {name}"),
+        (_, Some(value)) if name.is_empty() || value.contains(name) => format!("{mark}{value}"),
+        (_, Some(value)) => format!("{mark}{name}: {value}"),
+        (_, None) if is_selected => format!("> {name}"),
         (_, None) => name.into(),
     };
     // The dots of a field for passwords are all the user sees too. A field that is hidden for its name stands there open, and
     // nobody agrees to what is kept from him.
     out.is_cut |= node.is_secret() && !node.is_password;
+    out.is_unsure |= node.misses_value;
     let is_field = matches!(node.kind, Field | Choice) || node.is_box;
-    let is_filled = value.is_some_and(|value| !value.trim().is_empty());
-    out.may_be_secret |= is_filled && (node.is_code || is_field && policy::may_be_secret_field(name, &node.id));
+    let is_code = is_field && policy::may_be_secret_field(name, &node.id)
+        || is_record(node.kind) && policy::is_secret_field(name, &node.id);
+    out.may_be_secret |= value.is_some_and(|value| !value.trim().is_empty()) && (node.is_code || is_code);
     if !policy::is_wordless(&line) {
         out.texts.push(line);
     }
 }
 
-/// Everything that stands in a question but the element itself.
-fn write_all(node: &Node, element: u32, out: &mut Told) {
-    if matches!(node.kind, Kind::Scenery | Kind::Progress | Kind::TitleBar) {
+/// Everything that stands in a question but the element itself, and whether it names what the step is about.
+fn write_all(node: &Node, element: u32, out: &mut Told, has_object: &mut bool) {
+    if matches!(node.kind, Kind::Scenery | Kind::Progress | Kind::TitleBar) || node.number == element && element != 0 {
         return;
     }
-    if node.number != element {
-        write_line(node, out);
-        node.children.iter().for_each(|child| write_all(child, element, out));
-    }
+    let before = out.texts.len();
+    write_line(node, out);
+    let is_filled = matches!(node.kind, Kind::Field) && is_filled(node) && !only_looks(&node.name);
+    *has_object |= out.texts.len() > before && (is_record(node.kind) || is_filled || is_object(node));
+    node.children.iter().for_each(|child| write_all(child, element, out, has_object));
 }
 
 /// Every text of a window that tells `what`.
@@ -379,7 +641,7 @@ fn runs_a_file(around: &Around, way: &[&Node], said: &str, parts: &[&Node]) -> O
         return text(file);
     }
     let mut above = None;
-    text_above(around.root, element.number, &mut above);
+    text_above(around.root, element.number, &|_| true, &mut above);
     [Some(around.title), above].into_iter().flatten().find(|text| is_file(text)).and_then(text)
 }
 
@@ -629,7 +891,7 @@ pub fn asks_first(around: &Around, number: u32, press: Press) -> Option<Why> {
     }
     // What will be sent or deleted may also be said without a question: the text right above the button counts.
     let mut above = None;
-    text_above(around.root, number, &mut above);
+    text_above(around.root, number, &|_| true, &mut above);
     if let Some(text) = above.filter(|text| policy::asks_final(text)) {
         return Some(Why::Text(text.into()));
     }
@@ -652,15 +914,18 @@ pub fn asks_first(around: &Around, number: u32, press: Press) -> Option<Why> {
 }
 
 /// The last text before an element, in the order of reading; true when the element was found.
-fn text_above<'a>(node: &'a Node, number: u32, last: &mut Option<&'a str>) -> bool {
+fn text_above<'a>(node: &'a Node, number: u32, has: &dyn Fn(&Node) -> bool, last: &mut Option<&'a str>) -> bool {
     if node.number == number {
         return true;
+    }
+    if !has(node) {
+        return false;
     }
     if let Some(text) = told(node, false).filter(|text| !policy::is_wordless(text)).last() {
         *last = Some(text);
     }
     let is_press = matches!(node.kind, Kind::Button | Kind::Link | Kind::MenuItem);
-    !is_press && node.children.iter().any(|child| text_above(child, number, last))
+    !is_press && node.children.iter().any(|child| text_above(child, number, has, last))
 }
 
 /// Whether nothing final stands in the window, nor in the line the element is in.
@@ -741,33 +1006,19 @@ pub fn is_reveal(element: &Node) -> bool {
     of(element) || policy::is_reveal(&texts_in(element).join(" ")) || parts.into_iter().any(of)
 }
 
-/// The line of a list an element stands in, as one text.
-pub fn row_of(way: &[&Node]) -> Option<String> {
-    let line = way.iter().rev().skip(1).find(|node| is_record(node.kind))?;
-    Some(texts_of_line(line).join(", ")).filter(|text| !text.is_empty())
-}
-
-/// The texts of a line of a list, each one once.
-pub fn texts_of_line(line: &Node) -> Vec<&str> {
-    let mut texts = vec![line.name.as_str()];
-    let mut parts = Vec::new();
-    parts_of_line(line, &mut parts);
-    texts.extend(texts_of(&parts));
-    let mut seen: Vec<&str> = Vec::new();
-    for text in texts.into_iter().filter(|text| !policy::is_wordless(text)) {
-        if !seen.iter().any(|known| known.contains(text)) {
-            seen.push(text);
-        }
-    }
-    seen
-}
-
-/// Everything in a line of a list but the lines in it: a branch of a tree holds the others.
-fn parts_of_line<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
-    for child in node.children.iter().filter(|child| !is_record(child.kind)) {
-        out.push(child);
-        parts_of_line(child, out);
-    }
+/// The line of a list an element stands in; None when it has no word beside the element. A cell may call itself a line too, so
+/// it is the outer one in the list. In a tree the lines stand in each other, and there it is the inner one.
+pub fn row_of(way: &[&Node]) -> Option<Told> {
+    let (element, holders) = way.split_last()?;
+    let is_end = |kind: Kind| matches!(kind, Kind::List | Kind::Table | Kind::Tree | Kind::Document | Kind::Window);
+    let mut lines = holders.iter().rev().take_while(|node| !is_end(node.kind)).filter(|node| is_record(node.kind));
+    let inner = lines.next()?;
+    let outer = match inner.kind {
+        Kind::TreeItem => inner,
+        _ => lines.take_while(|node| node.kind != Kind::TreeItem).last().unwrap_or(inner),
+    };
+    let told = record(outer, element.number);
+    (!policy::is_wordless(&told.texts.join(" "))).then_some(told)
 }
 
 /// A clock or the time of a film: it goes on while the user thinks, and nothing is about it.
@@ -805,7 +1056,10 @@ pub fn digest(around: &Around, number: u32, act: &str) -> String {
     }
     all(&mut hash, around.question_of(&way).unwrap_or(around.root));
     around.beyond.nodes.iter().for_each(|node| all(&mut hash, node));
-    hash.update([u8::from(around.beyond.is_whole), u8::from(around.beyond.misses_chosen)]);
+    // Behind a question only what the user reads of it.
+    around.behind(&way).iter().for_each(|line| add(&mut hash, &line.text));
+    let beyond = &around.beyond;
+    hash.update([around.is_whole, beyond.is_whole, beyond.misses_chosen, beyond.is_behind_whole].map(u8::from));
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -1457,6 +1711,6 @@ mod tests {
         let root = page(vec![node(5, Kind::Row, "Jan", vec![text(6, "Jan"), text(7, "Krak\u{f3}w"), button("Delete")])]);
         let mut way = Vec::new();
         assert!(way_to(&root, 9, &mut way));
-        assert_eq!(row_of(&way).as_deref(), Some("Jan, Krak\u{f3}w"));
+        assert_eq!(row_of(&way).unwrap().texts, ["Jan", "Krak\u{f3}w"]);
     }
 }

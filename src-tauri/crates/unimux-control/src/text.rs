@@ -115,6 +115,8 @@ pub struct Node {
     pub is_classic: bool,
     /// Never set for a password field.
     pub value: Option<String>,
+    /// It has a value and the program did not tell it.
+    pub misses_value: bool,
     /// What can be seen of a document that is long, or that does not give the whole of it.
     pub visible: Option<String>,
     /// A document that is a text field of its program and no page: its name says what stands in it.
@@ -143,6 +145,7 @@ impl Default for Node {
             help: String::new(),
             is_classic: false,
             value: None,
+            misses_value: false,
             visible: None,
             is_box: false,
             is_password: false,
