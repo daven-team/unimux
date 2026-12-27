@@ -248,6 +248,34 @@ async function onlyShow(run) {
   await run.leave();
 }
 
+/** "Show": the island itself grows into the chat, and goes back into the pill. A plan needs the room of the main window. */
+async function grows(run) {
+  await run.play('approval');
+  await run.says('approval');
+  await run.card(answer('show'));
+  const before = (await run.desk({ look: true })).island;
+  const [left, top, width, height] = before.rect;
+  const [x, y] = [left + width / 2, top + Math.min(300 * before.scale, height - 40 * before.scale)];
+  await run.click(answer('show'));
+  const chat = await run.pageOf('desk-chat.html');
+  await waitFor(chat, `!!document.querySelector(${js(tid('small-chat-head'))})`, 15000, 'the chat of the island');
+  const own = (window) => window !== 0 && window !== before.window;
+  await until(() => run.desktop.ask('hit', x, y), own, 5000);
+  await sleep(1500);
+  const { island } = await run.desk({ look: true });
+  expect(island?.visible && js(island.rect.slice(0, 2)) === js([left, top]), `"Show" leaves the island where it is (${js(island?.rect)})`);
+  expect(own(await run.desktop.ask('hit', x, y)), 'and the chat lies in it');
+  expect(await run.desktop.ask('hit', x, top + 11 * before.scale) === before.window, 'with the island itself around it');
+  await shot(await run.pill(), 'island-grown.png');
+  await shot(chat, 'island-chat.png');
+  // The place belongs to the program behind again, or to the card of the island.
+  const inChat = await run.desktop.ask('hit', x, y);
+  await chat.evaluate(`document.querySelector(${js(tid('small-chat-close'))}).click()`);
+  expect(await until(() => run.desktop.ask('hit', x, y), (window) => window !== inChat, 5000) !== inChat, 'closed, it goes');
+  chat.close();
+  await run.settle(await run.request(), 'deny');
+}
+
 async function answeredElsewhere(run) {
   await run.play('approval');
   await run.says('approval');
@@ -400,6 +428,7 @@ async function main() {
     expect(front.hasFocus && front.lost === 0, `the program in front kept the keyboard all the time (${js(front)})`);
     await menu(run);
     await widths(run);
+    await grows(run);
     const log = readFileSync(join(run.root, 'data', 'crash.log'), 'utf8').split('\n').filter((line) => /^\S+ (error|fatal) /.test(line));
     expect(log.length === 0, `no error in crash.log (${log.slice(0, 3).join(' | ')})`);
     await end(run);
