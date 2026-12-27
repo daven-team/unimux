@@ -522,6 +522,30 @@ async fn a_box_that_deletes_is_asked_about_with_its_state() {
     }
 }
 
+/// What comes into sight with an entry is about it, and does not say so.
+async fn an_entry_that_came_with_a_final_one_asks() {
+    for (first, asks) in [("\"Usuń\"", true), ("\"Zapisz\"", false)] {
+        let used = Used::start("Okienko.exe");
+        let desk = Desk::of(&used);
+        desk.run(click(number(&desk.look().await, first))).await.unwrap();
+        used.ask(program::ENTRY);
+        let before = desk.user.asked();
+        let text = desk.look().await;
+        desk.run(click(number(&text, "menu item \"Stare\""))).await.unwrap();
+        assert_eq!(desk.user.asked() - before, usize::from(asks), "{first}");
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        if asks {
+            let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
+            assert_eq!((button.as_str(), about.question.first().map(String::as_str)), ("Stare", Some("Usuń > Stare")));
+            // It was there already: another press, and it belongs to nothing any more.
+            desk.run(click(number(&text, "\"Drukuj\""))).await.unwrap();
+            let before = desk.user.asked();
+            desk.run(click(number(&text, "\"Stare\""))).await.unwrap();
+            assert_eq!(desk.user.asked(), before);
+        }
+    }
+}
+
 async fn a_question_with_an_ok_asks_too() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
@@ -1619,6 +1643,7 @@ const CHECKS: &[Check] = checks![
     what_needs_the_mouse_is_refused,
     a_final_press_asks_every_time,
     a_box_that_deletes_is_asked_about_with_its_state,
+    an_entry_that_came_with_a_final_one_asks,
     a_question_with_an_ok_asks_too,
     lines_out_of_sight_belong_to_the_question,
     a_chosen_line_out_of_sight_is_told,

@@ -7,8 +7,8 @@ use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FrameworkId_Property_GUID, IAccPropServices, PROPID_ACC_ROLE, PROPID_ACC_VALUE, ROLE_SYSTEM_DOCUMENT,
@@ -50,6 +50,7 @@ pub const DELETE_LIST: usize = 26;
 pub const CODE: usize = 27;
 pub const PASSWORDS: usize = 28;
 pub const PAGE: usize = 29;
+pub const ENTRY: usize = 30;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -73,6 +74,7 @@ const ASKED: usize = 119;
 const SLIDE: usize = 120;
 const CODE_FIELD: usize = 121;
 const WEB_PAGE: usize = 122;
+const OLD: usize = 123;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
@@ -442,6 +444,18 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 says.SetHwndPropStr(page, client, CHILDID_SELF, FrameworkId_Property_GUID, w!("Chrome")).unwrap();
                 let address = w!("chrome://password-manager/passwords");
                 says.SetHwndPropStr(page, client, CHILDID_SELF, PROPID_ACC_VALUE, address).unwrap();
+            }
+            // One more entry, as a menu that was folded out has it.
+            ENTRY => {
+                let button = TBBUTTON {
+                    iBitmap: I_IMAGENONE,
+                    idCommand: OLD as i32,
+                    fsState: TBSTATE_ENABLED as u8,
+                    fsStyle: (BTNS_AUTOSIZE | BTNS_SHOWTEXT) as u8,
+                    iString: w!("Stare").0 as isize,
+                    ..Default::default()
+                };
+                SendMessageW(control(TOOLS), TB_ADDBUTTONSW, Some(WPARAM(1)), Some(LPARAM(&raw const button as isize)));
             }
             VAULT => {
                 let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));
