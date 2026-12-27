@@ -6,7 +6,7 @@ import { CARD_SPANS, type Card, type CardSize, type Dashboard, type ReadOnlyCaus
 import type { MessageKey } from '../../../shared/i18n';
 import { createProject } from '../actions';
 import { useI18n } from '../i18n';
-import { useCardsPaused, usePagePause } from '../pause';
+import { usePagePause, usePaused } from '../pause';
 import { useStore } from '../store';
 import { Callout } from '../ui/Callout';
 import { PageArt } from '../ui/PageArt';
@@ -181,7 +181,7 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
 
   // ---- the pause ----
 
-  const pause = usePagePause({ place: 'dashboard', isPaused: useCardsPaused(), say: setSaid });
+  const pause = usePagePause({ place: 'dashboard', isPaused: usePaused(), say: setSaid });
   const more: MenuItem[] = [
     ...(cards.some((card) => card.refresh) ? [{ id: 'scripts', label: tr('Skrypty odświeżania'), icon: 'terminal', testId: 'dashboard-scripts', onSelect: () => setDialog('scripts') } satisfies MenuItem] : []),
     ...(pause.item ? [pause.item] : []),
@@ -239,7 +239,7 @@ function UnreadDashboard() {
   const { tr } = useI18n();
   const failed = useDashboardFailed();
   const [said, setSaid] = useState('');
-  const pause = usePagePause({ place: 'dashboard', isPaused: useCardsPaused(), say: setSaid });
+  const pause = usePagePause({ place: 'dashboard', isPaused: usePaused(), say: setSaid });
   const state: PageState = failed ? { kind: 'error', onRetry: () => { void loadDashboard(); } } : { kind: 'loading', shape: LOADING };
   return (
     <>

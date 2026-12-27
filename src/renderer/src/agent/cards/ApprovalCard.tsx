@@ -266,6 +266,9 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   const isLate = request.kind === 'question' && outcome.by !== 'user';
   // A question without any choice or field is a yes or no: its no is one.
   const isUnanswered = isLate || request.kind === 'question' && (request.questions?.length ?? 0) > 0 && (outcome.kind === 'deny' || outcome.kind === 'cancel');
+  const isNo = outcome.kind === 'deny' || outcome.kind === 'cancel';
+  // A question with buttons of its own ended with one of them.
+  const own = outcome.kind === 'answer' ? undefined : isNo ? request.app?.denyKey : request.app?.allowKey;
   const what = request.app ? appOutcome(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
   if (outcome.by === 'timeout' && !isUnanswered) {
     // The words of its row in the list.
@@ -277,7 +280,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
     <div className="chat-outcome">
       {outcome.note
         ? <span className="chat-outcome__said">{tr('Odmówiono: {text}', { text: visibleText(outcome.note) })}</span>
-        : <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>}
+        : <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : own as MessageKey | undefined ?? OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>}
       {outcome.answers && request.questions
         ? <AnsweredQuestions questions={answersTo(request.questions, outcome.answers)} />
         : <span className="chat-outcome__what" title={what}>{what}</span>}

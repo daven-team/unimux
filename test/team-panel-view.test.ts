@@ -15,12 +15,18 @@ vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartAgentWithTasks
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let Panel: any; let store: any; let react: any; let right: any; let Menus: any; let pages: any;
+let Panel: any; let store: any; let react: any; let right: any; let Menus: any; let pages: any; let Confirms: any;
 const retryMcp = vi.fn(async () => ({ running: false, error: 'EADDRINUSE' }));
 const threadListeners: Array<(change: unknown) => void> = [];
 const catalog = vi.fn(async (): Promise<unknown[]> => []);
 const answer = async (operation: string, _args?: unknown): Promise<unknown> => (operation === 'list_agents' ? [{ cellId: 'lead', status: 'working' }, { cellId: 'api', status: 'ready' }] : {});
 const automation = vi.fn(answer);
+/** What the app does with a pause. */
+const pausing = async (operation: string, args?: unknown): Promise<unknown> => {
+  if (operation !== 'set_paused') return answer(operation, args);
+  store.update((s: any) => ({ ...s, automation: { ...s.automation, paused: (args as { paused: boolean }).paused } }));
+  return {};
+};
 
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -33,6 +39,7 @@ beforeAll(async () => {
   right = await load('shell/rightPanelStore');
   pages = (await load('team/teamStore')).useTeamStore;
   Menus = (await load('ui/ContextMenu')).ContextMenuHost;
+  Confirms = (await load('ui/ConfirmDialog')).ConfirmHost;
   react = await import('react');
 }, 60000);
 
@@ -59,7 +66,7 @@ async function show({ tasks = [], messages = [], events = [], paused = false, mc
     document.body.append(head);
     right.useRightPanel.setState({ tab: 'team', teamOf: 'p', available: 1400, head });
   });
-  mounted = await mount(react.createElement(react.Fragment, null, react.createElement(Panel), react.createElement(Menus)));
+  mounted = await mount(react.createElement(react.Fragment, null, react.createElement(Panel), react.createElement(Menus), react.createElement(Confirms)));
   await act(async () => { await Promise.resolve(); });
   return mounted.container;
 }
@@ -167,6 +174,24 @@ describe('the list', () => {
     expect(automation).toHaveBeenCalledWith('set_paused', { paused: false });
   });
 
+  it('keeps the keyboard and says it when the line comes and goes', async () => {
+    automation.mockImplementation(pausing);
+    try {
+      await show({ tasks: [task('a', 'queued')] });
+      await choose('right-panel-more', 'team-pause-all');
+      expect([document.activeElement, text('team-status')]).toEqual([get('team-resume'), 'Automatyzacje są wstrzymane.']);
+      await click(get('team-resume')!);
+      expect([get('team-paused'), document.activeElement, text('team-status')]).toEqual([null, get('right-panel-more'), 'Automatyzacje znów działają.']);
+    } finally { automation.mockImplementation(answer); }
+  });
+
+  it('is paused by the flag of an earlier build alone', async () => {
+    await show({ tasks: [task('a', 'queued')] });
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, dashboardScriptsPaused: true } })));
+    expect(text('team-paused')).toContain('Automatyzacje są wstrzymane.');
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, dashboardScriptsPaused: undefined } })));
+  });
+
   it('asks for the states of the agents only while it is on the screen', async () => {
     vi.useFakeTimers();
     await show({ tasks: [task('a', 'queued')] });
@@ -257,9 +282,16 @@ describe('a task that does not move', () => {
     expect(asked('update_task')).toEqual([{ taskId: 'b', status: 'cancelled' }]);
   });
 
-  it('cannot be given again while the tasks are paused, which the app refuses', async () => {
-    await show({ paused: true, tasks: [task('a', 'in_progress', 'gone')] });
-    expect((get('team-reassign') as HTMLButtonElement).disabled).toBe(true);
+  it('asks to end the pause before it is given again', async () => {
+    automation.mockImplementation(pausing);
+    try {
+      await show({ paused: true, tasks: [task('a', 'in_progress', 'gone')] });
+      expect((get('team-reassign') as HTMLButtonElement).disabled).toBe(false);
+      await click((await menu('team-reassign'))[0]);
+      expect(get('dialog-confirm')).not.toBeNull();
+      await click(get('confirm-cancel')!);
+      expect([automation.mock.calls.filter(([op]) => op !== 'list_agents'), get('team-paused') !== null]).toEqual([[], true]);
+    } finally { automation.mockImplementation(answer); }
   });
 
   it('starts the agent again where it ended', async () => {
@@ -406,6 +438,40 @@ describe('a page over the list', () => {
     await click(get('team-new-task')!);
     await press(get('team-compose-title')!, 'Escape');
     expect(get('team-compose')).toBeNull();
+  });
+
+  it('asks to end the pause when a new task is given, and goes on with the yes', async () => {
+    automation.mockImplementation(pausing);
+    try {
+      await show({ paused: true });
+      await click(get('team-new-task')!);
+      await typeInto(get('team-compose-title') as HTMLInputElement, 'Check');
+      await typeInto(get('team-compose-text') as HTMLTextAreaElement, 'Compare them');
+      await press(get('team-compose-text')!, 'Enter', { ctrlKey: true });
+      expect(get('dialog-confirm')!.textContent).toBe('Wznowić automatyzacje?Są wstrzymane, więc to teraz nie ruszy.Nie terazWznów');
+      await click(get('confirm-cancel')!);
+      expect([asked('create_task'), (get('team-compose-text') as HTMLTextAreaElement).value]).toEqual([[], 'Compare them']);
+      await press(get('team-compose-text')!, 'Enter', { ctrlKey: true });
+      await click(get('confirm-ok')!);
+      expect([asked('create_task').length, get('team-compose'), store.getS().automation.paused]).toEqual([1, null, false]);
+    } finally { automation.mockImplementation(answer); }
+  });
+
+  it('sends an answer after the same question', async () => {
+    automation.mockImplementation(pausing);
+    try {
+      await show({ paused: true });
+      await choose('right-panel-more', 'team-open-agents');
+      await click(get('team-agent-api')!);
+      const field = get('team-agent-page')!.querySelector('textarea')!;
+      await typeInto(field, 'Go on');
+      await press(field, 'Enter', { ctrlKey: true });
+      await click(get('confirm-cancel')!);
+      expect([asked('send_message'), field.value]).toEqual([[], 'Go on']);
+      await press(field, 'Enter', { ctrlKey: true });
+      await click(get('confirm-ok')!);
+      expect([asked('send_message').length, field.value]).toEqual([1, '']);
+    } finally { automation.mockImplementation(answer); }
   });
 
   it('keeps a task that is being written: over Esc, another tab and a panel put away', async () => {

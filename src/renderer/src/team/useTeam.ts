@@ -14,6 +14,7 @@ import { useAgentNames } from '../catalog/useAgentNames';
 import { namesList } from '../../../shared/agentWork';
 import { cellTitle, useAgentFileNames, workingCells } from '../cellNames';
 import { useI18n } from '../i18n';
+import { resumeToStart } from '../pause';
 import { askChoice, getS, toast, useStore } from '../store';
 import { agentStartedAt, HEALTH_BASELINE, noteStatuses, restartAgentWithTasks, useCliExits, type CliExit } from '../teamHealth';
 import { useWaitClock } from '../waitClock';
@@ -28,7 +29,6 @@ export interface Team {
   language: string;
   now: number;
   busy: boolean;
-  paused: boolean;
   project: Project;
   /** Of this project, as all below. */
   tasks: readonly AgentTask[];
@@ -58,6 +58,8 @@ export interface Team {
   removable(task: AgentTask): boolean;
   run<K extends AutomationOperation>(operation: K, args: AutomationInput<K>): Promise<boolean>;
   copy(text: string): void;
+  /** `run` for what gives an agent something to do: in a pause the user is asked first, and with a yes it goes on. */
+  start: Team['run'];
   remove(kind: 'task' | 'message', ids?: readonly string[]): Promise<boolean>;
   /** Asks first. */
   removeAll(kind: 'task' | 'message', count: number): Promise<void>;
@@ -188,6 +190,7 @@ export function useTeam(isShown: boolean): Team | null {
       return false;
     } finally { setBusy(false); }
   };
+  const start: Team['start'] = async (operation, args) => await resumeToStart() && run(operation, args);
   const remove: Team['remove'] = (kind, ids) => run('remove_items', { projectId: project.id, kind, ...(ids ? { ids: [...ids] } : {}) });
   /** The task as it is now, while it is open: it may have been closed since the button or the menu was drawn. */
   const openTask = (id: string) => getS().automation.tasks.find((t) => t.id === id && !isClosedTask(t));
@@ -199,7 +202,7 @@ export function useTeam(isShown: boolean): Team | null {
     return status === 'working' || (status === 'starting' && agentStuck(cellId, tasks, stuck)?.kind !== 'never-started') || workingCells([cellId]).length > 0;
   };
   return {
-    tr, language, now, busy, paused: automation.paused, project, tasks, messages, agents, agentOf, recipients, threadOf, runtime, exits, stuck, name, run, remove, cancel,
+    tr, language, now, busy, project, tasks, messages, agents, agentOf, recipients, threadOf, runtime, exits, stuck, name, run, start, remove, cancel,
     isGone: (cellId) => (isThread(cellId) ? threadsRead !== 'no' && !threadOf.has(cellId) : !agentOf.has(cellId) && !archived.has(cellId)),
     providerOf: (cellId = '') => threadOf.get(cellId)?.provider ?? agentOf.get(cellId)?.cli ?? archived.get(cellId)?.cli,
     stoppedFor: (cellId) => stoppedState(runtime?.[cellId], waits[cellId]),
@@ -231,7 +234,7 @@ export function useTeam(isShown: boolean): Team | null {
       }
     },
     reassign: async (ids, cellId) => {
-      if (getS().automation.paused) { toast(tr('Automatyzacje są wstrzymane.'), 'error'); return; }
+      if (!ids.some(openTask) || !await resumeToStart()) return;
       let isAny = false;
       for (const id of ids) {
         const task = openTask(id);

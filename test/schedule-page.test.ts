@@ -526,6 +526,8 @@ describe('the pause and the runs that cannot be read', () => {
     await click('automations-resume');
     // Nothing here starts by itself, so nothing is agreed to.
     expect([isHeld(), isOn(), $('automations-paused')]).toEqual([false, false, null]);
+    // There is no "..." here, and the button went: the keyboard goes on, not from the top of the window.
+    expect(document.activeElement!.closest('[data-testid="automations-page"]')).not.toBeNull();
     await mounted!.unmount();
     await setPaused(true);
     routines.list.mockReturnValue(new Promise(() => undefined));

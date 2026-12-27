@@ -1,5 +1,6 @@
 /** The pause of all that starts by itself (`automation.paused`). There is one: whoever begins or ends it, on any page, does it for all of them. */
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import type { AppState } from '../../shared/types';
 import { errorText, tr as trNow, useI18n } from './i18n';
 import { getS, toast, useStore } from './store';
 import { Button } from './ui/Button';
@@ -8,9 +9,9 @@ import { cx } from './ui/cx';
 import type { MenuItem } from './ui/types';
 import './pause.css';
 
-export const usePaused = (): boolean => useStore((st) => st.s.automation.paused);
-/** The cards also stand still for `settings.dashboardScriptsPaused` of an earlier build, which the end of the pause takes away. */
-export const useCardsPaused = (): boolean => useStore((st) => st.s.automation.paused || st.s.settings.dashboardScriptsPaused === true);
+/** `settings.dashboardScriptsPaused` of an earlier build is the same pause (`model::paused` in Rust); its end takes that away. */
+const isPausedIn = (s: AppState): boolean => s.automation.paused || s.settings.dashboardScriptsPaused === true;
+export const usePaused = (): boolean => useStore((st) => isPausedIn(st.s));
 
 /** Whether it is done; an error is told. */
 export async function setPaused(paused: boolean): Promise<boolean> {
@@ -25,7 +26,7 @@ export async function setPaused(paused: boolean): Promise<boolean> {
 
 /** Before the user starts what would only wait during a pause: true when it can start. */
 export async function resumeToStart(): Promise<boolean> {
-  if (!getS().automation.paused) return true;
+  if (!isPausedIn(getS())) return true;
   const isYes = await requestConfirm({
     title: trNow('Wznowić automatyzacje?'), message: trNow('Są wstrzymane, więc to teraz nie ruszy.'), confirmLabel: trNow('Wznów'), cancelLabel: trNow('Nie teraz'),
   });
@@ -33,12 +34,12 @@ export async function resumeToStart(): Promise<boolean> {
 }
 
 /** `children`: what the button does beside the end of the pause. `place` begins the test ids. */
-export function PausedLine({ place, onResume, disabled, className, children }: { place: string; onResume: () => void; disabled?: boolean; className?: string; children?: ReactNode }) {
+export function PausedLine({ place, onResume, className, children }: { place: string; onResume: () => void; className?: string; children?: ReactNode }) {
   const { tr } = useI18n();
   return (
     <div className={cx('paused-line', className)} data-testid={`${place}-paused`}>
       <span>{tr('Automatyzacje są wstrzymane.')}</span>
-      <Button size="sm" testId={`${place}-resume`} disabled={disabled} onClick={onResume}>{tr('Wznów')}</Button>
+      <Button size="sm" testId={`${place}-resume`} onClick={onResume}>{tr('Wznów')}</Button>
       {children}
     </div>
   );
@@ -53,12 +54,18 @@ interface PagePause {
   words?: ReactNode;
   /** More than the end of the pause; false when it failed. */
   resume?: () => Promise<boolean>;
+  /** Of the line. */
+  className?: string;
+  /** The "..." when the page has it elsewhere. */
+  more?: () => HTMLElement | null | undefined;
 }
 
+const FOCUSABLE = ':is(button, textarea, input, [tabindex="0"]):not(:disabled)';
+
 /** The pause as a page has it: `item` for its "..." and `line` while it lasts. `frame` is the page. */
-export function usePagePause({ place, isPaused, say, words, resume = () => setPaused(false) }: PagePause): { frame: RefObject<HTMLElement | null>; item: MenuItem | null; line: ReactNode } {
+export function usePagePause<T extends HTMLElement = HTMLElement>({ place, isPaused, say, words, resume = () => setPaused(false), className, more }: PagePause): { frame: RefObject<T | null>; item: MenuItem | null; line: ReactNode } {
   const { tr } = useI18n();
-  const frame = useRef<HTMLElement>(null);
+  const frame = useRef<T>(null);
   /** The line and the item go with what was pressed: the keyboard goes on from the other one. */
   const moveTo = useRef<'line' | 'more' | null>(null);
   const pause = async (): Promise<void> => {
@@ -75,11 +82,14 @@ export function usePagePause({ place, isPaused, say, words, resume = () => setPa
     const target = moveTo.current;
     if (target === null || (target === 'line') !== isPaused) return;
     moveTo.current = null;
-    frame.current?.querySelector<HTMLElement>(target === 'line' ? '.paused-line button' : '.ui-page__buttons > :last-child')?.focus({ preventScroll: true });
+    const find = (what: string) => frame.current?.querySelector<HTMLElement>(what);
+    // An empty page has no "...": to its first field or button then.
+    const place = target === 'line' ? find('.paused-line button') : more?.() ?? find('.ui-page__buttons > :last-child') ?? find(FOCUSABLE);
+    place?.focus({ preventScroll: true });
   });
   return {
     frame,
     item: isPaused ? null : { id: 'pause-all', label: tr('Wstrzymaj wszystko'), icon: 'pause', testId: `${place}-pause-all`, onSelect: () => void pause() },
-    line: isPaused ? <PausedLine place={place} onResume={() => void end()}>{words}</PausedLine> : null,
+    line: isPaused ? <PausedLine place={place} className={className} onResume={() => void end()}>{words}</PausedLine> : null,
   };
 }

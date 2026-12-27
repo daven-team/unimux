@@ -9,15 +9,15 @@ import { changeTaskDraft, dropTaskDraft, NO_TASK, useTeamStore, type TaskDraft }
 import type { Team } from './useTeam';
 
 export function TaskForm({ team, onBack }: { team: Team; onBack(): void }) {
-  const { tr, busy, paused, recipients, project } = team;
+  const { tr, busy, recipients, project } = team;
   const draft = useTeamStore((st) => st.tasks[project.id] ?? NO_TASK);
   const { chosen, title, prompt } = draft;
   const change = (part: Partial<TaskDraft>) => changeTaskDraft(project.id, part);
   const target = recipients.some((agent) => agent.cell.id === chosen) ? chosen : recipients[0]?.cell.id;
-  const canSend = !!target && !!title.trim() && !!prompt.trim() && !busy && !paused;
+  const canSend = !!target && !!title.trim() && !!prompt.trim() && !busy;
   const send = () => {
     if (!canSend) return;
-    void team.run('create_task', { cellId: target, title: title.trim(), prompt: prompt.trim() }).then((ok) => {
+    void team.start('create_task', { cellId: target, title: title.trim(), prompt: prompt.trim() }).then((ok) => {
       if (!ok) return;
       dropTaskDraft(project.id, draft);
       onBack();

@@ -1213,6 +1213,12 @@ function repeatedNotices(m: ThreadModel): ReadonlySet<string> {
   return repeated;
 }
 
+/** Whether no later notice held here says the same as the notice `id`. */
+export function isNewestNotice(m: ThreadModel, id: string): boolean {
+  const keyOf = (at: string) => { const entry = m.entries.get(at); return entry?.kind === 'notice' ? entry.key : null; };
+  return !m.order.slice(m.order.indexOf(id) + 1).some((at) => keyOf(at) === keyOf(id));
+}
+
 const ROUTED_KEY = 'Przekazuję do: {names}';
 
 /** The requests of a group the notice `id` tells of; an earlier build did not say which they are. */

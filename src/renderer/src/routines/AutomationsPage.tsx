@@ -6,7 +6,7 @@ import { createProject } from '../actions';
 import { freeTitle } from '../catalog/agentForm';
 import { useAgentNames } from '../catalog/useAgentNames';
 import { tr as trNow, useI18n } from '../i18n';
-import { resumeToStart, setPaused, usePagePause, usePaused } from '../pause';
+import { setPaused, usePagePause, usePaused } from '../pause';
 import { toast, useStore } from '../store';
 import { Button, IconButton, openMenuAt, useConfirm } from '../ui';
 import { PageFrame, type PageState } from '../ui/PageFrame';
@@ -162,7 +162,6 @@ export function AutomationsPage() {
   }
 
   async function start(workflow: Workflow, vars: Record<string, string>): Promise<boolean> {
-    if (!await resumeToStart()) return false;
     const hasStarted = await startWorkflow(workflow.id, vars);
     if (hasStarted) show(workflow.id);
     return hasStarted;

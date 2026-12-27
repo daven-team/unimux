@@ -23,6 +23,8 @@ export interface Routed {
   Rows: ComponentType<{ ids: readonly string[]; isLoose?: boolean; children?: ReactNode }>;
   /** The requests of the group that are not done. */
   open: readonly string[];
+  /** Some of them did not reach every member yet. */
+  isHeld: boolean;
 }
 
 /** Only in the chat of the one who leads a group (`routines/GroupRequests.tsx`). */

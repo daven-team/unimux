@@ -99,6 +99,14 @@ describe('McpAppDialog', () => {
     toasts.clearToasts();
   });
 
+  it('says that the pause stays when the question about it got no answer', async () => {
+    const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    queue.receiveDialog('confirm', { id: 'p', cell: 'gone', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', buttons: { allow: 'Wznów', deny: 'Nie teraz' } });
+    queue.receiveDialog('confirm', { id: 'p', done: true, expired: true });
+    expect(toasts.toastRows().map(({ text }: any) => text)).toEqual(['Automations are still paused.']);
+    toasts.clearToasts();
+  });
+
   it('tells of a long command that expired in a few lines', async () => {
     const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
     const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');

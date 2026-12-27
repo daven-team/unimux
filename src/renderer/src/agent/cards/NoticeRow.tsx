@@ -14,7 +14,7 @@ import { composerField } from '../composerField';
 import { START_REFUSALS, startNotice } from '../nextStep';
 import { fixOf, toldText, useProviderFix } from '../providerFix';
 import { useThread } from '../threadIndex';
-import { routedHere, type Entry } from '../threadModel';
+import { isNewestNotice, routedHere, type Entry } from '../threadModel';
 import { useThreadValue } from '../threadStore';
 import { chatWire } from '../wire';
 import { RoutedRequests, useRowThread } from './threadContext';
@@ -31,7 +31,10 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const requests = useThreadValue(threadId, (m) => routedHere(m, id));
   const routed = useContext(RoutedRequests);
   const settings = useStore((st) => st.s.settings);
-  const isHeld = usePaused() && key === WAITS_FOR_TEAM;
+  const isNewest = useThreadValue(threadId, (m) => key === WAITS_FOR_TEAM && isNewestNotice(m, id));
+  // The small chat does not know the requests of a group: there the newest one counts as held.
+  const isHeld = usePaused() && isNewest && (routed?.isHeld ?? true);
+  const [said, setSaid] = useState('');
   const [isSending, setSending] = useState(false);
   const code = START_REFUSALS[key];
 
@@ -47,16 +50,24 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
     setSending(false);
   }
 
+  /** The button goes with the pause: the keyboard goes on in the message. */
+  async function resume(): Promise<void> {
+    if (!await setPaused(false)) return;
+    composerField()?.focus();
+    setSaid(tr('Automatyzacje znów działają.'));
+  }
+
   const again: Action = { label: tr('Spróbuj ponownie'), loading: isSending, testId: `chat-notice-again-${id}`, onClick: () => void sendFirst() };
   const fixes = fixOf(code);
   const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
-  const text = tr(key as MessageKey, params);
+  const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(key as MessageKey, params);
   if (level === 'info') {
     const line = (
       <div className="chat-notice-line">
         {text}
-        {isHeld && <Button size="sm" testId={`chat-notice-resume-${id}`} onClick={() => void setPaused(false)}>{tr('Wznów')}</Button>}
+        {isHeld && <Button size="sm" testId={`chat-notice-resume-${id}`} onClick={() => void resume()}>{tr('Wznów')}</Button>}
+        {isNewest && <span role="status" className="sr-only">{said}</span>}
       </div>
     );
     return routed && requests ? <routed.Rows ids={requests.split(',')}>{line}</routed.Rows> : line;

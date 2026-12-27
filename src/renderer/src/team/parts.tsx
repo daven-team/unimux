@@ -141,7 +141,7 @@ export function DownAgent({ team, agent, isOwnPage = false }: { team: Team; agen
   const titles = agent.taskIds.map((id) => team.tasks.find((t) => t.id === id)?.title).filter(Boolean).join(', ');
   const targets = reassignItems(team, agent.taskIds, agent.cellId);
   const cancel = { label: tr(agent.taskIds.length === 1 ? 'Anuluj zadanie' : 'Anuluj zadania'), disabled: team.busy, onClick: () => void team.cancel(agent.taskIds) };
-  const reassign = { label: tr('Przydziel ponownie'), testId: 'team-reassign', disabled: team.busy || team.paused, onClick: (e: MouseEvent<HTMLButtonElement>) => openMenuAt(e.currentTarget, targets, { label: tr('Przydziel komu') }) };
+  const reassign = { label: tr('Przydziel ponownie'), testId: 'team-reassign', disabled: team.busy, onClick: (e: MouseEvent<HTMLButtonElement>) => openMenuAt(e.currentTarget, targets, { label: tr('Przydziel komu') }) };
   const isClosed = agent.kind === 'closed';
   return (
     <Problem testId={`team-stuck-row-${agent.cellId}`} className="team-problem"

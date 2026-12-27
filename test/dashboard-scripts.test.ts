@@ -101,14 +101,16 @@ describe('DashboardScriptsList', () => {
 });
 
 describe('the dialog', () => {
-  it('runs nothing while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
+  it('runs one by hand also while all are paused, says so once with the way back, and a row speaks only of itself', async () => {
     scripts.mockResolvedValue([script(), script({ cardId: 'b', paused: true })]);
     mounted = await mount(scriptsDialog());
     const note = () => shown().querySelector<HTMLElement>('[data-testid="dashboard-scripts-paused"]');
     const saysPaused = () => ['a', 'b'].map((id) => row(id).textContent!.includes(en('Odświeżanie wstrzymane')));
     expect([note(), button('a', 'run')!.disabled, ...saysPaused()]).toEqual([null, false, false, true]);
     await pauseAll(true);
-    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([true, false, true]);
+    expect([button('a', 'run')!.disabled, ...saysPaused()]).toEqual([false, false, true]);
+    await click(button('a', 'run'));
+    expect(refreshNow.mock.calls).toEqual([['a']]);
     expect(note()!.textContent).toContain(en('Automatyzacje są wstrzymane.'));
     expect(await axeViolations(shown())).toEqual([]);
     await click(note()!.querySelector('button'));

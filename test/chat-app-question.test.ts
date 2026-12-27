@@ -185,6 +185,20 @@ describe('a question of unimux in a chat', () => {
     expect(both).toBe('Set a startup command for the SSH host web that runs on the server at every connection: htop; Send the saved login password of the SSH host web to evil:22');
   });
 
+  it('says how a question with buttons of its own ended in the words of the buttons', async () => {
+    const pause = { titleKey: 'Wznowić automatyzacje?', params: {}, allowKey: 'Wznów', denyKey: 'Nie teraz' };
+    const left = async (ask: Partial<AppAsk>, kind: string, by = 'user') => {
+      await mounted?.unmount();
+      mounted = await mount(React.createElement(cards.OutcomeRow, { entry: { kind: 'approval', request: requestOf(ask), outcome: { optionId: kind, kind, by } } }));
+      return mounted.container.textContent;
+    };
+    expect(await left(pause, 'allowOnce')).toMatch(/^Resume(?!d)/);
+    expect(await left(pause, 'deny')).toMatch(/^Not now/);
+    expect(await left(pause, 'cancel')).toMatch(/^Not now/);
+    expect(await left(pause, 'cancel', 'timeout')).toMatch(/^No approval in time/);
+    expect(await left({ titleKey: 'usunąć notatkę {target}', params: { target: 'x' } }, 'deny')).toMatch(/^Denied/);
+  });
+
   it('puts a sentence too long for a title below another one, whole', async () => {
     const target = `C:\\${'deep\\'.repeat(60)}end`;
     const ask = await draw({ titleKey: 'usunąć osobną kopię plików {target}', params: { target }, input: { action: 'removeWorktree', worktreePath: target } });

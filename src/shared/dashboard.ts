@@ -192,7 +192,7 @@ export type ScriptInfo = {
   projectId: string;
   argv: string[];
   everySeconds: number;
-  /** The refresh of this card; the pause of all scripts is `settings.dashboardScriptsPaused`. */
+  /** The refresh of this card, without the pause of everything. */
   paused: boolean;
   /** `pending`: never allowed, the question is open. `missing`: never allowed, nobody asks. `changed`: another content was allowed. */
   consent: 'allowed' | 'pending' | 'changed' | 'missing';

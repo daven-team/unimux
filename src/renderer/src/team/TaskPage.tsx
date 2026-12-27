@@ -10,7 +10,7 @@ import { Age, clock, DeafAgent, doingOf, DownAgent, Mark, Name, Page, State, tas
 import type { Team } from './useTeam';
 
 export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: AgentTask; onBack(): void; onOpen(taskId: string): void }) {
-  const { tr, busy, paused } = team;
+  const { tr, busy } = team;
   const isOpen = !isClosedTask(task);
   const agent = team.agentOf.get(task.cellId);
   const stuck = team.stuck.get(task.id);
@@ -20,8 +20,8 @@ export function TaskPage({ team, task, onBack, onOpen }: { team: Team; task: Age
   const isWaiting = isOpen && task.delivery === 'pending';
   const more: MenuItem[] = [
     { id: 'copy-prompt', label: tr('Kopiuj treść'), testId: 'team-copy-prompt', onSelect: () => team.copy(isOpen ? taskPrompt(task) : task.prompt) },
-    ...(isWaiting ? [{ id: 'deliver', label: tr('Wyślij ponownie'), testId: 'team-deliver', disabled: busy || paused, onSelect: () => void team.run('deliver_task', { taskId: task.id }) }] : []),
-    ...(!isOpen && agent?.cell.role ? [{ id: 'again', label: tr('Przydziel ponownie'), testId: 'team-assign-again', disabled: busy || paused, onSelect: () => void team.run('create_task', reassignInput(task)) }] : []),
+    ...(isWaiting ? [{ id: 'deliver', label: tr('Wyślij ponownie'), testId: 'team-deliver', disabled: busy, onSelect: () => void team.start('deliver_task', { taskId: task.id }) }] : []),
+    ...(!isOpen && agent?.cell.role ? [{ id: 'again', label: tr('Przydziel ponownie'), testId: 'team-assign-again', disabled: busy, onSelect: () => void team.start('create_task', reassignInput(task)) }] : []),
     ...(isOpen ? [{ separator: true as const }, { id: 'cancel', label: tr('Anuluj zadanie'), testId: 'team-cancel', danger: true, disabled: busy, onSelect: () => void team.cancel([task.id]) }] : []),
     ...(team.removable(task) ? [{ separator: true as const }, { id: 'remove', label: tr('Usuń'), testId: 'team-remove', danger: true, disabled: busy, onSelect: () => void team.remove('task', [task.id]).then((ok) => { if (ok) onBack(); }) }] : []),
   ];

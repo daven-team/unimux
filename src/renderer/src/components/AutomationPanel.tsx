@@ -5,9 +5,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { leadOf, messageThreads, stuckAgents, taskLists } from '../../../shared/teamPanel';
 import { RightHead } from '../shell/RightHead';
-import { isTabShown, keepTeam, useFrame } from '../shell/rightPanelStore';
+import { isTabShown, keepTeam, useFrame, useRightPanel } from '../shell/rightPanelStore';
 import { useI18n } from '../i18n';
-import { PausedLine, setPaused } from '../pause';
+import { usePagePause, usePaused } from '../pause';
 import { useStore } from '../store';
 import { ActivityPage } from '../team/ActivityPage';
 import { AgentPage } from '../team/AgentPage';
@@ -70,7 +70,15 @@ function Messages({ team, onOpen }: { team: Team; onOpen(cellId: string): void }
 }
 
 function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onOpen(view: View): void }) {
-  const { tr, busy, paused, tasks, messages } = team;
+  const { tr, busy, tasks, messages } = team;
+  const [said, setSaid] = useState('');
+  const pause = usePagePause<HTMLDivElement>({
+    place: 'team',
+    isPaused: usePaused(),
+    say: setSaid,
+    className: 'team-notice',
+    more: () => useRightPanel.getState().head?.querySelector<HTMLElement>('[data-testid="right-panel-more"]'),
+  });
   const { open, done } = useMemo(() => taskLists(tasks), [tasks]);
   const down = useMemo(() => stuckAgents(tasks, team.stuck), [tasks, team.stuck]);
   const finished = tasks.filter(team.removable).length;
@@ -84,15 +92,16 @@ function TeamList({ team, isShown, onOpen }: { team: Team; isShown: boolean; onO
     { id: 'agents', label: tr('Agenci'), testId: 'team-open-agents', onSelect: () => onOpen({ page: 'agents' }) },
     { id: 'activity', label: tr('Aktywność'), testId: 'team-open-activity', onSelect: () => onOpen({ page: 'activity' }) },
     { separator: true },
-    ...(paused ? [] : [{ id: 'pause-all', label: tr('Wstrzymaj wszystko'), testId: 'team-pause-all', disabled: busy, onSelect: () => void setPaused(true) }]),
+    ...(pause.item ? [{ ...pause.item, icon: undefined, disabled: busy }] : []),
     ...(finished > 0 || read > 0 ? [{ separator: true as const }] : []),
     ...(finished > 0 ? [{ id: 'remove-done', label: tr('Usuń zakończone'), testId: 'team-remove-done', danger: true, onSelect: () => void team.removeAll('task', finished) }] : []),
     ...(read > 0 ? [{ id: 'remove-read', label: tr('Usuń przeczytane'), testId: 'team-remove-read', danger: true, onSelect: () => void team.removeAll('message', read) }] : []),
   ];
   return (
-    <div className="team-scroll" data-testid="team-list">
+    <div ref={pause.frame} className="team-scroll" data-testid="team-list">
+      <div role="status" className="sr-only" data-testid="team-status">{said}</div>
       <RightHead more={more} />
-      {paused && <PausedLine place="team" className="team-notice" disabled={busy} onResume={() => void setPaused(false)} />}
+      {pause.line}
       <CutOff isShown={isShown} />
       <StuckAgents team={team} agents={down} />
       {isEmpty ? <PanelEmpty className="team-empty" data-testid="team-empty" actions={canGive ? give : undefined}><p>{tr('Napisz agentowi, żeby podzielił pracę. Zadania pokażą się tutaj.')}</p></PanelEmpty> : <>
