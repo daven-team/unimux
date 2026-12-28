@@ -375,7 +375,8 @@ export function ProjectsPanel({ resize }: PanelProps) {
 
   return (
     <div className={cx('sidebar-content', osOver === '' && 'is-os-over')} onContextMenu={backgroundMenu}>
-      <MakeButton label={tr('Nowy projekt')} title={tr('Wybierz folder, w którym mają pracować agenci')} testId="project-add" onClick={() => void createProject()} />
+      {/* Without a project the middle asks for a folder. */}
+      {activeProjectId !== null && <MakeButton label={tr('Nowy projekt')} title={tr('Wybierz folder, w którym mają pracować agenci')} testId="project-add" onClick={() => void createProject()} />}
       <div className="projects-scroll" data-panel-scroll="" {...stillProps}
         onDragOver={(e) => {
           if (osDrag(e)) {

@@ -90,7 +90,7 @@ describe('the palette in 1.3.0', () => {
   it('loads and asks for nothing while it only opens in CLI mode, and never the chat', async () => {
     await open();
     await settle();
-    expect(titles()[0]).toBe('Otwórz folder…');
+    expect(titles()[0]).toBe('Nowy projekt…');
     expect([loaded.more, chatList.mock.calls.length, providers.mock.calls.length, catalog.mock.calls.length]).toEqual([0, 0, 0, 0]);
     expect(titles()).not.toContain('Język aplikacji');
     await search('napraw');
@@ -120,6 +120,14 @@ describe('the palette in 1.3.0', () => {
       await mounted.unmount();
     }
     await act(async () => { store.setUi({ waits: {} }); });
+  });
+
+  it('finds a new project by the name of its button and by what the first screen calls it', async () => {
+    await open();
+    await search('nowy projekt');
+    expect(titles()[0]).toBe('Nowy projekt…');
+    await search('otwórz folder');
+    expect(titles()).toContain('Nowy projekt…');
   });
 
   it('opens the page of a new agent from either mode', async () => {
@@ -250,7 +258,7 @@ describe('the palette in 1.3.0', () => {
   it('lists the threads that wait first in Agent mode, before anything is typed', async () => {
     await open('agent');
     await settle();
-    expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Otwórz folder…']);
+    expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Nowy projekt…']);
     expect(rows()[0].textContent).toContain('Czeka na Ciebie');
     expect(await axeViolations(document.querySelector('[data-testid="dialog-palette"]')!)).toEqual([]);
   });
@@ -300,11 +308,11 @@ describe('the palette in 1.3.0', () => {
     late.known = { threads: [], agents: [] };
     late.read = new Promise((done) => { read = done; });
     await act(async () => { store.setUi({ palette: true }); });
-    expect(highlighted()).toBe('Otwórz folder…');
+    expect(highlighted()).toBe('Nowy projekt…');
     await act(async () => { read(threads.listThreads()); });
     await settle();
-    expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Otwórz folder…']);
-    expect(highlighted()).toBe('Otwórz folder…');
+    expect(titles().slice(0, 2)).toEqual(['Zbuduj raport', 'Nowy projekt…']);
+    expect(highlighted()).toBe('Nowy projekt…');
   });
 
   describe('the keyboard after a chat was picked', () => {

@@ -184,7 +184,7 @@ function fileMenu(): MenuItem[] {
     ...(isAgentMode ? [{ id: 'new-chat', label: tr('Nowy czat'), onSelect: () => askNewChat() }, { id: 'new-agent', label: tr('Nowy agent'), disabled: getS().activeProjectId === null, onSelect: askNewAgent }, { separator: true as const }] : []),
     { id: 'new-file', label: tr('Nowy plik tekstowy'), shortcut: hint('file.new'), onSelect: () => runShortcut('file.new') },
     { id: 'open-file', label: tr('Otwórz plik') + '…', onSelect: () => void openFileFromDialog() },
-    { id: 'new-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },
+    { id: 'new-project', label: tr('Nowy projekt') + '…', onSelect: () => void createProject() },
     // It groups the projects in the panel of CLI mode.
     ...(isAgentMode ? [] : [{ id: 'new-folder', label: tr('Nowy folder projektów'), shortcut: hint('folder.new'), onSelect: () => runShortcut('folder.new') }]),
     { separator: true },

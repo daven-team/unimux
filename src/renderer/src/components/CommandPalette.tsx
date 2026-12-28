@@ -175,7 +175,7 @@ function PaletteInner() {
       out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.tab} · ${info.project}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
-    out.push({ kind: tr('Akcja'), title: tr('Otwórz folder') + '…', icon: 'plus', run: () => void createProject() });
+    out.push({ kind: tr('Akcja'), title: tr('Nowy projekt') + '…', icon: 'plus', find: tr('Otwórz folder'), run: () => void createProject() });
     // SSH editors need no project: after "Nowy terminal (zakładka)" with a project (L16), right here without one.
     const ssh: PaletteEntry[] = [
       { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshPanel() },

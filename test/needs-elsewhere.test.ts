@@ -116,6 +116,9 @@ describe('the Projects panel', () => {
     expect([button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
     await act(async () => button.click());
     expect(pickFolder).toHaveBeenCalledOnce();
+    // Without a project the middle asks for a folder: one button on the screen for one thing.
+    await act(async () => store.update((s: any) => ({ ...s, projects: [], activeProjectId: null })));
+    expect(q('project-add')).toBeNull();
   });
 
   it('asks nothing about chats for who has never used them, and lists them for who has', async () => {
