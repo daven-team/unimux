@@ -1,12 +1,16 @@
 //! Find and replace across a project (1.1.4 src/shared/search.ts and src/main/search.ts): the pattern of the search box,
 //! the per-line matches with UTF-16 lines, columns and previews, the replacement tokens, the include / exclude globs, the
-//! depth-first walk in name order with 6 readers ahead and its budgets (20000 files, 10 s, 5000 matches), a cancel flag per
-//! window, and the replace through the editor's conflict-safe writer. Every text is handled as UTF-16 code units, like the
-//! JS strings of 1.1.4. Golden rows: test/golden/search-*.jsonl.
+//! depth-first walk in name order with its budgets (20000 files, 10 s, 5000 matches), a cancel flag per window, and the
+//! replace through the editor's conflict-safe writer. A few threads read and match the files ahead of the walk, whose
+//! thread takes their results in name order. Every line is matched as UTF-16 code units, like the JS strings of 1.1.4.
+//! Golden rows: test/golden/search-*.jsonl.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
 
+use memchr::{memchr2, memchr2_iter, memmem};
 use serde_json::{Map, Value, json};
 
 use crate::collate::compare_names;
@@ -21,8 +25,10 @@ pub const MAX_MATCHES: usize = 5000;
 pub const MAX_LINE_LENGTH: usize = 5000;
 pub const MAX_FILES: usize = 20000;
 pub const TIME_BUDGET_MS: f64 = 10000.0;
-/// Files of one folder read at the same time; results are still taken in name order.
-const READERS: usize = 6;
+/// The most threads one search uses; [`workers`] takes fewer on a small PC.
+const MAX_WORKERS: usize = 8;
+/// Files started ahead of the one whose result is taken next, per worker.
+const AHEAD: usize = 4;
 const PREVIEW_BEFORE: usize = 60;
 const PREVIEW_AFTER: usize = 160;
 
@@ -209,44 +215,143 @@ fn for_each_match(regex: &JsRegex, line: &[u16], mut f: impl FnMut(&regress::Mat
     }
 }
 
+/// Adds the matches of one line (none of a line longer than 5000 units); true when `limit` stopped it.
+fn search_line(line: &[u16], number: usize, regex: &JsRegex, limit: usize, matches: &mut Vec<SearchMatch>) -> bool {
+    if line.len() > MAX_LINE_LENGTH {
+        return false;
+    }
+    let mut truncated = false;
+    for_each_match(regex, line, |m| {
+        if matches.len() >= limit {
+            truncated = true;
+            return false;
+        }
+        let from = m.start().saturating_sub(PREVIEW_BEFORE);
+        let to = line.len().min(m.end() + PREVIEW_AFTER);
+        let mut preview = String::new();
+        if from > 0 {
+            preview.push('…');
+        }
+        preview.push_str(&lossy(&line[from..to]));
+        if to < line.len() {
+            preview.push('…');
+        }
+        matches.push(SearchMatch {
+            line: number,
+            column: m.start(),
+            text: lossy(&line[m.range()]),
+            preview,
+            match_start: m.start() - from + usize::from(from > 0),
+            match_length: m.end() - m.start(),
+        });
+        true
+    });
+    truncated
+}
+
 /// `searchText(text, regex, limit)`: the matches of every line (lines longer than 5000 units skipped) and whether the
 /// limit stopped it.
 pub fn search_text(text: &[u16], regex: &JsRegex, limit: usize) -> (Vec<SearchMatch>, bool) {
     let mut matches = Vec::new();
     for (i, (start, end)) in line_spans(text).into_iter().enumerate() {
-        let line = &text[start..end];
-        if line.len() > MAX_LINE_LENGTH {
-            continue;
-        }
-        let mut truncated = false;
-        for_each_match(regex, line, |m| {
-            if matches.len() >= limit {
-                truncated = true;
-                return false;
-            }
-            let from = m.start().saturating_sub(PREVIEW_BEFORE);
-            let to = line.len().min(m.end() + PREVIEW_AFTER);
-            let mut preview = String::new();
-            if from > 0 {
-                preview.push('…');
-            }
-            preview.push_str(&lossy(&line[from..to]));
-            if to < line.len() {
-                preview.push('…');
-            }
-            matches.push(SearchMatch {
-                line: i + 1,
-                column: m.start(),
-                text: lossy(&line[m.range()]),
-                preview,
-                match_start: m.start() - from + usize::from(from > 0),
-                match_length: m.end() - m.start(),
-            });
-            true
-        });
-        if truncated {
+        if search_line(&text[start..end], i + 1, regex, limit, &mut matches) {
             return (matches, true);
         }
+    }
+    (matches, false)
+}
+
+/// What every match of a plain query contains, looked for in the bytes of a text: only the lines that have it are given to
+/// the regular expression, which decides alone what matches.
+pub struct Needle {
+    /// In lower case when `any_case`.
+    bytes: Vec<u8>,
+    any_case: bool,
+    /// The byte of `bytes` the search goes by: the one seen least often in code.
+    anchor: usize,
+}
+
+impl Needle {
+    /// `None`: every line has to be tried (a regular expression, or a query of other letters than ASCII ones without case).
+    pub fn new(options: &SearchOptions) -> Option<Self> {
+        if options.regex {
+            return None;
+        }
+        // Without case only the longest ASCII part is used: other letters have more than the two forms of ASCII ones.
+        let text = if options.case_sensitive {
+            options.query.as_str()
+        } else {
+            options.query.split(|c: char| !c.is_ascii()).max_by_key(|part| part.len()).unwrap_or("")
+        };
+        if text.is_empty() {
+            return None;
+        }
+        const COMMON: &[u8] = b"zqxjkvbwyfgmphdculrsinoate ";
+        let bytes = if options.case_sensitive { text.as_bytes().to_vec() } else { text.to_ascii_lowercase().into_bytes() };
+        let rank = |b: u8| COMMON.iter().position(|&c| c == b).map_or(0, |i| i + 1);
+        let anchor = (0..bytes.len()).min_by_key(|&i| rank(bytes[i])).unwrap_or(0);
+        Some(Self { bytes, any_case: !options.case_sensitive, anchor })
+    }
+
+    /// Without case, `k` and `s` also match the Kelvin sign and the long s, the only letters outside ASCII that fold into
+    /// it: a text with one of them is searched line by line.
+    fn covers(&self, text: &str) -> bool {
+        let has = |b: u8| self.any_case && self.bytes.contains(&b);
+        !(has(b'k') && text.contains('\u{212a}') || has(b's') && text.contains('\u{17f}'))
+    }
+
+    fn find(&self, text: &[u8]) -> Option<usize> {
+        if !self.any_case {
+            return memmem::find(text, &self.bytes);
+        }
+        let byte = self.bytes[self.anchor];
+        memchr2_iter(byte, byte.to_ascii_uppercase(), text).find_map(|at| {
+            let start = at.checked_sub(self.anchor)?;
+            text.get(start..start + self.bytes.len())?.eq_ignore_ascii_case(&self.bytes).then_some(start)
+        })
+    }
+}
+
+/// [`search_text`] of a decoded file: the same answer, without looking at the lines `needle` rules out. `halted`: nobody
+/// needs the rest.
+pub fn search_file_text(
+    text: &str,
+    needle: Option<&Needle>,
+    regex: &JsRegex,
+    limit: usize,
+    halted: &dyn Fn() -> bool,
+) -> (Vec<SearchMatch>, bool) {
+    let needle = needle.filter(|n| n.covers(text));
+    let bytes = text.as_bytes();
+    // The end of the line at `start`, and where the next one starts.
+    let line_at = |start: usize| match memchr2(b'\r', b'\n', &bytes[start..]) {
+        Some(n) => {
+            let end = start + n;
+            (end, Some(end + if bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n') { 2 } else { 1 }))
+        }
+        None => (bytes.len(), None),
+    };
+    let mut matches = Vec::new();
+    let mut units: Vec<u16> = Vec::new();
+    let (mut start, mut number) = (0, 1);
+    while !halted() {
+        let (mut end, mut next) = line_at(start);
+        if let Some(n) = needle {
+            let Some(hit) = n.find(&bytes[start..]).map(|at| start + at) else { break };
+            while let Some(following) = next.filter(|&n| n <= hit) {
+                start = following;
+                number += 1;
+                (end, next) = line_at(start);
+            }
+        }
+        units.clear();
+        units.extend(text[start..end].encode_utf16());
+        if search_line(&units, number, regex, limit, &mut matches) {
+            return (matches, true);
+        }
+        let Some(following) = next else { break };
+        start = following;
+        number += 1;
     }
     (matches, false)
 }
@@ -410,29 +515,20 @@ impl Globs {
     }
 }
 
-/// What a searched file holds.
-enum Read {
-    Text(Vec<u16>),
-    /// Binary, unreadable or larger than the preview limit: counted as skipped.
-    Skipped,
-}
-
-/// `readSearchableText`: the decoded text of a small text file (UTF-8, or UTF-16 with its BOM).
-fn read_searchable_text(path: &str) -> Read {
-    let Ok(mut file) = fsx::open_read(path) else { return Read::Skipped };
-    let Ok(stat) = fsx::fstat(&file) else { return Read::Skipped };
+/// `readSearchableText`: the decoded text of a small text file (UTF-8, or UTF-16 with its BOM). `None` (binary, unreadable
+/// or larger than the preview limit) counts as skipped.
+fn read_searchable_text(path: &str) -> Option<String> {
+    let mut file = fsx::open_read(path).ok()?;
+    let stat = fsx::fstat(&file).ok()?;
     if !stat.is_file || stat.size > PREVIEW_BYTES as u64 {
-        return Read::Skipped;
+        return None;
     }
-    let Ok(data) = fsx::read_start(&mut file, stat.size as usize) else { return Read::Skipped };
+    let data = fsx::read_start(&mut file, stat.size as usize).ok()?;
     let encoding = preview::encoding_of(&data);
     if encoding == encoding_rs::UTF_8 && data.contains(&0) {
-        return Read::Skipped;
+        return None;
     }
-    match preview::decode_fatal(encoding, &data, false) {
-        Some(text) if !preview::has_binary_controls(&text) => Read::Text(text.encode_utf16().collect()),
-        _ => Read::Skipped,
-    }
+    preview::decode_fatal(encoding, &data, false).filter(|text| !preview::has_binary_controls(text))
 }
 
 fn path_join(directory: &str, name: &str) -> String {
@@ -444,6 +540,62 @@ fn cancelled() -> Value {
     json!({ "ok": true, "files": [], "matches": 0, "scanned": 0, "skipped": 0, "truncated": true })
 }
 
+/// The files of a project to search, depth first in name order; folders are listed as the walk comes to them.
+struct Walk<'a> {
+    base: String,
+    options: &'a SearchOptions,
+    include: Option<Globs>,
+    exclude: Option<Globs>,
+    /// Folders still to visit, the next one last.
+    folders: Vec<String>,
+    /// The files left of the folder the walk is in.
+    files: std::vec::IntoIter<String>,
+}
+
+impl Walk<'_> {
+    fn next(&mut self, aborted: &dyn Fn() -> bool) -> Option<String> {
+        loop {
+            if aborted() {
+                return None;
+            }
+            if let Some(file) = self.files.next() {
+                return Some(file);
+            }
+            let directory = self.folders.pop()?;
+            let Ok(mut items) = fsx::readdir(&jspath::resolve(F, &[&self.base, &directory])) else { continue };
+            items.sort_by(|a, b| compare_names(&a.name, &b.name));
+            let mut folders = Vec::new();
+            let mut files = Vec::new();
+            for item in items {
+                let path = path_join(&directory, &item.name);
+                if item.kind == DirentKind::Dir {
+                    let ignored = !self.options.include_ignored && IGNORED_FOLDERS.contains(&item.name.as_str());
+                    if !ignored && !self.exclude.as_ref().is_some_and(|g| g.matches(&format!("{path}/"))) {
+                        folders.push(path);
+                    }
+                } else if item.kind == DirentKind::File
+                    && self.include.as_ref().is_none_or(|g| g.matches(&path))
+                    && !self.exclude.as_ref().is_some_and(|g| g.matches(&path))
+                {
+                    files.push(path);
+                }
+            }
+            // Depth first in name order: in reverse, so the first folder is searched first.
+            self.folders.extend(folders.into_iter().rev());
+            self.files = files.into_iter();
+        }
+    }
+}
+
+/// How many threads search: half of the PC's at most, the rest is for the terminals and the agents in them.
+fn workers() -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    (cores / 2).clamp(2, MAX_WORKERS)
+}
+
+/// What a worker says about a file: its matches (more than the limit leaves room for, maybe) or `None`, skipped.
+type FileResult = std::thread::Result<Option<Vec<SearchMatch>>>;
+
 /// `searchProject(root, options, now, signal)`: every small text file of the project, depth first in name order; links are
 /// never followed. `now` is the clock in ms; `cancel` stops a search that a newer one replaced, between files.
 pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel: Option<&AtomicBool>) -> Result<Value, Thrown> {
@@ -453,131 +605,116 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
         Err(Some(error)) => return Ok(json!({ "ok": false, "error": format!("{INVALID_REGEX}{error}") })),
         Err(None) => return Ok(json!({ "ok": true, "files": [], "matches": 0, "scanned": 0, "skipped": 0, "truncated": false })),
     };
-    let include = compile_globs(options.include.as_deref());
-    let exclude = compile_globs(options.exclude.as_deref());
+    let needle = Needle::new(&options);
     let aborted = || cancel.is_some_and(|c| c.load(Ordering::SeqCst));
-    let base = jspath::resolve(F, &[root]);
+    let mut walk = Walk {
+        base: jspath::resolve(F, &[root]),
+        options: &options,
+        include: compile_globs(options.include.as_deref()),
+        exclude: compile_globs(options.exclude.as_deref()),
+        folders: vec![String::new()],
+        files: Vec::new().into_iter(),
+    };
     let mut files: Vec<(String, Vec<SearchMatch>)> = Vec::new();
-    let (mut matches, mut scanned, mut skipped, mut truncated) = (0usize, 0usize, 0usize, false);
+    let (mut scanned, mut skipped, mut truncated) = (0usize, 0usize, false);
+    // The matches taken so far: a worker looks for no more than what is left (or was, a moment ago) of the limit.
+    let matches = AtomicUsize::new(0);
+    // The answer is complete: files started ahead are not needed any more.
+    let complete = AtomicBool::new(false);
     let started = now();
 
+    let workers = workers();
     let (job_tx, job_rx) = mpsc::channel::<(usize, String)>();
     let job_rx = Mutex::new(job_rx);
-    let (done_tx, done_rx) = mpsc::channel::<(usize, Read)>();
-    let outcome = std::thread::scope(|scope| {
-        for _ in 0..READERS {
-            let (rx, tx) = (&job_rx, done_tx.clone());
+    let (done_tx, done_rx) = mpsc::channel::<(usize, FileResult)>();
+    let failed = std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let tx = done_tx.clone();
+            let (rx, matches, complete, aborted, regex, needle) =
+                (&job_rx, &matches, &complete, &aborted, &regex, needle.as_ref());
             scope.spawn(move || {
+                let halted = || complete.load(Ordering::Relaxed) || aborted();
                 loop {
                     let job = rx.lock().expect("the job queue").recv();
                     let Ok((index, path)) = job else { break };
-                    if tx.send((index, read_searchable_text(&path))).is_err() {
+                    // A panic is handed over: the walk would wait for this file forever.
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        if halted() {
+                            return None;
+                        }
+                        let text = read_searchable_text(&path)?;
+                        let left = MAX_MATCHES.saturating_sub(matches.load(Ordering::Relaxed));
+                        Some(search_file_text(&text, needle, regex, left, &halted).0)
+                    }));
+                    if tx.send((index, result)).is_err() {
                         break;
                     }
                 }
             });
         }
         drop(done_tx);
-        let mut stack = vec![String::new()];
-        let result = (|| {
-            while !truncated && let Some(directory) = stack.pop() {
-                if aborted() {
-                    return None;
-                }
-                let Ok(mut items) = fsx::readdir(&jspath::resolve(F, &[&base, &directory])) else { continue };
-                items.sort_by(|a, b| compare_names(&a.name, &b.name));
-                let mut folders = Vec::new();
-                let mut candidates = Vec::new();
-                for item in items {
-                    let path = path_join(&directory, &item.name);
-                    if item.kind == DirentKind::Dir {
-                        let ignored = !options.include_ignored && IGNORED_FOLDERS.contains(&item.name.as_str());
-                        if !ignored && !exclude.as_ref().is_some_and(|g| g.matches(&format!("{path}/"))) {
-                            folders.push(path);
-                        }
-                        continue;
-                    }
-                    if item.kind != DirentKind::File
-                        || include.as_ref().is_some_and(|g| !g.matches(&path))
-                        || exclude.as_ref().is_some_and(|g| g.matches(&path))
-                    {
-                        continue;
-                    }
-                    candidates.push(path);
-                }
-                // A few readers fetch the folder's files ahead; the budget is checked before each file is started, in name order.
-                let before = scanned;
-                let mut queued = 0;
-                let mut slots: Vec<Option<Read>> = (0..candidates.len()).map(|_| None).collect();
-                let mut received = 0;
-                let start = |queued: &mut usize| -> bool {
-                    if *queued >= candidates.len() || aborted() {
-                        return false;
-                    }
-                    if before + *queued >= MAX_FILES || now() - started > TIME_BUDGET_MS {
-                        return false;
-                    }
-                    let path = jspath::resolve(F, &[&base, &candidates[*queued]]);
-                    job_tx.send((*queued, path)).expect("the readers run");
-                    *queued += 1;
-                    true
+        // Files started and not taken yet, in name order, with what is known about them.
+        let mut ahead: VecDeque<(String, Option<FileResult>)> = VecDeque::new();
+        let mut queued = 0;
+        let mut walked = false;
+        let failed = loop {
+            // The budget is checked before each file is started, in name order.
+            while !walked && ahead.len() < workers * AHEAD {
+                let Some(file) = walk.next(&aborted) else {
+                    walked = true;
+                    break;
                 };
-                for _ in 0..READERS {
-                    if !start(&mut queued) {
-                        break;
-                    }
+                if queued >= MAX_FILES || now() - started > TIME_BUDGET_MS {
+                    truncated = true;
+                    walked = true;
+                    break;
                 }
-                let mut stopped_cancelled = false;
-                for i in 0..candidates.len() {
-                    if i >= queued {
-                        if aborted() {
-                            stopped_cancelled = true;
-                        } else {
-                            truncated = true;
-                        }
-                        break;
-                    }
-                    while slots[i].is_none() {
-                        let (index, read) = done_rx.recv().expect("the readers answer");
-                        slots[index] = Some(read);
-                        received += 1;
-                    }
-                    let read = slots[i].take().expect("filled above");
-                    start(&mut queued);
-                    scanned += 1;
-                    let Read::Text(text) = read else {
-                        skipped += 1;
-                        continue;
-                    };
-                    let (found, cut) = search_text(&text, &regex, MAX_MATCHES - matches);
-                    if !found.is_empty() {
-                        matches += found.len();
-                        files.push((candidates[i].clone(), found));
-                    }
-                    if cut || matches >= MAX_MATCHES {
-                        truncated = true;
-                        break;
-                    }
-                }
-                // Let reads that were started ahead finish before the folder is left.
-                while received < queued {
-                    done_rx.recv().expect("the readers answer");
-                    received += 1;
-                }
-                if stopped_cancelled || aborted() {
-                    return None;
-                }
-                // Depth-first in name order: push in reverse so the first folder is searched first.
-                stack.extend(folders.into_iter().rev());
+                job_tx.send((queued, jspath::resolve(F, &[&walk.base, &file]))).expect("the workers run");
+                ahead.push_back((file, None));
+                queued += 1;
             }
-            Some(())
-        })();
+            if aborted() {
+                break None;
+            }
+            // Results are taken in name order, so the limits cut at the same place whichever file is done first.
+            let Some((file, result)) = ahead.pop_front() else { break None };
+            let Some(result) = result else {
+                ahead.push_front((file, None));
+                let (index, result) = done_rx.recv().expect("the workers answer");
+                ahead[index - scanned].1 = Some(result);
+                continue;
+            };
+            let found = match result {
+                Ok(found) => found,
+                Err(panic) => break Some(panic),
+            };
+            scanned += 1;
+            let Some(mut found) = found else {
+                skipped += 1;
+                continue;
+            };
+            let before = matches.load(Ordering::Relaxed);
+            found.truncate(MAX_MATCHES - before);
+            if !found.is_empty() {
+                matches.store(before + found.len(), Ordering::Relaxed);
+                files.push((file, found));
+            }
+            if matches.load(Ordering::Relaxed) >= MAX_MATCHES {
+                truncated = true;
+                break None;
+            }
+        };
+        complete.store(true, Ordering::Relaxed);
         drop(job_tx);
-        result
+        failed
     });
-    if outcome.is_none() {
+    if let Some(panic) = failed {
+        resume_unwind(panic);
+    }
+    if aborted() {
         return Ok(cancelled());
     }
+    let matches = matches.into_inner();
     files.sort_by(|a, b| compare_names(&a.0, &b.0));
     let files: Vec<Value> = files
         .into_iter()

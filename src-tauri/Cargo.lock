@@ -6330,6 +6330,7 @@ dependencies = [
  "icu_locale_core",
  "junction",
  "libc",
+ "memchr",
  "parking_lot 0.13.0",
  "parquet",
  "regress",
