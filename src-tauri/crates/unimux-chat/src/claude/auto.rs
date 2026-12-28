@@ -46,8 +46,28 @@ const OTHER_ASKS: &[&str] = &[
     "Read(~/.aws/**)",
 ];
 
+/// What starts a script or a target of the project, and the words in its name that send something out or drop data: the same as
+/// `consents::command` knows, as far as a pattern can say it.
+const RUNNERS: &[&str] = &["npm run", "pnpm run", "pnpm", "yarn run", "yarn", "bun run", "make"];
+const SENDING: &[&str] = &["deploy", "publish"];
+const DOES_MORE: &[&str] =
+    &["release", "push", "upload", "reset", "drop", "migrat", "destroy", "seed", "wipe", "purge", "rollback"];
+
+fn script_asks() -> impl Iterator<Item = String> {
+    RUNNERS.iter().flat_map(|runner| {
+        let sending = SENDING.iter().map(move |word| format!("{runner} *{word}*"));
+        // `*-release*` would be `cargo build --release` too.
+        let starts = ["", "*:", "*-"].into_iter().flat_map(|before| DOES_MORE.iter().map(move |word| (before, *word)));
+        let more = starts.filter(|start| *start != ("*-", "release"));
+        sending.chain(more.map(move |(before, word)| format!("{runner} {before}{word}*")))
+    })
+}
+
 fn rules() -> impl Iterator<Item = String> {
-    let shells = ["Bash", "PowerShell"].iter().flat_map(|shell| ASKS.iter().map(move |rule| format!("{shell}({rule})")));
+    let shells = ["Bash", "PowerShell"].into_iter().flat_map(|shell| {
+        let commands = ASKS.iter().map(|rule| rule.to_string()).chain(script_asks());
+        commands.map(move |rule| format!("{shell}({rule})"))
+    });
     shells.chain(OTHER_ASKS.iter().map(|rule| rule.to_string()))
 }
 
@@ -198,8 +218,12 @@ mod tests {
             "Bash(sudo:*)",
             "mcp__unimux",
             "Read(**/.env.local)",
+            "Bash(npm run *deploy*)",
+            "PowerShell(make *publish*)",
+            "Bash(npm run *:reset*)",
         ] {
             assert!(has(rule), "{rule}");
         }
+        assert!(!has("Bash(npm run *-release*)"));
     }
 }
