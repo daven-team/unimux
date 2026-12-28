@@ -23,7 +23,7 @@ let clipboard = '';
 const transfer = vi.fn(async (_: string, { paths }: { paths: string[] }) => ({ ok: true, done: paths.map((from) => ({ from, to: `lib/${from}` })), failed: [], skipped: [], notes: [] }));
 beforeAll(async () => {
   const mc: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, deleteProjectEntries: remove, renameProjectEntry: rename,
+    platform: 'win32', features: async () => ({ agentMode: true }), on: () => () => undefined, deleteProjectEntries: remove, renameProjectEntry: rename,
     clipboardWrite: (text: string) => { clipboard = text; }, clipboardRead: async () => clipboard, transferProjectEntries: transfer,
     listProjectDirectoryBatch: async (_: string, paths: string[]) => Object.fromEntries(paths.map((p) => [p, { ok: true, entries: names.map(entry), truncated: false }])),
     git: { trust: () => new Promise(() => undefined) },
@@ -67,23 +67,30 @@ describe('the head of the files', () => {
     m = await mount(h('div', null, h(ui.ContextMenuHost), h('h2', null, h(files.title)), h(files.actions), h(files.component, {})));
     await settle();
     expect(document.querySelector('h2')!.textContent).toBe('Sklep');
-    expect(document.querySelector('.explorer-head')).toBeNull();
     expect([...tid('explorer-actions')!.querySelectorAll('button')].map((el) => el.dataset.testid)).toEqual(['explorer-new', 'explorer-more']);
     expect(await menuIds('explorer-new')).toEqual(['new-file', 'new-folder']);
     expect(await menuIds('explorer-more')).toEqual(expect.arrayContaining(['find', 'toggle-all', 'refresh', 'open-folder', 'open-project', 'copy-path']));
   });
 
-  it('is a row of its own as a tab on the right', async () => {
-    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesTab)));
-    await settle();
-    expect(document.querySelector('.explorer-head')!.textContent).toBe('Sklep');
-    expect(tid('explorer-new')).not.toBeNull();
+  it('is the head of the right panel too', async () => {
+    const { RightPanel } = await load('shell/RightPanel');
+    const right = await load('shell/rightPanelStore');
+    await (await load('features')).loadFeatures();
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent' } }));
+    try {
+      m = await mount(h('div', null, h(ui.ContextMenuHost), h(RightPanel)));
+      await act(async () => { right.openRight('files'); });
+      await settle();
+      expect(tid('right-panel-title')!.textContent).toBe('Sklep');
+      expect([...document.querySelectorAll('.right-panel__head button')].map((el) => (el as HTMLElement).dataset.testid)).toEqual(['explorer-new', 'explorer-more', 'right-panel-close']);
+      expect(document.querySelectorAll('h2, h3')).toHaveLength(1);
+    } finally { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })); }
   });
 });
 
 describe('moving to the bin', () => {
   const start = async (path: string) => {
-    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesTab)));
+    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesPanel)));
     await vi.waitFor(async () => { await settle(); expect(row(path)).not.toBeNull(); });
     await act(async () => { row(path)!.focus(); explorer.selectPaths('p', [path], path); });
   };
@@ -195,7 +202,7 @@ describe('pasting files', () => {
   beforeEach(() => { transfer.mockClear(); });
 
   it('says that the clipboard holds something else since, and the file no longer looks cut', async () => {
-    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesTab)));
+    m = await mount(h('div', null, h(ui.ContextMenuHost), h(panel.FilesPanel)));
     await vi.waitFor(async () => { await settle(); expect(row('a.ts')).not.toBeNull(); });
     const canPaste = async () => {
       await act(async () => { row('b.ts')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });

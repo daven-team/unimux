@@ -44,10 +44,11 @@ export interface PanelDef {
 
 export const DEFAULT_PANEL = 'projects';
 
+/** The files and Git need a project. */
+export const projectReason = (ctx: PanelContext): MessageKey | null => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci');
+
 /** The Git tile needs a project; without a repository (or without git) the panel itself offers `git init` / installing Git. */
-export function gitPanelReason(ctx: PanelContext): MessageKey | null {
-  return ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci';
-}
+export const gitPanelReason = projectReason;
 
 export function visiblePanels<T extends PanelDef>(defs: readonly T[], ctx: PanelContext): T[] {
   return defs.filter((def) => def.available?.(ctx) !== false);
@@ -142,7 +143,7 @@ export type RailGroup = 'tools' | 'pages';
 export interface RailPage {
   id: string;
   /**
-   * What a click on its tile does, the same for the whole group: `tools` open beside the work, in the left panel, `pages` take the whole width. null: no tile. The Library is the column on the right with a button of its
+   * What a click on its tile does, the same for the whole group: `tools` open beside the work, in the left panel (in Agent mode on the right, see `isOnRail`), `pages` take the whole width. null: no tile. The Library is the column on the right with a button of its
    * own in the title bar; it stays a known page because `railPins` of 1.3.0 test builds may hold it.
    */
   group: RailGroup | null;
@@ -239,10 +240,13 @@ export function resolvePinned(page: RailPage, mode: AppMode, pins: RailPins | un
 
 const featureOn = (page: RailPage, ctx: PanelContext): boolean => !page.feature || ctx.features?.[page.feature] === true;
 
+/** In Agent mode the tools stand on the right (shared/rightPanel.ts), and their saved pins wait for a rail that has them. */
+const isOnRail = (page: RailPage, mode: AppMode): boolean => page.group === 'pages' || (page.group === 'tools' && (mode === 'cli' || page.id === railHome(mode)));
+
 /** Every page of a mode that can have a tile and whose feature is on, the home first (the "..." list of the rail). */
 export function railPagesFor(mode: AppMode, ctx: PanelContext): RailPage[] {
   const home = railHome(mode);
-  const pages = RAIL_PAGES.filter((page) => page.group !== null && inMode(page, mode) && featureOn(page, ctx));
+  const pages = RAIL_PAGES.filter((page) => isOnRail(page, mode) && inMode(page, mode) && featureOn(page, ctx));
   return [...pages.filter((page) => page.id === home), ...pages.filter((page) => page.id !== home)];
 }
 

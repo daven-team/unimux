@@ -9,11 +9,16 @@ import { activateFile, closeFile, useFileStore } from './files';
 import { closeSftp, openSftp } from './sftp';
 import { useSftpStore } from './sftpStore';
 import { closeTab, selectTab } from './actions';
-import { stripKeysForMode } from '../../shared/appMode';
+import { isServerGrid, stripKeysForMode } from '../../shared/appMode';
 import { getAppMode } from './shell/appModeActions';
 import { isChatKey, useOpenChats } from './shell/openChats';
 import { closeForm, openNewForm, useForms } from './shell/formStore';
+import { isServerGridFront } from './shell/rightPanelStore';
+import type { Project } from '../../shared/types';
 import type { NewFormKind } from '../../shared/rightPanel';
+
+/** The ids of the grids that Agent mode shows too. */
+export const serverGridIds = (projects: readonly Project[]): Set<string> => new Set(projects.flatMap((p) => p.tabs).filter(isServerGrid).map((t) => t.id));
 
 /** The per-project orders of 0.9.x, read once for the migration into state.json. */
 export const LEGACY_ORDER_KEY = 'mc-workspace-order-v1';
@@ -22,8 +27,8 @@ export function readLegacyOrders(): unknown {
 }
 
 /**
- * The strip as it is now: the keys it shows (only the active project's with the strip scope 'project', no grids in Agent
- * mode), in its order, and the one in front.
+ * The strip as it is now: the keys it shows (only the active project's with the strip scope 'project', of the grids
+ * in Agent mode only those with servers), in its order, and the one in front.
  */
 export function currentStrip(): { shown: string[]; active: string | null } {
   const s = getS();
@@ -32,19 +37,19 @@ export function currentStrip(): { shown: string[]; active: string | null } {
   // Grids in their own window (1.0.6) are not walked or closed from here.
   const away = detachedGridIds(s);
   const scoped = scopeWorkspaceKeys(order, s.settings.stripScope, s.activeProjectId, stripKeyOwner(input)).filter((key) => !away.has(key.slice(5)) || !key.startsWith('grid:'));
-  const shown = [...stripKeysForMode(scoped, getAppMode()), ...(useSftpStore.getState().isOpen ? [SFTP_TAB] : []), ...useForms.getState().open.map((f) => formTabKey(f.kind))];
+  const shown = [...stripKeysForMode(scoped, getAppMode(), serverGridIds(s.projects)), ...(useSftpStore.getState().isOpen ? [SFTP_TAB] : []), ...useForms.getState().open.map((f) => formTabKey(f.kind))];
   return { shown, active: frontKey() };
 }
 
 /**
  * The key of the tab in front (cheap: it runs on every key press for the shortcut dispatch). A rail view
- * has no tab; in Agent mode the active grid is not on screen, so it is not in front either (Mod+Shift+W never closes it).
+ * has no tab; in Agent mode the active grid is in front only when it is the terminal of a server (Mod+Shift+W never closes one that is not on screen).
  */
 export function frontKey(): string | null {
   const project = activeProject(getS());
   const files = useFileStore.getState();
   const fileId = files.activeFileId && files.documents.some((d) => d.id === files.activeFileId && (!d.projectId || d.projectId === project?.id)) ? files.activeFileId : null;
-  const gridId = getAppMode() === 'agent' ? null : project?.activeTabId ?? null;
+  const gridId = getAppMode() === 'agent' && !isServerGridFront() ? null : project?.activeTabId ?? null;
   return activeWorkspaceKey({ settingsActive: getUi().settingsActive, pageActive: getUi().railView !== null, form: useForms.getState().front, sftpActive: useSftpStore.getState().isFront, fileId, gridId });
 }
 

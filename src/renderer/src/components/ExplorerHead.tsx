@@ -1,5 +1,5 @@
-// What the head of the files has: the project, "+" for a new file or folder, and "..." for the rest. On the left it is the head
-// of the panel itself; as a tab on the right, whose head names the tabs, it is a row of its own (FilesPanel.tsx).
+// What the head of the files has, in the left panel and in the right one: the project, "+" for a new file or folder, and "..."
+// for the rest.
 import type { Project } from '../../../shared/types';
 import { activeProject } from '../../../shared/state';
 import { bumpRefresh, createEntry, setExpanded, targetDirectory, useExplorer } from '../explorer';
@@ -40,7 +40,7 @@ export function useProjectItems(project: Project): MenuItem[] {
     { id: 'open-folder', label: tr('Otwórz folder w menedżerze plików'), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
     { id: 'open-project', label: tr('Otwórz projekt w edytorze'), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
     { id: 'copy-path', label: tr('Kopiuj ścieżkę projektu'), icon: 'link', onSelect: () => window.mc.clipboardWrite(project.path) },
-    // Agent mode has no list of projects, and beside a chat the files are in the right panel.
+    // Agent mode has no list of projects.
     ...(mode === 'cli' ? [{ separator: true as const }, { id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left' as const, onSelect: () => setUi({ sidebarView: 'projects' }) }] : []),
   ];
 }
@@ -67,8 +67,4 @@ export function FilesPanelTitle() {
 export function FilesPanelActions() {
   const project = useProject();
   return project ? <Actions project={project} /> : null;
-}
-
-export function ExplorerHead() {
-  return <div className="explorer-head"><h3 className="explorer-head-name"><FilesPanelTitle /></h3><FilesPanelActions /></div>;
 }

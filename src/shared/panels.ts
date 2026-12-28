@@ -6,6 +6,8 @@ export const PANEL_LIMITS = {
 export type Panel = keyof typeof PANEL_LIMITS;
 /** The tile rail at the left edge of the sidebar; the panel's own width (PANEL_LIMITS.sidebar) comes on top of it. */
 export const RAIL_WIDTH = 48;
+/** The strip with the tools at the right edge, in Agent mode. */
+export const STRIP_WIDTH = 40;
 /** The work keeps at least this width beside a panel. */
 export const WORK_MIN = 420;
 /** The narrowest a panel is shown. A narrower right panel stored by 1.2.8 stays stored. */
@@ -28,7 +30,7 @@ export interface FrameInput {
   right: number | null;
   /** The panel opened last: it stays where there is room for one only. */
   last: PanelSide;
-  /** The rail; 0 in a detached window. */
+  /** The rail and the strip of the tools; 0 in a detached window. */
   rail?: number;
   /** The work itself has two columns (a file beside the grid, SFTP): then at most one panel stands beside it. */
   isDivided?: boolean;

@@ -8,7 +8,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let h: any; let store: any; let ui: any; let wanted: any; let menu: any; let Sidebar: any; let toasts: any;
+let h: any; let store: any; let ui: any; let wanted: any; let menu: any; let Sidebar: any; let toasts: any; let right: any;
 let openNotice: (target: object) => void;
 let mounted: Mounted | null = null;
 
@@ -27,6 +27,7 @@ beforeAll(async () => {
   store = await load('store');
   ui = (await load('agent/agentUi')).useAgentUi;
   wanted = await load('agent/wantedNewChat');
+  right = await load('shell/rightPanelStore');
   menu = await load('ui/ContextMenu');
   toasts = await load('ui/Toast');
   ({ Sidebar } = await load('components/Sidebar'));
@@ -58,10 +59,9 @@ const show = async () => {
 };
 
 const places: [string, () => void][] = [
-  ['the databases on the left', () => store.setUi({ sidebarView: 'db' })],
-  ['Git on the left', () => store.setUi({ sidebarView: 'git' })],
+  ['the databases left open in CLI', () => store.setUi({ sidebarView: 'db' })],
+  ['Git on the right', () => right.openRight('git')],
   ['Settings in front', () => store.setUi({ settingsActive: true, settingsTabOpen: true })],
-  ['SSH on the left', () => store.setUi({ sidebarView: 'ssh' })],
   ['a page in front', () => store.setUi({ railView: 'schedule' })],
   ['the panel folded', () => store.update((s: any) => ({ ...s, sidebarCollapsed: true }))],
   ['the terminals', () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } }))],
@@ -74,7 +74,7 @@ for (const [name, leave] of places) {
     await act(async () => openNotice({ kind: 'newChat' }));
     for (let i = 0; i < 100 && !q('list-new-agent'); i++) await settle();
     expect(q('list-new-agent')).not.toBeNull();
-    expect([q('list-new')!.closest('[inert]'), store.getUi().settingsActive, store.getUi().sidebarView]).toEqual([null, false, 'agents']);
+    expect([q('list-new')!.closest('[inert]'), store.getUi().settingsActive, q('side-panel-agents') !== null]).toEqual([null, false, true]);
   });
 }
 

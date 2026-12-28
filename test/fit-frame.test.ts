@@ -1,6 +1,6 @@
 // The frame of the window: the rail, at most one panel on each side, and the work, which keeps at least 420 px.
 import { describe, expect, it } from 'vitest';
-import { fitFrame, RAIL_WIDTH, WORK_MIN, type FrameInput } from '../src/shared/panels';
+import { fitFrame, RAIL_WIDTH, STRIP_WIDTH, WORK_MIN, type FrameInput } from '../src/shared/panels';
 
 const both: Omit<FrameInput, 'available'> = { left: 228, right: 280, last: 'right' };
 const work = (available: number, frame: { left: number; right: number }) => available - RAIL_WIDTH - frame.left - frame.right;
@@ -38,6 +38,11 @@ describe('the frame', () => {
   });
   it('has one panel beside a work of two columns, however wide the window is', () => {
     expect(fitFrame({ available: 1400, ...both, isDivided: true })).toEqual({ left: 0, right: 280, aside: 'left', over: false });
+  });
+  it('has one panel beside the work in the smallest window with the strip of the tools, and two at 1400', () => {
+    const rail = RAIL_WIDTH + STRIP_WIDTH;
+    for (const last of ['left', 'right'] as const) expect(fitFrame({ available: 800, ...both, last, rail })).toMatchObject({ aside: last === 'left' ? 'right' : 'left', over: false });
+    expect(fitFrame({ available: 1400, ...both, rail })).toMatchObject({ aside: null, over: false });
   });
   it('has no rail in a window of its own', () => {
     expect(fitFrame({ available: 700, left: null, right: 280, last: 'left', rail: 0 })).toMatchObject({ right: 280, over: false });

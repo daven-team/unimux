@@ -1,23 +1,18 @@
 import { activeProject } from '../../../shared/state';
+import { useI18n } from '../i18n';
 import { useStore } from '../store';
-import { ExplorerHead } from './ExplorerHead';
+import { PanelEmpty } from './PanelEmpty';
 import { ProjectExplorer } from './ProjectExplorer';
 import './file-workspace.css';
 
-/** The files of the project on screen. */
-function Files({ hasHead = false }: { hasHead?: boolean }) {
+/** The files of the project on screen. The head of the panel is theirs too (`FilesPanelTitle`, `FilesPanelActions`). */
+export function FilesPanel() {
+  const { tr } = useI18n();
   const project = useStore((st) => activeProject(st.s));
-  if (!project) return null;
+  if (!project) return <div data-testid="files-view" className="sidebar-content files-panel"><PanelEmpty><p>{tr('Wybierz folder, w którym mają pracować agenci')}</p></PanelEmpty></div>;
   return (
     <div data-testid="files-view" className="sidebar-content files-panel">
-      {hasHead && <ExplorerHead />}
       <ProjectExplorer key={`${project.id}:${project.path}`} project={project} />
     </div>
   );
 }
-
-/** On the left the head of the panel is theirs (`FilesPanelTitle`, `FilesPanelActions`). */
-export const FilesPanel = () => <Files />;
-
-/** As a tab of the right panel, whose head names the tabs. */
-export const FilesTab = () => <Files hasHead />;

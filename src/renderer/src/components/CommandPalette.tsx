@@ -239,7 +239,6 @@ function PaletteInner() {
     if (hasIsland()) out.push({ kind: tr('Akcja'), title: islandLabel(), icon: 'bell', run: () => void toggleIsland() });
     if (hasDock()) out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj dok agentów'), icon: 'agent', run: () => void toggleDock() });
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
-    // 1.3.0: the panel opens whether or not its tile is pinned (in Agent mode it goes back to CLI, where the panel lives).
     if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });
     // Muted cells are no stop on the way (stepToWaiting), so with no other one there is nowhere to go.
     if (currentWaiting().some((entry) => !entry.muted)) {

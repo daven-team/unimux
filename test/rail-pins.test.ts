@@ -36,10 +36,18 @@ describe('rail pins', () => {
   });
   it('lists the home first and hides pages whose feature is off', () => {
     expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
-    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'files', 'git', 'db', 'dashboard', 'workflows', 'skills']);
+    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'dashboard', 'workflows', 'skills']);
     expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
     expect(railPagesFor('agent', all)[0].id).toBe('agents');
-    expect(railPagesFor('agent', all).map((p) => p.id)).not.toContain('monitor');
+  });
+  it('has only the agents and the pages in Agent mode, and keeps the pins of the tools for later', () => {
+    const stored = { agent: { files: true, git: false, db: true, ssh: true, usage: true } };
+    expect(normalizeRailPins(stored, undefined)).toEqual(stored);
+    expect(pinnedPages('agent', stored, all).map((p) => p.id)).toEqual(['agents', 'dashboard', 'usage', 'workflows', 'skills']);
+    expect(railPagesFor('agent', all).filter((p) => p.group === 'tools').map((p) => p.id)).toEqual(['agents']);
+    // Another pin does not drop them, and CLI has its tools as before.
+    expect(withRailPin({ railPins: stored }, 'agent', 'usage', false).railPins).toEqual({ agent: { ...stored.agent, usage: false } });
+    expect(railPagesFor('cli', all).filter((p) => p.group === 'tools').map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting']);
   });
   it('keeps a stored pin of the Library and draws no tile for it', () => {
     const stored = { cli: { library: true, usage: true }, agent: { library: false } };

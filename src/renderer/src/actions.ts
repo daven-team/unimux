@@ -34,6 +34,7 @@ import { worktreeUser } from '../../shared/worktreeUse';
 import { workingCells } from './cellNames';
 import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
+import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { leaveMainViews, showSidePanel } from './shell/railView';
 import { visibleText } from './dashboard/scriptText';
@@ -729,16 +730,26 @@ export function refreshSessionTitles(projectPath: string | undefined, delay = 0)
   }, delay));
 }
 
+/**
+ * Makes room for a grid in the middle. Every route that brings one to the front (notifications, panels, a new grid) comes here:
+ * one with agents shows only in CLI mode (1.3.0), so Agent mode goes there first; the terminal of a server stands in Agent mode
+ * in the place of the chat, whose tab brings it back. A detached window has no mode of its own.
+ */
+function bringGridsUp(tab: Tab): void {
+  const isAgentMode = detachedId === null && getAppMode() === 'agent';
+  const isServerGridFront = isAgentMode && isServerGrid(tab);
+  if (isAgentMode && !isServerGridFront) setAppMode('cli');
+  showTerminalTabs();
+  if (isServerGridFront) setUi({ isServerGridFront });
+}
+
 export function focusCell(cellId: string): void {
   const found = findCell(getS(), cellId);
   if (!found) return;
   // A cell of a detached grid (1.0.6): its window comes up instead (it focuses the cell itself on a notification click).
   const elsewhere = windowOfCell(cellId);
   if (elsewhere) { window.mc.detach.focus(elsewhere); return; }
-  // A cell shows only in CLI mode (1.3.0): every route that brings one to the front (notifications, Waiting, panels, a new
-  // grid) leaves Agent mode first, as selectTab does; a detached window has no mode of its own.
-  if (detachedId === null && getAppMode() === 'agent') setAppMode('cli');
-  showTerminalTabs();
+  bringGridsUp(found.tab);
   update((s) => setActiveTab(setActiveProject(s, found.project.id), found.project.id, found.tab.id));
   // Keep a maximized cell only if it is the one being focused; otherwise the target would be hidden.
   setUi((ui) => ({ focusedCellId: cellId, maximizedCellId: ui.maximizedCellId === cellId ? cellId : null }));
@@ -1025,15 +1036,13 @@ export function restoreArchived(projectId: string, archivedId: string): void {
 }
 
 /**
- * Brings a grid to the front; a grid of another project switches the project too (1.0.0: the strip holds all projects). A grid
- * shows only in CLI mode (1.3.0), so Agent mode switches to CLI first.
+ * Brings a grid to the front; a grid of another project switches the project too (1.0.0: the strip holds all projects).
  */
 export function selectTab(projectId: string, tab: Tab): void {
   // A grid in its own window (1.0.6): that window comes up; the main window never shows it meanwhile.
   const elsewhere = detachedWindowOf(`grid:${tab.id}`);
   if (elsewhere) { window.mc.detach.focus(elsewhere.id); return; }
-  if (detachedId === null && getAppMode() === 'agent') setAppMode('cli'); // a detached window has no mode of its own
-  showTerminalTabs();
+  bringGridsUp(tab);
   update((s) => focusGrid(s, projectId, tab.id));
   setUi({ maximizedCellId: null, focusedCellId: tab.cells[0]?.id ?? null });
   const id = tab.cells[0]?.id;

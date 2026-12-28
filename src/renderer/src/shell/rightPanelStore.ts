@@ -3,9 +3,11 @@
 // A detail is shown either by its entry in shell/rightRegistry.tsx or by the view it belongs to, through `DetailSlot`.
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
+import { isServerGrid } from '../../../shared/appMode';
+import { detachedGridIds } from '../../../shared/detached';
 import { setLibraryOpen } from '../../../shared/library';
 import { mainSurface, type MainSurface } from '../../../shared/mainSurface';
-import { fitFrame, RAIL_WIDTH, SHOWN_MIN, WORK_MIN, type Frame, type Panel, type PanelSide } from '../../../shared/panels';
+import { fitFrame, RAIL_WIDTH, SHOWN_MIN, STRIP_WIDTH, WORK_MIN, type Frame, type Panel, type PanelSide } from '../../../shared/panels';
 import {
   ANY_WORK, closeDetail as withoutDetail, closeTabs, openTab, rightView, showDetail as withDetail,
   type RightDetail, type RightState, type RightTab, type RightView, type RightWork,
@@ -13,6 +15,7 @@ import {
 import { sidePanelFolded } from '../../../shared/sidebarPanels';
 import { SFTP_BOTH_SIDES } from '../../../shared/sftpView';
 import { splitFits } from '../../../shared/splitView';
+import { activeProject, activeTab } from '../../../shared/state';
 import { hasTeamWork, openTaskCount } from '../../../shared/teamPanel';
 import { featureOn } from '../features';
 import { useFileStore } from '../files';
@@ -41,8 +44,8 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   pageLast: PanelSide;
   /** The panel was put away with its tab and its details; `library`: the Library was open too. */
   hidden: { library: boolean } | null;
-  /** The tab a chat showed last. */
-  chatTab: RightTab | null;
+  /** The tab Agent mode showed last. */
+  agentTab: RightTab | null;
   /** The project whose tasks were opened: their tab stays there until it is closed, also when nothing is left in it. */
   teamOf: string | null;
   /** The work whose detail takes its place ("Większy"). */
@@ -64,16 +67,20 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, chatTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, agentTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();
 let opener: HTMLElement | null = null;
+/** What in the panel itself opened the detail over it (the pencil of a host). */
+let innerOpener: HTMLElement | null = null;
 
 // ── what is on the screen ───────────────────────────────────────────────────
 
 export interface FrameNow extends Frame {
   surface: MainSurface;
+  /** The width of the strip with the tools at the right edge (shell/ToolStrip.tsx); 0 where there is none. */
+  strip: number;
   /** The page that has the whole width (a rail view, or 'settings'), or null. */
   page: string | null;
   work: RightWork;
@@ -100,11 +107,14 @@ export function frameNow(): FrameNow {
   seen = inputs;
   const { s, ui } = useStore.getState();
   const st = useRightPanel.getState();
-  const mode = getAppMode();
+  // A window of its own has no mode.
+  const mode = detachedId === null ? getAppMode() : 'cli';
+  const strip = mode === 'agent' ? STRIP_WIDTH : 0;
+  const room = st.available - RAIL - strip;
   const fileId = getShownFileId();
   const form = useForms.getState().front;
   let surface = mainSurface({
-    mode, settingsActive: ui.settingsActive, railView: ui.railView, formOpen: form !== null, sftpActive: useSftpStore.getState().isFront, fileOpen: fileId !== null, split: useSplitStore.getState().on,
+    mode, settingsActive: ui.settingsActive, railView: ui.railView, formOpen: form !== null, sftpActive: useSftpStore.getState().isFront, fileOpen: fileId !== null, serverGrid: isServerGridFront(), split: useSplitStore.getState().on,
   });
   const page = pageOnScreen();
   const work: RightWork = {
@@ -116,12 +126,12 @@ export function frameNow(): FrameNow {
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
   const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
-  const fit = (isDivided: boolean, hasLeft = isLeftOpen): Frame => fitFrame({
+  const fit = (isDivided: boolean, hasLeft = isLeftOpen, hasRight = view.isOpen): Frame => fitFrame({
     available: st.available,
     left: detachedId === null && hasLeft ? st.live.sidebar ?? s.sidebarWidth : null,
-    right: view.isOpen ? st.live.snippets ?? s.snippetsWidth : null,
+    right: hasRight ? st.live.snippets ?? s.snippetsWidth : null,
     last: page === null ? st.last : st.pageLast,
-    rail: RAIL,
+    rail: RAIL + strip,
     isDivided,
   });
   let frame = fit(
@@ -129,23 +139,32 @@ export function frameNow(): FrameNow {
     surface === 'split' || page !== null || surface === 'sftp',
   );
   // A panel that was opened beside the split stays, and the split is back when it closes.
-  if (surface === 'split' && !splitFits(workWidth(frame, st.available))) {
+  if (surface === 'split' && !splitFits(workWidth(frame, room))) {
     surface = useFileStore.getState().activeFileId === fileId ? 'file' : 'grid';
     frame = fit(false);
   }
   // Both sides of SFTP have no room beside the SSH panel, and one of them is, or was, the list of the same hosts.
-  if (surface === 'sftp' && page === null && ui.sidebarView === 'ssh' && frame.left > 0 && workWidth(frame, st.available) < SFTP_BOTH_SIDES) {
-    if (isPanelAside(useSftpStore.getState())) frame = fit(true, false);
+  const isSshShown = mode === 'agent' ? frame.right > 0 && view.tab === 'ssh' && view.detail === null : frame.left > 0 && ui.sidebarView === 'ssh';
+  if (surface === 'sftp' && page === null && isSshShown && workWidth(frame, room) < SFTP_BOTH_SIDES && isPanelAside(useSftpStore.getState())) {
+    frame = mode === 'agent' ? fit(true, isLeftOpen, false) : fit(true, false);
   }
-  if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: st.available - RAIL - frame.left });
-  const next: FrameNow = { ...frame, surface, page, work, workKey, view };
+  if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: room - frame.left });
+  const next: FrameNow = { ...frame, strip, surface, page, work, workKey, view };
   const key = JSON.stringify(next);
   if (current === null || key !== currentKey) [current, currentKey] = [next, key];
   return current;
 }
 
-/** What the panels leave to the work. */
-const workWidth = ({ left, right, over }: Frame, available: number): number => available - RAIL - left - (over ? 0 : right);
+/** In Agent mode the terminal of a server was opened (`ui.isServerGridFront`) and still is the grid of the project. */
+export function isServerGridFront(): boolean {
+  const { s, ui } = useStore.getState();
+  if (!ui.isServerGridFront) return false;
+  const grid = activeTab(activeProject(s));
+  return !!grid && isServerGrid(grid) && !detachedGridIds(s).has(grid.id);
+}
+
+/** What the panels leave to the work of the `room` between the rail and the strip. */
+const workWidth = ({ left, right, over }: Frame, room: number): number => room - left - (over ? 0 : right);
 
 /** Opens the split view: the panels it has no room beside are put away, the right one first (one that waits too: it would take the place of the left one). */
 export function makeSplitRoom(): void {
@@ -173,7 +192,7 @@ export const fileKey = (id: string): string => `file:${id}`;
 export const isTabShown = ({ right, view }: FrameNow, tab: RightTab): boolean => right > 0 && view.tab === tab && view.detail === null;
 
 /** Whether the right panel has a place beside the work (else it lies over it). */
-export const hasRoomBeside = (): boolean => useRightPanel.getState().available - RAIL >= WORK_MIN + SHOWN_MIN.snippets;
+export const hasRoomBeside = (): boolean => useRightPanel.getState().available - RAIL - frameNow().strip >= WORK_MIN + SHOWN_MIN.snippets;
 
 // ── opening ─────────────────────────────────────────────────────────────────
 
@@ -186,6 +205,8 @@ function bringUp(isByKey: boolean, change: Partial<RightPanelStore>): void {
 
 /** The panel comes to the front where there is room for one only. One that was put away shows what was opened now, not its old tab. */
 export function raiseRight(isByKey = false): void {
+  // Beside SFTP the list of the hosts stands aside until it is called.
+  if (frameNow().work.mode === 'agent') useSftpStore.setState({ isPanelCalled: true });
   bringUp(isByKey, { last: 'right', ...(useRightPanel.getState().hidden && { hidden: null, tab: null }) });
 }
 
@@ -211,7 +232,7 @@ export function openRight(tab: RightTab, isByKey = false): void {
 export function setWorkTab(tab: RightTab): void {
   const { work } = frameNow();
   const next = openTab({ ...useRightPanel.getState(), library: getS().libraryOpen }, tab);
-  useRightPanel.setState({ tab: next.tab, hidden: null, ...(work.mode === 'agent' && work.chat && { chatTab: tab }) });
+  useRightPanel.setState({ tab: next.tab, hidden: null, ...(work.mode === 'agent' && { agentTab: tab }) });
   if (next.library !== getS().libraryOpen) update((s) => setLibraryOpen(s, next.library));
 }
 
@@ -250,17 +271,19 @@ export function toggleRightTab(tab: RightTab, isByKey = false): void {
   if (isTabShown(frameNow(), tab)) closeRight(); else openRight(tab, isByKey);
 }
 
-/** The button and the key of the panel itself: puts it away, and back as it was; else the tab a chat showed last, or the first one of the work. */
+/** The button and the key of the panel itself: puts it away, and back as it was; else the tab Agent mode showed last, or the first one of the work. */
 export function toggleRightPanel(isByKey = false): void {
   if (frameNow().right > 0) { hideRight(); return; }
   if (frameNow().page !== null) { openRight('library', isByKey); return; }
   unhide();
   const { view, work } = frameNow();
   if (view.isOpen) { raiseRight(isByKey); return; }
-  const { chatTab } = useRightPanel.getState();
+  const { agentTab } = useRightPanel.getState();
   // While the button counts tasks it leads to them.
   const { automation, activeProjectId } = getS();
-  const tab = work.team && openTaskCount(automation.tasks, activeProjectId) > 0 ? 'team' : work.chat && chatTab && view.tabs.includes(chatTab) ? chatTab : view.tabs[0];
+  const canOpen = (tab: RightTab): boolean => activeProjectId !== null || (tab !== 'files' && tab !== 'git');
+  const tab = work.team && openTaskCount(automation.tasks, activeProjectId) > 0 ? 'team'
+    : work.mode === 'agent' && agentTab && view.tabs.includes(agentTab) && canOpen(agentTab) ? agentTab : view.tabs.find(canOpen);
   if (tab) openRight(tab, isByKey);
 }
 
@@ -284,6 +307,7 @@ export function showDetail(detail: RightDetail, own: DetailHooks = {}): void {
   hooks.set(detail.owner, own);
   const before = useRightPanel.getState();
   const isSame = before.details[detail.owner]?.id === detail.id && before.details[detail.owner].kind === detail.kind;
+  if (!isSame) innerOpener = document.activeElement?.closest('.right-panel') ? document.activeElement as HTMLElement : null;
   useRightPanel.setState({ details: withDetail({ ...before, library: false }, detail).details, grown: before.grown === detail.owner && !isSame ? null : before.grown });
 }
 
@@ -357,7 +381,7 @@ export function isRightTaken(): boolean {
   return isTypingInRight() || (view.detail !== null && (page === null || page === 'settings'));
 }
 
-/** Does what takes something out of the panel. A focus that goes with it returns to what opened the panel, else to its button. */
+/** Does what takes something out of the panel. A focus that goes with it returns to what opened it, else to what opened the panel, else to its button. */
 function keepFocus(change: () => void): void {
   const isInPanel = document.activeElement?.closest('.right-panel') != null;
   change();
@@ -365,7 +389,7 @@ function keepFocus(change: () => void): void {
   requestAnimationFrame(() => {
     const now = document.activeElement;
     if (now && now !== document.body && !now.closest('[inert]')) return;
-    const el = opener?.isConnected && !opener.closest('[inert]') ? opener : document.querySelector<HTMLElement>('[data-testid="titlebar-right-panel"]');
+    const el = [innerOpener, opener].find((each) => each?.isConnected && !each.closest('[inert], [hidden]')) ?? document.querySelector<HTMLElement>('[data-testid="titlebar-right-panel"]');
     el?.focus({ preventScroll: true });
   });
 }

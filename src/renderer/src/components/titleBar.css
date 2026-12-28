@@ -14,7 +14,7 @@
 html[data-platform="darwin"] .titlebar { padding-right: var(--space-4); }
 .titlebar-spacer { flex: 1; align-self: stretch; }
 
-/* The logo sits over the sidebar; the menu bar follows it. The brand keeps the sidebar width (the strip starts where the
+/* The logo sits over the sidebar, as the first menu of the menu bar. The brand keeps the sidebar width (the strip starts where the
    sidebar ends) and grows only when the menu bar needs more, as over the collapsed rail. */
 .titlebar-brand {
   --brand-fx: var(--accent);
@@ -27,8 +27,8 @@ html[data-platform="darwin"] .titlebar { padding-right: var(--space-4); }
 html[data-platform="darwin"] .titlebar-brand { padding-left: calc(84px / var(--ui-zoom, 1)); }
 html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
 
-/* The logo button (a ghost Button): a press plays the colour moment, each time in the next chart colour. */
-.titlebar .brand-trigger { position: relative; padding: 0 var(--space-2); isolation: isolate; }
+/* The logo button (a ghost Button) opens the menu of the app: a press plays the colour moment, each time in the next chart colour. */
+.titlebar .brand-trigger { position: relative; margin-right: var(--space-2); padding: 0 var(--space-2); isolation: isolate; }
 .brand-mark { display: grid; place-items: center; }
 /* The mark grows a little during the moment: the label box must not clip it. */
 .titlebar .brand-trigger .ui-button__label { overflow: visible; }
@@ -48,7 +48,7 @@ html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
 html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .titlebar-brand.is-fx .brand-mark { animation-play-state: paused; }
 
 /* The menu bar (MenuBar.tsx): ghost Buttons that light up while hovered or open (the open one carries .is-active). */
-.menubar { display: flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
+.menubar { display: flex; align-items: center; gap: var(--space-1); }
 
 /* The panel toggles: search | the panels | settings, split by thin rules. */
 .titlebar-actions { display: flex; align-items: center; gap: var(--space-1); }
