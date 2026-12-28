@@ -2,11 +2,12 @@
 // process snapshot; the app's own processes and each running cell's process tree (shell, agent, their children, the console
 // host) are listed with CPU and memory, busiest first. A cell can be shown or restarted; a process of a cell's tree can be ended.
 // The agents of the chats stand there the same way (agent/MonitorChats.tsx): Agent mode has them alone, CLI mode after the cells.
-// 1.3.0: one tree of Items (a cell or the app at level 1, its processes under it), so a block folds with a click, Enter or the
-// left and right arrows.
+// 1.3.0: one tree of Items (a cell or the app at level 1, its processes under it), folded until a click, Enter or the
+// right arrow opens a block.
 import { lazy, Suspense, useEffect, useState, type MouseEvent } from 'react';
-import { chatThreadsOf, formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorSample } from '../../../shared/monitor';
+import { chatThreadsOf, formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorCell, type MonitorSample } from '../../../shared/monitor';
 import { findCell } from '../../../shared/state';
+import type { Cell } from '../../../shared/types';
 import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
 import { cellTitle, useAgentFileNames } from '../cellNames';
@@ -18,7 +19,8 @@ import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { Meter } from '../ui/Meter';
 import { PanelList } from '../ui/Panel';
-import { Chevron, cpuTone, foldProps, MonitorBlock, Usage, useCollapsed } from './MonitorBlock';
+import { blockId, Chevron, cpuTone, foldProps, MonitorBlock, Usage, useOpened } from './MonitorBlock';
+import { useCellSays, useCellWord } from './CellState';
 import { PanelEmpty } from './PanelEmpty';
 import './monitorPanel.css';
 
@@ -55,13 +57,36 @@ function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; re
   return { sample, failed, refresh: () => setNonce((n) => n + 1) };
 }
 
-/** The id of the app section in the collapsed set (cell ids never start with a colon, so it cannot clash). */
+/** The id of the app section in the set of the open blocks (cell ids never start with a colon, so it cannot clash). */
 const APP_SECTION = ':app';
 
 // Agent mode code is reached only through import(), so CLI-only users never load it.
 const MonitorChats = lazy(() => import('../agent/MonitorChats'));
 
 const CONSOLE_HOST = /^(openconsole|conhost)(\.exe)?$/i;
+
+/** A running cell: its name, what it does now, its grid and its project. */
+function CellBlock({ cell, of, label, project, onChanged }: { cell: MonitorCell; of: Cell; label: string; project: string; onChanged: () => void }) {
+  const { tr } = useI18n();
+  const cli = useStore((st) => st.s.profiles.find((p) => p.id === of.profileId)?.cli ?? 'shell');
+  const word = useCellWord(of, useCellSays(of), cli);
+  return (
+    <MonitorBlock
+      cell={cell}
+      label={label}
+      about={[word, project].filter(Boolean).join(' · ')}
+      ownerText={tr('Proces zostanie zamknięty od razu, bez zapisywania. Należy do komórki {cell}.', { cell: label })}
+      failedText={tr('Nie zakończono procesu: już nie działa albo nie należy do komórki.')}
+      // Ending the console host would take the cell's terminal with it.
+      canEnd={(row) => !CONSOLE_HOST.test(row.name)}
+      onChanged={onChanged}
+      actions={<>
+        <IconButton icon="eye" size="sm" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
+        <IconButton icon="refresh" size="sm" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, of.session ? 'resume' : 'new'); onChanged(); }} />
+      </>}
+    />
+  );
+}
 
 export function MonitorPanel() {
   const { tr } = useI18n();
@@ -70,7 +95,7 @@ export function MonitorPanel() {
   const { sample, failed, refresh } = useMonitorSample();
   const s = useStore((st) => st.s);
   const sessionTitles = useStore((st) => st.ui.sessionTitles);
-  const collapsed = useCollapsed((st) => st.ids);
+  const opened = useOpened((st) => st.ids);
 
   const appLabel = (row: MonitorAppRow): string => {
     switch (row.kind) {
@@ -92,7 +117,7 @@ export function MonitorPanel() {
     const name = cellTitle(found.cell, s, sessionTitles, tr);
     const index = found.tab.cells.findIndex((c) => c.id === cellId) + 1;
     // 1.0.7: the grid first: in a narrow panel the project name (the same for most rows) is what gets cut off.
-    return { label: `${index}. ${name}`, project: `${found.tab.name} · ${found.project.name}`, session: !!found.cell.session };
+    return { of: found.cell, label: `${index}. ${name}`, project: `${found.tab.name} · ${found.project.name}` };
   };
   if (!sample) {
     return (
@@ -105,15 +130,15 @@ export function MonitorPanel() {
   const cells = sample.cells.flatMap((cell) => { const info = cellInfo(cell.cellId); return info ? [{ cell, info }] : []; });
   const appCpu = sample.app.reduce((sum, row) => sum + row.cpu, 0);
   const appMem = sample.app.reduce((sum, row) => sum + row.mem, 0);
-  const appCollapsed = collapsed.has(APP_SECTION);
-  const allIds = [...cells.map(({ cell }) => cell.cellId), ...chats.map(({ cellId }) => cellId), APP_SECTION];
+  const appCollapsed = !opened.has(APP_SECTION);
+  const allIds = [...cells.map(({ cell }) => cell.cellId), ...chats.map(blockId), APP_SECTION];
   const onMenu = (e: MouseEvent) => {
     // Process rows and the row buttons keep the native behaviour; the menu belongs to the background and the block headers.
     if ((e.target as HTMLElement).closest('.monitor-row, .ui-item-actions')) return;
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
-      { id: 'collapse-all', label: tr('Zwiń wszystkie'), disabled: allIds.every((id) => collapsed.has(id)), onSelect: () => useCollapsed.setState({ ids: new Set([...collapsed, ...allIds]) }) },
-      { id: 'expand-all', label: tr('Rozwiń wszystkie'), disabled: !allIds.some((id) => collapsed.has(id)), onSelect: () => useCollapsed.setState({ ids: new Set<string>() }) },
+      { id: 'collapse-all', label: tr('Zwiń wszystkie'), disabled: !allIds.some((id) => opened.has(id)), onSelect: () => useOpened.setState({ ids: new Set<string>() }) },
+      { id: 'expand-all', label: tr('Rozwiń wszystkie'), disabled: allIds.every((id) => opened.has(id)), onSelect: () => useOpened.setState({ ids: new Set(allIds) }) },
     ]);
   };
   const chatSection = <>
@@ -137,21 +162,7 @@ export function MonitorPanel() {
           <div className="monitor-section">{tr('Komórki')}</div>
           {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
           {cells.map(({ cell, info }) => (
-            <MonitorBlock
-              key={cell.cellId}
-              cell={cell}
-              label={info.label}
-              about={info.project}
-              ownerText={tr('Proces zostanie zamknięty od razu, bez zapisywania. Należy do komórki {cell}.', { cell: info.label })}
-              failedText={tr('Nie zakończono procesu: już nie działa albo nie należy do komórki.')}
-              // Ending the console host would take the cell's terminal with it.
-              canEnd={(row) => !CONSOLE_HOST.test(row.name)}
-              onChanged={refresh}
-              actions={<>
-                <IconButton icon="eye" size="sm" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
-                <IconButton icon="refresh" size="sm" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, info.session ? 'resume' : 'new'); refresh(); }} />
-              </>}
-            />
+            <CellBlock key={cell.cellId} cell={cell} {...info} onChanged={refresh} />
           ))}
         </>}
         {mode === 'cli' && chats.length > 0 && chatSection}

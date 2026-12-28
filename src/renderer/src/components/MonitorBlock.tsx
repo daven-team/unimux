@@ -1,7 +1,7 @@
 // One block of the Monitor panel: what runs (a cell, or the agent of a chat) with its CPU and memory, and its processes under it.
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { formatBytes, formatCpu, type MonitorCell, type MonitorRow } from '../../../shared/monitor';
+import { chatThreadsOf, formatBytes, formatCpu, type MonitorCell, type MonitorRow } from '../../../shared/monitor';
 import { useI18n } from '../i18n';
 import { askChoice, toast } from '../store';
 import { cx } from '../ui/cx';
@@ -10,13 +10,16 @@ import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { Meter } from '../ui/Meter';
 
-/** Folded blocks and the app section, kept for the session (the panel unmounts when hidden, the set stays). */
-export const useCollapsed = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set<string>() }));
-function toggleCollapsed(id: string): void {
-  const ids = new Set(useCollapsed.getState().ids);
+/** The open blocks, kept for the session (the panel unmounts when hidden, the set stays). Everything else is folded: the head
+ * row says how much a block uses, its processes are for who looks closer. */
+export const useOpened = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set<string>() }));
+function toggleOpened(id: string): void {
+  const ids = new Set(useOpened.getState().ids);
   if (ids.has(id)) ids.delete(id); else ids.add(id);
-  useCollapsed.setState({ ids });
+  useOpened.setState({ ids });
 }
+/** What a block is remembered by. The process of an agent stays the same while the chats it serves come and go. */
+export const blockId = (cell: MonitorCell): string => (chatThreadsOf(cell.cellId) ? `:agent-${cell.pid}` : cell.cellId);
 
 /** From this CPU share on (100 is the whole machine) a number and a meter turn to the warning and the danger colour. */
 const CPU_WARM = 5;
@@ -37,11 +40,11 @@ export function foldProps(id: string, folded: boolean) {
   return {
     'aria-level': 1,
     'aria-expanded': !folded,
-    onClick: () => toggleCollapsed(id),
+    onClick: () => toggleOpened(id),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget || e.key !== (folded ? 'ArrowRight' : 'ArrowLeft')) return;
       e.preventDefault();
-      toggleCollapsed(id);
+      toggleOpened(id);
     },
   };
 }
@@ -69,7 +72,8 @@ export interface MonitorBlockProps {
 
 export function MonitorBlock({ cell, label, about, actions, canEnd, ownerText, failedText, onChanged }: MonitorBlockProps) {
   const { tr } = useI18n();
-  const folded = useCollapsed((st) => st.ids.has(cell.cellId));
+  const id = blockId(cell);
+  const folded = useOpened((st) => !st.ids.has(id));
   const [ending, setEnding] = useState<number | null>(null);
   const end = async (row: MonitorRow) => {
     const choice = await askChoice(tr('Zakończyć proces {name} (PID {pid})?', { name: row.name, pid: row.pid }), ownerText, [{ label: tr('Zakończ proces'), value: 'kill', danger: true }]);
@@ -82,7 +86,7 @@ export function MonitorBlock({ cell, label, about, actions, canEnd, ownerText, f
   return (
     <div data-testid={`monitor-cell-${cell.cellId}`} className="monitor-cell" data-cell={cell.cellId}>
       <Item
-        {...foldProps(cell.cellId, folded)}
+        {...foldProps(id, folded)}
         testId={`monitor-head-${cell.cellId}`}
         className="monitor-head"
         media={<Chevron folded={folded} />}
