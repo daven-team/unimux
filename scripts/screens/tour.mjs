@@ -11,7 +11,7 @@
 //   open     brings the screen up from the main grid; may return another page of the app (a detached window) to capture
 //   close    returns to the main grid (capture-screens.mjs runs resetView of the demo module before every screen as well)
 // Later plans append their screens (append-only).
-import { CELL, CTRL, STORE, closeFileTabs, closeRight, openPanel, openRight, openSftp, openSshList, selectGrid } from '../demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, closeRight, openProjects, openRight, openSftp, openSshList, selectGrid } from '../demo-workspace.mjs';
 import { tid, tidStart } from '../testids.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from '../usage-rings-lib.mjs';
 import { AGENT_SCREENS } from './agent-demo.mjs';
@@ -63,7 +63,7 @@ async function openLibrary(app) {
 
 /** Opens the database tree of a connection until its row `child` shows. */
 async function openConnection(app, name, child) {
-  await openPanel(app, 'db');
+  await openRight(app, 'db');
   await app.until(`!!${dbRow(name)}`, `connection ${name}`);
   if (!(await app.evaluate(`!!${dbRow(child)}`))) await app.evaluate(`${dbRow(name)}.click(), true`);
   await app.until(`!!${dbRow(child)}`, `${child} under ${name}`, 20000);
@@ -71,7 +71,7 @@ async function openConnection(app, name, child) {
 
 /** Opens the Files panel with the source folder unfolded. */
 async function openSourceTree(app) {
-  await openPanel(app, 'files');
+  await openRight(app, 'files');
   await app.until(has(tid('explorer-row-src')), 'file tree');
   if (!(await app.evaluate(has(tid('explorer-row-src/catalog.mjs'))))) await app.click(tid('explorer-row-src'));
   await app.until(has(tid('explorer-row-src/catalog.mjs')), 'source file');
@@ -89,15 +89,15 @@ async function openSettings(app, section) {
 
 /** Opens the "..." menu of the Git panel and picks the item `item` (a test id selector). */
 async function gitMenu(app, item) {
-  await openPanel(app, 'git');
+  await openRight(app, 'git');
   await app.until(`${count(tidStart('git-commit-'))} >= 6 && ${has(tid('git-more'))}`, 'git panel');
   await app.click(tid('git-more'));
   await app.until(has(item), `git menu item ${item}`);
   await app.click(item);
 }
 
-/** The git panel off again (the projects panel), the menus closed. */
-const backToProjects = (app) => openPanel(app, 'projects');
+/** The tool on the right closed, the projects on the left. */
+async function backToProjects(app) { await closeRight(app); await openProjects(app); }
 
 /**
  * A one-cell grid of `profileId` in the Atlas project, opened as the app opens new grids (the automation create_grid);
@@ -176,7 +176,7 @@ export const SCREENS = [
   },
   {
     name: 'projects', mode: 'cli',
-    async open(app) { await openPanel(app, 'projects'); await app.until(has(tidStart('project-item-')), 'projects'); },
+    async open(app) { await openProjects(app); await app.until(has(tidStart('project-item-')), 'projects'); },
   },
   {
     name: 'files', mode: 'cli',
@@ -202,7 +202,7 @@ export const SCREENS = [
   {
     name: 'git', mode: 'cli',
     async open(app) {
-      await openPanel(app, 'git');
+      await openRight(app, 'git');
       await app.until(`${count(tidStart('git-commit-'))} >= 6`, 'git history');
     },
     close: backToProjects,
@@ -210,7 +210,7 @@ export const SCREENS = [
   {
     name: 'git-history', mode: 'cli',
     async open(app) {
-      await openPanel(app, 'git');
+      await openRight(app, 'git');
       await app.until(`${count(tidStart('git-commit-'))} >= 6`, 'git history');
       await app.click(tidStart('git-commit-'));
       await app.until(has(tid('git-details')), 'commit details');
@@ -278,7 +278,7 @@ export const SCREENS = [
   {
     name: 'db-connection', mode: 'cli',
     async open(app) {
-      await openPanel(app, 'db');
+      await openRight(app, 'db');
       // The trees opened before fold away: only the drawn rows of a long tree are there to press.
       for (const name of ['atlas (local)', 'cache (local)']) await app.evaluate(`(() => { const row = ${dbRow(name)}; if (row?.getAttribute('aria-expanded') === 'true') row.click(); return true; })()`);
       const edit = `document.querySelector('[data-testid="db-edit-' + ${connectionId('atlas (production)')} + '"]')`;
@@ -286,7 +286,7 @@ export const SCREENS = [
       await app.evaluate(`${edit}.click(), true`);
       await app.until(has(tid('dialog-db-connection')), 'connection form');
     },
-    async close(app) { await closeRight(app); await backToProjects(app); },
+    close: backToProjects,
   },
   {
     name: 'ssh', mode: 'cli',
@@ -345,14 +345,14 @@ export const SCREENS = [
   },
   {
     name: 'monitor', mode: 'cli',
-    async open(app) { await openPanel(app, 'monitor'); await app.until(has(tid('monitor-panel')), 'monitor'); await sleep(2500); },
+    async open(app) { await openRight(app, 'monitor'); await app.until(has(tid('monitor-panel')), 'monitor'); await sleep(2500); },
     close: backToProjects,
   },
   {
     // Two agents of the project that is not in front ask: they are above the projects.
     name: 'waiting', mode: 'cli',
     async open(app) {
-      await openPanel(app, 'projects');
+      await openProjects(app);
       await app.evaluate(`(window.__mc.actions.switchProject('api'), true)`);
       await sleep(500);
       const ask = (id, wait) => app.evaluate(`(${STORE}.setUi((ui) => ({ waits: { ...ui.waits, ${JSON.stringify(id)}: { ...${JSON.stringify(wait)}, since: Date.now() - 6 * 60000 } } })), true)`);

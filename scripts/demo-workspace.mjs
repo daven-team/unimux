@@ -683,11 +683,11 @@ export async function closeFileTabs(app) {
   await app.until(`(document.querySelector(${js(`${tid('dialog-confirm')} [data-value="discard"]`)})?.click(), !document.querySelector(${js(FILE_TABS)}))`, 'file tabs closed', 5000);
 }
 
-/** Shows a panel of the left rail (a click on the tile of the panel already shown would fold it). */
-export async function openPanel(app, id) {
-  const tile = tid(`rail-tile-${id}`);
-  if (!(await app.evaluate(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true' && !${STORE}.s.sidebarCollapsed`))) await app.click(tile);
-  await app.until(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true'`, `panel ${id}`, 5000);
+/** Shows the projects on the left (a click on the tile of the panel already shown would fold it). */
+export async function openProjects(app) {
+  const isShown = `document.querySelector(${js(tid('rail-tile-projects'))})?.getAttribute('aria-pressed') === 'true'`;
+  if (!(await app.evaluate(isShown))) await app.click(tid('rail-tile-projects'));
+  await app.until(isShown, 'the projects', 5000);
 }
 
 /** Waits until `expression` holds in the page of any helper that has `evaluate`. */
@@ -702,18 +702,20 @@ const isThere = (sel) => `!!document.querySelector(${js(sel)})`;
 const press = (app, sel) => app.evaluate(`(document.querySelector(${js(sel)})?.click(), true)`);
 
 /** What each tab of the right panel shows. */
-const RIGHT_CONTENT = { agent: tid('agent-panel'), files: tid('files-view'), git: tid('git-panel'), history: tid('db-field-history'), library: tid('library-panel'), team: tid('team-panel') };
+const RIGHT_CONTENT = {
+  files: tid('files-view'), git: tid('git-panel'), db: tid('db-panel'), ssh: tid('ssh-panel'), monitor: tid('monitor-panel'), library: tid('library-panel'),
+  agent: tid('agent-panel'), team: tid('team-panel'), history: tid('db-field-history'),
+};
 
-/** Presses the icon of a tab of the right panel, unless it is the open one: in Agent mode a second press closes the panel. */
-const pressTab = (app, sel) => app.evaluate(`(() => { const el = document.querySelector(${js(sel)}); if (el?.getAttribute('aria-selected') !== 'true') el?.click(); return true; })()`);
+/** Presses the icon of a tab at the right edge, unless the tab is open with no detail over it: a second press closes the panel. */
+const pressTab = (app, sel) => app.evaluate(`(() => { const el = document.querySelector(${js(sel)}); if (el?.getAttribute('aria-selected') !== 'true' || ${isThere(tid('right-panel-back'))}) el?.click(); return true; })()`);
 
-/** Shows a tab of the right panel: agent, files, git, history, library or team (the tasks, where there are any). `app`: any page helper with `evaluate`. */
+/** Shows a tab of the right panel, the same in both modes (RIGHT_CONTENT; the tasks and the history only where there are any). `app`: any page helper with `evaluate`. */
 export async function openRight(app, tab) {
-  const content = `.right-panel-place:not(.is-aside) ${RIGHT_CONTENT[tab]}`;
+  const content = `.right-panel-place:not(.is-aside) .right-panel__content:not([hidden]) ${RIGHT_CONTENT[tab]}`;
   if (await app.evaluate(isThere(content))) return;
   const own = tid(`right-tab-${tab}`);
-  if (!(await app.evaluate(isThere('.right-panel-place:not(.is-aside)')))) await press(app, tid('titlebar-right-panel'));
-  await seen(app, `${isThere(own)} || ${isThere(content)}`, `the right panel with ${tab}`);
+  await seen(app, isThere(own), `the icon of ${tab} at the right edge`);
   await pressTab(app, own);
   await seen(app, isThere(content), `the tab ${tab} of the right panel`);
 }
@@ -726,10 +728,10 @@ export async function closeRight(app) {
   await seen(app, `!${shown}`, 'the right panel closed');
 }
 
-/** Shows the SSH tool (on the left in CLI, on the right in Agent mode) with one of its lists: hosts or keys. */
+/** Shows the SSH tool with one of its lists: hosts or keys. */
 export async function openSshList(app, section = 'hosts') {
   const word = tid(`ssh-section-${section}`);
-  if (!(await app.evaluate(isThere(tid('ssh-panel'))))) await press(app, `${tid('rail-tile-ssh')}, ${tid('right-tab-ssh')}`);
+  await openRight(app, 'ssh');
   await seen(app, isThere(word), 'the SSH panel');
   await press(app, word);
   await seen(app, `document.querySelector(${js(word)})?.getAttribute('aria-checked') === 'true'`, `the SSH list ${section}`);
@@ -757,7 +759,7 @@ export async function resetView(app) {
   await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null, settingsActive: false, settingsTabOpen: false })`);
   await app.evaluate(`(() => { const s = ${STORE}; if (s.s.libraryOpen || s.s.snippetsOpen || s.s.notesOpen) s.update((st) => ({ ...st, libraryOpen: false, snippetsOpen: false, notesOpen: false })); })()`);
   await selectGrid(app, 'agents');
-  await openPanel(app, 'projects');
+  await openProjects(app);
   // The details of a server or a connection stay over every work until they are closed.
   await closeRight(app);
   await app.parkMouse();

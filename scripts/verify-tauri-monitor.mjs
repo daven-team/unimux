@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -69,7 +70,6 @@ state = addTab(state, state.projects[0].id, { layout: layoutForCount(2), cells: 
 state.settings.language = 'pl';
 state.settings.shell = 'cmd';
 state.settings.agentModeIntroDismissed = true;
-state.settings.sidePanels = { monitor: true };
 const [cellA, cellB] = state.projects[0].tabs[0].cells;
 writeFileSync(join(dataDir, 'state.json'), JSON.stringify(state));
 
@@ -111,9 +111,7 @@ try {
     return pingOf.size === 2;
   } }, '', 15000, 'PING.EXE under each cmd.exe');
 
-  // Without a pin the Monitor is behind the dots of the rail.
-  await click(tid('rail-more'));
-  await click(tid('rail-more-monitor'));
+  await openRight({ evaluate }, 'monitor');
   await until(`document.querySelectorAll(${js(MONITOR_CELL)}).length === 2`, 'both cells', 20000);
   // The processes are folded until a click on the row over them.
   await evaluate(`([...document.querySelectorAll(${js(tidStart('monitor-head-'))})].filter((el) => el.getAttribute('aria-expanded') === 'false').forEach((el) => el.click()), true)`);

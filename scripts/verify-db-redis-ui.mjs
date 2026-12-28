@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { killTree, launchApp, scratchRoot, sleep, sshState, startTestServer, testHost, writeKnownHost, writeState } from './ssh-ui-lib.mjs';
+import { openRight } from './demo-workspace.mjs';
 
 async function startRedis() {
   const child = spawn(process.execPath, ['scripts/redis-test-server.mjs', '--password', 'redis-ui-pw', '--seed', '1200'], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
@@ -437,7 +438,7 @@ try {
   // ── read-only connection through the SSH tunnel ──
   // Through the connections panel this time: the connection menu opens its key browser (a click on a Redis connection
   // unfolds its DBs in the panel and asks for the SSH password there, since 1.0.x).
-  await click('[data-testid="rail-tile-db"]');
+  await openRight(app, 'db');
   const vpsRow = `[...document.querySelectorAll('[data-testid="db-tree"] [role=treeitem]')].find((r) => r.querySelector('[data-testid="db-name"]')?.textContent === 'vps redis')`;
   await until(`!!${vpsRow}`, 'Redis connection in the panel');
   await evaluate(`(() => { const r = ${vpsRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
@@ -464,7 +465,7 @@ try {
   check((await cmd('EXISTS', 'x')).v === '0', 'a write in the console of a read-only connection is refused with a clear message');
 
   // ── fix round 1: a disconnect from the panel reads "Rozłączono" ──
-  if (!(await evaluate(`!!document.querySelector('[data-testid="db-panel"]')`))) await click('[data-testid="rail-tile-db"]');
+  await openRight(app, 'db');
   await until(`!!${vpsRow}`, 'vps row');
   await evaluate(`(() => { const r = ${vpsRow}; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 8 })); return true; })()`);
   await until(`[...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.trim() === 'Rozłącz')`, 'disconnect entry');

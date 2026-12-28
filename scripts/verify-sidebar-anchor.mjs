@@ -1,5 +1,5 @@
 // Real-app check (npm run build:check first): the limit rings at the bottom of the rail stay where they are, frame by
-// frame, when a side panel that loads on demand (Git, Databases) is opened for the first time. Until 1.2.9 the limits
+// frame, when a tool that loads on demand (Git, Databases) is opened for the first time. Until 1.2.9 the limits
 // panel jumped up for a few frames while the panel's code loaded. Runs on a scratch repo and data dir.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -24,12 +24,12 @@ let failed = false;
 try {
   writeState(root, sshState({ projectPath: project }));
   app = await launchApp(root);
-  await app.until(`!!window.__mc?.setProviderLimits && !!document.querySelector('#git-view')`, 'sidebar');
+  await app.until(`!!window.__mc?.setProviderLimits && !!document.querySelector('${tid('right-tab-git')}')`, 'the tools');
   // No account in the scratch home: limits a session would report bring the ring up.
   await app.evaluate(`window.__mc.setProviderLimits('claude', [{ kind: '5h', usedPercent: 40, resetsAt: Math.floor(Date.now() / 1000) + 7200 }]), true`);
   await app.until(`!!document.querySelector(${js(tid('rail-usage'))})`, 'the limit rings');
   await sleep(1500);
-  for (const tile of ['#git-view', '#db-view']) {
+  for (const tile of [tid('right-tab-git'), tid('right-tab-db')]) {
     // Every frame from the click on: the top of the rings.
     await app.evaluate(`(() => { const tops = window.__anchorTops = []; let n = 0;
       const step = () => { const h = document.querySelector(${js(tid('rail-usage'))}); tops.push(h ? Math.round(h.getBoundingClientRect().top) : -1); if (++n < 90) requestAnimationFrame(step); };

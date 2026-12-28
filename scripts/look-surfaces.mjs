@@ -17,7 +17,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
-import { closeRight, openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
+import { closeRight, openRight, openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
 import { TEAM_SHOWN } from './team-tab.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
@@ -378,11 +378,7 @@ function seedGit(ctx) {
 async function openGit(page, ctx) {
   seedGit(ctx);
   await openApp(page);
-  const tile = tid('rail-tile-git');
-  await waitFor(page, `!!document.querySelector(${js(tile)})`, 20000, 'the Git tile');
-  if (!await page.evaluate(`document.querySelector(${js(tile)}).getAttribute('aria-selected') === 'true' && !window.__mc.useStore.getState().s.sidebarCollapsed`)) {
-    await page.evaluate(`(document.querySelector(${js(tile)}).click(), true)`);
-  }
+  await openRight(page, 'git');
   await waitFor(page, `!!document.querySelector(${js(tid('git-changes'))})`, 20000, 'the Git panel');
   await page.evaluate(`(document.querySelector(${js(`${tid('git-details')} button`)})?.click(), true)`);
   await waitFor(page, `document.querySelectorAll(${js(tidStart('git-commit-'))}).length === 3 && !!document.querySelector(${js(tid('git-change-README.md'))})`, 20000, 'three commits and one change');
@@ -457,7 +453,7 @@ const DB_TAB = `${tidStart('db-tab-')}:not([hidden])`;
 async function openDbPanel(page, ctx, connection, child) {
   await openApp(page);
   const ids = await lookDatabases(page, ctx);
-  if (!(await page.evaluate(`!!document.querySelector(${js(tid('db-panel'))})`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-db'))}).click(), true)`);
+  await openRight(page, 'db');
   await waitFor(page, `!!${dbRow(connection)}`, 20000, `the connection ${connection}`);
   if (!(await page.evaluate(`!!${dbRow(child)}`))) await page.evaluate(`(${dbRow(connection)}.click(), true)`);
   await waitFor(page, `!!${dbRow(child)}`, 30000, `${child} under ${connection}`);
@@ -791,7 +787,6 @@ export const SURFACES = [
           projects: [...st.s.projects.filter((p) => !p.id.startsWith('look-extra-')), extra('look-extra-1', 'Website', '#22c55e'), extra('look-extra-2', 'Mobile app', '#f59e0b')],
           projectFolders: [{ id: 'look-folder', name: 'Clients', collapsed: false, projectIds: ['look-extra-1', 'look-extra-2'] }],
         } }));
-        store.getState().setUi({ sidebarView: 'projects' });
         return true;
       })()`);
       await waitFor(page, `!!document.querySelector(${js(tid('project-folder-look-folder'))}) && !!document.querySelector(${js(tid('project-item-look-extra-1'))})`, 10000, 'the project folder');
@@ -823,12 +818,7 @@ export const SURFACES = [
     root: tid('db-empty'),
     async open(page) {
       await openApp(page);
-      await page.evaluate(`(() => {
-        const store = window.__mc.useStore;
-        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false } }));
-        store.getState().setUi({ sidebarView: 'db' });
-        return true;
-      })()`);
+      await openRight(page, 'db');
       await waitFor(page, `!!document.querySelector(${js(tid('db-empty'))})`, 20000, 'the kinds of a first database');
       await settle(page);
       await sleep(200); // The button colours have a short transition.
@@ -838,8 +828,8 @@ export const SURFACES = [
         ${TOKEN_PROBE}
         const out = [];
         const empty = document.querySelector(${js(tid('db-empty'))});
-        const side = document.querySelector(${js(tid('side-panel-db'))}).getBoundingClientRect(), box = empty.getBoundingClientRect();
-        if (box.left < side.right - 1 || box.right > innerWidth + 1) out.push('the choices leave the work');
+        const left = document.querySelector(${js(tid('sidebar'))}).getBoundingClientRect().right, right = document.querySelector(${js(tid('right-panel'))}).getBoundingClientRect().left, box = empty.getBoundingClientRect();
+        if (box.left < left - 1 || box.right > right + 1) out.push('the choices leave the work');
         if (empty.scrollWidth > empty.clientWidth + 1) out.push('the choices are cut off');
         if (empty.querySelectorAll('button').length !== 4) out.push('there are ' + empty.querySelectorAll('button').length + ' kinds, not 4');
         return out;
@@ -850,12 +840,11 @@ export const SURFACES = [
     // Plan 02 DS-6.6: the Monitor panel with a sample of its own (the real one would show whatever runs on this computer), so a busy
     // cell, a quiet one and the app are always there.
     id: 'monitor',
-    root: tid('sidebar'),
+    root: tid('right-panel'),
     allow: ['mask'],
     async open(page) {
       await openApp(page);
       await page.evaluate(`(() => {
-        const store = window.__mc.useStore;
         const MB = 1024 * 1024;
         const row = (pid, name, cpu, mem, depth) => ({ pid, name, cpu, mem: mem * MB, depth });
         const sample = {
@@ -868,10 +857,9 @@ export const SURFACES = [
           app: [{ pid: 1, kind: 'main', name: 'unimux.exe', cpu: 3, mem: 260 * MB }, { pid: 2, kind: 'gpu', name: '', cpu: 1, mem: 180 * MB }],
         };
         window.mc.monitorSample = async () => sample;
-        store.setState((st) => ({ s: { ...st.s, sidebarCollapsed: false } }));
-        store.getState().setUi({ sidebarView: 'monitor' });
         return true;
       })()`);
+      await openRight(page, 'monitor');
       // The processes are folded until a click on their cell; `check` looks at both kinds of cards.
       for (const id of [`monitor-head-${SEED_CELLS[0]}`, 'monitor-head-app']) {
         const head = `document.querySelector(${js(tid(id))})`;
@@ -923,7 +911,6 @@ export const SURFACES = [
         const areas = [0, 1, 2].map((col) => ({ col, row: 0, colSpan: 1, rowSpan: 1 }));
         const asks = { id: 'look-asks', name: 'Agents', layout: { cols: 3, rows: 1, areas }, cells: ['Cleanup', 'Tests', 'Docs'].map((name, i) => ({ id: 'look-ask-' + i, name, profileId: 'look-claude' })) };
         store.getState().update((st) => ({ ...st, sidebarCollapsed: false, projects: st.projects.map((p) => (p.id === 'look' ? { ...p, tabs: [...p.tabs.filter((t) => t.id !== 'look-asks'), asks] } : p)) }));
-        store.getState().setUi({ sidebarView: 'projects' });
         return true;
       })()`);
       await settle(page);
@@ -1267,10 +1254,7 @@ export const SURFACES = [
     async open(page, ctx) {
       seedFiles(ctx);
       await openApp(page);
-      const tile = tid('rail-tile-files');
-      if (!await page.evaluate(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true' && !window.__mc.useStore.getState().s.sidebarCollapsed`)) {
-        await page.evaluate(`(document.querySelector(${js(tile)}).click(), true)`);
-      }
+      await openRight(page, 'files');
       const folder = tid('explorer-row-look-files');
       await waitFor(page, `!!document.querySelector(${js(folder)})`, 20000, 'the folder in the Files panel');
       if (!await page.evaluate(`document.querySelector(${js(folder)}).getAttribute('aria-expanded') === 'true'`)) await page.evaluate(`(document.querySelector(${js(folder)}).click(), true)`);
@@ -1505,7 +1489,7 @@ export const SURFACES = [
     async open(page, ctx) {
       await openApp(page);
       const ids = await lookDatabases(page, ctx);
-      if (!(await page.evaluate(`!!document.querySelector(${js(tid('db-panel'))})`))) await page.evaluate(`(document.querySelector(${js(tid('rail-tile-db'))}).click(), true)`);
+      await openRight(page, 'db');
       await waitFor(page, `!!document.querySelector(${js(tid(`db-edit-${ids.pg}`))})`, 20000, 'the pencil of the connection');
       await page.evaluate(`(document.querySelector(${js(tid(`db-edit-${ids.pg}`))}).click(), true)`);
       await waitFor(page, `!!document.querySelector(${js(tid('dialog-db-connection'))})`, 20000, 'the form of the connection');

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch } from './app-env.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
@@ -72,8 +73,8 @@ try {
   const toast = () => evaluate(`[...document.querySelectorAll(${JSON.stringify(`${tid('toast')}, [role="status"], [role="alert"]`)})].map((t) => t.textContent).join(' | ')`);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector(${JSON.stringify(tid('rail-tile-files'))})`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector(${JSON.stringify(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
+  await until(`!!document.querySelector(${JSON.stringify(tid('right-tab-files'))})`, 'app UI', 60000);
+  await openRight({ evaluate }, 'files');
   await until(`!!document.querySelector(${JSON.stringify(row('a.txt'))})`, 'file tree');
 
   // Copy a.txt into docs: the name exists there, the conflict dialog offers Keep both.

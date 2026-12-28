@@ -116,7 +116,7 @@ try {
   const json = (r) => JSON.parse(r.content[0].text);
 
   await until(() => evaluate(TEAM_SHOWN), 'the tab of the tasks');
-  assert.equal(await evaluate(`document.querySelector(${js(tid('team-count'))}).textContent`), '3', 'the open tasks on the button');
+  assert.equal(await evaluate(`document.querySelector(${js(tid('team-count'))}).textContent`), '3', 'the open tasks on the icon of the tab');
   await shot('01-tasks');
 
   // Live MCP: the session client (like Claude Code) for the coordinator, a stateless one for the worker.

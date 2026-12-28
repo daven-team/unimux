@@ -12,6 +12,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bridgeCall } from './real-app.mjs';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -79,7 +80,7 @@ try {
 
   // 2. The notification names the cell (project and tab in the title), and a burst becomes one notification. A file the agent made
   // during the turn shows in the Files tree after the turn ends (debounced, about 1.5 s).
-  await app.click('#files-view');
+  await openRight(app, 'files');
   await app.until(`!!document.querySelector(${js(tid('explorer-tree'))})`, 'files tree');
   await sleep(800);
   writeFileSync(join(root, 'project', 'agent-made.txt'), 'x');

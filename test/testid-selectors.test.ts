@@ -38,6 +38,7 @@ describe('a 1.2.8 build under test (MC_APP_DOM=1.2.8)', () => {
     expect(tid('workspace-tab-a16')).toBe('.tab.grid-tab[data-workspace-id="grid:a16"]');
     expect(tid('workspace-tabs')).toBe('.app .workspace-tabs');
     expect(`${tidStart('cell-')}[data-cell-id] .xterm`).toBe('.cell[data-cell-id] .xterm');
+    expect(tid('right-tab-git')).toBe('#git-view');
     expect(tid('usage-ring-claude')).toBe('[data-testid="usage-ring-claude"]');
   });
   it('knows every test id the measuring scripts use', () => {

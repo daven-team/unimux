@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { removeScratch } from './app-env.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -78,8 +79,8 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key, code, windowsVirtualKeyCode: vk });
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector(${js(tid('rail-tile-files'))})`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector(${js(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
+  await until(`!!document.querySelector(${js(tid('right-tab-files'))})`, 'app UI', 60000);
+  await openRight({ evaluate }, 'files');
 
   // Listing: folders first, then files in the Polish natural order.
   await until(`!!document.querySelector(${js(rowAt('notatki.txt'))})`, 'file tree');
