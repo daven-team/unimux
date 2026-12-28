@@ -1,13 +1,10 @@
 // The Dashboard: widgets, scripts and the project overview.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const dashboardMessages = {
-  // The page and its cards ('Pulpit', 'Rozmiar', 'Pełny ekran' and 'Skopiowano' are in other tables).
+  // The page and its cards ('Pulpit' and 'Skopiowano' are in other tables).
   'Karty': ['Cards', 'Karten', 'Tarjetas', 'Cartes', 'Cartões'],
-  'Mała': ['Small', 'Klein', 'Pequeña', 'Petite', 'Pequeno'],
-  'Szeroka': ['Wide', 'Breit', 'Ancha', 'Large', 'Largo'],
-  'Wysoka': ['Tall', 'Hoch', 'Alta', 'Haute', 'Alto'],
-  'Duża': ['Large', 'Groß', 'Grande', 'Grande', 'Grande'],
-  'Pełna szerokość': ['Full width', 'Volle Breite', 'Ancho completo', 'Pleine largeur', 'Largura total'],
+  'Zmień rozmiar: przeciągnij albo użyj strzałek': ['Resize: drag or use the arrow keys', 'Größe ändern: ziehen oder Pfeiltasten verwenden', 'Cambiar el tamaño: arrastra o usa las flechas', 'Redimensionner : faites glisser ou utilisez les flèches', 'Alterar o tamanho: arraste ou use as setas'],
+  'Rozmiar karty: {cols} na {rows}': ['Card size: {cols} by {rows}', 'Kartengröße: {cols} mal {rows}', 'Tamaño de la tarjeta: {cols} por {rows}', 'Taille de la carte : {cols} sur {rows}', 'Tamanho do cartão: {cols} por {rows}'],
   'Przesuń wcześniej': ['Move earlier', 'Weiter nach vorn', 'Mover antes', 'Déplacer avant', 'Mover para antes'],
   'Przesuń dalej': ['Move later', 'Weiter nach hinten', 'Mover después', 'Déplacer après', 'Mover para depois'],
   'Usuń kartę': ['Remove card', 'Karte entfernen', 'Quitar tarjeta', 'Retirer la carte', 'Remover cartão'],

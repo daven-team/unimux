@@ -66,6 +66,7 @@ export const ICONS = {
   collapse: { d: [rect(2, 5, 9, 9, 1.5), 'M5 2h8a1 1 0 0 1 1 1v8M4.5 9.5h4'] },
   'collapse-all': { d: ['M4 3.5l4 3.5 4-3.5M4 12.5L8 9l4 3.5'] },
   'expand-all': { d: ['M4 7l4-3.5L12 7M4 9l4 3.5L12 9'] },
+  'resize-corner': { d: ['M13 5.5 5.5 13M13 10l-3 3'] },
   width: { d: ['M2.5 3v10M13.5 3v10M5 8h6M6.5 6 5 8l1.5 2M9.5 6 11 8l-1.5 2'] },
   'open-tab': { d: [rect(2, 3, 12, 10, 1.6), 'M2 6h12M9 9.5l2-2M8.5 7.5h2.5V10'] },
   'pop-out': { d: ['M9.5 2.5h4v4M13.5 2.5 8 8', 'M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3'] },
