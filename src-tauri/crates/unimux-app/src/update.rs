@@ -503,6 +503,17 @@ fn gate_options(skip_version: Option<String>) -> GateOptions {
     GateOptions { skip_version, timings }
 }
 
+/// Whether the startup gate builds its window ahead ([`GateWindow::prepare`]).
+const BUILDS_AHEAD: bool = cfg!(windows);
+
+fn startup_options(skip_version: Option<String>) -> GateOptions {
+    let mut options = gate_options(skip_version);
+    if BUILDS_AHEAD {
+        options.timings.show_after = gate::SHOW_AFTER_AHEAD;
+    }
+    options
+}
+
 /// The hidden gate window goes once the main window's page is up (see [`GateWindow::hide`]); at most 30 s later anyway.
 fn dispose_after_main(ctx: &Arc<AppContext>, svc: &Arc<UpdateService>, window: Arc<GateWindow>) {
     *svc.lingering.lock() = Some(window);
@@ -619,13 +630,13 @@ pub fn startup_gate(ctx: &Arc<AppContext>, app: &AppHandle, start_app: Arc<dyn F
         let window = GateWindow::new(&ctx, app.clone(), texts, handle.clone());
         *svc.gate.lock() = Some(window.clone());
         // WebView2 starts while the check waits for the network, not after it.
-        if cfg!(windows) {
+        if BUILDS_AHEAD {
             window.prepare();
         }
         let handed = Arc::new(Mutex::new(None));
         let deps =
             Arc::new(AppGateDeps { svc: svc.clone(), window: window.clone(), remember_failure: true, handed: handed.clone() });
-        let result = gate::run_startup_gate(deps, handle, gate_options(skip)).await;
+        let result = gate::run_startup_gate(deps, handle, startup_options(skip)).await;
         *svc.gate.lock() = None;
         ctx.mark("update-gate-done");
         if result != GateResult::Installing {
@@ -707,6 +718,16 @@ pub fn open_install_window(ctx: &Arc<AppContext>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window that is ready comes up at once, so it waits longer than one that only begins to be built then.
+    #[test]
+    fn the_startup_check_shows_a_window_built_ahead_later() {
+        let expected = if BUILDS_AHEAD { gate::SHOW_AFTER_AHEAD } else { gate::SHOW_AFTER };
+        assert_eq!(startup_options(None).timings.show_after, expected);
+        let source = include_str!("update.rs");
+        let start = &source[source.find("pub fn startup_gate(").unwrap()..];
+        assert!(start.contains("run_startup_gate(deps, handle, startup_options(skip))"));
+    }
 
     /// Also without a gate, as in a start that the system made: its menu would offer the version again and again.
     #[test]

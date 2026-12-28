@@ -288,7 +288,27 @@ async fn starts_the_app_without_ever_showing_the_window_when_there_is_no_update_
     assert_eq!(task.await.unwrap(), GateResult::StartApp);
     advance(1000).await;
     assert!(fake.views().is_empty());
+    assert_eq!(fake.hides(), 1, "a window that is being built ahead hears that nobody needs it");
     assert_eq!(fake.downloads.load(Ordering::SeqCst), 0);
+}
+
+/// The times are answers measured in real starts: a window that is ready must not flash and take the keyboard in any of them.
+#[tokio::test(start_paused = true)]
+async fn a_window_built_ahead_comes_up_only_for_an_unusually_slow_answer() {
+    let options =
+        || GateOptions { timings: GateTimings { show_after: SHOW_AFTER_AHEAD, ..Default::default() }, ..Default::default() };
+    for ms in [786, 922, 1287, 1342, 1573] {
+        let fake = Fake::new().with_check(delayed(None, ms));
+        let (_h, task) = start(&fake, options());
+        assert_eq!(task.await.unwrap(), GateResult::StartApp);
+        advance(2000).await;
+        assert!(fake.views().is_empty(), "{ms} ms");
+    }
+    let fake = Fake::new().with_check(delayed(None, 3000));
+    let (_h, task) = start(&fake, options());
+    advance(1700).await;
+    assert_eq!(fake.views(), vec![GateView::Checking]);
+    assert_eq!(task.await.unwrap(), GateResult::StartApp);
 }
 
 #[tokio::test(start_paused = true)]
