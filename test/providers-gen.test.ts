@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PROVIDER_IDS, PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId } from '../src/shared/providers.gen';
+import { isFreeModelId, worksWithoutAccount } from '../src/shared/providers';
 
 describe('generated provider registry', () => {
   it('lists every builtin in registry order', () => {
@@ -22,6 +23,10 @@ describe('generated provider registry', () => {
       { kind: 'apiKey', command: null, hint: null, keyEnv: 'GEMINI_API_KEY' },
     ]);
     expect(PROVIDER_SIGN_IN.claude).toEqual([{ kind: 'external', command: null, hint: 'accounts', keyEnv: null }]);
+  });
+  it('tells who works without an account, and a free model by its id', () => {
+    expect(BUILTIN_PROVIDER_IDS.filter(worksWithoutAccount)).toEqual(['opencode']);
+    expect(['opencode/big-pickle', 'opencode/x-free', 'opencode/-free', 'opencode/x', 'openrouter/x-free'].map(isFreeModelId)).toEqual([true, true, false, false, false]);
   });
   it('recognises builtin ids only', () => {
     expect(isBuiltinProviderId('goose')).toBe(true);

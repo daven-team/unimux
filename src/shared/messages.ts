@@ -99,6 +99,7 @@ import { chatRowsMessages } from './chatRowsMessages';
 import { chatAskMessages } from './chatAskMessages';
 import { chatHeadMessages } from './chatHeadMessages';
 import { modelMessages } from './modelMessages';
+import { freeModelMessages } from './freeModelMessages';
 import { chatListMessages } from './chatListMessages';
 import { cliCellMessages } from './cliCellMessages';
 import { cliStripMessages } from './cliStripMessages';
@@ -208,6 +209,7 @@ const agentAppMessages = {
   ...chatAskMessages,
   ...chatHeadMessages,
   ...modelMessages,
+  ...freeModelMessages,
   ...chatListMessages,
   ...cliCellMessages,
   ...cliStripMessages,

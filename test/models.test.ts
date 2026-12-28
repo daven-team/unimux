@@ -61,7 +61,8 @@ describe('names of models', () => {
       expect(look.name).not.toMatch(/\/|\bfree\b/i);
       expect(look.house).not.toBeNull();
     }
-    expect(options.map(({ id }) => id.endsWith('-free'))).toEqual(looks.map((look) => look.isFree));
+    // A handshake without an account names free models only.
+    expect(looks.every((look) => look.isFree)).toBe(true);
   });
 
   it('believes no price and no name of another house that a model is free', () => {
@@ -206,6 +207,27 @@ describe('the picker', () => {
     list({}, { id: 'a', label: 'Alpha' });
     await show();
     expect([options().length, q('model-note').querySelector('span')!.textContent]).toEqual([1, `Sign in to ${provider} to start.`]);
+  });
+
+  it('has the free models of OpenCode first and marked, and the sign-in below them only as an offer', async () => {
+    provider = 'opencode';
+    ready.noteProviderViews([view(provider, { signedIn: null })]);
+    const free: ModelInfo[] = [{ id: 'opencode/big-pickle', label: 'Big Pickle', free: true, default: true }, { id: 'opencode/flint-free', label: 'Flint', free: true }];
+    const paid: ModelInfo = { id: 'opencode/claude-opus-5-6', label: 'Claude Opus 5.6' };
+    list({}, ...free);
+    await show();
+    expect(options()).toEqual([['Big PickleFree', true], ['FlintFree', false]]);
+    expect([q('model-note'), q('model-more').textContent]).toEqual([null, 'Sign in to add the paid models.Sign in']);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(q('model-more-sign-in'));
+    expect(store.getUi().modal).toMatchObject({ kind: 'providerSignIn', provider });
+    await act(async () => store.setUi({ modal: null }));
+    // With an account the others are there as well.
+    list({}, paid, ...free);
+    await emit('providers:signin', { provider, phase: 'done' });
+    await settle();
+    expect(options().map(([name]) => name)).toEqual(['Big PickleFree', 'FlintFree', 'Claude Opus 5.6']);
+    expect(q('model-more')).toBeNull();
   });
 
   it('keeps the provider of the chat in the rail, also one that was turned off', async () => {

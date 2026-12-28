@@ -219,11 +219,11 @@ describe('the sign-in window', () => {
 });
 
 describe('after an install', () => {
-  const install = async () => {
+  const install = async (cli = 'qwen') => {
     mounted = await mount(h(Modals));
-    await act(async () => store.setUi({ install: { cli: 'qwen', locked: false } }));
+    await act(async () => store.setUi({ install: { cli, locked: false } }));
     await click(tid('dialog-install-install'));
-    const done: InstallState = { sessionId: 'i', ptyId: 'install:i', cli: 'qwen', method: 'npm', command: 'npm x', status: 'succeeded', version: '1.0.0' } as never;
+    const done: InstallState = { sessionId: 'i', ptyId: 'install:i', cli, method: 'npm', command: 'npm x', status: 'succeeded', version: '1.0.0' } as never;
     await emit('install:state', done);
   };
 
@@ -238,6 +238,12 @@ describe('after an install', () => {
     list.mockResolvedValue([{ id: 'qwen', signedIn: true } as ProviderView]);
     await install();
     expect(tid('dialog-install-login')).toBeNull();
+  });
+
+  it('is only an offer where free models work without an account', async () => {
+    await install('opencode');
+    expect(tid('install-free')!.textContent).toBe('Możesz zaczynać: darmowe modele działają bez konta.');
+    expect(tid('dialog-install-login')!.className).not.toContain('ui-button--primary');
   });
 });
 

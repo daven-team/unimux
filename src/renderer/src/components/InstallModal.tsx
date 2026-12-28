@@ -3,7 +3,7 @@ import { nodeMajor, NPM_NODE_MIN, type InstallOptions, type InstallReason, type 
 import { AUX_TERMINAL, installReader, type InstallScreen } from '../../../shared/commandScreen';
 import type { MessageKey } from '../../../shared/i18n';
 import { isCliId, type InstallMethod } from '../../../shared/cliStatus';
-import { providerProgram, providerSignInMethods, type ProviderId } from '../../../shared/providers';
+import { providerProgram, providerSignInMethods, worksWithoutAccount, type ProviderId } from '../../../shared/providers';
 import { recheckCli, showCliInstructions } from '../actions';
 import { openProviderSignIn } from '../providers/signIn';
 import { useI18n } from '../i18n';
@@ -272,7 +272,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
           <>
             <Button testId="dialog-install-cancel" onClick={closeInstall}>{tr('Zamknij')}</Button>
             {needsLogin && <Button variant="primary" testId="dialog-install-login" onClick={login}>{tr('Zaloguj się do {name}', { name })}</Button>}
-            {needsSignIn && <Button variant="primary" testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
+            {needsSignIn && <Button variant={worksWithoutAccount(cli) ? undefined : 'primary'} testId="dialog-install-login" onClick={signIn}>{tr('Zaloguj się do {name}', { name })}</Button>}
           </>
         )}
         {live?.status === 'failed' && (
@@ -334,6 +334,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
             {running && <strong>{work}</strong>}
             {running && versions && <span className="command-small">{versions}</span>}
             {live?.status === 'succeeded' && <Callout tone="ok">{doneText(live.version)}</Callout>}
+            {needsSignIn && worksWithoutAccount(cli) && <p className="auth-note" data-testid="install-free">{tr('Możesz zaczynać: darmowe modele działają bez konta.')}</p>}
             {live?.status === 'succeeded' && then && <span className="auth-wait"><Spinner />{tr('Za chwilę uruchomi się logowanie…')}</span>}
             {live?.status === 'failed' && <Callout tone="danger" title={updating ? tr('Aktualizacja nie powiodła się') : tr('Instalacja nie powiodła się')}>{reasonText(live.reason, live.dir)}</Callout>}
           </ScreenHead>

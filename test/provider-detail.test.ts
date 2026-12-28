@@ -366,11 +366,19 @@ describe('provider detail page', () => {
   it('says that nobody knows whether somebody is signed in, with a quiet way to sign in', async () => {
     let answer: (statuses: object) => void = () => undefined;
     cliRecheck.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
-    list.mockResolvedValue([v('opencode', 'OpenCode', { version: '2.6.9' })]);
-    const { unmount } = await openDetail('opencode');
+    list.mockResolvedValue([v('kimi', 'Kimi', { version: '2.6.9' })]);
+    const { unmount } = await openDetail('kimi');
     expect(find('provider-account').textContent).toBe('KontoSprawdzam…Zaloguj się');
     await act(async () => answer({}));
     expect(find('provider-account').textContent).toBe('KontoStan logowania nieznanyZaloguj się');
+    expect(find('provider-signin-kimi').className).toContain('ui-button--ghost');
+    await unmount();
+  });
+
+  it('says that OpenCode works without an account, and has its sign-in as a quiet offer', async () => {
+    list.mockResolvedValue([v('opencode', 'OpenCode', { version: '2.6.7' })]);
+    const { unmount } = await openDetail('opencode');
+    expect(find('provider-account').textContent).toBe('KontoDarmowe modele działają bez kontaZaloguj się');
     expect(find('provider-signin-opencode').className).toContain('ui-button--ghost');
     await unmount();
   });

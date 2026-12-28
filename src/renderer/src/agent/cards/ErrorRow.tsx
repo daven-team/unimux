@@ -28,16 +28,17 @@ export function ErrorRow({ entry: { status, turnId, usage, at }, threadId }: { e
   const raw = status.status !== 'failed' || status.message === PROCESS_GONE ? null : status.message;
   const isLast = step !== null;
   const fixes = fixOf(kind);
-  const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: run, again });
+  const model = thread?.model ?? usage?.model ?? null;
+  const pick = (): void => chatHost().openModelPicker(threadId);
+  const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: run, again, model: { id: model, pick } });
   if (status.status !== 'failed') return null;
-  const { copyDiagnostics, openModelPicker } = chatHost();
+  const { copyDiagnostics } = chatHost();
   const common = { raw, onCopyDiagnostics: copyDiagnostics && (() => void copyDiagnostics(threadId)), announce: isLast, testId: `chat-error-${turnId}` };
-  if (kind === 'limit' && provider) return <LimitRow {...common} threadId={threadId} provider={provider} model={thread?.model ?? usage?.model ?? null} again={isLast ? again : undefined} />;
+  const isRefused = isLast && (status as { modelRefused?: boolean }).modelRefused === true;
+  const other: Action = { label: tr('Wybierz inny model'), testId: `chat-other-model-${turnId}`, onClick: pick };
+  if (kind === 'limit' && provider) return <LimitRow {...common} threadId={threadId} provider={provider} model={model} again={isLast ? again : undefined} other={isRefused ? other : undefined} />;
   if (fix) return <Problem {...common} action={fix.action} second={fix.second}>{fix.text}</Problem>;
   if (fixes && provider) return <Problem {...common}>{toldText(fixes, provider, settings, tr)}</Problem>;
-  if (isLast && (status as { modelRefused?: boolean }).modelRefused === true) {
-    const other: Action = { label: tr('Wybierz inny model'), testId: `chat-other-model-${turnId}`, onClick: () => openModelPicker(threadId) };
-    return <Problem {...common} action={other} second={again}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
-  }
+  if (isRefused) return <Problem {...common} action={other} second={again}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
   return <Problem {...common} action={isLast ? again : undefined}>{tr(sentenceOf(kind), { provider: provider ? providerDisplayName(provider, settings) : tr('Agent') })}</Problem>;
 }

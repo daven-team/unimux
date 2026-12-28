@@ -10,6 +10,8 @@ export interface ProviderUiDescriptor {
   defaultEnabled: boolean; updatesByDefault: 'cli' | 'unimux'; idleMs: number | null; docsUrl: string;
   /** It does not read every Claude folder with skills, so unimux writes copies for it. */
   copiesSkills: boolean;
+  /** The models that cost nothing and need no account; `*` stands for any text. */
+  freeModels: readonly string[];
 }
 
 export const BUILTIN_PROVIDER_IDS: readonly BuiltinProviderId[] = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose'];
@@ -34,6 +36,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2000,
     docsUrl: 'https://code.claude.com/docs/en/setup',
     copiesSkills: false,
+    freeModels: [],
   },
   {
     id: 'codex',
@@ -54,6 +57,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2000,
     docsUrl: 'https://github.com/openai/codex',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'opencode',
@@ -74,6 +78,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://opencode.ai/docs/',
     copiesSkills: false,
+    freeModels: ['opencode/*-free', 'opencode/big-pickle'],
   },
   {
     id: 'cursor',
@@ -94,6 +99,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://cursor.com/cli',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'grok',
@@ -114,6 +120,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://docs.grok.com/build/overview',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'gemini',
@@ -134,6 +141,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 4000,
     docsUrl: 'https://github.com/google-gemini/gemini-cli',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'antigravity',
@@ -154,6 +162,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: null,
     docsUrl: 'https://antigravity.google/docs/cli/install',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'copilot',
@@ -174,6 +183,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://github.com/github/copilot-cli',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'cline',
@@ -194,6 +204,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://docs.cline.bot/cline-cli/overview',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'kimi',
@@ -214,6 +225,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://github.com/MoonshotAI/kimi-cli',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'mistral',
@@ -234,6 +246,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://github.com/mistralai/mistral-vibe',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'devin',
@@ -254,6 +267,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://docs.devin.ai/cli',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'pi',
@@ -274,6 +288,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'qwen',
@@ -294,6 +309,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 4000,
     docsUrl: 'https://github.com/QwenLM/qwen-code',
     copiesSkills: true,
+    freeModels: [],
   },
   {
     id: 'goose',
@@ -314,6 +330,7 @@ export const PROVIDER_REGISTRY: readonly ProviderUiDescriptor[] = [
     idleMs: 2500,
     docsUrl: 'https://goose-docs.ai/docs/getting-started/installation',
     copiesSkills: false,
+    freeModels: [],
   },
 ];
 

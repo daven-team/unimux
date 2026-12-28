@@ -25,7 +25,8 @@ const WAITS_FOR_TEAM = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
   const { tr } = useI18n();
   const threadId = useRowThread();
-  const provider = useThread(threadId)?.provider;
+  const thread = useThread(threadId);
+  const provider = thread?.provider;
   const isLast = useThreadValue(threadId, (m) => startNotice(m) === id);
   const isWaiting = useThreadValue(threadId, (m) => m.queue.length > 0);
   const requests = useThreadValue(threadId, (m) => routedHere(m, id));
@@ -59,7 +60,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
 
   const again: Action = { label: tr('Spróbuj ponownie'), loading: isSending, testId: `chat-notice-again-${id}`, onClick: () => void sendFirst() };
   const fixes = fixOf(code);
-  const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined });
+  const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined, model: { id: thread?.model ?? null, pick: () => chatHost().openModelPicker(threadId) } });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
   const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(key as MessageKey, params);
   if (level === 'info') {
