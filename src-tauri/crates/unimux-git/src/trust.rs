@@ -86,8 +86,44 @@ static EXEC_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .map(|p| Regex::new(p).expect("exec pattern"))
     .collect()
 });
-static CREDENTIAL_HELPER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^credential(\.{NAME})?\.helper$")).expect("credential regex"));
+/// What says how git reaches a server and whom it believes there: with one of these the GitHub sign-in that unimux gives git
+/// (or the user's own for another server) can end up with somebody who only sits on the way.
+static WAY_TO_SERVER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"^http\.({NAME}\.)?(proxy|curloptresolve|sslverify|sslcainfo|sslcapath|cookiefile|savecookies)$"))
+        .expect("server regex")
+});
+static CREDENTIAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"^credential\.({NAME}\.)?(?P<what>[^.\n]*)$")).expect("credential regex"));
+/// The settings of git and of its credential manager that only choose how the user signs in. The others name programs, servers
+/// or files that get the passwords.
+const HARMLESS_CREDENTIAL_KEYS: [&str; 16] = [
+    "autodetecttimeout",
+    "azreposcredentialtype",
+    "bitbucketauthmodes",
+    "credentialstore",
+    "githubaccountfiltering",
+    "githubauthmodes",
+    "gitlabauthmodes",
+    "guiprompt",
+    "guisoftwarerendering",
+    "interactive",
+    "msauthflow",
+    "namespace",
+    "provider",
+    "sanitizeprompt",
+    "usehttppath",
+    "username",
+];
+/// `credential-store` with a file of its own (git takes a shortened option too), unless that is one of the home folder.
+static STORE_ELSEWHERE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^store[ \t].*=").expect("store regex"));
+static STORE_AT_HOME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^store[ \t]+--file=~/[^ \t]*$").expect("store regex"));
+/// `url.<base>.insteadOf <address>` that only takes SSH instead of HTTPS for the same server, whatever the repository there.
+static SSH_BASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^url\.(?:[a-z0-9][a-z0-9._-]*@(?P<short>[a-z0-9][a-z0-9.-]*):|ssh://(?:[a-z0-9][a-z0-9._-]*@)?(?P<full>[a-z0-9][a-z0-9.-]*)(?P<end>/?))\.(?:push)?insteadof$")
+        .expect("ssh regex")
+});
+static HTTP_SERVER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://(?P<host>[a-z0-9][a-z0-9.-]*)(?P<end>/?)$").expect("http regex"));
 static SUBMODULE_UPDATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"^submodule\.{NAME}\.update$")).expect("submodule regex"));
 static ABSOLUTE_PROGRAM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(!|/|[A-Za-z]:[\\/]|\\\\)").expect("absolute regex"));
@@ -101,9 +137,44 @@ static SAFE_CREDENTIAL_HELPER: LazyLock<Regex> = LazyLock::new(|| {
     .expect("credential helper regex")
 });
 static OFF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)^(false|no|off|0)?$").expect("off regex"));
+static ON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)^(true|yes|on|1)$").expect("on regex"));
 
-/// `dangerousConfigKeys`: the configuration keys (never the values) that can start a program or redirect git to another one,
-/// with credentials removed, deduplicated and in JS sort order.
+/// Whether the entry of [`WAY_TO_SERVER`] sends what goes to the server past somebody else. An empty value: git and curl do
+/// without, but for a switch it is either answer (`sslVerify=` is off, and `saveCookies` without a value is on).
+fn changes_the_way(key: &str, value: &str) -> bool {
+    match key.rsplit('.').next().unwrap_or_default() {
+        "sslverify" => !ON.is_match(value),
+        // git writes the cookies of any server into the file the repository names, which may be a script of the user.
+        "savecookies" => value.is_empty() || !OFF.is_match(value),
+        _ => !value.is_empty(),
+    }
+}
+
+/// Whether a `credential.*` entry (`what`: its last part) can hand the user's passwords to somebody.
+fn hands_out_credentials(what: &str, value: &str) -> bool {
+    match what {
+        "helper" => {
+            ABSOLUTE_PROGRAM.is_match(value)
+                || !SAFE_CREDENTIAL_HELPER.is_match(value)
+                || (STORE_ELSEWHERE.is_match(value) && (!STORE_AT_HOME.is_match(value) || value.contains("..")))
+        }
+        // Without it an address with a line break in it gets the password of another server out of some helpers.
+        "protectprotocol" => !ON.is_match(value),
+        _ => !HARMLESS_CREDENTIAL_KEYS.contains(&what),
+    }
+}
+
+/// Whether the entry only takes SSH for the server that its value names.
+fn is_same_server_by_ssh(key: &str, value: &str) -> bool {
+    let (Some(base), Some(from)) = (SSH_BASE.captures(key), HTTP_SERVER.captures(value)) else { return false };
+    let Some(server) = base.name("short").or(base.name("full")) else { return false };
+    // Both end where the name of the server does, or neither: otherwise the start of the path would become a part of the name.
+    let is_whole = base.name("end").is_none_or(|end| end.as_str() == &from["end"]);
+    is_whole && server.as_str().eq_ignore_ascii_case(&from["host"])
+}
+
+/// `dangerousConfigKeys`: the configuration keys (never the values) that can start a program, redirect git to another one or
+/// give what the user signs in with to somebody else, with credentials removed, deduplicated and in JS sort order.
 pub fn dangerous_config_keys(entries: &[ConfigEntry]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -114,9 +185,12 @@ pub fn dangerous_config_keys(entries: &[ConfigEntry]) -> Vec<String> {
             hit = !OFF.is_match(js_trim(value));
         } else if k == "protocol.allow" {
             hit = true;
-        } else if CREDENTIAL_HELPER.is_match(&k) {
-            let v = js_trim(value);
-            hit = ABSOLUTE_PROGRAM.is_match(v) || !SAFE_CREDENTIAL_HELPER.is_match(v);
+        } else if let Some(credential) = CREDENTIAL.captures(&k) {
+            hit = hands_out_credentials(&credential["what"], js_trim(value));
+        } else if WAY_TO_SERVER.is_match(&k) {
+            hit = changes_the_way(&k, js_trim(value));
+        } else if is_same_server_by_ssh(key, value) {
+            hit = false;
         } else if SUBMODULE_UPDATE.is_match(&k) {
             hit = js_trim(value).starts_with('!');
         }

@@ -216,7 +216,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const keys = asked.keys.join(', ');
     const choice = await askChoice(
       tr('Zaufać temu repozytorium?'),
-      tr('Git będzie mógł uruchamiać programy z konfiguracji tego repozytorium (hooki, filtry, polecenia) przy statusie, dodawaniu, commitach, fetch, pull i push. Zaufaj tylko repozytoriom, których autorom ufasz. Zmiana tej konfiguracji ponownie zapyta o zgodę.\n\nKlucze: {keys}', { keys }),
+      tr('Git będzie mógł uruchamiać programy z konfiguracji tego repozytorium (hooki, filtry, polecenia) przy statusie, dodawaniu, commitach, fetch, pull i push. Repozytorium może też wskazać, jak git łączy się z serwerem, a wtedy ktoś po drodze może poznać Twoje dane logowania. Zaufaj tylko repozytoriom, których autorom ufasz. Zmiana tej konfiguracji ponownie zapyta o zgodę.\n\nKlucze: {keys}', { keys }),
       [{ label: tr('Zaufaj'), value: 'trust', primary: true }],
     );
     if (choice !== 'trust' || isElsewhere()) return;
