@@ -141,7 +141,7 @@ impl ConsentAsker {
     /// Asks the user and waits for the answer.
     pub async fn ask(&self, request: ConsentSubject, wait: Duration) -> ConsentAnswer {
         let (owner, cell) = (request.owner_label.clone(), request.cell.clone());
-        let answer = self.question(request);
+        let Some(answer) = self.question(request) else { return ConsentAnswer::Allowed };
         (self.attention)(Asking::New { cell: cell.as_deref(), name: &owner });
         match tokio::time::timeout(wait, answer).await {
             Ok(Ok(true)) => ConsentAnswer::Allowed,
@@ -155,15 +155,20 @@ impl ConsentAsker {
         drop(self.question(request));
     }
 
-    /// Joins the open question about the same content, or takes the place of the one about an older content.
-    fn question(&self, request: ConsentSubject) -> oneshot::Receiver<bool> {
+    /// Joins the open question about the same content, or takes the place of the one about an older content. `None`: the user
+    /// allowed this content since the caller looked, in answer to the same question of another caller.
+    fn question(&self, request: ConsentSubject) -> Option<oneshot::Receiver<bool>> {
         let (sender, answer) = oneshot::channel();
+        // An answer is saved under this lock too, so it is seen here or its question is still open.
         let mut open = self.open.lock();
+        if self.consents.allowed(&request.subject, &request.script.hash) {
+            return None;
+        }
         if let Some(question) = open.iter_mut().find(|q| q.record.subject == request.subject) {
             if question.record.hash == request.script.hash {
                 question.waiting.retain(|waiting| !waiting.is_closed());
                 question.waiting.push(sender);
-                return answer;
+                return Some(answer);
             }
             self.close(&mut open, &request.subject);
         }
@@ -172,7 +177,7 @@ impl ConsentAsker {
         (self.emit)(EVENT, payload.clone());
         open.push(Question { id, asked_at: now_ms(), payload, record: request.into_record(), waiting: vec![sender] });
         self.count(&open);
-        answer
+        Some(answer)
     }
 
     /// The user's answer; false for a question that is not open any more. A consent that cannot be saved is an error and
@@ -418,6 +423,19 @@ pub(super) mod tests {
         lab.answer(&lab.asked()[0], true).await;
         assert_eq!(again.await.unwrap(), Ok(SetRefreshOutcome::Allowed));
         assert!(lab.allowed());
+        lab.rig.ctx.saver.stop();
+    }
+
+    #[tokio::test]
+    async fn a_question_the_user_answered_meanwhile_is_not_asked_again() {
+        let lab = lab();
+        // This caller saw that the script is not allowed, and the user says yes to another one before it asks.
+        let Ok(super::super::PutRefresh::Ask(late)) = lab.service.put_refresh("a", script(), &agent()) else { panic!("allowed") };
+        let running = lab.set(script(), LONG);
+        lab.answer(&lab.question(0).await, true).await;
+        assert_eq!(running.await.unwrap(), Ok(SetRefreshOutcome::Allowed));
+        assert!(matches!(lab.service.consents.ask(*late, Duration::from_secs(5)).await, ConsentAnswer::Allowed));
+        assert_eq!(lab.asked().len(), 1);
         lab.rig.ctx.saver.stop();
     }
 

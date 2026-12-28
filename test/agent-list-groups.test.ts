@@ -298,14 +298,14 @@ describe('the keyboard', () => {
 });
 
 describe('all projects', () => {
-  it('has the chats of every project under one agent, each with its project, and an agent of another project with its own', async () => {
+  it('has the chats of every project under one agent, those of another project with its name, and an agent of another project with its own', async () => {
     await have(chat('one', said(9)), chat('two', { projectId: 'q', ...said(5) }), chat('doc', { agentRef: 'project:q:docs', projectId: 'q', ...said(3) }));
     await show();
     // Only the project somebody is of was read.
     expect(catalog.mock.calls).toEqual([['q']]);
     await press(row('a'), 'ArrowRight');
     expect([q('thread-item-one').textContent, q('thread-item-two').textContent].map((t) => t!.includes('blog'))).toEqual([false, true]);
-    expect(q('thread-item-one').querySelector('[data-testid="list-sub-project"]')!.textContent).toBe('sklep');
+    expect(['one', 'two'].map((id) => q(`thread-item-${id}`).querySelector('[data-testid="list-sub-project"]')?.textContent)).toEqual([undefined, 'blog']);
     const docs = q('agent-item-project-q-docs');
     expect(docs.querySelector('[data-testid="list-row-name"]')!.textContent).toBe('docs blog');
     await click(q('thread-item-two'));
