@@ -328,3 +328,53 @@ async fn a_transaction_operation_reports_the_state() {
     let r = h.session.handle(&json!({ "op": "databases" })).await;
     assert_eq!(r, json!({ "ok": false, "error": "noSession" }));
 }
+
+/// A result set of texts under columns of any name.
+fn texts(rows: &[&[&str]]) -> Vec<Vec<u8>> {
+    let width = rows[0].len();
+    let mut out = vec![vec![width as u8]];
+    out.extend((0..width).map(|i| column(&format!("c{i}"), 45, 0xfd)));
+    out.push(eof(AUTOCOMMIT));
+    for r in rows {
+        let mut p = Vec::new();
+        for v in *r {
+            lenenc_str(&mut p, v.as_bytes());
+        }
+        out.push(p);
+    }
+    out.push(eof(AUTOCOMMIT));
+    out
+}
+
+#[tokio::test]
+async fn the_page_after_table_info_does_not_read_the_structure_again() {
+    let answer: Answer = Arc::new(|sql: &str| {
+        if sql.contains("information_schema.TABLES") {
+            texts(&[&["BASE TABLE", "2", ""]])
+        } else if sql.contains("information_schema.COLUMNS") {
+            texts(&[&["n", "1", "int", "int", "NO", "", "", ""]])
+        } else if sql.contains("information_schema.STATISTICS") {
+            texts(&[&["PRIMARY", "0", "n"]])
+        } else if sql.contains("`shop`.`t`") {
+            numbers(2, AUTOCOMMIT)
+        } else {
+            default_answer(sql)
+        }
+    });
+    let mut h = harness(false, answer).await;
+    let reads = |h: &Harness| h.log.lock().iter().filter(|q| q.contains("information_schema.COLUMNS")).count();
+    let info = json!({ "op": "tableInfo", "schema": "shop", "name": "t" });
+    let r = h.session.handle(&info).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let before = h.log.lock().len();
+    let page = json!({ "op": "tablePage", "req": { "queryId": "p", "schema": "shop", "table": "t", "limit": 10 } });
+    h.session.handle(&page).await;
+    assert_eq!(until(&mut h, "queryEnd").await.last().unwrap()["ok"], true);
+    let log = h.log.lock().clone();
+    assert!(!log[before..].iter().any(|q| q.contains("information_schema")), "{:?}", &log[before..]);
+    assert_eq!(reads(&h), 1);
+
+    // tableInfo itself is always read fresh.
+    h.session.handle(&info).await;
+    assert_eq!(reads(&h), 2);
+}

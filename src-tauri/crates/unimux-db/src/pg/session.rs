@@ -192,6 +192,11 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+/// The key of a table in [`Conn::keys`].
+fn table_id(schema: &str, table: &str) -> String {
+    format!("{schema}\0{table}")
+}
+
 fn num_of(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(Value::as_f64)
 }
@@ -229,7 +234,7 @@ pub(crate) struct Conn {
     pub(crate) client: Option<PgClient>,
     open_reader: Option<Reader>,
     types: HashMap<u32, (String, String)>,
-    /// `schema\0table` -> (when, edit key): pages and cellValue reuse the key for [`EDIT_KEY_TTL_MS`].
+    /// `schema\0table` -> (when, edit key): pages and cellValue reuse the key for [`EDIT_KEY_TTL_MS`] (tableInfo fills it).
     keys: HashMap<String, (u64, Option<Vec<String>>)>,
 }
 
@@ -1021,7 +1026,15 @@ impl Inner {
             "schemas" => meta_answer(meta::list_schemas(&mut self.catalog(conn)).await.map(Some)),
             "objects" => meta_answer(meta::list_objects(&mut self.catalog(conn), str_of(op, "schema")).await.map(Some)),
             "tableInfo" => {
-                let info = meta::table_info(&mut self.catalog(conn), str_of(op, "schema"), str_of(op, "name")).await;
+                let (schema, table) = (str_of(op, "schema"), str_of(op, "name"));
+                let info = meta::table_info(&mut self.catalog(conn), schema, table).await;
+                // The first page follows at once and needs only the edit key: it is not read again. Never from inside a
+                // transaction, whose changes to the table may still be rolled back.
+                if let Ok(Some(i)) = &info
+                    && self.tx() == TxStatus::Idle
+                {
+                    conn.keys.insert(table_id(schema, table), (self.now(), i.edit_key.clone()));
+                }
                 meta_answer(info.map(|i| i.map(|i| i.to_json())))
             }
             "ddl" => {
@@ -1067,7 +1080,7 @@ impl Inner {
 
     /// `editKey`: the table's edit key, reused for 30 s.
     async fn edit_key(&self, conn: &mut Conn, schema: &str, table: &str) -> Result<Option<Vec<String>>, Fail> {
-        let id = format!("{schema}\0{table}");
+        let id = table_id(schema, table);
         if let Some((at, key)) = conn.keys.get(&id)
             && self.now().saturating_sub(*at) < EDIT_KEY_TTL_MS
         {

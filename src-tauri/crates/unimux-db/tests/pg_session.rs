@@ -915,6 +915,44 @@ async fn transactions_notices_activity_and_the_end_of_the_connection() {
     assert_eq!(s.session.handle(&json!({ "op": "cancel" })).await["error"], "noSession");
 }
 
+/// How often the structure of a table was read (tableInfo asks for the constraints once per read).
+fn structure_reads(s: &Setup) -> usize {
+    s.log().iter().filter(|l| l.contains("FROM pg_constraint")).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_after_table_info_does_not_read_the_structure_again() {
+    let s = setup(false, 0.0, None).await;
+    let info = json!({ "op": "tableInfo", "schema": "public", "name": "t" });
+    let page = |id: &str| json!({ "op": "tablePage", "req": { "queryId": id, "schema": "public", "table": "t", "limit": 3 } });
+    assert_eq!(s.session.handle(&info).await["ok"], true);
+    let before = s.log().len();
+    s.session.handle(&page("p1")).await;
+    assert_eq!(s.wait("p1", "queryEnd", 1).await[0]["ok"], true);
+    let log = s.log();
+    assert_eq!(log[before], "BEGIN READ ONLY", "the page starts at once: {:?}", &log[before..]);
+    // It still pages by the key that tableInfo read.
+    assert!(log[before + 1].contains("ORDER BY \"id\" ASC"), "{log:?}");
+    assert_eq!(structure_reads(&s), 1);
+
+    // tableInfo itself is always read fresh.
+    s.session.handle(&info).await;
+    assert_eq!(structure_reads(&s), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_structure_read_inside_a_transaction_is_not_kept_for_pages() {
+    let s = setup(false, 0.0, None).await;
+    s.session.handle(&json!({ "op": "transaction", "action": "begin" })).await;
+    assert_eq!(s.session.handle(&json!({ "op": "tableInfo", "schema": "public", "name": "t" })).await["ok"], true);
+    s.session.handle(&json!({ "op": "transaction", "action": "rollback" })).await;
+    assert_eq!(structure_reads(&s), 1);
+    let page = json!({ "op": "tablePage", "req": { "queryId": "p1", "schema": "public", "table": "t", "limit": 3 } });
+    s.session.handle(&page).await;
+    assert_eq!(s.wait("p1", "queryEnd", 1).await[0]["ok"], true);
+    assert_eq!(structure_reads(&s), 2, "the rolled back structure is not trusted");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn catalog_pages_edits_and_cells() {
     let s = setup(false, 0.0, None).await;

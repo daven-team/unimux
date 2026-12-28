@@ -848,7 +848,8 @@ impl Worker {
             "databases" => Ok(ok(meta::list_databases(self).await?)),
             "schemas" => Ok(ok(meta::list_schemas(self).await?)),
             "objects" => Ok(ok(meta::list_objects(self, schema).await?)),
-            "tableInfo" => Ok(match meta::table_info(self, schema, str_of(op, "name")).await? {
+            // Read fresh and remembered: the page that follows does not read the structure again.
+            "tableInfo" => Ok(match self.info(schema, str_of(op, "name"), true).await? {
                 Some(info) => ok(info.to_json()),
                 None => fail("notFound", None, None),
             }),
