@@ -3,14 +3,15 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use unimux_files::jsregex::JsRegex;
+use unimux_files::jsregex::{JsRegex, Stopped};
 use unimux_files::project::list_project_directories;
 use unimux_files::search::{
-    MAX_LINE_LENGTH, Only, SearchOptions, build_pattern, clock, compile_globs, replace_in_project, replace_in_text,
-    search_project, search_text,
+    MAX_LINE_LENGTH, MAX_MATCHES, Needle, Only, SearchOptions, build_pattern, clock, compile_globs, replace_in_project,
+    replace_in_text, search_file_text, search_project, search_text,
 };
 
 fn u(s: &str) -> Vec<u16> {
@@ -443,4 +444,180 @@ fn malformed_requests_fail_like_a_throw() {
     assert_eq!(odd["replaced"], 0);
     assert_eq!(odd["files"].as_array().map(Vec::len), Some(1));
     assert!(odd["files"][0]["error"].is_string());
+}
+
+/// The search of a file must answer what the plain line by line search answers.
+fn assert_same_search(text: &str, options: &Value, limit: usize) -> usize {
+    let parsed = SearchOptions::from_json(options).unwrap();
+    let regex = build_pattern(&parsed).unwrap();
+    let quick = search_file_text(text, Needle::new(&parsed).as_ref(), &regex, limit, &|| false, &|| false).unwrap();
+    let plain = search_text(&u(text), &regex, limit);
+    assert!(quick == plain, "{options} limit {limit}: {quick:?} instead of {plain:?}");
+    plain.0.len()
+}
+
+#[test]
+fn looking_for_the_word_first_changes_no_answer() {
+    let long = format!("token {}\ntoken\n", "x".repeat(MAX_LINE_LENGTH));
+    let texts = [
+        "",
+        "token",
+        "\n\r\n\rtoken\r\n\r\rTOKEN token\n\nto\nken Token",
+        "a token,token_x\r\ntokentoken\rtok\ttoken\n",
+        "żółty token \u{1f600}token\nŻÓŁTY żółtyżółty\nzolty",
+        "to\u{212a}en TO\u{212a}EN\nse\u{17f}sion \u{17f}e\u{17f}\u{17f}ion\nsession token\n",
+        "\u{fffd}\u{2028}token\u{85}token\n",
+        &long,
+    ];
+    let queries = [
+        "token",
+        "TOKEN",
+        "t",
+        "ken",
+        "session",
+        "żółty",
+        "ÓŁ",
+        "ż",
+        "\u{1f600}",
+        "\u{1f600}token",
+        "\u{212a}",
+        "k",
+        "s",
+        " ",
+        ".",
+        "tokentoken",
+        "x",
+        "\n",
+        "en\r\n",
+        "nothing",
+    ];
+    let mut found = 0;
+    for text in texts {
+        for query in queries {
+            for (case, word) in [(false, false), (false, true), (true, false), (true, true)] {
+                let options = json!({ "query": query, "caseSensitive": case, "wholeWord": word });
+                for limit in [1, 2, 5000] {
+                    found += assert_same_search(text, &options, limit);
+                }
+            }
+        }
+        assert_same_search(text, &json!({ "query": "to(k|\\u{212a})en|^$|\\s+$", "regex": true }), 5000);
+    }
+    assert!(found > 500, "the texts have matches: {found}");
+}
+
+#[test]
+fn every_letter_that_matches_an_ascii_one_without_case_is_still_found() {
+    // Every character above ASCII, 64 to a line.
+    let all: Vec<char> =
+        (0x80..=0x10ffff).filter_map(char::from_u32).filter(|c| c.len_utf16() == 1 || (*c as u32) < 0x20000).collect();
+    let text: String = all.chunks(64).map(|line| line.iter().collect::<String>() + "\n").collect();
+    for letter in 'a'..='z' {
+        let found = assert_same_search(&text, &json!({ "query": letter.to_string() }), 5000);
+        assert_eq!(found, usize::from(letter == 'k' || letter == 's'), "{letter}");
+    }
+}
+
+#[test]
+fn cuts_at_the_same_file_and_match_however_the_files_are_read() {
+    let p = Project { dir: tempfile::tempdir().unwrap() };
+    // 60 folders with files of very different size, so those started later are often done first.
+    let mut expected = Vec::new();
+    let mut left = MAX_MATCHES;
+    for folder in 0..60 {
+        for file in 0..3 {
+            let path = format!("d{folder:02}/f{file}.txt");
+            let hits = if file == 0 { 400 } else { file };
+            p.put(
+                &path,
+                format!("{}{}", "nothing here\n".repeat(if file == 0 { 4000 } else { 1 }), "token\n".repeat(hits)).as_bytes(),
+            );
+            if left > 0 {
+                expected.push((path, hits.min(left)));
+                left -= hits.min(left);
+            }
+        }
+    }
+    for _ in 0..5 {
+        let result = p.search(json!({ "query": "token" }));
+        let files: Vec<(String, usize)> = result["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| (f["path"].as_str().unwrap().into(), f["matches"].as_array().unwrap().len()))
+            .collect();
+        assert_eq!(files, expected);
+        assert_eq!(result["matches"], MAX_MATCHES);
+        assert_eq!(result["scanned"], expected.len());
+        assert_eq!(result["truncated"], true);
+    }
+
+    // The time runs out at the 100th file: exactly the 99 before it, in name order, were searched.
+    let calls = Cell::new(0);
+    let late = || {
+        calls.set(calls.get() + 1);
+        if calls.get() > 100 { 20_000.0 } else { 0.0 }
+    };
+    let result = search_project(&p.root(), &json!({ "query": "nothing", "include": "*1.txt,*2.txt" }), &late, None).unwrap();
+    assert_eq!(result["scanned"], 99);
+    assert_eq!(result["truncated"], true);
+    let names = paths(&result);
+    assert_eq!((names.len(), names[0].as_str(), names[98].as_str()), (99, "d00/f1.txt", "d49/f1.txt"));
+}
+
+/// Files whose line a pattern like `(\\w+\\s?)+;$` backtracks on for longer than anybody waits.
+fn endless(files: usize) -> Project {
+    let p = Project { dir: tempfile::tempdir().unwrap() };
+    p.put("a.txt", b"ok;\n");
+    for i in 0..files {
+        p.put(&format!("b{i:02}.txt"), "word ".repeat(40).as_bytes());
+    }
+    p
+}
+
+const ENDLESS: [&str; 3] = ["(\\w+\\s?)+;$", "(\\w+\\s?)+(?!.)(?<=;)", "(?:(?=(\\w+\\s?)+;).)*;$"];
+
+#[test]
+fn a_replaced_search_stops_in_the_middle_of_a_match() {
+    let p = endless(40);
+    for query in ENDLESS {
+        let (root, cancel) = (p.root(), std::sync::Arc::new(AtomicBool::new(false)));
+        let flag = cancel.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Not joined: without the stop it would run on and the test would never fail.
+        std::thread::spawn(move || {
+            let options = json!({ "query": query, "regex": true });
+            let _ = tx.send(search_project(&root, &options, &clock(), Some(&flag)).unwrap());
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "{query} is not endless");
+        cancel.store(true, Ordering::SeqCst);
+        // Its answer comes once all its threads are done.
+        let answer = rx.recv_timeout(Duration::from_secs(5)).expect("the threads of a cancelled search end");
+        assert_eq!((&answer["files"], &answer["truncated"]), (&json!([]), &json!(true)));
+    }
+}
+
+#[test]
+fn an_endless_match_is_given_up_when_the_time_is_up_and_the_rest_is_still_answered() {
+    let p = endless(3);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let root = p.root();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        // The 10 s are over after 0.2 s.
+        let quick = || if start.elapsed() < Duration::from_millis(200) { 0.0 } else { 20_000.0 };
+        let _ = tx.send(search_project(&root, &json!({ "query": ENDLESS[0], "regex": true }), &quick, None).unwrap());
+    });
+    let answer = rx.recv_timeout(Duration::from_secs(10)).expect("the search answers");
+    assert_eq!(paths(&answer), ["a.txt"]);
+    assert_eq!((&answer["scanned"], &answer["skipped"], &answer["truncated"]), (&json!(4), &json!(3), &json!(true)));
+}
+
+#[test]
+fn only_a_line_that_takes_long_is_given_up_when_the_time_is_up() {
+    let regex = regex_of(json!({ "query": ENDLESS[0], "regex": true }));
+    let late = |text: &str| search_file_text(text, None, &regex, 5000, &|| false, &|| true).map(|(found, _)| found.len());
+    assert_eq!(late("one two;\nthree;\nfour"), Ok(2));
+    // Short enough to end by itself (in about a million steps).
+    assert_eq!(late(&"word ".repeat(5)), Err(Stopped));
 }

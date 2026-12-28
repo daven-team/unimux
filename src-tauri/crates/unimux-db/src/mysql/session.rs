@@ -52,6 +52,9 @@ pub const CALL_MAX_BYTES: usize = 64 * 1024 * 1024;
 const DRAIN_WAIT: Duration = Duration::from_secs(30);
 /// A cached table description is used this long (table pages and cells).
 const INFO_TTL: Duration = Duration::from_secs(30);
+/// How long the first page of a table may use what its tableInfo read. The page is asked for at once; a page that comes
+/// later is a refresh, and the table may have been altered since the structure was read (for the tree, say).
+const JUST_READ: Duration = Duration::from_secs(1);
 
 /// The connection the session runs on.
 pub type MyBoxConn = MyConn<BoxStream>;
@@ -423,6 +426,7 @@ impl MysqlSession {
             conn: Some(conn),
             open: None,
             keys: HashMap::new(),
+            just_read: None,
             restore: Vec::new(),
             override_active: false,
         };
@@ -534,6 +538,11 @@ struct PumpState {
     binary: Option<Vec<bool>>,
 }
 
+/// The key of a table in the caches of the [`Worker`].
+fn table_id(db: &str, table: &str) -> String {
+    format!("{db}\0{table}")
+}
+
 /// The session's task: the connection and what only the task touches.
 struct Worker {
     sh: Arc<Shared>,
@@ -541,6 +550,8 @@ struct Worker {
     conn: Option<MyBoxConn>,
     open: Option<OpenStream>,
     keys: HashMap<String, (Instant, Option<Arc<TableInfo>>)>,
+    /// What the last tableInfo read, as in `keys`: moved there by a page within [`JUST_READ`].
+    just_read: Option<(String, Instant, Arc<TableInfo>)>,
     /// Settings a run changed (read-only override, statement timeout); restored once no transaction or result is open.
     restore: Vec<String>,
     override_active: bool,
@@ -849,7 +860,12 @@ impl Worker {
             "schemas" => Ok(ok(meta::list_schemas(self).await?)),
             "objects" => Ok(ok(meta::list_objects(self, schema).await?)),
             "tableInfo" => Ok(match meta::table_info(self, schema, str_of(op, "name")).await? {
-                Some(info) => ok(info.to_json()),
+                Some(info) => {
+                    // The first page follows at once: it does not read the structure again.
+                    let answer = ok(info.to_json());
+                    self.just_read = Some((table_id(schema, str_of(op, "name")), Instant::now(), Arc::new(info)));
+                    answer
+                }
                 None => fail("notFound", None, None),
             }),
             "ddl" => Ok(match meta::object_ddl(self, schema, str_of(op, "name"), str_of(op, "kind")).await? {
@@ -1337,7 +1353,14 @@ impl Worker {
     // ── table pages ────────────────────────────────────────────────────────────
 
     async fn info(&mut self, db: &str, table: &str, fresh: bool) -> Result<Option<Arc<TableInfo>>, Fail> {
-        let id = format!("{db}\0{table}");
+        let id = table_id(db, table);
+        if let Some((_, at, info)) = self.just_read.take_if(|(read, ..)| *read == id)
+            && !fresh
+            && at.elapsed() < JUST_READ
+        {
+            self.keys.insert(id, (at, Some(info.clone())));
+            return Ok(Some(info));
+        }
         if !fresh
             && let Some((at, info)) = self.keys.get(&id)
             && at.elapsed() < INFO_TTL
@@ -1507,6 +1530,7 @@ impl Worker {
             return Ok(fail("dbFailed", None, None));
         }
         self.keys.clear();
+        self.just_read = None;
         Ok(ok(json!({ "affected": affected })))
     }
 

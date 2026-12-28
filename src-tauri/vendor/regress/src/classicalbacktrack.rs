@@ -68,11 +68,32 @@ struct State<Position: PositionType> {
     groups: Vec<GroupData<Position>>,
 }
 
+/// unimux patch: the caller's say in a match under way. A pattern like `(a+)+b` can take longer than anybody waits, all of
+/// it inside one attempt; `ask` is called every [`STEPS_PER_ASK`] steps and `true` ends the search without a match.
+struct Stop<'a> {
+    ask: &'a dyn Fn() -> bool,
+    steps: u32,
+    stopped: bool,
+}
+
+impl core::fmt::Debug for Stop<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Stop")
+            .field("steps", &self.steps)
+            .field("stopped", &self.stopped)
+            .finish_non_exhaustive()
+    }
+}
+
+/// unimux patch: well under a millisecond of matching.
+const STEPS_PER_ASK: u32 = 4096;
+
 #[derive(Debug)]
 pub(crate) struct MatchAttempter<'a, Input: InputIndexer> {
     re: &'a CompiledRegex,
     bts: Vec<BacktrackInsn<Input>>,
     s: State<Input::Position>,
+    stop: Option<Stop<'a>>,
 }
 
 impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
@@ -84,7 +105,41 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                 loops: vec![LoopData::new(entry); re.loops as usize],
                 groups: vec![GroupData::new(); re.groups as usize],
             },
+            stop: None,
         }
+    }
+
+    /// unimux patch: a search that ends without a match once `ask` answers true.
+    #[cfg(feature = "utf16")]
+    pub(crate) fn with_stop(mut self, ask: &'a dyn Fn() -> bool) -> Self {
+        self.stop = Some(Stop {
+            ask,
+            steps: 0,
+            stopped: false,
+        });
+        self
+    }
+
+    /// unimux patch: counts a step (a backtrack or one more round of a loop: a match cannot go on for long without them)
+    /// and says whether the search was stopped.
+    #[inline(always)]
+    fn step(&mut self) -> bool {
+        match &mut self.stop {
+            None => false,
+            Some(stop) => {
+                stop.steps = stop.steps.wrapping_add(1);
+                if stop.steps % STEPS_PER_ASK == 0 && (stop.ask)() {
+                    stop.stopped = true;
+                }
+                stop.stopped
+            }
+        }
+    }
+
+    /// unimux patch: the search was stopped, so what the last attempt answered means nothing.
+    #[inline(always)]
+    fn is_stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|stop| stop.stopped)
     }
 
     #[inline(always)]
@@ -938,6 +993,9 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
                     }
 
                     &Insn::LoopAgain { begin } => {
+                        if self.step() {
+                            return None;
+                        }
                         let act = match re.insns.iat(begin as IP) {
                             Insn::EnterLoop(fields) => self.run_loop(fields, pos, begin as IP),
                             _ => rs_unreachable!("EnterLoop should always refer to loop field"),
@@ -980,6 +1038,9 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
             // This after the backtrack loop.
             // A break 'backtrack will jump here.
+            if self.step() {
+                return None;
+            }
             if self.try_backtrack(input, &mut ip, &mut pos, dir) {
                 continue 'nextinsn;
             } else {
@@ -1077,7 +1138,11 @@ impl<Input: InputIndexer> BacktrackExecutor<'_, Input> {
             if Input::CODE_UNITS_ARE_BYTES {
                 pos = inp.find_bytes(pos, prefix_search)?;
             }
-            if let Some(end) = self.matcher.try_at_pos(inp, 0, pos, Forward::new()) {
+            let end = self.matcher.try_at_pos(inp, 0, pos, Forward::new());
+            if self.matcher.is_stopped() {
+                return None;
+            }
+            if let Some(end) = end {
                 // If we matched the empty string, we have to increment.
                 if end != pos {
                     *next_start = Some(end)

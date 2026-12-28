@@ -131,8 +131,13 @@ impl RemoteSide {
         self.client.realpath(path).await.map_err(err)
     }
 
-    /// `readdirRaw`: entries with owner and permissions (the listing of the remote pane), "." and ".." left out. `max`:
-    /// stop once more than this many came.
+    /// The listing of the remote pane ([`SftpClient::list`]): entries with owner and permissions, "." and ".." left out.
+    /// `max`: stop once more than this many came.
+    pub async fn list_raw(&self, path: &str, max: Option<usize>) -> SideResult<Vec<NameEntry>> {
+        self.client.list(path, max).await.map_err(err)
+    }
+
+    /// `readdirRaw`: the entries of a folder the caller goes on to work in (a walk, a delete, a transfer).
     pub async fn readdir_raw(&self, path: &str, max: Option<usize>) -> SideResult<Vec<NameEntry>> {
         self.client.readdir(path, max).await.map_err(err)
     }

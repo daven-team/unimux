@@ -341,34 +341,55 @@ impl SftpClient {
     /// The whole folder (ssh2's `readdir(path)`: OPENDIR, READDIR until `EOF`, CLOSE), "." and ".." left out. `max`: stop
     /// reading once more than this many entries came (the listing cap; the rest is never fetched). Without `max` (or with
     /// a bigger one) a folder past [`READDIR_TOTAL_ENTRIES`] / [`READDIR_TOTAL_BYTES`] fails with [`ClientError::TooMany`].
+    ///
+    /// The server closed the folder by the time this answers, so the caller may remove it next (some servers, those on
+    /// Windows among them, refuse that while it is open). A folder that is only shown is read with [`SftpClient::list`].
     pub async fn readdir(&self, path: &str, max: Option<usize>) -> Result<Vec<NameEntry>, ClientError> {
-        let mut out = Vec::new();
-        self.read_dir_each(path, |entry| {
-            out.push(entry);
-            max.is_some_and(|m| out.len() > m)
-        })
-        .await?;
+        let (out, handle) = self.read_dir(path, max).await?;
+        // A folder that was read (completely or as far as needed) is the answer even if its close fails.
+        let _ = self.close(&handle).await;
         Ok(out)
     }
 
+    /// [`SftpClient::readdir`] for a folder that is only shown: the answer does not wait for the CLOSE, one round trip less.
+    pub async fn list(&self, path: &str, max: Option<usize>) -> Result<Vec<NameEntry>, ClientError> {
+        let (out, handle) = self.read_dir(path, max).await?;
+        self.close_nowait(&handle);
+        Ok(out)
+    }
+
+    async fn read_dir(&self, path: &str, max: Option<usize>) -> Result<(Vec<NameEntry>, Vec<u8>), ClientError> {
+        let mut out = Vec::new();
+        let handle = self
+            .read_dir_each(path, |entry| {
+                out.push(entry);
+                max.is_some_and(|m| out.len() > m)
+            })
+            .await?;
+        Ok((out, handle))
+    }
+
     /// One entry of the folder by name (T1/T2): the listing is read only until the name comes, nothing else is kept, and the
-    /// same total limits as [`SftpClient::readdir`] apply.
+    /// same total limits as [`SftpClient::readdir`] apply. Like [`SftpClient::list`] it does not wait for the CLOSE.
     pub async fn readdir_find(&self, path: &str, name: &str) -> Result<Option<NameEntry>, ClientError> {
         let mut found = None;
-        self.read_dir_each(path, |entry| {
-            if entry.filename == name {
-                found = Some(entry);
-                return true;
-            }
-            false
-        })
-        .await?;
+        let handle = self
+            .read_dir_each(path, |entry| {
+                if entry.filename == name {
+                    found = Some(entry);
+                    return true;
+                }
+                false
+            })
+            .await?;
+        self.close_nowait(&handle);
         Ok(found)
     }
 
-    /// OPENDIR, READDIR until `EOF` or until `each` answers true (stop), CLOSE; "." and ".." never reach `each`. Every entry
-    /// the server sent counts against the total limits, kept or not.
-    async fn read_dir_each(&self, path: &str, mut each: impl FnMut(NameEntry) -> bool) -> Result<(), ClientError> {
+    /// OPENDIR, READDIR until `EOF` or until `each` answers true (stop); "." and ".." never reach `each`. Every entry the
+    /// server sent counts against the total limits, kept or not. Answers the handle, which the caller closes; after an error
+    /// it is closed here.
+    async fn read_dir_each(&self, path: &str, mut each: impl FnMut(NameEntry) -> bool) -> Result<Vec<u8>, ClientError> {
         let mut body = Vec::new();
         put_str(&mut body, path);
         let handle = match self.request(proto::OPENDIR, body).await? {
@@ -401,11 +422,7 @@ impl SftpClient {
             }
         };
         match result {
-            Ok(()) => {
-                // A folder that was read (completely or as far as needed) is the answer even if its close fails.
-                let _ = self.close(&handle).await;
-                Ok(())
-            }
+            Ok(()) => Ok(handle),
             Err(e) => {
                 self.close_nowait(&handle);
                 Err(e)
