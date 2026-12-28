@@ -21,6 +21,8 @@ pub const CRASH_WINDOW: Duration = Duration::from_secs(60);
 pub const CRASH_LIMIT: usize = 3;
 /// At most one automatic `continue` per thread within this time.
 pub const AUTO_CONTINUE_EVERY: Duration = Duration::from_secs(120);
+/// How long after its last turn a chat in front of the user counts as in use without a message.
+pub const KEPT_IN_FRONT: Duration = Duration::from_secs(60 * 60);
 /// The message of the automatic turn after an account change.
 pub const CONTINUE_TEXT: &str = "continue";
 /// "Spawns in the last minute" of `live_counts`.
@@ -62,6 +64,8 @@ pub(crate) struct LiveEntry {
     pub state: LiveState,
     /// Larger is more recently used.
     pub used: u64,
+    /// When the idle sweep last found it in front of the user.
+    pub watched: Option<Instant>,
     /// Asked to stop (cap or idle); no longer counted against the cap.
     pub stopping: bool,
     /// The provider process it runs in, once it started; sessions that share a process have the same one.
@@ -126,8 +130,10 @@ impl LiveSessions {
     /// Records a starting session of `me`.
     pub fn insert(&mut self, me: &ThreadId, provider: ProviderId, project_id: String) {
         let used = self.next_use();
-        self.entries
-            .insert(me.clone(), LiveEntry { provider, project_id, state: LiveState::Starting, used, stopping: false, pid: None });
+        self.entries.insert(
+            me.clone(),
+            LiveEntry { provider, project_id, state: LiveState::Starting, used, watched: None, stopping: false, pid: None },
+        );
     }
 
     /// The state of `me`'s session (`None`: no session). A session that turns idle counts as used now.
@@ -159,15 +165,18 @@ impl LiveSessions {
         }
     }
 
-    /// The sessions idle for at least `idle` at `now` (marked stopping). Those of `seen` are in use as long as a window shows
-    /// them: their time begins when the user leaves them.
-    pub fn idle_due(&mut self, now: Instant, idle: Duration, seen: &HashSet<ThreadId>) -> Vec<ThreadId> {
+    /// The sessions idle for at least `idle` at `now` (marked stopping). One of `watched` is in use while the user has it in
+    /// front of them, though not for longer than [`KEPT_IN_FRONT`]: they may have left the computer.
+    pub fn idle_due(&mut self, now: Instant, idle: Duration, watched: &HashSet<ThreadId>) -> Vec<ThreadId> {
         let mut due = Vec::new();
         for (id, entry) in &mut self.entries {
-            let LiveState::Idle { since } = &mut entry.state else { continue };
-            if seen.contains(id) {
-                *since = now;
-            } else if !entry.stopping && now.saturating_duration_since(*since) >= idle {
+            let LiveState::Idle { since } = entry.state else { continue };
+            if watched.contains(id) && now.saturating_duration_since(since) < KEPT_IN_FRONT {
+                entry.watched = Some(now);
+                continue;
+            }
+            let last = entry.watched.map_or(since, |watched| watched.max(since));
+            if !entry.stopping && now.saturating_duration_since(last) >= idle {
                 entry.stopping = true;
                 due.push(id.clone());
             }
