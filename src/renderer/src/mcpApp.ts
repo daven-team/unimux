@@ -13,6 +13,7 @@ import { notesActions } from './mcpApp/notes';
 import { projectsActions } from './mcpApp/projects';
 import { sshActions } from './mcpApp/ssh';
 import type { GroupHandlers, WindowHandler } from './mcpApp/types';
+import { openForAgent } from './shell/rightPanelStore';
 
 export type { McpAppContext, WindowHandler } from './mcpApp/types';
 
@@ -46,7 +47,7 @@ export async function answerOf(request: McpAppRequest, actions: Readonly<Record<
   const run = Object.hasOwn(actions, key) ? actions[key] : undefined;
   if (!run) return { id: request.id, ok: false, error: `Unknown app action ${key}.` };
   try {
-    const result = await run(request.args ?? {}, { cellId: request.cell, projectId: request.projectId ?? null });
+    const result = await openForAgent(() => run(request.args ?? {}, { cellId: request.cell, projectId: request.projectId ?? null }));
     return { id: request.id, ok: true, result: result ?? null };
   } catch (error) {
     return { id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) };

@@ -147,7 +147,9 @@ export function frameNow(): FrameNow {
   // Both sides of SFTP have no room beside the SSH panel, and one of them is, or was, the list of the same hosts.
   const isSshShown = frame.right > 0 && view.tab === 'ssh' && view.detail === null;
   if (surface === 'sftp' && page === null && isSshShown && workWidth(frame, room) < SFTP_BOTH_SIDES && isPanelAside(useSftpStore.getState())) {
+    // The list on the left, which waited for the panel, takes its place only where both sides fit beside it.
     frame = fit(true, isLeftOpen, false);
+    if (workWidth(frame, room) < SFTP_BOTH_SIDES) frame = fit(true, false, false);
   }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: room - frame.left });
   const next: FrameNow = { ...frame, strip: STRIP, surface, page, work, workKey, view };
@@ -256,6 +258,22 @@ export function hideRight(): void {
     useRightPanel.setState({ hidden: { library } });
     if (library) update((s) => setLibraryOpen(s, false));
   });
+}
+
+/** An agent asked for what comes up now (`openForAgent`), not the user. */
+let isForAgent = false;
+
+/** Something was brought to the front of the work: a panel with no room beside it lies over that, so it goes; beside the work it stays. `then` moves the focus once nothing covers the work. */
+export function revealWork(then?: () => void): void {
+  if (!frameNow().over || (isForAgent && isTypingInRight())) return;
+  hideRight();
+  if (then) requestAnimationFrame(then);
+}
+
+/** Runs what an agent asked the app to show, up to its first await: it never takes away the field the user is typing in. */
+export function openForAgent<T>(open: () => T): T {
+  isForAgent = true;
+  try { return open(); } finally { isForAgent = false; }
 }
 
 /** Undoes `hideRight`. */

@@ -1,15 +1,8 @@
 /** The right panel where there is no room for it beside the chat: it lies over the chat and gives way to it. */
 import { useEffect, useLayoutEffect } from 'react';
-import { frameNow, hideRight, isTypingInRight, setChatOpen } from '../shell/rightPanelStore';
+import { isTypingInRight, revealWork, setChatOpen } from '../shell/rightPanelStore';
 import { useAgentUi, useIsChatInFront } from './agentUi';
 import { focusComposer } from './focusComposer';
-
-/** Puts a panel away that hides the chat, after something was put in the chat; beside the chat it stays. `then` moves the focus once the chat is no longer under it. */
-export function revealChat(then: () => void): void {
-  if (!frameNow().over) return;
-  hideRight();
-  requestAnimationFrame(then);
-}
 
 /** Tells the frame that a chat is open, and makes room for one that was opened, but never takes away the field the user is typing in. */
 export function useChatInFrame(isOpen: boolean): void {
@@ -24,6 +17,6 @@ export function useChatInFrame(isOpen: boolean): void {
   useEffect(() => {
     if (!isChatWanted || !isInFront) return;
     useAgentUi.setState({ isChatWanted: false });
-    if (!isTypingInRight()) revealChat(focusComposer);
+    if (!isTypingInRight()) revealWork(focusComposer);
   }, [isChatWanted, isInFront]);
 }

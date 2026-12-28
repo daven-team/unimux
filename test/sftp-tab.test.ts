@@ -171,6 +171,23 @@ describe('without a connection', () => {
     expect(panel()).toBe(true);
   });
 
+  // 88 px of rail and strip and 228 of the list: both sides need 640 of the rest.
+  it.each([[800, 0, true], [860, 0, true], [955, 0, true], [956, 228, true], [700, 0, false]])('the list of projects does not take the room the SSH panel gave: at %i px it is %i px wide', async (available, left, hasBoth) => {
+    const frames = await load('shell/rightPanelStore');
+    const { toggleSidePanel } = await load('shell/railView');
+    await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, sidebarCollapsed: false, sidebarWidth: 228 } })));
+    frames.useRightPanel.setState({ available, tab: null, hidden: null });
+    await show({ isOpen: false, isFront: false }, 500);
+    await run(() => frames.openRight('ssh'));
+    expect([frames.frameNow().left, frames.frameNow().right > 0]).toEqual([0, true]);
+    await run(() => sftp.openSftp({ picker: true }));
+    const frame = frames.frameNow();
+    expect([frame.left, frame.right, available - 88 - frame.left >= 640]).toEqual([left, 0, hasBoth]);
+    // The user can still call it, and it is back with the work.
+    if (left === 0) await run(toggleSidePanel);
+    expect(frames.frameNow().left).toBeGreaterThan(0);
+  });
+
   it('a host chosen in the SSH panel leaves that panel where it is all the time', async () => {
     const frames = await load('shell/rightPanelStore');
     frames.openRight('ssh');
