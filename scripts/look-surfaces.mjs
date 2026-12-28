@@ -17,7 +17,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
-import { openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
+import { closeRight, openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
 import { TEAM_SHOWN } from './team-tab.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
@@ -349,6 +349,8 @@ function seedFiles(ctx) {
 async function openLookFile(page, ctx, name, selector) {
   seedFiles(ctx);
   await openApp(page);
+  // A panel an earlier surface left open makes the editor narrow, and its buttons go into the menu.
+  await closeRight(page);
   await page.evaluate(`window.__mc.files.openFile('look', ${js(`look-files/${name}`)}).then(() => true)`);
   await waitFor(page, `!!document.querySelector(${js(`${tid('file-editor')} ${selector}`)})`, 20000, `the tab of ${name}`);
   await settle(page);

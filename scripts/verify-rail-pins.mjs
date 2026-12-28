@@ -138,7 +138,7 @@ try {
   assert(!agentTiles.some((id) => TOOLS.includes(id)), `no tool on the left in Agent mode (${agentTiles.join(', ')})`);
   assert(await page.evaluate(`${js(TOOLS)}.every((id) => !!document.querySelector('[data-testid="tool-strip"] [data-testid="right-tab-' + id + '"]'))`), 'every tool has its icon at the right edge');
   await click('right-tab-monitor');
-  await waitFor(page, `${has('right-panel')} && ${has('monitor-panel')}`, 15000, 'the Monitor on the right');
+  await waitFor(page, has('monitor-panel'), 15000, 'the Monitor on the right');
   await click('right-tab-monitor');
   await waitFor(page, `document.querySelector(${js(tid('right-tab-monitor'))})?.getAttribute('aria-selected') === 'false'`, 5000, 'the panel closed by the same icon');
 

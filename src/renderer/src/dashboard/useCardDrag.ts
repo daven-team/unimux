@@ -28,6 +28,7 @@ type Gesture = {
   /** The place of the card when it was grabbed, and the point of the grid it was grabbed at. */
   box: Box;
   grab: Point;
+  pressedY: number;
   /** The pointer now, in the window. */
   at: Point;
   isDragging: boolean;
@@ -54,13 +55,16 @@ function pointIn(grid: HTMLElement, at: Point): Point {
   return { x: at.x - box.left, y: at.y - box.top };
 }
 
-/** Scrolls the page while the pointer is near its upper or lower edge; whether it moved. */
-function scrollNearEdge(grid: HTMLElement, at: Point): boolean {
+/**
+ * Scrolls the page while the pointer is near its upper or lower edge; whether it moved. `from`: where the pointer was pressed. The
+ * corner of the last card is near the edge already, and pulling it sideways must not make it higher.
+ */
+function scrollNearEdge(grid: HTMLElement, at: Point, from: number): boolean {
   let page = grid.parentElement;
   while (page && !(page.scrollHeight > page.clientHeight && /auto|scroll/.test(getComputedStyle(page).overflowY))) page = page.parentElement;
   if (!page) return false;
   const box = page.getBoundingClientRect();
-  const past = at.y < box.top + EDGE_PX ? at.y - box.top - EDGE_PX : Math.max(0, at.y - box.bottom + EDGE_PX);
+  const past = Math.min(0, at.y - Math.min(box.top + EDGE_PX, from)) + Math.max(0, at.y - Math.max(box.bottom - EDGE_PX, from));
   if (!past) return false;
   const before = page.scrollTop;
   page.scrollTop += Math.sign(past) * Math.ceil(Math.min(1, Math.abs(past) / EDGE_PX) * SCROLL_PX);
@@ -157,7 +161,7 @@ export function useCardDrag(cards: readonly Card[], readOnly: boolean, say: (spa
     const g = gesture.current;
     if (!g || !grid.current) return;
     g.frame = 0;
-    const scrolled = scrollNearEdge(grid.current, g.at);
+    const scrolled = scrollNearEdge(grid.current, g.at, g.pressedY);
     follow();
     const glides = performance.now() < glidesUntil.current;
     // Once more after a change: the pointer may be over another card now.
@@ -259,7 +263,7 @@ export function useCardDrag(cards: readonly Card[], readOnly: boolean, say: (spa
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('keydown', onEscape, true);
     gesture.current = {
-      kind: grip ? 'size' : 'move', id, slot, card, pointerId, box: boxOf(slot), grab: pointIn(grid.current, at), at, isDragging: false,
+      kind: grip ? 'size' : 'move', id, slot, card, pointerId, box: boxOf(slot), grab: pointIn(grid.current, at), pressedY: at.y, at, isDragging: false,
       span: cardSpan(stands), order: latest.current.cards.map((one) => one.id), taken: null, frame: 0, stop,
     };
   }, []);

@@ -197,6 +197,9 @@ async function run() {
 
   const rowsShown = () => ev(`${element(card)}.closest('[data-card]').style.gridRow`);
   const revision = () => ev('window.mc.dashboard.get().then((d) => d.revision)');
+  // At the end of the page the drag would leave the window, which scrolls the page.
+  await ev(`window.mc.dashboard.userChange({ kind: 'move', id: ${js(cardId)}, position: 0 }).then(() => true)`);
+  await until(`document.querySelector('[data-card]').contains(${element(card)})`, 'the card at the top', 5000);
   const before = await revision();
   const end = await dragGrip(cardId, 1);
   assert.match(await rowsShown(), /span 2/, 'the slot did not follow the grip');

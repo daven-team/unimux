@@ -412,6 +412,19 @@ describe('resizing and moving a card by hand', () => {
       delete (Element.prototype as { animate?: unknown }).animate;
     }
   });
+  it('scrolls only for a pointer that goes nearer to the edge than where it was pressed', async () => {
+    await open([card('a', text), card('b', text)]);
+    const page = document.querySelector<HTMLElement>('.dash-grid')!.parentElement!;
+    page.style.overflowY = 'auto';
+    Object.defineProperties(page, { scrollHeight: { value: 2000 }, clientHeight: { value: 150 } });
+    page.getBoundingClientRect = () => new DOMRect(0, 0, 1048, 150);
+    await pointer(grip('a'), 'pointerdown', 250, 136);
+    await move(520, 136);
+    expect([page.scrollTop, spanOf('a')]).toEqual([0, [2, 1]]);
+    await move(520, 148);
+    expect(page.scrollTop).toBeGreaterThan(0);
+    await pointer(window, 'pointerup', 520, 148, 0);
+  });
   it('gives the old size back on Escape', async () => {
     await open([card('a', text), card('b', text)]);
     await pointer(grip('a'), 'pointerdown', 250, 136);
