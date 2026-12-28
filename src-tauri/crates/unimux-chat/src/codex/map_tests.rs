@@ -121,9 +121,13 @@ fn turn_end(turn: Value) -> TurnStatus {
 
 #[test]
 fn permission_levels_map_to_policy_and_sandbox() {
-    assert_eq!(policy_for(PermissionLevel::Ask), ("on-request", "read-only"));
-    assert_eq!(policy_for(PermissionLevel::Auto), ("on-request", "workspace-write"));
-    assert_eq!(policy_for(PermissionLevel::Full), ("never", "danger-full-access"));
+    assert_eq!(policy_for(PermissionLevel::Ask, true), ("on-request", "read-only"));
+    assert_eq!(policy_for(PermissionLevel::Auto, true), ("on-request", "workspace-write"));
+    assert_eq!(
+        [PermissionLevel::Ask, PermissionLevel::Auto].map(|level| policy_for(level, false)),
+        [("untrusted", "read-only"); 2]
+    );
+    assert_eq!([true, false].map(|has| policy_for(PermissionLevel::Full, has)), [("never", "danger-full-access"); 2]);
 }
 
 #[test]

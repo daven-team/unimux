@@ -7,6 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -47,6 +48,7 @@ pub struct CodexHost {
     /// The handshake. The callers of [`CodexHost::ready`] share it: one that gives up leaves it to the others.
     ready: Shared<BoxFuture<'static, Result<(), RpcError>>>,
     models: Arc<OnceCell<Vec<ModelInfo>>>,
+    has_sandbox: AtomicBool,
     /// Dropped with the host, which tells its task.
     _alive: oneshot::Sender<()>,
 }
@@ -81,6 +83,7 @@ impl CodexHost {
             child,
             ready,
             models: Arc::default(),
+            has_sandbox: AtomicBool::default(),
             _alive: alive,
         }))
     }
@@ -130,6 +133,21 @@ impl CodexHost {
         let mut routes = self.routes.inner.lock();
         routes.sessions.remove(id);
         routes.parents.retain(|_, parent| parent != id);
+    }
+
+    /// Whether Codex can hold its commands in a sandbox. macOS and Linux always have one; that of Windows has to be set up.
+    ///
+    /// VERIFIED with 0.174.0, without a sign-in: `windowsSandbox/readiness` answers `ready`, `notConfigured` or
+    /// `updateRequired`; not configured, `thread/start` makes `read-only` of `workspace-write`, not when an update is due. A
+    /// server that does not know the call counts as one without.
+    pub(super) async fn has_sandbox(&self) -> bool {
+        if !cfg!(windows) || self.has_sandbox.load(Ordering::Relaxed) {
+            return true;
+        }
+        // Only the good answer is kept: the user may set it up at any time.
+        let is_ready = self.call("windowsSandbox/readiness", Value::Null).await.is_ok_and(|answer| answer["status"] == "ready");
+        self.has_sandbox.store(is_ready, Ordering::Relaxed);
+        is_ready
     }
 
     /// The models of the account; empty when the server does not tell.

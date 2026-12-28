@@ -135,6 +135,10 @@ impl Server {
             }
             "thread/read" => self.read_thread(params)?,
             "model/list" => codex::models(),
+            // CAPTURED with 0.174.0 without a sign-in.
+            "windowsSandbox/readiness" => {
+                json!({ "status": std::env::var(codex::SANDBOX_ENV).unwrap_or_else(|_| "ready".into()) })
+            }
             "account/read" => codex::read_account(self.init.signed_out),
             "account/rateLimits/read" if self.init.signed_out => {
                 return Err(refused("codex account authentication required to read rate limits"));

@@ -311,6 +311,11 @@ impl CodexAdapter {
             match open_thread(&host, spec, tool_timeout_sec, sink).await {
                 Ok((live, started)) => {
                     self.live = Some(live);
+                    // Once for a chat: "Auto" promises work without questions.
+                    if spec.permission == PermissionLevel::Auto && spec.resume.is_none() && !host.has_sandbox().await {
+                        let (level, key) = (NoticeLevel::Info, notices::CODEX_NO_SANDBOX.to_string());
+                        sink.emit(&spec.thread, ThreadEvent::Notice { level, key, params: Default::default() });
+                    }
                     return Ok(started);
                 }
                 // The shared process ended under another thread just now: a new one takes this thread.
@@ -428,7 +433,7 @@ async fn open_thread(
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Live, SessionStarted), RpcError> {
     host.ready().await?;
-    let mut params = open_params(spec, tool_timeout_sec);
+    let mut params = open_params(spec, tool_timeout_sec, spec.permission == PermissionLevel::Full || host.has_sandbox().await);
     let gateway = host.gateway_config(&spec.env);
     set_config(&mut params, &gateway);
     let home = codex_home(spec);
@@ -561,9 +566,11 @@ fn caps() -> AdapterCaps {
 }
 
 /// The params `thread/start`, `thread/resume` and `thread/fork` share.
-fn open_params(spec: &SessionSpec, tool_timeout_sec: u64) -> Value {
-    let (approval_policy, sandbox) = policy_for(spec.permission);
+fn open_params(spec: &SessionSpec, tool_timeout_sec: u64, has_sandbox: bool) -> Value {
+    let (approval_policy, sandbox) = policy_for(spec.permission, has_sandbox);
     let mut params = json!({ "cwd": spec.cwd.to_string_lossy(), "approvalPolicy": approval_policy, "sandbox": sandbox });
+    // Its questions are for the user, whoever answers them in the terminal.
+    params["approvalsReviewer"] = "user".into();
     for (key, value) in [("model", &spec.model), ("developerInstructions", &spec.instructions)] {
         if let Some(value) = value {
             params[key] = value.as_str().into();
@@ -660,6 +667,11 @@ impl ProviderAdapter for CodexAdapter {
         std::mem::take(&mut *self.told.lock())
     }
 
+    /// It asks when a command needs more than its sandbox gives, or has none: that is never ordinary.
+    fn asks_on_purpose(&self) -> bool {
+        true
+    }
+
     fn stop(&mut self) -> BoxFuture<'_, ()> {
         Box::pin(self.leave())
     }
@@ -711,10 +723,11 @@ mod tests {
             "cwd": "/work",
             "approvalPolicy": "on-request",
             "sandbox": "workspace-write",
+            "approvalsReviewer": "user",
             "disableImplicitProjectTrust": true,
             "config": { "projects": { "/work": { "trust_level": "trusted" } } },
         });
-        assert_eq!(open_params(&spec, 600), params);
+        assert_eq!(open_params(&spec, 600, true), params);
     }
 
     #[test]
@@ -724,7 +737,7 @@ mod tests {
         spec.instructions = Some("be brief".into());
         spec.mcp = McpGrant { url: "http://127.0.0.1:5/mcp".into(), token: "tok".into(), servers: Vec::new() };
         spec.extra_roots = vec!["/extra".into()];
-        let params = open_params(&spec, tool_timeout(30));
+        let params = open_params(&spec, tool_timeout(30), true);
         assert_eq!((&params["model"], &params["developerInstructions"]), (&json!("m"), &json!("be brief")));
         let config = json!({
             "projects": { "/work": { "trust_level": "trusted" } },
@@ -748,7 +761,7 @@ mod tests {
             "mcp_servers.gh.env_vars": ["GH_TOKEN"],
             "mcp_servers.gh.enabled": true,
         });
-        assert_eq!(open_params(&spec, 600)["config"], config);
+        assert_eq!(open_params(&spec, 600, true)["config"], config);
     }
 
     #[test]
