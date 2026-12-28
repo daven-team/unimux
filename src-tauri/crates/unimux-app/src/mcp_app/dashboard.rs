@@ -59,7 +59,9 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
                 project_id: project,
                 title: required(&call, "title")?,
                 request: required(&call, "request")?,
-                size: required(&call, "size")?,
+                size: field(&call, "size")?,
+                cols: whole(&call, "cols"),
+                rows: whole(&call, "rows"),
                 body: required(&call, "body")?,
                 position: position(&call),
             };
@@ -72,10 +74,17 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             title: field(&call, "title")?,
             request: field(&call, "request")?,
             size: field(&call, "size")?,
+            cols: whole(&call, "cols"),
+            rows: whole(&call, "rows"),
             body: field(&call, "body")?,
         },
         "move" => Change::Move { id: required(&call, "cardId")?, position: position(&call).ok_or_else(|| missing("position"))? },
-        "resize" => Change::Resize { id: required(&call, "cardId")?, size: required(&call, "size")? },
+        "resize" => Change::Resize {
+            id: required(&call, "cardId")?,
+            size: field(&call, "size")?,
+            cols: whole(&call, "cols"),
+            rows: whole(&call, "rows"),
+        },
         "remove" => Change::Remove { id: required(&call, "cardId")? },
         "setRefresh" => return set_refresh(&bridge, &service, &owner, &call).await,
         "pages" => match arg(&call, "op").unwrap_or_default() {
@@ -386,10 +395,13 @@ fn list(dashboard: &Dashboard, owner: &Owner, project: Option<&str>) -> Value {
 }
 
 fn card_view(card: &Card, own: bool) -> Value {
+    let (cols, rows) = card.span();
     let mut view = json!({
         "id": card.id,
         "title": card.title,
         "size": card.size,
+        "cols": cols,
+        "rows": rows,
         "position": card.position,
         "kind": card.body.kind(),
         "own": own,
@@ -508,7 +520,9 @@ mod tests {
             project_id: project.map(str::to_string),
             title: id.into(),
             request: String::new(),
-            size: CardSize::Small,
+            size: Some(CardSize::Small),
+            cols: None,
+            rows: None,
             body: CardBody::Text { markdown: "private".into() },
             position: None,
         };
@@ -524,7 +538,7 @@ mod tests {
         let list = run(&b, json!({ "action": "list" })).await.unwrap();
         let card = &ctx.dashboard.get().unwrap().snapshot().cards[0];
         assert_eq!((card.owner_kind, card.owner_id.as_str()), (OwnerKind::Cell, "plain"));
-        let want = json!({ "id": id, "title": "Open PRs", "size": "small", "position": 0, "kind": "stat", "own": true,
+        let want = json!({ "id": id, "title": "Open PRs", "size": "small", "cols": 1, "rows": 1, "position": 0, "kind": "stat", "own": true,
             "ownerKind": "cell", "projectId": "p", "updatedAt": card.updated_at, "body": { "kind": "stat", "value": 7 },
             "bodyFrom": "agent" });
         assert_eq!(list, json!({ "cards": [want], "pages": [], "limits": { "cards": 60, "pages": 30 } }));
@@ -546,6 +560,17 @@ mod tests {
         }
         let card = ctx.dashboard.get().unwrap().snapshot().cards[0].clone();
         assert_eq!((card.id, card.size, card.title.as_str(), card.body.kind()), (id.clone(), CardSize::FullTall, "PRs", "text"));
+        // By columns and rows, or only one of them; the list says both.
+        for (args, spans) in
+            [(json!({ "action": "resize", "cols": 3, "rows": 2.0 }), [3, 2]), (json!({ "action": "update", "rows": 1 }), [3, 1])]
+        {
+            assert_eq!(run(&b, change(args)).await.unwrap(), json!({ "ok": true }));
+            let list = run(&b, json!({ "action": "list" })).await.unwrap();
+            let shown = list["cards"].as_array().unwrap().iter().find(|card| card["id"] == json!(id)).unwrap();
+            assert_eq!([&shown["cols"], &shown["rows"]], spans, "{shown}");
+        }
+        assert!(error(run(&b, change(json!({ "action": "resize", "cols": 5 }))).await).contains("Refused (size)"));
+        assert!(error(run(&b, change(json!({ "action": "resize" }))).await).contains("give a size, or cols and rows"));
         run(&b, change(json!({ "action": "remove" }))).await.unwrap();
         assert_eq!(ctx.dashboard.get().unwrap().snapshot().cards.len(), 1);
         ctx.saver.stop();
@@ -644,7 +669,9 @@ mod tests {
             project_id: Some("p".into()),
             title: "Old".into(),
             request: String::new(),
-            size: CardSize::Small,
+            size: Some(CardSize::Small),
+            cols: None,
+            rows: None,
             body: CardBody::Text { markdown: "x".into() },
             position: None,
         };

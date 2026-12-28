@@ -3,10 +3,13 @@
 
 use crate::model::{
     BodyFrom, Card, CardBody, CardSize, Dashboard, Item, LIMITS, LastRefresh, OwnerKind, Page, PageKind, RefreshFailKind,
-    RefreshSpec, check_body, check_id, check_page_content, check_refresh, check_request, check_title, check_whole, renumber,
+    RefreshSpec, SPAN_MAX, check_body, check_id, check_page_content, check_refresh, check_request, check_title, check_whole,
+    renumber, span,
 };
 use serde::ser::SerializeStruct as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+const NO_SIZE: &str = "give a size, or cols and rows";
 
 /// Who makes a change: an agent (a cell, a chat thread or a named agent), the user in the window, or the script runner.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -141,7 +144,10 @@ pub enum Change {
         project_id: Option<String>,
         title: String,
         request: String,
-        size: CardSize,
+        /// With `cols` and `rows`, see [`asked_span`].
+        size: Option<CardSize>,
+        cols: Option<i64>,
+        rows: Option<i64>,
         body: CardBody,
         position: Option<i64>,
     },
@@ -150,6 +156,8 @@ pub enum Change {
         title: Option<String>,
         request: Option<String>,
         size: Option<CardSize>,
+        cols: Option<i64>,
+        rows: Option<i64>,
         body: Option<CardBody>,
     },
     Move {
@@ -158,7 +166,9 @@ pub enum Change {
     },
     Resize {
         id: String,
-        size: CardSize,
+        size: Option<CardSize>,
+        cols: Option<i64>,
+        rows: Option<i64>,
     },
     Remove {
         id: String,
@@ -257,6 +267,20 @@ fn insert_card(cards: &mut Vec<Card>, card: Card, position: i64) {
     renumber(cards);
 }
 
+/// The columns and rows a change asks for: by the name of a size, by `cols` and `rows`, or both (`cols` and `rows` win).
+/// What it leaves out stays as `now` has it, the span of the card, which a new card does not have.
+fn asked_span(size: Option<CardSize>, cols: Option<i64>, rows: Option<i64>, now: Option<(u8, u8)>) -> Result<(u8, u8), Refusal> {
+    let base = size.map(span).or(now);
+    let side = |asked: Option<i64>, kept: Option<u8>, name: &str| match asked {
+        None => kept.ok_or_else(|| Refusal::Size(NO_SIZE.into())),
+        Some(n) => u8::try_from(n)
+            .ok()
+            .filter(|n| (1..=SPAN_MAX).contains(n))
+            .ok_or_else(|| Refusal::Size(format!("{name} must be a whole number from 1 to {SPAN_MAX}"))),
+    };
+    Ok((side(cols, base.map(|b| b.0), "cols")?, side(rows, base.map(|b| b.1), "rows")?))
+}
+
 /// Never touches `snapshot`; an accepted change raises `revision` by 1.
 pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms: i64) -> Result<Dashboard, Refusal> {
     if snapshot.read_only {
@@ -268,14 +292,20 @@ pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms
     let (cards, pages, revision) = (&mut next.cards, &mut next.pages, next.revision);
 
     match change {
-        Change::Add { id, project_id, title, request, size, body, position } => {
-            let card = Card {
-                id: check_new(cards, "card", id, LIMITS.cards)?,
+        Change::Add { id, project_id, title, request, size, cols, rows, body, position } => {
+            let id = check_new(cards, "card", id, LIMITS.cards)?;
+            let title = check_title(title)?;
+            let request = check_request(request)?;
+            let asked = asked_span(*size, *cols, *rows, None)?;
+            let mut card = Card {
+                id,
                 owner_kind: actor.owner_kind,
                 owner_id: actor.owner_id.clone(),
-                title: check_title(title)?,
-                request: check_request(request)?,
-                size: *size,
+                title,
+                request,
+                size: CardSize::Small,
+                cols: None,
+                rows: None,
                 position: 0,
                 body: check_body(body).map(|()| body.clone())?,
                 project_id: check_project(project_id.as_ref())?,
@@ -286,6 +316,7 @@ pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms
                 last_refresh: None,
                 body_from: Some(BodyFrom::Agent),
             };
+            card.set_span(asked);
             let position = position.map_or(Ok(i64::MAX), |position| check_whole(position, "position"))?;
             insert_card(cards, card, position);
         }
@@ -300,7 +331,7 @@ pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms
             cards.remove(index_for(cards, "card", id, actor)?);
             renumber(cards);
         }
-        Change::Update { id, title, request, size, body } => {
+        Change::Update { id, title, request, size, cols, rows, body } => {
             let card = card_for(cards, id, actor, now_ms)?;
             if let Some(title) = title {
                 card.title = check_title(title)?;
@@ -308,16 +339,20 @@ pub fn apply_change(snapshot: &Dashboard, change: &Change, actor: &Actor, now_ms
             if let Some(request) = request {
                 card.request = check_request(request)?;
             }
-            if let Some(size) = size {
-                card.size = *size;
-            }
+            card.set_span(asked_span(*size, *cols, *rows, Some(card.span()))?);
             if let Some(body) = body {
                 check_body(body)?;
                 card.body = body.clone();
                 card.body_from = Some(BodyFrom::Agent);
             }
         }
-        Change::Resize { id, size } => card_for(cards, id, actor, now_ms)?.size = *size,
+        Change::Resize { id, size, cols, rows } => {
+            let card = card_for(cards, id, actor, now_ms)?;
+            if size.is_none() && cols.is_none() && rows.is_none() {
+                return Err(Refusal::Size(NO_SIZE.into()));
+            }
+            card.set_span(asked_span(*size, *cols, *rows, Some(card.span()))?);
+        }
         Change::SetRefresh { id, refresh } => {
             let card = card_for(cards, id, actor, now_ms)?;
             card.last_refresh = None;
@@ -430,7 +465,9 @@ mod tests {
             project_id: Some("p".into()),
             title: "T".into(),
             request: String::new(),
-            size: CardSize::Small,
+            size: Some(CardSize::Small),
+            cols: None,
+            rows: None,
             body,
             position: None,
         }
@@ -457,6 +494,7 @@ mod tests {
     fn a_change_of_the_wrong_shape_does_not_deserialize() {
         for change in [
             json!({ "kind": "resize", "id": "a", "size": "huge" }),
+            json!({ "kind": "resize", "id": "a", "cols": 1.5, "rows": 1 }),
             json!({ "kind": "move", "id": "a", "position": 1.5 }),
             json!({ "kind": "setRefresh", "id": "a" }),
             json!({ "kind": "refreshResult", "id": "a", "at": 1, "result": { "ok": true } }),

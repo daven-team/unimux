@@ -208,6 +208,23 @@ function applyRows({ applyChange, emptyDashboard, DASHBOARD_LIMITS: L }, rng) {
       snapshot = record(snapshot, made, actor, now);
     }
   }
+
+  // Columns and rows (after everything else, so the rows above stay as they are): every span, then parts of one and wrong ones.
+  let sized = one;
+  for (let cols = 1; cols <= 4; cols++) for (let rowsOf = 1; rowsOf <= 4; rowsOf++) sized = record(sized, { kind: 'resize', id: 'a', cols, rows: rowsOf }, user, 3000);
+  sized = record(sized, { kind: 'resize', id: 'a', cols: 3 }, cell, 3100);
+  sized = record(sized, { kind: 'update', id: 'a', rows: 1, title: 'Low' }, cell, 3200);
+  record(sized, { kind: 'update', id: 'a', title: 'Same size' }, cell, 3300);
+  record(sized, { kind: 'move', id: 'a', position: 0 }, user, 3300);
+  record(sized, { kind: 'resize', id: 'a', size: 'large' }, cell, 3300);
+  record(sized, { kind: 'resize', id: 'a', size: 'large', rows: 3 }, cell, 3300);
+  record(sized, { kind: 'resize', id: 'a', size: null, cols: null, rows: 2 }, cell, 3300);
+  record(sized, { kind: 'resize', id: 'a' }, cell, 3300);
+  record(sized, { kind: 'resize', id: 'x' }, cell, 3300);
+  record(sized, { kind: 'resize', id: 'a', cols: 2, rows: 2 }, thread, 3300);
+  for (const bad of [0, 5, -1, 256, 257]) for (const key of ['cols', 'rows']) record(sized, { kind: 'resize', id: 'a', [key]: bad }, user, 3300);
+  for (const asked of [{ cols: 3, rows: 2 }, { cols: 2, rows: 2 }, { size: 'wide', rows: 3 }, { cols: 3 }, {}, { cols: 9, rows: 1 }]) record(one, card('n', { size: undefined, ...asked }), cell, 3400);
+  record(one, card('n', { size: undefined, body: { kind: 'text', markdown: 'x'.repeat(2001) } }), cell, 3400);
   return rows;
 }
 
@@ -252,6 +269,8 @@ function decodeRows({ decodeDashboard }) {
     // Pages.
     file([], [null, page({ kind: 'pdf' }), page({ content: 7 }), page({ rev: -1 }), page({ main: 'yes' }), page({ id: 'p', main: false }), page({ id: 'p', main: true }), page({ id: 'q', main: true, extra: 1 }), page({ id: 'r', main: true, kind: 'html', projectId: 'p1' })]),
     file([], Array.from({ length: 31 }, (_, i) => page({ id: `p${i}`, main: i === 30 }))),
+    // Columns and rows: they win over the name, and wrong ones leave it.
+    file([{ cols: 3, rows: 2 }, { cols: 4, rows: 2 }, { cols: 3.0, rows: 1, size: 'fullTall' }, { cols: 3 }, { rows: 3 }, { cols: 5, rows: 1 }, { cols: 0, rows: 1 }, { cols: 1.5, rows: 2 }, { cols: '3', rows: 2 }, { cols: null, rows: null }, { cols: {}, rows: [2] }].map((more, i) => card({ id: `s${i}`, position: i, ...more }))),
   ].map((raw) => ({ raw, out: decodeDashboard(raw) }));
 }
 

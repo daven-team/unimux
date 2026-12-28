@@ -20,6 +20,10 @@ export const CARD_SPANS: Readonly<Record<CardSize, { cols: 1 | 2 | 4; rows: 1 | 
   full: { cols: 4, rows: 2 },
   fullTall: { cols: 4, rows: 4 },
 };
+/** The most columns and rows of a card. */
+export const CARD_SPAN_MAX = 4;
+/** The columns and rows a card takes, 1 to 4 each. */
+export type CardSpan = { cols: number; rows: number };
 
 /** Character limits count Unicode code points, `pageBytes` counts UTF-8 bytes (the same on the Rust side). */
 export const DASHBOARD_LIMITS = {
@@ -71,7 +75,11 @@ export type Card = {
   title: string;
   /** The user's words that asked for the card. */
   request: string;
+  /** The named size closest to the card: all that a build without `cols` and `rows` knows. */
   size: CardSize;
+  /** The columns and rows (1 to 4), both or none: only when no named size is the same. Read them with `cardSpan`. */
+  cols?: number;
+  rows?: number;
   /** 0-based order, equal to the index in `cards`. */
   position: number;
   body: CardBody;
@@ -109,11 +117,14 @@ export type Refusal = { code: RefusalCode; detail: string };
 
 export type Actor = { ownerKind: OwnerKind; ownerId: string; user: boolean; runner?: boolean };
 
+/** A size by its name, by columns and rows, or both (columns and rows win). What is left out stays as it is. */
+export type AskedSize = { size?: CardSize; cols?: number; rows?: number };
+
 export type Change =
-  | { kind: 'add'; id: string; projectId?: string; title: string; request: string; size: CardSize; body: CardBody; position?: number }
-  | { kind: 'update'; id: string; title?: string; request?: string; size?: CardSize; body?: CardBody }
+  | { kind: 'add'; id: string; projectId?: string; title: string; request: string; body: CardBody; position?: number } & AskedSize
+  | { kind: 'update'; id: string; title?: string; request?: string; body?: CardBody } & AskedSize
   | { kind: 'move'; id: string; position: number }
-  | { kind: 'resize'; id: string; size: CardSize }
+  | { kind: 'resize'; id: string } & AskedSize
   | { kind: 'remove'; id: string }
   | { kind: 'setRefresh'; id: string; refresh: RefreshSpec | null }
   | { kind: 'pauseRefresh'; id: string; paused: boolean }
@@ -130,7 +141,7 @@ export type Change =
 /** What the window may ask for. */
 export type UserChange =
   | { kind: 'move'; id: string; position: number }
-  | { kind: 'resize'; id: string; size: CardSize }
+  | { kind: 'resize'; id: string; cols: number; rows: number }
   | { kind: 'remove'; id: string }
   | { kind: 'pauseRefresh'; id: string; paused: boolean }
   | { kind: 'pageRemove'; id: string };
@@ -235,10 +246,28 @@ export interface DashboardApi {
 
 export const emptyDashboard = (): Dashboard => ({ version: 1, revision: 0, cards: [], pages: [] });
 
+export const cardSpan = (card: Pick<Card, 'size' | 'cols' | 'rows'>): CardSpan =>
+  ({ cols: card.cols ?? CARD_SPANS[card.size].cols, rows: card.rows ?? CARD_SPANS[card.size].rows });
+
+/** The named size with the fewest columns and rows of difference; of two equally close ones the first. */
+export function nearestSize({ cols, rows }: CardSpan): CardSize {
+  const away = (size: CardSize) => Math.abs(CARD_SPANS[size].cols - cols) + Math.abs(CARD_SPANS[size].rows - rows);
+  return CARD_SIZES.reduce((best, size) => (away(size) < away(best) ? size : best));
+}
+
+/** Gives a card its size: the closest name, with the columns and rows beside it when the name does not say them. */
+function setSpan(card: Card, span: CardSpan): void {
+  card.size = nearestSize(span);
+  delete card.cols;
+  delete card.rows;
+  const named = CARD_SPANS[card.size];
+  if (named.cols !== span.cols || named.rows !== span.rows) Object.assign(card, { cols: span.cols, rows: span.rows });
+}
+
 export function userChangeToChange(c: UserChange): Change {
   switch (c.kind) {
     case 'move': return { kind: 'move', id: c.id, position: c.position };
-    case 'resize': return { kind: 'resize', id: c.id, size: c.size };
+    case 'resize': return { kind: 'resize', id: c.id, cols: c.cols, rows: c.rows };
     case 'remove': return { kind: 'remove', id: c.id };
     case 'pauseRefresh': return { kind: 'pauseRefresh', id: c.id, paused: c.paused };
     case 'pageRemove': return { kind: 'pageRemove', id: c.id };
@@ -327,6 +356,19 @@ function titleText(v: unknown): string {
 const scalar = (v: unknown, name: string, max: number): Scalar => (typeof v === 'string' ? text(v, name, max) : finite(v, name));
 const requestText = (v: unknown): string => text(v, 'request', L.request);
 const cardSize = (v: unknown): CardSize => oneOf(v, 'size', CARD_SIZES, 'size');
+const isSpan = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= CARD_SPAN_MAX;
+
+/** The span a change asks for; `now` is the one of the card, which a new card does not have. */
+function askedSpan(change: AskedSize, now?: CardSpan): CardSpan {
+  const base = absent(change.size) ? now : CARD_SPANS[cardSize(change.size)];
+  const side = (key: 'cols' | 'rows'): number => {
+    const v = absent(change[key]) ? base?.[key] : change[key];
+    if (v === undefined) throw new Refused('size', 'give a size, or cols and rows');
+    if (!isSpan(v)) throw new Refused('size', `${key} must be a whole number from 1 to ${CARD_SPAN_MAX}`);
+    return v;
+  };
+  return { cols: side('cols'), rows: side('rows') };
+}
 
 function pageContent(v: unknown): string {
   if (typeof v !== 'string') throw new Refused('content', 'content must be text');
@@ -444,6 +486,8 @@ function decodeCard(v: unknown): Card {
     body: cardBody(raw.body),
     updatedAt: whole(raw.updatedAt, 'updatedAt'),
   };
+  // Anything but two numbers from 1 to 4 leaves the named size.
+  if (isSpan(raw.cols) && isSpan(raw.rows)) setSpan(card, { cols: raw.cols, rows: raw.rows });
   if (!absent(raw.projectId)) card.projectId = idText(raw.projectId, 'projectId');
   if (!absent(raw.refresh)) {
     card.refresh = refreshSpec(raw.refresh);
@@ -553,18 +597,22 @@ function addCard(cards: readonly Card[], change: Extract<Change, { kind: 'add' }
   if (cards.length >= L.cards) throw new Refused('limit', `the dashboard already has ${L.cards} cards`);
   const id = idText(change.id, 'id');
   if (cards.some((card) => card.id === id)) throw new Refused('content', `card ${id} already exists`);
+  const title = titleText(change.title);
+  const request = requestText(change.request);
+  const span = askedSpan(change);
   const card: Card = {
     id,
     ownerKind: actor.ownerKind,
     ownerId: actor.ownerId,
-    title: titleText(change.title),
-    request: requestText(change.request),
-    size: cardSize(change.size),
+    title,
+    request,
+    size: nearestSize(span),
     position: cards.length,
     body: cardBody(change.body),
     updatedAt: nowMs,
     bodyFrom: 'agent',
   };
+  setSpan(card, span);
   if (!absent(change.projectId)) card.projectId = idText(change.projectId, 'projectId');
   return insertAt(cards, card, absent(change.position) ? cards.length : whole(change.position, 'position'));
 }
@@ -581,14 +629,15 @@ function changeCards(cards: readonly Card[], change: Exclude<Change, PageChange>
     case 'update':
       if (!absent(change.title)) card.title = titleText(change.title);
       if (!absent(change.request)) card.request = requestText(change.request);
-      if (!absent(change.size)) card.size = cardSize(change.size);
+      setSpan(card, askedSpan(change, cardSpan(card)));
       if (!absent(change.body)) {
         card.body = cardBody(change.body);
         card.bodyFrom = 'agent';
       }
       break;
     case 'resize':
-      card.size = cardSize(change.size);
+      if (absent(change.size) && absent(change.cols) && absent(change.rows)) throw new Refused('size', 'give a size, or cols and rows');
+      setSpan(card, askedSpan(change, cardSpan(card)));
       break;
     case 'setRefresh':
       delete card.lastRefresh;
