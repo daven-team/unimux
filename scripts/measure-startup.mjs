@@ -43,7 +43,8 @@ function writeStandIns(root) {
     const program = join(dir, `fake-${name}.mjs`);
     writeFileSync(program, [
       `if (process.argv[2] === '--version') setTimeout(() => console.log(${JSON.stringify(version)}), ${versionMs});`,
-      `else { console.log('${name} stand-in'); setInterval(() => {}, 1 << 30); }`,
+      // It ends with what started it: a killed app can leave it behind, and it would disturb the next run.
+      `else { console.log('${name} stand-in'); setInterval(() => { try { process.kill(process.ppid, 0); } catch { process.exit(); } }, 200); }`,
     ].join('\n'));
     if (process.platform === 'win32') writeFileSync(join(dir, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${program}" %*\r\n`);
     else writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${program}" "$@"\n`, { mode: 0o755 });
