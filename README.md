@@ -30,8 +30,8 @@ bar changes between them:
 
 The agents keep running in the background, and every conversation comes back after a restart. Around them are the tools you
 reach for while they work: files and an editor, Git, SSH and SFTP, databases, a library of notes and prompts, and the limits
-and usage of your accounts. Every view has the same frame: what you choose from is on the left, your work is in the middle,
-and what belongs to it opens on the right.
+and usage of your accounts. Every view has the same frame: what you work with (projects or agents) is on the left, your work
+is in the middle, and the tools are icons at the right edge that open beside it.
 
 unimux starts the agent CLIs installed on your computer, with the sign-in they already have. It does not come with a model
 or a subscription of its own.
@@ -183,7 +183,7 @@ the system and keep the computer awake while agents work.
 
 ### SSH and SFTP
 
-- **SSH** in the left rail: saved hosts by group, keys (generate Ed25519, ECDSA, RSA or post-quantum ones, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
+- **SSH** at the right edge: saved hosts by group, keys (generate Ed25519, ECDSA, RSA or post-quantum ones, or import), identities and known hosts. Keys and passwords are encrypted with Windows DPAPI or the macOS Keychain and never reach agents.
 - **Post-quantum key exchange** for cells, SFTP and database tunnels when the server knows it (OpenSSH 9.0 and newer), against traffic recorded today and decrypted later. Point at the server's name in the status bar to see which one a connection uses.
 - **SSH cells in any grid**, or a whole group opened as a grid. A cell connects behind a **connect card** with the steps, the host key and password questions and a log, with **Reconnect** when it fails.
 - **Status bar** under every connected SSH terminal: the server, its processor and memory, and the disk when it runs out of room, with details on hover.
@@ -201,7 +201,7 @@ the system and keep the computer awake while agents work.
     <td align="center"><sub>SFTP: two panes, typed paths, marquee selection, transfers</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH: the hosts by group on the left, with the details of web-1 on the right" /></td>
+    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH: the details of web-1 in the panel on the right, over the list of hosts" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>SSH: hosts, keys, identities and known hosts</sub></td>
@@ -217,7 +217,7 @@ the system and keep the computer awake while agents work.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/git.png" alt="Git on the left with the changed files and the history, and the diff of a file in the middle" /></td>
+    <td width="50%"><img src="docs/screenshots/git.png" alt="Git on the right with the changed files and the history, and the diff of a file in the middle" /></td>
     <td width="50%"><img src="docs/screenshots/git-clone.png" alt="Clone repository dialog with a repository URL and a folder name" /></td>
   </tr>
   <tr>
