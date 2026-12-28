@@ -424,15 +424,26 @@ describe('the tabs, the search and the first agent', () => {
     expect([rows(), q('agent-list').textContent]).toEqual([[], expect.stringContaining('Wszystko przeczytane')]);
   });
 
-  it('has one quiet row for the first agent until there is one of the user', async () => {
-    directory.setCatalogAgents([]);
+  it('has the button of a new agent over what scrolls, in every tab and in a search, and it opens the page at once', async () => {
     await show();
-    expect(rows()).toEqual(['agent-item-builtin-claude', 'list-first-agent']);
-    expect(q('list-first-agent').textContent).toBe('Utwórz pierwszego agenta');
-    expect(q('list-first-agent').querySelector('[data-mood]')!.getAttribute('data-mood')).toBe('asleep');
+    const button = q('list-new-agent');
+    expect([button.tagName, button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['BUTTON', 'Nowy agent', null]);
+    expect(button.compareDocumentPosition(q('agent-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await axeViolations(q('agent-list'))).toEqual([]);
-    await act(async () => directory.setCatalogAgents([agent('tester')]));
-    expect(rows()).toEqual(['agent-item-unimux-tester']);
+    await click(q('list-tab-unread'));
+    await click(q('list-tab-all'));
+    await typeInto(q('agent-search').querySelector('input')!, 'zzz');
+    // The same button in the same place: the focus on it is not lost either.
+    expect([q('list-new-agent') === button, q('agent-list').firstElementChild!.contains(button)]).toEqual([true, true]);
+    await click(button);
+    expect([ui.useAgentUi.getState().newAgentIn, document.querySelector('[role="menu"]')]).toEqual(['p', null]);
+    // A second press goes to where the user types.
+    const name = document.body.appendChild(Object.assign(document.createElement('input')));
+    name.dataset.testid = 'agent-new-name';
+    await click(button);
+    expect(document.activeElement).toBe(name);
+    name.remove();
+    await act(async () => ui.useAgentUi.setState({ newAgentIn: null }));
   });
 
   it('is empty while no agent is ready: the middle asks', async () => {
@@ -446,7 +457,7 @@ describe('the tabs, the search and the first agent', () => {
   it('finds nothing in two words', async () => {
     await show();
     await typeInto(q('agent-search').querySelector('input')!, 'zzz');
-    expect([rows(), q('agent-list').textContent]).toEqual([[], 'Brak wyników']);
+    expect([rows(), q('agent-list').textContent]).toEqual([[], 'Nowy agentBrak wyników']);
   });
 
   it('is named after nothing and empty without a project', async () => {
@@ -463,7 +474,7 @@ describe('the head', () => {
     await act(async () => { ui.useAgentUi.setState({ selectedAgentRef: 'unimux:tester' }); });
     expect([...document.querySelectorAll('[data-testid="list-sub-project"]')].map((el) => el.textContent)).toEqual(['blog']);
   });
-  it('has only a name and the plus, whatever project is open', async () => {
+  it('has only a name and the button of a new chat, whatever project is open', async () => {
     await show();
     expect([mounted!.container.textContent!.startsWith('Agenci'), q('list-project')]).toEqual([true, null]);
   });
@@ -478,7 +489,7 @@ describe('the head', () => {
     const open = async () => { await click(q('list-new')); await settle(); };
     await open();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')].map((el) => el.dataset.testid);
-    expect([items[0], items.at(-3), items.slice(-2)]).toEqual(['list-new-chat-unimux-recenzent', 'list-new-chat-builtin-codex', ['list-new-agent', 'list-new-group']]);
+    expect([items[0], items.at(-2), items.at(-1)]).toEqual(['list-new-chat-unimux-recenzent', 'list-new-chat-builtin-codex', 'list-new-group']);
     expect(q('list-new-chat-builtin-codex').textContent).toContain('Zaloguj się');
     expect(await axeViolations(document.querySelector('[role="menu"]')!)).toEqual([]);
     await click(q('list-new-chat-unimux-autor'));
@@ -487,6 +498,18 @@ describe('the head', () => {
     await click(q('list-new-group'));
     expect(q('list-new-group-unimux-autor').textContent).toBe('autor');
     await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
+  });
+
+  it('says that there is no agent to talk to, and leads to the providers', async () => {
+    directory.setProviderViews([]);
+    directory.setCatalogAgents([]);
+    await show();
+    await click(q('list-new'));
+    await settle();
+    expect(document.querySelector('[role="menu"]')!.textContent).toBe('Brak agentówDostawcy');
+    await click(q('list-new-providers'));
+    expect(store.getUi()).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers' } });
+    await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false, settingsSection: null }));
   });
 
   it('has the agents in the menu also when it is opened before anybody read the providers', async () => {
@@ -505,7 +528,7 @@ describe('the head', () => {
     await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   });
 
-  it('does what the dock asks for: a chat with an agent, also in another project, or the menu of the plus', async () => {
+  it('does what the dock asks for: a chat with an agent, also in another project, or the menu of a new chat', async () => {
     const { openNotice } = await load('openNotice');
     await show();
     await act(async () => { store.setUi({ railView: 'schedule' }); openNotice({ kind: 'newChat', agentRef: 'unimux:autor', projectId: 'q' }); });
@@ -514,12 +537,12 @@ describe('the head', () => {
     expect([store.getUi().railView, store.getS().settings.appMode]).toEqual([null, 'agent']);
     await act(async () => { store.update((s: any) => ({ ...s, sidebarCollapsed: true })); openNotice({ kind: 'newChat' }); });
     await settle();
-    expect([store.getS().sidebarCollapsed, q('list-new-agent') !== null]).toEqual([false, true]);
+    expect([store.getS().sidebarCollapsed, q('list-new-group') !== null]).toEqual([false, true]);
     // Once: closed, it stays closed.
     await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
     await act(async () => store.update((s: any) => ({ ...s, activeProjectId: 'p' })));
     await settle();
-    expect(q('list-new-agent')).toBeNull();
+    expect(q('list-new-group')).toBeNull();
     await act(async () => openNotice({ kind: 'settings', row: 'dock' }));
     expect(store.getUi()).toMatchObject({ settingsActive: true });
     await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false }));

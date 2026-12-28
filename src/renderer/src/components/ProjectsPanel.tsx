@@ -25,6 +25,7 @@ import { PanelList } from '../ui/Panel';
 import type { MenuItem } from '../ui/types';
 import { dropZone, scrollDragList, type DropZone } from './listDrag';
 import { StatusBadges } from './StatusBadges';
+import { MakeButton } from './MakeButton';
 import type { PanelProps } from '../panelRegistry';
 import { ProjectIconView } from './ProjectIcon';
 import { createPrompt, showLibrary } from '../library/libraryUi';
@@ -53,7 +54,7 @@ export async function addDroppedFolders(files: File[], folderId: string | null, 
   if (dirs.length < paths.length) toast(tr('Pominięto pliki ({count}): projektem może być tylko folder.', { count: paths.length - dirs.length }), dirs.length ? undefined : 'error');
 }
 
-/** 1.2.5: the Projects panel header's icons (add a project, a new folder, fold or unfold every folder), like Cursor's Explorer. */
+/** 1.2.5: the Projects panel header's icons (a new folder, fold or unfold every folder), like Cursor's Explorer. */
 export function ProjectsPanelActions() {
   const { tr } = useI18n();
   const folders = useStore((st) => st.s.projectFolders);
@@ -61,7 +62,6 @@ export function ProjectsPanelActions() {
   const toggleLabel = anyOpen ? tr('Zwiń wszystkie foldery') : tr('Rozwiń wszystkie foldery');
   return (
     <div className="projects-head-actions">
-      <IconButton testId="project-add" icon="plus" size="sm" label={tr('Otwórz folder')} onClick={() => void createProject()} />
       <IconButton icon="folder-plus" size="sm" label={titleWithShortcut(tr('Nowy folder'), 'folder.new')} onClick={() => void createProjectFolder()} />
       {!!folders?.length && (
         <IconButton icon={anyOpen ? 'collapse-all' : 'expand-all'} size="sm" label={toggleLabel} onClick={() => update((st) => setFoldersCollapsed(st, anyOpen))} />
@@ -182,7 +182,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     e.preventDefault();
     // 1.2.5: Cursor-like menus here: no title row, no icons, shortcuts at the right.
     openMenu(e.clientX, e.clientY, [
-      { id: 'add-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },
+      { id: 'add-project', label: tr('Nowy projekt') + '…', onSelect: () => void createProject() },
       { id: 'new-folder', label: tr("Nowy folder") + '…', shortcut: shortcutText('folder.new') || undefined, onSelect: () => void createProjectFolder() },
       ...(project ? [
         { id: 'new-grid', label: tr("Nowa siatka") + '…', shortcut: shortcutText('grid.new') || undefined, onSelect: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) },
@@ -295,7 +295,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     e.stopPropagation();
     openMenu(e.clientX, e.clientY, [
       { id: 'fold', label: folder.collapsed ? tr("Rozwiń folder") : tr("Zwiń folder"), onSelect: () => update((st) => updateFolder(st, folder.id, { collapsed: !folder.collapsed })) },
-      { id: 'add-project', label: tr('Otwórz folder') + '…', onSelect: async () => {
+      { id: 'add-project', label: tr('Nowy projekt') + '…', onSelect: async () => {
         const path = await window.mc.pickFolder();
         if (!path) return;
         const id = addProjectFolder(path);
@@ -375,6 +375,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
 
   return (
     <div className={cx('sidebar-content', osOver === '' && 'is-os-over')} onContextMenu={backgroundMenu}>
+      <MakeButton label={tr('Nowy projekt')} title={tr('Wybierz folder, w którym mają pracować agenci')} testId="project-add" onClick={() => void createProject()} />
       <div className="projects-scroll" data-panel-scroll="" {...stillProps}
         onDragOver={(e) => {
           if (osDrag(e)) {
@@ -413,7 +414,6 @@ export function ProjectsPanel({ resize }: PanelProps) {
             {tree.map((item) => item.kind === 'project' ? renderProject(item.project, null) : renderFolder(item))}
           </PanelList>
         )}
-        {/* 1.2.5: adding lives in the panel header (+, new folder) and in dragging folders in from the file manager. */}
         {projects.length > 0 && <div className={cx('projects-drop-space', over?.id === null && 'is-drop-end')} aria-hidden="true" />}
       </div>
       {osOver !== null && <div className="projects-os-drop" aria-hidden="true">{osOver ? tr('Upuść, aby dodać do folderu') : tr('Upuść folder, aby dodać go jako projekt')}</div>}

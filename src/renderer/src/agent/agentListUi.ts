@@ -1,4 +1,4 @@
-/** What the list is asked for from elsewhere: by the plus over it and by a group that was just made. */
+/** What the list is asked for from elsewhere: by the button over it and by a group that was just made. */
 import { create } from 'zustand';
 
 export interface AgentListUi {

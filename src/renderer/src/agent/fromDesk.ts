@@ -1,7 +1,6 @@
 /** What the small chat on the desktop has no room for opens here, with the text that was not sent there. */
 import type { DeskHandover, DeskUnsent } from '../../../shared/desk';
 import { switchProject } from '../actions';
-import { openAgentEditor } from '../catalog/agentEditorHost';
 import { showRunThread } from '../routines/routineActions';
 import { chooseAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
@@ -12,7 +11,7 @@ import { composerField } from './composerField';
 import './mainHost';
 import { followLocalLink } from './markdownClick';
 import { putDrafts } from './questionDraft';
-import { askNewGroup } from './wantedNewChat';
+import { askNewAgent, askNewGroup } from './wantedNewChat';
 
 /** An empty chat, in the project it was begun for. */
 function showDraft(agentRef: string, projectId: string): void {
@@ -44,11 +43,7 @@ export async function openOne(what: DeskHandover): Promise<void> {
     // It unfolds in the list; the chat stays the one the user was in.
     case 'chats': return useAgentUi.setState({ selectedAgentRef: what.agentRef });
     case 'newGroup': return askNewGroup();
-    case 'newAgent': {
-      const { activeProjectId } = getS();
-      chooseAppMode('agent');
-      if (activeProjectId !== null) openAgentEditor({ projectId: activeProjectId });
-    }
+    case 'newAgent': return askNewAgent();
   }
 }
 

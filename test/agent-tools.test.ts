@@ -138,7 +138,7 @@ describe('the menus of the title bar', () => {
 
   it('the logo has the app, File the files, View the panels', () => {
     expect(ids('app')).toEqual(['news', 'check-updates', 'settings', '|', 'quit']);
-    expect(ids('file')).toEqual(['new-chat', '|', 'new-file', 'open-file', 'new-project', '|', 'save', 'save-as', 'close-tab']);
+    expect(ids('file')).toEqual(['new-chat', 'new-agent', '|', 'new-file', 'open-file', 'new-project', '|', 'save', 'save-as', 'close-tab']);
     expect(ids('edit').slice(-2)).toEqual(['find', 'conversations']);
     expect(ids('view').filter((id: string) => /^(sidebar|right|tool|library|team|zoom|full|max)/.test(id))).toEqual([
       'sidebar', 'right-panel', 'tool-files', 'tool-git', 'tool-db', 'tool-ssh', 'tool-monitor', 'library', 'zoom-in', 'zoom-out', 'zoom-reset', 'fullscreen',

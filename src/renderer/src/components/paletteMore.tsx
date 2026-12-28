@@ -15,6 +15,7 @@ import { focusComposer } from '../agent/focusComposer';
 import { hasUnimuxTools } from '../agent/headerLogic';
 import { shownTitle } from '../agent/machineLine';
 import { getThread, initThreadIndex, listThreads } from '../agent/threadIndex';
+import { askNewAgent } from '../agent/wantedNewChat';
 import { catalogAgents } from '../catalog/agentFeed';
 import { featureFlags, featureOn } from '../features';
 import { openSettings } from '../settings/openSettings';
@@ -115,6 +116,10 @@ function newThreadEntries(agents: readonly AgentSummary[], projectId: string | n
   }));
 }
 
+/** The page of a new agent: one of the added rows, so that a word it shares with an action still finds the action first. */
+const newAgentEntries = (projectId: string | null, tr: Translate): PaletteEntry[] =>
+  (projectId !== null && featureOn('agentMode') ? [{ kind: tr('Akcja'), title: tr('Nowy agent'), icon: 'agent', run: askNewAgent }] : []);
+
 /** What the agent of the chat on the screen can make of it. The words go into the composer, never over what the user began there. */
 function requestEntries(tr: Translate): PaletteEntry[] {
   if (getAppMode() !== 'agent') return [];
@@ -160,6 +165,7 @@ export function moreRows(threads: PaletteEntry[], { agents }: PaletteSources, se
   return [
     { rows: threads, limit: MAX_THREADS },
     { rows: requestEntries(tr), limit: REQUESTS.length },
+    { rows: newAgentEntries(projectId, tr), limit: 1 },
     { rows: newThreadEntries(agents, projectId, tr), limit: MAX_AGENTS },
     { rows: settings, limit: MAX_SETTINGS },
   ];

@@ -1,4 +1,4 @@
-/** Whom a new chat can be with, as the plus of the list and that of the dock say it. */
+/** Whom a new chat can be with, as the list and the plus of the dock say it. */
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderView } from '../../../shared/providers';
 import type { AgentSummary } from './agentDirectory';

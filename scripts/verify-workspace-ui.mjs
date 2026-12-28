@@ -43,8 +43,8 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   assert.ok(await evaluate(`!document.querySelector(${js(tid('brand'))}).textContent.includes(${js(version)})`), 'the brand shows no version');
   assert.equal(await evaluate(`window.mc.getUpdate().then((update) => update.currentVersion)`), version, 'running version');
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tidStart('project-item-'))})].every(row => !/[\\\\/]/.test(row.textContent))`), 'projects show names without path rows');
-  // 1.2.4 moved "Add project" from below the list into the panel header.
-  assert.ok(await evaluate(`!!document.querySelector(${js(`${tid('side-panel-projects')} ${tid('project-add')}`)})`), 'add project is in the projects panel header');
+  // The button of a new project stands over the list.
+  assert.ok(await evaluate(`!!document.querySelector(${js(`${tid('side-panel-projects')} ${tid('project-add')}`)})`), 'the button of a new project is in the projects panel');
   // 1.3.0: the Library column (notes and prompts) replaced the Snippets panel; its search says when nothing matches.
   const SEARCH_INPUT = `${tid('library-search')} input`;
   const LIB_CARDS = `${tid('library-list')} ${tidStart('library-card-')}`;

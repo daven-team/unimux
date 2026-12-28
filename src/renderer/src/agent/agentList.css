@@ -6,7 +6,6 @@
 .ui-panel-list.agent-list__rows { flex: none; overflow: visible; }
 .agent-list .agent-list__rename { width: 100%; }
 .agent-list__reading { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-3) var(--space-5); }
-.list-row.is-quiet .ui-item-title { color: var(--text-secondary); font-weight: var(--weight-regular); }
 
 /* A row with what stands under it. The one that is dragged fades, and a line or a frame says where it goes, as in the list of projects. */
 .list-block, .list-group { position: relative; display: flex; flex: none; flex-direction: column; gap: var(--space-1); min-width: 0; }

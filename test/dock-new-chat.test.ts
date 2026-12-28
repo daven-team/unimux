@@ -67,13 +67,13 @@ const places: [string, () => void][] = [
   ['the terminals', () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } }))],
 ];
 for (const [name, leave] of places) {
-  it(`opens its menu at the plus of the list of agents with ${name}`, async () => {
+  it(`opens its menu over the list of agents with ${name}`, async () => {
     leave();
     await show();
-    expect(q('list-new-agent')).toBeNull();
+    expect(q('list-new-providers')).toBeNull();
     await act(async () => openNotice({ kind: 'newChat' }));
-    for (let i = 0; i < 100 && !q('list-new-agent'); i++) await settle();
-    expect(q('list-new-agent')).not.toBeNull();
+    for (let i = 0; i < 100 && !q('list-new-providers'); i++) await settle();
+    expect(q('list-new-providers')).not.toBeNull();
     expect([q('list-new')!.closest('[inert]'), store.getUi().settingsActive, q('side-panel-agents') !== null]).toEqual([null, false, true]);
   });
 }
@@ -84,7 +84,7 @@ it('forgets the menu when no list takes it, so none opens by itself later', asyn
   vi.advanceTimersByTime(5000);
   vi.useRealTimers();
   await show();
-  expect(q('list-new-agent')).toBeNull();
+  expect(q('list-new-providers')).toBeNull();
 });
 
 it('opens a chat with an agent of a project in that project, and none when the project is gone', async () => {

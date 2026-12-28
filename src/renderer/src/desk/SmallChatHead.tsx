@@ -81,7 +81,7 @@ export function SmallChatHead({ agent, title: name, thread, projectId }: SmallCh
     const openAll = (): void => { const key = shownKey(); if (key !== null) void toMain({ kind: 'chats', agentRef, at: placeOf(key) }, key); };
     const chats = lastChats(agentRef, thread?.id ?? null);
     return [
-      { id: 'new', label: tr('Nowy czat'), icon: 'plus', testId: 'small-chat-new', onSelect: () => show({ kind: 'newChat', agentRef, ...(projectId !== null && { projectId }) }) },
+      { id: 'new', label: tr('Nowy czat'), icon: 'compose', testId: 'small-chat-new', onSelect: () => show({ kind: 'newChat', agentRef, ...(projectId !== null && { projectId }) }) },
       ...(chats.length > 0 ? [{ separator: true } as const] : []),
       ...chats.map((chat): MenuItem => {
         const mark = markOfChat(chat);

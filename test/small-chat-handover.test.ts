@@ -74,6 +74,12 @@ it('shows the chats of an agent beside the one the user was in, with its text, a
   await mounted.unmount();
 });
 
+it('opens the page of a new agent, the same as the button over the list', async () => {
+  await take({ kind: 'newAgent' });
+  await vi.waitFor(() => expect(ui.getState().newAgentIn).toBe(store.getS().activeProjectId));
+  ui.setState({ newAgentIn: null });
+});
+
 it('sends what was sent there, but nothing that would take along what was begun here', async () => {
   await take({ kind: 'draft', agentRef: 'builtin:codex', projectId: 'p1', unsent: { ...unsent, goes: true } });
   expect(content.contentOf('draft:builtin:codex:p1')).toMatchObject({ text: 'nie wysłane', goes: true });

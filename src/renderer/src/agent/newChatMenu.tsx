@@ -1,8 +1,7 @@
-/** The menus of the plus over the list: whom to start a chat with, then a new agent and a new group; and whom a group begins with. */
+/** The menus of the button over the list: whom to start a chat with, then a new group; and whom a group begins with. */
 import { agentLabel } from '../../../shared/agentNames';
 import { newChatRows } from '../../../shared/chatList';
 import { providerSignInMethods, type ProviderView } from '../../../shared/providers';
-import { openNewAgent } from '../catalog/newAgentStore';
 import { tr } from '../i18n';
 import { startProviderSignIn } from '../providers/signIn';
 import { openSettings } from '../settings/openSettings';
@@ -68,22 +67,23 @@ export function openNewGroupMenu(button: HTMLElement, confirm: Confirm): void {
   openMenuAt(button, [{ header: tr('Nowa grupa') }, ...groupItems(confirm)]);
 }
 
-/** Opens it under the plus. */
-export async function openNewChatMenu(button: HTMLElement, projectId: string, confirm: Confirm): Promise<void> {
+/** Opens it under the button. */
+export async function openNewChatMenu(button: HTMLElement, confirm: Confirm): Promise<void> {
   const isFirst = useDirectory.getState().builtin === null;
   const views = await readProviders(isFirst ? FIRST_WAIT_MS : PROVIDERS_WAIT_MS);
   if (views.length > 0 && useDirectory.getState().builtin === null) setProviderViews(views);
   const agents = listAgents();
   const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }));
+  if (rows.length === 0) {
+    openMenuAt(button, [{ header: tr('Brak agentów') }, { id: 'providers', label: tr('Dostawcy'), icon: 'settings', testId: 'list-new-providers', onSelect: () => openSettings('providers') }]);
+    return;
+  }
   const groups = groupItems(confirm);
   openMenuAt(button, [
-    ...(rows.length > 0 ? [
-      { header: tr('Nowy czat z') },
-      ...rows.map((agent) => agentItem(agent, agents, button)),
-      ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
-      { separator: true } as const,
-    ] : []),
-    { id: 'agent', label: tr('Nowy agent'), icon: 'agent', testId: 'list-new-agent', onSelect: () => openNewAgent(projectId) },
+    { header: tr('Nowy czat z') },
+    ...rows.map((agent) => agentItem(agent, agents, button)),
+    ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
+    { separator: true },
     { id: 'group', label: tr('Nowa grupa'), icon: 'users', testId: 'list-new-group', disabled: groups.length === 0, submenu: groups },
   ]);
 }

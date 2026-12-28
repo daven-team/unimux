@@ -1,7 +1,7 @@
 // Real-app check of the agent definitions (1.3.0, AD-1.4, AD-1.5) on the `check` build with Agent mode switched on: a scratch data
 // dir and home, and one project in a folder with a space and Polish letters; the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
-//   1. a copy of the built-in Claude agent gets a file of its own; "+", "New agent" shows it in the list while it is made, writes
+//   1. a copy of the built-in Claude agent gets a file of its own; "New agent" over the list shows it there while it is made, writes
 //      <data>/agents/reviewer.md from a name and a sentence, without a model, and opens its empty chat with the focus in the field;
 //   2. the menu of its editor copies it to the two Claude folders after the note;
 //   3. a file changed on disk while the editor holds changes is not overwritten: the conflict note, "Reload" shows the file,
@@ -153,7 +153,6 @@ try {
   await click('agent-editor-save');
   await closed();
   assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
-  await click('list-new');
   await click('list-new-agent');
   await click('face-owl');
   await until(`${isShown('agent-new-name')} && document.querySelector(${js(tid('agent-new-name'))}).placeholder === 'Owl'`, 'the name of the face in the empty field');

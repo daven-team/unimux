@@ -13,7 +13,7 @@ import { canSaveAs, isFileDirty, openExternalFile, saveFile, saveFileAs, useFile
 import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
-import { askNewChat } from './agent/wantedNewChat';
+import { askNewAgent, askNewChat } from './agent/wantedNewChat';
 import { askUpdateLook } from './components/UpdateBadge';
 import { openSidebarPanel, panelContext } from './panelActions';
 import { SIDEBAR_PANELS } from './panelRegistry';
@@ -181,7 +181,7 @@ function fileMenu(): MenuItem[] {
   const doc = frontDocument();
   const textTab = !!doc && canSaveAs(doc) && !doc.saving;
   return [
-    ...(isAgentMode ? [{ id: 'new-chat', label: tr('Nowy czat'), onSelect: () => askNewChat() }, { separator: true as const }] : []),
+    ...(isAgentMode ? [{ id: 'new-chat', label: tr('Nowy czat'), onSelect: () => askNewChat() }, { id: 'new-agent', label: tr('Nowy agent'), disabled: getS().activeProjectId === null, onSelect: askNewAgent }, { separator: true as const }] : []),
     { id: 'new-file', label: tr('Nowy plik tekstowy'), shortcut: hint('file.new'), onSelect: () => runShortcut('file.new') },
     { id: 'open-file', label: tr('Otwórz plik') + '…', onSelect: () => void openFileFromDialog() },
     { id: 'new-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },

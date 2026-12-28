@@ -616,12 +616,12 @@
 {"language":"es","key":"Na początek","params":{},"out":"Para empezar"}
 {"language":"fr","key":"Na początek","params":{},"out":"Pour commencer"}
 {"language":"pt","key":"Na początek","params":{},"out":"Para começar"}
-{"language":"en","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Choose the folder your agents will work in"}
-{"language":"pl","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Wybierz folder, w którym mają pracować agenci"}
-{"language":"de","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Wähle den Ordner, in dem deine Agenten arbeiten sollen"}
-{"language":"es","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Elige la carpeta en la que trabajarán tus agentes"}
-{"language":"fr","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Choisissez le dossier dans lequel vos agents travailleront"}
-{"language":"pt","key":"Wybierz folder, w którym mają pracować agenci","params":{},"out":"Escolha a pasta em que os seus agentes vão trabalhar"}
+{"language":"en","key":"Otwórz folder","params":{},"out":"Open folder"}
+{"language":"pl","key":"Otwórz folder","params":{},"out":"Otwórz folder"}
+{"language":"de","key":"Otwórz folder","params":{},"out":"Ordner öffnen"}
+{"language":"es","key":"Otwórz folder","params":{},"out":"Abrir carpeta"}
+{"language":"fr","key":"Otwórz folder","params":{},"out":"Ouvrir un dossier"}
+{"language":"pt","key":"Otwórz folder","params":{},"out":"Abrir pasta"}
 {"language":"en","key":"Wszystkie hosty…","params":{},"out":"All hosts…"}
 {"language":"pl","key":"Wszystkie hosty…","params":{},"out":"Wszystkie hosty…"}
 {"language":"de","key":"Wszystkie hosty…","params":{},"out":"Alle Hosts…"}
@@ -790,12 +790,12 @@
 {"language":"es","key":"Wczytaj okno ponownie","params":{},"out":"Recargar ventana"}
 {"language":"fr","key":"Wczytaj okno ponownie","params":{},"out":"Recharger la fenêtre"}
 {"language":"pt","key":"Wczytaj okno ponownie","params":{},"out":"Recarregar janela"}
-{"language":"en","key":"Coś innego","params":{},"out":"Something else"}
-{"language":"pl","key":"Coś innego","params":{},"out":"Coś innego"}
-{"language":"de","key":"Coś innego","params":{},"out":"Etwas anderes"}
-{"language":"es","key":"Coś innego","params":{},"out":"Otra cosa"}
-{"language":"fr","key":"Coś innego","params":{},"out":"Autre chose"}
-{"language":"pt","key":"Coś innego","params":{},"out":"Outra coisa"}
+{"language":"en","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"You have no skills or prompts yet"}
+{"language":"pl","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"Nie masz jeszcze umiejętności ani promptów"}
+{"language":"de","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"Du hast noch keine Skills oder Prompts"}
+{"language":"es","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"Aún no tienes habilidades ni prompts"}
+{"language":"fr","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"Vous n'avez pas encore de compétences ni de prompts"}
+{"language":"pt","key":"Nie masz jeszcze umiejętności ani promptów","params":{},"out":"Ainda não tem habilidades nem prompts"}
 {"language":"en","key":"{name}: brak połączenia z serwerem OpenAI. Ponowna próba {retry}.","params":{"name":"v133","retry":"v133"},"out":"v133: cannot reach the OpenAI server. Trying again v133."}
 {"language":"pl","key":"{name}: brak połączenia z serwerem OpenAI. Ponowna próba {retry}.","params":{"name":"v133","retry":"v133"},"out":"v133: brak połączenia z serwerem OpenAI. Ponowna próba v133."}
 {"language":"de","key":"{name}: brak połączenia z serwerem OpenAI. Ponowna próba {retry}.","params":{"name":"v133","retry":"v133"},"out":"v133: Keine Verbindung zum OpenAI-Server. Neuer Versuch v133."}
@@ -1402,12 +1402,12 @@
 {"language":"es","key":"zmiana pliku","params":{},"out":"un cambio de archivo"}
 {"language":"fr","key":"zmiana pliku","params":{},"out":"une modification de fichier"}
 {"language":"pt","key":"zmiana pliku","params":{},"out":"uma alteração de ficheiro"}
-{"language":"en","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Waiting messages: v234"}
-{"language":"pl","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Czekające wiadomości: v234"}
-{"language":"de","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Wartende Nachrichten: v234"}
-{"language":"es","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Mensajes en espera: v234"}
-{"language":"fr","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Messages en attente : v234"}
-{"language":"pt","key":"Czekające wiadomości: {count}","params":{"count":"v234"},"out":"Mensagens em espera: v234"}
+{"language":"en","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Denied: v234"}
+{"language":"pl","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Odmówiono: v234"}
+{"language":"de","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Abgelehnt: v234"}
+{"language":"es","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Denegado: v234"}
+{"language":"fr","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Refusé : v234"}
+{"language":"pt","key":"Odmówiono: {text}","params":{"text":"v234"},"out":"Recusado: v234"}
 {"language":"en","key":"Na wszystkich kontach kończy się limit. Przełączono na {to}, tam zostało najwięcej: {room}%.","params":{"to":"v235","room":"v235"},"out":"Every account is close to its limit. Switched to v235, which has the most left: v235%."}
 {"language":"pl","key":"Na wszystkich kontach kończy się limit. Przełączono na {to}, tam zostało najwięcej: {room}%.","params":{"to":"v235","room":"v235"},"out":"Na wszystkich kontach kończy się limit. Przełączono na v235, tam zostało najwięcej: v235%."}
 {"language":"de","key":"Na wszystkich kontach kończy się limit. Przełączono na {to}, tam zostało najwięcej: {room}%.","params":{"to":"v235","room":"v235"},"out":"Alle Konten sind kurz vor dem Limit. Zu v235 gewechselt, dort ist am meisten übrig: v235 %."}
@@ -1684,12 +1684,12 @@
 {"language":"es","key":"Prompt bez nazwy","params":{},"out":"Prompt sin nombre"}
 {"language":"fr","key":"Prompt bez nazwy","params":{},"out":"Prompt sans nom"}
 {"language":"pt","key":"Prompt bez nazwy","params":{},"out":"Prompt sem nome"}
-{"language":"en","key":"Ukryj kroki","params":{},"out":"Hide steps"}
-{"language":"pl","key":"Ukryj kroki","params":{},"out":"Ukryj kroki"}
-{"language":"de","key":"Ukryj kroki","params":{},"out":"Schritte ausblenden"}
-{"language":"es","key":"Ukryj kroki","params":{},"out":"Ocultar pasos"}
-{"language":"fr","key":"Ukryj kroki","params":{},"out":"Masquer les étapes"}
-{"language":"pt","key":"Ukryj kroki","params":{},"out":"Ocultar passos"}
+{"language":"en","key":"Pokaż kroki","params":{},"out":"Show steps"}
+{"language":"pl","key":"Pokaż kroki","params":{},"out":"Pokaż kroki"}
+{"language":"de","key":"Pokaż kroki","params":{},"out":"Schritte anzeigen"}
+{"language":"es","key":"Pokaż kroki","params":{},"out":"Mostrar pasos"}
+{"language":"fr","key":"Pokaż kroki","params":{},"out":"Afficher les étapes"}
+{"language":"pt","key":"Pokaż kroki","params":{},"out":"Mostrar passos"}
 {"language":"en","key":"Wymiana kluczy: post-kwantowa ({name})","params":{"name":"v282"},"out":"Key exchange: post-quantum (v282)"}
 {"language":"pl","key":"Wymiana kluczy: post-kwantowa ({name})","params":{"name":"v282"},"out":"Wymiana kluczy: post-kwantowa (v282)"}
 {"language":"de","key":"Wymiana kluczy: post-kwantowa ({name})","params":{"name":"v282"},"out":"Schlüsselaustausch: post-quanten (v282)"}

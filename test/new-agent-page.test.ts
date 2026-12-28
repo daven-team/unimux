@@ -419,11 +419,9 @@ describe('the page of a new agent', () => {
     await settle(() => expect(save).toHaveBeenCalledOnce());
   });
 
-  it('starts from the menu of the list and from the row for the first agent', async () => {
-    await settle(() => expect(q('list-first-agent')).not.toBeNull());
-    await click('list-first-agent');
-    await settle(() => expect(q('agent-new-name')).not.toBeNull());
-    expect(q('list-first-agent')).toBeNull();
+  it('starts from the button over the list, ready to be typed in', async () => {
+    await click('list-new-agent');
+    await settle(() => expect(document.activeElement).toBe(q('agent-new-name')));
   });
 
   it('keeps the button that makes the agent in the form, after "more", and shows why it failed', async () => {

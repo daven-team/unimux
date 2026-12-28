@@ -122,6 +122,16 @@ describe('the palette in 1.3.0', () => {
     await act(async () => { store.setUi({ waits: {} }); });
   });
 
+  it('opens the page of a new agent from either mode', async () => {
+    await open();
+    await search('nowy agent');
+    expect(titles()[0]).toBe('Nowy agent');
+    await press(input(), 'Enter');
+    const { useAgentUi } = await load('agent/chatUi');
+    await vi.waitFor(() => expect([useAgentUi.getState().newAgentIn, mode()]).toEqual(['p', 'agent']), 20000);
+    useAgentUi.setState({ newAgentIn: null });
+  }, 30000);
+
   it('opens a page that is not pinned, one of the other mode in its mode', async () => {
     await open();
     await search('harmon');
