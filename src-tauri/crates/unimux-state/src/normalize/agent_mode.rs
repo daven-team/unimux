@@ -13,6 +13,8 @@ use unimux_providers::{is_chat_model, is_effort};
 const MAX_OPEN_THREADS: usize = 20;
 /// At most this many agents have a last choice.
 const MAX_LAST_CHOICES: usize = 100;
+/// At most this many rows of the list of agents are remembered.
+const MAX_LIST_ROWS: usize = 500;
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -64,8 +66,17 @@ fn last_choice(v: Option<&Value>) -> Option<Value> {
     (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
+/// `normalizeRowIds(v)`: texts, each once and at most 500 of them; None without any.
+fn row_ids(v: Option<&Value>) -> Option<Value> {
+    let mut seen = BTreeSet::new();
+    let texts = v?.as_array()?.iter().filter(|id| id.as_str().is_some_and(|id| !id.is_empty() && seen.insert(id)));
+    let ids: Vec<Value> = texts.take(MAX_LIST_ROWS).cloned().collect();
+    (!ids.is_empty()).then_some(Value::Array(ids))
+}
+
 /// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `auto` only when exactly `auto`,
-/// `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`; unknown keys survive, also inside `caps`.
+/// `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at
+/// most 500); unknown keys survive, also inside `caps`.
 pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let raw_caps = js::get(v, "caps");
     let g = |k: &str| js::get(v, k);
@@ -85,6 +96,8 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
         js::spread_into(&mut out, v);
         out.shift_remove("sendKey");
         out.shift_remove("lastChoice");
+        out.shift_remove("listOrder");
+        out.shift_remove("listFolded");
     }
     out.insert("maxLiveSessions".into(), clamp_int(g("maxLiveSessions"), 1.0, 16.0, 6));
     out.insert("idleStopMinutes".into(), clamp_int(g("idleStopMinutes"), 1.0, 120.0, 10));
@@ -108,6 +121,11 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     }
     if let Some(choices) = last_choice(g("lastChoice")) {
         out.insert("lastChoice".into(), choices);
+    }
+    for key in ["listOrder", "listFolded"] {
+        if let Some(ids) = row_ids(g(key)) {
+            out.insert(key.into(), ids);
+        }
     }
     js::js_object(out)
 }

@@ -873,7 +873,8 @@ async fn with_channels<T: Send + 'static>(
     tokio::task::spawn_blocking(move || f(&ctx)).await.map_err(|_| failed("the channel store stopped"))?
 }
 
-/// Saves a channel whose project and agents exist.
+/// Saves a channel whose project and agents exist. An agent whose file went while it was in the channel is no reason to refuse:
+/// the others could not be changed any more.
 fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChannel, ChatError> {
     let refused = |key: &str, params: &[(&str, &str)]| channel_refusal(ctx, key, params);
     let channel = normalize_channel(channel).ok_or_else(|| refused(INVALID_CHANNEL, &[]))?;
@@ -883,7 +884,9 @@ fn save_channel(ctx: &Arc<AppContext>, channel: &Value) -> Result<ConductorChann
         return Err(refused(NO_PROJECT, &[]));
     }
     let catalog = ensure_catalog(ctx);
-    for agent in std::iter::once(&channel.lead_agent_ref).chain(&channel.member_agent_refs) {
+    let before = channel_store(ctx).get(&channel.id);
+    let was_in = |agent: &String| before.as_ref().is_some_and(|c| c.lead_agent_ref == *agent || c.member_agent_refs.contains(agent));
+    for agent in std::iter::once(&channel.lead_agent_ref).chain(&channel.member_agent_refs).filter(|agent| !was_in(agent)) {
         // The catalog lists the built-in agents of the enabled providers only; a channel may keep the others.
         if parse_agent_ref(agent).is_some_and(|(scope, ..)| scope == AgentScope::Builtin) {
             continue;

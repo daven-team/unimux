@@ -251,6 +251,10 @@ function edgeStates() {
   // The newest by their time, wherever they stand; equal times go by their place.
   out.push({ ...base(), settings: { agentMode: { lastChoice: Object.fromEntries(Array.from({ length: 103 }, (_, i) => [`unimux:a${i}`, { provider: 'claude', model: `m${i}`, effort: null, at: i === 0 ? 900 : i < 5 ? 10 : 1e17 - i }])) } } });
   for (const lastChoice of [{}, [], 'x', null, { 'unimux:a': {} }]) out.push({ ...base(), settings: { agentMode: { lastChoice } } });
+  // 1.3.0: the order of the list of agents and its folded groups.
+  out.push({ ...base(), settings: { agentMode: { listFolded: ['g', '', 'g', 3], future: 1, listOrder: ['unimux:a', 'channel:g', 'unimux:a', null, 'builtin:claude'], sendKey: 'modEnter' } } });
+  out.push({ ...base(), settings: { agentMode: { listOrder: Array.from({ length: 502 }, (_, i) => `unimux:a${i}`) } } });
+  for (const listOrder of [[], 'x', null, ['']]) out.push({ ...base(), settings: { agentMode: { listOrder, listFolded: listOrder } } });
   for (const dashboardScriptsPaused of [true, false, 'yes']) out.push({ ...base(), settings: { dashboardScriptsPaused } });
   for (const routinesEnabled of [true, false, 'yes']) out.push({ ...base(), settings: { routinesEnabled } });
   // Layouts on the edge of usable, repeated grid ids, damaged tabs.
