@@ -12,13 +12,19 @@ use super::command::Read;
 
 /// No package.json or Makefile that people write is longer.
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
-const MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "bun", "make"];
+const MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "yarnpkg", "bun", "make", "gmake"];
+/// What else runs scripts by their names: `node --run build`, `run-s lint test`, `concurrently "npm:lint"`.
+const RUNNERS: &[&str] = &["--run", "run-s", "run-p", "npm-run-all", "npm-run-all2", "concurrently", "conc"];
+/// What runs them in packages of its own choice.
+const SPREADERS: &[&str] = &["turbo", "nx", "lerna", "workspace", "workspaces", "recursive", "multi"];
 /// Options after which another folder or package is meant.
 const ELSEWHERE: &[&str] = &[
     "-w",
     "-ws",
     "--workspace",
     "--workspaces",
+    "--workspace-root",
+    "--include-workspace-root",
     "-C",
     "--prefix",
     "--dir",
@@ -65,43 +71,20 @@ fn same(marks: Vec<String>) -> Marks {
 /// The marks of `text`, run in `dir` of the project in `root`; `read` when it is one call. `None`: it runs something that cannot
 /// be found or read, so nothing about it can be kept.
 pub fn marks_of(text: &str, read: Option<&Read>, dir: &Path, root: &Path) -> Option<Marks> {
-    let is_manager = |word: &str| MANAGERS.iter().any(|manager| manager.eq_ignore_ascii_case(word));
-    // `time npm test`: a program that is not known here may run the rest of its words.
-    let is_known = |read: &&Read| read.rule.is_some() || !read.words.iter().skip(1).any(|word| is_manager(word));
-    let Some(read) = read.filter(is_known) else {
-        let is_letter = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
-        let words: Vec<&str> = text.split(|c: char| !is_letter(c)).collect();
-        if !words.iter().any(|word| is_manager(word)) {
-            return Some(Marks::default());
-        }
-        // Several calls: all they could run here. One that goes elsewhere could run anything.
-        let moves = |word: &&str| MOVES.iter().any(|m| m.eq_ignore_ascii_case(word)) || ELSEWHERE.contains(word);
-        if words.iter().any(moves) {
-            return None;
-        }
-        let mut marks = Vec::new();
-        if let Some(package) = package(dir, root) {
-            marks.push(mark("package", &json!([package.get("scripts"), fields(DEPENDENCIES, &package)])));
-        }
-        marks.extend(makefile(dir));
-        return (!marks.is_empty()).then(|| same(marks));
+    let direct = read.filter(|read| manager_of(read).is_some());
+    let Some(read) = direct else {
+        // A rule knows every word, and no other program with one starts a script.
+        let is_other = read.is_some_and(|read| read.rule.is_some());
+        return if is_other || !runs_scripts(text) { Some(Marks::default()) } else { everything(text, dir, root) };
     };
-    let mut words = read.words.iter().map(String::as_str);
-    let program = words.next()?.replace('\\', "/").to_lowercase();
-    let program = program.rsplit('/').next()?;
-    let program = [".exe", ".cmd", ".ps1"].iter().find_map(|end| program.strip_suffix(end)).unwrap_or(program);
-    if !MANAGERS.contains(&program) {
-        return Some(Marks::default());
-    }
+    let program = manager_of(read)?;
+    let words = read.words.iter().skip(1).map(String::as_str);
     let own: Vec<&str> = words.take_while(|word| *word != "--").collect();
-    if own
-        .iter()
-        .any(|word| ELSEWHERE.contains(&word.split('=').next().unwrap_or(word)) || program == "make" && word.starts_with("-f"))
-    {
+    if own.iter().any(|word| goes_elsewhere(word)) {
         return None;
     }
-    if program == "make" {
-        return makefile(dir).map(|mark| same(vec![mark]));
+    if program.ends_with("make") {
+        return makefile(dir, root).map(|mark| same(vec![mark]));
     }
     let mut names = own.into_iter().filter(|word| !word.starts_with('-'));
     let package = package(dir, root);
@@ -119,6 +102,8 @@ pub fn marks_of(text: &str, read: Option<&Read>, dir: &Path, root: &Path) -> Opt
         Some("ls" | "list" | "view" | "info" | "outdated" | "why" | "explain" | "audit" | "help" | "root" | "prefix") => {
             Some(Marks::default())
         }
+        // Another package of the project, by its name.
+        Some(name) if is_one_of(name, SPREADERS) => None,
         // `yarn` alone installs; so does the word, and whatever else a package manager does may run the hooks.
         name => {
             let package = package.as_ref()?;
@@ -129,6 +114,10 @@ pub fn marks_of(text: &str, read: Option<&Read>, dir: &Path, root: &Path) -> Opt
             {
                 return script(name);
             }
+            // `yarn run-s lint test`, `npm exec concurrently ...`: a program that may run any of them.
+            if name.is_some_and(|name| !INSTALLS.contains(&name)) {
+                return everything(text, dir, root);
+            }
             let hooks: Map<String, Value> =
                 INSTALL_HOOKS.iter().filter_map(|hook| Some((hook.to_string(), scripts?.get(*hook)?.clone()))).collect();
             Some(same(vec![mark("install", &json!([fields(DEPENDENCIES, package), hooks]))]))
@@ -136,13 +125,57 @@ pub fn marks_of(text: &str, read: Option<&Read>, dir: &Path, root: &Path) -> Opt
     }
 }
 
+/// The package manager or `make` that a call starts.
+fn manager_of(read: &Read) -> Option<&'static str> {
+    let program = read.words.first()?.replace('\\', "/").to_lowercase();
+    let program = program.rsplit('/').next()?;
+    let program = [".exe", ".cmd", ".ps1"].iter().find_map(|end| program.strip_suffix(end)).unwrap_or(program);
+    MANAGERS.iter().find(|manager| **manager == program).copied()
+}
+
+/// The words of any text, also of one in quotes: `bash -c "npm run build"`.
+fn words_in(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_')).filter(|word| !word.is_empty())
+}
+
+fn is_one_of(word: &str, names: &[&str]) -> bool {
+    names.iter().any(|name| name.eq_ignore_ascii_case(word))
+}
+
+fn runs_scripts(text: &str) -> bool {
+    words_in(text).any(|word| [MANAGERS, RUNNERS, SPREADERS].iter().any(|names| is_one_of(word, names)))
+}
+
+/// An option that means another folder or package: also shortened, as npm takes it (`--workspac`), or with its value stuck to it.
+fn goes_elsewhere(word: &str) -> bool {
+    let name = word.split('=').next().unwrap_or(word);
+    let is_short = name.len() > 3 && name.starts_with("--") && ELSEWHERE.iter().any(|option| option.starts_with(name));
+    let is_glued = !name.starts_with("--") && ["-C", "-F", "-f", "-w"].iter().any(|option| name.starts_with(option));
+    ELSEWHERE.contains(&name) || is_short || is_glued
+}
+
+/// The marks of a text that may run anything of the package and the Makefile here; `None` when it may go elsewhere.
+fn everything(text: &str, dir: &Path, root: &Path) -> Option<Marks> {
+    let moves = |word: &str| is_one_of(word, MOVES) || is_one_of(word, SPREADERS) || goes_elsewhere(word);
+    if words_in(text).any(moves) {
+        return None;
+    }
+    let mut marks: Vec<String> = makefile(dir, root).into_iter().collect();
+    if let Some(package) = package(dir, root) {
+        marks.push(mark("package", &json!([package.get("scripts"), fields(DEPENDENCIES, &package)])));
+    }
+    (!marks.is_empty()).then(|| same(marks))
+}
+
 fn fields(names: &[&str], of: &Map<String, Value>) -> Value {
     names.iter().map(|name| of.get(*name).cloned().unwrap_or_default()).collect()
 }
 
-/// A script with the two that npm runs around it.
+/// A script with the two that npm runs around it, and with all the others when one of the three calls scripts itself.
 fn script_mark(scripts: &Map<String, Value>, name: &str) -> String {
-    mark("script", &json!([name, scripts.get(&format!("pre{name}")), scripts.get(name), scripts.get(&format!("post{name}"))]))
+    let around = [format!("pre{name}"), name.to_string(), format!("post{name}")].map(|name| scripts.get(&name));
+    let calls = around.iter().flatten().any(|text| text.as_str().is_some_and(runs_scripts));
+    mark("script", &json!([name, around, calls.then_some(scripts)]))
 }
 
 /// The package.json that a package manager started in `dir` finds, up to the folder of the project.
@@ -156,10 +189,12 @@ fn package(dir: &Path, root: &Path) -> Option<Map<String, Value>> {
     }
 }
 
-/// `make` takes the first of these.
-fn makefile(dir: &Path) -> Option<String> {
+/// `make` takes the first of these. One that calls scripts is marked with them.
+fn makefile(dir: &Path, root: &Path) -> Option<String> {
     let file = ["GNUmakefile", "makefile", "Makefile"].iter().map(|name| dir.join(name)).find(|file| file.exists())?;
-    Some(mark("make", &json!(text_of(&file)?)))
+    let text = text_of(&file)?;
+    let scripts = package(dir, root).filter(|_| runs_scripts(&text)).and_then(|package| package.get("scripts").cloned());
+    Some(mark("make", &json!([text, scripts])))
 }
 
 fn text_of(file: &Path) -> Option<String> {
