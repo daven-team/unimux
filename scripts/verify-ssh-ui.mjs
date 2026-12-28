@@ -402,6 +402,8 @@ const PARTS = {
     try {
       const host = testHost(server.port, { label: 'lab' });
       const state = sshState({ projectPath: join(root, 'project'), hosts: [host] });
+      // Three cells beside each other need room for a line of the greeting.
+      Object.assign(state, { sidebarCollapsed: true, snippetsOpen: false });
       state.presets = [{ id: 'preset-ssh', name: 'SSH lab x3', layout: { cols: 3, rows: 1, areas: [0, 1, 2].map((i) => ({ col: i, row: 0, colSpan: 1, rowSpan: 1 })) },
         cells: [0, 1, 2].map(() => ({ profileId: 'shell', worktree: false, sshHostId: host.id })) }];
       writeState(root, state);

@@ -50,7 +50,7 @@ const CTRL = 2, SHIFT = 8;
 try {
   const host = testHost(ssh.port);
   // No known host entry: the tunnel connection must ask about the host key and the SSH password.
-  writeState(root, { ...sshState({ projectPath: join(root, 'project'), hosts: [host] }), snippetsOpen: false });
+  writeState(root, { ...sshState({ projectPath: join(root, 'project'), hosts: [host] }), snippetsOpen: false, sidebarCollapsed: true });
   app = await launchApp(root, { MC_DB_EXPORT_DIR: exportDir });
   const ev = app.evaluate;
   const ui = dbUi(app);

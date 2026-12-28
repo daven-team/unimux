@@ -37,7 +37,7 @@ let app;
 const VK = { Enter: 13, Escape: 27, Backspace: 8, a: 65 };
 const CTRL = 2, SHIFT = 8;
 try {
-  writeState(root, { ...sshState({ projectPath: join(root, 'project') }), snippetsOpen: false });
+  writeState(root, { ...sshState({ projectPath: join(root, 'project') }), snippetsOpen: false, sidebarCollapsed: true });
   app = await launchApp(root);
   const ev = app.evaluate;
   const ui = dbUi(app);
@@ -207,9 +207,11 @@ try {
   const editorText = await textOf('[data-testid^="db-tab-"]:not([hidden]) [data-testid="db-sql-editor"] .cm-content');
   // Its first click put it there again over the selected copy (a selection is replaced): one copy, and it ran.
   check((editorText.match(/LIMIT 3/g) ?? []).length === 1, 'a double click runs the statement it put into the editor');
+  await openRight(app, 'db');
   // Measured as the browser cuts it: the width of an element without a box of its own says nothing.
   check(await ev(`(() => { const name = ${rowByText('items_touch')}.querySelector('[data-testid="db-name"]'); const text = document.createRange(); text.selectNodeContents(name); const box = name.parentElement; return getComputedStyle(box).overflow === 'hidden' && text.getBoundingClientRect().width <= box.getBoundingClientRect().width + 1 / 64; })()`), 'a trigger name is not cut by its details');
   await app.screenshot('106-sqlite-history-run.png');
+  await openRight(app, 'history');
   // Main writes the history a moment after the last change.
   const shopId = (await readState(2)).dbConnections.find((c) => c.name === 'shop').id;
   const starredOnDisk = () => { try { const f = JSON.parse(readFileSync(join(root, 'data', 'db', 'query_history.json'), 'utf8')); return f.version === 1 && f.connections[shopId]?.some((e) => e.star && e.sql.includes('a;b')); } catch { return false; } };

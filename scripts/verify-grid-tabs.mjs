@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
-import { openProjects, openRight } from './demo-workspace.mjs';
+import { closeRight, openProjects, openRight } from './demo-workspace.mjs';
 import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -158,6 +158,7 @@ try {
   ok('a drag across projects reorders the strip and the order is in state.json; the sidebar list follows the strip');
 
   // 5. "All tabs", there while the tabs do not fit, lists the entries grouped by project.
+  await closeRight(app);
   if (await app.evaluate(`!!document.querySelector(${js(tid('workspace-tabs-all'))})`)) fail('the list of all tabs shows though every tab fits');
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 620, height: 700, deviceScaleFactor: 1, mobile: false });
   await app.until(`!!document.querySelector(${js(tid('workspace-tabs-all'))})`, 'the list of all tabs in a narrow window');

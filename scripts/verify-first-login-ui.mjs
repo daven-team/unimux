@@ -149,6 +149,8 @@ try {
     await shoot(app, 'A3-added-offer-main.png');
     await app.click(tid('dialog-auth-make-main'));
     await app.until(`document.body.textContent.includes('Claude Code używa teraz konta ${EMAIL}')`, 'made main', 30_000);
+    // The rings are under Settings.
+    await app.click(tid('settings-close'));
     await openUsageCard(app, 'claude');
     await app.until(`!!${card(EMAIL)}?.textContent.includes('Zostało 77%')`, 'limits of the new main account', 30_000);
     await shoot(app, 'A4-main-with-limits.png');
