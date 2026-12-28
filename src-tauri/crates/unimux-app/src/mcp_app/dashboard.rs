@@ -870,7 +870,9 @@ mod tests {
         };
         ctx.state.change(end, None, false).unwrap();
         // A changed one asks, and what it prints is not for the agent.
-        std::fs::write(project.path().join("n.js"), "console.log('SECRET'); console.error('SECRET'); process.exit(1)").unwrap();
+        // In one step: a refresh that is due since the pause ended could read a half written file and ask about that.
+        std::fs::write(project.path().join("n.new"), "console.log('SECRET'); console.error('SECRET'); process.exit(1)").unwrap();
+        std::fs::rename(project.path().join("n.new"), project.path().join("n.js")).unwrap();
         let running = tokio::spawn({
             let (b, args) = (b.clone(), args.clone());
             async move { run(&b, args).await }
