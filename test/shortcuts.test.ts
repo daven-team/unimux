@@ -428,22 +428,19 @@ describe('the default map reproduces the old behaviour', () => {
     });
   }
 
-  /** The removed `useShortcuts` handler, kept here as the oracle. Context: a project with a tab, nothing open. */
+  /** The removed `useShortcuts` handler, kept here as the oracle. Context: a project with a tab, nothing open or Settings (over the window since 1.3.0). */
   function oldAction(e: DispatchEvent, platform: AppPlatform, settingsActive: boolean, project = true, agentMode = false): string | null {
     const primary = platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
     const ctrl = primary && !e.altKey;
     const ctrlShift = ctrl && e.shiftKey;
     if (ctrl && !e.shiftKey && e.code === 'KeyK') return 'palette.open';
     if (ctrlShift && e.code === 'KeyP') return 'palette.openAlt';
+    if (settingsActive) return null;
     if (ctrlShift && e.code === 'KeyT') return 'terminal.new';
     if (ctrlShift && e.code === 'KeyN') return 'agent.add';
     if (ctrlShift && e.code === 'KeyG' && project) return 'grid.new';
     if (ctrlShift && e.code === 'KeyH' && project) return 'history.open';
-    if (ctrlShift && e.code === 'KeyW') {
-      if (settingsActive) return 'tab.close';
-      if (!project) return null;
-      return 'tab.close';
-    }
+    if (ctrlShift && e.code === 'KeyW' && project) return 'tab.close';
     if (ctrlShift && e.code === 'KeyB') return 'library.toggle';
     // 1.3.0, added after the old handler: the panel on the right. AltGr+B is a character (below).
     if (primary && e.altKey && !e.shiftKey && e.code === 'KeyB' && !e.getModifierState?.('AltGraph')) return 'rightPanel.toggle';
@@ -454,9 +451,7 @@ describe('the default map reproduces the old behaviour', () => {
     if (ctrl && !e.shiftKey && e.code === 'KeyN') return 'file.new';
     // 1.3.0, added after the old handler: the Agent / CLI mode switch, only while Agent mode is switched on.
     if (ctrlShift && e.code === 'KeyA' && agentMode) return 'mode.toggle';
-    // 1.0.0: Settings is a tab of the strip, so Mod+Tab also leaves it (it used to be blocked there).
     if (e.code === 'Tab' && (platform === 'darwin' ? e.ctrlKey && !e.metaKey && !e.altKey : ctrl)) return e.shiftKey ? 'tab.prev' : 'tab.next';
-    if (settingsActive) return null;
     if (ctrlShift && e.code === 'KeyM') return 'cell.maximize';
     // Added after the old handler: Mod+1..9 go to cell N of the grid.
     if (ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) return `cell.goto.${e.code.slice(5)}`;
@@ -525,18 +520,24 @@ describe('dispatcher scope rules', () => {
     expect(decideShortcut(event('Shift+F6'), ctx({ 'terminal.new': 'Shift+F6' }, { target: 'terminal' }))).toBeNull();
   });
 
-  it('honours allowInInput: false and the project and Settings requirements', () => {
+  it('honours allowInInput: false and the project requirement', () => {
     const defs: ShortcutDef[] = [{ id: 'x.quiet', label: 'Otwórz paletę poleceń', group: 'general', scope: 'global', default: 'Mod+Shift+J', rebindable: true, allowInInput: false }];
     const resolution = resolveShortcuts({}, 'win32', defs);
     expect(decideShortcut(event('Ctrl+Shift+J'), { ...ctx({}), resolution, defs, target: 'input' })).toBeNull();
     expect(decideShortcut(event('Ctrl+Shift+J'), { ...ctx({}), resolution, defs, target: 'other' })).toBe('x.quiet');
     expect(decideShortcut(event('Ctrl+Shift+G'), ctx({}, { hasProject: false }))).toBeNull();
-    expect(decideShortcut(event('Ctrl+Shift+M'), ctx({}, { settingsActive: true }))).toBeNull();
-    expect(decideShortcut(event('Ctrl+Shift+E'), ctx({}, { settingsActive: true }))).toBe('sidebar.toggle');
   });
 
-  it('closes Settings or the active grid with the close shortcut, else lets the key through', () => {
-    expect(decideShortcut(event('Ctrl+Shift+W'), ctx({}, { settingsActive: true, hasProject: false, hasTab: false }))).toBe('tab.close');
+  it('keeps the work under Settings out of reach: of the keys only the palette opens', () => {
+    const over = { settingsActive: true };
+    for (const def of SHORTCUT_DEFS.filter((d) => d.default)) {
+      const did = decideShortcut(event(def.default!.replace('Mod', 'Ctrl')), ctx({}, over));
+      if (did !== null) expect(did).toMatch(/^palette\.open(Alt)?$/);
+    }
+    expect(decideShortcut(event('Ctrl+K'), ctx({}, over))).toBe('palette.open');
+  });
+
+  it('closes the active grid with the close shortcut, else lets the key through', () => {
     expect(decideShortcut(event('Ctrl+Shift+W'), ctx({}))).toBe('tab.close');
     expect(decideShortcut(event('Ctrl+Shift+W'), ctx({}, { hasTab: false }))).toBeNull();
     expect(decideShortcut(event('Ctrl+Shift+W'), ctx({}, { hasProject: false, hasTab: false }))).toBeNull();

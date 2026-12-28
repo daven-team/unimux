@@ -3,9 +3,10 @@ import { askNewChat } from './agent/wantedNewChat';
 import type { NoticeTarget } from '../../shared/noticeTarget';
 import { openRoutine, openWorkflowRun } from './routines/openRuns';
 import { showRunThread } from './routines/routineActions';
-import { openSettings } from './settings/openSettings';
+import { leaveSettings, openSettings } from './settings/openSettings';
 
 export function openNotice(target: NoticeTarget): void {
+  if (target.kind !== 'settings') leaveSettings();
   switch (target.kind) {
     case 'thread': void showRunThread(target.threadId); break;
     case 'routine': openRoutine(target.routineId); break;

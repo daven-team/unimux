@@ -9,7 +9,7 @@ import { showTerminalTabs } from '../files';
 import { tr } from '../i18n';
 import { frameNow, useFrame } from '../shell/rightPanelStore';
 import { choiceFor, fileChoice, NO_CHOICE } from '../models/choice';
-import { getS, toast, update, useStore } from '../store';
+import { getS, getUi, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { offerUndo } from './archiveUndo';
@@ -228,8 +228,11 @@ export async function renameThread(threadId: string, title: string): Promise<voi
   if (failure) toast(tr(failureText(failure)), 'error');
 }
 
-/** Whether the chat is what the main area shows. */
-export const useIsChatInFront = (): boolean => useFrame((frame) => frame.surface === 'agent');
+/** Whether the chat is what the main area shows, and Settings do not lie over it. */
+export function useIsChatInFront(): boolean {
+  const isCovered = useStore((st) => st.ui.settingsActive);
+  return useFrame((frame) => frame.surface === 'agent') && !isCovered;
+}
 
 function subscribeWindow(listener: () => void): () => void {
   const off = onWindowShown(listener);
@@ -256,5 +259,5 @@ export function useSeenThreadId(): string | null {
 /** Whether the messages of this thread are on the screen, outside React. */
 export function isThreadInFront(threadId: string): boolean {
   const { surface, over } = frameNow();
-  return useAgentUi.getState().visibleThreadId === threadId && surface === 'agent' && !over;
+  return useAgentUi.getState().visibleThreadId === threadId && surface === 'agent' && !over && !getUi().settingsActive;
 }

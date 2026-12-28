@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { Button, Card } from '../ui';
+import { leaveSettings } from '../settings/openSettings';
 import type { SettingsPageId } from '../settings/registry';
 import '../settings/settings.css';
 
@@ -49,12 +50,12 @@ export const SettingsTargetContext = createContext<{ row: string | null } | null
 /** Gives the keyboard a place when what had it is gone: the way back of a page, else the content (SettingsPage provides it). */
 export const SettingsHomeContext = createContext<() => void>(() => undefined);
 
-/** A row that opens a page: its title, what is there now and an arrow. The whole row is the button. */
+/** A row that opens a page, or with `onOpen` a place outside Settings: its title, what is there now and an arrow. The whole row is the button. */
 export function SettingLink({ rowId, title, value, page, onOpen }: { rowId: string; title: string; value?: ReactNode; page?: SettingsPageId; onOpen?: () => void }) {
   const marks = useSettingsRowAttrs(rowId);
   const openPage = useContext(SettingsPageContext);
   return <div {...marks} className="setting-link">
-    <Button variant="ghost" iconRight="chevron-right" onClick={() => (page ? openPage(page) : onOpen?.())}>
+    <Button variant="ghost" iconRight="chevron-right" onClick={() => { if (page) { openPage(page); return; } leaveSettings(); onOpen?.(); }}>
       <span data-testid="setting-name" className="setting-link-title">{title}</span>
       {value !== undefined && value !== '' && <span className="setting-link-value">{value}</span>}
     </Button>

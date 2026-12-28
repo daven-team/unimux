@@ -198,6 +198,20 @@ describe('the conversation search', () => {
     await press(query, 'Escape');
     expect(store.getUi().modal).toBeNull();
   });
+
+  it('leaves Settings under it for a conversation that is taken up, not for one that cannot be', async () => {
+    const { resumeConversation } = await load('conversationSearch');
+    const before = store.getS().projects;
+    const cell = { id: 'c', profileId: 'claude', session: { cli: 'claude', id: 'here' } };
+    const tab = { id: 't', name: 'T', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [cell] };
+    store.useStore.setState((st: any) => ({ s: { ...st.s, projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#888', archive: [], activeTabId: 't', tabs: [tab] }] } }));
+    store.setUi({ settingsActive: true });
+    await act(async () => { await resumeConversation({ ...hit('gone', 'Gone'), cwd: '' }, 'newCell'); });
+    expect(store.getUi().settingsActive).toBe(true);
+    await act(async () => { await resumeConversation({ ...hit('here', 'Here') }, 'newCell'); });
+    expect(store.getUi().settingsActive).toBe(false);
+    store.useStore.setState((st: any) => ({ s: { ...st.s, projects: before } }));
+  });
 });
 
 describe('the conversation search and its answers', () => {

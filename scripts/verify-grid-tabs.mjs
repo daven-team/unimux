@@ -21,7 +21,7 @@ const js = JSON.stringify;
 const TAB = tidStart('workspace-tab-');
 const ACTIVE_TAB = `${TAB}[aria-selected="true"]`;
 const GRID_TAB = `${TAB}[data-kind="grid"]`;
-const SETTINGS_TAB = tid('workspace-tab-settings');
+const SETTINGS_OPEN = `!!document.querySelector(${js(`${tid('settings-screen')}:not([inert])`)})`;
 const ACTIVE_PROJECT_NAME = `${tidStart('project-item-')}[aria-current="true"] ${tid('project-name')}`;
 
 const P = { alpha: randomUUID(), beta: randomUUID() };
@@ -184,19 +184,19 @@ try {
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
   await sleep(300);
-  // Settings is a tab of the strip: Mod+Tab leaves it (it used to be blocked there).
-  if ((await activeKey()) !== 'settings') fail(`Settings not in front: ${await activeKey()}`);
+  // Settings lie over the window: the shortcuts of the work under them do nothing, and only their X closes them.
+  const front = await activeKey();
   await app.evaluate(`(document.activeElement?.blur(), true)`);
   await ctrlTab(CTRL);
-  await app.until(`!!document.querySelector(${js(ACTIVE_TAB)}) && document.querySelector(${js(ACTIVE_TAB)}).dataset.workspaceId !== 'settings'`, 'Mod+Tab leaves Settings', 5000);
-  if (!(await app.evaluate(`!!document.querySelector(${js(SETTINGS_TAB)})`))) fail('Mod+Tab closed Settings');
-  ok(`Mod+Tab leaves Settings (now ${await activeKey()})`);
-  await app.click(SETTINGS_TAB);
-  await app.until(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId === 'settings'`, 'Settings in front again');
-  // Mod+Shift+W with Settings in front closes Settings only.
   await key('KeyW', 'W', 87, CTRL | SHIFT);
-  await app.until(`!document.querySelector(${js(SETTINGS_TAB)})`, 'Settings closed by Mod+Shift+W');
-  if ((await app.evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`)) !== 4) fail('Mod+Shift+W in Settings closed a grid');
+  await app.press('Escape');
+  await sleep(400);
+  if (!(await app.evaluate(SETTINGS_OPEN))) fail('a shortcut closed Settings');
+  if ((await app.evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`)) !== 4) fail('Mod+Shift+W under Settings closed a grid');
+  if ((await activeKey()) !== front) fail(`Mod+Tab under Settings moved to ${await activeKey()}`);
+  await app.click(tid('settings-close'));
+  await app.until(`!${SETTINGS_OPEN}`, 'Settings closed by their X');
+  ok(`Settings keep the shortcuts off the work and close with their X (still at ${front})`);
 
   // 7. Closing a grid of the other project with a working agent asks; Cancel keeps it.
   await selectTab(T.betaBuild);
@@ -252,8 +252,8 @@ try {
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'shell');
   await sleep(300);
-  await app.click(`${SETTINGS_TAB} ${tid('tab-close')}`);
-  await app.until(`!document.querySelector(${js(SETTINGS_TAB)})`, 'Settings closed');
+  await app.click(tid('settings-close'));
+  await app.until(`!${SETTINGS_OPEN}`, 'Settings closed');
   await sleep(1500); // the state is written to disk with a short delay
 
   // 9. Restart: the order of the strip is the same.

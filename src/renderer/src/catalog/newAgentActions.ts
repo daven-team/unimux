@@ -10,7 +10,7 @@ import { forgetChoice } from '../models/choice';
 import { frameNow } from '../shell/rightPanelStore';
 import { addAgent, type AddedAgent } from '../starterGallery/galleryActions';
 import type { StarterAgent, StarterSkill } from '../starterGallery/types';
-import { getS, toast } from '../store';
+import { getS, getUi, toast } from '../store';
 import { catalogAgents } from './agentFeed';
 import { fileNameOf, newAgentDefinition, type NewAgent } from './newAgent';
 import { finishNewAgent, useNewAgent } from './newAgentStore';
@@ -60,7 +60,7 @@ async function makeAgent(form: NewAgent, { displayName, provider, item, skills, 
 export const failureText = ({ part, code }: NonNullable<AddedAgent['failure']>) => (part === 'skill' ? SKILL_ERRORS : ERRORS)[code];
 
 /** Whether the user sees the page, which then says itself what went wrong. */
-const isPageSeen = (): boolean => useAgentUi.getState().newAgentIn !== null && frameNow().surface === 'agent';
+const isPageSeen = (): boolean => useAgentUi.getState().newAgentIn !== null && frameNow().surface === 'agent' && !getUi().settingsActive;
 
 /** Makes the agent of the form, one at a time: the user may leave the page and come back meanwhile. */
 export async function createAgent(projectId: string, parts: MakeAgent): Promise<void> {

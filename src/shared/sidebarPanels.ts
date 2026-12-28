@@ -40,15 +40,15 @@ export function visiblePanels<T extends PanelDef>(defs: readonly T[], ctx: Panel
   return defs.filter((def) => def.available?.(ctx) !== false);
 }
 
-/** `collapsed`: the panel on the left does not show. `activeView`: the page in front of the main area (`ui.railView`), or null; one behind Settings still counts here, `settingsActive` tells it is not on screen. */
-export interface RailTileContext { collapsed: boolean; activeView: string | null; settingsActive: boolean }
+/** `collapsed`: the panel on the left does not show. `activeView`: the page in front of the main area (`ui.railView`), or null. */
+export interface RailTileContext { collapsed: boolean; activeView: string | null }
 
 /** What a click needs to know about a tile. */
 export type RailTileDef = Pick<RailPage, 'id' | 'kind'>;
 
-/** Whether a tile looks selected: the home while its panel is open and no page is on screen, a page while it is on screen itself (not behind Settings). */
+/** Whether a tile looks selected: the home while its panel is open and no page is on screen, a page while it is on screen itself. */
 export function railTileShown(def: RailTileDef, ctx: RailTileContext): boolean {
-  const onPage = ctx.activeView !== null && !ctx.settingsActive;
+  const onPage = ctx.activeView !== null;
   return def.kind === 'view' ? onPage && ctx.activeView === def.id : !onPage && !ctx.collapsed;
 }
 

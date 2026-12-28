@@ -71,7 +71,7 @@ export function FileEditor() {
   useEffect(() => {
     if (!doc) return;
     const onKey = (event: KeyboardEvent) => {
-      if (getUi().dialog || getUi().modal || getUi().palette) return;
+      if (getUi().dialog || getUi().modal || getUi().palette || getUi().settingsActive) return;
       // Beside the grid the save belongs to the file only while it is in front (a click in the grid puts the grid there).
       if (useFileStore.getState().activeFileId !== doc.id) return;
       if (matchesShortcut('editor.save', event)) {

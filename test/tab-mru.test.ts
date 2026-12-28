@@ -16,11 +16,11 @@ describe('recently used tabs', () => {
   });
 
   it('orders the shown tabs: the one in front, then most recent first, then the never used ones in strip order', () => {
-    const shown = ['grid:a', 'grid:b', 'file:c', 'settings', 'grid:d'];
+    const shown = ['grid:a', 'grid:b', 'file:c', 'sftp', 'grid:d'];
     const mru = ['file:c', 'grid:x-closed', 'grid:a', 'grid:b'];
-    expect(mruOrder(mru, shown, 'file:c')).toEqual(['file:c', 'grid:a', 'grid:b', 'settings', 'grid:d']);
+    expect(mruOrder(mru, shown, 'file:c')).toEqual(['file:c', 'grid:a', 'grid:b', 'sftp', 'grid:d']);
     // The tab in front comes first even when the list has not caught up yet.
-    expect(mruOrder(mru, shown, 'grid:d')).toEqual(['grid:d', 'file:c', 'grid:a', 'grid:b', 'settings']);
+    expect(mruOrder(mru, shown, 'grid:d')).toEqual(['grid:d', 'file:c', 'grid:a', 'grid:b', 'sftp']);
   });
 
   it('leaves out what the strip does not show (scope "project", grids in their own window)', () => {

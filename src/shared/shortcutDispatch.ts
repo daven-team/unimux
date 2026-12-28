@@ -17,9 +17,10 @@ export interface DispatchContext {
   /** A dialog or modal is open (only the palette shortcut that closes the palette still works). */
   overlayOpen: boolean;
   paletteOpen: boolean;
+  /** Settings lie over the window: the keys that act on the work under them do nothing. */
   settingsActive: boolean;
   hasProject: boolean;
-  /** A tab of the strip is in front (a grid, a file, SFTP or Settings). */
+  /** A tab of the strip is in front (a grid, a file or SFTP). */
   hasTab: boolean;
   /** What has the focus: the terminal, a text field (input, textarea, editor), or something else. */
   target: 'terminal' | 'input' | 'other';
@@ -41,18 +42,18 @@ export function decideShortcut(event: DispatchEvent, ctx: DispatchContext): stri
     if (def.feature && ctx.features?.[def.feature] !== true) continue;
     // Over a dialog, modal or the palette itself only the palette key works, and it closes the palette.
     if (ctx.overlayOpen || ctx.paletteOpen) return ctx.paletteOpen && PALETTE.has(def.id) ? def.id : null;
+    if (ctx.settingsActive && !PALETTE.has(def.id)) return null;
     // Plain keys (F-keys) belong to the terminal and to text fields.
     if (!modified && ctx.target !== 'other') continue;
     if (ctx.target === 'input' && def.allowInInput === false) continue;
     if (def.terminalOnly && ctx.target !== 'terminal') continue;
     if (def.notInTerminal && ctx.target === 'terminal' && event.ctrlKey) continue;
     if (def.id === 'tab.close') {
-      // It closes the tab in front of the strip (Settings, SFTP, a file or a grid), if there is one.
-      if (ctx.settingsActive || ctx.hasTab) return def.id;
+      // It closes the tab in front of the strip (SFTP, a file or a grid), if there is one.
+      if (ctx.hasTab) return def.id;
       continue;
     }
     if (def.requiresProject && !ctx.hasProject) continue;
-    if (def.blockedInSettings && ctx.settingsActive) continue;
     return def.id;
   }
   return null;

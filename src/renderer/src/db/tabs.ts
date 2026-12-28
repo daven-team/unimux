@@ -11,7 +11,7 @@ import { splitSql, type SqlDialect } from '../../../shared/dbSql';
 import type { OpenMode } from '../../../shared/previewTabs';
 import { activateFile, editFile, placeTab, setDbTabHooks, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
-import { askChoice, getS, setUi } from '../store';
+import { askChoice, getS } from '../store';
 import { detachedWork, setDatabaseQuitWork } from '../closeGuard';
 import { leaveMainViews } from '../shell/railView';
 import { detachedId, detachedWindowOf } from '../windowRole';
@@ -132,7 +132,6 @@ function openTab(ref: DbTabRef, name: string, relativePath: string, text = '', h
   // 1.0.8: the tab is in its own window: that window comes up (one tab per table, never a second copy here).
   const away = here ? undefined : detachedWindowOf(`file:${id}`);
   if (away) { window.mc.detach.focus(away.id); return id; }
-  setUi({ settingsActive: false });
   leaveMainViews();
   placeTab(id, (): FileDocument => ({ id, projectId: '', relativePath, name, db: ref, text, savedText: '', diskText: text, status: 'ready', saving: false, error: null, wrap: false }), mode);
   activateFile(id);

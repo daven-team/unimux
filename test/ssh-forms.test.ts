@@ -192,6 +192,17 @@ describe('a new key', () => {
     await run(() => forms.openNewForm('sshHost'));
     expect(field<HTMLTextAreaElement>('privateKey').value).toBe('');
   });
+
+  it('forgets a passphrase under Settings too, and keeps the rest', async () => {
+    await newForm('sshKey');
+    await click($('ssh-form-more'));
+    await typeInto(field('newKeyLabel'), 'laptop');
+    await typeInto(field('newKeyPassphrase'), 'secret');
+    await run(() => store.setUi({ settingsActive: true }));
+    await run(() => store.setUi({ settingsActive: false }));
+    expect([field('newKeyLabel').value, field('newKeyPassphrase').value]).toEqual(['laptop', '']);
+    await run(() => forms.dropForm('sshKey'));
+  });
 });
 
 describe('a saved host on the right', () => {
@@ -372,6 +383,10 @@ describe('a saved identity and a saved key', () => {
     await run(() => right.useRightPanel.setState({ available: 0 }));
     await run(() => right.useRightPanel.setState({ available: 1400 }));
     expect($('ssh-private-text')).toBeNull();
+    await reveal();
+    await run(() => store.setUi({ settingsActive: true }));
+    expect($('ssh-private-text')).toBeNull();
+    await run(() => store.setUi({ settingsActive: false }));
     await reveal();
     await open('sshKey', 'k2');
     expect([shown(), $('ssh-private-text')]).toEqual(['k2', null]);

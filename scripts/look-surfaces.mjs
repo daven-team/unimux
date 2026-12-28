@@ -537,7 +537,7 @@ const SETTINGS_SECTIONS = ['general', 'appearance', 'chat', 'alerts', 'shortcuts
 /** Opens the Settings page on `section` and waits for its rows. */
 async function openSettings(page, section) {
   await openApp(page);
-  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: true }), true)`);
+  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsActive: true }), true)`);
   const tab = tid(`settings-section-${section}`);
   await waitFor(page, `!!document.querySelector(${js(tab)})`, 15000, 'the Settings page');
   await page.evaluate(`(document.querySelector(${js(tab)}).click(), true)`);
@@ -1085,12 +1085,12 @@ export const SURFACES = [
   },
   {
     // Plan 02 CL-2.5: the recently used tabs while Ctrl+Tab is held (the key press is dispatched, its keyup never comes); the
-    // Settings tab gives the strip a second tab.
+    // SFTP tab gives the strip a second tab.
     id: 'tab-switcher',
     root: tid('dialog-tab-switcher'),
     async open(page) {
       await openApp(page);
-      await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: false }), true)`);
+      await page.evaluate(`(window.__mc.useSftpStore.setState({ isOpen: true, isFront: false }), true)`);
       await settle(page);
       await page.evaluate(`(document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', ctrlKey: true, bubbles: true, cancelable: true })), true)`);
       await waitFor(page, `!!document.querySelector(${js(tid('dialog-tab-switcher'))})`, 10000, 'the tab switcher');
@@ -1105,6 +1105,7 @@ export const SURFACES = [
         return out;
       })()`);
     },
+    async close(page) { await page.evaluate(`(window.__mc.useSftpStore.setState({ isOpen: false }), true)`); },
   },
   {
     // Plan 02 CL-2.6: a question with a text answer (a tab name, a file name).

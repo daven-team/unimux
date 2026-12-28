@@ -6,7 +6,7 @@ import { finishedMoves, isActive, isFinished, sftpErrorText, type ConflictChoice
 import type { SshPrompt } from '../../shared/ssh';
 import { canRetry, formatBytes, mergeSnapshot, reenqueueRequest, transferRun, type PathFlavor } from '../../shared/sftpView';
 import { chosenLanguage, tr } from './i18n';
-import { askChoice, askChoiceChecked, getS, getUi, setUi, toast, useStore } from './store';
+import { askChoice, askChoiceChecked, getS, getUi, toast, useStore } from './store';
 import { useForms } from './shell/formStore';
 import { leaveMainViews } from './shell/railView';
 import { revealWork } from './shell/rightPanelStore';
@@ -275,7 +275,6 @@ export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: tr
 
 /** Brings the SFTP tab to the front; with a host it connects, optionally in `path`; `picker` opens the list of hosts. */
 export function openSftp(opts: { hostId?: string; path?: string; picker?: boolean } = {}): void {
-  setUi({ settingsActive: false });
   leaveMainViews();
   useSftpStore.setState((st) => ({ isOpen: true, isFront: true, isPanelCalled: false, ...(opts.hostId && choosing(st, opts.hostId)), ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
   revealWork();

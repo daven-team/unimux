@@ -11,7 +11,7 @@ import { useFrame } from '../shell/rightPanelStore';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
-import { closeRailPage, NO_PAGE, openRailView, showSidePanel, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
+import { closeRailPage, NO_PAGE, openRailView, showSidePanel, useRailView, useSidePanelFolded } from '../shell/railView';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
@@ -27,7 +27,7 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * the agents in Agent mode. One rule for both: on the left stands what the user works on, the tools stand on the right
  * (shell/ToolStrip.tsx).
  * The home tile folds that list away and brings it back; the rail stays (the collapsed state). The pages (after the divider)
- * take the whole width: while one or Settings is on screen the panel steps aside: it stays mounted, hidden, and is back as it was
+ * take the whole width: while one is on screen the panel steps aside: it stays mounted, hidden, and is back as it was
  * with the work; so it does for the right panel where there is room for one of the two. A click on the tile of the page closes it.
  * 1.3.0: the tiles are the mode's home and the pages pinned for the app mode (`settings.railPins`); every other page is in
  * the "..." menu, and a right click on a page's tile unpins it. Pinned tiles that do not fit the rail's height (railLayout) are
@@ -42,18 +42,16 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const pins = useStore((st) => st.s.settings.railPins);
   const railView = useRailView();
   const isStoredFolded = useStore((st) => st.s.sidebarCollapsed);
-  const page = usePageOnScreen();
   const folded = useSidePanelFolded();
   const isAsideForRight = useFrame((frame) => frame.aside === 'left');
   // As the tiles see it: on a page the fold under it counts, elsewhere whether the panel is on the screen.
-  const collapsed = page !== null && page !== 'settings' ? isStoredFolded : folded;
+  const collapsed = railView !== null ? isStoredFolded : folded;
   const kept = useStore((st) => st.ui.pagePanelKept);
   /** Mounted, but hidden: open and stepped aside for what is in front, or called back beside a page and hidden again. */
   const aside = folded && (!isStoredFolded || isAsideForRight || kept);
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);
   const projectPath = useStore((st) => activeProject(st.s)?.path);
-  const settingsActive = useStore((st) => st.ui.settingsActive);
   useGitProbeSync(projectId, projectPath);
   const rail = useRef<HTMLDivElement>(null);
   const railBox = useRef<HTMLDivElement>(null);
@@ -92,18 +90,14 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const ringSlots = fit?.ringSlots ?? null;
   const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
-  // What was called back beside Settings goes with them.
-  useEffect(() => {
-    if (page !== 'settings') setUi((ui) => (ui.pagePanel === 'settings' || ui.pageRight === 'settings' ? { pagePanel: null, pageRight: null, pagePanelKept: false } : {}));
-  }, [page]);
 
-  const tileContext = { collapsed, activeView: railView, settingsActive };
+  const tileContext = { collapsed, activeView: railView };
   const choose = ({ page: { id, kind } }: RailTile, hasCount: boolean) => {
     const action = railTileAction({ id, kind }, tileContext);
     if (action === 'openPage') { openRailView(id); return; }
     if (action === 'closePage') { closeRailPage(); return; }
-    // What was under a page or Settings comes back: a form, SFTP, a file, the grid or the chat.
-    setUi({ settingsActive: false, ...NO_PAGE });
+    // What was under a page comes back: a form, SFTP, a file, the grid or the chat.
+    setUi(NO_PAGE);
     if (action === 'foldPanel') { update((st) => ({ ...st, sidebarCollapsed: true })); return; }
     showSidePanel();
     // Who waits is on top of the list. One that stepped aside for a page comes back as it was, also scrolled away from there.
@@ -125,12 +119,12 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const selected = ({ page }: RailTile) => railTileShown(page, tileContext);
   const tabStop = (tiles.find(selected) ?? tiles[0])?.entry.id;
   // The page in front, and whether it has no tile on screen: then the "..." tile is current.
-  const currentPage = settingsActive ? null : railView;
+  const currentPage = railView;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
   // A panel that gives way to a page (or to the page's own width again) takes no focus with it: the tile of the page has it
   // then. After the effects of a closing dialog, which hands the focus back to where it was, maybe in that panel.
   const panelBox = useRef<HTMLDivElement>(null);
-  const pageAlone = page !== null && folded;
+  const pageAlone = railView !== null && folded;
   useEffect(() => {
     if (!pageAlone) return;
     const now = document.activeElement;

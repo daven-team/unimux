@@ -756,7 +756,8 @@ export async function openSftp(app) {
 /** The main grid again: the Agents grid with the project list, no menu, dialog, palette, Settings or side panel in front. */
 export async function resetView(app) {
   for (let i = 0; i < 3; i++) await app.key('Escape');
-  await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null, settingsActive: false, settingsTabOpen: false })`);
+  await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null })`);
+  await app.evaluate(`(document.querySelector('[data-testid="settings-screen"]:not([hidden]) [data-testid="settings-close"]')?.click(), true)`);
   await app.evaluate(`(() => { const s = ${STORE}; if (s.s.libraryOpen || s.s.snippetsOpen || s.s.notesOpen) s.update((st) => ({ ...st, libraryOpen: false, snippetsOpen: false, notesOpen: false })); })()`);
   await selectGrid(app, 'agents');
   await openProjects(app);

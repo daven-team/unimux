@@ -338,7 +338,7 @@ export interface AppState {
   /** The SFTP view's last local folder and last remote folder per host (0.9.8). */
   sftp: SftpPlaces;
   /**
-   * The order of the top strip (1.0.0): grids of all projects, file tabs and Settings, as keys of
+   * The order of the top strip (1.0.0): grids of all projects and file tabs, as keys of
    * shared/workspaceOrder.ts. Absent until the per-project orders of 0.9.x are migrated.
    */
   workspaceOrder?: string[];

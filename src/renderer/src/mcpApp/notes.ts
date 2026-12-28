@@ -7,7 +7,8 @@ import { editNote, removeNote, upsertNote } from '../../../shared/state';
 import { addNote, openNoteInPanel } from '../notesUi';
 import { tr } from '../i18n';
 import { isRightTaken } from '../shell/rightPanelStore';
-import { getS, setUi, update } from '../store';
+import { getS, update } from '../store';
+import { leaveSettings } from '../settings/openSettings';
 import { toast as showToast } from '../ui/Toast';
 import type { GroupHandlers, McpAppContext } from './types';
 
@@ -137,7 +138,6 @@ export const notesActions: GroupHandlers = {
   open: async (args) => {
     const note = noteOf(args.noteId);
     const show = (): void => {
-      setUi({ settingsActive: false });
       if (note.projectId && note.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === note.projectId)) {
         update((s) => ({ ...s, activeProjectId: note.projectId! }));
       }
@@ -145,7 +145,7 @@ export const notesActions: GroupHandlers = {
     };
     // The user has something in the panel the note opens in: then it waits behind a button.
     if (isRightTaken()) {
-      showToast({ tone: 'neutral', text: tr('Agent chce pokazać notatkę: {name}', { name: note.name }), action: { label: tr('Pokaż'), onClick: show } });
+      showToast({ tone: 'neutral', text: tr('Agent chce pokazać notatkę: {name}', { name: note.name }), action: { label: tr('Pokaż'), onClick: () => { leaveSettings(); show(); } } });
       return { opened: false, noteId: note.id, reason: 'The user is working in the right panel. unimux shows them a message with a button that opens the note; it is not open yet.' };
     }
     show();

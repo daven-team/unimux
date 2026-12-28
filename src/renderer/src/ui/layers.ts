@@ -31,6 +31,11 @@ export function hasModalLayer(): boolean {
   return false;
 }
 
+/** Closes the popovers, menus and lists that are open: a page comes over the window they belong to. Those of an open dialog stay with it. */
+export function closeFloating(): void {
+  if (!hasModalLayer()) for (const layer of [...layers]) layer.onEscape();
+}
+
 /**
  * Whether an editor that appears may take the keyboard: not from a dialog it is not part of. An agent can open a file or a
  * query while the user types in a form, and the rest of the typing would go there.

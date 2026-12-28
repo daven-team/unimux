@@ -8,6 +8,7 @@ import { activeProject, activeTab } from '../../shared/state';
 import type { AppState } from '../../shared/types';
 import { nextMark, normalizeWaitMark, sameMark, saysLess, seeMark, stepWaiting, waitingEntries, type WaitingEntry, type WaitMark } from '../../shared/waiting';
 import { focusCell } from './actions';
+import { leaveSettings } from './settings/openSettings';
 import { getS, getUi, setUi, useStore } from './store';
 import { detachedId } from './windowRole';
 import { isWindowShown, onWindowShown } from './windowShown';
@@ -181,6 +182,7 @@ export function showCellAnywhere(cellId: string): void {
 
 /** Focuses a cell of this window and flashes its card once (a notification click, the list, the next / previous step). */
 export function revealCell(cellId: string): void {
+  leaveSettings();
   focusCell(cellId);
   requestAnimationFrame(() => requestAnimationFrame(() => flashCard(cellId)));
 }

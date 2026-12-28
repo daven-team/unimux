@@ -6,6 +6,7 @@ import { activeProject, activeTab, cellCwd, findCell, getProfile } from '../../s
 import type { AppState, SessionInfo } from '../../shared/types';
 import { addProjectFolder, focusCell, resumeSession, switchProject } from './actions';
 import { tr } from './i18n';
+import { leaveSettings } from './settings/openSettings';
 import { closeModal, getS, getUi, setUi, toast, type Ui } from './store';
 
 export function folderProjects(s: AppState): FolderProject[] {
@@ -47,7 +48,7 @@ export function focusedCellUse(s: AppState, ui: Pick<Ui, 'focusedCellId' | 'stat
 /** Resumes a found conversation: in a new cell of the grid of its project, or in the focused cell when it is free. */
 export async function resumeConversation(hit: ConvHit, target: 'newCell' | 'cell'): Promise<void> {
   const open = openCellOf(getS(), hit);
-  if (open && findCell(getS(), open)) { closeModal(); focusCell(open); return; }
+  if (open && findCell(getS(), open)) { closeModal(); leaveSettings(); focusCell(open); return; }
   let owner = folderOwner(folderProjects(getS()), hit.cwd);
   if (!owner) {
     if (!hit.cwd || !(await window.mc.pathExists(hit.cwd).catch(() => false))) {
@@ -68,6 +69,7 @@ export async function resumeConversation(hit: ConvHit, target: 'newCell' | 'cell
     ...(wt ? { worktree: { path: wt.path, label: wt.label, exists, ...(wt.branch ? { branch: wt.branch } : {}) } } : {}),
   };
   closeModal();
+  leaveSettings();
   if (use?.ok) {
     setUi({ focusedCellId: use.cellId });
     resumeSession(info, 'cell');

@@ -36,6 +36,7 @@ import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
+import { leaveSettings } from './settings/openSettings';
 import { leaveMainViews, showSidePanel } from './shell/railView';
 import { revealWork } from './shell/rightPanelStore';
 import { visibleText } from './dashboard/scriptText';
@@ -820,6 +821,7 @@ export function toggleMaximize(cellId?: string): void {
 export async function createProjectFolder(): Promise<string | null> {
   const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
   if (!name) return null;
+  leaveSettings();
   showSidePanel();
   leaveMainViews(); // a page keeps the panel aside
   let id = '';
@@ -834,7 +836,9 @@ export async function renameProjectFolder(id: string, current: string): Promise<
 
 export async function createProject(): Promise<void> {
   const path = await window.mc.pickFolder();
-  if (path) addProjectFolder(path);
+  if (!path) return;
+  leaveSettings();
+  addProjectFolder(path);
 }
 
 /**

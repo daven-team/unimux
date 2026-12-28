@@ -12,7 +12,7 @@ import type { RedisPubSubMessage, RedisPubSubState } from '../../../shared/dbRed
 import { appendMessages, capMessages, redisTabId, type RedisPubSubRow, type RedisTabRef, type RedisTabView } from '../../../shared/redisView';
 import { activateFile, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
-import { getS, setUi } from '../store';
+import { getS } from '../store';
 import { leaveMainViews } from '../shell/railView';
 import { revealWork } from '../shell/rightPanelStore';
 import { dropRedisDrafts, exportRedisDrafts, importRedisDrafts } from './redisDrafts';
@@ -108,7 +108,6 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
   if (detachedId !== null) { window.mc.detach.openInMain({ kind: 'redis', connectionId, view, db: index }); return null; }
   const isOfDb = view === 'keys' || view === 'console';
   const existing = useFileStore.getState().documents.find((d) => d.redis && d.redis.connectionId === connectionId && d.redis.view === view && (!isOfDb || d.redis.db === index));
-  setUi({ settingsActive: false });
   leaveMainViews();
   if (existing) { activateFile(existing.id); return existing.id; }
   const ref: RedisTabRef = { kind: 'redis', view, connectionId, db: index, uid: crypto.randomUUID() };

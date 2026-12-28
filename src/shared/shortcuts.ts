@@ -149,9 +149,8 @@ export interface ShortcutDef {
   rebindable: boolean;
   /** Fires while a text field has the focus (default true: today every app shortcut works there). */
   allowInInput?: boolean;
-  /** The action is meaningless without an open project / is not available on the Settings screen. */
+  /** The action is meaningless without an open project. */
   requiresProject?: boolean;
-  blockedInSettings?: boolean;
   /**
    * Older keys that keep working while the action is on its default (not shown in Settings), as templates like `default`:
    * on macOS the file tree and dialogs used to accept Ctrl as well as Cmd.
@@ -185,35 +184,35 @@ export const SHORTCUTS = [
   { id: 'tab.prev', label: 'Ostatnio używane karty wstecz', group: 'grid', scope: 'global', default: 'Ctrl+Shift+Tab', rebindable: true },
   { id: 'tab.right', label: 'Następna karta', group: 'grid', scope: 'global', default: null, rebindable: true },
   { id: 'tab.left', label: 'Poprzednia karta', group: 'grid', scope: 'global', default: null, rebindable: true },
-  { id: 'cell.maximize', label: 'Maksymalizuj lub przywróć komórkę', group: 'grid', scope: 'cell', default: 'Mod+Shift+M', rebindable: true, blockedInSettings: true },
-  { id: 'cell.focus.left', label: 'Przejdź do komórki po lewej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Left', rebindable: true, blockedInSettings: true },
-  { id: 'cell.focus.right', label: 'Przejdź do komórki po prawej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Right', rebindable: true, blockedInSettings: true },
-  { id: 'cell.focus.up', label: 'Przejdź do komórki wyżej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Up', rebindable: true, blockedInSettings: true },
-  { id: 'cell.focus.down', label: 'Przejdź do komórki niżej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Down', rebindable: true, blockedInSettings: true },
-  { id: 'cell.move.left', label: 'Przesuń komórkę w lewo', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Left', rebindable: true, blockedInSettings: true },
-  { id: 'cell.move.right', label: 'Przesuń komórkę w prawo', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Right', rebindable: true, blockedInSettings: true },
-  { id: 'cell.move.up', label: 'Przesuń komórkę w górę', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Up', rebindable: true, blockedInSettings: true },
-  { id: 'cell.move.down', label: 'Przesuń komórkę w dół', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Down', rebindable: true, blockedInSettings: true },
+  { id: 'cell.maximize', label: 'Maksymalizuj lub przywróć komórkę', group: 'grid', scope: 'cell', default: 'Mod+Shift+M', rebindable: true },
+  { id: 'cell.focus.left', label: 'Przejdź do komórki po lewej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Left', rebindable: true },
+  { id: 'cell.focus.right', label: 'Przejdź do komórki po prawej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Right', rebindable: true },
+  { id: 'cell.focus.up', label: 'Przejdź do komórki wyżej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Up', rebindable: true },
+  { id: 'cell.focus.down', label: 'Przejdź do komórki niżej', group: 'grid', scope: 'cell', default: 'Mod+Alt+Down', rebindable: true },
+  { id: 'cell.move.left', label: 'Przesuń komórkę w lewo', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Left', rebindable: true },
+  { id: 'cell.move.right', label: 'Przesuń komórkę w prawo', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Right', rebindable: true },
+  { id: 'cell.move.up', label: 'Przesuń komórkę w górę', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Up', rebindable: true },
+  { id: 'cell.move.down', label: 'Przesuń komórkę w dół', group: 'grid', scope: 'cell', default: 'Mod+Alt+Shift+Down', rebindable: true },
   // Cell N of the grid on screen in reading order (rows top to bottom, then left to right), like a browser's tabs.
   // Ctrl+2..8 are control codes in a terminal, but as these actions' own defaults they are taken over on purpose.
-  { id: 'cell.goto.1', label: 'Przejdź do komórki 1', group: 'grid', scope: 'global', default: 'Mod+1', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.2', label: 'Przejdź do komórki 2', group: 'grid', scope: 'global', default: 'Mod+2', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.3', label: 'Przejdź do komórki 3', group: 'grid', scope: 'global', default: 'Mod+3', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.4', label: 'Przejdź do komórki 4', group: 'grid', scope: 'global', default: 'Mod+4', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.5', label: 'Przejdź do komórki 5', group: 'grid', scope: 'global', default: 'Mod+5', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.6', label: 'Przejdź do komórki 6', group: 'grid', scope: 'global', default: 'Mod+6', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.7', label: 'Przejdź do komórki 7', group: 'grid', scope: 'global', default: 'Mod+7', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.8', label: 'Przejdź do komórki 8', group: 'grid', scope: 'global', default: 'Mod+8', rebindable: true, blockedInSettings: true },
-  { id: 'cell.goto.9', label: 'Przejdź do komórki 9', group: 'grid', scope: 'global', default: 'Mod+9', rebindable: true, blockedInSettings: true },
+  { id: 'cell.goto.1', label: 'Przejdź do komórki 1', group: 'grid', scope: 'global', default: 'Mod+1', rebindable: true },
+  { id: 'cell.goto.2', label: 'Przejdź do komórki 2', group: 'grid', scope: 'global', default: 'Mod+2', rebindable: true },
+  { id: 'cell.goto.3', label: 'Przejdź do komórki 3', group: 'grid', scope: 'global', default: 'Mod+3', rebindable: true },
+  { id: 'cell.goto.4', label: 'Przejdź do komórki 4', group: 'grid', scope: 'global', default: 'Mod+4', rebindable: true },
+  { id: 'cell.goto.5', label: 'Przejdź do komórki 5', group: 'grid', scope: 'global', default: 'Mod+5', rebindable: true },
+  { id: 'cell.goto.6', label: 'Przejdź do komórki 6', group: 'grid', scope: 'global', default: 'Mod+6', rebindable: true },
+  { id: 'cell.goto.7', label: 'Przejdź do komórki 7', group: 'grid', scope: 'global', default: 'Mod+7', rebindable: true },
+  { id: 'cell.goto.8', label: 'Przejdź do komórki 8', group: 'grid', scope: 'global', default: 'Mod+8', rebindable: true },
+  { id: 'cell.goto.9', label: 'Przejdź do komórki 9', group: 'grid', scope: 'global', default: 'Mod+9', rebindable: true },
   // 1.0.9: the prompt queue of the cell in focus, with its add field ready (renderer/promptQueue.ts).
-  { id: 'cell.queue', label: 'Dodaj prompt do kolejki komórki', group: 'grid', scope: 'cell', default: 'Mod+Shift+D', rebindable: true, blockedInSettings: true },
+  { id: 'cell.queue', label: 'Dodaj prompt do kolejki komórki', group: 'grid', scope: 'cell', default: 'Mod+Shift+D', rebindable: true },
   // 1.0.9: the cells that wait for you (shared/waiting.ts), longest waiting first, across every grid and window.
   // 1.1.1: one prompt to several Claude and Codex cells (components/AgentPromptDialog.tsx).
   { id: 'agents.prompt', label: 'Wyślij prompt do wielu agentów', group: 'grid', scope: 'global', default: 'Mod+Shift+U', rebindable: true },
   { id: 'waiting.next', label: 'Następna komórka, która czeka na Ciebie', group: 'grid', scope: 'global', default: 'Mod+Alt+PageDown', rebindable: true },
   { id: 'waiting.prev', label: 'Poprzednia komórka, która czeka na Ciebie', group: 'grid', scope: 'global', default: 'Mod+Alt+PageUp', rebindable: true },
   // Ctrl+F itself belongs to the program in the terminal (readline: forward one character), so the terminal finds with Shift.
-  { id: 'terminal.find', label: 'Znajdź w terminalu', group: 'terminal', scope: 'cell', default: 'Mod+Shift+F', rebindable: true, blockedInSettings: true, terminalOnly: true },
+  { id: 'terminal.find', label: 'Znajdź w terminalu', group: 'terminal', scope: 'cell', default: 'Mod+Shift+F', rebindable: true, terminalOnly: true },
   // 1.3.0: the Library key; 1.2.8 stored it as `snippets.toggle` (LEGACY_LIBRARY_SHORTCUT), which stays in step with it.
   { id: 'library.toggle', label: 'Pokaż lub ukryj bibliotekę', group: 'panels', scope: 'global', default: 'Mod+Shift+B', rebindable: true },
   { id: 'notes.toggle', label: 'Pokaż lub ukryj notatki', group: 'panels', scope: 'global', default: 'Mod+Shift+O', rebindable: true },

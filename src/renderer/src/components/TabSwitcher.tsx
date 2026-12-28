@@ -43,7 +43,6 @@ export function TabSwitcher() {
     const chat = chats.find((c) => c.key === key);
     if (chat && parts) return { icon: <parts.Face chatKey={key} />, name: <parts.Title chatKey={key} />, place: chat.place };
     const target = parseWorkspaceKey(key);
-    if (target?.kind === 'settings') return { icon: <Icon name="settings" />, name: tr('Ustawienia') };
     if (target?.kind === 'sftp') return { icon: <Icon name="server" />, name: sftpTitle() };
     if (target?.kind === 'form') return { icon: <Icon name="plus" />, name: tr(NEW_FORMS[target.id as NewFormKind].title) };
     if (target?.kind === 'grid') {

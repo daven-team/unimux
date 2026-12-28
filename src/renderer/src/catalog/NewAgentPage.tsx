@@ -11,7 +11,7 @@ import { confirmFullAccess } from '../agent/chatChoices';
 import { agentTransportOf } from '../agent/composerLogic';
 import { asksNobody, levelOn, permissionChoices } from '../agent/headerLogic';
 import { chatProviders, usualProvider, useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
-import { revealChat } from '../agent/rightPanelActions';
+import { revealWork } from '../shell/rightPanelStore';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { NO_CHOICE } from '../models/choice';
@@ -202,7 +202,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
     if (!isAsked || !isInFront) return;
     useNewAgent.setState({ isAsked: false });
     const write = () => name.current?.focus();
-    if (frameNow().over) revealChat(write);
+    if (frameNow().over) revealWork(write);
     else write();
   }, [isAsked, isInFront]);
   // What had the focus may go, as a chip with its cross: the keys of the page go on working.

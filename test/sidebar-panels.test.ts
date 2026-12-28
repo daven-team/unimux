@@ -61,12 +61,10 @@ describe('the registries of the two sides', () => {
 });
 
 describe('the tiles of the rail', () => {
-  const front = (activeView: string | null, change: object = {}) => ({ collapsed: false, activeView, settingsActive: false, ...change });
-  it('light up for what is on the screen: the list while no page is there, a page while it is not behind Settings', () => {
+  const front = (activeView: string | null, change: object = {}) => ({ collapsed: false, activeView, ...change });
+  it('light up for what is on the screen: the list while no page is there, a page while it is in front', () => {
     expect([railTileShown(home, front(null)), railTileShown(home, front(null, { collapsed: true })), railTileShown(home, front('usage'))]).toEqual([true, false, false]);
     expect([railTileShown(usage, front(null)), railTileShown(usage, front('usage')), railTileShown(usage, front('usage', { collapsed: true })), railTileShown(usage, front('skills'))]).toEqual([false, true, true, false]);
-    const behind = front('usage', { settingsActive: true });
-    expect([railTileShown(home, behind), railTileShown(usage, behind)]).toEqual([true, false]);
   });
 
   it('open what does not show and close what does; the home over a page never folds the list', () => {
@@ -76,8 +74,6 @@ describe('the tiles of the rail', () => {
       expect(railTileAction(usage, front(null, { collapsed }))).toBe('openPage');
       expect(railTileAction(usage, front('usage', { collapsed }))).toBe('closePage');
       expect(railTileAction(skills, front('usage', { collapsed }))).toBe('openPage');
-      // Behind Settings the page is not on screen: the tile brings it back.
-      expect(railTileAction(usage, front('usage', { collapsed, settingsActive: true }))).toBe('openPage');
     }
   });
 });

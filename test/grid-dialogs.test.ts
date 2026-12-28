@@ -108,8 +108,11 @@ describe('the new grid dialog', () => {
     await open();
     await press(document.activeElement!, 'ArrowRight');
     expect([chosen(), cells().length]).toEqual([['6'], 6]);
+    // Opened over Settings from the palette: the grid is not made under them.
+    store.setUi({ settingsActive: true });
     await click(tid('dialog-grid-create')!);
     await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    expect(store.getUi().settingsActive).toBe(false);
     await show({ kind: 'grid', projectId: 'p' });
     expect(chosen()).toEqual(['6']);
     await click(tid('grid-template-chip')!);

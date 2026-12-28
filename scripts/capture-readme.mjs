@@ -291,6 +291,7 @@ step('settings', async () => {
   await click(tid('settings-section-terminal'));
   await until('!!document.querySelector("#settings-shell")', 'terminal settings');
   await screenshot('settings');
+  await click(tid('settings-close'));
 });
 
 step('find', async () => {

@@ -26,7 +26,7 @@ import { detachedId } from '../windowRole';
 import { getAppMode } from './appModeActions';
 import { askToDrop } from './askToDrop';
 import { useForms } from './formStore';
-import { leaveMainViews, pageOnScreen } from './railView';
+import { leaveMainViews } from './railView';
 
 /** What a detail that is about to go is asked and told. */
 export interface DetailHooks {
@@ -81,7 +81,7 @@ export interface FrameNow extends Frame {
   surface: MainSurface;
   /** The width of the strip with the tools at the right edge (shell/ToolStrip.tsx); 0 where there is none. */
   strip: number;
-  /** The page that has the whole width (a rail view, or 'settings'), or null. */
+  /** The page that has the whole width (a rail view), or null. */
   page: string | null;
   work: RightWork;
   workKey: string;
@@ -115,9 +115,9 @@ export function frameNow(): FrameNow {
   const fileId = getShownFileId();
   const form = useForms.getState().front;
   let surface = mainSurface({
-    mode, settingsActive: ui.settingsActive, railView: ui.railView, formOpen: form !== null, sftpActive: useSftpStore.getState().isFront, fileOpen: fileId !== null, serverGrid: isServerGridFront(), split: useSplitStore.getState().on,
+    mode, railView: ui.railView, formOpen: form !== null, sftpActive: useSftpStore.getState().isFront, fileOpen: fileId !== null, serverGrid: isServerGridFront(), split: useSplitStore.getState().on,
   });
-  const page = pageOnScreen();
+  const page = ui.railView;
   const work: RightWork = {
     tools: isMain, chat: mode === 'agent' && st.isChatOpen, sql: HISTORY_SLOT in st.slots,
     // Only the main window has it, and only where there is a task or a message.
@@ -394,8 +394,8 @@ export function isTypingInRight(): boolean {
 /** Whether something that opens on its own has to wait: the user is writing in the panel, or has a detail in it. */
 export function isRightTaken(): boolean {
   const { page, view } = frameNow();
-  // Beside a page only the Library is opened, and Settings give way to the work.
-  return isTypingInRight() || (view.detail !== null && (page === null || page === 'settings'));
+  // Beside a page only the Library is opened.
+  return isTypingInRight() || (view.detail !== null && page === null);
 }
 
 /** Does what takes something out of the panel. A focus that goes with it returns to what opened it, else to what opened the panel, else to its button. */

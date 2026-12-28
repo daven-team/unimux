@@ -601,6 +601,7 @@ export async function resetAgentView(app) {
   // Escape in a request of an agent would answer it.
   await app.evaluate('(document.activeElement?.blur(), true)');
   for (let i = 0; i < 3; i++) await app.key('Escape');
-  await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null, settingsActive: false, settingsTabOpen: false }), true`);
+  await app.evaluate(`${STORE}.setUi({ palette: false, modal: null, dialog: null }), true`);
+  await app.evaluate(`(${q(`${tid('settings-screen')}:not([hidden]) ${tid('settings-close')}`)}?.click(), true)`);
   await app.parkMouse();
 }

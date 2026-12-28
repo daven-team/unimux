@@ -12,7 +12,7 @@ import { openRedisTab } from '../../redis/redisClient';
 import { NewFormContext } from '../../shell/formRegistry';
 import { dropForm, setFormDirty } from '../../shell/formStore';
 import { frameNow } from '../../shell/rightPanelStore';
-import { useStore } from '../../store';
+import { getUi, useStore } from '../../store';
 import { DbConnectionForm, DbKindChoice, type DbConnectionFormProps } from './DbConnectionForm';
 
 const TREE = '[data-testid="db-tree"]';
@@ -63,7 +63,7 @@ function NewConnectionForm({ kind }: { kind: DbKind }) {
   };
   /** Closes the form. The tree comes up beside it, unless the user went on to something else: then nothing takes its place. */
   const finish = (): boolean => {
-    const isShown = isNewFormShown(frameNow());
+    const isShown = isNewFormShown(frameNow()) && !getUi().settingsActive;
     dropForm('dbConnection');
     if (isShown) openTool('db');
     return isShown;

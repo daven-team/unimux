@@ -12,6 +12,7 @@ import type { Preset } from '../../../shared/types';
 import { openTab } from '../actions';
 import { agentProfile } from '../catalog/agentCells';
 import { useI18n } from '../i18n';
+import { leaveSettings } from '../settings/openSettings';
 import { askText, closeModal, getS, toast, update, useStore } from '../store';
 import { resolveTemplateCells, templateMenuItems } from '../templates';
 import { Button, Checkbox, Dialog, openMenu } from '../ui';
@@ -147,6 +148,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
   openNow.current = () => {
     if (drawn) localStorage.setItem(LAST_COUNT, drawn.count);
     closeModal();
+    leaveSettings();
     if (cells.some((cell) => cell.sshHostId)) update((st) => ensureShellProfile(st).s);
     // 1.1.1: cell folders are relative to the project root (or absolute); a missing one falls back to the root with a note.
     void resolveTemplateCells(project.path, cells).then((resolved) => openTab(projectId, layout, resolved, loaded?.name));

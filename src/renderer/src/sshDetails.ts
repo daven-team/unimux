@@ -40,7 +40,7 @@ const isDirty = (): boolean => { const { open } = useSshDetail.getState(); retur
 export async function openSshDetail(target: SshDetail, isByKey = false): Promise<void> {
   const { kind } = target;
   const id = target.kind === 'sshKnownHosts' ? KNOWN_HOSTS : target.id;
-  if (frameNow().page !== null) setUi({ settingsActive: false, ...NO_PAGE });
+  if (frameNow().page !== null) setUi(NO_PAGE);
   // A detail of the work in front would lie over it.
   const { detail } = frameNow().view;
   if (detail && detail.owner !== ANY_WORK) {

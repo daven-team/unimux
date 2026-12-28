@@ -55,6 +55,6 @@ describe('ErrorBoundary', () => {
     const app = readFileSync('src/renderer/src/App.tsx', 'utf8');
     expect(app).toMatch(/^const statusBar = <ErrorBoundary name="statusbar" fallback=\{\(\) => <footer className="statusbar" \/>\}><StatusBar \/>/m);
     // Right after the work, in the third row.
-    expect(app).toMatch(/<\/div>\n {6}\{statusBar\}\n/);
+    expect(app).toMatch(/<\/div>\n {6}<div className="app-width-scope"[^\n]*>\{statusBar\}<\/div>\n/);
   });
 });

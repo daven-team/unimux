@@ -64,7 +64,7 @@ describe('the tab strip measures its overflow off the status hot path', () => {
     const deps = titleBar.match(/useLayoutEffect\(measure, \[([^\]]*)\]\)/);
     expect(deps).not.toBeNull();
     expect(deps![1]).not.toContain('countsOf');
-    for (const dep of ['projects', 'documents', 'shown', 'settingsTabOpen', 'editing']) expect(deps![1]).toContain(dep);
+    for (const dep of ['projects', 'documents', 'shown', 'editing']) expect(deps![1]).toContain(dep);
     // Every tab is observed; the report is applied before the paint, like the layout effect did.
     expect(titleBar).toMatch(/new ResizeObserver\(\(\) => flushSync\(measure\)\)/);
     expect(titleBar).toMatch(/for \(const tab of el\.children\) if \(!seen\.has\(tab\)\) \{ observer\.observe\(tab\); seen\.add\(tab\); \}/);

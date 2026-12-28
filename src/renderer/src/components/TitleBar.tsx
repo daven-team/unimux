@@ -37,6 +37,7 @@ import { revealScroll, scrollEdges, stepScroll, stripTabColor, wheelScroll } fro
 import { dbConnectionColor } from '../../../shared/db';
 import { openSftp, sftpTitle } from '../sftp';
 import { useSftpStore } from '../sftpStore';
+import { openSettings } from '../settings/openSettings';
 import { SftpTab } from './sftp/SftpTab';
 import { canDetachKey, detachKey, requestAttach } from '../detach';
 import { detachedGridIds, detachedList, targetKey } from '../../../shared/detached';
@@ -57,7 +58,6 @@ export const TitleBar = memo(function TitleBar() {
   // As it is on screen: on a page the panel stepped aside, whatever its stored fold.
   const sidebarFolded = useSidePanelFolded();
   const isRightShown = useFrame((frame) => frame.right > 0);
-  const settingsActive = useStore((st) => st.ui.settingsActive);
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarFolded} />
@@ -72,8 +72,7 @@ export const TitleBar = memo(function TitleBar() {
         <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
         <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />
         <span className="titlebar-sep" aria-hidden="true" />
-        {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
-        <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />
+        <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} onClick={() => openSettings()} />
       </div>
     </div>
   );
@@ -106,8 +105,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const hostLabel = (hostId: string) => sshHosts.find((h) => h.id === hostId)?.label ?? '?';
   const selectedFile = useFileStore((st) => st.activeFileId);
   const activeFileId = documents.some((doc) => doc.id === selectedFile && tabShown(doc, project?.id)) ? selectedFile : null;
-  const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
-  const settingsActive = useStore((st) => st.ui.settingsActive);
   const forms = useForms();
   const isSftpOpen = useSftpStore((st) => st.isOpen);
   const isSftpFront = useSftpStore((st) => st.isFront);
@@ -127,7 +124,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   // One global order in state.json; the first start of 1.0.0 builds it from the per-project orders of 0.9.x.
-  const keys = useMemo(() => stripKeys({ settingsOpen: settingsTabOpen, projects, files: documents }), [settingsTabOpen, projects, documents]);
+  const keys = useMemo(() => stripKeys({ projects, files: documents }), [projects, documents]);
   const legacy = useRef<string[] | null>(null);
   if (!savedOrder && !legacy.current) legacy.current = migrateWorkspaceOrders(readLegacyOrders(), projects);
   // The tab that was in front at the last render: a grid opened now (sidebar, palette, History) lands right after it.
@@ -159,7 +156,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     return grid && visible.has(targetKey(target)) ? [{ id, name: grid.name, grid }] : [];
   }), [detachedWindows, projectById, visible]);
   // Without anything to choose from there is no strip: a chat alone, or no project yet.
-  const isDrawn = forms.open.length > 0 || isSftpOpen || settingsTabOpen || away.length > 0
+  const isDrawn = forms.open.length > 0 || isSftpOpen || away.length > 0
     || (mode === 'agent' ? shown.some((key) => /^(file|grid):/.test(key)) : project !== null || shown.length > 0);
   const endDrag = () => { setDrag(null); setDrop(null); };
   const dragProps = (id: string) => ({
@@ -217,7 +214,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   // After tabs came or went (or were renamed): read before the paint, as before. A tab that only got wider or narrower (status
   // badges of an agent status change, a dirty mark, the rename field) is reported by the ResizeObserver below after the
   // browser's own layout, instead of forcing a layout of the whole window in every commit of a status change.
-  useLayoutEffect(measure, [projects, project?.id, documents, editing, settingsTabOpen, shown, isDrawn, tr]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(measure, [projects, project?.id, documents, editing, shown, isDrawn, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabObserver = useRef<ResizeObserver | null>(null);
   const observedTabs = useRef(new Set<Element>());
   // Every tab of the strip is observed (new ones after each commit; observing reads no layout).
@@ -248,7 +245,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
   }, [isDrawn]);
-  const activeKey = activeWorkspaceKey({ settingsActive, pageActive: railView !== null, form: forms.front, sftpActive: isSftpFront, fileId: activeFileId, gridId: isGridFront ? project?.activeTabId ?? null : null });
+  const activeKey = activeWorkspaceKey({ pageActive: railView !== null, form: forms.front, sftpActive: isSftpFront, fileId: activeFileId, gridId: isGridFront ? project?.activeTabId ?? null : null });
   useEffect(() => {
     const el = stripRef.current;
     if (!el || !activeKey) return;
@@ -267,7 +264,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     const gridProject = new Map<string, Project>(projects.flatMap((p) => p.tabs.map((t) => [`grid:${t.id}`, p] as [string, Project])));
     const item = (key: string) => {
       const hint = key === activeKey ? '✓' : undefined;
-      if (key === 'settings') return [{ id: key, label: tr('Ustawienia'), shortcut: hint, onSelect: () => setUi({ settingsActive: true }) }];
       if (key === SFTP_TAB) return [{ id: key, label: sftpTitle(), shortcut: hint, onSelect: () => openSftp() }];
       const form = forms.open.find((f) => formTabKey(f.kind) === key);
       if (form) return [{ id: key, label: tr(NEW_FORMS[form.kind].title), shortcut: hint, onSelect: () => openNewForm(form.kind) }];
@@ -279,7 +275,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
       const doc = documents.find((d) => `file:${d.id}` === key);
       return doc ? [{ id: key, label: (doc.dirty ? '● ' : '') + doc.relativePath, shortcut: hint, onSelect: () => activateFile(doc.id) }] : [];
     };
-    // Grouped by project: Settings and files outside the projects first, then each project with its grids and files.
+    // Grouped by project: files outside the projects first, then each project with its grids and files.
     const projectOf = (key: string) => gridProject.get(key)?.id ?? (documents.find((d) => `file:${d.id}` === key)?.projectId || null);
     const groups = groupWorkspaceKeys([...shown, ...(isSftpOpen ? [SFTP_TAB] : []), ...forms.open.map((f) => formTabKey(f.kind))], projectOf, projects.map((p) => p.id));
     openMenuAt(el, [
@@ -389,10 +385,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         if (e.detail <= 1) firstClick.current = target.closest('.workspace-tab-close') ? null : target.closest<HTMLElement>('[data-workspace-id]')?.dataset.workspaceId ?? null;
       }}>
       {mode === 'agent' && <ChatTab />}
-      {settingsTabOpen && <div {...dragProps('settings')} data-testid="workspace-tab-settings" data-kind="settings" aria-selected={settingsActive} style={{ order: order.indexOf('settings') }} className={cx('workspace-tab settings-tab', settingsActive && 'is-active')} onClick={() => setUi({ settingsActive: true })} onAuxClick={(e) => { if (e.button === 1) setUi({ settingsTabOpen: false, settingsActive: false }); }}>
-        <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="settings" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr('Ustawienia')}</span>
-        {closeButton(() => setUi({ settingsTabOpen: false, settingsActive: false }))}
-      </div>}
       {isSftpOpen && <SftpTab isActive={activeKey === SFTP_TAB} order={order.length} />}
       {/* The forms of new things: at the end, out of the stored order. */}
       {forms.open.map(({ kind }) => {

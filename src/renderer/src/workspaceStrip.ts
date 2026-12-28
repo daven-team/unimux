@@ -1,10 +1,10 @@
-// The top strip as one list (1.0.0): grids of every project, file tabs, Settings, and at its end the SFTP tab and the forms of
+// The top strip as one list (1.0.0): grids of every project, file tabs, and at its end the SFTP tab and the forms of
 // new things. The order is AppState.workspaceOrder (kept up to date by WorkspaceTabs); the shortcuts walk and close what the
 // strip shows.
 import { activeWorkspaceKey, formTabKey, SFTP_TAB, mergeWorkspaceOrder, parseWorkspaceKey, scopeWorkspaceKeys, stepWorkspace, stripKeyOwner, stripKeys } from '../../shared/workspaceOrder';
 import { activeProject } from '../../shared/state';
 import { detachedGridIds } from '../../shared/detached';
-import { getS, getUi, setUi } from './store';
+import { getS, getUi } from './store';
 import { activateFile, closeFile, useFileStore } from './files';
 import { closeSftp, openSftp } from './sftp';
 import { useSftpStore } from './sftpStore';
@@ -32,7 +32,7 @@ export function readLegacyOrders(): unknown {
  */
 export function currentStrip(): { shown: string[]; active: string | null } {
   const s = getS();
-  const input = { settingsOpen: getUi().settingsTabOpen, projects: s.projects, files: useFileStore.getState().documents };
+  const input = { projects: s.projects, files: useFileStore.getState().documents };
   const order = mergeWorkspaceOrder(s.workspaceOrder ?? [], stripKeys(input), null);
   // Grids in their own window (1.0.6) are not walked or closed from here.
   const away = detachedGridIds(s);
@@ -50,7 +50,7 @@ export function frontKey(): string | null {
   const files = useFileStore.getState();
   const fileId = files.activeFileId && files.documents.some((d) => d.id === files.activeFileId && (!d.projectId || d.projectId === project?.id)) ? files.activeFileId : null;
   const gridId = getAppMode() === 'agent' && !isServerGridFront() ? null : project?.activeTabId ?? null;
-  return activeWorkspaceKey({ settingsActive: getUi().settingsActive, pageActive: getUi().railView !== null, form: useForms.getState().front, sftpActive: useSftpStore.getState().isFront, fileId, gridId });
+  return activeWorkspaceKey({ pageActive: getUi().railView !== null, form: useForms.getState().front, sftpActive: useSftpStore.getState().isFront, fileId, gridId });
 }
 
 /** The project and grid of a grid id. */
@@ -84,8 +84,7 @@ export const walkedFront = (): string | null => frontKey() ?? frontChat();
 export function activateWorkspaceKey(key: string): void {
   if (isChatKey(key)) return useOpenChats.getState().open(key);
   const target = parseWorkspaceKey(key);
-  if (target?.kind === 'settings') setUi({ settingsActive: true });
-  else if (target?.kind === 'sftp') openSftp();
+  if (target?.kind === 'sftp') openSftp();
   else if (target?.kind === 'form') openNewForm(target.id as NewFormKind);
   else if (target?.kind === 'file') activateFile(target.id);
   else if (target?.kind === 'grid') {
@@ -94,11 +93,10 @@ export function activateWorkspaceKey(key: string): void {
   }
 }
 
-/** Closes one tab of the strip: Settings, a file (asks about unsaved edits) or a grid (asks about working agents). */
+/** Closes one tab of the strip: a file (asks about unsaved edits) or a grid (asks about working agents). */
 export function closeWorkspaceKey(key: string): void {
   const target = parseWorkspaceKey(key);
-  if (target?.kind === 'settings') setUi({ settingsTabOpen: false, settingsActive: false });
-  else if (target?.kind === 'sftp') void closeSftp();
+  if (target?.kind === 'sftp') void closeSftp();
   else if (target?.kind === 'form') void closeForm(target.id as NewFormKind);
   else if (target?.kind === 'file') void closeFile(target.id);
   else if (target?.kind === 'grid') {

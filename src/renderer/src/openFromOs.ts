@@ -4,6 +4,7 @@
 // came before the page loaded and files that come later are each opened exactly once.
 import { openExternalFile } from './files';
 import { reportError } from './errorReport';
+import { leaveSettings } from './settings/openSettings';
 
 /** The host side: take the waiting paths (each returned once) and hear when new ones wait. */
 export interface OpenFromOsHost {
@@ -34,5 +35,5 @@ let started = false;
 export function initOpenFromOs(): void {
   if (started) return;
   started = true;
-  startOpenFromOs({ take: () => window.mc.takeOpenFiles(), onNew: (cb) => window.mc.on('app:open-files', cb) }, openExternalFile);
+  startOpenFromOs({ take: () => window.mc.takeOpenFiles(), onNew: (cb) => window.mc.on('app:open-files', cb) }, (path) => { leaveSettings(); return openExternalFile(path); });
 }

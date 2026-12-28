@@ -503,7 +503,7 @@ describe('the head', () => {
     expect(document.querySelector('[role="menu"]')!.textContent).toBe('Brak agentówDostawcy');
     await click(q('list-new-providers'));
     expect(store.getUi()).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers' } });
-    await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false, settingsSection: null }));
+    await act(async () => store.setUi({ settingsActive: false, settingsSection: null }));
   });
 
   it('does not say that there is no agent while nobody knows, or while a file cannot be used', async () => {
@@ -566,7 +566,7 @@ describe('the head', () => {
     expect(q('list-new-group')).toBeNull();
     await act(async () => openNotice({ kind: 'settings', row: 'dock' }));
     expect(store.getUi()).toMatchObject({ settingsActive: true });
-    await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false }));
+    await act(async () => store.setUi({ settingsActive: false }));
   });
 
   it('offers eight agents at most, and the search for the others', async () => {

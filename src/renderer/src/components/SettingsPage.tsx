@@ -1,10 +1,11 @@
-// The Settings page: the list of sections stands where the left panel is, the open section beside it. Both come from the registry
+// The Settings page (settings/SettingsScreen.tsx shows it over the window): the list of sections on the left, the open section beside it. Both come from the registry
 // (settings/registry.ts); each section, and each page of a list inside a section, is its own lazy component.
 import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { changedLeftovers, LEFTOVERS } from '../../../shared/settingsLeftovers';
 import { searchText, type SettingsHit } from '../../../shared/settingsSearch';
 import { useFeatureFlags } from '../features';
 import { useI18n } from '../i18n';
+import { leaveSettings } from '../settings/openSettings';
 import { opensPage, SETTINGS_PAGES, visibleSections, type SettingsPageId, type SettingsSectionId } from '../settings/registry';
 import { SettingsSearch } from '../settings/SettingsSearch';
 import { getS, useStore } from '../store';
@@ -136,6 +137,7 @@ export function SettingsPage() {
   const openRow = (section: SettingsSectionId, rowId: string) => {
     const row = sections.find((s) => s.id === section)?.rows.find((r) => r.id === rowId);
     if (row?.open) {
+      leaveSettings();
       row.open();
       return;
     }
@@ -180,6 +182,7 @@ export function SettingsPage() {
 
   return <div data-testid="settings-page" className="settings-page">
     <nav data-testid="settings-nav" className="settings-nav" aria-label={tr('Ustawienia')}>
+      <h1 className="settings-title">{tr('Ustawienia')}</h1>
       <SettingsSearch sections={sections} query={query} onQuery={search} resultsIn={content} onOpen={(hit: SettingsHit) => openRow(hit.sectionId as SettingsSectionId, hit.rowId)} />
       {/* A narrow page has no room for the list: one Select stands in for it (settings.css). */}
       <Select className="settings-nav-select" testId="settings-section-select" aria-label={tr('Sekcja ustawień')} value={current.id} onChange={(e) => selectSection(e.target.value as SettingsSectionId)}>

@@ -1,15 +1,15 @@
 // What the main area shows (1.3.0, plan 03 SH-1): one pure decision that App.tsx reads instead of a chain of display
-// conditions. In order: Settings, a rail view (a `kind: 'view'` rail page), the form of a new thing, the SFTP tab, a file tab (beside the grid with
+// conditions. In order: a rail view (a `kind: 'view'` rail page), the form of a new thing, the SFTP tab, a file tab (beside the grid with
 // the split view, which exists only in CLI mode), and otherwise the workspace of the app mode (the CLI grid; the Agent
 // chat, or the terminal of a server over it). The hidden workspaces stay mounted: grid cells keep running and receiving output behind any of these.
+// Settings are none of them: they lie over the whole window (renderer settings/SettingsScreen.tsx).
 import type { AppMode } from './appMode';
 
-export type MainSurface = 'settings' | 'railView' | 'form' | 'sftp' | 'file' | 'split' | 'grid' | 'agent';
+export type MainSurface = 'railView' | 'form' | 'sftp' | 'file' | 'split' | 'grid' | 'agent';
 
 export interface SurfaceInput {
   /** The effective mode (`effectiveAppMode`): 'cli' while Agent mode is switched off. */
   mode: AppMode;
-  settingsActive: boolean;
   /** The id of the rail view in front (`ui.railView`), or null. */
   railView: string | null;
   /** The form of a new thing is in front (shell/formRegistry.tsx). */
@@ -25,7 +25,6 @@ export interface SurfaceInput {
 }
 
 export function mainSurface(i: SurfaceInput): MainSurface {
-  if (i.settingsActive) return 'settings';
   if (i.railView !== null) return 'railView';
   if (i.formOpen) return 'form';
   if (i.sftpActive) return 'sftp';
