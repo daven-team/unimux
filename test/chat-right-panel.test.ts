@@ -64,11 +64,19 @@ it('hides the Library from its menu, and says with which key it is back', async 
 it('has the tabs of a chat as icons in the strip, and only the name of the open one in its head', async () => {
   await open('agent');
   const icons = () => [...document.querySelectorAll('[data-testid="tool-strip"] [role="tab"]')];
-  expect(icons().map((el) => el.getAttribute('aria-label'))).toEqual(['Agent', 'Pliki', 'Git', 'Bazy danych', 'SSH', 'Monitor', 'Biblioteka']);
+  expect(icons().map((el) => el.getAttribute('aria-label'))).toEqual(['Ustawienia agenta', 'Pliki', 'Git', 'Bazy danych', 'SSH', 'Monitor', 'Biblioteka']);
   expect(icons().map((el) => el.textContent).join('')).toBe('');
+  // Two equal icons would mean two things: the rail on the left has the robot for the agents, and the gear is the app's.
+  const { RIGHT_TABS } = await load('shell/rightRegistry');
+  const { SIDEBAR_PANELS } = await load('panelRegistry');
+  const { RAIL_PAGES, railHome } = await import('../src/shared/sidebarPanels');
+  const isLeft = (id: string) => id === railHome('agent') || RAIL_PAGES.some((page) => page.id === id && page.group === 'pages');
+  const left = SIDEBAR_PANELS.filter((panel: any) => isLeft(panel.id)).map((panel: any) => panel.icon().props.name);
+  expect(left).toContain('agent');
+  expect([...left, 'settings'].filter((icon) => Object.values<any>(RIGHT_TABS).some((tab) => tab.icon === icon))).toEqual([]);
   expect(icons().map((el) => el.getAttribute('title')!.startsWith(el.getAttribute('aria-label')!))).not.toContain(false);
   expect(get('chat-right-panel')!.querySelector('[role="tab"]')).toBeNull();
-  expect([get('chat-right-panel')!.getAttribute('aria-label'), get('right-panel-title')!.textContent]).toEqual(['Agent', 'Agent']);
+  expect([get('chat-right-panel')!.getAttribute('aria-label'), get('right-panel-title')!.textContent]).toEqual(['Ustawienia agenta', 'Ustawienia agenta']);
   await click('right-tab-library');
   expect([shown(), get('library-panel') !== null, get('chat-right-panel')!.getAttribute('aria-label')]).toEqual(['library', true, 'Biblioteka']);
   expect(icons().filter((el) => el.getAttribute('aria-selected') === 'true').map((el) => el.getAttribute('aria-label'))).toEqual(['Biblioteka']);

@@ -23,7 +23,7 @@ node scripts/capture-readme.mjs
 | `main.png` | The Agents grid: Claude Code and Codex cells, one of them asking for a permission, a shell with test output and an SSH session with its status bar |
 | `agent-chat.png` | Agent mode: a chat with its open steps (a file change, a test run) and a command that waits for permission |
 | `threads.png` | Agent mode: the list of agents, on top a chat and a terminal cell that need you |
-| `agent-editor.png` | The Agent tab on the right with an agent of its own: face, model, permissions, skills and instructions |
+| `agent-editor.png` | Agent settings on the right with an agent of its own: face, model, permissions, skills and instructions |
 | `workflows.png` | The editor of an automation with a prompt, a condition and an approval |
 | `limits.png` | The limit rings of the left rail and the open card with three Claude accounts |
 | `usage.png` | The Usage page over 30 days: tokens, their value at API prices, the cache hit rate and what the plans cost |
@@ -46,7 +46,7 @@ node scripts/capture-readme.mjs
 | `db-connection.png` | Connection form: a tunnel through an SSH host and TLS |
 | `library.png` | The Library on the right: notes and prompts in one list |
 | `find.png` | Editor with the find box |
-| `monitor.png` | Monitor panel with the processes of every cell |
+| `monitor.png` | Monitor panel with the CPU and memory of every cell |
 
 To review a capture before replacing the tracked images, pass an output directory:
 
