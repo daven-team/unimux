@@ -8,6 +8,23 @@
 .agent-list__reading { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-3) var(--space-5); }
 .list-row.is-quiet .ui-item-title { color: var(--text-secondary); font-weight: var(--weight-regular); }
 
+/* A row with what stands under it. The one that is dragged fades, and a line or a frame says where it goes, as in the list of projects. */
+.list-block, .list-group { position: relative; display: flex; flex: none; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.list-block.is-dragging { opacity: .4; }
+.list-block.is-drop-before::before, .list-block.is-drop-after::after, .list-drop-space.is-drop-end::before {
+  content: ''; position: absolute; right: 0; left: 0; z-index: 1; height: 2px; border-radius: var(--radius-pill); background: var(--accent); pointer-events: none;
+}
+.list-block.is-drop-before::before { top: calc(-1 * var(--space-1)); }
+.list-block.is-drop-after::after { bottom: calc(-1 * var(--space-1)); }
+.list-block.is-drop-into > .list-row { outline: 2px solid var(--accent); outline-offset: -2px; background-color: var(--accent-soft); }
+.list-drop-space { position: relative; flex: 1 0 28px; margin: 0 var(--space-4); }
+.list-drop-space.is-drop-end::before { top: 0; }
+/* The agents of a group stand a step to the right of its name. */
+.list-group { --list-step: var(--space-6); }
+.list-group .ui-item.list-row { padding-left: calc(var(--space-4) + var(--list-step)); }
+.list-group .ui-item.list-sub { padding-left: calc(2 * var(--space-4) + 32px + var(--list-step)); }
+.list-group__hint { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3) calc(2 * var(--space-4) + 32px + var(--list-step)); color: var(--text-secondary); font-size: var(--text-sm); }
+
 .agent-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon-sm); height: var(--icon-sm); }
 .agent-mark::before { content: ''; box-sizing: border-box; width: var(--space-4); height: var(--space-4); border: 1.5px solid currentColor; border-radius: 50%; background: transparent; }
 /* Nothing runs and nothing waits: a ring, grey or red. */

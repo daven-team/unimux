@@ -7,7 +7,7 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { startProviderUpdate } from '../providers/updates';
 import { openSettings } from '../settings/openSettings';
-import { setUi, useStore } from '../store';
+import { getS, setUi, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { BUILTIN } from './agentDirectory';
@@ -52,7 +52,7 @@ export function useNoAgent(): { isNone: boolean; onPick: (provider: ProviderId) 
       return () => window.clearTimeout(timer);
     }
     setPicked(null);
-    openDraft(BUILTIN + picked);
+    openDraft(BUILTIN + picked, getS().activeProjectId ?? undefined);
     requestAnimationFrame(focusComposer);
   }, [picked, isReady, isWindowOpen, isIdle, isInFront]);
 

@@ -6,11 +6,14 @@ import { tr } from '../i18n';
 import { showTool } from '../shell/homes';
 import { getS, toast } from '../store';
 
-const useWanted = create<{ isWanted: boolean }>(() => ({ isWanted: false }));
+/** A new chat with an agent to choose, or a new group. */
+export type WantedNew = 'chat' | 'group';
 
-/** Whether the menu of the plus is to open now; the head of the list takes it once. */
-export const useNewChatWanted = (): boolean => useWanted((s) => s.isWanted);
-export const forgetNewChat = (): void => useWanted.setState({ isWanted: false });
+const useWanted = create<{ wanted: WantedNew | null }>(() => ({ wanted: null }));
+
+/** Which menu of the plus is to open now; the head of the list takes it once. */
+export const useNewChatWanted = (): WantedNew | null => useWanted((s) => s.wanted);
+export const forgetNewChat = (): void => useWanted.setState({ wanted: null });
 
 /** A wish nobody took by then is over: a menu that opens by itself later would come out of nowhere. */
 const WANTED_MS = 2000;
@@ -30,15 +33,25 @@ export function askNewChat(agentRef?: string, projectId?: string): void {
     toast(tr('Projektu tego agenta nie ma już w unimuxie'), 'error');
     return;
   }
-  if (wanted && wanted !== activeProjectId && isThere) switchProject(wanted);
   if (agentRef) {
-    void import('./agentUi').then(({ openDraft }) => openDraft(agentRef));
+    void import('./agentUi').then(({ openDraft }) => openDraft(agentRef, wanted));
     return;
   }
+  if (wanted && wanted !== activeProjectId && isThere) switchProject(wanted);
+  askInList('chat');
+}
+
+/** Asks with whom a new group begins. */
+export function askNewGroup(): void {
+  chooseAppMode('agent');
+  if (getAppMode() === 'agent') askInList('group');
+}
+
+function askInList(wanted: WantedNew): void {
   showTool('agents');
   // Without a project the list says how to open one.
   if (getS().activeProjectId === null) return;
-  useWanted.setState({ isWanted: true });
+  useWanted.setState({ wanted });
   window.clearTimeout(ends);
   ends = window.setTimeout(forgetNewChat, WANTED_MS);
 }

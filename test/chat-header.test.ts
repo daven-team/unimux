@@ -116,7 +116,10 @@ beforeEach(async () => {
   secretNames.mockReset().mockResolvedValue([]);
   directory.setCatalogAgents([]);
   noteProviderViews([]);
-  store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en', agentMode: undefined, agentModeNoticeSeen: undefined, providers: undefined } }));
+  store.update((s: any) => ({
+    ...s, projects: [{ ...s.projects[0], id: 'p', name: 'P', path: 'C:\\p', tabs: [], activeTabId: null, archive: [] }], activeProjectId: 'p',
+    settings: { ...s.settings, language: 'en', agentMode: undefined, agentModeNoticeSeen: undefined, providers: undefined },
+  }));
   mounted = await mount(React.createElement('div'));
   await chatWire().setVisible(id);
 });

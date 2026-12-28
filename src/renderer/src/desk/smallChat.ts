@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { parseAgentRef } from '../../../shared/catalog';
 import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
-import { saidAt } from '../../../shared/chatList';
+import { projectForChat } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
 import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
@@ -93,9 +93,9 @@ export function keepStateReadOnly(): void {
 /** Where an empty chat with an agent works: its own project, else the one the user talked to it in last, else the active one. */
 export function projectFor(agentRef: string, wanted: string | null | undefined): string | null {
   const { projects = [], activeProjectId = null } = useSmallChat.getState().state ?? {};
-  const own = parseAgentRef(agentRef)?.projectId;
-  const last = [...listThreads({ agentRef, includeArchived: true })].sort((a, b) => saidAt(b) - saidAt(a)).map((t) => t.projectId);
-  return [wanted, own, ...last, activeProjectId, projects[0]?.id].find((id) => projects.some((p) => p.id === id)) ?? null;
+  const isFree = parseAgentRef(agentRef)?.projectId === undefined;
+  if (isFree && projects.some((p) => p.id === wanted)) return wanted!;
+  return projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
 }
 
 export function show(target: DeskChatTarget): void {

@@ -5,7 +5,6 @@ import { openAgentEditor } from '../catalog/agentEditorHost';
 import { showRunThread } from '../routines/routineActions';
 import { chooseAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
-import { editGroup } from './agentListUi';
 import { openDraft, useAgentUi } from './agentUi';
 import { chatHost } from './chatHost';
 import { changeContent, draftKey, isEmptyContent, returnToContent } from './composerContent';
@@ -13,6 +12,7 @@ import { composerField } from './composerField';
 import './mainHost';
 import { followLocalLink } from './markdownClick';
 import { putDrafts } from './questionDraft';
+import { askNewGroup } from './wantedNewChat';
 
 /** An empty chat, in the project it was begun for. */
 function showDraft(agentRef: string, projectId: string): void {
@@ -43,12 +43,11 @@ export async function openOne(what: DeskHandover): Promise<void> {
     case 'link': return followLocalLink(what.threadId, what.address);
     // It unfolds in the list; the chat stays the one the user was in.
     case 'chats': return useAgentUi.setState({ selectedAgentRef: what.agentRef });
-    case 'newAgent': case 'newGroup': {
+    case 'newGroup': return askNewGroup();
+    case 'newAgent': {
       const { activeProjectId } = getS();
       chooseAppMode('agent');
-      if (activeProjectId === null) return;
-      if (what.kind === 'newAgent') openAgentEditor({ projectId: activeProjectId });
-      else editGroup(activeProjectId);
+      if (activeProjectId !== null) openAgentEditor({ projectId: activeProjectId });
     }
   }
 }

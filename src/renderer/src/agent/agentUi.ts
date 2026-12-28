@@ -1,6 +1,8 @@
 /** What Agent mode shows: the thread or draft in the chat, the panel beside it and the open tabs. */
 import { useSyncExternalStore } from 'react';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread, type ModelChoice, type PermissionLevel, type UserInput } from '../../../shared/chat';
+import { projectForChat } from '../../../shared/chatList';
+import { parseAgentRef } from '../../../shared/catalog';
 import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
@@ -18,7 +20,7 @@ import { useAgentUi } from './chatUi';
 import { startThread } from './draftStart';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
-import { getThread, noteThread } from './threadIndex';
+import { getThread, listThreads, noteThread } from './threadIndex';
 
 export type { DraftThread } from './composerContent';
 export { useAgentUi, type AgentUi } from './chatUi';
@@ -56,10 +58,18 @@ export function openThread(id: string): void {
   useAgentUi.setState({ isChatWanted: true });
 }
 
-/** An empty chat with an agent in a project (the active one by default); nothing starts before the first message. */
-export function openDraft(agentRef: string, projectId: string | null = getS().activeProjectId): void {
-  if (!projectId) return;
-  showTerminalTabs();
+/** An empty chat with an agent in a project, which becomes the active one; without one where the user talked to the agent last.
+ *  An agent of a project works nowhere else. Nothing starts before the first message. */
+export function openDraft(agentRef: string, wanted?: string): void {
+  const { projects, activeProjectId } = getS();
+  const home = projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
+  const projectId = parseAgentRef(agentRef)?.projectId === undefined && projects.some((p) => p.id === wanted) ? wanted! : home;
+  if (projectId === null) {
+    if (projects.length > 0) toast(tr('Projektu tego agenta nie ma już w unimuxie'), 'error');
+    return;
+  }
+  if (projectId !== activeProjectId) switchProject(projectId);
+  else showTerminalTabs();
   useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, newAgentIn: null, selectedAgentRef: agentRef, isChatWanted: true });
 }
 

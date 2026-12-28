@@ -1,4 +1,5 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { builtInFace, type FaceId, type FaceMood } from '../../../shared/agentFaces';
 import { parseAgentRef } from '../../../shared/catalog';
@@ -66,13 +67,16 @@ interface Directory {
   isCatalogRead: boolean;
   /** Every agent: the built-in ones, then the user's by name. */
   all: AgentSummary[];
+  /** The agents that belong to other projects, of those projects that were read (`catalog/agentsElsewhere.ts`). */
+  elsewhere: readonly AgentSummary[];
+  readProjects: ReadonlySet<string>;
   /** What the files read so far say, by reference; also of agents of other projects and of those that are gone. */
   looks: Readonly<Record<string, AgentLook>>;
 }
 
 type AgentLook = Pick<AgentSummary, 'name' | 'face' | 'color'>;
 
-export const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], looks: {} }));
+export const useDirectory = create<Directory>(() => ({ builtin: null, catalog: [], isCatalogRead: false, all: [], elsewhere: [], readProjects: new Set<string>(), looks: {} }));
 
 function change(part: Partial<Pick<Directory, 'builtin' | 'catalog' | 'isCatalogRead'>>): void {
   useDirectory.setState((d) => {
@@ -92,6 +96,19 @@ export const setCatalogAgents = (entries: AgentSummary[], isRead = true): void =
   rememberLooks(entries);
 };
 
+/** The agents of other projects, and the projects that answered. */
+export function setAgentsElsewhere(elsewhere: readonly AgentSummary[], readProjects: ReadonlySet<string>): void {
+  useDirectory.setState({ elsewhere, readProjects });
+  rememberLooks(elsewhere);
+}
+
+/** The agents of every project that was read, each once. */
+export function useAllAgents(): readonly AgentSummary[] {
+  const all = useDirectory((d) => d.all);
+  const elsewhere = useDirectory((d) => d.elsewhere);
+  return useMemo(() => [...all, ...elsewhere.filter((agent) => !all.some((a) => a.agentRef === agent.agentRef))], [all, elsewhere]);
+}
+
 /** Keeps the faces and names of agents whose files were read. */
 export function rememberLooks(agents: readonly AgentSummary[]): void {
   if (agents.length === 0) return;
@@ -99,7 +116,8 @@ export function rememberLooks(agents: readonly AgentSummary[]): void {
 }
 
 export const useAgentDirectory = (): AgentSummary[] => useDirectory((d) => d.all);
-export const findAgent = (agentRef: string): AgentSummary | undefined => useDirectory.getState().all.find((a) => a.agentRef === agentRef);
+export const findAgent = (agentRef: string, { all, elsewhere } = useDirectory.getState()): AgentSummary | undefined =>
+  all.find((a) => a.agentRef === agentRef) ?? elsewhere.find((a) => a.agentRef === agentRef);
 /** The name of an agent, also of one that is gone and in CLI mode, which does not read the list. */
 export const nameOfAgent = (agentRef: string): string =>
   findAgent(agentRef)?.name ?? PROVIDER_REGISTRY.find((p) => BUILTIN + p.id === agentRef)?.displayName ?? useDirectory.getState().looks[agentRef]?.name ?? agentName(agentRef);
@@ -124,17 +142,21 @@ export function goneAgent(agentRef: string, provider: ProviderId | undefined, se
 
 /** An agent that is not in the list: gone only when the list would have it, else its file or its provider was not read yet. */
 export function unlistedAgent(agentRef: string, provider: ProviderId | undefined, settings: ProviderNameSource, activeProjectId: string | null): AgentSummary {
-  const { builtin, isCatalogRead, looks } = useDirectory.getState();
+  const { builtin, isCatalogRead, looks, readProjects } = useDirectory.getState();
   const agent = goneAgent(agentRef, provider, settings);
   const { projectId = activeProjectId } = parseAgentRef(agentRef) ?? {};
-  if (builtin !== null && isCatalogRead && projectId === activeProjectId) return agent;
+  const isRead = projectId === activeProjectId ? isCatalogRead : projectId !== null && readProjects.has(projectId);
+  if (builtin !== null && isRead) return agent;
   return { ...agent, name: looks[agentRef]?.name ?? agent.name, gone: false, unknown: true };
 }
 
-/** The agents of `threads` that are not among `agents`, by name. */
-export function goneAgents(threads: readonly ChatThread[], agents: readonly AgentSummary[], settings: ProviderNameSource): AgentSummary[] {
+/** The agents of `threads` and of groups (`refs`) that are not among `agents`, by name. */
+export function goneAgents(
+  threads: readonly ChatThread[], refs: readonly string[], agents: readonly AgentSummary[], settings: ProviderNameSource, activeProjectId: string | null,
+): AgentSummary[] {
   const known = new Set(agents.map((a) => a.agentRef));
-  const lost = new Map(threads.filter((t) => !known.has(t.agentRef)).map((t) => [t.agentRef, goneAgent(t.agentRef, t.provider, settings)]));
+  const told = [...refs.map((agentRef) => ({ agentRef, provider: undefined })), ...threads];
+  const lost = new Map(told.filter((t) => !known.has(t.agentRef)).map((t) => [t.agentRef, unlistedAgent(t.agentRef, t.provider, settings, activeProjectId)]));
   return [...lost.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

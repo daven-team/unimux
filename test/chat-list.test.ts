@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatThread } from '../src/shared/chat';
 import {
   archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, lineOf, listRows, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, spokenFor, timeLabel, timeWords,
-  unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type NeedsGroup, type NeedsInput,
+  unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type ListRow, type NeedsGroup, type NeedsInput,
 } from '../src/shared/chatList';
 import { chatListMessages } from '../src/shared/chatListMessages';
 import type { ConductorChannel } from '../src/shared/conductor';
@@ -23,7 +23,7 @@ const own = (name: string) => agent(`unimux:${name}`, { scope: 'unimux' });
 const channel: ConductorChannel = { id: 'g', name: 'Sklep 2.4', projectId: 'p', leadAgentRef: 'builtin:claude', memberAgentRefs: ['unimux:tester'], maxParallel: 2, maxAutoAssignmentsPerRequest: 8 };
 const cell = (cellId: string, facts: Partial<ListedCell['facts']> = {}, at = 5): ListedCell => ({ cellId, projectId: 'q', tabId: 't', at, facts: { agent: true, status: 'waiting', wait: 'permission', ...facts } });
 const group = (over: Partial<NeedsInput>): NeedsGroup => needsGroup({ threads: [], cells: [], runs: [], channels: [], isShown: () => false, places: new Map(), now: NOW, ...over });
-const rows = (threads: ChatThread[], agents: ListedAgent[] = [claude], over: object = {}) => listRows({ projectId: 'p', agents, threads, channels: [], needs: [], ...over });
+const rows = (threads: ChatThread[], agents: ListedAgent[] = [claude], over: object = {}) => listRows({ agents, threads, channels: [], needs: [], ...over });
 
 describe('who needs the user', () => {
   it.each(readFileSync('test/golden/attention.jsonl', 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)))('$case', ({ thread: t, cell: c, run, seen, section, counts }) => {
@@ -159,9 +159,32 @@ describe('who is in the list', () => {
 
   it('has the agents of unimux, the others once they have a chat, and the groups', () => {
     const agents = [claude, agent('builtin:codex'), own('reviewer'), agent('user:mine', { scope: 'user' }), agent('project:p:docs', { scope: 'project' })];
-    const found = rows([thread('a', said(5))], agents, { channels: [channel, { ...channel, id: 'other', projectId: 'q' }] });
-    expect(found.map((row) => row.id)).toEqual(['builtin:claude', 'unimux:reviewer', 'channel:g']);
+    const found = rows([thread('a', said(5)), thread('b', { ...said(3), agentRef: 'project:q:docs', projectId: 'q' })], [...agents, agent('project:q:docs', { scope: 'project' })]);
+    // Over all projects, each agent once.
+    expect(found.map((row) => row.id)).toEqual(['builtin:claude', 'project:q:docs', 'unimux:reviewer']);
     expect(rows([], agents, { draftRef: 'user:mine' }).map((row) => row.id)).toEqual(['user:mine', 'unimux:reviewer']);
+  });
+
+  it('has the agents of a group inside it, the one that leads first, with or without a chat; one in two groups stands in the first', () => {
+    const agents = [claude, own('reviewer'), own('tester')];
+    const [g, h] = [{ ...channel, leadAgentRef: 'unimux:reviewer', memberAgentRefs: ['builtin:claude', 'user:lost'] }, { ...channel, id: 'h', leadAgentRef: 'builtin:claude', memberAgentRefs: ['unimux:tester'] }];
+    const threads = [thread('own', { ...said(5), agentRef: 'unimux:reviewer' }), thread('led', { ...said(2), agentRef: 'unimux:reviewer', channelId: 'g' })];
+    const inside = (row: ListRow) => (row.kind === 'group' ? [row.id, row.chats.map((t) => t.id), row.agents.map((a) => [a.id, a.chats.map((t) => t.id)])] : [row.id]);
+    expect(rows(threads, agents, { channels: [g, h] }).map(inside)).toEqual([
+      ['channel:g', ['led'], [['unimux:reviewer', ['own']], ['builtin:claude', []]]],
+      ['channel:h', [], [['unimux:tester', []]]],
+    ]);
+    // A chat of the group goes with the agent that left it.
+    const left = rows(threads.map((t) => ({ ...t, userWrote: true as const })), agents, { channels: [{ ...g, leadAgentRef: 'builtin:claude', memberAgentRefs: [] }] });
+    expect(left.map(inside)).toEqual([['unimux:reviewer'], ['channel:g', [], [['builtin:claude', []]]], ['unimux:tester']]);
+    expect(left[0]!.chats.map((t) => t.id)).toEqual(['own', 'led']);
+  });
+
+  it('keeps the order of the user over the last message, with a new one first', () => {
+    const agents = [claude, own('a'), own('b')];
+    const threads = [thread('x', said(9))];
+    expect(rows(threads, agents, { placed: ['unimux:b', 'gone', 'builtin:claude', 'unimux:a'] }).map((row) => row.id)).toEqual(['unimux:b', 'builtin:claude', 'unimux:a']);
+    expect(rows(threads, agents, { placed: ['unimux:b', 'builtin:claude'] }).map((row) => row.id)).toEqual(['unimux:a', 'unimux:b', 'builtin:claude']);
   });
 
   it('shows a new user the first agent that is ready, and nobody when none is', () => {
@@ -232,9 +255,9 @@ describe('who is in the list', () => {
   it('offers a new chat with the last used first and those to sign in to last, at most eight', () => {
     const codex = agent('builtin:codex', { ready: false });
     const agents = [claude, codex, own('writer'), { ...own('bad'), broken: true }];
-    const found = newChatRows(agents, [thread('a', { ...said(5), agentRef: 'unimux:writer' }), thread('b', { ...said(9), agentRef: 'builtin:codex' })], 'p');
+    const found = newChatRows(agents, [thread('a', { ...said(5), agentRef: 'unimux:writer' }), thread('b', { ...said(9), agentRef: 'builtin:codex', projectId: 'q' })]);
     expect([found.rows.map((a) => a.agentRef), found.hasMore]).toEqual([['unimux:writer', 'builtin:claude', 'builtin:codex'], false]);
-    const many = newChatRows(Array.from({ length: 9 }, (_, i) => own(`a${i}`)), [], 'p');
+    const many = newChatRows(Array.from({ length: 9 }, (_, i) => own(`a${i}`)), []);
     expect([many.rows.length, many.hasMore]).toEqual([8, true]);
   });
 
@@ -242,22 +265,22 @@ describe('who is in the list', () => {
     const agents = [agent('unimux:code-reviewer', { name: 'Źródła', scope: 'unimux', job: 'Finds bugs' } as object), own('tester')];
     const mine = { agentRef: 'unimux:code-reviewer' };
     const threads = [thread('Alpha', mine), thread('Beta', { ...mine, archived: true }), thread('Alpine', { agentRef: 'unimux:tester' }), thread('Other', { ...mine, projectId: 'q' })];
-    const found = (query: string) => searchRows({ projectId: 'p', agents, threads, channels: [channel] }, query)
+    const found = (query: string) => searchRows({ agents, threads, channels: [channel] }, query)
       .map((row) => (row.kind === 'agent' ? [row.agent.name, ...row.chats.map((t) => t.id).sort()] : [row.channel.name]));
-    for (const query of ['zrodl', 'code-rev', 'BUGS']) expect(found(query), query).toEqual([['Źródła', 'Alpha', 'Beta']]);
+    for (const query of ['zrodl', 'code-rev', 'BUGS']) expect(found(query), query).toEqual([['Źródła', 'Alpha', 'Beta', 'Other']]);
     expect(found('alp').sort()).toEqual([['tester', 'Alpine'], ['Źródła', 'Alpha']].sort());
     expect(found('sklep')).toEqual([['Sklep 2.4']]);
     expect(found('nothing')).toEqual([]);
   });
 
-  it('has the unread chats of one project that stand in the list, the newest first, and one just read while it is kept', () => {
+  it('has the unread chats that stand in the list, the newest first, and one just read while it is kept', () => {
     const news = (id: string, at: number, over: Partial<ChatThread> = {}) => thread(id, { unread: 1, ...said(at), ...over });
     const threads = [news('a', 1), news('b', 2), news('away', 3, { projectId: 'q' }), news('put', 4, { archived: true }), news('helper', 5, { spawn: { byThreadId: 'a', depth: 1, at: 1 } }), thread('read', said(6))];
-    expect(unreadChats('p', threads, []).map((t) => t.id)).toEqual(['b', 'a']);
-    expect(unreadChats('p', threads, [], new Set(['read'])).map((t) => t.id)).toEqual(['read', 'b', 'a']);
+    expect(unreadChats(threads, []).map((t) => t.id)).toEqual(['away', 'b', 'a']);
+    expect(unreadChats(threads, [], new Set(['read'])).map((t) => t.id)).toEqual(['read', 'away', 'b', 'a']);
     // Under the pointer they stay, and a new one comes last.
-    expect(unreadChats('p', threads, [], new Set(['a', 'read']), true).map((t) => t.id)).toEqual(['a', 'read', 'b']);
-    expect(archivedChats('p', 'builtin:claude', threads).map((t) => t.id)).toEqual(['put']);
+    expect(unreadChats(threads, [], new Set(['a', 'read']), true).map((t) => t.id)).toEqual(['a', 'read', 'away', 'b']);
+    expect(archivedChats('builtin:claude', threads).map((t) => t.id)).toEqual(['put']);
   });
 
   it('counts who waits in each project', () => {

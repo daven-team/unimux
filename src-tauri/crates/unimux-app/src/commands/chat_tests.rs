@@ -274,7 +274,7 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
         ("p1", "unimux:gone", codex, NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "user:gone", NO_NAMED_AGENT, &gone[..]),
         ("p1", "unimux:lead", "nonsense", NO_NAMED_AGENT, &nonsense[..]),
-        ("p1", codex, codex, INVALID_CHANNEL, &[][..]),
+        ("p1", "", codex, INVALID_CHANNEL, &[][..]),
         ("p1", "builtin:pi", codex, CANNOT_LEAD, &pi[..]),
         ("p1", "unimux:small", codex, CANNOT_LEAD, &small[..]),
     ] {
@@ -294,6 +294,12 @@ async fn a_channel_is_saved_for_a_known_project_with_known_agents() {
     for member in ["builtin:pi", "unimux:small"] {
         assert_eq!(save("p1", "unimux:lead", member).await["ok"], true, "{member}");
     }
+    // The file of a member went: the channel can still be changed, and nobody else without one comes in.
+    std::fs::remove_file(agents.join("small.md")).unwrap();
+    assert_eq!(save("p1", codex, "unimux:small").await["ok"], true);
+    assert_eq!(save("p1", codex, "unimux:gone").await["ok"], false);
+    // The lead may be alone.
+    assert_eq!(save("p1", codex, codex).await["channel"]["memberAgentRefs"], json!([]));
 }
 
 #[test]

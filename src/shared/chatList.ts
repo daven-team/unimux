@@ -7,7 +7,8 @@
 import { RESUME_RESERVE_MS } from './limitReset';
 import type { ChatThread } from './chat';
 import type { FailKind } from './chatEvents';
-import { agentName, type ConductorChannel } from './conductor';
+import { parseAgentRef } from './catalog';
+import { agentName, agentsOf, type ConductorChannel } from './conductor';
 import type { MessageKey, MessageParams } from './i18n';
 import { foldText } from './noteTools';
 import { wordOf, type AppState } from './stateMarks';
@@ -174,11 +175,17 @@ const byId = <T extends { id: string }>(all: readonly T[]): ReadonlyMap<string, 
 const leadOf = (channel: ConductorChannel, threads: Iterable<ChatThread>): ChatThread | null =>
   [...threads].find((t) => t.channelId === channel.id && t.agentRef === channel.leadAgentRef && !t.archived) ?? null;
 
+/** The group a chat belongs to. Whoever left it took their chats along. */
+function channelOf(t: ChatThread, channels: Channels): ConductorChannel | undefined {
+  const channel = t.channelId === undefined ? undefined : channels.get(t.channelId);
+  return channel && agentsOf(channel).includes(t.agentRef) ? channel : undefined;
+}
+
 /** Where a chat stands in the lists: a member in its group, a helper that the user never wrote to with the chat that started it. */
 function hostOf(thread: ChatThread, threads: Threads, channels: Channels): { host: ChatThread | null; channel?: ConductorChannel } {
   let host = thread;
   for (const seen = new Set([host.id]); ;) {
-    const channel = host.channelId === undefined ? undefined : channels.get(host.channelId);
+    const channel = channelOf(host, channels);
     if (channel) return { host: leadOf(channel, threads.values()), channel };
     const parent = host.userWrote ? undefined : threads.get(host.spawn?.byThreadId ?? '');
     if (!parent || parent.archived || seen.has(parent.id)) return { host };
@@ -229,7 +236,7 @@ export function needsGroup({ threads, cells, runs, channels, isShown, places, no
       continue;
     }
     const { host, channel } = hostOf(thread, threadsById, channelsById);
-    const id = channel ? `channel:${channel.id}` : threadKey(host!.id);
+    const id = channel ? channelKey(channel.id) : threadKey(host!.id);
     const known = rows.get(id);
     // Two helpers of one chat are one row, with the longer wait; one that was answered gives way to the other.
     if (known && (known.place.over === null || place.over !== null)) continue;
@@ -307,15 +314,19 @@ export interface ListedAgent {
   gone?: boolean;
 }
 
-export type ListRow<A extends ListedAgent = ListedAgent> =
-  /** `chats`: those to list, the last said first. */
-  | { kind: 'agent'; id: string; agent: A; chats: readonly ChatThread[]; at: number }
-  /** `chats`: of the lead and of the members. */
-  | { kind: 'group'; id: string; channel: ConductorChannel; chats: readonly ChatThread[]; at: number };
+/** `chats`: those to list, the last said first. */
+export interface AgentRow<A extends ListedAgent = ListedAgent> { kind: 'agent'; id: string; agent: A; chats: readonly ChatThread[]; at: number }
 
+export type ListRow<A extends ListedAgent = ListedAgent> =
+  | AgentRow<A>
+  /** `chats`: those the group has together. `agents`: who is in it, the one that leads it first; one that is in several groups stands in the first. */
+  | { kind: 'group'; id: string; channel: ConductorChannel; chats: readonly ChatThread[]; agents: readonly AgentRow<A>[]; at: number };
+
+export const channelKey = (id: string): string => `channel:${id}`;
+
+/** Every agent once, over all projects. */
 export interface RowsInput<A extends ListedAgent> {
-  projectId: string;
-  /** Those of the project, and those that are gone with their chats. */
+  /** Those with a file or a provider, and those that are gone with their chats or are still in a group. */
   agents: readonly A[];
   threads: readonly ChatThread[];
   channels: readonly ConductorChannel[];
@@ -325,20 +336,37 @@ export interface RowsInput<A extends ListedAgent> {
   draftRef?: string | null;
   /** The rows as they stood when the pointer came into the list: they keep their order. */
   order?: readonly string[] | null;
+  /** The rows as the user put them (`listOrder`); without it the last said comes first. */
+  placed?: readonly string[];
 }
 
-/** The chats of a project that stand in the list. */
-export function listedChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[]): ChatThread[] {
+/** The chats that stand in the list by themselves. */
+export function listedChats(threads: readonly ChatThread[], channels: readonly ConductorChannel[]): ChatThread[] {
   const [threadsById, channelsById] = [byId(threads), byId(channels)];
   return threads.filter((t) => {
-    if (t.projectId !== projectId || t.archived || t.channelId !== undefined && channelsById.has(t.channelId)) return false;
+    if (t.archived || channelOf(t, channelsById)) return false;
     return isListed(t, hostOf(t, threadsById, channelsById).host !== t);
   }).sort(bySaid);
 }
 
-/** The chats of an agent in a project that were put away, the last said first. */
-export const archivedChats = (projectId: string, agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
-  threads.filter((t) => t.archived && t.projectId === projectId && t.agentRef === agentRef && isListed({ ...t, archived: false }, true)).sort(bySaid);
+/** The chats of an agent that were put away, the last said first. */
+export const archivedChats = (agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
+  threads.filter((t) => t.archived && t.agentRef === agentRef && isListed({ ...t, archived: false }, true)).sort(bySaid);
+
+/** The project a new chat with an agent works in: its own one, else the one the user last talked to it in, else the active one. Null when there is none. */
+export function projectForChat(agentRef: string, threads: readonly ChatThread[], projects: readonly { id: string }[], activeProjectId: string | null): string | null {
+  const isThere = (id: string | null | undefined): id is string => projects.some((p) => p.id === id);
+  const home = parseAgentRef(agentRef)?.projectId;
+  if (home !== undefined) return isThere(home) ? home : null;
+  const [last] = threads.filter((t) => t.agentRef === agentRef && !t.automation && !t.spawn && !t.channelId && isThere(t.projectId)).sort(bySaid);
+  return last?.projectId ?? (isThere(activeProjectId) ? activeProjectId : projects[0]?.id ?? null);
+}
+
+/** The rows as the user put them. One they never moved is new, so it comes first. */
+export function inPlace<T extends { id: string }>(rows: readonly T[], placed: readonly string[]): T[] {
+  const placeOf = new Map(placed.map((id, i) => [id, i]));
+  return [...rows].sort((a, b) => (placeOf.get(a.id) ?? -1) - (placeOf.get(b.id) ?? -1));
+}
 
 /** The rows under a pointer: those of `order` keep their places, the others come after them. */
 function inOrder<T extends { id: string }>(rows: readonly T[], order: readonly string[]): T[] {
@@ -346,47 +374,57 @@ function inOrder<T extends { id: string }>(rows: readonly T[], order: readonly s
   return [...rows].sort((a, b) => placeOf(a) - placeOf(b));
 }
 
-/** The chats of a project with an answer nobody read, also those of its groups. `kept`: those shown since the tab was opened, in their order: they stay when they are read, and in their places while the list `isStill`. */
-export function unreadChats(projectId: string, threads: readonly ChatThread[], channels: readonly ConductorChannel[], kept: ReadonlySet<string> = new Set(), isStill = false): ChatThread[] {
-  const leads = channels.flatMap((channel) => (channel.projectId === projectId ? leadOf(channel, threads) ?? [] : []));
-  const found = [...listedChats(projectId, threads, channels), ...leads].filter((t) => t.unread > 0 || kept.has(t.id)).sort(bySaid);
+/** The chats with an answer nobody read, also those of its groups. `kept`: those shown since the tab was opened, in their order: they stay when they are read, and in their places while the list `isStill`. */
+export function unreadChats(threads: readonly ChatThread[], channels: readonly ConductorChannel[], kept: ReadonlySet<string> = new Set(), isStill = false): ChatThread[] {
+  const leads = channels.flatMap((channel) => leadOf(channel, threads) ?? []);
+  const found = [...listedChats(threads, channels), ...leads].filter((t) => t.unread > 0 || kept.has(t.id)).sort(bySaid);
   return isStill ? inOrder(found, [...kept]) : found;
 }
 
-/** The agents and the groups of a project, the last message first; those without one follow by name. */
-export function listRows<A extends ListedAgent>({ projectId, agents, threads, channels, needs, draftRef = null, order = null }: RowsInput<A>): ListRow<A>[] {
+/** The agents and the groups: as the user put them, else the last message first, and those without one follow by name. */
+export function listRows<A extends ListedAgent>({ agents, threads, channels, needs, draftRef = null, order = null, placed = [] }: RowsInput<A>): ListRow<A>[] {
   const above = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.host && !row.channel ? [row.host.id] : row.kind === 'cutOff' ? row.threads.map((t) => t.id) : [])));
   const groupsAbove = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.channel ? [row.channel.id] : [])));
-  const all = listedChats(projectId, threads, channels);
-  const rows: ListRow<A>[] = agents.flatMap((agent): ListRow<A>[] => {
-    const own = all.filter((t) => t.agentRef === agent.agentRef);
+  const all = listedChats(threads, channels);
+  const channelsById = byId(channels);
+  const rowOf = (agent: A, chats: readonly ChatThread[]): AgentRow<A> => ({ kind: 'agent', id: agent.agentRef, agent, chats, at: chats[0] ? saidAt(chats[0]) : 0 });
+  const chatsOf = (agent: A): ChatThread[] => all.filter((t) => t.agentRef === agent.agentRef);
+  const grouped = new Set<string>();
+  const rows: ListRow<A>[] = [];
+  for (const channel of channels) {
+    const chats = groupsAbove.has(channel.id) ? [] : threads.filter((t) => !t.archived && channelOf(t, channelsById) === channel).sort(bySaid);
+    const inside = agentsOf(channel).flatMap((ref) => {
+      const agent = grouped.has(ref) ? undefined : agents.find((a) => a.agentRef === ref);
+      grouped.add(ref);
+      return agent ? [rowOf(agent, chatsOf(agent).filter((t) => !above.has(t.id)))] : [];
+    });
+    rows.push({ kind: 'group', id: channelKey(channel.id), channel, chats, agents: inside, at: Math.max(chats[0] ? saidAt(chats[0]) : 0, ...inside.map((row) => row.at)) });
+  }
+  for (const agent of agents) {
+    if (grouped.has(agent.agentRef)) continue;
+    const own = chatsOf(agent);
     const chats = own.filter((t) => !above.has(t.id));
     const isOpen = agent.agentRef === draftRef;
-    if (chats.length === 0 && !isOpen && (own.length > 0 || agent.scope !== 'unimux')) return [];
-    return [{ kind: 'agent', id: agent.agentRef, agent, chats, at: chats[0] ? saidAt(chats[0]) : 0 }];
-  });
-  for (const channel of channels) {
-    if (channel.projectId !== projectId || groupsAbove.has(channel.id)) continue;
-    const chats = threads.filter((t) => t.channelId === channel.id && !t.archived).sort(bySaid);
-    rows.push({ kind: 'group', id: `channel:${channel.id}`, channel, chats, at: chats[0] ? saidAt(chats[0]) : 0 });
+    if (chats.length > 0 || isOpen || own.length === 0 && agent.scope === 'unimux') rows.push(rowOf(agent, chats));
   }
   // A new user finds one to begin with.
-  if (rows.length === 0 && !needs.some((row) => row.kind === 'chat' && row.projectId === projectId)) {
+  if (rows.length === 0 && !needs.some((row) => row.kind === 'chat')) {
     const first = agents.find((agent) => agent.builtin && agent.ready);
-    if (first) rows.push({ kind: 'agent', id: first.agentRef, agent: first, chats: [], at: 0 });
+    if (first) rows.push(rowOf(first, []));
   }
   const nameOf = (row: ListRow<A>): string => (row.kind === 'agent' ? row.agent.name : row.channel.name);
   rows.sort((a, b) => b.at - a.at || nameOf(a).localeCompare(nameOf(b)));
-  return order === null ? rows : inOrder(rows, order);
+  const found = placed.length > 0 ? inPlace(rows, placed) : rows;
+  return order === null ? found : inOrder(found, order);
 }
 
 /** What a search finds: the agents and groups by name, file and job, and the chats by title and last message, also those that are put away. `chats` are those to list. */
 export function searchRows<A extends ListedAgent & { job?: string }>(
-  { projectId, agents, threads, channels }: Pick<RowsInput<A>, 'projectId' | 'agents' | 'threads' | 'channels'>, query: string,
+  { agents, threads, channels }: Pick<RowsInput<A>, 'agents' | 'threads' | 'channels'>, query: string,
 ): ListRow<A>[] {
   const wanted = foldText(query.trim());
   const matches = (text: string | undefined): boolean => text !== undefined && foldText(text).includes(wanted);
-  const own = threads.filter((t) => t.projectId === projectId).sort((a, b) => Number(a.archived) - Number(b.archived) || bySaid(a, b));
+  const own = [...threads].sort((a, b) => Number(a.archived) - Number(b.archived) || bySaid(a, b));
   const rows = agents.flatMap((agent): ListRow<A>[] => {
     const mine = own.filter((t) => t.agentRef === agent.agentRef);
     const found = mine.filter((t) => matches(t.title) || matches(t.lastMessage?.text));
@@ -394,8 +432,9 @@ export function searchRows<A extends ListedAgent & { job?: string }>(
     const chats = found.length > 0 ? found : mine.slice(0, LAST_CHATS);
     return [{ kind: 'agent', id: agent.agentRef, agent, chats, at: 0 }];
   });
-  const groups = channels.filter((c) => c.projectId === projectId && matches(c.name)).map((channel): ListRow<A> => (
-    { kind: 'group', id: `channel:${channel.id}`, channel, chats: own.filter((t) => t.channelId === channel.id && !t.archived), at: 0 }
+  const channelsById = byId(channels);
+  const groups = channels.filter((c) => matches(c.name)).map((channel): ListRow<A> => (
+    { kind: 'group', id: channelKey(channel.id), channel, chats: own.filter((t) => !t.archived && channelOf(t, channelsById) === channel), agents: [], at: 0 }
   ));
   return [...rows, ...groups];
 }
@@ -426,8 +465,8 @@ export function chatsUnder(chats: readonly ChatThread[], visibleId: string | nul
 export const MAX_NEW_CHATS = 8;
 
 /** Whom a new chat can be with: the last used first, then the others that can start (`ready`), last those that need a sign-in. */
-export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], projectId: string, max = MAX_NEW_CHATS): { rows: A[]; hasMore: boolean } {
-  const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.projectId === projectId && t.agentRef === agent.agentRef && !t.automation && !t.spawn).map(saidAt));
+export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], max = MAX_NEW_CHATS): { rows: A[]; hasMore: boolean } {
+  const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.agentRef === agent.agentRef && !t.automation && !t.spawn).map(saidAt));
   const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
   const usable = agents.filter((agent) => !agent.broken && !agent.gone)
     .sort((a, b) => Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)! || Number(a.builtin) - Number(b.builtin));

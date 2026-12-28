@@ -156,19 +156,21 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
       await sleep(500);
     }, cancel('workflow-cancel-edit')),
     screen('conductor', openChannelView),
-    screen('conductor-dialog', async (app) => {
+    screen('conductor-menu', async (app) => {
       await toAgent(app);
       await app.evaluate(`(() => {
         const el = ${q(tid(`channel-item-${CHANNEL}`))}, r = el.getBoundingClientRect();
         el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 }));
         return true;
       })()`);
-      await app.until(has(tid('channel-menu-edit')), 'the menu of the channel');
-      await app.click(tid('channel-menu-edit'));
-      await app.until(has(tid('dialog-channel')), 'the dialog of the channel');
-      await app.parkMouse();
+      await app.until(has(tid('channel-menu-lead')), 'the menu of the channel');
+      await app.click(tid('channel-menu-lead'));
+      await app.until(has(tidStart('channel-lead-')), 'who can lead the channel');
       await sleep(400);
-    }, cancel('channel-cancel')),
+    }, async (app) => {
+      // The menu of the leads, then the one of the group.
+      for (let i = 0; i < 2; i++) await app.key('Escape');
+    }),
     screen('settings-dashboard', async (app) => { await toAgent(app); await openSettingsPage(app, 'scripts'); await sleep(500); }),
     screen('settings-caps', async (app) => {
       await toAgent(app);

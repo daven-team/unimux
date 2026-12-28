@@ -76,28 +76,38 @@ async function check({ page, chat, ui }, { dataDir, scratch, projectId }) {
   // 1. the group
   await ui.openAgentMode();
   await ui.newFrom('group');
-  await ui.see(tid('dialog-channel'), 'the dialog of the channel');
-  await page.evaluate(`(document.querySelector(${js(tid('channel-name'))}).focus(), true)`);
+  await ui.see(tid(`list-new-group-unimux-${MEMBERS[0]}`), 'the agents a group can begin with');
+  await ui.click(tid(`list-new-group-unimux-${MEMBERS[0]}`));
+  // Its name is ready to type.
+  await waitFor(page, `document.activeElement === document.querySelector(${js(tid('channel-name'))})`, 5000, 'the name of the group with the focus');
   await page.send('Input.insertText', { text: 'Reviews' });
-  for (const slug of [...MEMBERS.map((name) => `unimux-${name}`), 'builtin-claude']) {
-    await ui.see(tid(`channel-member-${slug}`), `the face of ${slug}`);
-    await ui.click(tid(`channel-member-${slug}`));
+  await ui.press('Enter', 13);
+  await ui.gone(tid('channel-name'), 'field of the name');
+  const groups = () => page.evaluate(`window.mc.chat.channels.list(${js(projectId)})`);
+  const { id: groupId } = await until(async () => (await groups()).find((c) => c.name === 'Reviews'), 'the group with its name');
+  /** Chooses in the menu of the group: a row that opens another menu, then one in there. */
+  const inMenu = async (item, choice) => {
+    await ui.openMenu(tid(`channel-item-${groupId}`));
+    await ui.see(tid(item), `${item} in the menu of the group`);
+    await ui.click(tid(item));
+    await ui.see(tid(choice), `${choice} in the menu of the group`);
+    await ui.click(tid(choice));
+  };
+  for (const slug of [...MEMBERS.slice(1).map((name) => `unimux-${name}`), 'builtin-claude']) {
+    await inMenu('channel-menu-add', `channel-add-${slug}`);
+    await ui.see(`.list-group ${tid(`agent-item-${slug}`)}`, `${slug} in the group`);
   }
-  // Whoever was clicked first leads until the user says otherwise.
-  await waitFor(page, `document.querySelector(${js(tid('channel-lead'))})?.textContent.includes('reviewer')`, 5000, 'reviewer as the lead');
-  await ui.click(tid('channel-lead'));
-  await ui.see(tid('channel-lead-builtin-claude'), 'Claude among those that can lead');
-  await ui.click(tid('channel-lead-builtin-claude'));
-  await ui.shot('conductor-dialog');
-  await ui.click(tid('channel-save'));
-  await ui.gone(tid('dialog-channel'), 'dialog of the channel');
-  const [channel, ...others] = await page.evaluate(`window.mc.chat.channels.list(${js(projectId)})`);
+  // Whoever it began with leads until the user says otherwise.
+  await inMenu('channel-menu-lead', 'channel-lead-builtin-claude');
+  await until(async () => (await groups()).some((c) => c.leadAgentRef === LEAD), 'Claude as the lead');
+  await ui.shot('conductor-group');
+  const [channel, ...others] = await groups();
   const expected = { id: channel.id, name: 'Reviews', projectId, leadAgentRef: LEAD, memberAgentRefs: MEMBERS.map(refOf), maxParallel: 2, maxAutoAssignmentsPerRequest: 8 };
   assert.deepEqual([channel, others], [expected, []]);
   await ui.click(tid(`channel-item-${channel.id}`));
   const lead = await ui.shown();
   await ui.see(tid(`conductor-header-${channel.id}`), 'the header of the channel');
-  ok('group: made in the dialog, and its lead has a thread');
+  ok('group: made in the list, and its lead has a thread');
 
   // 2. a mention
   /** The rows of the newest request in the chat of the lead: a member with its state each. */

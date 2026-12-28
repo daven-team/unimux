@@ -35,19 +35,20 @@ export interface ConductorRequestView {
 }
 
 /** `[min, max, default]`, for the members `[min, max]`. */
-export const CHANNEL_LIMITS = { maxParallel: [1, 8, 2], maxAutoAssignmentsPerRequest: [1, 16, 8], members: [1, 12] } as const;
+export const CHANNEL_LIMITS = { maxParallel: [1, 8, 2], maxAutoAssignmentsPerRequest: [1, 16, 8], members: [0, 12] } as const;
 
 /**
  * A channel as it is saved (the same rules as Rust `normalize_channel`): numbers floored and clamped, each member once and
- * never the lead. `null` without an id, a name, a project, a lead or a member.
+ * never the lead, which may be alone. `null` without an id, a name, a project, a lead or a list of members.
  */
 export function normalizeConductorChannel(v: unknown): ConductorChannel | null {
   if (!isRecord(v)) return null;
   const text = (key: string): string => (typeof v[key] === 'string' ? v[key].trim() : '');
   const [id, name, projectId, leadAgentRef] = [text('id'), text('name'), text('projectId'), text('leadAgentRef')];
-  const refs = (Array.isArray(v.memberAgentRefs) ? v.memberAgentRefs : []).filter((ref) => typeof ref === 'string').map((ref) => ref.trim());
+  if (!Array.isArray(v.memberAgentRefs)) return null;
+  const refs = v.memberAgentRefs.filter((ref) => typeof ref === 'string').map((ref) => ref.trim());
   const memberAgentRefs = [...new Set(refs)].filter((ref) => ref && ref !== leadAgentRef).slice(0, CHANNEL_LIMITS.members[1]);
-  if (!id || !name || !projectId || !leadAgentRef || !memberAgentRefs.length) return null;
+  if (!id || !name || !projectId || !leadAgentRef) return null;
   return {
     id,
     name,
@@ -58,6 +59,9 @@ export function normalizeConductorChannel(v: unknown): ConductorChannel | null {
     maxAutoAssignmentsPerRequest: clampInt(v.maxAutoAssignmentsPerRequest, ...CHANNEL_LIMITS.maxAutoAssignmentsPerRequest),
   };
 }
+
+/** The agents of a group, the one that leads it first. */
+export const agentsOf = ({ leadAgentRef, memberAgentRefs }: Pick<ConductorChannel, 'leadAgentRef' | 'memberAgentRefs'>): string[] => [leadAgentRef, ...memberAgentRefs.filter((ref) => ref !== leadAgentRef)];
 
 /** Whether agents started by agents, members of a channel and parallel workflow steps get a git worktree of their own. */
 export const memberWorktreesOn = (settings: { memberWorktrees?: boolean }): boolean => settings.memberWorktrees !== false;

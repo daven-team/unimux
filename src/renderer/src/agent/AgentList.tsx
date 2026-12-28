@@ -1,25 +1,29 @@
-/** The home panel of Agent mode: who needs the user, then the agents and the groups of the project with what they said last. Reached only through `import()` (panelRegistry.tsx). */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { agentMark } from '../../../shared/agentNames';
+/** The home panel of Agent mode: who needs the user, then the agents and the groups of all projects with what they said last. Reached only through `import()` (panelRegistry.tsx). */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { groupRowOf, homeOf, stepTarget, type RowTarget } from '../../../shared/agentGroups';
+import { agentLabel, agentMark } from '../../../shared/agentNames';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
-import { archivedChats, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type ListRow as Row, type SubChats } from '../../../shared/chatList';
+import { archivedChats, channelKey, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type AgentRow, type ListRow as Row, type SubChats } from '../../../shared/chatList';
+import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { agentMenu, goneMenu, KEPT_IN } from '../catalog/agentActions';
 import { hasCliMode, startAgentInCell } from '../catalog/agentCells';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { removeAgent, removeFromList } from '../catalog/agentRemoval';
+import { projectsOf, useAgentsElsewhere } from '../catalog/agentsElsewhere';
 import { displayNameOf } from '../catalog/newAgent';
 import { openNewAgent, useFreeName, useNewAgent } from '../catalog/newAgentStore';
 import { useI18n } from '../i18n';
-import { ChannelDialog } from '../routines/ChannelDialog';
-import { openChannel, removeChannel, useChannels } from '../routines/conductorStore';
+import { openChannel } from '../routines/conductorStore';
 import { openSettings } from '../settings/openSettings';
 import { chooseAppMode } from '../shell/appModeActions';
 import { getS, toast, useStore } from '../store';
 import { useConfirm } from '../ui/ConfirmDialog';
-import { openMenu } from '../ui/ContextMenu';
+import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
+import { cx } from '../ui/cx';
+import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { PanelList, PanelToolbar } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
@@ -29,15 +33,19 @@ import { Tabs } from '../ui/Tabs';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
 import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
-import { agentFileName, agentRefSlug, goneAgents, moodOf, nameOfAgent, useAgentDirectory, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
-import { closeGroup, editGroup, useAgentListUi } from './agentListUi';
+import { agentFileName, agentRefSlug, goneAgents, moodOf, nameOfAgent, unlistedAgent, useAllAgents, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
+import { addToGroup, canLead, dissolveGroup, foldGroup, moveInList, newGroup, noteRows, renameGroup, rowsNow, setLead, takeOut, whenSaved } from './agentGroups';
+import { useAgentListUi } from './agentListUi';
 import { useAgent, useAgentUi } from './agentUi';
+import { listChannels, useAllChannels } from './channelIndex';
 import { ChatRow, faceMark, goToThread, SubChatRow, useSaid } from './ChatRows';
 import { useTodayCost } from './ledgerCosts';
 import { ListRow } from './ListRow';
 import { useNeeds } from './needsFeed';
 import { NeedsGroup } from './NeedsGroup';
 import { newChat } from './newChatMenu';
+import { RenameField } from './RenameField';
+import { useRowDrag, type Block, type RowDrag } from './rowDrag';
 import { openAgentSettings } from './openAgentSettings';
 import { listThreads, initThreadIndex, useIndexState } from './threadIndex';
 import { useStill } from './useStill';
@@ -48,9 +56,32 @@ const NEEDS_SHOWN = 5;
 
 type Folds = Readonly<Record<string, boolean>>;
 
-interface AgentRowsProps {
-  projectId: string;
-  row: Extract<Row<AgentSummary>, { kind: 'agent' }>;
+/** Alt with an arrow moves a row, as dragging it does. */
+const MOVE_KEYS = 'Alt+ArrowUp Alt+ArrowDown';
+
+/** What the rows need to move, and to say of which project they are. */
+interface Moves {
+  drag: RowDrag;
+  /** One place up or down; without one the list cannot be put in order (a search). */
+  step?: (id: string, by: -1 | 1) => void;
+  /** The name of a project, where the list has several. */
+  projectName: (projectId: string | undefined) => string | undefined;
+}
+
+/** Whether a key moved the row. */
+function stepBy(e: KeyboardEvent<HTMLElement>, id: string, step: Moves['step']): boolean {
+  if (!step || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false;
+  e.preventDefault();
+  step(id, e.key === 'ArrowUp' ? -1 : 1);
+  return true;
+}
+
+interface AgentRowsProps extends Moves {
+  row: AgentRow<AgentSummary>;
+  /** The group it stands in. */
+  group?: ConductorChannel;
+  /** The groups it can go to. */
+  groups: readonly ConductorChannel[];
   /** Tells it from another agent of the list with the same name. */
   mark: string | null;
   threads: readonly ChatThread[];
@@ -65,7 +96,7 @@ interface AgentRowsProps {
   onOpen: () => void;
 }
 
-function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
+function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectName, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
   const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const confirm = useConfirm();
@@ -74,6 +105,10 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
   const { agentRef, scope, builtin, ready, broken = false, gone = false, unknown = false } = agent;
   const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
   const visibleId = useAgentUi((ui) => ui.visibleThreadId);
+  const activeProjectId = useStore((st) => st.s.activeProjectId);
+  /** Where its file is changed and its cell starts; a chat picks its own. */
+  const projectId = homeOf(agentRef) ?? activeProjectId ?? '';
+  const level = group ? 2 : 1;
   const [isOlderOpen, setOlderOpen] = useState(false);
   const [isArchiveOpen, setArchiveOpen] = useState(false);
 
@@ -86,7 +121,7 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
   });
   const canFold = shown.length > 0 && !isSearch;
   const isUnfolded = isSearch || isOpen;
-  const archived = canFold && isOpen ? archivedChats(projectId, agentRef, threads) : [];
+  const archived = canFold && isOpen ? archivedChats(agentRef, threads) : [];
   const listed = isUnfolded ? [...shown, ...(isOlderOpen ? older : [])] : [];
   const isVisibleHidden = chats.some((t) => t.id === visibleId) && !listed.some((t) => t.id === visibleId);
 
@@ -118,7 +153,7 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
     const chat = chatToOpen(chats, shownThreadsOf(agentModeSettingsOf(getS().settings)));
     if (chat) goToThread(chat.id);
     else if (broken) openAgentEditor({ agentRef, projectId });
-    else if (!gone) newChat(agentRef, projectId);
+    else if (!gone) newChat(agentRef);
   }
 
   /** With the Delete key or the menu, when there is something to remove. */
@@ -128,7 +163,7 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
-    if (e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget || stepBy(e, agentRef, step)) return;
     if (e.key === 'Delete' && !e.repeat) {
       e.preventDefault();
       remove();
@@ -138,12 +173,28 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
     }
   }
 
+  function groupMenu(): MenuItem[] {
+    const others = groups.filter((channel) => channel.id !== group?.id);
+    const canJoin = !broken && !gone;
+    return [
+      ...(canJoin ? [{
+        id: 'group', label: tr('Do grupy'), icon: 'users', testId: 'agent-menu-group', submenu: [
+          ...others.map((channel): MenuItem => ({ id: channel.id, label: channel.name, testId: `agent-group-${channel.id}`, onSelect: () => void addToGroup(rowsNow(), channel, agentRef, confirm) })),
+          ...(others.length > 0 ? [{ separator: true } as const] : []),
+          { id: 'new', label: tr('Nowa grupa'), icon: 'plus', disabled: !canLead(agentRef), testId: 'agent-group-new', onSelect: () => void newGroup(rowsNow(), agentRef, confirm) },
+        ],
+      } satisfies MenuItem] : []),
+      ...(group ? [{ id: 'ungroup', label: tr('Wyjmij z grupy'), testId: 'agent-menu-ungroup', onSelect: () => void takeOut(rowsNow(), agentRef, confirm) } satisfies MenuItem] : []),
+    ];
+  }
+
   function menu(): MenuItem[] {
     if (gone) {
-      return goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove });
+      return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove })];
     }
     return [
-      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'plus', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef, projectId) } satisfies MenuItem]),
+      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'plus', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef) } satisfies MenuItem]),
+      ...groupMenu(),
       ...agentMenu({ scope: scope ?? 'builtin', broken }, {
         open: () => openAgentSettings(agentRef, projectId),
         startInCell: hasCliMode(agent.provider) ? () => void startAgentInCell(agentRef, projectId) : undefined,
@@ -153,15 +204,22 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
     ];
   }
 
+  // A project in the mark is not said twice; the chats that show say their own.
+  const project = scope === 'project' ? (mark ? undefined : projectName(homeOf(agentRef))) : listed.length > 0 ? undefined : projectName(speaker?.projectId);
+  const block: Block = group ? { kind: 'member', id: agentRef, groupId: channelKey(group.id), isLead: group.leadAgentRef === agentRef } : { kind: 'agent', id: agentRef };
+  const blockProps = drag.block(block);
+  const subRow = (thread: ChatThread, at = level + 1) => <SubChatRow key={thread.id} thread={thread} now={now} level={at} project={projectName(thread.projectId)} />;
   return (
-    <>
+    <div {...blockProps} className={cx('list-block', blockProps.className)} data-row={agentRef}>
       <ListRow
-        aria-level={1}
+        {...drag.row(block)}
+        aria-level={level}
+        aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
         media={<AgentAvatar agent={agent} mood={moodOf(open, agent)} size="md" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
-        mark={mark}
+        mark={[...(mark ? [mark] : []), ...(project ? [project] : [])].join(' · ') || null}
         about={about}
         line={line}
         at={speaker ? saidAt(speaker) : 0}
@@ -171,87 +229,188 @@ function AgentRows({ projectId, row: { agent, chats }, mark, threads, now, isSea
         isWorking={spoken?.state === 'working'}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
-        onNewChat={broken || gone ? undefined : () => newChat(agentRef, projectId)}
+        onNewChat={broken || gone ? undefined : () => newChat(agentRef)}
         onContextMenu={(e) => {
           e.preventDefault();
           openMenu(e.clientX, e.clientY, menu());
         }}
         onKeyDown={onKeyDown}
       />
-      {isUnfolded && shown.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} />)}
+      {isUnfolded && shown.map((thread) => subRow(thread))}
       {canFold && isOpen && older.length > 0 && (
-        <FoldRow testId="thread-older-toggle" label={tr('Starsze ({count})', { count: older.length })} isOpen={isOlderOpen} onClick={() => setOlderOpen(!isOlderOpen)} />
+        <FoldRow level={level + 1} testId="thread-older-toggle" label={tr('Starsze ({count})', { count: older.length })} isOpen={isOlderOpen} onClick={() => setOlderOpen(!isOlderOpen)} />
       )}
-      {canFold && isOpen && isOlderOpen && older.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} />)}
+      {canFold && isOpen && isOlderOpen && older.map((thread) => subRow(thread))}
       {archived.length > 0 && (isOlderOpen || older.length === 0) && (
-        <FoldRow testId="thread-archived-toggle" label={tr('Archiwum ({count})', { count: archived.length })} isOpen={isArchiveOpen} onClick={() => setArchiveOpen(!isArchiveOpen)} />
+        <FoldRow level={level + 1} testId="thread-archived-toggle" label={tr('Archiwum ({count})', { count: archived.length })} isOpen={isArchiveOpen} onClick={() => setArchiveOpen(!isArchiveOpen)} />
       )}
-      {(isOlderOpen || older.length === 0) && isArchiveOpen && archived.map((thread) => <SubChatRow key={thread.id} thread={thread} now={now} level={3} />)}
-    </>
+      {(isOlderOpen || older.length === 0) && isArchiveOpen && archived.map((thread) => subRow(thread, level + 2))}
+    </div>
   );
 }
 
-function FoldRow({ testId, label, isOpen, onClick }: { testId: string; label: string; isOpen: boolean; onClick: () => void }) {
-  return <Item className="list-sub" aria-level={2} aria-expanded={isOpen} testId={testId} title={label} onClick={onClick} />;
+function FoldRow({ level, testId, label, isOpen, onClick }: { level: number; testId: string; label: string; isOpen: boolean; onClick: () => void }) {
+  return <Item className="list-sub" aria-level={level} aria-expanded={isOpen} testId={testId} title={label} onClick={onClick} />;
 }
 
-function GroupRow({ row: { channel, chats }, threads, now }: { row: Extract<Row, { kind: 'group' }>; threads: readonly ChatThread[]; now: number }) {
+interface GroupRowProps extends Moves {
+  row: Extract<Row<AgentSummary>, { kind: 'group' }>;
+  /** Every agent, to add one. */
+  agents: readonly AgentSummary[];
+  isFolded: boolean;
+  threads: readonly ChatThread[];
+  now: number;
+  /** The agents in it; none in a search. */
+  children: ReactNode;
+}
+
+function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now, children }: GroupRowProps) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const said = useSaid();
-  const agents = useAgentDirectory();
   const isComplete = useIsListComplete();
-  const { leadAgentRef, projectId, name } = channel;
-  const others = channel.memberAgentRefs.filter((ref) => ref !== leadAgentRef);
-  const [lead, member] = [useAgent(leadAgentRef), useAgent(others[0] ?? leadAgentRef)];
-  const isShown = useAgentUi((ui) => chats.some((t) => t.id === ui.visibleThreadId));
-  const lost = isComplete ? [...new Set([leadAgentRef, ...others])].filter((ref) => !agents.some((a) => a.agentRef === ref && !a.broken)) : [];
+  const isRenaming = useAgentListUi((ui) => ui.renaming === row.channel.id);
+  const nameRow = useRef<HTMLDivElement>(null);
+  const { channel, chats } = row;
+  const { leadAgentRef, name } = channel;
+  const inside = agentsOf(channel);
+  const [lead, member] = [useAgent(leadAgentRef), useAgent(inside[1] ?? leadAgentRef)];
+  const isShown = useAgentUi((ui) => chats.some((t) => t.id === ui.visibleThreadId) || isFolded && row.agents.some((agent) => agent.chats.some((t) => t.id === ui.visibleThreadId)));
+  const settings = useStore((st) => st.s.settings);
+  const activeProjectId = useStore((st) => st.s.activeProjectId);
+  const listedAs = (ref: string): AgentSummary | undefined => agents.find((a) => a.agentRef === ref);
+  const isLost = (ref: string): boolean => {
+    const agent = listedAs(ref);
+    return agent ? agent.broken === true : !unlistedAgent(ref, undefined, settings, activeProjectId).unknown;
+  };
+  const lost = isComplete ? inside.filter(isLost) : [];
+  const called = (ref: string): string => {
+    const agent = listedAs(ref);
+    return lost.includes(ref) ? tr('{name} (niedostępny)', { name: nameOfAgent(ref) }) : agent ? agentLabel(agent, agents, tr) : nameOfAgent(ref);
+  };
+  // Folded, it speaks for the chats of its agents too.
+  const spokenIn = isFolded ? [...chats, ...row.agents.flatMap((agent) => agent.chats)] : chats;
   const speaker = spokenFor(chats);
   const spoken = speaker && said(speaker, threads);
-  const words = !spoken ? [leadAgentRef, ...others].map(nameOfAgent).join(', ')
+  const words = !spoken ? inside.map(nameOfAgent).join(', ')
     : spoken.isMine || speaker.agentRef === leadAgentRef && 'key' in spoken ? spoken.words : `${nameOfAgent(speaker.agentRef)}: ${spoken.words}`;
   const text = lost.length > 0 && !spoken?.tone ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : words;
+  const unread = (chats.find((t) => t.agentRef === leadAgentRef)?.unread ?? 0) + (isFolded ? row.agents.reduce((sum, agent) => sum + agent.chats.reduce((n, t) => n + t.unread, 0), 0) : 0);
+  const canFold = row.agents.length > 0;
 
-  function open(): void {
+  const leads = inside.filter((ref) => ref === leadAgentRef || canLead(ref));
+  const leadItems = (): MenuItem[] => leads.map((ref) => ({
+    id: ref, label: called(ref), checked: ref === leadAgentRef, testId: `channel-lead-${agentRefSlug(ref)}`, onSelect: () => { if (ref !== leadAgentRef) void setLead(channel, ref); },
+  }));
+
+  async function open(at: HTMLElement): Promise<void> {
     // Nobody can start its chat: the user picks another lead.
     if (lost.includes(leadAgentRef) && !chats.some((t) => t.agentRef === leadAgentRef)) {
       toast(tr('Prowadzący tej grupy jest niedostępny. Wybierz innego.'));
-      editGroup(projectId, channel);
+      openMenuAt(at, [{ header: tr('Kto prowadzi') }, ...leadItems()]);
       return;
     }
     chooseAppMode('agent');
-    void openChannel(channel);
+    // One that was just made is saved first.
+    await whenSaved();
+    const saved = listChannels().find((c) => c.id === channel.id);
+    if (saved) await openChannel(saved);
   }
 
-  async function remove(): Promise<void> {
-    const isSure = await confirm({
-      title: tr('Usunąć grupę „{name}”?', { name }), message: tr('Jej czaty trafią do archiwum.'), confirmLabel: tr('Usuń'), tone: 'danger',
-    });
-    if (isSure) await removeChannel(channel);
+  const rename = (): void => useAgentListUi.setState({ renaming: channel.id });
+  const dissolve = (): void => void dissolveGroup(rowsNow(), channel, confirm);
+
+  function menu(): MenuItem[] {
+    const others = agents.filter((agent) => !agent.broken && !inside.includes(agent.agentRef));
+    return [
+      { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'channel-menu-rename', onSelect: rename },
+      { id: 'lead', label: tr('Prowadzi: {name}', { name: called(leadAgentRef) }), testId: 'channel-menu-lead', submenu: leadItems() },
+      { id: 'add', label: tr('Dodaj agenta'), icon: 'plus', disabled: others.length === 0, testId: 'channel-menu-add', submenu: others.map((agent) => ({
+        id: agent.agentRef, label: agentLabel(agent, others, tr), media: <AgentAvatar agent={agent} size="sm" />, testId: `channel-add-${agentRefSlug(agent.agentRef)}`,
+        onSelect: () => void addToGroup(rowsNow(), channel, agent.agentRef, confirm),
+      })) },
+      { separator: true },
+      { id: 'remove', label: tr('Rozwiąż grupę'), testId: 'channel-menu-remove', onSelect: dissolve },
+    ];
   }
 
+  function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
+    if (e.target !== e.currentTarget || stepBy(e, row.id, step)) return;
+    if (e.key === 'F2') {
+      e.preventDefault();
+      rename();
+    } else if (e.key === 'Delete' && !e.repeat) {
+      e.preventDefault();
+      dissolve();
+    } else if (canFold && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      foldGroup(channel.id, e.key === 'ArrowLeft');
+    }
+  }
+
+  const block: Block = { kind: 'group', id: row.id, isOpen: canFold && !isFolded };
+  const blockProps = drag.block(block);
+  const label = tr(isFolded ? 'Rozwiń' : 'Zwiń');
   return (
-    <ListRow
-      aria-level={1}
-      testId={`channel-item-${channel.id}`}
-      media={<AgentAvatarPair agents={[lead, member]} size="md" />}
-      name={name}
-      line={{ text, tone: spoken?.tone }}
-      at={speaker ? saidAt(speaker) : 0}
-      now={now}
-      asks={spoken?.tone === 'attention'}
-      unread={chats.find((t) => t.agentRef === leadAgentRef)?.unread}
-      isWorking={spoken?.state === 'working'}
-      selected={isShown}
-      onClick={open}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openMenu(e.clientX, e.clientY, [
-          { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'channel-menu-edit', onSelect: () => editGroup(projectId, channel) },
-          { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'channel-menu-remove', onSelect: () => void remove() },
-        ]);
-      }}
-    />
+    <div {...blockProps} ref={nameRow} className={cx('list-block', blockProps.className)} data-row={row.id}>
+      <ListRow
+        {...(isRenaming ? {} : drag.row(block))}
+        aria-level={1}
+        aria-keyshortcuts={step && MOVE_KEYS}
+        aria-expanded={canFold ? !isFolded : undefined}
+        testId={`channel-item-${channel.id}`}
+        media={<AgentAvatarPair agents={[lead, member]} size="md" />}
+        name={name}
+        nameField={isRenaming ? (
+          // A click into the field does not open the chat, and its menu is the one for text.
+          <span className="list-row__name" onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+            <RenameField
+              className="agent-list__rename"
+              title={name}
+              testId="channel-name"
+              onDone={(next, isByKey) => {
+                useAgentListUi.setState({ renaming: null });
+                if (next !== null) renameGroup(channel, next);
+                if (isByKey) nameRow.current?.querySelector<HTMLElement>('.list-row')?.focus();
+              }}
+            />
+          </span>
+        ) : undefined}
+        fold={canFold && (
+          <IconButton
+            icon={isFolded ? 'chevron-right' : 'chevron-down'}
+            size="sm"
+            label={label}
+            tabIndex={-1}
+            testId={`channel-fold-${channel.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              foldGroup(channel.id, !isFolded);
+            }}
+          />
+        )}
+        mark={projectName(channel.projectId)}
+        line={{ text, tone: spoken?.tone }}
+        at={speaker ? saidAt(speaker) : 0}
+        now={now}
+        asks={spoken?.tone === 'attention'}
+        unread={unread}
+        isWorking={spokenIn.some((t) => said(t, threads)?.state === 'working')}
+        selected={isShown}
+        onClick={(e) => void open(e.currentTarget)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(e.clientX, e.clientY, menu());
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {canFold && !isFolded && (
+        <div className="list-group">
+          {children}
+          {inside.length === 1 && <p className="list-group__hint" aria-hidden="true">{tr('Przeciągnij tu agentów')}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -288,53 +447,97 @@ function useAfter(ms: number, isOn: boolean): boolean {
   return isLong;
 }
 
-function ProjectAgents({ projectId }: { projectId: string }) {
+/** The row the user moved last. */
+interface Moved { id: string; name: string; isByKey: boolean }
+
+function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   const { tr } = useI18n();
-  const agents = useAgentDirectory();
+  const confirm = useConfirm();
+  const agents = useAllAgents();
   const isDirectoryRead = useIsDirectoryRead();
   const isComplete = useIsListComplete();
   const indexState = useIndexState();
   const settings = useStore((st) => st.s.settings);
+  const projects = useStore((st) => st.s.projects);
   const selected = useAgentUi((ui) => ui.selectedAgentRef);
-  const draftRef = useAgentUi((ui) => (ui.draft?.projectId === projectId ? ui.draft.agentRef : null));
+  const draftRef = useAgentUi((ui) => ui.draft?.agentRef ?? null);
   const leaving = useAgentUi((ui) => ui.leavingAgents);
   const isSearchWanted = useAgentListUi((ui) => ui.isSearchWanted);
   const now = useWaitClock(true);
-  const { isStill, stillProps } = useStill();
-  const needs = useNeeds(isStill);
-  const { threads } = needs;
-  const channels = useChannels(projectId);
+  const { isStill: isTouched, stillProps } = useStill();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [open, setOpen] = useState<Folds>({});
+  const [moved, setMoved] = useState<Moved | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  /** The rows as they stood before the pointer came. */
-  const order = useRef<readonly string[]>([]);
+  /** The rows as they stood before the pointer came; null right after the user moved one. */
+  const order = useRef<readonly string[] | null>(null);
   /** The chats the tab of the unread showed since it was opened, in their order. */
   const kept = useRef<ReadonlySet<string>>(new Set());
 
   const isSearch = query.trim() !== '';
-  const own = threads.filter((t) => t.projectId === projectId);
-  // What the user archived of an agent that is gone is only searched for.
-  const gone = isComplete ? goneAgents(isSearch ? own : own.filter((t) => !t.archived), agents, settings).filter((a) => !leaving.includes(a.agentRef)) : [];
-  const listed = [...agents, ...gone];
   const isAll = tab === 'all' && !isSearch;
-  const rows = isSearch ? searchRows({ projectId, agents: listed, threads, channels }, query)
-    : listRows({ projectId, agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null });
-  const unread = unreadChats(projectId, threads, channels);
-  const inTab = tab === 'unread' ? unreadChats(projectId, threads, channels, kept.current, isStill) : [];
+  const drag = useRowDrag(isAll, scroll, (id, target) => void move(id, target, false));
+  const isStill = isTouched || drag.isDragging;
+  const needs = useNeeds(isStill);
+  const { threads } = needs;
+  const allChannels = useAllChannels();
+  const channels = useMemo(() => allChannels.filter((c) => projects.some((p) => p.id === c.projectId)), [allChannels, projects]);
+  const inGroups = channels.flatMap(agentsOf);
+  // Only the projects somebody here is of are read; a search looks into all of them.
+  useAgentsElsewhere(isSearch ? JSON.stringify(projects.map((p) => p.id).sort()) : projectsOf([...inGroups, ...threads.filter((t) => !t.archived).map((t) => t.agentRef)]));
+
+  // What the user archived of an agent that is gone is only searched for.
+  const gone = isComplete ? goneAgents(isSearch ? threads : threads.filter((t) => !t.archived), inGroups, agents, settings, activeProjectId) : [];
+  const listed = [...agents, ...gone.filter((a) => !leaving.includes(a.agentRef))];
+  const { listOrder: placed = [], listFolded: folded = [] } = agentModeSettingsOf(settings);
+  const rows = isSearch ? searchRows({ agents: listed, threads, channels }, query)
+    : listRows({ agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null, placed });
+  const unread = unreadChats(threads, channels);
+  const inTab = tab === 'unread' ? unreadChats(threads, channels, kept.current, isStill) : [];
   useLayoutEffect(() => {
-    if (isAll && !isStill) order.current = rows.map((row) => row.id);
+    if (isAll) {
+      noteRows(rows);
+      if (!isStill || order.current === null) order.current = rows.map((row) => row.id);
+    }
     kept.current = new Set(inTab.map((t) => t.id));
   });
+
+  const shownProjects = new Set([activeProjectId, ...inTab.map((t) => t.projectId), ...rows.flatMap((row) => [
+    ...row.chats.map((t) => t.projectId),
+    ...(row.kind === 'group' ? [row.channel.projectId, ...row.agents.flatMap((agent) => agent.chats.map((t) => t.projectId))] : homeOf(row.id) ?? []),
+  ])]);
+  const projectName = (id: string | undefined): string | undefined => (shownProjects.size > 1 ? projects.find((p) => p.id === id)?.name : undefined);
+
+  async function move(id: string, target: RowTarget, isByKey: boolean): Promise<void> {
+    order.current = null;
+    const row = rowsNow().flatMap((r) => (r.kind === 'group' ? [r, ...r.agents] : [r])).find((r) => r.id === id);
+    if (row && await moveInList(rowsNow(), id, target, confirm)) setMoved({ id, isByKey, name: row.kind === 'group' ? row.channel.name : row.agent.name });
+  }
+  function step(id: string, by: -1 | 1): void {
+    const target = stepTarget(rowsNow(), id, by);
+    if (target) void move(id, target, true);
+  }
+  /** Where the row that was moved last stands now, for those who do not see it. */
+  const movedTo = (): string => {
+    if (!moved) return '';
+    const group = groupRowOf(rows, moved.id);
+    if (group) return tr('{name}: w grupie {group}', { name: moved.name, group: group.channel.name });
+    const at = rows.findIndex((row) => row.id === moved.id);
+    return at < 0 ? '' : tr('{name}: miejsce {n} z {count}', { name: moved.name, n: at + 1, count: rows.length });
+  };
+  // The row that was moved with the keys keeps the focus, also when it went into a group or out of one.
+  useLayoutEffect(() => {
+    if (moved?.isByKey) scroll.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(moved.id)}"] > .list-row`)?.focus();
+  }, [moved]);
   useEffect(() => {
     if (!isSearchWanted) return;
     search.current?.focus();
     useAgentListUi.setState({ isSearchWanted: false });
   }, [isSearchWanted]);
 
-  const isMaking = useAgentUi((ui) => ui.newAgentIn === projectId);
+  const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);
   // The agent that is being made is the first row of the whole list.
   useLayoutEffect(() => {
     if (!isMaking) return;
@@ -343,32 +546,51 @@ function ProjectAgents({ projectId }: { projectId: string }) {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [isMaking]);
 
+  const renaming = useAgentListUi((ui) => ui.renaming);
+  // A new group shows with the field for its name, also after a search.
+  useLayoutEffect(() => {
+    if (renaming === null) return;
+    setQuery('');
+    setTab('all');
+  }, [renaming]);
+  useLayoutEffect(() => {
+    if (renaming !== null && isAll) scroll.current?.querySelector(`[data-row="${CSS.escape(channelKey(renaming))}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [renaming, isAll]);
+  useEffect(() => () => useAgentListUi.setState({ renaming: null }), []);
+
   const isReading = !isDirectoryRead || indexState === 'reading';
-  const isSlow = useAfter(200, isReading && own.length === 0);
+  const isSlow = useAfter(200, isReading && threads.length === 0);
   const hasRows = rows.length > 0 || needs.rows.length > 0;
   const hasTools = hasRows || isSearch || tab === 'unread';
 
-  const agentRows = rows.map((row) => (row.kind === 'group'
-    ? <GroupRow key={row.id} row={row} threads={threads} now={now} />
-    : (
-      <AgentRows
-        key={row.id}
-        projectId={projectId}
-        row={row}
-        mark={agentMark(row.agent, agents, tr)}
-        threads={threads}
-        now={now}
-        isSearch={isSearch}
-        isStill={isStill}
-        isOpen={open[row.id] ?? row.id === selected}
-        onFold={(next) => setOpen((all) => ({ ...all, [row.id]: next }))}
-        onOpen={() => setOpen({})}
-      />
-    )));
+  const known = agents.map((agent) => ({ ...agent, project: projects.find((p) => p.id === homeOf(agent.agentRef))?.name }));
+  const moves: Moves = { drag, step: isAll ? step : undefined, projectName };
+  const agentRow = (row: AgentRow<AgentSummary>, group?: ConductorChannel) => (
+    <AgentRows
+      key={row.id}
+      {...moves}
+      row={row}
+      group={group}
+      groups={channels}
+      mark={agentMark(known.find((a) => a.agentRef === row.id) ?? row.agent, known, tr)}
+      threads={threads}
+      now={now}
+      isSearch={isSearch}
+      isStill={isStill}
+      isOpen={open[row.id] ?? row.id === selected}
+      onFold={(next) => setOpen((all) => ({ ...all, [row.id]: next }))}
+      onOpen={() => setOpen({})}
+    />
+  );
+  const agentRows = rows.map((row) => (row.kind === 'agent' ? agentRow(row, isSearch ? channels.find((c) => agentsOf(c).includes(row.id)) : undefined) : (
+    <GroupRow key={row.id} {...moves} row={row} agents={agents} isFolded={folded.includes(row.channel.id)} threads={threads} now={now}>
+      {row.agents.map((agent) => agentRow(agent, row.channel))}
+    </GroupRow>
+  )));
   const isFirst = isAll && !isMaking && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
 
   return (
-    <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} {...stillProps}>
+    <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} onDragLeave={drag.onDragLeave} {...stillProps}>
       {hasTools && (
         <>
           <PanelToolbar className="agent-list__tools">
@@ -419,15 +641,17 @@ function ProjectAgents({ projectId }: { projectId: string }) {
               media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: 'cat', color: 'var(--text-muted)' }} mood="asleep" size="md" />}
               name={tr('Utwórz pierwszego agenta')}
               now={now}
-              onClick={() => openNewAgent(projectId)}
+              onClick={() => openNewAgent(activeProjectId)}
             />
           )}
         </PanelList>
       )}
+      {isAll && rows.length > 0 && <div {...drag.end} className={cx('list-drop-space', drag.end.className)} data-testid="list-drop-space" aria-hidden="true" />}
+      <span className="sr-only" role="status" data-testid="list-moved">{movedTo()}</span>
       {isSearch && rows.length > 0 && <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">{agentRows}</PanelList>}
       {!isSearch && inTab.length > 0 && (
         <PanelList role="tree" ariaLabel={tr('Nieprzeczytane')} className="agent-list__rows">
-          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} now={now} />)}
+          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} project={projectName(thread.projectId)} now={now} />)}
         </PanelList>
       )}
       {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
@@ -438,14 +662,11 @@ function ProjectAgents({ projectId }: { projectId: string }) {
 }
 
 export function AgentList() {
-  const projectId = useStore((st) => st.s.activeProjectId);
-  const group = useAgentListUi((ui) => ui.group);
-  useEffect(() => closeGroup, []);
+  const activeProjectId = useStore((st) => st.s.activeProjectId);
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
       {/* Without a project the middle asks for a folder. */}
-      {projectId !== null && <ProjectAgents key={projectId} projectId={projectId} />}
-      {group && <ChannelDialog projectId={group.projectId} channel={group.channel} onClose={closeGroup} />}
+      {activeProjectId !== null && <AllAgents activeProjectId={activeProjectId} />}
     </div>
   );
 }
