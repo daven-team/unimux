@@ -69,6 +69,7 @@ async fn cap_reached_when_no_session_is_idle() {
 async fn idle_sessions_stop_and_resume_but_not_with_a_pending_approval() {
     let h = harness(AdapterCaps::all());
     let t = h.thread_after_one_turn("s1").await;
+    h.svc.set_visible("main", None);
     tokio::time::advance(Duration::from_secs(11 * 60)).await;
     h.settle().await;
     assert!(h.events(&t.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::IdleStop })));
@@ -80,9 +81,36 @@ async fn idle_sessions_stop_and_resume_but_not_with_a_pending_approval() {
     assert!(h.calls().contains(&"start:resume=s1".to_string()));
     assert!(h.thread(&t.id).updated_at > t.updated_at, "a message is a use");
     let waiting = h.thread_waiting_for_approval().await;
+    h.svc.set_visible("main", None);
     tokio::time::advance(Duration::from_secs(11 * 60)).await;
     h.settle().await;
     assert!(!h.events(&waiting.id).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_chat_on_the_screen_keeps_its_session_and_the_idle_time_begins_when_the_user_leaves_it() {
+    let h = harness(AdapterCaps::all());
+    let minutes = |n: u64| h.settle_for(Duration::from_secs(n * 60));
+    let stopped = |t: &ThreadId| h.events(t).iter().any(|e| matches!(e, ThreadEvent::SessionEnded { .. }));
+    let other = h.thread_after_one_turn("s1").await.id;
+    let shown = h.thread_after_one_turn("s2").await.id;
+    minutes(60).await;
+    assert_eq!((stopped(&shown), stopped(&other)), (false, true));
+    // Minimized or hidden: the page says that it shows none.
+    h.svc.set_visible("main", None);
+    minutes(8).await;
+    assert!(!stopped(&shown));
+    minutes(4).await;
+    assert!(stopped(&shown));
+
+    // A window that is gone says nothing any more.
+    h.svc.set_visible("detached-1", Some(other.clone()));
+    h.svc.send(&other, input("again"), SendMode::Queue).await.unwrap();
+    minutes(60).await;
+    assert_eq!(h.thread(&other).status, ThreadStatus::Idle);
+    h.svc.detach_window("detached-1");
+    minutes(12).await;
+    assert_eq!(h.thread(&other).status, ThreadStatus::Stopped);
 }
 
 #[tokio::test(start_paused = true)]

@@ -1180,7 +1180,9 @@ impl Shared {
     }
 }
 
-/// The idle sweep: every minute, while a session lives, asks the sessions idle for `idleStopMinutes` to stop.
+/// The idle sweep: every minute, while a session lives, asks the sessions idle for `idleStopMinutes` to stop, but not that of
+/// a chat on the screen: its next message would wait for a new start of the program. A page shows no thread while its window
+/// is minimized or hidden, and [`ChatService::detach_window`] forgets a window that is gone.
 async fn sweep(shared: Weak<Shared>) {
     let mut tick = tokio::time::interval_at(Instant::now() + IDLE_SWEEP_EVERY, IDLE_SWEEP_EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -1188,13 +1190,14 @@ async fn sweep(shared: Weak<Shared>) {
         tick.tick().await;
         let Some(shared) = shared.upgrade() else { return };
         let minutes = shared.deps.settings().idle_stop_minutes.max(1);
+        let seen: HashSet<ThreadId> = shared.visible.lock().values().cloned().collect();
         let due = {
             let mut live = shared.live.lock();
             if live.entries.is_empty() {
                 live.sweeping = false;
                 return;
             }
-            live.idle_due(Instant::now(), Duration::from_secs(u64::from(minutes) * 60))
+            live.idle_due(Instant::now(), Duration::from_secs(u64::from(minutes) * 60), &seen)
         };
         for thread in due {
             let _ = shared.dispatch(&thread, Cmd::Stop { why: StopWhy::Idle { minutes } });

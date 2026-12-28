@@ -1,7 +1,7 @@
 //! Session limits and gates: the live session registry behind `maxLiveSessions` and the idle stop, the crash counter,
 //! the version gate at session start, the automatic `continue` after an account change, the spawn counts of a project
 //! and the model list of Claude. The rules are pure; `service.rs` and `actor.rs` apply them.
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -159,14 +159,15 @@ impl LiveSessions {
         }
     }
 
-    /// The sessions idle for at least `idle` at `now` (marked stopping).
-    pub fn idle_due(&mut self, now: Instant, idle: Duration) -> Vec<ThreadId> {
+    /// The sessions idle for at least `idle` at `now` (marked stopping). Those of `seen` are in use as long as a window shows
+    /// them: their time begins when the user leaves them.
+    pub fn idle_due(&mut self, now: Instant, idle: Duration, seen: &HashSet<ThreadId>) -> Vec<ThreadId> {
         let mut due = Vec::new();
         for (id, entry) in &mut self.entries {
-            if let LiveState::Idle { since } = entry.state
-                && !entry.stopping
-                && now.saturating_duration_since(since) >= idle
-            {
+            let LiveState::Idle { since } = &mut entry.state else { continue };
+            if seen.contains(id) {
+                *since = now;
+            } else if !entry.stopping && now.saturating_duration_since(*since) >= idle {
                 entry.stopping = true;
                 due.push(id.clone());
             }
