@@ -40,6 +40,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures::StreamExt;
+use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde::Serialize;
 
@@ -121,8 +123,9 @@ fn access_exists(path: &str) -> bool {
 pub struct Git {
     runner: Runner,
     roots: Mutex<Lru<String, (String, Instant)>>,
-    dirs: Mutex<Lru<String, GitDirs>>,
-    scans: Mutex<Lru<String, (RepoScan, Instant)>>,
+    /// The git directories of a root, with the mark ([`trust::place_mark`]) of the repository they were read from.
+    dirs: Mutex<Lru<String, (GitDirs, String)>>,
+    scans: Mutex<Lru<String, (RepoScan, Instant, String)>>,
     seen: Mutex<HashMap<String, Instant>>,
     trust: Arc<TrustStore>,
     generation: Generation,
@@ -135,6 +138,58 @@ pub struct Git {
     remote_lists: Mutex<Lru<String, Stamped<Vec<String>>>>,
     /// The folders of git's worktree list, per project folder, with when they were read (reads only).
     worktree_lists: Mutex<Lru<String, (Vec<String>, Instant)>>,
+}
+
+/// Which repository a look is at: the one of the project, a submodule of it, or one it pushes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    Repository,
+    Submodule,
+    Remote,
+}
+
+/// What a look at a repository found.
+#[derive(Debug, Default)]
+pub(crate) struct Findings {
+    pub(crate) keys: Vec<String>,
+    prints: Vec<String>,
+    /// The local configuration, with the one of the submodules.
+    pub(crate) config: Vec<trust::ConfigEntry>,
+}
+
+impl Findings {
+    fn add_key(&mut self, key: String) {
+        if !self.keys.contains(&key) {
+            self.keys.push(key);
+        }
+    }
+
+    /// A repository inside or beside the one looked at that git does not read: it counts as one that can start something.
+    fn unreadable(error: GitFailure, key: &str) -> GitResult<Self> {
+        let named = Self { keys: vec![key.into()], prints: vec!["unreadable".into()], config: Vec::new() };
+        if error.code == GitErrorCode::Failed { Ok(named) } else { Err(error) }
+    }
+
+    pub(crate) fn scan(&self) -> RepoScan {
+        let (mut keys, mut prints) = (self.keys.clone(), self.prints.clone());
+        js::js_sort(&mut keys);
+        RepoScan { keys, hash: trust::fingerprint_hash(&mut prints) }
+    }
+}
+
+/// The lines of an answer of git that are paths: every other character can belong to a name.
+fn path_lines(stdout: &str) -> Vec<&str> {
+    one_path(stdout).split('\n').collect()
+}
+
+fn one_path(stdout: &str) -> &str {
+    stdout.strip_suffix('\n').unwrap_or(stdout)
+}
+
+/// [`trust::place_mark`], off the async threads.
+async fn mark_of(root: &str) -> String {
+    let root = root.to_string();
+    tokio::task::spawn_blocking(move || trust::place_mark(&root)).await.unwrap_or_default()
 }
 
 /// A cached answer, when it was read and the stamp of the local configuration file it was read under.
@@ -180,12 +235,29 @@ impl Git {
 
     /// Runs git in `cwd` (see [`Runner::run`]); a killed write releases the stale `index.lock` of `cwd`'s known git directory.
     pub async fn run<S: AsRef<str>>(&self, cwd: &str, args: &[S], options: &RunOptions) -> GitResult<RunOutput> {
-        self.runner.run(cwd, args, options, || self.dirs.lock().get(&cwd.to_string()).map(|d| PathBuf::from(&d.git_dir))).await
+        self.runner
+            .run(cwd, args, options, || self.dirs.lock().get(&cwd.to_string()).map(|(d, _)| PathBuf::from(&d.git_dir)))
+            .await
     }
 
     /// A local read with the read timeout.
     pub fn read_options(&self) -> RunOptions {
         RunOptions::read(self.runner.options.read_timeout)
+    }
+
+    /// A read where git may start the programs of the repository: it can fetch what a partial clone left out.
+    pub(crate) fn trusted_read_options(&self) -> RunOptions {
+        RunOptions { may_fetch: true, ..self.read_options() }
+    }
+
+    /// A read that needs no trust. Where it failed, it may be for something that a partial clone left out: then it runs once
+    /// more and may fetch that, if git may start the programs of the repository.
+    pub(crate) async fn open_read<S: AsRef<str>>(&self, root: &str, args: &[S], options: &RunOptions) -> GitResult<RunOutput> {
+        let done = self.run(root, args, options).await;
+        if !matches!(&done, Err(e) if e.code == GitErrorCode::Failed) || self.require_trust(root, false).await.is_err() {
+            return done;
+        }
+        self.run(root, args, &RunOptions { may_fetch: true, ..options.clone() }).await
     }
 
     /// The current generation (part of the key of shared reads).
@@ -220,6 +292,7 @@ impl Git {
             return Err(GitFailure::new(GitErrorCode::Gone, runner::GONE));
         }
         // The git directories come in the same answer: the scan that follows needs them, where it was the root that was asked.
+        let mark = mark_of(dir).await;
         let ask = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"];
         let out = match self.run(dir, &ask, &self.read_options()).await {
             Ok(out) => out,
@@ -228,21 +301,20 @@ impl Git {
             }
             Err(e) => return Err(e),
         };
-        let lines: Vec<&str> = text::js_trim(&out.stdout).split('\n').map(text::js_trim).collect();
-        let root = match lines[..] {
+        let root = match path_lines(&out.stdout)[..] {
             [root, git_dir, common] => {
                 // Asked in another folder, git can speak of another repository than in the root (`core.worktree`), and a relative
                 // answer counts from that folder. Every command runs in the root, so `git_dirs` asks there then.
-                if paths::same_path(dir, root) {
+                if !mark.is_empty() && paths::same_path(dir, root) {
                     let dirs = GitDirs { git_dir: git_dir.to_string(), common_dir: paths::resolve(root, common) };
-                    self.dirs.lock().remember(root.to_string(), dirs);
+                    self.dirs.lock().remember(root.to_string(), (dirs, mark));
                 }
                 root.to_string()
             }
             // A folder with a line break in its name.
             _ => {
                 let out = self.run(dir, &["rev-parse", "--show-toplevel"], &self.read_options()).await?;
-                text::js_trim(&out.stdout).to_string()
+                one_path(&out.stdout).to_string()
             }
         };
         if root.is_empty() {
@@ -252,21 +324,33 @@ impl Git {
         Ok(root)
     }
 
-    /// The git directory of this checkout and the common one (remembered without a time limit, like git.ts).
+    /// The git directory of this checkout and the common one, remembered while the folder holds the same repository: the hooks
+    /// that the trust is about are looked for there.
     pub async fn git_dirs(&self, root: &str) -> GitResult<GitDirs> {
-        if let Some(known) = self.dirs.lock().get(&root.to_string()) {
-            return Ok(known.clone());
+        let mark = mark_of(root).await;
+        if let Some((dirs, of)) = self.dirs.lock().get(&root.to_string())
+            && *of == mark
+        {
+            return Ok(dirs.clone());
         }
         let out = self.run(root, &["rev-parse", "--absolute-git-dir", "--git-common-dir"], &self.read_options()).await?;
-        let mut lines = out.stdout.split('\n').map(text::js_trim);
-        let git_dir = lines.next().unwrap_or("").to_string();
-        let common = lines.next().unwrap_or("").to_string();
+        let (git_dir, common) = match path_lines(&out.stdout)[..] {
+            [git_dir, common] => (git_dir.to_string(), common.to_string()),
+            // A folder with a line break in its name.
+            _ => {
+                let git_dir = self.run(root, &["rev-parse", "--absolute-git-dir"], &self.read_options()).await?;
+                let common = self.run(root, &["rev-parse", "--git-common-dir"], &self.read_options()).await?;
+                (one_path(&git_dir.stdout).to_string(), one_path(&common.stdout).to_string())
+            }
+        };
         if git_dir.is_empty() {
             return Err(GitFailure::new(GitErrorCode::NotRepo, runner::NOT_REPO));
         }
         let common_dir = paths::resolve(root, if common.is_empty() { &git_dir } else { &common });
         let dirs = GitDirs { git_dir, common_dir };
-        self.dirs.lock().remember(root.to_string(), dirs.clone());
+        if !mark.is_empty() {
+            self.dirs.lock().remember(root.to_string(), (dirs.clone(), mark));
+        }
         Ok(dirs)
     }
 
@@ -297,101 +381,178 @@ impl Git {
     }
 
     /// `scan(root, fresh)`: reads (and starts) nothing from the repository: its local and per-worktree configuration, the
-    /// attributes files and the hooks, as the list of risky keys and the fingerprint of exactly that configuration. A scan of
-    /// the last [`SCAN_TTL`] is reused unless `fresh`.
+    /// attributes files, the hooks, and the same of its submodules and of a remote on this computer, as the list of risky keys
+    /// and the fingerprint of exactly that configuration. A scan of the last [`SCAN_TTL`] is reused unless `fresh`, while the
+    /// files it read are the same.
     pub async fn scan(&self, root: &str, fresh: bool) -> GitResult<RepoScan> {
+        let dirs = self.git_dirs(root).await?;
+        let of = root.to_string();
+        let mark = tokio::task::spawn_blocking(move || trust::scan_mark(&of, &dirs.git_dir, &dirs.common_dir)).await;
+        let mark = mark.map_err(|e| GitFailure::new(GitErrorCode::Failed, e.to_string()))?;
         if !fresh
-            && let Some((scan, at)) = self.scans.lock().get(&root.to_string())
+            && let Some((scan, at, of)) = self.scans.lock().get(&root.to_string())
             && at.elapsed() < SCAN_TTL
+            && *of == mark
         {
             return Ok(scan.clone());
         }
-        let dirs = self.git_dirs(root).await?;
-        let options = RunOptions { allow_truncate: true, ..self.read_options() };
-        let mut fingerprint: Vec<String> = Vec::new();
-        let mut keys: Vec<String> = Vec::new();
-        let add_key = |keys: &mut Vec<String>, key: String| {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        };
-
-        // The folder of the hooks as git finds it, by every configuration. Not set: git answers with an error.
-        let (local, of_worktree, hooks_path) = tokio::join!(
-            self.run(root, &["config", "--local", "--list", "-z"], &options),
-            self.run(root, &["config", "--worktree", "--list", "-z"], &options),
-            self.run(root, &["config", "--type=path", "--get", "core.hooksPath"], &options),
-        );
-        let mut local = trust::parse_config_list(&local?.stdout);
-        if let Ok(out) = of_worktree {
-            local.extend(trust::parse_config_list(&out.stdout));
-        }
-        // What the files say that the configuration takes in. They can change like the configuration itself.
-        if local.iter().any(|entry| trust::takes_in(&entry.key)) {
-            for scope in ["--local", "--worktree"] {
-                let Ok(out) = self.run(root, &["config", scope, "--includes", "--list", "-z"], &options).await else { continue };
-                let more = trust::parse_config_list(&out.stdout).into_iter().filter(|entry| !local.contains(entry));
-                local.extend(more.collect::<Vec<_>>());
-            }
-        }
-        let risky = trust::dangerous_config_keys(&local);
-        for key in &risky {
-            add_key(&mut keys, key.clone());
-        }
-        for entry in &local {
-            if risky.contains(&text::redact_secrets(&entry.key)) {
-                fingerprint.push(format!("config:{}={}", entry.key, entry.value));
-            }
-        }
-
-        // Attributes naming a driver that some configuration defines with a program (a hostile .gitattributes can use a
-        // global driver). Files are read off the async threads (a folder can sit on a slow or scanned drive).
-        let (r, c) = (root.to_string(), dirs.common_dir.clone());
-        let attributes = tokio::task::spawn_blocking(move || trust::attribute_files(&r, &c)).await.unwrap_or_default();
-        if !attributes.is_empty() {
-            let everything = trust::parse_config_list(&self.run(root, &["config", "--list", "-z"], &options).await?.stdout);
-            for key in trust::configured_attribute_drivers(&attributes, &everything) {
-                fingerprint.push(format!("attr:{key}"));
-                add_key(&mut keys, key);
-            }
-        }
-
-        // Hooks git would run: any file that is not a ".sample".
-        let common = PathBuf::from(&dirs.common_dir);
-        let (hook_keys, hook_prints) =
-            tokio::task::spawn_blocking(move || trust::hook_fingerprints(&common)).await.unwrap_or_default();
-        for key in hook_keys {
-            add_key(&mut keys, key);
-        }
-        fingerprint.extend(hook_prints);
-        // Another folder of hooks: one that the repository names, or one inside it that the user's own configuration names.
-        if let Some(shown) =
-            hooks_path.ok().map(|out| out.stdout.trim_end_matches(['\r', '\n']).to_string()).filter(|p| !p.is_empty())
-        {
-            let is_named = |key: &String| key.eq_ignore_ascii_case("core.hooksPath");
-            let (repository, folder) = (PathBuf::from(root), paths::resolve(root, &shown));
-            // Nothing here may connect to the server of a network path: that it is named already needs the trust.
-            let is_elsewhere =
-                folder.starts_with(r"\\") && !folder.to_lowercase().starts_with(&paths::resolve(root, ".").to_lowercase());
-            if is_elsewhere {
-                fingerprint.push(format!("hooksPath:{shown}:network"));
-            } else if keys.iter().any(is_named) || paths::is_inside_path(root, &folder) {
-                let read = move || trust::configured_hooks(&repository, &PathBuf::from(folder), &shown);
-                let (hook_keys, hook_prints) = tokio::task::spawn_blocking(read).await.unwrap_or_default();
-                if !hook_prints.is_empty() && !keys.iter().any(is_named) {
-                    add_key(&mut keys, "core.hooksPath".into());
-                }
-                for key in hook_keys {
-                    add_key(&mut keys, key);
-                }
-                fingerprint.extend(hook_prints);
-            }
-        }
-
-        js::js_sort(&mut keys);
-        let scan = RepoScan { keys, hash: trust::fingerprint_hash(&mut fingerprint) };
-        self.scans.lock().remember(root.to_string(), (scan.clone(), Instant::now()));
+        let scan = self.look(root, Part::Repository).await?.scan();
+        self.scans.lock().remember(root.to_string(), (scan.clone(), Instant::now(), mark));
         Ok(scan)
+    }
+
+    /// A question about the configuration where "no" is an answer too (None). Any other failure is one of the scan: what could
+    /// not be read may hold anything.
+    async fn asked(&self, root: &str, args: &[&str], options: &RunOptions) -> GitResult<Option<String>> {
+        match self.run(root, args, options).await {
+            Ok(out) => Ok(Some(out.stdout)),
+            Err(e) if e.code == GitErrorCode::Failed => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// What the repository at `root` can make git start.
+    pub(crate) fn look<'a>(&'a self, root: &'a str, part: Part) -> BoxFuture<'a, GitResult<Findings>> {
+        Box::pin(async move {
+            let dirs = self.git_dirs(root).await?;
+            // Never cut off: the rest could hold anything. git goes on with a configuration of any size.
+            let options = RunOptions { max_bytes: Some(runner::WRITE_OUTPUT_CAP), ..self.read_options() };
+            let mut found = Findings::default();
+
+            // The folder of the hooks as git finds it, by every configuration. Not set: git answers with an error.
+            let (local, of_worktree, hooks_path) = tokio::join!(
+                self.run(root, &["config", "--local", "--list", "-z"], &options),
+                self.asked(root, &["config", "--worktree", "--list", "-z"], &options),
+                self.asked(root, &["config", "--type=path", "--get", "core.hooksPath"], &options),
+            );
+            let mut local = trust::parse_config_list(&local?.stdout);
+            local.extend(trust::parse_config_list(&of_worktree?.unwrap_or_default()));
+            // What the files say that the configuration takes in. They can change like the configuration itself.
+            if local.iter().any(|entry| trust::takes_in(&entry.key)) {
+                for scope in ["--local", "--worktree"] {
+                    let args = ["config", scope, "--includes", "--list", "-z"];
+                    let Some(out) = self.asked(root, &args, &options).await? else { continue };
+                    let more = trust::parse_config_list(&out).into_iter().filter(|entry| !local.contains(entry));
+                    local.extend(more.collect::<Vec<_>>());
+                }
+            }
+            if part == Part::Submodule {
+                // `git submodule` itself writes it, and it only says where the submodule is.
+                let is_here = |value: &str| paths::same_path(&paths::resolve(&dirs.git_dir, value), root);
+                local.retain(|entry| !entry.key.eq_ignore_ascii_case("core.worktree") || !is_here(&entry.value));
+            }
+            let risky = trust::dangerous_config_keys(&local);
+            for key in &risky {
+                found.add_key(key.clone());
+            }
+            for entry in &local {
+                if risky.contains(&text::redact_secrets(&entry.key)) {
+                    found.prints.push(format!("config:{}={}", entry.key, entry.value));
+                }
+            }
+
+            // Attributes naming a driver that some configuration defines with a program (a hostile .gitattributes can use a
+            // global driver). Files are read off the async threads (a folder can sit on a slow or scanned drive).
+            let (r, c) = (root.to_string(), dirs.common_dir.clone());
+            let attributes = tokio::task::spawn_blocking(move || trust::attribute_files(&r, &c)).await.unwrap_or_default();
+            if !attributes.is_empty() {
+                let everything = trust::parse_config_list(&self.run(root, &["config", "--list", "-z"], &options).await?.stdout);
+                for key in trust::configured_attribute_drivers(&attributes, &everything) {
+                    found.prints.push(format!("attr:{key}"));
+                    found.add_key(key);
+                }
+            }
+
+            // Hooks git would run: any file that is not a ".sample".
+            let common = PathBuf::from(&dirs.common_dir);
+            let hooks = tokio::task::spawn_blocking(move || trust::hook_fingerprints(&common)).await;
+            let (hook_keys, hook_prints) = hooks.map_err(|e| GitFailure::new(GitErrorCode::Failed, e.to_string()))?;
+            for key in hook_keys {
+                found.add_key(key);
+            }
+            found.prints.extend(hook_prints);
+            // Another folder of hooks: one that the repository names, or one inside it that the user's own configuration names.
+            if let Some(shown) = hooks_path?.map(|out| out.trim_end_matches(['\r', '\n']).to_string()).filter(|p| !p.is_empty()) {
+                let is_named = |key: &String| key.eq_ignore_ascii_case("core.hooksPath");
+                let (repository, folder) = (PathBuf::from(root), paths::resolve(root, &shown));
+                // Nothing here may connect to the server of a network path: that it is named already needs the trust.
+                let is_elsewhere =
+                    folder.starts_with(r"\\") && !folder.to_lowercase().starts_with(&paths::resolve(root, ".").to_lowercase());
+                if is_elsewhere {
+                    found.prints.push(format!("hooksPath:{shown}:network"));
+                } else if found.keys.iter().any(is_named) || paths::is_inside_path(root, &folder) {
+                    let read = move || trust::configured_hooks(&repository, &PathBuf::from(folder), &shown);
+                    let hooks = tokio::task::spawn_blocking(read).await;
+                    let (hook_keys, hook_prints) = hooks.map_err(|e| GitFailure::new(GitErrorCode::Failed, e.to_string()))?;
+                    if !hook_prints.is_empty() && !found.keys.iter().any(is_named) {
+                        found.add_key("core.hooksPath".into());
+                    }
+                    for key in hook_keys {
+                        found.add_key(key);
+                    }
+                    found.prints.extend(hook_prints);
+                }
+            }
+
+            if part != Part::Remote {
+                self.look_at_submodules(root, &dirs, &options, &mut found).await?;
+                self.look_at_remotes(root, &local, &mut found).await?;
+            }
+            found.config.extend(local);
+            Ok(found)
+        })
+    }
+
+    /// Git goes into the submodules that have their files, with what their own configuration says.
+    async fn look_at_submodules(&self, root: &str, dirs: &GitDirs, options: &RunOptions, found: &mut Findings) -> GitResult<()> {
+        let git_dir = PathBuf::from(&dirs.git_dir);
+        if !tokio::task::spawn_blocking(move || trust::may_have_submodules(&git_dir)).await.unwrap_or(true) {
+            return Ok(());
+        }
+        let listed = self.run(root, &["ls-files", "--stage", "-z"], options).await?.stdout;
+        let links = listed.split('\0').filter(|entry| entry.starts_with("160000 "));
+        let names: Vec<String> = links.filter_map(|entry| entry.split_once('\t')).map(|(_, name)| name.to_string()).collect();
+        let places: Vec<(String, String)> = names.into_iter().map(|name| (paths::resolve(root, &name), name)).collect();
+        let used = |place: &(String, String)| std::path::Path::new(&place.0).join(".git").exists();
+        let mut looks = futures::stream::iter(places.into_iter().filter(used).map(|(folder, name)| async move {
+            let inside = self.look(&folder, Part::Submodule).await;
+            (name, inside)
+        }))
+        .buffered(8);
+        while let Some((name, inside)) = looks.next().await {
+            let inside = inside.or_else(|e| Findings::unreadable(e, ".git"))?;
+            for key in inside.keys {
+                found.add_key(format!("{name}: {key}"));
+            }
+            found.prints.extend(inside.prints.into_iter().map(|print| format!("submodule:{name}:{print}")));
+            found.config.extend(inside.config);
+        }
+        Ok(())
+    }
+
+    /// A push to a repository on this computer runs the hooks of that one, and it can lie beside this one or in it.
+    async fn look_at_remotes(&self, root: &str, local: &[trust::ConfigEntry], found: &mut Findings) -> GitResult<()> {
+        for entry in local {
+            let key = entry.key.to_lowercase();
+            if !key.starts_with("remote.") || !(key.ends_with(".url") || key.ends_with(".pushurl")) {
+                continue;
+            }
+            let Some(folder) = trust::local_remote(root, &entry.value) else { continue };
+            // Where git looks for the repository, in its order.
+            let places = ["/.git", "", ".git/.git", ".git"].map(|end| format!("{folder}{end}"));
+            let Some(place) = places.into_iter().find(|place| std::path::Path::new(place).exists()) else { continue };
+            let folder = place.strip_suffix("/.git").unwrap_or(&place);
+            let is_repository = place != folder || std::path::Path::new(folder).join("HEAD").exists();
+            if !is_repository {
+                continue;
+            }
+            let inside = self.look(folder, Part::Remote).await.or_else(|e| Findings::unreadable(e, "HEAD"))?;
+            if !inside.keys.is_empty() {
+                found.add_key(text::redact_secrets(&entry.key));
+                found.prints.extend(inside.prints.into_iter().map(|print| format!("remote:{}:{print}", entry.key)));
+            }
+        }
+        Ok(())
     }
 
     /// `stateOf(root, fresh)`: safe (nothing to start), trusted (the user trusted exactly this configuration) or untrusted.
@@ -506,7 +667,7 @@ impl Git {
         let started = self.generation();
         let root = self.root(dir).await?;
         let options = RunOptions { allow_truncate: true, ..self.read_options() };
-        let out = self.run(&root, &["worktree", "list", "--porcelain"], &options).await?;
+        let out = self.open_read(&root, &["worktree", "list", "--porcelain"], &options).await?;
         let listed = shared::parse_worktrees(&out.stdout);
         {
             let mut lists = self.worktree_lists.lock();

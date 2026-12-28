@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::js::{JS_LINE_TERMINATORS, js_sort};
+use crate::js::js_sort;
 use crate::text::{JS_SPACE, js_trim, redact_secrets};
 
 /// One `git config --list -z` entry.
@@ -36,7 +36,7 @@ pub fn parse_config_list(stdout: &str) -> Vec<ConfigEntry> {
         .collect()
 }
 
-const EXEC_KEYS: [&str; 16] = [
+const EXEC_KEYS: [&str; 20] = [
     "diff.external",
     "core.hookspath",
     "core.sshcommand",
@@ -45,42 +45,51 @@ const EXEC_KEYS: [&str; 16] = [
     "core.askpass",
     "core.gitproxy",
     "core.worktree",
+    "core.alternaterefscommand",
     "sequence.editor",
     "gpg.program",
     "gpg.openpgp.program",
     "gpg.x509.program",
     "gpg.ssh.program",
+    "gpg.ssh.defaultkeycommand",
+    "gc.recentobjectshook",
     "uploadpack.packobjectshook",
     "interactive.difffilter",
     "include.path",
+    "lfs.standalonetransferagent",
 ];
 
-/// `.+` of a JS regex without the `s` flag.
-fn any_plus() -> String {
-    format!("[^{JS_LINE_TERMINATORS}]+")
-}
+/// Any name git takes between the quotes of a section: also an empty one, and one with a character that ends a line elsewhere.
+const NAME: &str = r"[^\n]*";
 
 static EXEC_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let a = any_plus();
     [
-        format!(r"^filter\.{a}\.(clean|smudge|process)$"),
-        format!(r"^diff\.{a}\.(textconv|command)$"),
-        format!(r"^merge\.{a}\.(driver|recursivedriver)$"),
-        format!(r"^remote\.{a}\.(uploadpack|receivepack|uploadarchive|proxy|vcs)$"),
-        format!(r"^pager\.{a}$"),
-        format!(r"^includeif\.{a}\.path$"),
-        format!(r"^protocol\.{a}\.allow$"),
-        format!(r"^url\.{a}\.(insteadof|pushinsteadof)$"),
-        format!(r"^gpg\.{a}\.program$"),
+        format!(r"^filter\.{NAME}\.(clean|smudge|process)$"),
+        format!(r"^diff\.{NAME}\.(textconv|command)$"),
+        format!(r"^merge\.{NAME}\.(driver|recursivedriver)$"),
+        format!(r"^remote\.{NAME}\.(uploadpack|receivepack|uploadarchive|proxy|vcs)$"),
+        r"^pager\.[^\n]+$".to_string(),
+        format!(r"^includeif\.{NAME}\.path$"),
+        format!(r"^protocol\.{NAME}\.allow$"),
+        format!(r"^url\.{NAME}\.(insteadof|pushinsteadof)$"),
+        format!(r"^gpg\.{NAME}\.program$"),
+        // Hooks that the configuration itself holds.
+        format!(r"^hook\.{NAME}\.command$"),
+        // An alias is never run by its name here, but git starts some of its own helpers by name (`git remote-<x>` for the
+        // address `<x>::...`, `git credential-<helper>`), and one it does not have is looked up among the aliases.
+        r"^alias\.(remote|credential|merge)-".to_string(),
+        // git-lfs, which the user's own configuration starts, runs these.
+        format!(r"^lfs\.extension\.{NAME}\.(clean|smudge)$"),
+        format!(r"^lfs\.customtransfer\.{NAME}\.path$"),
     ]
     .iter()
     .map(|p| Regex::new(p).expect("exec pattern"))
     .collect()
 });
 static CREDENTIAL_HELPER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^credential(\.{})?\.helper$", any_plus())).expect("credential regex"));
+    LazyLock::new(|| Regex::new(&format!(r"^credential(\.{NAME})?\.helper$")).expect("credential regex"));
 static SUBMODULE_UPDATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^submodule\.{}\.update$", any_plus())).expect("submodule regex"));
+    LazyLock::new(|| Regex::new(&format!(r"^submodule\.{NAME}\.update$")).expect("submodule regex"));
 static ABSOLUTE_PROGRAM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(!|/|[A-Za-z]:[\\/]|\\\\)").expect("absolute regex"));
 /// `SAFE_CREDENTIAL_HELPER`: a credential helper named without a path runs as the shell command `git credential-<value>`, so
 /// only the well-known helpers with plain `--option[=value]` arguments (or an empty value, which resets the list) pass. Only an
@@ -234,19 +243,19 @@ pub struct RepoScan {
 }
 
 /// The hooks part of a scan: every file in `<commonDir>/hooks` that is not a ".sample" (on POSIX only the executable ones).
-/// A file that cannot be read counts as one of its own kind, and a folder that cannot be listed as none. Returns the keys (`hooks/<name>`) and the fingerprint lines.
+/// What cannot be read (a file, or the list of the folder: git finds a hook by its name) counts as one of its own kind.
+/// Returns the keys (`hooks/<name>`, or `hooks`) and the fingerprint lines.
 pub fn hook_fingerprints(common_dir: &Path) -> (Vec<String>, Vec<String>) {
     let mut keys = Vec::new();
     let mut prints = Vec::new();
     let hooks = common_dir.join("hooks");
-    let Ok(dir) = std::fs::read_dir(&hooks) else { return (keys, prints) };
-    let mut names = Vec::new();
-    for entry in dir {
-        match entry {
-            Ok(e) => names.push(e.file_name()),
-            Err(_) => return (Vec::new(), Vec::new()), // fs.readdir fails as a whole
-        }
-    }
+    let listed = std::fs::read_dir(&hooks).and_then(|dir| dir.map(|entry| entry.map(|e| e.file_name())).collect());
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut names: Vec<std::ffi::OsString> = match listed {
+        Ok(names) => names,
+        Err(e) if is_absent(&e) => return (keys, prints),
+        Err(_) => return (vec!["hooks".into()], vec!["hooks:unreadable".into()]),
+    };
     // libuv lists a folder sorted by strcmp on POSIX; on Windows in the file system's own order, like FindNextFileW.
     #[cfg(not(windows))]
     names.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
@@ -271,6 +280,11 @@ pub fn hook_fingerprints(common_dir: &Path) -> (Vec<String>, Vec<String>) {
     (keys, prints)
 }
 
+/// Whether the error says that there is no such folder.
+fn is_absent(error: &std::io::Error) -> bool {
+    matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+}
+
 /// The hooks of the folder `core.hooksPath` names (`folder`, `shown` as the configuration writes it). A folder `_` holds only
 /// what starts the scripts of the folder above it (husky), so those count too, unless that is the repository itself. All files,
 /// executable or not: some are read by others. A file that cannot be read counts as one of its own kind, never as none.
@@ -282,7 +296,15 @@ pub fn configured_hooks(root: &Path, folder: &Path, shown: &str) -> (Vec<String>
     let above = folder.parent().filter(|above| is_wrapped && *above != root);
     let above = above.map(|above| (above, shown.strip_suffix("/_").unwrap_or(shown).to_string(), true));
     for (folder, shown, is_named) in [Some((folder, shown.to_string(), above.is_none())), above].into_iter().flatten() {
-        let Ok(dir) = std::fs::read_dir(folder) else { continue };
+        let dir = match std::fs::read_dir(folder) {
+            Ok(dir) => dir,
+            Err(e) => {
+                if !is_absent(&e) {
+                    prints.push(format!("hooksPath:{shown}/:unreadable"));
+                }
+                continue;
+            }
+        };
         for entry in dir {
             let Ok(file) = entry.map(|entry| entry.path()) else {
                 prints.push(format!("hooksPath:{shown}/:unreadable"));
@@ -341,6 +363,67 @@ pub fn attribute_files(root: &str, common_dir: &str) -> Vec<AttributeDriver> {
         }
     }
     out
+}
+
+/// The folder an address of a remote names on this computer, against `root`; None for a server, also one of a network path
+/// (nothing here may connect to it; git itself refuses a repository there that belongs to somebody else).
+pub fn local_remote(root: &str, address: &str) -> Option<String> {
+    let folder = if address.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file://")) {
+        url::Url::parse(address).ok()?.to_file_path().ok()?.to_string_lossy().into_owned()
+    } else {
+        let is_drive = cfg!(windows) && address.as_bytes().get(1) == Some(&b':');
+        // `host:path` and `scheme://`, like git: a colon before the first slash.
+        let before = address.split(['/', '\\']).next().unwrap_or("");
+        if address.is_empty() || (before.contains(':') && !is_drive) {
+            return None;
+        }
+        address.to_string()
+    };
+    let folder = crate::paths::resolve(root, &folder);
+    (!folder.starts_with(r"\\")).then_some(folder)
+}
+
+/// Whether the index can hold a submodule: the bytes of its mode are in it, or it is kept in two files. Without a doubt it says
+/// no, and git need not list every file.
+pub fn may_have_submodules(git_dir: &Path) -> bool {
+    match std::fs::read(git_dir.join("index")) {
+        Ok(index) => index.windows(4).any(|four| four == [0, 0, 0xE0, 0] || four == *b"link"),
+        Err(e) => !is_absent(&e),
+    }
+}
+
+/// What tells the repository in the folder `root` from another one that takes its place: where its `.git` leads and when that
+/// folder was made. Empty: there is no `.git`.
+pub fn place_mark(root: &str) -> String {
+    let git = Path::new(root).join(".git");
+    let Some(real) = crate::paths::realpath_native(&git.to_string_lossy()) else { return String::new() };
+    let (link, git_dir) = if git.is_dir() {
+        (String::new(), git)
+    } else {
+        let link = std::fs::read_to_string(&git).unwrap_or_default();
+        let to = link.strip_prefix("gitdir:").unwrap_or("").trim_start_matches(' ').trim_end_matches(['\r', '\n']);
+        let to = crate::paths::resolve(root, to);
+        (link, PathBuf::from(to))
+    };
+    let common = std::fs::read_to_string(git_dir.join("commondir")).unwrap_or_default();
+    let born = std::fs::metadata(&git_dir).and_then(|info| info.created()).ok();
+    format!("{real}\0{link}\0{common}\0{born:?}")
+}
+
+/// [`place_mark`] with the state of the files a scan reads, without what is in them: a scan is reused only while it is the same.
+pub fn scan_mark(root: &str, git_dir: &str, common_dir: &str) -> String {
+    let (git_dir, common) = (Path::new(git_dir), Path::new(common_dir));
+    let files = [
+        common.join("config"),
+        git_dir.join("config.worktree"),
+        Path::new(root).join(".gitattributes"),
+        common.join("info").join("attributes"),
+        common.join("hooks"),
+    ];
+    files.iter().fold(place_mark(root), |mark, file| {
+        let state = std::fs::metadata(file).ok().map(|info| (info.modified().ok(), info.len()));
+        format!("{mark}\0{state:?}")
+    })
 }
 
 /// `GitTrustStore`: the repositories the user trusted, canonical root -> fingerprint hash, in git-trust.json.
