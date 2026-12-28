@@ -13,6 +13,7 @@ const EDITED = {
   idleStopMinutes: 10,
   approvalTimeoutMinutes: 30,
   defaultPermission: 'ask',
+  permissionChosen: true,
   openThreads: [],
   archiveAfterDays: 14,
   caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: PER_DAY },
