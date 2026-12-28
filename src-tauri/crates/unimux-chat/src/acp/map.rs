@@ -14,6 +14,7 @@ use crate::event::{
 };
 use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
+use crate::typed::name_first;
 
 /// The end of a command's output that is kept.
 const OUTPUT_TAIL_CAP: usize = 16 * 1024;
@@ -258,10 +259,11 @@ impl Call {
                     input => input.to_string(),
                 };
                 let output = &self.output().head;
+                let name = if self.title.is_empty() { kind.to_string() } else { self.title.clone() };
                 ItemBody::ToolCall {
                     server: None,
-                    name: if self.title.is_empty() { kind.to_string() } else { self.title.clone() },
-                    input_summary: head(&input, INPUT_CAP),
+                    input_summary: head(&name_first(&name, &input), INPUT_CAP),
+                    name,
                     result_summary: Some(output.clone()).filter(|o| !o.is_empty()),
                     is_error: self.failed,
                     action: Some(self.action()),
@@ -795,6 +797,16 @@ mod tests {
 
     fn call(id: &str, status: &str, content: Value) -> Value {
         json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "title": "shot", "kind": "other", "status": status, "content": content })
+    }
+
+    #[test]
+    fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+        for tool in ["notes", "computer"] {
+            let mut frame = call("c", "completed", json!([]));
+            (frame["title"], frame["rawInput"]) = (json!("unimux_more"), crate::typed::tests::long_call(tool));
+            let (body, _) = found_in(&mut AcpMapper::new(), frame).remove(0);
+            crate::typed::tests::names_its_tool(&body, tool);
+        }
     }
 
     #[test]

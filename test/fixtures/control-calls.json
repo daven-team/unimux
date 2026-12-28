@@ -1,0 +1,10 @@
+[
+  { "about": "the one spelling", "input": { "action": "call", "name": "computer", "arguments": { "action": "programs" } }, "runs": true },
+  { "about": "a space behind the name", "input": { "action": "call", "name": "computer ", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "a space before the name", "input": { "action": "call", "name": " computer", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "a line break", "input": { "action": "call", "name": "computer\n", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "a space without a width", "input": { "action": "call", "name": "computer\u00a0", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "capital letters", "input": { "action": "call", "name": "Computer", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "a space in the action", "input": { "action": "call ", "name": "computer", "arguments": { "action": "programs" } }, "runs": false },
+  { "about": "the arguments first", "input": { "arguments": { "action": "programs" }, "action": "call", "name": "computer" }, "runs": true }
+]

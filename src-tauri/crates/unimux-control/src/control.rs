@@ -31,8 +31,14 @@ pub enum Question {
         file: Option<String>,
         /// The folder of the program, when it is none where programs are installed for everybody.
         folder: Option<String>,
-        /// The entry of the Start menu, or the title of the window of a program that only runs others (`python.exe`).
+        /// The entry of the Start menu, when it has another name.
         detail: Option<String>,
+        /// The title of the window of a program that only runs others (`python.exe`).
+        window: Option<String>,
+        /// The entry does more than to start the program: its name, and what the user is asked about it. One yes is for both.
+        entry: Option<(String, About)>,
+        /// What tells it from others is not whole here: the app offers no yes.
+        is_cut: bool,
     },
     /// A press, or a text, that sends, pays, buys, transfers, deletes, publishes, signs or agrees. Asked every time. `button`
     /// is the name as it is drawn; with [`About::is_cut`] the app offers no yes.
@@ -58,6 +64,7 @@ pub trait Ask: Send + Sync {
 
 type OnState = Arc<dyn Fn(ControlState) + Send + Sync>;
 type IsLocked = Arc<dyn Fn() -> bool + Send + Sync>;
+type Typed = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// How often one act is asked about when the window changes while the user thinks about it.
 const MAX_ASKED_AGAIN: usize = 3;
@@ -79,6 +86,8 @@ pub struct ControlOptions {
     pub limit: Duration,
     /// Whether the user locked the computer: Windows is asked.
     pub is_locked: IsLocked,
+    /// What agents typed and may be a code: the app hides it in every text, and no picture may show it.
+    pub typed: Typed,
 }
 
 impl ControlOptions {
@@ -95,6 +104,7 @@ impl ControlOptions {
             is_locked: Arc::new(crate::win::is_locked),
             #[cfg(not(windows))]
             is_locked: Arc::new(|| false),
+            typed: Arc::new(Vec::new),
         }
     }
 }
@@ -113,6 +123,9 @@ struct Inner {
     /// Calls of one chat go one after the other, so two of them never ask for the same program at once.
     queues: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     last_call: Mutex<Instant>,
+    /// The helper answers one after the other. Who waits here waits for another agent and not for a program, so their time does not
+    /// count, and one slow answer never ends what somebody else does.
+    calls: tokio::sync::Mutex<()>,
 }
 
 /// Cheap to clone.
@@ -131,6 +144,7 @@ impl Control {
             voided: watch::Sender::new(0),
             queues: Mutex::default(),
             last_call: Mutex::new(Instant::now()),
+            calls: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -147,10 +161,23 @@ impl Control {
         self.0.session.lock().state()
     }
 
-    /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it.
-    pub fn stop(&self) {
-        let state = self.0.session.lock().stop_all();
+    /// The open questions of everybody, the oldest first.
+    pub fn asking(&self) -> Vec<ControlState> {
+        self.0.session.lock().questions().to_vec()
+    }
+
+    /// `actor` works for the others of `chain`: itself first, the one the user talks to last. What the user refuses or stops is
+    /// said to all of them.
+    pub fn stands_on(&self, actor: &str, chain: Vec<String>) {
+        self.0.session.lock().stands_on(actor, chain);
+    }
+
+    /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it. Whether there
+    /// was anybody.
+    pub fn stop(&self) -> bool {
+        let (was_there, state) = self.0.session.lock().stop_all();
         self.0.over(state);
+        was_there
     }
 
     /// What a call of `actor` begins with. Taken before anything else is looked at, everything that ends later ends the call.
@@ -160,12 +187,17 @@ impl Control {
 
     /// Nobody watches the turn of `actor`, or it is over: what it was allowed goes, a stop and a no stay.
     pub fn withdraw(&self, actor: &str) {
-        self.0.end(actor, |session| session.withdraw(actor));
+        self.0.end(|session| session.withdraw(actor));
     }
 
-    /// The same for one chat, also while it only waits for a consent (the Stop of the chat).
+    /// The user stops what `actor` does, and with it whoever works on the same.
     pub fn stop_actor(&self, actor: &str) {
-        self.0.end(actor, |session| session.stop(actor));
+        self.0.end(|session| session.stop(actor));
+    }
+
+    /// Only this chat, also while it only waits for a consent, and the ones that work for it (the Stop of the chat).
+    pub fn stop_chat(&self, actor: &str) {
+        self.0.end(|session| session.stop_chat(actor));
     }
 
     /// The user stopped `actor` and did not write to it since.
@@ -178,10 +210,10 @@ impl Control {
         self.0.end_all(Ended::Locked);
     }
 
-    /// The stops and the refusals of the user so far: what they write to `actor` now may take back these, for
+    /// The stops and the refusals of the user so far: what they write to an agent now may take back these, for
     /// [`Self::turn_began`].
-    pub fn nos(&self, actor: &str) -> u64 {
-        self.0.session.lock().nos(actor)
+    pub fn nos(&self) -> u64 {
+        self.0.session.lock().nos()
     }
 
     /// The turn of a message of the user began: what was refused or stopped before they wrote it (`written_at`, see
@@ -199,7 +231,7 @@ impl Control {
 
     /// The chat or the cell is closed.
     pub fn closed(&self, actor: &str) {
-        self.0.end(actor, |session| session.close(actor));
+        self.0.end(|session| session.close(actor));
         self.0.queues.lock().remove(actor);
     }
 
@@ -267,7 +299,9 @@ fn may_have_happened(step: Step, why: ControlError) -> ControlError {
         | ControlError::NoAnswer => None,
         why => Some(why),
     };
-    ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, ..step }), why: why.map(Box::new) }
+    // Which field it went into was never told, so it may be one for a code.
+    let may_be_secret = step.may_be_secret || step.kind == StepKind::Typed;
+    ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, may_be_secret, ..step }), why: why.map(Box::new) }
 }
 
 impl Drop for Inner {
@@ -336,8 +370,10 @@ impl Inner {
         let asked = self.consent(actor, &found, (wanted, open), ask, ticket).await?;
         self.enter(actor, &found, ticket)?;
         // The control follows the question at once: in between nothing ended.
-        if let Some(asked) = asked {
+        let mut agreed = None;
+        if let Some((asked, start)) = asked {
             asked.forget();
+            agreed = start;
         }
 
         let limit = match &action {
@@ -345,11 +381,16 @@ impl Inner {
             _ => self.options.limit,
         };
         // An act is watched on its way, so it is not tried again after a helper that broke.
-        let step = act_of(&action).map(|kind| Step::new(kind, Some(&found.name)));
+        // With its text: nobody may ever hear back from it, and what may be a code is hidden from then on.
+        let text = if let Action::Type { text, .. } = &action { Some(text.clone()) } else { None };
+        let step = act_of(&action).map(|kind| Step { text, ..Step::new(kind, Some(&found.name)) });
         let watched = step.clone().map(|step| (sent, step));
-        let act =
-            |agreed: Option<String>| Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
-        let mut reply = self.call(act(None), limit, watched.clone()).await;
+        let typed = if matches!(action, Action::Picture { .. }) { (self.options.typed)() } else { Vec::new() };
+        let act = |agreed: Option<String>| {
+            let (act, key, typed) = (action.clone(), found.key.clone(), typed.clone());
+            Request::Act { act, key, agreed, color: actor.color, typed }
+        };
+        let mut reply = self.call(act(agreed), limit, watched.clone()).await;
         let mut count = 0;
         while let Ok(Reply::Final(wanted)) = reply {
             let Wanted { button, about, asks, digest } = *wanted;
@@ -399,6 +440,8 @@ impl Inner {
     }
 
     async fn programs(self: &Arc<Self>, actor: &Actor) -> Result<Outcome, ControlError> {
+        // It needs the helper of the one who is at it, and may end it.
+        self.session.lock().check_free(&actor.id, Instant::now())?;
         let Reply::Programs { rows } = self.call(Request::Programs, self.options.limit, None).await? else {
             return Err(ControlError::Failed);
         };
@@ -407,7 +450,8 @@ impl Inner {
         Ok(Outcome { text, picture: None, step: Step::new(StepKind::Programs, None) })
     }
 
-    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it go.
+    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it
+    /// go. With it comes what the user agreed to about the entry of the Start menu, which was asked in the same question.
     async fn consent<'a>(
         &'a self,
         actor: &'a Actor,
@@ -415,7 +459,7 @@ impl Inner {
         (wanted, starts): (Use, bool),
         ask: &dyn Ask,
         ticket: Ticket,
-    ) -> Result<Option<Asked<'a>>, ControlError> {
+    ) -> Result<Option<(Asked<'a>, Option<String>)>, ControlError> {
         let refused = || ControlError::Refused { program: found.name.clone() };
         {
             let mut session = self.session.lock();
@@ -436,12 +480,19 @@ impl Inner {
             file: found.file.clone(),
             folder: found.folder.clone(),
             detail: found.detail.clone(),
+            window: found.window.clone(),
+            entry: found.starts.as_ref().map(|entry| (entry.button.clone(), entry.about.clone())),
+            is_cut: found.is_cut,
         };
+        let is_cut = found.is_cut || found.starts.as_ref().is_some_and(|entry| entry.about.is_cut);
         let asked = self.asks(actor, &found.name, ticket);
         match ask.ask(actor, question).await {
+            // Nobody agrees to what is not shown whole.
+            Said::Yes if is_cut => Err(ControlError::NoAnswer),
             Said::Yes => {
                 let is_allowed = self.session.lock().allow(&actor.id, &found.key, wanted, ticket, Instant::now());
-                if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
+                let start = found.starts.as_ref().map(|entry| entry.digest.clone());
+                if is_allowed { Ok(Some((asked, start))) } else { Err(ControlError::Cancelled) }
             }
             Said::No => {
                 self.session.lock().refuse(&actor.id, &found.key);
@@ -472,6 +523,7 @@ impl Inner {
         limit: Duration,
         sent: Option<(&Mutex<Option<Step>>, Step)>,
     ) -> Result<Reply, ControlError> {
+        let _alone = self.calls.lock().await;
         let link = self.link()?;
         let is_act = sent.is_some();
         let sent = sent.map(|(sent, step)| {
@@ -511,7 +563,7 @@ impl Inner {
             if let Some(link) = link.as_ref().filter(|link| !link.is_dead()) {
                 return Ok(link.clone());
             }
-            let numbers = *self.numbers.lock();
+            let numbers = self.numbers.lock().clone();
             let start = Start { scope: self.options.scope.clone(), app: std::process::id(), numbers };
             let new = Link::start(&self.options.program, &self.options.args, start, self.numbers.clone())?;
             link.insert(Arc::new(new)).clone()
@@ -578,14 +630,13 @@ impl Inner {
         }
     }
 
-    /// Ends the control of one chat. The helper goes at once when this chat was the one using it.
-    fn end(&self, actor: &str, end: impl FnOnce(&mut Session) -> Option<ControlState>) {
+    /// Ends the control of one chat, or of some. The helper goes at once when one of them was using it.
+    fn end(&self, end: impl FnOnce(&mut Session) -> Option<ControlState>) {
         let state = end(&mut self.session.lock());
         // Before the helper goes: who waits for it hears why, and not that it broke.
         self.void();
         if let Some(state) = state {
             self.drop_link();
-            debug_assert_eq!(state.actor, actor);
             self.say(state);
         }
     }
@@ -627,8 +678,7 @@ impl Inner {
     fn asks<'a>(&'a self, actor: &'a Actor, program: &'a str, ticket: Ticket) -> Asked<'a> {
         let (state, was_holder) = {
             let mut session = self.session.lock();
-            session.asked(&actor.id);
-            (session.asking(actor, program, now_ms()), session.holder() == Some(actor.id.as_str()))
+            (session.asked(actor, program, now_ms()), session.holder() == Some(actor.id.as_str()))
         };
         self.say(state);
         Asked { inner: self, actor, program, ticket, was_holder, is_told: false }
@@ -740,5 +790,20 @@ mod tests {
         let actor = Actor { id: "a".into(), name: "A".into(), color: None, attended: true };
         let done = control.run(&actor, control.ticket("a"), Action::Programs, &Nobody, &CancellationToken::new()).await;
         assert_eq!(done, Err(ControlError::NotAvailable));
+    }
+}
+
+#[cfg(test)]
+mod sent_tests {
+    use super::*;
+
+    /// Nobody heard which field a text went into, so it is kept as one that may be a code.
+    #[test]
+    fn a_text_nobody_heard_back_from_may_be_a_code() {
+        for (kind, is_code) in [(StepKind::Typed, true), (StepKind::Pressed, false)] {
+            let why = may_have_happened(Step::new(kind, Some("Notepad")), ControlError::Cancelled);
+            let ControlError::MayHaveHappened { step, .. } = why else { panic!("{why:?}") };
+            assert_eq!((step.is_unsure, step.may_be_secret), (true, is_code));
+        }
     }
 }

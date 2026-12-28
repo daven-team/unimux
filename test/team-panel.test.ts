@@ -76,6 +76,13 @@ describe('activity and quick actions', () => {
     expect(activityOf(events, 'p').map((e) => e.id)).toEqual(['e8', 'e7', 'e6', 'e5', 'e4', 'e3', 'e2', 'e1', 'e0']);
     expect(activityOf(events, 'p', 2).map((e) => e.id)).toEqual(['e8', 'e7']);
   });
+  it('keeps every use of a program, which is the only way to its steps, behind a hundred newer entries', () => {
+    const event = (id: string, action: string, projectId = 'p'): AutomationEvent => ({ id, projectId, action, detail: '', createdAt: 0 });
+    const newer = Array.from({ length: 150 }, (_, i) => event(`m${i}`, 'message'));
+    const ids = activityOf([event('first', 'control'), event('theirs', 'control', 'other'), event('second', 'control'), ...newer], 'p').map((e) => e.id);
+    expect(ids.length).toBe(102);
+    expect(ids.slice(99)).toEqual(['m50', 'second', 'first']);
+  });
   it('leaves out what has no word before it counts, and says no names of our tools and no ids', () => {
     const events: AutomationEvent[] = ['role', 'message', 'role'].map((action, i) => ({ id: `e${i}`, projectId: 'p', action, detail: '', createdAt: i }));
     expect(activityOf(events, 'p', 1, (action) => action !== 'role').map((e) => e.id)).toEqual(['e1']);

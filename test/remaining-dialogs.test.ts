@@ -155,7 +155,7 @@ describe('the question of an agent', () => {
     expect(await axeViolations(tid('dialog-mcp-app')!)).toEqual([]);
     await press(document.activeElement!, 'Escape');
     expect([mc.answerConfirm.mock.calls, document.activeElement === tid('dialog-mcp-app-deny')]).toEqual([[['q1', false]], true]);
-    // The second click of two is about the question before.
+    // The second click of two is no answer to the question that came up under the first.
     await click(tid('dialog-mcp-app-allow'));
     expect(mc.answerConfirm.mock.calls).toHaveLength(1);
     const now = performance.now();

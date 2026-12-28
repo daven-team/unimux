@@ -198,8 +198,27 @@ pub struct About {
     /// The whole text an agent wants to write, with every character in it: the app makes the ones nobody sees visible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
+    /// What stands in the field and is gone when the text comes in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<Lost>,
+    /// What the press makes of a box or a switch: on, or off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns_on: Option<bool>,
     /// Something here is longer than what is shown, or hidden as a secret, so the question may not offer a yes.
     pub is_cut: bool,
+    /// The window does not say what the step is about, or it says more than what stands here. The user hears that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unsure: bool,
+    /// A code may stand in it: the user reads it, and nothing of it is written down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub may_be_secret: bool,
+}
+
+/// The beginning of a text, or `***` for one that may be a code, and how many characters it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lost {
+    pub text: String,
+    pub length: usize,
 }
 
 /// A picture of a window or a part of it (JPEG).
@@ -417,6 +436,10 @@ impl ControlError {
                 "Nothing was done: to add a text here would write the whole content anew, and its format and undo would be lost. \
                  Ask the user to add it, or give the whole new text with `replace`: the user is asked first."
                     .into()
+            }
+            // The helper itself took too long, before it was at any program.
+            Self::NotResponding { program } if program.is_empty() => {
+                "The control does not respond right now. Try once more.".into()
             }
             Self::NotResponding { program } => format!("{program} does not respond."),
             Self::NoPicture { why } => match why {

@@ -523,8 +523,11 @@ mod tests {
             let h = harness(AdapterCaps::all());
             let own = ThreadEvent::TurnStarted { turn_id: TurnId(String::new()), origin: TurnOrigin::Queue };
             let end = ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status: TurnStatus::Completed, duration_ms: 0 };
-            let steps = [ScriptStep::Approval(command_request()), ScriptStep::Emit(end), ScriptStep::Emit(own)];
-            h.factory.push_turn(steps.into_iter().chain([ScriptStep::EndTurn(TurnStatus::Completed)]).collect());
+            // The second one is about something else: what they said was for one turn.
+            let own =
+                [ScriptStep::Emit(end.clone()), ScriptStep::Emit(own.clone()), ScriptStep::Emit(end), ScriptStep::Emit(own)];
+            let steps = [ScriptStep::Approval(command_request())].into_iter().chain(own);
+            h.factory.push_turn(steps.chain([ScriptStep::EndTurn(TurnStatus::Completed)]).collect());
             let t = h.started_thread().await;
             let seen = Arc::new(Recorder::default());
             h.svc.observe(seen.clone());
@@ -539,7 +542,7 @@ mod tests {
             h.svc.respond(&h.pending_request(&t.id), yes).await.unwrap();
             h.settle().await;
             assert_eq!(seen.starts.lock().last(), Some(&(TurnOrigin::Queue, String::new())));
-            assert_eq!(*seen.alone.lock(), if spoke { vec![] } else { vec![1] });
+            assert_eq!(*seen.alone.lock(), if spoke { vec![2] } else { vec![1, 2] });
         }
     }
 
@@ -570,6 +573,162 @@ mod tests {
         h.settle().await;
         assert_eq!((seen.starts.lock().len(), seen.alone.lock().clone()), (5, vec![0, 1, 3]));
         assert_eq!(*seen.wrote.lock(), [1, 4]);
+
+        // While a session starts, and while a stop waits for a slow provider.
+        for is_starting in [true, false] {
+            let h = harness(AdapterCaps::all());
+            let slow = Duration::from_secs(5);
+            if is_starting {
+                h.factory.delay_start(slow)
+            } else {
+                h.factory.delay_stop(slow)
+            }
+            h.factory.push_turn(vec![ScriptStep::Hold]);
+            let t = h.started_thread().await.id;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send(&t, input("mine"), SendMode::Queue).await.unwrap();
+            h.settle_for(Duration::from_secs(1)).await;
+            let stop = async {
+                if !is_starting {
+                    h.svc.stop_turn(&t).await.unwrap()
+                }
+            };
+            let send = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert_eq!((h.factory.specs().len(), seen.ends.lock().len()), (usize::from(!is_starting), 0));
+                h.svc.send_for_agent(&t, input("agent"), None).await.unwrap();
+            };
+            tokio::join!(stop, send);
+            h.settle_for(Duration::from_secs(20)).await;
+            h.factory.release_hold(TurnStatus::Completed);
+            h.settle_for(Duration::from_secs(20)).await;
+            if !seen.starts.lock().iter().any(|(_, text)| text == "agent") {
+                // The user lets the queue go on after a stop.
+                h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+                h.settle_for(Duration::from_secs(20)).await;
+            }
+            let texts: Vec<String> = seen.starts.lock().iter().map(|(_, text)| text.clone()).collect();
+            let at = texts.iter().position(|text| text == "agent").unwrap_or_else(|| panic!("{texts:?}"));
+            assert_eq!(*seen.alone.lock(), [at], "{is_starting}: {texts:?}");
+        }
+    }
+
+    /// The id of a message in the queue.
+    fn queued_id(h: &Harness, thread: &ThreadId, text: &str) -> String {
+        let queue = |e| if let ThreadEvent::QueueChanged { items } = e { Some(items) } else { None };
+        let items = h.events(thread).into_iter().rev().find_map(queue).unwrap();
+        items.into_iter().find(|message| message.text == text).unwrap().id
+    }
+
+    /// The disk says whose message it is.
+    #[tokio::test(start_paused = true)]
+    async fn the_message_of_an_agent_is_still_one_in_the_next_run() {
+        let h = harness(AdapterCaps::all());
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.svc.send_for_agent(&t, input("agent"), None).await.unwrap();
+        h.svc.send(&t, input("mine"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let h = crate::service::tests::next_run(h, false).await;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        // The user lets the queue go on.
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle_for(Duration::from_secs(5)).await;
+        let texts: Vec<String> = seen.starts.lock().iter().map(|(_, text)| text.clone()).collect();
+        let at = texts.iter().position(|text| text == "agent").unwrap_or_else(|| panic!("{texts:?}"));
+        assert!(texts.iter().any(|text| text == "mine"), "{texts:?}");
+        assert_eq!(*seen.alone.lock(), [at], "only the one of the agent: {texts:?}");
+    }
+
+    /// Said into a turn that never took it, it begins a turn of its own later.
+    #[tokio::test(start_paused = true)]
+    async fn a_message_the_turn_never_took_stays_whose_it_was() {
+        for origin in [TurnOrigin::User, TurnOrigin::Wait] {
+            let h = harness(AdapterCaps::all());
+            h.factory.defer_steers();
+            h.factory.push_turn(vec![ScriptStep::Hold]);
+            let t = h.started_thread().await.id;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+            h.settle().await;
+            h.svc.send_as(&t, input("two"), SendMode::Steer, origin).await.unwrap();
+            h.settle().await;
+            assert!(h.calls().contains(&"send:steer:two".to_string()), "{origin:?}");
+            h.factory.release_hold(TurnStatus::Completed);
+            h.settle_for(Duration::from_secs(5)).await;
+            assert_eq!(seen.starts.lock().last(), Some(&(TurnOrigin::Queue, "two".to_string())), "{origin:?}");
+            assert_eq!(*seen.alone.lock(), if origin == TurnOrigin::User { vec![] } else { vec![1] }, "{origin:?}");
+        }
+    }
+
+    /// Who sends a waiting message decides, and not who wrote it.
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_message_is_of_whoever_sends_it() {
+        // The timer of a limit finds the message of the turn in the queue.
+        let h = harness(AdapterCaps::all());
+        let resets_at = (crate::service::ChatDeps::now_ms(&*h.deps) + 60 * 60_000) / 1000;
+        let window = crate::event::LimitWindow { kind: "5h".into(), used_percent: 100.0, resets_at, label: None };
+        let limits = ThreadEvent::Limits { provider: pid("claude"), windows: vec![window] };
+        h.factory.push_turn(vec![ScriptStep::Emit(limits), ScriptStep::Hold]);
+        let t = h.started_thread().await.id;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        for _ in 0..2 {
+            h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+        }
+        h.settle().await;
+        h.factory.release_hold(at_limit());
+        h.settle().await;
+        assert_eq!(seen.starts.lock().len(), 1, "the queue waits");
+        h.svc.resume_at_reset(&t).await.unwrap();
+        h.deps.advance_clock(62 * 60_000);
+        h.settle_for(Duration::from_secs(40)).await;
+        assert_eq!((seen.starts.lock().len(), seen.alone.lock().clone()), (2, vec![1]));
+
+        // The user sends the message of an agent: at rest, while the session starts and while a turn stops.
+        for when in ["rest", "start", "stop"] {
+            let h = harness(AdapterCaps::all());
+            if when == "start" {
+                h.factory.delay_start(Duration::from_secs(60));
+            }
+            h.factory.delay_stop(Duration::from_secs(if when == "stop" { 5 } else { 0 }));
+            h.factory.push_turn(vec![ScriptStep::Hold]);
+            let t = h.started_thread().await.id;
+            let seen = Arc::new(Recorder::default());
+            h.svc.observe(seen.clone());
+            h.svc.send(&t, input("one"), SendMode::Queue).await.unwrap();
+            h.settle_for(Duration::from_secs(1)).await;
+            h.svc.send_for_agent(&t, input("agent"), None).await.unwrap();
+            h.settle_for(Duration::from_secs(1)).await;
+            let id = queued_id(&h, &t, "agent");
+            match when {
+                "rest" => {
+                    h.svc.stop_turn(&t).await.unwrap();
+                    h.settle().await;
+                    h.svc.send_queued(&t, id).await.unwrap();
+                }
+                "start" => h.svc.send_queued(&t, id).await.unwrap(),
+                _ => {
+                    let sends = async {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        h.svc.send_queued(&t, id).await
+                    };
+                    let (stopped, sent) = tokio::join!(h.svc.stop_turn(&t), sends);
+                    stopped.unwrap();
+                    sent.unwrap();
+                }
+            }
+            h.settle_for(Duration::from_secs(90)).await;
+            h.factory.release_hold(TurnStatus::Completed);
+            h.settle_for(Duration::from_secs(5)).await;
+            assert!(seen.starts.lock().iter().any(|(_, text)| text == "agent"), "{when}");
+            assert!(seen.alone.lock().is_empty(), "{when}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -59,6 +59,11 @@ async function until(fn, label) {
   while (Date.now() < end) { const value = await fn(); if (value) return value; if (exited) throw new Error(`App exited during ${label}: ${appOutput}`); await sleep(100); }
   throw new Error(`Timeout waiting for ${label}: ${appOutput}`);
 }
+/** Allows what the dialog of an agent asks. It takes no click in the first half second of a question. */
+async function allowShown() {
+  await sleep(600);
+  await evaluate(`document.querySelector(${js(tid('dialog-mcp-app-allow'))}).click()`);
+}
 let socket;
 const clients = [];
 let requestId = 0;
@@ -163,9 +168,7 @@ try {
   const preset = call(coordinator, 'save_preset', { name: 'Review team', cells: [{ profileId: 'codex', role: 'worker', prompt: 'Review changes' }] });
   await until(() => evaluate(`(() => { const text = document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent ?? ''; return text.includes('Review team') && text.includes('Review changes'); })()`), 'the question about the template');
   assert.equal((await snapshot()).state.presets.length, 0);
-  // For a moment the dialog takes no yes: a second click of two may have been about something else.
-  await sleep(600);
-  await evaluate(`document.querySelector(${js(tid('dialog-mcp-app-allow'))}).click()`);
+  await allowShown();
   await preset;
   assert.equal((await call(coordinator, 'snippets')).snippets[0].name, 'Review checklist');
   assert.equal((await call(backend, 'wait_for', { timeoutSec: 1 })).event, 'timeout');
@@ -240,9 +243,7 @@ try {
   const closed = call(coordinator, 'close_grid', { gridId: created.gridId, cancelTasks: true });
   await until(() => evaluate(`document.querySelector(${js(tid('dialog-mcp-app'))})?.textContent.includes('Finished review')`), 'question about the running grid');
   assert.ok((await snapshot()).state.projects[0].tabs.some((t) => t.id === created.gridId));
-  // For a moment the dialog takes no yes: a second click of two may have been about something else.
-  await sleep(600);
-  await evaluate(`document.querySelector(${js(tid('dialog-mcp-app-allow'))}).click()`);
+  await allowShown();
   await closed;
   assert.ok((await snapshot()).state.projects[0].archive.some(t => t.id === created.gridId));
   // The common dropdown opens as a styled listbox, supports keyboard selection and restores focus.

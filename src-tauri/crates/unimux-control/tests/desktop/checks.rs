@@ -30,7 +30,7 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFOR
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WS_CHILD, WS_DISABLED, WS_VISIBLE,
+    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD, WS_DISABLED, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -126,6 +126,15 @@ impl Used {
         let scale = f64::from(picture.width) / f64::from(whole.right - whole.left);
         let of = |at: i32| (f64::from(at) * scale) as u32;
         (of(place.left - whole.left), of(place.top - whole.top), of(place.right - place.left), of(place.bottom - place.top))
+    }
+
+    fn write(&self, id: i32, text: &str) {
+        let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        // SAFETY: a message to a control of our own test window, with a text that lives during the call.
+        unsafe {
+            let control = GetDlgItem(Some(HWND(self.window as *mut _)), id).unwrap();
+            SendMessageTimeoutW(control, WM_SETTEXT, WPARAM(0), LPARAM(text.as_ptr() as isize), SMTO_NORMAL, 20_000, None);
+        }
     }
 
     fn ask(&self, what: usize) {
@@ -380,7 +389,10 @@ async fn a_window_is_read_without_its_password() {
             file: None,
             // A copy in a folder where anybody may put one.
             folder: Some(used.path.parent().unwrap().to_string_lossy().into_owned()),
-            detail: None
+            detail: None,
+            window: None,
+            entry: None,
+            is_cut: false,
         }]
     );
     // The consent holds, and the numbers of the elements stay.
@@ -485,7 +497,7 @@ async fn a_final_press_asks_every_time() {
         assert_eq!(desk.run(delete.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     }
     assert_eq!((used.count("pressed 102"), desk.user.asked()), (0, 2));
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     *desk.user.says.lock().unwrap() = Said::Yes;
     for count in 1..=2 {
         desk.run(delete.clone()).await.unwrap();
@@ -495,6 +507,43 @@ async fn a_final_press_asks_every_time() {
     let Some(Question::Final { program, button, about }) = asked else { panic!("{asked:?}") };
     assert_eq!((program.as_str(), button.as_str(), &about.why), ("Okienko", "Usuń", &Why::Name));
     assert_eq!((about.window.as_str(), about.is_cut), ("Okno do sprawdzania", false));
+}
+
+async fn a_box_that_deletes_is_asked_about_with_its_state() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.write(109, "Usuń po wysłaniu");
+    let tick = click(number(&desk.look().await, "checkbox \"Usuń po wysłaniu\""));
+    for (count, turns_on) in [(2, true), (3, false)] {
+        desk.run(tick.clone()).await.unwrap();
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+        assert_eq!((desk.user.asked(), about.turns_on), (count, Some(turns_on)));
+    }
+}
+
+/// What comes into sight with an entry is about it, and does not say so.
+async fn an_entry_that_came_with_a_final_one_asks() {
+    for (first, asks) in [("\"Usuń\"", true), ("\"Zapisz\"", false)] {
+        let used = Used::start("Okienko.exe");
+        let desk = Desk::of(&used);
+        desk.run(click(number(&desk.look().await, first))).await.unwrap();
+        used.ask(program::ENTRY);
+        let before = desk.user.asked();
+        let text = desk.look().await;
+        desk.run(click(number(&text, "menu item \"Stare\""))).await.unwrap();
+        assert_eq!(desk.user.asked() - before, usize::from(asks), "{first}");
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        if asks {
+            let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
+            assert_eq!((button.as_str(), about.question.first().map(String::as_str)), ("Stare", Some("Usuń > Stare")));
+            // It was there already: another press, and it belongs to nothing any more.
+            desk.run(click(number(&text, "\"Drukuj\""))).await.unwrap();
+            let before = desk.user.asked();
+            desk.run(click(number(&text, "\"Stare\""))).await.unwrap();
+            assert_eq!(desk.user.asked(), before);
+        }
+    }
 }
 
 async fn a_question_with_an_ok_asks_too() {
@@ -522,6 +571,163 @@ async fn a_question_with_an_ok_asks_too() {
     }
 }
 
+async fn lines_out_of_sight_belong_to_the_question() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    desk.look().await;
+    used.ask(program::DELETE_LIST);
+    let text = desk.look().await;
+    assert!(text.contains("\"Usuwanie\"") && text.contains("plik 1.tmp") && !text.contains("CALE_ARCHIWUM_FIRMY"), "{text}");
+    let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    *desk.user.says.lock().unwrap() = Said::No;
+    let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+    assert_eq!(desk.run(act).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.question.iter().any(|text| text == "Usunąć te pliki?"), "{about:?}");
+    for line in (1..40).map(|at| format!("plik {at}.tmp")).chain(["CALE_ARCHIWUM_FIRMY.zip".into()]) {
+        assert_eq!(about.question.iter().filter(|text| **text == line).count(), 1, "{line} in {about:?}");
+    }
+    assert!(!about.is_cut);
+}
+
+async fn a_chosen_line_out_of_sight_is_told() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let text = desk.look().await;
+    let line = number(&text, "\"Pozycja 2\"");
+    desk.run(click(line)).await.unwrap();
+    let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages: 2 };
+    desk.run(down).await.unwrap();
+    assert!(!desk.look().await.contains("\"Pozycja 2\""));
+    desk.run(click(number(&text, "\"Usuń\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.question.iter().any(|text| text == "> Pozycja 2") && !about.is_cut, "{about:?}");
+}
+
+/// Nothing out of sight says which page it is in, so beside a page of passwords nothing of it is read.
+async fn beside_a_page_of_passwords_nothing_out_of_sight_is_read() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::PAGE);
+    let text = desk.look().await;
+    assert!(text.contains("document \"Strona\""), "{text}");
+    let line = number(&text, "\"Pozycja 2\"");
+    desk.run(click(line)).await.unwrap();
+    let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages: 2 };
+    desk.run(down).await.unwrap();
+    // A chosen line may be missing, and such a question gets no yes.
+    assert_eq!(desk.run(click(number(&text, "\"Usuń\""))).await, Err(ControlError::NoAnswer));
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.is_cut && !about.question.iter().any(|text| text.contains("Pozycja 2")), "{about:?}");
+    // The same behind a question.
+    used.ask(program::QUESTION);
+    let is_seen = |w: &isize| class_of(*w) == "#32770" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool();
+    eventually("no question", || order().iter().any(is_seen)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let text = desk.look().await;
+    let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+    desk.run(act).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.is_unsure && !about.question.iter().any(|text| text.contains("Pozycja 2")), "{about:?}");
+}
+
+/// `Usunąć 3 pliki?` is about what is chosen in the window behind it.
+async fn a_question_tells_what_is_chosen_behind_it() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let text = desk.look().await;
+    let line = number(&text, "\"Pozycja 2\"");
+    for (is_chosen, pages) in [(false, 0), (true, 0), (true, 2)] {
+        if is_chosen {
+            desk.run(click(line)).await.unwrap();
+        }
+        if pages > 0 {
+            let down = Action::Scroll { window: 1, element: Some(line), direction: Direction::Down, pages };
+            desk.run(down).await.unwrap();
+            assert!(!desk.look().await.contains("\"Pozycja 2\""));
+        }
+        used.ask(program::QUESTION);
+        let is_seen = |w: &isize| class_of(*w) == "#32770" && unsafe { IsWindowVisible(HWND(*w as *mut _)) }.as_bool();
+        eventually("no question", || order().iter().any(is_seen)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let text = desk.look().await;
+        let window = text.split("Window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        let act = Action::Click { window, element: number(&text, "button \"OK\""), double: false };
+        desk.run(act).await.unwrap();
+        let asked = desk.user.asked.lock().unwrap().last().cloned();
+        let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+        let count = about.question.iter().filter(|text| **text == "> Pozycja 2").count();
+        assert_eq!((count, about.is_unsure, about.is_cut), (usize::from(is_chosen), !is_chosen, false), "{about:?}");
+        eventually("the question stays", || !order().iter().any(is_seen)).await;
+    }
+}
+
+async fn a_typed_code_is_told_to_nobody_but_the_user() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::CODE);
+    let field = number(&desk.look().await, "field \"Kod pocztowy:\"");
+    let done = desk.run(type_in(field, "493817", true)).await.unwrap();
+    assert!(done.step.may_be_secret && !done.text.contains("493817"), "{}", done.text);
+    let hidden = format!("[{field}] field \"Kod pocztowy:\" (hidden, may be a code)");
+    let text = desk.look().await;
+    assert!(text.contains(&hidden) && !text.contains("493817"), "{text}");
+    let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+    let gray = Pixels::of(&whole).count(used.place(121, &whole), |p| p.iter().all(|c| c.abs_diff(0x80) < 12));
+    assert!(gray > 95, "the code is seen: {gray}");
+    // The user reads it before a yes, and nobody writes it down.
+    desk.run(click(number(&text, "\"Usuń\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert!(about.may_be_secret && about.question.iter().any(|text| text.contains("493817")), "{about:?}");
+    // The next helper knows it too.
+    for pid in helpers() {
+        drop(Ends(pid));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let text = desk.look().await;
+    assert!(text.contains("(hidden, may be a code)") && !text.contains("493817"), "{text}");
+}
+
+fn is_gray(pixel: &[u8]) -> bool {
+    pixel.iter().all(|c| c.abs_diff(0x80) < 12)
+}
+
+async fn a_picture_shows_no_code_that_the_text_marks() {
+    let used = Used::start("Okienko.exe");
+    let typed = |options: &mut ControlOptions| options.typed = Arc::new(|| vec!["771204".into()]);
+    let desk = Desk::with(Scope::Only(vec![used.path.clone()]), Said::Yes, typed);
+    used.ask(program::CODE);
+    used.write(121, "493817");
+    // The program shows what an agent typed in another window.
+    used.write(110, "Wpisano 771204");
+    let text = desk.look().await;
+    assert!(text.contains("field \"Kod pocztowy:\" (may be a code) = \"493817\""), "{text}");
+    let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+    let pixels = Pixels::of(&whole);
+    let gray = [121, 110, 103].map(|id| pixels.count(used.place(id, &whole), is_gray));
+    assert!(gray[0] > 95 && gray[1] > 95 && gray[2] < 5, "{gray:?}");
+}
+
+async fn a_column_of_passwords_is_not_read_out() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let gray = async || {
+        let whole = desk.run(Action::Picture { target: Target::Window(1), area: None }).await.unwrap().picture.unwrap();
+        Pixels::of(&whole).count(used.place(107, &whole), is_gray)
+    };
+    assert!(desk.look().await.contains("Kraków") && gray().await < 2);
+    used.ask(program::PASSWORDS);
+    let text = desk.look().await;
+    assert!(text.contains("\"Jan\"") && !text.contains("Kraków") && !text.contains("Gdynia"), "{text}");
+    assert!(gray().await > 5, "the passwords are seen");
+}
+
 async fn a_question_drawn_in_the_window_asks_too() {
     let used = Used::start("Okienko.exe");
     let desk = Desk::of(&used);
@@ -530,7 +736,7 @@ async fn a_question_drawn_in_the_window_asks_too() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(yes.clone()).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert_eq!(used.count("pressed 117"), 0);
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(yes).await.unwrap();
     assert_eq!(used.count("pressed 117"), 1);
@@ -616,7 +822,7 @@ async fn a_slider_that_pays_asks() {
     let asked = desk.user.asked.lock().unwrap().last().cloned();
     let Some(Question::Final { button, about, .. }) = asked else { panic!("{asked:?}") };
     assert!(button.contains("zapłacić 500 zł") && about.typed.as_deref() == Some("100"), "{button} {about:?}");
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(slide).await.unwrap();
     assert!(used.has("slider 100"), "{:?}", used.lines());
@@ -681,6 +887,11 @@ async fn another_program_in_the_window_is_hidden() {
     assert_eq!(desk.user.asked(), 1);
     desk.run(click(number(&text, "\"Zapisz\""))).await.unwrap();
     assert_eq!((used.count("pressed 101"), other.count("pressed 101"), desk.user.asked()), (1, 0, 2));
+    // The user hears that there is more in the window than the question tells, also where the name of the button asks.
+    desk.run(click(number(&text, "\"Usu\u{144}\""))).await.unwrap();
+    let asked = desk.user.asked.lock().unwrap().last().cloned();
+    let Some(Question::Final { about, .. }) = asked else { panic!("{asked:?}") };
+    assert_eq!((about.why, about.is_unsure), (Why::Name, true));
     // Nor is it in a picture.
     let act = Action::Picture { target: Target::Window(1), area: None };
     let whole = desk.run(act).await.unwrap().picture.unwrap();
@@ -749,11 +960,13 @@ async fn text_goes_into_a_field() {
     *desk.user.says.lock().unwrap() = Said::No;
     assert_eq!(desk.run(type_in(notes, "x", true)).await, Err(ControlError::Refused { program: "Okienko".into() }));
     assert!(desk.look().await.contains("| Druga linia"));
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     *desk.user.says.lock().unwrap() = Said::Yes;
     let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
     let asked = desk.user.asked.lock().unwrap().last().cloned();
-    assert!(matches!(asked, Some(Question::Rewrite { program, .. }) if program == "Okienko"));
+    let Some(Question::Rewrite { program, about, .. }) = asked else { panic!("{asked:?}") };
+    let lost = about.lost.unwrap();
+    assert!(program == "Okienko" && lost.text.contains("Druga linia") && lost.length > 11, "{lost:?}");
     assert!(done.text.contains("| Trzecia"), "{}", done.text);
     assert_eq!(desk.run(type_in(number(&text, "field \"Numer:\""), "1", true)).await, Err(ControlError::ReadOnly));
     assert_eq!(desk.run(type_in(number(&text, "\"Zapisz\""), "1", true)).await, Err(ControlError::NotFromHere));
@@ -918,7 +1131,7 @@ async fn a_stop_during_a_hung_read_is_quick() {
     // Nothing more in this turn, and a new question in the next one.
     assert_eq!(desk.run(look()).await, Err(ControlError::Stopped));
     assert_eq!(desk.states.lock().unwrap().last().unwrap().ended, Some(Ended::Stopped));
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     assert_eq!(desk.run(look()).await, Err(ControlError::NotResponding { program: "Okienko".into() }));
     assert_eq!(desk.user.asked(), 2);
 }
@@ -993,7 +1206,7 @@ async fn each_program_of_a_shared_host_asks_by_itself() {
         assert_eq!(desk.user.asked(), count);
     }
     let asked = desk.user.asked.lock().unwrap()[0].clone();
-    assert!(matches!(asked, Question::Program { detail: Some(title), .. } if title == "Okno do sprawdzania"));
+    assert!(matches!(asked, Question::Program { window: Some(title), .. } if title == "Okno do sprawdzania"));
 }
 
 async fn two_programs_with_one_name_are_never_guessed() {
@@ -1070,14 +1283,16 @@ async fn an_entry_with_a_final_name_asks_every_time() {
     let desk = Desk::new(Scope::Only(vec![path]), Said::Yes);
     let open = || Action::Open { program: "Usuń wszystko".into() };
     assert!(desk.run(open()).await.unwrap().text.starts_with("Started."));
-    assert_eq!(desk.user.asked(), 2);
-    let asked = desk.user.asked.lock().unwrap()[1].clone();
-    assert!(matches!(asked, Question::Start { entry, about, .. } if entry == "Usuń wszystko" && about.why == Why::Name));
+    // One question for both: the program, and what its entry says.
+    let asked = desk.user.asked.lock().unwrap().clone();
+    let [Question::Program { entry: Some((entry, about)), starts: true, .. }] = asked.as_slice() else { panic!("{asked:?}") };
+    assert_eq!((entry.as_str(), &about.why), ("Usuń wszystko", &Why::Name));
     // The consent for the program is none for this.
     *desk.user.says.lock().unwrap() = Said::No;
     let windows = order().len();
     assert_eq!(desk.run(open()).await, Err(ControlError::Refused { program: "Usuń wszystko".into() }));
-    assert_eq!((order().len(), desk.user.asked()), (windows, 3));
+    assert_eq!((order().len(), desk.user.asked()), (windows, 2));
+    assert!(matches!(desk.user.asked.lock().unwrap().last(), Some(Question::Start { entry, .. }) if entry == "Usuń wszystko"));
     desk.control.stop();
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
@@ -1155,7 +1370,7 @@ async fn a_consent_is_for_one_chat_and_one_agent_acts() {
     // The same turn does not ask again, the next one does.
     assert_eq!(of_b(save.clone()).await, refused);
     assert_eq!(no.asked(), 1);
-    desk.control.turn_began("b", desk.control.nos("b"));
+    desk.control.turn_began("b", desk.control.nos());
     assert_eq!(of_b(save).await, refused);
     assert_eq!((no.asked(), used.count("pressed 101")), (2, 0));
     // After its own end the first chat keeps its consent.
@@ -1273,7 +1488,7 @@ async fn a_press_nobody_heard_about_may_have_happened() {
     let Err(stopped) = running.await.unwrap() else { panic!("it went on") };
     assert!(matches!(&stopped, ControlError::MayHaveHappened { why: Some(why), .. } if **why == ControlError::Stopped));
     assert!(stopped.for_agent().contains("stopped the control") && stopped.for_agent().contains(ControlError::WAS_SENT));
-    desk.control.turn_began("a", desk.control.nos("a"));
+    desk.control.turn_began("a", desk.control.nos());
     // The call is cancelled right after it.
     let running = press(number(&desk.look().await, "\"Zapisz\""), 3);
     pressed(3).await;
@@ -1427,7 +1642,16 @@ const CHECKS: &[Check] = checks![
     tabs_trees_and_toolbars_work,
     what_needs_the_mouse_is_refused,
     a_final_press_asks_every_time,
+    a_box_that_deletes_is_asked_about_with_its_state,
+    an_entry_that_came_with_a_final_one_asks,
     a_question_with_an_ok_asks_too,
+    lines_out_of_sight_belong_to_the_question,
+    a_chosen_line_out_of_sight_is_told,
+    a_question_tells_what_is_chosen_behind_it,
+    beside_a_page_of_passwords_nothing_out_of_sight_is_read,
+    a_typed_code_is_told_to_nobody_but_the_user,
+    a_picture_shows_no_code_that_the_text_marks,
+    a_column_of_passwords_is_not_read_out,
     a_question_drawn_in_the_window_asks_too,
     a_yes_is_not_taken_for_another_question,
     a_window_that_never_holds_still_gets_no_final_press,

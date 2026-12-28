@@ -115,6 +115,28 @@ fn what_cannot_be_answered_is_short_and_shows_what_is_hidden() {
     assert_eq!((access.lead.as_deref(), access.text.as_str()), (Some("Chce więcej uprawnień"), "Sieć"));
 }
 
+/// The card in the chat says that the code goes nowhere else.
+#[test]
+fn a_question_with_a_code_shows_none_of_it() {
+    let app = json!({
+        "titleKey": "{name} chce nacisnąć „{button}” w programie „{program}”",
+        "params": { "name": "Claude", "button": "Copy 493817", "program": "Bank" },
+        "lines": [{ "key": "Wiersz: „{text}”", "params": { "text": "493 817" } }],
+    });
+    let mut ask = open(with(asks("tool", "Claude presses Copy 493817 in Bank", Value::Null), "app", app));
+    let mut said = |may_be_secret| {
+        // Never on its way to a window or a file.
+        ask.request.app.as_mut().unwrap().may_be_secret = may_be_secret;
+        let card = of_request(&ask, &[], &say);
+        assert!(is_only_shown(&card));
+        format!("{}\n{}", card.lead.unwrap(), card.text)
+    };
+    let whole = said(false);
+    assert!(whole.contains("Copy 493817") && whole.contains("493 817"), "{whole}");
+    let hidden = said(true);
+    assert!(!hidden.contains("817") && hidden.contains("Claude") && hidden.contains("Bank"), "{hidden}");
+}
+
 #[test]
 fn what_the_agent_says_about_a_command_stands_below_it() {
     let request =

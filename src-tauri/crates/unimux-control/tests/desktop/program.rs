@@ -7,8 +7,14 @@ use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CAccPropServices, FrameworkId_Property_GUID, IAccPropServices, PROPID_ACC_ROLE, PROPID_ACC_VALUE, ROLE_SYSTEM_DOCUMENT,
+};
 use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, PWSTR, w};
@@ -40,6 +46,11 @@ pub const SLIDER: usize = 22;
 pub const FOREIGN: usize = 23;
 pub const EYE: usize = 24;
 pub const VAULT: usize = 25;
+pub const DELETE_LIST: usize = 26;
+pub const CODE: usize = 27;
+pub const PASSWORDS: usize = 28;
+pub const PAGE: usize = 29;
+pub const ENTRY: usize = 30;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -61,6 +72,9 @@ const YES: usize = 117;
 const LETTER: usize = 118;
 const ASKED: usize = 119;
 const SLIDE: usize = 120;
+const CODE_FIELD: usize = 121;
+const WEB_PAGE: usize = 122;
+const OLD: usize = 123;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
@@ -380,6 +394,68 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     YES,
                     420,
                 );
+            }
+            // A list of forty lines, and five of them can be seen.
+            DELETE_LIST => {
+                let module = GetModuleHandleW(None).unwrap();
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(plain),
+                    hInstance: module.into(),
+                    lpszClassName: w!("UnimuxControlQuestion"),
+                    hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
+                    ..Default::default()
+                };
+                RegisterClassW(&class);
+                let (none, style) = (WINDOW_EX_STYLE(0), WS_POPUP | WS_CAPTION | WS_VISIBLE);
+                let (title, module) = (w!("Usuwanie"), Some(module.into()));
+                let made =
+                    CreateWindowExW(none, class.lpszClassName, title, style, 90, 90, 400, 300, Some(window), None, module, None)
+                        .unwrap();
+                let add = |class: PCWSTR, text: PCWSTR, style: u32, y: i32, height: i32| {
+                    let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style);
+                    CreateWindowExW(none, class, text, style, 10, y, 300, height, Some(made), None, module, None).unwrap()
+                };
+                add(w!("STATIC"), w!("Usun\u{105}\u{107} te pliki?"), 0, 10, 20);
+                let list = add(w!("LISTBOX"), w!(""), WS_VSCROLL.0, 40, 82);
+                for at in 1..=40 {
+                    let text = if at == 40 { "CALE_ARCHIWUM_FIRMY.zip".into() } else { format!("plik {at}.tmp") };
+                    SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(wide(&text).as_ptr() as isize)));
+                }
+                add(w!("BUTTON"), w!("OK"), 0, 200, 26);
+                let _ = EnableWindow(window, false);
+            }
+            CODE => {
+                put(window, w!("STATIC"), w!("Kod pocztowy:"), ASKED, 390);
+                put(window, w!("EDIT"), w!(""), CODE_FIELD, 420);
+            }
+            PASSWORDS => {
+                let mut text = wide("Hasło");
+                let column = LVCOLUMNW { mask: LVCF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
+                SendMessageW(control(PEOPLE), LVM_SETCOLUMNW, Some(WPARAM(1)), Some(LPARAM(&raw const column as isize)));
+            }
+            // Something that calls itself a page of a browser, and says its address.
+            PAGE => {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                put(window, w!("STATIC"), w!("Strona"), WEB_PAGE, 390);
+                let (page, client) = (control(WEB_PAGE), OBJID_CLIENT.0 as u32);
+                let says: IAccPropServices = CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER).unwrap();
+                let role = VARIANT::from(ROLE_SYSTEM_DOCUMENT as i32);
+                says.SetHwndProp(page, client, CHILDID_SELF, PROPID_ACC_ROLE, &role).unwrap();
+                says.SetHwndPropStr(page, client, CHILDID_SELF, FrameworkId_Property_GUID, w!("Chrome")).unwrap();
+                let address = w!("chrome://password-manager/passwords");
+                says.SetHwndPropStr(page, client, CHILDID_SELF, PROPID_ACC_VALUE, address).unwrap();
+            }
+            // One more entry, as a menu that was folded out has it.
+            ENTRY => {
+                let button = TBBUTTON {
+                    iBitmap: I_IMAGENONE,
+                    idCommand: OLD as i32,
+                    fsState: TBSTATE_ENABLED as u8,
+                    fsStyle: (BTNS_AUTOSIZE | BTNS_SHOWTEXT) as u8,
+                    iString: w!("Stare").0 as isize,
+                    ..Default::default()
+                };
+                SendMessageW(control(TOOLS), TB_ADDBUTTONSW, Some(WPARAM(1)), Some(LPARAM(&raw const button as isize)));
             }
             VAULT => {
                 let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));

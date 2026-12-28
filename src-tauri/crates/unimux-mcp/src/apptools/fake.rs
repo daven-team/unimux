@@ -2,7 +2,7 @@
 //! confirmations with a set value and runs with a set function (the crate's tests and the app's tests of the registry).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -40,6 +40,7 @@ pub struct FakeApp {
     thread_project: Arc<Mutex<Option<String>>>,
     held: Arc<Mutex<Option<Arc<Notify>>>>,
     owed: Arc<AtomicBool>,
+    cancelled: Arc<AtomicUsize>,
     may_more: Arc<Mutex<Vec<String>>>,
     resume: Arc<Mutex<Option<Resume>>>,
     unattended: Arc<Mutex<Vec<String>>>,
@@ -65,6 +66,7 @@ impl FakeApp {
             thread_project: Arc::default(),
             held: Arc::default(),
             owed: Arc::default(),
+            cancelled: Arc::default(),
             may_more: Arc::default(),
             resume: Arc::default(),
             unattended: Arc::default(),
@@ -121,6 +123,10 @@ impl FakeApp {
     pub fn answer(&self, f: impl Fn(&AppCall) -> Result<Value, OpError> + Send + Sync + 'static) {
         *self.runner.lock() = Arc::new(f);
     }
+    /// How many runs heard that their call was cancelled.
+    pub fn cancelled(&self) -> usize {
+        self.cancelled.load(SeqCst)
+    }
     /// The runs so far: (group, action, args).
     pub fn runs(&self) -> Vec<(String, String, Value)> {
         self.book.lock().runs.clone()
@@ -140,10 +146,15 @@ impl FakeApp {
 impl AppActions for FakeApp {
     fn run(&self, call: AppCall, _def: &'static ActionDef) -> BoxFuture<'static, Result<Value, OpError>> {
         self.book.lock().runs.push((call.group.clone(), call.action.clone(), call.args.clone()));
-        let (runner, delay) = (self.runner.lock().clone(), *self.delay.lock());
+        let (runner, delay, cancelled) = (self.runner.lock().clone(), *self.delay.lock(), self.cancelled.clone());
         Box::pin(async move {
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
+            tokio::select! {
+                () = tokio::time::sleep(delay), if !delay.is_zero() => {}
+                () = call.cancel.cancelled(), if !delay.is_zero() => {
+                    cancelled.fetch_add(1, SeqCst);
+                    return Err(OpError::Aborted);
+                }
+                else => {}
             }
             runner(&call)
         })

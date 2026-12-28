@@ -405,22 +405,27 @@ impl DashboardService {
             }
             Blocked::NoConsent(script) => {
                 let (Some(card), Some(ctx)) = (self.card_with(id, spec), self.ctx.upgrade()) else { return };
+                // The user may have allowed this content since the check: then the card waits for nobody.
+                let is_allowed = || self.consents.consents().allowed(&card_subject(id), &script.hash);
                 let changed = self.consents.consents().hash_of(&card_subject(id)).is_some();
-                self.needs_consent(&card, spec, if changed { CHANGED } else { NOT_ALLOWED });
+                self.needs_consent(&card, spec, if changed { CHANGED } else { NOT_ALLOWED }, is_allowed);
+                if is_allowed() {
+                    return self.wake_scheduler();
+                }
                 self.consents.post(super::card_question(&ctx, card, spec, *script, changed));
             }
         }
     }
 
-    /// Shows on the card that it waits for the user.
-    pub(super) fn needs_consent(&self, card: &Card, spec: &RefreshSpec, message: &str) {
+    /// Shows on the card that it waits for the user, unless it `is_allowed` by the time this is written.
+    pub(super) fn needs_consent(&self, card: &Card, spec: &RefreshSpec, message: &str, is_allowed: impl Fn() -> bool) {
         let granted_at = self.consents.consents().granted_at(&card_subject(&card.id)).unwrap_or(0);
         if waits_for_consent(card, granted_at) {
             return;
         }
         let result = RefreshResult::Failed { fail_kind: RefreshFailKind::Consent, message: message.into() };
         // Never older than the consent it does not agree with, or the card would be due again at once.
-        self.record(&card.id, spec, now_ms().max(granted_at), result);
+        self.record_if(&card.id, spec, now_ms().max(granted_at), result, |_| !is_allowed());
     }
 
     /// Writes a result, unless the card got another refresh meanwhile.
@@ -706,6 +711,18 @@ mod tests {
         assert_eq!((lab.fail_kind(), lab.runs()), (Some(RefreshFailKind::Consent), 0));
         let question = lab.question(0).await;
         assert_eq!((&question["subject"], &question["reason"]), (&json!("card:a"), &json!("new")));
+        lab.rig.ctx.saver.stop();
+    }
+
+    /// A check from before the answer ended after it: the card said that it waits for the user, who had allowed it, and stood.
+    #[tokio::test]
+    async fn a_late_check_takes_no_consent_back() {
+        let lab = lab_with(FIVE);
+        let Err(late) = lab.service.card_script("a", &script()) else { panic!("nobody allowed it") };
+        lab.grant("card:a");
+        lab.service.blocked("a", &script(), late);
+        wait_for("the run", || (lab.card().body == stat(5.0, Some("x"))).then_some(())).await;
+        assert_eq!((lab.fail_kind(), lab.runs()), (None, 1));
         lab.rig.ctx.saver.stop();
     }
 

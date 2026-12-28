@@ -144,6 +144,7 @@ fn elapsed_ms<S: Serializer>(since: &Instant, s: S) -> Result<S::Ok, S::Error> {
 struct Registry {
     revoke: Vec<(&'static str, CellFn)>,
     forget_always: Vec<(&'static str, CellFn)>,
+    prompted: Vec<(&'static str, CellFn)>,
     forget_unless_alive: Vec<(&'static str, CellFn)>,
     settled: Vec<(&'static str, SettledFn)>,
     changed: Vec<(&'static str, ChangeFn)>,
@@ -197,6 +198,11 @@ impl Cells {
         self.registry.write().forget_unless_alive.push((name, Arc::new(hook)));
     }
 
+    /// A CLI starts with a prompt that unimux gives it ([`Self::cli_starts`]).
+    pub fn on_prompted(&self, name: &'static str, hook: impl Fn(&str) + Send + Sync + 'static) {
+        self.registry.write().prompted.push((name, Arc::new(hook)));
+    }
+
     /// After a change of the projects settled, outside the controller (`automation.cancelOrphans`, M3).
     pub fn on_projects_settled(&self, name: &'static str, hook: impl Fn() + Send + Sync + 'static) {
         self.registry.write().settled.push((name, Arc::new(hook)));
@@ -238,6 +244,11 @@ impl Cells {
         let away = signals.get(cell).is_some_and(|known| known.away);
         let new = CellSignals { prompted, resumed: prompted && resumed, away, ..CellSignals::default() };
         signals.insert(cell.to_string(), new);
+        drop(signals);
+        if prompted {
+            let hooks = self.registry.read().prompted.clone();
+            hooks.iter().for_each(|(_, hook)| hook(cell));
+        }
     }
 
     /// The process that just started is only the shell of the cell: the provider of its profile is not available.

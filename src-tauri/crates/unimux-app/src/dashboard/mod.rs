@@ -357,7 +357,7 @@ impl DashboardService {
         if let Some(outcome) = settled {
             return Ok(PutRefresh::Settled(outcome));
         }
-        self.needs_consent(&card, &spec, "the user has not allowed this script yet");
+        self.needs_consent(&card, &spec, "the user has not allowed this script yet", || false);
         Ok(PutRefresh::Ask(Box::new(card_question(&ctx, card, &spec, script, changed))))
     }
 

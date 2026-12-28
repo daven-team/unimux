@@ -728,6 +728,28 @@ fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
     }
 }
 
+/// With the island switched off its window is there for the control alone, and goes with it. The next one has to be drawn again.
+#[test]
+fn the_pill_of_the_next_control_is_drawn_before_it_counts() {
+    for is_on in [false, true] {
+        let mut lab = Lab::with_control();
+        lab.behaviour.island.on = is_on;
+        lab.views.island = None;
+        lab.say();
+        // Long enough for a window without use to go.
+        lab.now += KEPT_MS + 1;
+        lab.say();
+        lab.behaviour.island.on = true;
+        lab.views.island = Some(control());
+        assert!(lab.say().contains(&"build desk-island".to_string()), "{is_on}");
+        lab.life.ready(Kind::Island, lab.now);
+        assert_eq!(lab.say(), ["show desk-island"], "{is_on}");
+        assert!(!lab.is_up(), "{is_on}: sent, and not drawn");
+        lab.draws();
+        assert!(lab.is_up(), "{is_on}");
+    }
+}
+
 /// So nobody uses the computer behind a film or a game.
 #[test]
 fn over_a_full_screen_the_pill_of_the_control_is_not_up() {

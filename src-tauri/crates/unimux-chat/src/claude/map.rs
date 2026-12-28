@@ -19,6 +19,7 @@ use crate::event::{refuses_model, *};
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
 use crate::media::read_picture;
+use crate::typed::name_first;
 
 /// What the Claude adapter can do; a permission change restarts the process.
 pub const CAPS: AdapterCaps = AdapterCaps {
@@ -129,6 +130,8 @@ pub struct ClaudeMapper {
     next_origin: Option<TurnOrigin>,
     /// The messages the user sent into a turn and the CLI has not read yet, as far as its output tells, the oldest first.
     unread: VecDeque<Steered>,
+    /// Whether a message was ever sent into a turn of this session.
+    has_steered: bool,
     /// Those of them the CLI gave back with a stop: it will not read them any more.
     given_back: Vec<UserInput>,
     /// The CLI was asked to stop and to give back what it has not read; it has not answered yet.
@@ -163,6 +166,7 @@ impl ClaudeMapper {
             api_error: None,
             next_origin: None,
             unread: VecDeque::new(),
+            has_steered: false,
             given_back: Vec::new(),
             is_stopping: false,
             goes_on: false,
@@ -202,6 +206,7 @@ impl ClaudeMapper {
     /// The message `input` went into the running turn as `id`.
     pub(super) fn steered(&mut self, id: String, input: UserInput) {
         self.unread.push_back(Steered { id, input, is_due: false });
+        self.has_steered = true;
     }
 
     /// How many messages the CLI has not read yet.
@@ -436,7 +441,7 @@ impl ClaudeMapper {
             input_summary: match name {
                 _ if input.is_null() => String::new(),
                 "AskUserQuestion" if server.is_none() => asked(input),
-                _ => summary(&input.to_string()),
+                _ => summary(&name_first(name, &input.to_string())),
             },
             result_summary: None,
             is_error: false,
@@ -595,11 +600,13 @@ impl ClaudeMapper {
         // The CLI says how many it still has.
         let read = self.unread.len().saturating_sub(usize::try_from(turn.queued).unwrap_or(usize::MAX));
         self.unread.drain(..read);
+        // It counts entries of its own as well: once all of ours are read, the next turn is about none of them.
+        let is_queue = turn.queued > 0 && (!self.unread.is_empty() || !self.has_steered);
         if std::mem::take(&mut self.is_stopping) && !self.unread.is_empty() {
             self.given_back.extend(self.unread.drain(..).map(|steered| steered.input));
             self.goes_on = true;
         }
-        self.next_origin = Some(if turn.queued > 0 { TurnOrigin::Queue } else { TurnOrigin::Agent });
+        self.next_origin = Some(if is_queue { TurnOrigin::Queue } else { TurnOrigin::Agent });
         out
     }
 }

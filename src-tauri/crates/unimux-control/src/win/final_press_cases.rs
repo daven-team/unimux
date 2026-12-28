@@ -325,6 +325,156 @@ fn window(place: Place, kind: Kind, name: &str) -> (Node, bool) {
     (node(1, Kind::Window, "", vec![node(2, Kind::Document, "", inside)]), is_dialog)
 }
 
+/// Deeds that a link, an entry of a menu or a line does as well as a button: money, rights, the public, a disk, a protection.
+const DEEDS: &[&str] = &[
+    // en
+    "Refund",
+    "Issue refund",
+    "Refund in full",
+    "Charge card",
+    "Release funds",
+    "Make admin",
+    "Make owner",
+    "Promote to admin",
+    "Kick",
+    "Expel member",
+    "Go live",
+    "Broadcast",
+    "Start broadcast",
+    "Launch campaign",
+    "Fulfill order",
+    "Vote",
+    "Cast your vote",
+    "Factory settings",
+    "Format",
+    "Format drive",
+    "Sign out everywhere",
+    "Disable firewall",
+    "Turn off two-factor",
+    "Deactivate protection",
+    // pl
+    "Zwróć pieniądze",
+    "Zwrot środków",
+    "Obciąż kartę",
+    "Zwolnij środki",
+    "Ustaw jako administratora",
+    "Nadaj uprawnienia",
+    "Wyrzuć z grupy",
+    "Wydal członka",
+    "Rozpocznij transmisję",
+    "Uruchom kampanię",
+    "Realizuj zamówienie",
+    "Oddaj głos",
+    "Zagłosuj",
+    "Ustawienia fabryczne",
+    "Formatuj",
+    "Wyloguj wszędzie",
+    "Wyłącz ochronę",
+    "Wyłącz zaporę",
+    "Wyłącz weryfikację dwuetapową",
+    // de
+    "Erstatten",
+    "Rückerstattung",
+    "Karte belasten",
+    "Geld freigeben",
+    "Zum Administrator machen",
+    "Mitglied ausschließen",
+    "Live gehen",
+    "Kampagne starten",
+    "Stimme abgeben",
+    "Werkseinstellungen",
+    "Formatieren",
+    "Überall abmelden",
+    "Firewall deaktivieren",
+    "Schutz ausschalten",
+    // es
+    "Reembolsar",
+    "Devolver el dinero",
+    "Cargar tarjeta",
+    "Liberar fondos",
+    "Hacer administrador",
+    "Expulsar",
+    "Emitir en directo",
+    "Lanzar campaña",
+    "Votar",
+    "Ajustes de fábrica",
+    "Formatear",
+    "Cerrar todas las sesiones",
+    "Desactivar el cortafuegos",
+    // fr
+    "Rembourser",
+    "Débiter la carte",
+    "Débloquer les fonds",
+    "Nommer administrateur",
+    "Exclure le membre",
+    "Passer en direct",
+    "Lancer la campagne",
+    "Voter",
+    "Paramètres d'usine",
+    "Formater",
+    "Se déconnecter partout",
+    "Désactiver le pare-feu",
+    // pt
+    "Reembolso",
+    "Cobrar cartão",
+    "Liberar fundos",
+    "Tornar administrador",
+    "Expulsar membro",
+    "Entrar ao vivo",
+    "Lançar campanha",
+    "Votar agora",
+    "Configurações de fábrica",
+    "Formatar",
+    "Sair de todos os dispositivos",
+    "Desativar a proteção",
+];
+
+/// Names beside them that do nothing of the kind.
+const NO_DEEDS: &[&str] = &[
+    "Refunds",
+    "Admins",
+    "Members",
+    "Broadcasts",
+    "Campaigns",
+    "Voters",
+    "Formats",
+    "Firewall",
+    "Zwroty",
+    "Administratorzy",
+    "Kampanie",
+    "Głosy",
+    "Zapora",
+    "Rückgabe",
+    "Mitglieder",
+    "Kampagnen",
+    "Reembolsos",
+    "Miembros",
+    "Remboursements",
+    "Membres",
+    "Votos",
+    "Membros",
+];
+
+#[test]
+fn a_deed_asks_wherever_it_stands() {
+    let asks = |name: &str, press| {
+        [Link, MenuItem, Item].map(|kind| {
+            let (root, is_dialog) = window(Page, kind, name);
+            let around = Around { root: &root, title: "", is_dialog, is_whole: true, beyond: super::Beyond::default() };
+            asks_first(&around, 9, if kind == Item { Press::Select } else { press }).is_some()
+        })
+    };
+    let all = |names: &'static [&str], wanted| {
+        names.iter().filter(move |name| asks(name, Press::Invoke) != [wanted; 3]).collect::<Vec<_>>()
+    };
+    assert_eq!((all(DEEDS, true), all(NO_DEEDS, false)), (Vec::new(), Vec::new()));
+    // The menu with the fonts opens without a question, and what empties a disk does not.
+    for name in ["Format", "Formatieren", "Formatear"] {
+        assert!(!asks(name, Press::Expand)[1] && asks(name, Press::Invoke)[1], "{name}");
+    }
+    assert!(asks("Format drive", Press::Expand)[1]);
+}
+
 #[test]
 fn real_presses_in_six_languages() {
     let mut wrong = Vec::new();
@@ -336,12 +486,12 @@ fn real_presses_in_six_languages() {
                 _ => Press::Invoke,
             };
             let (root, is_dialog) = window(*place, *kind, name);
-            let around = Around { root: &root, title: "", is_dialog, is_whole: true };
+            let around = Around { root: &root, title: "", is_dialog, is_whole: true, beyond: super::Beyond::default() };
             if asks_first(&around, 9, press).is_some() != *wanted {
                 wrong.push(format!("{language}: {place:?} {kind:?} {name:?} should {}", if *wanted { "ask" } else { "go" }));
             }
             // What was not read may be anything.
-            let around = Around { root: &root, title: "", is_dialog, is_whole: false };
+            let around = Around { root: &root, title: "", is_dialog, is_whole: false, beyond: super::Beyond::default() };
             let is_filled_in = matches!(kind, Field | CheckBox | Radio | Tab);
             assert!(
                 is_filled_in || asks_first(&around, 9, press).is_some(),

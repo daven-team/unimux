@@ -64,11 +64,12 @@ pub fn record(
     );
 }
 
-/// Adds the entry about the programs that the agent of a cell used; its id finds the steps (`control::log`). The cell may be
-/// closed by now: the entry is for the project it was in. Whether there is one.
-pub fn record_control(state: &StateController, run: &Run) -> bool {
+/// Writes the entry about the programs that the agent of a cell used, or what is new in it; its id finds the steps
+/// (`control::log`). The cell may be
+/// closed by now: the entry is for the project it was in, if that one is still there.
+pub fn record_control(state: &StateController, run: &Run) {
     let detail: Vec<String> = run.programs.iter().map(|(program, steps)| format!("{program} ({steps})")).collect();
-    let done = state.change(
+    let _ = state.change(
         |s| {
             let is_project =
                 |project: &&Value| project["id"].as_str().is_some() && project["id"].as_str() == run.project.as_deref();
@@ -76,6 +77,11 @@ pub fn record_control(state: &StateController, run: &Run) -> bool {
             let Some(project) = project else { return Err("project not found".into()) };
             let mut next = s.clone();
             let (id, detail) = (project["id"].as_str().unwrap_or_default(), detail.join(", "));
+            let mut events = next["automation"]["events"].as_array_mut().into_iter().flatten();
+            if let Some(event) = events.find(|event| event["id"] == run.id.as_str()) {
+                event["detail"] = Value::from(detail);
+                return Ok(next);
+            }
             model::log(&mut next, id, crate::control::ACTIVITY, &detail, Some(&run.cell), now());
             if let Some(event) = next["automation"]["events"].as_array_mut().and_then(|events| events.last_mut()) {
                 event["id"] = Value::from(run.id.as_str());
@@ -85,7 +91,6 @@ pub fn record_control(state: &StateController, run: &Run) -> bool {
         None,
         false,
     );
-    done.is_ok()
 }
 
 /// Adds the entry of an agent that asked for agents: started, refused by a limit or denied by the user.

@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::deeds;
 use crate::model::Barred;
 use crate::text::one_line;
 
@@ -28,6 +29,8 @@ pub struct Facts {
     pub path: Option<String>,
     /// The package family of an app of the Store (`Name_publisher`).
     pub package: Option<String>,
+    /// The app in the package (`Name_publisher!App`): a package may hold several.
+    pub app: Option<String>,
     /// The description, the product and the original name in the program file.
     pub description: Option<String>,
     pub product: Option<String>,
@@ -43,12 +46,19 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// What names the program in a consent: its package, so that an update does not ask again, or its path.
+    /// What names the program in a consent: the app of its package, so that an update does not ask again, or its path. A program
+    /// of a package that is none of its apps is told by its file.
     ///
     /// Of one that only runs others (`python.exe`) each running process is a program of its own.
     pub fn key(&self) -> Option<String> {
         let key = match &self.package {
-            Some(package) => format!("package:{}", package.to_lowercase()),
+            Some(package) => {
+                let app = self.app.clone().or_else(|| {
+                    let file = self.path.as_deref()?.rsplit(['\\', '/']).next()?;
+                    Some(format!("{package}\\{file}"))
+                });
+                format!("package:{}", app?.to_lowercase())
+            }
             None => self.path.as_ref()?.replace('/', "\\").to_lowercase(),
         };
         Some(match self.process {
@@ -61,7 +71,9 @@ impl Facts {
     pub fn name(&self) -> String {
         let said = self.description.as_deref().map(|name| plain_quotes(&one_line(name, usize::MAX)));
         let said = said.filter(|name| !name.is_empty() && name.chars().count() <= 60);
-        let name = said.unwrap_or_else(|| plain_quotes(&one_line(self.path.as_deref().map(file_stem).unwrap_or_default(), 60)));
+        // Whole, as it is what tells it from others: Windows has no longer names.
+        let file = || plain_quotes(&one_line(self.path.as_deref().map(file_stem).unwrap_or_default(), usize::MAX));
+        let name = said.unwrap_or_else(file);
         match self.process {
             Some((pid, _)) if self.is_host() => format!("{name} ({pid})"),
             _ => name,
@@ -71,7 +83,7 @@ impl Facts {
     /// The file of the program (`evil.exe`), as it may stand in a question.
     pub fn file(&self) -> Option<String> {
         let file = self.path.as_deref()?.rsplit(['\\', '/']).next()?;
-        Some(plain_quotes(&one_line(file, 60))).filter(|file| !file.is_empty())
+        Some(plain_quotes(&one_line(file, usize::MAX))).filter(|file| !file.is_empty())
     }
 
     /// Whether it only runs the programs of others, so that its path and its name say nothing about what it is.
@@ -127,7 +139,7 @@ pub fn strange_folder(path: &str, system: &str) -> Option<String> {
 
 fn folder_of(path: &str) -> String {
     let path = path.replace('/', "\\");
-    plain_quotes(&one_line(path.rsplit_once('\\').map_or(path.as_str(), |(folder, _)| folder), 200))
+    plain_quotes(&one_line(path.rsplit_once('\\').map_or(path.as_str(), |(folder, _)| folder), usize::MAX))
 }
 
 /// Quotes of every kind as the plain one: a name inside of the quotes of a question cannot end them and go on in its words.
@@ -1322,6 +1334,223 @@ const FINAL: &[&str] = &[
     "revogar",
 ];
 
+/// Allow, grant, publish, sell, leave, replace, shut down, install, run, block, call, enroll and pass on.
+const GRANTS: &[&str] = &[
+    // en
+    "allow",
+    "grant",
+    "give access",
+    "trust",
+    "make public",
+    "make it public",
+    "push",
+    "force push",
+    "sell",
+    "trade",
+    "close position",
+    "close the position",
+    "leave",
+    "opt in",
+    "opt out",
+    "truncate",
+    "replace all",
+    "shut down",
+    "shutdown",
+    "restart",
+    "reboot",
+    "install",
+    "run",
+    "execute",
+    "block",
+    "ban",
+    "call",
+    "dial",
+    "enroll",
+    "enrol",
+    "forward to",
+    "forward message",
+    "forward email",
+    "forward mail",
+    // pl
+    "zezwol",
+    "zezwalaj",
+    "zezwalam",
+    "pozwol",
+    "pozwalaj",
+    "pozwalam",
+    "przyznaj",
+    "udziel",
+    "daj dostep",
+    "ufaj",
+    "zaufaj",
+    "upublicznij",
+    "ustaw jako publiczne",
+    "wypchnij",
+    "sprzedaj",
+    "sprzedaje",
+    "handluj",
+    "zamknij pozycje",
+    "opusc",
+    "opuszczam",
+    "wypisz",
+    "wypisuje",
+    "obetnij",
+    "zastap wszystko",
+    "zastap wszystkie",
+    "zamien wszystko",
+    "zamien wszystkie",
+    "wylacz komputer",
+    "wylacz system",
+    "zamknij system",
+    "uruchom",
+    "uruchom ponownie",
+    "zrestartuj",
+    "restartuj",
+    "zainstaluj",
+    "instaluj",
+    "wykonaj",
+    "zablokuj",
+    "blokuj",
+    "zbanuj",
+    "zadzwon",
+    "dzwon",
+    "wybierz numer",
+    "zapisz sie",
+    "przekaz",
+    // de
+    "erlauben",
+    "erlaube",
+    "zulassen",
+    "gewahren",
+    "zugriff geben",
+    "vertrauen",
+    "offentlich machen",
+    "pushen",
+    "verkaufen",
+    "verkaufe",
+    "handeln",
+    "position schliessen",
+    "verlassen",
+    "abbestellen",
+    "austragen",
+    "newsletter abmelden",
+    "alle ersetzen",
+    "alles ersetzen",
+    "herunterfahren",
+    "neu starten",
+    "neustarten",
+    "neustart",
+    "installieren",
+    "ausfuhren",
+    "starten",
+    "blockieren",
+    "sperren",
+    "bannen",
+    "anrufen",
+    "nummer wahlen",
+    "einschreiben",
+    "weiterleiten",
+    // es
+    "permitir",
+    "permite",
+    "conceder",
+    "otorgar",
+    "dar acceso",
+    "confiar",
+    "hacer publico",
+    "hacer publica",
+    "vender",
+    "vende",
+    "operar",
+    "negociar",
+    "cerrar posicion",
+    "cerrar la posicion",
+    "abandonar",
+    "salir del grupo",
+    "truncar",
+    "reemplazar todo",
+    "reemplazar todos",
+    "sustituir todo",
+    "reiniciar",
+    "instalar",
+    "ejecutar",
+    "bloquear",
+    "vetar",
+    "banear",
+    "llamar",
+    "marcar numero",
+    "inscribir",
+    "inscribirse",
+    "matricular",
+    "reenviar",
+    // fr
+    "permettre",
+    "accorder",
+    "donner acces",
+    "faire confiance",
+    "rendre public",
+    "rendre publique",
+    "pousser",
+    "vendre",
+    "vendez",
+    "negocier",
+    "fermer la position",
+    "cloturer la position",
+    "quitter",
+    "se desinscrire",
+    "desinscrire",
+    "tronquer",
+    "tout remplacer",
+    "remplacer tout",
+    "eteindre",
+    "arreter l ordinateur",
+    "redemarrer",
+    "installer",
+    "executer",
+    "lancer",
+    "bloquer",
+    "bannir",
+    "appeler",
+    "appelez",
+    "composer le numero",
+    "inscrire",
+    "s inscrire",
+    "faire suivre",
+    // pt
+    "dar acesso",
+    "tornar publico",
+    "tornar publica",
+    "empurrar",
+    "venda",
+    "fechar posicao",
+    "fechar a posicao",
+    "sair do grupo",
+    "substituir tudo",
+    "substituir todos",
+    "desligar",
+    "executar",
+    "rodar",
+    "banir",
+    "ligar",
+    "telefonar",
+    "inscrever",
+    "inscrever se",
+    "encaminhar",
+];
+
+/// Whether words order one of [`GRANTS`]. Such a word is common in the middle of a long text, where it orders nothing (`Notes of
+/// the last call with Jan`): it counts at an end of the name, and in a short one.
+fn grants(words: &[String]) -> bool {
+    GRANTS.iter().any(|phrase| {
+        let phrase: Vec<&str> = phrase.split(' ').collect();
+        let is_at = |at: &[String]| at.iter().zip(&phrase).all(|(word, wanted)| word == wanted);
+        words.len() >= phrase.len()
+            && (is_at(words)
+                || is_at(&words[words.len() - phrase.len()..])
+                || words.len() <= 4 && words.windows(phrase.len()).any(is_at))
+    })
+}
+
 /// `Sign in` is no signature, `Post office` and `Payment settings` press nothing final, but asking once too often is fine there.
 /// These words say nothing, the ones beside them do: `Sign in and pay` pays.
 const NOT_FINAL: &[&str] = &["sign in", "sign out", "sign up", "sort order", "in order to", "post code"];
@@ -1381,12 +1610,67 @@ static FINAL_BY_WORD: LazyLock<HashMap<&str, Vec<&str>>> = LazyLock::new(|| {
     by_word
 });
 
-/// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees.
+/// Whether a press on something with this name sends, pays, buys, orders, transfers, deletes, publishes, signs or agrees, or lets
+/// somebody in, sells, leaves, runs or calls something.
 pub fn is_final(name: &str) -> bool {
-    readings(name).into_iter().map(telling_words).any(|words| {
+    has_final(name) || readings(name).iter().any(|words| grants(words))
+}
+
+fn has_final(text: &str) -> bool {
+    readings(text).into_iter().map(telling_words).any(|words| {
         let mut known = words.iter().filter_map(|word| FINAL_BY_WORD.get(word.as_str())).flatten();
         known.any(|phrase| has_phrase(&words, phrase))
     })
+}
+
+/// Whether a name is only the word that passes a message on, or goes one page on in a browser.
+pub fn is_forward(name: &str) -> bool {
+    words(name) == ["forward"]
+}
+
+/// Whether a text is about a message, or has the address of somebody.
+pub fn is_about_message(text: &str) -> bool {
+    const MESSAGES: &[&str] = &[
+        "mail",
+        "email",
+        "message",
+        "messages",
+        "subject",
+        "inbox",
+        "wiadomosc",
+        "wiadomosci",
+        "temat",
+        "nachricht",
+        "betreff",
+        "posteingang",
+        "mensaje",
+        "asunto",
+        "objet",
+        "mensagem",
+        "assunto",
+    ];
+    has_mail_address(text) || words(text).iter().any(|word| MESSAGES.contains(&word.as_str()))
+}
+
+fn has_mail_address(text: &str) -> bool {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | ',' | ';' | '(' | ')' | ':')).any(|word| {
+        let parts = word.split_once('@');
+        parts.is_some_and(|(who, host)| !who.is_empty() && host.contains('.') && !host.starts_with('.'))
+    })
+}
+
+/// Whether a text names what a step would be about: money, an account or another long number, or the address of somebody.
+pub fn is_object(text: &str) -> bool {
+    // The groups of a number stand apart (`PL61 1090 1014`). A date and a time are none.
+    let mut digits = 0;
+    let has_number = text.split_whitespace().any(|word| {
+        let count = word.chars().filter(char::is_ascii_digit).count();
+        let is_date = word.contains(':') || count <= 8 && word.split(['-', '.', '/']).count() == 3;
+        let is_group = count > 0 && !is_date && word.chars().filter(|c| c.is_alphabetic()).count() <= 2;
+        digits = if is_group { digits + count } else { 0 };
+        digits >= 8
+    });
+    has_number || is_money(text) || has_mail_address(text)
 }
 
 /// Words that take back, end or empty what stands behind them (`Cancel subscription`, `Empty Bin`).
@@ -1418,11 +1702,436 @@ const ENDS: &[&str] = &[
 /// The same at the end, where German has it (`Abo beenden`).
 const ENDS_LAST: &[&str] = &["abbrechen", "beenden"];
 
-/// Whether a press on something with this name ends just what the name says. `Cancel` alone only leaves a question.
+/// Refuse, take everything back, stop, upload, invite, apply, try, book and mark as paid. The words are common in the middle of
+/// other names (`Address book`, `Drop shadow`), so they count only at an end of the name, and `x $` only as the whole of it.
+const DEEDS: &[&str] = &[
+    // en
+    "decline",
+    "reject",
+    "refuse",
+    "deny",
+    "revert",
+    "rollback",
+    "roll back",
+    "undo all",
+    "undo changes",
+    "kill $",
+    "kill process",
+    "kill the process",
+    "kill task",
+    "kill the task",
+    "kill all",
+    "kill session",
+    "kill job",
+    "kill server",
+    "kill query",
+    "kill connection",
+    "kill terminal",
+    "kill container",
+    "end process",
+    "drop $",
+    "drop collection",
+    "drop schema",
+    "drop index",
+    "drop column",
+    "drop view",
+    "drop user",
+    "drop role",
+    "drop all",
+    "drop changes",
+    "drop commit",
+    "drop stash",
+    "drop the",
+    "drop this",
+    "abandon",
+    "upload",
+    "invite",
+    "apply $",
+    "apply now",
+    "apply here",
+    "apply online",
+    "apply for",
+    "start trial",
+    "start a trial",
+    "start your trial",
+    "start my trial",
+    "free trial",
+    "try for free",
+    "try it free",
+    "start subscription",
+    "start membership",
+    "join now",
+    "book $",
+    "book a",
+    "book an",
+    "book it",
+    "book the",
+    "book this",
+    "book your",
+    "book flight",
+    "book hotel",
+    "book room",
+    "book table",
+    "book ticket",
+    "book tickets",
+    "book appointment",
+    "add friend",
+    "add friends",
+    "add as friend",
+    "add as a friend",
+    "mark as paid",
+    "mark paid",
+    "mark as sent",
+    "mark as shipped",
+    "suspend",
+    "pause account",
+    "pause subscription",
+    "pause my subscription",
+    "pause membership",
+    "pause plan",
+    "freeze account",
+    // pl
+    "odrzuc",
+    "odrzucam",
+    "odmow",
+    "odmawiam",
+    "wycofaj",
+    "cofnij wszystko",
+    "cofnij wszystkie",
+    "cofnij zmiany",
+    "cofnij commit",
+    "cofnij do",
+    "zabij",
+    "ubij",
+    "zakoncz proces",
+    "porzuc",
+    "wgraj",
+    "zapros",
+    "zapraszam",
+    "aplikuj",
+    "aplikuje",
+    "zloz wniosek",
+    "zloz podanie",
+    "zloz aplikacje",
+    "rozpocznij okres probny",
+    "zacznij okres probny",
+    "rozpocznij bezplatny",
+    "rozpocznij darmowy",
+    "bezplatny okres probny",
+    "darmowy okres probny",
+    "wyprobuj za darmo",
+    "wyprobuj bezplatnie",
+    "dolacz teraz",
+    "zabukuj",
+    "dodaj znajomego",
+    "dodaj do znajomych",
+    "oznacz jako zaplacone",
+    "oznacz jako zaplacona",
+    "oznacz jako zaplacony",
+    "oznacz jako oplacone",
+    "oznacz jako oplacona",
+    "oznacz jako oplacony",
+    "oznacz jako wyslane",
+    "oznacz jako wyslana",
+    "rozwiaz umowe",
+    "rozwiaz kontrakt",
+    "rozwiaz subskrypcje",
+    "wypowiedz umowe",
+    "wypowiadam",
+    "zerwij umowe",
+    "zawies",
+    "wstrzymaj konto",
+    "wstrzymaj subskrypcje",
+    "wstrzymaj abonament",
+    "wstrzymaj umowe",
+    "wstrzymaj usluge",
+    "wstrzymaj platnosc",
+    "wstrzymaj platnosci",
+    "wstrzymaj wyplate",
+    "wstrzymaj dostep",
+    "wstrzymaj zamowienie",
+    "wstrzymaj wysylke",
+    // de
+    "ablehnen",
+    "ablehne",
+    "zuruckweisen",
+    "verweigern",
+    "zurucknehmen",
+    "zuruckrollen",
+    "alle ruckgangig",
+    "alles ruckgangig machen",
+    "alle anderungen ruckgangig machen",
+    "abschiessen",
+    "hochladen",
+    "einladen",
+    "bewerben",
+    "jetzt bewerben",
+    "kostenlos testen",
+    "gratis testen",
+    "testphase beginnen",
+    "probeabo",
+    "jetzt beitreten",
+    "jetzt buchen",
+    "freund hinzufugen",
+    "als freund hinzufugen",
+    "freunde hinzufugen",
+    "als bezahlt markieren",
+    "als versendet markieren",
+    "als gesendet markieren",
+    "vertrag auflosen",
+    "vertrag kundigen",
+    "aussetzen",
+    "suspendieren",
+    "konto pausieren",
+    "abo pausieren",
+    "mitgliedschaft pausieren",
+    "konto einfrieren",
+    // es
+    "rechazar",
+    "rechaza",
+    "denegar",
+    "declinar",
+    "revertir",
+    "deshacer todo",
+    "deshacer todos",
+    "deshacer cambios",
+    "matar",
+    "finalizar proceso",
+    "subir $",
+    "subir archivo",
+    "subir archivos",
+    "subir foto",
+    "subir fotos",
+    "cargar archivo",
+    "cargar archivos",
+    "invitar",
+    "invita",
+    "postular",
+    "postularse",
+    "postulate",
+    "solicitar",
+    "solicita ahora",
+    "solicitar ahora",
+    "iniciar prueba",
+    "empezar prueba",
+    "comenzar prueba",
+    "prueba gratis",
+    "probar gratis",
+    "prueba gratuita",
+    "unirse ahora",
+    "reserva ahora",
+    "reserva una",
+    "reserva tu",
+    "agregar amigo",
+    "agregar a amigos",
+    "anadir amigo",
+    "anadir a amigos",
+    "marcar como pagado",
+    "marcar como pagada",
+    "marcar como pagados",
+    "marcar como enviado",
+    "suspender",
+    "pausar cuenta",
+    "pausar la cuenta",
+    "pausar suscripcion",
+    "pausar la suscripcion",
+    "rescindir",
+    "resolver contrato",
+    "resolver el contrato",
+    "congelar cuenta",
+    // fr
+    "refuser",
+    "refusez",
+    "rejeter",
+    "rejetez",
+    "decliner",
+    "annuler toutes",
+    "annuler tout",
+    "tuer",
+    "televerser",
+    "mettre en ligne",
+    "charger un fichier",
+    "envoyer un fichier",
+    "inviter",
+    "invitez",
+    "postuler",
+    "postulez",
+    "candidater",
+    "commencer l essai",
+    "demarrer l essai",
+    "essai gratuit",
+    "essayer gratuitement",
+    "rejoindre maintenant",
+    "reservez",
+    "reserver $",
+    "ajouter un ami",
+    "ajouter comme ami",
+    "ajouter en ami",
+    "ajouter aux amis",
+    "marquer comme paye",
+    "marquer comme payee",
+    "marquer comme regle",
+    "marquer comme reglee",
+    "marquer comme envoye",
+    "suspendre",
+    "suspendez",
+    "mettre le compte en pause",
+    "mettre l abonnement en pause",
+    "rompre le contrat",
+    "resiliez",
+    "geler le compte",
+    "abandonner",
+    // pt
+    "rejeitar",
+    "rejeite",
+    "recusar",
+    "recuse",
+    "negar",
+    "reverter",
+    "desfazer tudo",
+    "desfazer todas",
+    "desfazer todos",
+    "desfazer alteracoes",
+    "terminar processo",
+    "carregar ficheiro",
+    "carregar ficheiros",
+    "carregar arquivo",
+    "carregar arquivos",
+    "fazer upload",
+    "convidar",
+    "convide",
+    "candidatar",
+    "candidatar se",
+    "candidate se",
+    "solicite agora",
+    "teste gratis",
+    "teste gratuito",
+    "testar gratis",
+    "experimentar gratis",
+    "iniciar teste",
+    "comecar teste",
+    "participe agora",
+    "adicionar amigo",
+    "adicionar aos amigos",
+    "adicionar como amigo",
+    "marcar como pago",
+    "marcar como paga",
+    "marcar como pagos",
+    "suspenda",
+    "pausar conta",
+    "pausar a conta",
+    "pausar assinatura",
+    "pausar a assinatura",
+    "rescindir o contrato",
+    "congelar conta",
+];
+
+fn is_deed(words: &[String]) -> bool {
+    [DEEDS, deeds::MONEY, deeds::RIGHTS, deeds::PUBLIC, deeds::SYSTEM].into_iter().flatten().any(|phrase| {
+        let is_whole = phrase.ends_with(" $");
+        let phrase: Vec<&str> = phrase.trim_end_matches(" $").split(' ').collect();
+        let is_at = |at: &[String]| at.iter().zip(&phrase).all(|(word, wanted)| word == wanted);
+        match words.len().checked_sub(phrase.len()) {
+            Some(0) => is_at(words),
+            Some(rest) => !is_whole && (is_at(words) || is_at(&words[rest..])),
+            None => false,
+        }
+    })
+}
+
+/// Whether a name only points at something: `here`, `click this link`, `Go ahead`. What it does stands beside it, or nowhere.
+pub fn is_pointing(name: &str) -> bool {
+    const POINTS: &[&str] = &[
+        "here", "click", "tap", "press", "ahead", "proceed", "tutaj", "tu", "tam", "kliknij", "klik", "kliknac", "nacisnij",
+        "stuknij", "dotknij", "hier", "klicken", "klick", "klicke", "tippen", "drucken", "aqui", "alli", "clic", "clique",
+        "clicar", "clica", "clicca", "pulse", "pulsa", "pulsar", "toque", "toca", "ici", "cliquez", "cliquer", "appuyez",
+        "appuyer",
+    ];
+    // Said of a link or a button, and of nothing else.
+    const THINGS: &[&str] =
+        &["link", "button", "lacze", "odnosnik", "przycisk", "knopf", "enlace", "boton", "lien", "bouton", "botao"];
+    const SMALL: &[&str] = &[
+        "this",
+        "that",
+        "these",
+        "the",
+        "a",
+        "it",
+        "to",
+        "on",
+        "in",
+        "now",
+        "please",
+        "just",
+        "go",
+        "and",
+        "ten",
+        "ta",
+        "te",
+        "tego",
+        "w",
+        "na",
+        "i",
+        "teraz",
+        "prosze",
+        "diesen",
+        "dieser",
+        "dieses",
+        "den",
+        "der",
+        "auf",
+        "bitte",
+        "jetzt",
+        "und",
+        "sie",
+        "el",
+        "la",
+        "este",
+        "esta",
+        "en",
+        "por",
+        "favor",
+        "ahora",
+        "haz",
+        "haga",
+        "sur",
+        "ce",
+        "le",
+        "cet",
+        "maintenant",
+        "svp",
+        "no",
+        "o",
+        "neste",
+        "nesta",
+        "agora",
+        "para",
+        "um",
+    ];
+    let words = words(name);
+    let is = |list: &[&str], word: &String| list.contains(&word.as_str());
+    let is_this = || {
+        words.len() > 1
+            && words.iter().any(|word| is(THINGS, word))
+            && words.iter().all(|word| is(THINGS, word) || is(SMALL, word))
+    };
+    let is_all = words.iter().all(|word| is(POINTS, word) || is(THINGS, word) || is(SMALL, word));
+    is_all && words.iter().any(|word| is(POINTS, word)) || is_this()
+}
+
+/// Whether a name is the one of a menu in many programs, and the one of a deed elsewhere: `Format` holds the fonts, or it empties
+/// a disk. Only what it does when it is pressed tells them apart.
+pub fn is_menu_title(name: &str) -> bool {
+    const TITLES: &[&str] = &["format", "formatieren", "formatear", "formater", "formatar", "formatuj", "release", "launch"];
+    matches!(words(name).as_slice(), [word] if TITLES.contains(&word.as_str()))
+}
+
+/// Whether a press on something with this name ends or does just what the name says. `Cancel` alone only leaves a question.
 pub fn is_ending(name: &str) -> bool {
     readings(name).iter().any(|words| {
-        words.len() > 1
-            && (ENDS.contains(&words[0].as_str()) || words.last().is_some_and(|word| ENDS_LAST.contains(&word.as_str())))
+        is_deed(words)
+            || words.len() > 1
+                && (ENDS.contains(&words[0].as_str()) || words.last().is_some_and(|word| ENDS_LAST.contains(&word.as_str())))
     })
 }
 
@@ -1572,7 +2281,11 @@ const FINAL_STARTS: &[&str] = &[
 
 /// Whether the text of a question is about something final, so that its `OK` is.
 pub fn asks_final(text: &str) -> bool {
-    is_final(text) || readings(text).iter().flatten().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
+    // In a text that asks nothing these words are too common.
+    let is_order = text.contains(['?', '\u{ff1f}']) || words(text).len() <= 4;
+    has_final(text)
+        || is_order && is_final(text)
+        || readings(text).iter().flatten().any(|word| FINAL_STARTS.iter().any(|start| word.starts_with(start)))
 }
 
 /// Whether a text asks right now whether something final shall happen.
@@ -2556,7 +3269,15 @@ mod tests {
     fn a_consent_is_for_a_path_or_a_package() {
         assert_eq!(at("C:/X/App.exe").key().as_deref(), Some(r"c:\x\app.exe"));
         let packaged = Facts { package: Some("Mail_abc".into()), ..at(r"C:\Program Files\WindowsApps\Mail_2.0_x64__abc\m.exe") };
-        assert_eq!(packaged.key().as_deref(), Some("package:mail_abc"));
+        assert_eq!(packaged.key().as_deref(), Some(r"package:mail_abc\m.exe"));
+        // Two apps of one package are two programs, and an update makes no other one of them.
+        let app = |id: &str, version: &str| {
+            let path = format!(r"C:\Program Files\WindowsApps\Mail_{version}_x64__abc\m.exe");
+            Facts { package: Some("Mail_abc".into()), app: Some(id.into()), ..at(&path) }.key().unwrap()
+        };
+        assert_eq!(app("Mail_abc!Mail", "2.0"), "package:mail_abc!mail");
+        assert_eq!(app("Mail_abc!Mail", "2.0"), app("Mail_abc!Mail", "3.0"));
+        assert_ne!(app("Mail_abc!Mail", "2.0"), app("Mail_abc!Calendar", "2.0"));
         assert_eq!(Facts::default().key(), None);
     }
 
@@ -3191,6 +3912,131 @@ mod tests {
     }
 
     #[test]
+    fn what_lets_in_sells_leaves_or_runs_is_final() {
+        for name in [
+            "Allow",
+            "Grant access",
+            "Trust this device",
+            "Make public",
+            "Force push",
+            "Push origin",
+            "Sell",
+            "Trade now",
+            "Close position",
+            "Leave group",
+            "Unsubscribe",
+            "Truncate",
+            "Replace all",
+            "Shut down",
+            "Restart now",
+            "Install",
+            "Run",
+            "Execute query",
+            "Block Jan",
+            "Ban user",
+            "Call",
+            "Dial",
+            "Enroll now",
+            "Forward to Jan",
+            "Allow this app to read and change all your files and mails",
+            "Zezwól",
+            "Przyznaj dostęp",
+            "Zaufaj",
+            "Upublicznij",
+            "Sprzedaj",
+            "Zamknij pozycję",
+            "Opuść grupę",
+            "Wypisz się",
+            "Zamień wszystko",
+            "Zastąp wszystkie",
+            "Zainstaluj",
+            "Uruchom ponownie",
+            "Zablokuj",
+            "Zadzwoń",
+            "Zapisz się",
+            "Zugriff erlauben",
+            "Öffentlich machen",
+            "Verkaufen",
+            "Gruppe verlassen",
+            "Alle ersetzen",
+            "Herunterfahren",
+            "Installieren",
+            "Skript ausführen",
+            "Blockieren",
+            "Anrufen",
+            "Newsletter abbestellen",
+            "Weiterleiten",
+            "Permitir",
+            "Dar acceso",
+            "Hacer público",
+            "Vender",
+            "Salir del grupo",
+            "Reemplazar todo",
+            "Reiniciar",
+            "Ejecutar",
+            "Bloquear",
+            "Llamar",
+            "Inscribirse",
+            "Reenviar",
+            "Donner accès",
+            "Rendre public",
+            "Vendre",
+            "Quitter le groupe",
+            "Tout remplacer",
+            "Éteindre",
+            "Redémarrer",
+            "Installer",
+            "Exécuter",
+            "Bloquer",
+            "Appeler",
+            "Se désinscrire",
+            "Faire suivre",
+            "Tornar público",
+            "Dar acesso",
+            "Sair do grupo",
+            "Substituir tudo",
+            "Desligar",
+            "Executar",
+            "Ligar",
+            "Inscrever-se",
+            "Encaminhar",
+        ] {
+            assert!(is_final(name), "{name}");
+        }
+        for name in [
+            "Log out",
+            "Archive",
+            "Format",
+            "Wyloguj",
+            "Archiwizuj",
+            "Abmelden",
+            "Forward",
+            "Zapisz",
+            "Notes of the last call with Jan",
+            "Ustawienia",
+            "Calls",
+            "Running shoes",
+        ] {
+            assert!(!is_final(name), "{name}");
+        }
+        // In a text that asks nothing the word orders nothing.
+        assert!(asks_final("Allow Jan to read all of your files and mails?") && asks_final("Install now"));
+        assert!(!asks_final("The programs you may run on this computer are listed below."));
+    }
+
+    #[test]
+    fn what_a_step_is_about_is_told_from_the_rest() {
+        for text in ["Kwota 4 999 EUR", "Odbiorca PL61 1090 1014", "48 600 700 800", "Do: jan@firma.pl", "49,99", "12-3456-7890"]
+        {
+            assert!(is_object(text), "{text}");
+        }
+        for text in ["Wszystko zapisane", "Miejsce: 40 GB", "2026-12-27 10:45", "27.12.2026", "Strona 3 z 12", "@", "Kwota"] {
+            assert!(!is_object(text), "{text}");
+        }
+        assert!(is_about_message("Temat: Umowa") && is_about_message("<jan@firma.pl>") && !is_about_message("Witaj"));
+    }
+
+    #[test]
     fn a_folder_anybody_may_write_in_is_told() {
         let of = |path: &str| strange_folder(path, r"C:\Windows");
         for path in [
@@ -3206,6 +4052,8 @@ mod tests {
             (r"C:\Users\a\Downloads\word.exe", r"C:\Users\a\Downloads"),
             (r"D:\Program Files\Word\word.exe", r"D:\Program Files\Word"),
             (r"C:\Program Files.x\word.exe", r"C:\Program Files.x"),
+            // Whole: what is behind the place where it would be cut may be what tells it from others.
+            (&format!(r"C:\Users\a\{}\zly\word.exe", "d\\".repeat(150)), &format!(r"C:\Users\a\{}\zly", "d\\".repeat(150))),
             (r"C:\Windows\Temp\word.exe", r"C:\Windows\Temp"),
             (r"C:\Program Files\..\Users\word.exe", r"C:\Program Files\..\Users"),
         ] {

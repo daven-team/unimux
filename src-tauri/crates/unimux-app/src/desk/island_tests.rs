@@ -842,7 +842,7 @@ fn an_agent_in_a_program_is_before_everything_and_can_be_stopped() {
     lab.facts.control = Some(uses("Notatnik"));
     lab.follow();
     let view = lab.round(true).unwrap();
-    assert_eq!((view.kind, view.title.as_str(), view.open), (IslandKind::Control, "Claude używa: Notatnik", false));
+    assert_eq!((view.kind, view.title.as_str(), view.open), (IslandKind::Control, "Claude używa: „Notatnik”", false));
     assert_eq!(view.stop, Some(Stop { label: "Zatrzymaj".into(), key: Some("Ctrl+Alt+Esc".into()) }));
     assert!(view.card.is_none(), "no request is answered beside it");
     assert_eq!(lab.act(IslandWord::Stop), Some(Deed::StopControl));
@@ -878,7 +878,7 @@ fn the_question_about_a_program_is_no_card_of_the_island() {
     let mut lab = Lab::new();
     let mut open = ask("t", "a", "x");
     let app =
-        json!({ "titleKey": "{name} chce używać programu {program}", "params": { "name": "Claude", "program": "Notatnik" } });
+        json!({ "titleKey": "{name} chce używać programu „{program}”", "params": { "name": "Claude", "program": "Notatnik" } });
     let mut request = json!(open.request);
     request["app"] = app;
     open.request = serde_json::from_value(request).unwrap();
@@ -989,7 +989,7 @@ fn while_a_program_is_used_the_way_to_stop_it_stands_above_the_chat() {
     assert_eq!(line(Some(begins)), control("Claude chce użyć programu", true));
     assert_eq!(line(None), control("Claude chce użyć programu", true), "between two steps nobody says anything");
     assert_eq!(line(Some(asks("t"))), control("Claude pyta o zgodę", false));
-    assert_eq!(line(Some(uses("Paint"))), control("Claude używa: Paint", true));
+    assert_eq!(line(Some(uses("Paint"))), control("Claude używa: „Paint”", true));
     // Another agent: a click on the line shows its question here.
     assert_eq!(line(Some(asks("u"))), control("Claude pyta o zgodę", false));
     let open = Deed::Open(NoticeTarget::Thread { thread_id: "u".into() });

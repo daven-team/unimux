@@ -62,6 +62,17 @@ export const THEME: ITheme = { ...sshThemeById(DEFAULT_SSH_THEME).colors, backgr
 
 const FONT = '"Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", "Courier New", monospace';
 
+/** How many signs of text the input `d` of the user adds; below zero: what it takes away. A key that clears the line takes all. */
+function ownText(d: string): number {
+  if (d.startsWith('\x1b[200~')) d = d.replace(/\x1b\[20[01]~/g, '');
+  else if (d.startsWith('\x1b[3~')) return -1;
+  else if (d.length > 1 && d.startsWith('\x1b') && !/^\x1b[\x08\x7fd]/.test(d)) return 0;
+  // Esc, Ctrl+C, Ctrl+U, Ctrl+W, Ctrl+K, and Alt with Backspace or D.
+  if (/[\x03\x0b\x15\x17\x1b]/.test(d)) return -Infinity;
+  const taken = d.match(/[\x08\x7f]/g)?.length ?? 0;
+  return [...d.replace(/[\x00-\x20\x7f]/g, '')].length - taken;
+}
+
 interface Entry {
   id: string;
   /** performance.now() of the last key the user typed into this terminal (the prompt queue must not send over it). */
@@ -75,8 +86,10 @@ interface Entry {
   saidGone?: boolean;
   /** 1.3.0: the backend was told that a text without Enter was typed (see CellSignals.draft). */
   draft?: boolean;
-  /** 1.3.0: the user wrote something since the last Enter: that one is a word to the agent. */
-  wrote?: boolean;
+  /** 1.3.0: how many signs of the user's own text stand before the cursor since the last Enter, as far as their keys tell. */
+  wrote?: number;
+  /** 1.3.0: the CLI asked something when they began to type: all of it up to the Enter is the answer, no word to the agent. */
+  isAnswering?: boolean;
   term: Terminal;
   fit: FitAddon;
   webgl: WebglAddon | null;
@@ -791,7 +804,7 @@ class TerminalManager {
         this.inferInput(entry, d);
         // Its line breaks are no Enter.
         const isPaste = d.startsWith('\x1b[200~');
-        if (!this.isPasting) this.ownInput(entry, isPaste || !d.startsWith('\x1b') && /[^\x00-\x20\x7f]/.test(d), !isPaste && d.includes('\r'));
+        if (!this.isPasting) this.ownInput(entry, ownText(d), !isPaste && d.includes('\r'));
         this.userInput(entry, d.includes('\r'), d === '\x1b' || d === '\x03');
         if (isPaste) this.noteDraft(entry, true);
       }
@@ -887,7 +900,7 @@ class TerminalManager {
       if (ev.type === 'keydown' && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(ev.key)) {
         this.inferInput(entry, keySequence(ev));
         const isEnter = ev.code === 'Enter' || ev.code === 'NumpadEnter';
-        this.ownInput(entry, !ctrl && !command && ev.key.length === 1 && ev.key !== ' ', isEnter && !ev.shiftKey);
+        this.ownInput(entry, ownText(ev.key === 'Backspace' ? ctrl || ev.altKey ? '\x17' : '\x7f' : keySequence(ev)), isEnter && !ev.shiftKey);
         this.userInput(entry, isEnter, ev.key === 'Escape' || (ctrl && ev.code === 'KeyC'));
       }
       this.post({ t: 'write', id: entry.id, data: seq });
@@ -911,7 +924,7 @@ class TerminalManager {
       this.isPasting = false;
     }
     // What the user sends themselves is theirs.
-    if (!submit) this.ownInput(e, true, false);
+    if (!submit) this.ownInput(e, ownText(text), false);
     // Separate write so TUIs see Enter after the paste block, not inside it.
     if (submit) setTimeout(() => this.submit(cellId), 60);
     if (opts.focus !== false) e.term.focus();
@@ -922,7 +935,8 @@ class TerminalManager {
     const e = this.entries.get(cellId);
     if (!e) return;
     this.inferInput(e, '\r');
-    e.wrote = false;
+    e.wrote = 0;
+    e.isAnswering = false;
     if (e.agent && !e.remote) window.mc.reportEntered(cellId, false);
     this.userInput(e, true);
     this.post({ t: 'write', id: cellId, data: e.win32 ? '\x1b[13;28;13;1;0;1_\x1b[13;28;13;0;0;1_' : '\r' });
@@ -1791,6 +1805,8 @@ class TerminalManager {
     if (!e) return;
     if (e.held) { e.held.push({ event, info: info ?? undefined }); return; }
     e.unknown = false;
+    // The CLI goes on: what it asked is answered.
+    if (event !== 'notify') e.isAnswering = false;
     this.setStatus(e, () => e.tracker.hook(event, performance.now(), info), event, info);
     // A session began (Claude Code asks for the trust of the folder before that): an Enter answered a question or ran a
     // command, so nothing the user typed is left in the prompt line.
@@ -1892,19 +1908,28 @@ class TerminalManager {
 
   /**
    * The user's own keys. Their Enter after a text is a word to the agent (`cell:entered`): only in a turn that began so may it use
-   * programs of this computer. An Enter alone answers a menu.
+   * programs of this computer. An Enter alone answers a menu, and so does one digit. `text`: see {@link ownText}.
    */
-  private ownInput(e: Entry, wrote: boolean, isEnter: boolean): void {
-    e.wrote ||= wrote;
+  private ownInput(e: Entry, text: number, isEnter: boolean): void {
+    e.isAnswering ||= e.tracker.status === 'waiting' && e.tracker.lastReason === 'attention';
+    e.wrote = Math.max(0, (e.wrote ?? 0) + text);
     if (!isEnter) return;
-    if (e.wrote && e.agent && !e.remote) window.mc.reportEntered(e.id, true);
-    e.wrote = false;
+    const isWord = !e.isAnswering && e.wrote >= (e.tracker.isHooked ? 1 : 2);
+    if (isWord && e.agent && !e.remote) window.mc.reportEntered(e.id, true);
+    e.wrote = 0;
+    e.isAnswering = false;
   }
 
   /** User keystrokes can change the status (answering a prompt), so listeners must hear about it. */
   private userInput(e: Entry, submitted: boolean, interrupt = false): void {
     e.typedAt = performance.now();
     e.typedEnter = submitted;
+    if (interrupt) {
+      e.wrote = 0;
+      e.isAnswering = false;
+      // No CLI says that its turn was broken off, and what the user allowed it ends with the turn.
+      if (e.agent && !e.remote) window.mc.reportInterrupted(e.id);
+    }
     this.noteDraft(e, !submitted);
     this.setStatus(e, () => {
       const now = performance.now();

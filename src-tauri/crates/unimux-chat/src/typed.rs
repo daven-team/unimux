@@ -3,6 +3,7 @@
 //! window that came back is masked, and only the open question about the text has all of it: nobody allows what they cannot read.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::event::{ApprovalRequest, ItemBody, ThreadEvent};
 use crate::redact::{MASK, mask};
-use crate::thread::PersistedEvent;
+use crate::thread::{AppAsk, PersistedEvent};
 
 /// The characters of a typed text that are shown and kept.
 const SHOWN: usize = 200;
@@ -26,26 +27,178 @@ pub fn shown(text: &str) -> String {
     }
 }
 
+/// Stands before the value of a field of a window that may be a code ([`private_out`]): nobody can tell what the field takes. The
+/// agent reads the value, and no chat keeps it.
+pub const MAY_BE_CODE: &str = "(may be a code)";
+/// The bar before each line of such a text.
+pub const CODE_BAR: &str = "|*";
+/// A shorter value is only hidden where it stands.
+const SHORTEST: usize = 3;
+
+/// What a chat keeps of a window as text.
+pub fn kept_screen(screen: &str) -> String {
+    mask(&private_out(screen))
+}
+
+/// A window as text without the values that may be codes. The mark comes before the value, so a cut leaves none.
+fn private_out(screen: &str) -> String {
+    let mark = format!("{MAY_BE_CODE} = \"");
+    let mut values: Vec<&str> = Vec::new();
+    let mut lines = Vec::new();
+    for line in screen.split('\n') {
+        if let Some(at) = line.find(&mark).map(|at| at + mark.len()) {
+            values.push(line[at..].rsplit_once('"').map_or(&line[at..], |(value, _)| value));
+            lines.push(format!("{}{MASK}\"", &line[..at]));
+        } else if let Some((before, value)) = line.split_once(CODE_BAR).filter(|(before, _)| is_start(before)) {
+            values.push(value);
+            lines.push(format!("{before}{CODE_BAR} {MASK}"));
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    let mut values: Vec<&str> = values.into_iter().map(str::trim).filter(|value| value.chars().count() >= SHORTEST).collect();
+    values.sort_unstable_by_key(|value| std::cmp::Reverse(value.len()));
+    // The window may say the same text once more.
+    let screen = values.iter().fold(lines.join("\n"), |screen, value| screen.replace(value, MASK));
+    // And where the window is cut, the beginning of it.
+    let end = screen.trim_end_matches("...").trim_end_matches('\u{2026}');
+    let starts = |value: &str| value.char_indices().map(|(at, _)| at).filter(|at| end.ends_with(&value[..*at])).max();
+    match values.iter().filter_map(|value| starts(value)).max().filter(|length| *length >= SHORTEST) {
+        Some(length) => format!("{}{MASK}", &end[..end.len() - length]),
+        None => screen,
+    }
+}
+
+/// What may stand before the bar of a line: the word of a change (`now: `).
+fn is_start(before: &str) -> bool {
+    matches!(before.trim(), "" | "now:" | "new:" | "gone:")
+}
+
+/// The arguments of a call as a chat shows them, before they are cut: which tool of unimux it is has to stand before what was
+/// given to it, or nobody can tell what a cut call was.
+pub(crate) fn name_first<'a>(name: &str, input: &'a str) -> Cow<'a, str> {
+    if name.strip_prefix("mcp__unimux__").unwrap_or(name) != MORE {
+        return Cow::Borrowed(input);
+    }
+    let Ok(Value::Object(mut fields)) = serde_json::from_str(input) else { return Cow::Borrowed(input) };
+    let Some(tool) = fields.shift_remove("name") else { return Cow::Borrowed(input) };
+    let first = [("name".to_string(), tool)].into_iter().chain(fields).collect();
+    Cow::Owned(Value::Object(first).to_string())
+}
+
 /// A text in a JSON object that may be cut anywhere, with its key.
 fn text_of(key: &str) -> Regex {
     Regex::new(&format!(r#"("{key}"\s*:\s*")((?:[^"\\]|\\.)*\\?)"#)).expect("a valid pattern")
 }
-static TEXT: LazyLock<Regex> = LazyLock::new(|| text_of("text"));
 static SCREEN: LazyLock<Regex> = LazyLock::new(|| text_of("screen"));
-static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""name"\s*:\s*"(\w*)("?)"#).expect("a valid pattern"));
+
+/// A value in a JSON text that is no object and no list: a text without its quotes, or a number or a word as it stands there.
+struct Leaf {
+    /// The keys to it, from the outside. A list has none.
+    keys: Vec<String>,
+    at: Range<usize>,
+    is_text: bool,
+    /// It has its end, and is not cut off with the input.
+    is_whole: bool,
+}
+
+/// The values of a JSON text that may be cut anywhere; `None` for what is none.
+fn leaves(input: &str) -> Option<Vec<Leaf>> {
+    let start = input.trim_start();
+    if !start.starts_with('{') && !start.is_empty() && !cut(start, 0) {
+        return None;
+    }
+    let bytes = input.as_bytes();
+    let mut out = Vec::new();
+    // What is open: an object with its last key, or a list.
+    let mut open: Vec<Option<String>> = Vec::new();
+    let mut is_key = false;
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        let start = at;
+        at += 1;
+        match byte {
+            b' ' | b'\t' | b'\r' | b'\n' => {}
+            b'{' => {
+                open.push(Some(String::new()));
+                is_key = true;
+            }
+            b'[' => {
+                open.push(None);
+                is_key = false;
+            }
+            b'}' | b']' => {
+                open.pop()?;
+                is_key = false;
+            }
+            b',' => is_key = open.last()?.is_some(),
+            b':' => is_key = false,
+            _ if is_key && *byte != b'"' => return cut(input, start).then_some(out),
+            _ => {
+                let is_text = *byte == b'"';
+                let mut is_whole = false;
+                while let Some(next) = bytes.get(at) {
+                    match next {
+                        b'"' if is_text => {
+                            is_whole = true;
+                            break;
+                        }
+                        b'\\' if is_text => at += 1,
+                        b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n' if !is_text => {
+                            is_whole = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    at += 1;
+                }
+                let place = start + usize::from(is_text)..at.min(bytes.len());
+                at += usize::from(is_text);
+                if is_key {
+                    // The value of a key without an end is gone.
+                    *open.last_mut()? = Some(unescaped(&input[place]));
+                } else {
+                    let keys = open.iter().map(|key| key.clone().unwrap_or_default()).collect();
+                    out.push(Leaf { keys, at: place, is_text, is_whole });
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Whether only the dots of a cut stand from here on.
+fn cut(input: &str, at: usize) -> bool {
+    matches!(&input[at..], "..." | "\u{2026}")
+}
 
 /// Whether a call with this input uses a program: a tool of unimux and of no other `server`, which its own name says where the
-/// provider does not. Of a cut one that names no tool nobody can tell, so it counts as one.
+/// provider does not. The name at the top of the input counts, and no other. Of an input without one, or with one that is cut
+/// where it still may become the one, nobody can tell, so it counts.
 fn is_control(server: Option<&str>, name: &str, input: &str) -> bool {
     let of_unimux = name.strip_prefix("mcp__unimux__");
     if server.is_some_and(|server| server != "unimux") || server.is_none() && of_unimux.is_none() && name != MORE {
         return false;
     }
-    let is = |tool: &str| of_unimux.unwrap_or(name) == tool;
-    // Without its end quote it is cut.
-    let names_it = |found: Captures| &found[1] == TOOL || found[2].is_empty() && TOOL.starts_with(&found[1]);
-    let mut names = NAME.captures_iter(input).map(names_it).peekable();
-    is(TOOL) || is(MORE) && (names.peek().is_none() || names.any(|is_it| is_it))
+    let name = of_unimux.unwrap_or(name);
+    if name != MORE {
+        return is_tool(name);
+    }
+    let Some(leaves) = leaves(input) else { return true };
+    let mut names = leaves.iter().filter(|leaf| leaf.keys == ["name"]).peekable();
+    names.peek().is_none()
+        || names.any(|leaf| {
+            let said = &input[leaf.at.clone()];
+            match leaf.is_whole {
+                true => is_tool(&unescaped(said)),
+                false => TOOL.starts_with(said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start()),
+            }
+        })
+}
+
+/// Another spelling of the name is refused (`unimux-mcp/src/computer.rs`), and what the agent wrote with it is no less secret.
+fn is_tool(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case(TOOL)
 }
 
 /// The inside of a JSON text, which may end anywhere, as a text.
@@ -67,9 +220,68 @@ fn escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
+/// What a call says of itself in one word, and with a number or a yes. Every other value may be a text of the user: what is typed,
+/// looked for or waited for, and what a later version or a mistake of the agent calls by another name.
+const WORDS: [&str; 4] = ["action", "name", "program", "direction"];
+const COUNTS: [&str; 11] = ["window", "element", "page", "pages", "x", "y", "width", "height", "seconds", "double", "replace"];
+/// Longer is no word of a call, and no number of a window.
+const LONGEST_WORD: usize = 80;
+
+/// Whether what stands under these keys is kept. Some agents give the arguments as one text, with all that is in it.
+fn is_plain(keys: &[String], is_text: bool, said: &str) -> bool {
+    let key = match keys {
+        [key] => key,
+        [outer, key] if outer == "arguments" && key != "name" => key,
+        _ => return false,
+    };
+    match is_text {
+        true => WORDS.contains(&key.as_str()) && said.chars().count() <= LONGEST_WORD,
+        false => COUNTS.contains(&key.as_str()) && (matches!(said, "true" | "false" | "null") || said.len() <= 5),
+    }
+}
+
+/// Only the dots of a cut: nothing was there.
+fn is_dots(leaf: &Leaf, input: &str) -> bool {
+    !leaf.is_whole && cut(input, leaf.at.start)
+}
+
 fn without_text(input: &str) -> String {
-    TEXT.replace_all(input, |found: &Captures| format!("{}{}", &found[1], if found[2].is_empty() { "" } else { MASK }))
-        .into_owned()
+    // Nobody can tell what is in one that is no JSON.
+    let Some(leaves) = leaves(input) else { return MASK.into() };
+    let mut out = String::with_capacity(input.len());
+    let mut last = 0;
+    let is_kept = |leaf: &Leaf| is_plain(&leaf.keys, leaf.is_text, &input[leaf.at.clone()]) || is_dots(leaf, input);
+    for leaf in leaves.iter().filter(|leaf| !leaf.at.is_empty() && !is_kept(leaf)) {
+        out.push_str(&input[last..leaf.at.start]);
+        out.push_str(&if leaf.is_text { MASK.to_string() } else { json!(MASK).to_string() });
+        last = leaf.at.end;
+    }
+    out.push_str(&input[last..]);
+    out
+}
+
+/// The same for arguments that are not a text yet.
+fn hide_text(value: &mut Value, keys: &mut Vec<String>) {
+    match value {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                keys.push(key.clone());
+                hide_text(value, keys);
+                keys.pop();
+            }
+        }
+        Value::Array(all) => {
+            keys.push(String::new());
+            all.iter_mut().for_each(|value| hide_text(value, keys));
+            keys.pop();
+        }
+        value => {
+            let said = value.as_str().map_or_else(|| value.to_string(), str::to_string);
+            if !is_plain(keys, value.is_string(), &said) {
+                *value = Value::from(MASK);
+            }
+        }
+    }
 }
 
 /// Takes what was typed out of the item of a use of a program.
@@ -84,7 +296,7 @@ pub(crate) fn hide(event: &mut ThreadEvent) {
     // The window shows what was typed. The step comes first and is masked already.
     let is_secret = result.split(r#","screen":""#).next().is_some_and(|step| step.contains(r#""mayBeSecret":true"#));
     let seen = |found: &Captures| {
-        let screen = if is_secret { MASK.into() } else { mask(&unescaped(&found[2])) };
+        let screen = if is_secret { MASK.into() } else { kept_screen(&unescaped(&found[2])) };
         format!("{}{}", &found[1], escaped(&screen))
     };
     *result = SCREEN.replacen(result, 1, seen).into_owned();
@@ -103,9 +315,14 @@ pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
 
 fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     let mut kept = request.clone();
-    if let Some(input) = kept.app.as_mut().filter(|app| app.is_typed).and_then(|app| app.input.as_mut()) {
-        let text = shown(input["text"].as_str()?);
-        input["text"] = json!(text);
+    if let Some(app) = kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret) {
+        if app.may_be_secret {
+            // The finished sentences have the same words. Without their masked form there are none.
+            (kept.summary, kept.details) = app.masked.take().map_or((String::new(), Value::Null), |masked| *masked);
+            **app = masked(app);
+        } else if let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text")) {
+            *text = Value::from(text.as_str().map_or(MASK.into(), shown));
+        }
         return Some(kept);
     }
     // The question of a provider about the call.
@@ -113,10 +330,21 @@ fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     if !is_control(None, kept.details["tool"].as_str()?, &input.to_string()) {
         return None;
     }
-    let at = if input["arguments"].is_object() { "/input/arguments/text" } else { "/input/text" };
-    let text = kept.details.pointer_mut(at)?;
-    *text = Value::from(MASK);
+    hide_text(kept.details.get_mut("input")?, &mut Vec::new());
     Some(kept)
+}
+
+/// A question of unimux without the words of the other program and of the agent: a code is among them, and nobody can tell where.
+pub fn masked(app: &AppAsk) -> AppAsk {
+    let mut app = app.clone();
+    let words = app.notes.iter_mut().chain(&mut app.lines).map(|line| &mut line.params).chain([&mut app.params]);
+    for (_, text) in words.flatten().filter(|(key, _)| !matches!(key.as_str(), "name" | "program")) {
+        *text = MASK.into();
+    }
+    if let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text")) {
+        *text = Value::from(MASK);
+    }
+    app
 }
 
 /// Gives the requests of a page that are still `open` everything back that the log does not have.
@@ -131,12 +359,23 @@ pub(crate) fn restore(events: &mut [PersistedEvent], open: &[ApprovalRequest]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::event::ChatItem;
     use crate::ids::{ItemId, TurnId};
 
     const SECRET: &str = "DB_PASS=Zima2026!";
+
+    /// A call whose arguments come first and are longer than any provider map keeps.
+    pub(crate) fn long_call(tool: &str) -> Value {
+        json!({ "action": "call", "arguments": { "text": "buy milk ".repeat(800) }, "name": tool })
+    }
+
+    /// What a provider map made of [`long_call`] still says which tool it was.
+    pub(crate) fn names_its_tool(body: &ItemBody, tool: &str) {
+        let ItemBody::ToolCall { input_summary, .. } = body else { panic!("{body:?}") };
+        assert!(input_summary.len() < 3000 && input_summary.starts_with(&format!(r#"{{"name":"{tool}""#)), "{input_summary}");
+    }
 
     /// What `hide` makes of the arguments and the answer of a call.
     fn hidden_of(server: Option<&str>, name: &str, input: &str, result: Option<&str>) -> (String, Option<String>) {
@@ -179,6 +418,25 @@ mod tests {
                 assert!(!input.contains("Zi"), "{input}");
             }
         }
+        // Also when the arguments are one text themselves, and whatever is wrong with them.
+        let packed = json!({ "action": "call", "name": "computer", "arguments": args.to_string() }).to_string();
+        let turned = format!(r#"{{"arguments":{},"name":"computer"}}"#, json!(args.to_string()));
+        for whole in [&packed, &turned] {
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let (input, _) = hidden("unimux_more", &format!("{}...", &whole[..end]), None);
+                assert!(!input.contains("Zi"), "{input}");
+            }
+        }
+        for odd in [
+            format!(r#"{{"action":"call","name":"computer","arguments":{{text:"{SECRET}"}}}}"#),
+            format!(r#"{{"name":"computer","arguments":{{"text":["{SECRET}"]}}}}"#),
+            format!(r#"{{"name":"computer","arguments":{{"text":{{"a":"{SECRET}"}}}}}}"#),
+            r#"{"name":"computer","arguments":{"text":493817}}"#.into(),
+            format!("text={SECRET}"),
+        ] {
+            let (input, _) = hidden("unimux_more", &odd, None);
+            assert!(!input.contains("Zima") && !input.contains("493817"), "{input}");
+        }
         // Another tool behind the same name keeps what it was called with.
         let note = json!({ "action": "call", "name": "notes", "arguments": { "text": "buy milk" } }).to_string();
         assert_eq!(hidden("unimux_more", &note, None).0, note);
@@ -190,6 +448,163 @@ mod tests {
         let theirs = args.to_string();
         for (server, name) in [(Some("desk"), "computer"), (None, "computer"), (None, "mcp__desk__computer")] {
             assert_eq!(hidden_of(server, name, &theirs, None).0, theirs, "{server:?} {name}");
+        }
+    }
+
+    /// What the agent looks for or waits for is a code as well, and so may be what a later version calls by another name.
+    #[test]
+    fn a_call_keeps_only_what_can_be_no_text_of_the_user() {
+        use crate::event::ApprovalKind;
+        let calls = [
+            json!({ "action": "look", "program": "Bank", "find": "493817" }),
+            json!({ "action": "wait", "window": 1, "text": "493817", "seconds": 5 }),
+            json!({ "action": "look", "window": 1, "page": 2, "later": "493817" }),
+            json!({ "action": "look", "window": 493_817, "find": { "a": ["493817"] } }),
+            json!({ "action": ["493817"], "direction": { "program": "493817" }, "name": "493817" }),
+        ];
+        for args in calls {
+            let call = json!({ "action": "call", "name": "computer", "arguments": args });
+            let whole = call.to_string();
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let (input, _) = hidden("unimux_more", &format!("{}...", &whole[..end]), None);
+                assert!(!input.contains("4938"), "{input}");
+            }
+            let input = hidden("unimux_more", &whole, None).0;
+            assert!(input.starts_with(r#"{"action":"call","name":"computer","arguments":{"action":"#), "{input}");
+            for key in ["program", "window", "page", "seconds"] {
+                if args["window"] != 493_817 && args.get(key).is_some() {
+                    assert!(input.contains(&format!("\"{key}\":{}", args[key])), "{key}: {input}");
+                }
+            }
+            // Alone, as a provider that lists the tool calls it, and in the question of a provider.
+            assert!(!hidden("computer", &args.to_string(), None).0.contains(r#""later":"4938"#));
+            let request = ApprovalRequest {
+                request_id: crate::ids::RequestId("r".into()),
+                kind: ApprovalKind::Tool,
+                summary: "unimux_more".into(),
+                details: json!({ "tool": "mcp__unimux__unimux_more", "input": call }),
+                options: Vec::new(),
+                questions: None,
+                app: None,
+            };
+            let log = serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+            assert!(!log.contains("4938") && log.contains("computer"), "{log}");
+        }
+    }
+
+    /// Whatever unimux runs, and whatever it refuses for its spelling, keeps no text (`test/fixtures/control-calls.json`).
+    #[test]
+    fn no_spelling_of_the_name_keeps_the_text() {
+        let list = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/control-calls.json");
+        let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(list).unwrap()).unwrap();
+        for one in list {
+            let mut input = one["input"].clone();
+            input["arguments"]["text"] = json!(SECRET);
+            let (kept, _) = hidden("unimux_more", &input.to_string(), None);
+            assert!(!kept.contains("Zima") && kept.contains("***"), "{}: {kept}", one["about"]);
+        }
+    }
+
+    /// The name of the tool stands at the top. The one of a note is only the name of a note.
+    #[test]
+    fn a_name_in_the_arguments_is_no_tool() {
+        for title in ["[CI] nightly", "\u{1f4ca} Raport", "co rano sprawdzamy", "computer setup", "computer", "", "com"] {
+            let args = json!({ "name": title, "text": "buy milk" });
+            let whole = json!({ "action": "call", "name": "notes", "arguments": args }).to_string();
+            assert_eq!(hidden("unimux_more", &whole, None).0, whole);
+            // Also cut anywhere behind the name of the tool.
+            let start = whole.find(r#""notes""#).unwrap() + 7;
+            for end in (start..whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let cut = format!("{}...", &whole[..end]);
+                assert_eq!(hidden("unimux_more", &cut, None).0, cut);
+            }
+            let other = format!(r#"{{"action":"call","arguments":{args},"name":"notes"}}"#);
+            assert_eq!(hidden("unimux_more", &other, None).0, other);
+        }
+    }
+
+    /// The question as unimux makes it: its finished sentences have the words once more.
+    #[test]
+    fn a_question_with_a_code_is_kept_without_its_words() {
+        use crate::approvals::app_request;
+        use crate::thread::{AppAsk, AppAskLine};
+        let line =
+            |key: &str, text: &str| AppAskLine { key: key.into(), params: [("text".to_string(), text.to_string())].into() };
+        let params = |all: &[(&str, &str)]| all.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect();
+        let app = AppAsk {
+            title_key: "{name} presses {button} in {program}, {entry}".into(),
+            params: params(&[("name", "Claude"), ("button", "Copy 493817"), ("program", "Bank"), ("entry", "493817")]),
+            lines: vec![line("Row {text}", "493 817")],
+            notes: vec![line("Beside {text}", "Kod: 493817")],
+            input: Some(json!({ "text": "493817" })),
+            is_typed: true,
+            may_be_secret: true,
+            ..AppAsk::default()
+        };
+        let request = |app: &AppAsk| {
+            app_request(app.clone(), |key, params| {
+                params.iter().fold(key.to_string(), |text, (name, value)| text.replace(&format!("{{{name}}}"), value))
+            })
+        };
+        let log = |request: ApprovalRequest| serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+        for app in [app.clone(), AppAsk { is_typed: false, input: None, ..app.clone() }] {
+            let whole = request(&app);
+            assert_eq!(whole.summary, "Claude presses Copy 493817 in Bank, 493817; Row 493 817");
+            assert_eq!(whole.details["input"][0], "Beside Kod: 493817");
+            // The lists of chats and the notifications have the same sentence.
+            let asked = crate::said::of_request(&whole, &[], str::to_string).unwrap();
+            assert!(!asked.text.contains("817") && asked.text.contains("Claude presses *** in Bank"), "{}", asked.text);
+            let kept = log(whole);
+            assert!(!kept.contains("817") && kept.contains("Claude presses *** in Bank"), "{kept}");
+        }
+        // One whose masked form is not there has no sentence at all.
+        let mut bare = request(&app);
+        bare.app.as_mut().unwrap().masked = None;
+        assert!(!log(bare).contains("817"));
+        assert!(log(request(&AppAsk { may_be_secret: false, ..app })).contains("Kod: 493817"));
+    }
+
+    /// The name of the tool may stand behind arguments that are cut: the texts of a note stay, and a typed one never does.
+    #[test]
+    fn which_tool_it_was_is_told_before_the_cut() {
+        let text = "buy milk ".repeat(100);
+        for name in ["unimux_more", "mcp__unimux__unimux_more"] {
+            for tool in ["notes", "grids", "computer"] {
+                let whole = json!({ "action": "call", "arguments": { "text": text }, "name": tool }).to_string();
+                let cut: String = name_first(name, &whole).chars().take(500).collect();
+                let input = hidden(name, &format!("{cut}..."), None).0;
+                assert!(input.starts_with(&format!(r#"{{"name":"{tool}","action":"call""#)), "{input}");
+                assert_eq!(input.contains("buy milk"), tool != "computer", "{input}");
+            }
+        }
+        for other in [r#"{"text":"a","name":"b"}"#, "no json"] {
+            assert_eq!(name_first("notes", other), other);
+            assert_eq!(name_first("unimux_more", "no json"), "no json");
+        }
+    }
+
+    /// Nobody can tell what a field without a name takes. The mark stands before its value.
+    #[test]
+    fn a_value_that_may_be_a_code_is_in_no_chat() {
+        let screen = [
+            "The window:",
+            r#"[4] field (may be a code) = "493817""#,
+            r#"now: [5] field "x" (may be a code) = "a "b" 77411" (cut, 90 characters)"#,
+            "[6] document (may be a code)",
+            " |* 5521",
+            "now: |* 6632",
+            " | plain",
+            "\"Sent to 493817\"",
+            r#"[7] field "Miasto" = "Gdynia""#,
+        ];
+        let whole = json!({ "step": { "kind": "looked" }, "screen": screen.join("\n") }).to_string();
+        let call = r#"{"action":"call","name":"computer"}"#;
+        for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+            let result = hidden("unimux_more", call, Some(&whole[..end])).1.unwrap();
+            for code in ["4938", "7741", "552", "663"] {
+                assert!(!result.contains(code), "{result}");
+            }
+            assert!(end < whole.len() || result.contains("plain") && result.contains("Gdynia") && result.contains("Sent to ***"));
         }
     }
 

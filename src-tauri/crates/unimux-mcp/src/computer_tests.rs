@@ -131,6 +131,21 @@ async fn it_is_found_explained_and_called_behind_the_discovery_tool() {
     assert_eq!(lab.app.runs().len(), 2);
 }
 
+/// What runs here a chat has to know as a use of a program, or it would keep what was typed: `unimux-chat/src/typed.rs` and
+/// `src/shared/control.ts` read the same list.
+#[tokio::test]
+async fn only_the_one_spelling_runs() {
+    let list = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/control-calls.json");
+    let list: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(list).unwrap()).unwrap();
+    assert!(list.len() > 5);
+    for one in list {
+        let lab = lab();
+        let done = call(&lab.with, MORE_TOOL, one["input"].clone()).await;
+        let has_run = !lab.app.runs().is_empty();
+        assert_eq!((has_run, done.is_ok()), (one["runs"] == true, one["runs"] == true), "{}: {done:?}", one["about"]);
+    }
+}
+
 /// The questions are the control's own: the registry asks nothing in its name, with whatever settings, and the pause ends it all.
 #[tokio::test]
 async fn the_pause_refuses_it_and_no_setting_speaks_for_the_user() {
@@ -183,6 +198,25 @@ async fn nothing_goes_on_after_the_call_was_cancelled() {
     assert!(lab.app.lates().is_empty());
     call(&lab.with, COMPUTER_GROUP, click).await.unwrap();
     assert_eq!(done.load(SeqCst), 1);
+}
+
+/// A use of a program tells what it had done when its call is cancelled, every time.
+#[tokio::test]
+async fn a_cancelled_call_hears_of_it_before_it_goes() {
+    let lab = lab();
+    lab.app.delay(Duration::from_secs(60));
+    for count in 1..=40 {
+        let ctx = plain_ctx("plain", false);
+        let cancel = ctx.cancel.clone();
+        let click = json!({ "action": "click", "window": 1, "element": 2 });
+        let running = tokio::spawn(lab.with.clone().call(COMPUTER_GROUP.into(), Some(click), ctx));
+        while lab.app.runs().len() < count {
+            tokio::task::yield_now().await;
+        }
+        cancel.cancel();
+        assert_eq!(running.await.unwrap(), Err(CallError::Aborted));
+        assert_eq!(lab.app.cancelled(), count);
+    }
 }
 
 /// The chat of another agent would not show that a program was used: there it is not offered, and not done.

@@ -9,16 +9,20 @@
 
 pub mod control;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod deeds;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod harmless;
 pub mod helper;
+pub mod kept;
 pub mod model;
 pub mod policy;
 pub mod session;
 pub mod text;
+pub mod typed;
 #[cfg(windows)]
 mod win;
 
 pub use control::{Ask, Control, ControlOptions, Question, Said};
 pub use helper::{HELPER_FLAG, Scope, helper_arg, run_helper};
-pub use model::{About, Action, Actor, Area, ControlError, Direction, Outcome, Picture, Step, StepKind, Target, Why};
+pub use model::{About, Action, Actor, Area, ControlError, Direction, Lost, Outcome, Picture, Step, StepKind, Target, Why};
 pub use session::{ControlState, Ended, Phase, Ticket};

@@ -15,6 +15,8 @@ pub struct Turn {
     pub origin: TurnOrigin,
     /// The user began it, or said something into it.
     pub is_users: bool,
+    /// Never the one of another turn of the same chat.
+    pub number: u64,
 }
 
 /// What the CLI of a cell says about its turns.
@@ -36,6 +38,15 @@ struct Cell {
     entered: Option<(Instant, u64)>,
     /// The turn that runs, and whether it is the user's; without a word of the CLI the last one that began.
     turn: Option<bool>,
+    /// Another one after every beginning and every end.
+    number: u64,
+}
+
+impl Cell {
+    fn turns_to(&mut self, turn: Option<bool>) {
+        self.number += 1;
+        self.turn = turn;
+    }
 }
 
 /// The cells, by what the keyboard and their CLIs say. `Some` of a method: a turn of the user begins, or they say something into
@@ -49,15 +60,25 @@ impl Cells {
         self.0.get(cell)?.turn
     }
 
-    /// The user wrote something and pressed Enter in the terminal. `nos`: [`unimux_control::Control::nos`] right then.
+    /// What tells the turn that runs, or the rest since the last one, from every other one of this cell.
+    pub fn number(&self, cell: &str) -> u64 {
+        self.0.get(cell).map_or(0, |cell| cell.number)
+    }
+
+    /// The user wrote something and pressed Enter in the terminal. `nos`: [`unimux_control::Control::nos`] right then. That the
+    /// agent got it only its CLI can tell: where it tells its prompts the Enter alone is nothing, and where it tells its ends
+    /// it is nothing before that one. It may have been the answer to a question of the CLI.
     pub fn entered(&mut self, cell: &str, nos: u64, now: Instant) -> Option<u64> {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.entered = Some((now, nos));
-        if cell.tells != Tells::All {
-            cell.turn = Some(true);
+        let is_told = cell.tells == Tells::All || cell.tells == Tells::End && cell.turn.is_some();
+        if is_told {
+            return None;
         }
-        // Into their own turn: they say something to it.
-        (cell.turn == Some(true)).then_some(nos)
+        if cell.turn != Some(true) {
+            cell.turns_to(Some(true));
+        }
+        Some(nos)
     }
 
     /// unimux wrote something into the terminal and sent it: a queue, a team, a routine, a snippet.
@@ -65,16 +86,16 @@ impl Cells {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.entered = None;
         if cell.tells != Tells::All {
-            cell.turn = Some(false);
+            cell.turns_to(Some(false));
         }
     }
 
-    /// The CLI has a prompt.
+    /// The CLI has a prompt. One that comes while a turn runs begins another one: nobody tells that a turn was broken off.
     pub fn prompted(&mut self, cell: &str, now: Instant) -> Option<u64> {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = Tells::All;
         let entered = cell.entered.take().filter(|(at, _)| now.saturating_duration_since(*at) <= PROMPT_AFTER);
-        cell.turn = Some(entered.is_some());
+        cell.turns_to(Some(entered.is_some()));
         entered.map(|(_, nos)| nos)
     }
 
@@ -84,11 +105,26 @@ impl Cells {
         cell.tells = if all { Tells::All } else { cell.tells.max(Tells::End) };
         // What the user wrote meanwhile goes out now.
         cell.entered = cell.entered.filter(|_| all).map(|(_, nos)| (now, nos));
-        cell.turn = None;
+        cell.turns_to(None);
+    }
+
+    /// The user pressed what breaks a turn off (Esc, Ctrl+C); no CLI says so. False when there was nothing to break off.
+    pub fn broken_off(&mut self, cell: &str) -> bool {
+        let Some(cell) = self.0.get_mut(cell).filter(|cell| cell.turn.is_some() || cell.entered.is_some()) else { return false };
+        cell.entered = None;
+        cell.turns_to(None);
+        true
     }
 
     /// The CLI or the cell is gone: the next one says for itself what it tells.
     pub fn gone(&mut self, cell: &str) {
+        if let Some(cell) = self.0.get_mut(cell) {
+            *cell = Cell { number: cell.number + 1, ..Cell::default() };
+        }
+    }
+
+    /// The cell is closed for good.
+    pub fn forget(&mut self, cell: &str) {
         self.0.remove(cell);
     }
 }
@@ -127,12 +163,41 @@ mod tests {
         let (mut cells, now) = (Cells::default(), Instant::now());
         cells.entered("a", 0, now);
         cells.prompted("a", now);
-        assert_eq!(cells.entered("a", 1, now), Some(1), "into their own turn");
+        assert_eq!(cells.entered("a", 1, now), None, "it may have been a menu: the prompt says that the agent got it");
         cells.ended("a", true, now + LATER);
         assert_eq!(cells.prompted("a", now + LATER), Some(1), "as it was when they wrote it");
         // Not into one of somebody else, before the CLI has it.
         cells.prompted("a", now + LATER);
         assert_eq!(cells.entered("a", 1, now + LATER), None);
+    }
+
+    #[test]
+    fn every_turn_of_a_cell_has_a_number_of_its_own() {
+        let (mut cells, now) = (Cells::default(), Instant::now());
+        let mut seen = std::collections::HashSet::from([cells.number("a")]);
+        cells.entered("a", 0, now);
+        cells.prompted("a", now);
+        assert!(seen.insert(cells.number("a")));
+        // Broken off with Esc, which Claude Code does not tell, so the next prompt says it.
+        cells.entered("a", 0, now);
+        assert!(!seen.insert(cells.number("a")), "still the same one");
+        cells.prompted("a", now);
+        assert!(seen.insert(cells.number("a")));
+        assert!(cells.broken_off("a") && cells.turn("a").is_none() && !cells.broken_off("a"));
+        assert!(seen.insert(cells.number("a")));
+        cells.prompted("a", now);
+        cells.gone("a");
+        assert!(seen.insert(cells.number("a")));
+        cells.entered("a", 0, now);
+        assert!(cells.turn("a") == Some(true) && seen.insert(cells.number("a")));
+        cells.delivered("a");
+        assert!(seen.insert(cells.number("a")));
+        // What was sent right before is broken off as well.
+        cells.prompted("b", now);
+        cells.ended("b", true, now);
+        cells.entered("b", 0, now);
+        assert!(cells.broken_off("b"));
+        assert_eq!(cells.prompted("b", now), None);
     }
 
     #[test]
@@ -146,6 +211,12 @@ mod tests {
         cells.ended("a", false, now);
         assert_eq!(cells.turn("a"), None, "Codex says that it is over");
         assert_eq!(cells.entered("a", 0, now), Some(0));
+        assert_eq!(cells.entered("a", 1, now), None, "its turn runs: this may have been a menu");
+        assert!(cells.broken_off("a"));
+        assert_eq!(cells.entered("a", 1, now), Some(1));
+        cells.ended("a", false, now);
+        cells.delivered("a");
+        assert_eq!((cells.entered("a", 1, now), cells.turn("a")), (None, Some(false)), "it stays the turn of unimux");
         cells.gone("a");
         assert_eq!(cells.turn("a"), None);
     }

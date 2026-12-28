@@ -187,6 +187,8 @@ pub struct ConfirmText {
     pub input: Value,
     /// The `text` of `input` would be typed into a program: a chat shows all of it in the question and keeps it masked and cut.
     pub is_typed: bool,
+    /// A code may stand in the question: it is shown, and nothing of its words is written down.
+    pub may_be_secret: bool,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -224,6 +226,7 @@ impl ConfirmText {
             prompt: None,
             input: Value::Null,
             is_typed: false,
+            may_be_secret: false,
             pinned: Value::Null,
             asked_by_run: false,
             about: None,
@@ -806,7 +809,8 @@ impl AppTools {
     }
 
     /// Waits for an answer: progress while the client asked for it, the client's cancellation ends the wait (a change keeps
-    /// running, its outcome then goes to [`AppActions::late`]).
+    /// running, its outcome then goes to [`AppActions::late`]). What ends with the call hears of it first, so that it can still
+    /// tell what it had done.
     async fn wait(&self, answer: Answer, ctx: &CallCtx) -> Result<Value, OpError> {
         let started = Instant::now();
         let every = ctx.progress_every.max(Duration::from_millis(1));
@@ -814,6 +818,7 @@ impl AppTools {
         tokio::pin!(answer);
         loop {
             tokio::select! {
+                biased;
                 r = &mut answer => return r,
                 _ = ctx.cancel.cancelled() => return Err(OpError::Aborted),
                 _ = tick.tick() => {

@@ -48,11 +48,24 @@ impl Scope {
 
 /// The last numbers given to windows and elements. They go on from one helper to the next: a number the agent got from an
 /// earlier one means nothing any more, and never something else.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Numbers {
     pub window: u32,
     pub element: u32,
+    /// The fields that may hold a code an agent typed, by what Windows calls them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codes: Vec<Vec<i32>>,
+}
+
+impl Numbers {
+    /// With what a later answer says.
+    fn follow(&mut self, given: Self) {
+        self.window = self.window.max(given.window);
+        self.element = self.element.max(given.element);
+        let new: Vec<_> = given.codes.into_iter().filter(|code| !self.codes.contains(code)).collect();
+        self.codes.extend(new);
+    }
 }
 
 /// The first line the helper gets.
@@ -78,9 +91,17 @@ pub struct Found {
     pub file: Option<String>,
     /// Its folder, when programs are not installed there for everybody.
     pub folder: Option<String>,
-    /// What tells it from others of the same name: the entry of the Start menu, or the title of its window for a program that
-    /// only runs others.
+    /// The entry of the Start menu, when it has another name than the program.
     pub detail: Option<String>,
+    /// The title of its window, for a program that only runs others.
+    #[serde(default)]
+    pub window: Option<String>,
+    /// What would tell it from others is not whole here, so nobody agrees to it.
+    #[serde(default)]
+    pub is_cut: bool,
+    /// The entry of the Start menu does more than to start the program: what the user is asked about it every time.
+    #[serde(default)]
+    pub starts: Option<Box<Asked>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +120,9 @@ pub enum Request {
         /// What the user agreed to ([`Asked::digest`]).
         agreed: Option<String>,
         color: Option<u32>,
+        /// Texts that a picture must not show.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        typed: Vec<String>,
     },
     /// The control is over: the frame goes.
     Rest,
@@ -237,9 +261,7 @@ impl Link {
                 let Ok(Outgoing::Answer { id, answer, numbers: given }) = serde_json::from_str(&line) else { continue };
                 {
                     // Before the answer goes on: whoever reads it may need the next helper.
-                    let mut last = numbers.lock();
-                    last.window = last.window.max(given.window);
-                    last.element = last.element.max(given.element);
+                    numbers.lock().follow(given);
                 }
                 if let Some(answer_to) = answers.lock().remove(&id) {
                     let _ = answer_to.send(answer);
@@ -317,12 +339,23 @@ mod tests {
     }
 
     #[test]
+    fn the_next_helper_knows_what_the_last_one_gave() {
+        let of =
+            |window, element, codes: &[i32]| Numbers { window, element, codes: codes.iter().map(|code| vec![*code]).collect() };
+        let mut numbers = of(2, 7, &[1]);
+        numbers.follow(of(1, 9, &[1, 2]));
+        numbers.follow(of(0, 0, &[]));
+        assert_eq!(numbers, of(2, 9, &[1, 2]));
+    }
+
+    #[test]
     fn messages_survive_the_way() {
         let act = Request::Act {
             act: Action::Type { window: 1, element: 2, text: "zażółć\n\"x\"".into(), replace: true },
             key: "k".into(),
             agreed: None,
             color: Some(1),
+            typed: vec!["493817".into()],
         };
         let line = serde_json::to_string(&Incoming::Ask { id: 7, request: act.clone() }).unwrap();
         assert!(!line.contains('\n'));
@@ -338,7 +371,11 @@ mod tests {
             row: None,
             why: crate::model::Why::Text("Wysłać bez tematu?".into()),
             typed: None,
+            lost: None,
+            turns_on: None,
             is_cut: false,
+            is_unsure: true,
+            may_be_secret: false,
         };
         let asked = Asked { button: "Wyślij".into(), about, asks: Asks::Press, digest: "0a".into() };
         let done = Reply::Final(Box::new(asked));

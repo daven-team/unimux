@@ -1,6 +1,7 @@
 // The logic of the tab "Zadania" (AutomationPanel.tsx): the tasks in their order, who leads, the messages per agent, why a task
 // does not move, and the texts the quick actions copy. Pure functions over the persisted automation state, tested in Node.
 import type { ChatThread } from './chat';
+import { CONTROL_ACTION } from './control';
 import type { AppState, MarkKind } from './stateMarks';
 import { stateOfWait, waitState, type WaitMark } from './waiting';
 import { isClosedTask, type AgentMessage, type AgentRuntimeStatus, type AgentTask, type AutomationEvent, type TaskResult, type TaskStatus } from './automation';
@@ -79,10 +80,16 @@ export function threadMessages(messages: readonly AgentMessage[], cellId: string
   return (cellId ? messages.filter((m) => messageConcerns(m, cellId)) : [...messages]).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Activity of the project, newest first; only what has a word (`isTold`). */
+/**
+ * Activity of the project, newest first; only what has a word (`isTold`). Whatever the limit, an entry about a use of a program is
+ * in it: its steps and pictures are on the disk for as long as it is there, and there is no other way to them.
+ */
 export function activityOf(events: readonly AutomationEvent[], projectId: string, limit = 100, isTold: (action: string) => boolean = () => true): AutomationEvent[] {
   const out: AutomationEvent[] = [];
-  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) if (events[i].projectId === projectId && isTold(events[i].action)) out.push(events[i]);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { projectId: of, action } = events[i];
+    if (of === projectId && isTold(action) && (out.length < limit || action === CONTROL_ACTION)) out.push(events[i]);
+  }
   return out;
 }
 

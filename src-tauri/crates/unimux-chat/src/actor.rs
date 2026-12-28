@@ -1087,9 +1087,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SendQueued { id, before, reply } => {
-                self.note_before(before);
-                // Whoever queued it, the user sends it now.
-                self.alone.remove(&id);
+                self.sent_by_user(&id, before);
                 self.on_send_queued(&id, false, reply).await;
             }
             Cmd::Withdraw { start, reply } => {
@@ -1323,8 +1321,7 @@ impl Actor {
                 let _ = reply.send(Ok(()));
             }
             Cmd::SendQueued { id, before, reply } => {
-                self.alone.remove(&id);
-                self.note_before(before);
+                self.sent_by_user(&id, before);
                 self.shared.forget_missed(&self.thread);
                 self.resume_queue();
                 // One for others needs no session, only a thread that is back.
@@ -1414,7 +1411,7 @@ impl Actor {
                 if self.way_to_others(&id).is_none()
                     && !self.queue.iter().any(|m| m.id == id && self.cannot_see(&m.attachments)) =>
             {
-                self.note_before(before);
+                self.sent_by_user(&id, before);
                 self.edited.take_if(|edit| edit.id == id);
                 if self.move_to_front(&id) {
                     self.shared.touch(&self.thread);
@@ -2054,6 +2051,12 @@ impl Actor {
         if self.before.is_none() {
             self.before = before;
         }
+    }
+
+    /// The user sends a waiting message now, so its turn is theirs, whoever queued it.
+    fn sent_by_user(&mut self, id: &str, before: Option<Before>) {
+        self.alone.remove(id);
+        self.note_before(before);
     }
 
     /// Starts the next queued message when no turn runs; whether one was taken. None while unimux quits: the turn would be
@@ -3663,7 +3666,12 @@ impl Actor {
                 // The actor opens turns itself; a turn the provider starts on its own is opened here.
                 if self.turn.is_none() && self.phase == Phase::Live {
                     // The provider says that messages waited, and not whose.
-                    if origin == TurnOrigin::Queue && self.joined_by_user != Some(true) {
+                    let is_users = self.joined_by_user == Some(true);
+                    // Once for each message: with none left, what comes next is no word of the user.
+                    if self.adapter.as_ref().is_none_or(|adapter| adapter.unsent() == 0) {
+                        self.joined_by_user = None;
+                    }
+                    if origin == TurnOrigin::Queue && !is_users {
                         self.shared.notify(|observer| observer.begins_alone(&self.thread));
                     }
                     self.begin_turn(origin);

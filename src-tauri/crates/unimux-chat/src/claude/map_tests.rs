@@ -77,7 +77,11 @@ fn a_turn_after_a_result_is_announced_with_its_origin() {
     let init = json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "a" });
     let mut m = mapper();
     feed(&mut m, init.clone());
-    for (queued, expected) in [(1, TurnOrigin::Queue), (0, TurnOrigin::Agent)] {
+    // The CLI also counts what it queued itself, so only a message of ours that is still unread makes it the turn of one.
+    for (message, queued, expected) in
+        [(Some("one"), 1, TurnOrigin::Queue), (None, 1, TurnOrigin::Agent), (Some("two"), 0, TurnOrigin::Agent)]
+    {
+        message.iter().for_each(|text| m.steered(text.to_string(), crate::testing::input(text)));
         feed(&mut m, json!({ "type": "result", "subtype": "success", "is_error": false, "queued_turn_count": queued }));
         let ev = feed(&mut m, init.clone());
         assert!(matches!(&ev[..], [ThreadEvent::TurnStarted { origin, .. }] if *origin == expected), "{ev:?}");
@@ -106,6 +110,16 @@ fn a_message_into_a_turn_is_read_between_a_tool_and_the_next_request_or_starts_t
     assert_eq!(m.unread(), 2);
     feed(&mut m, begins("m3"));
     assert_eq!(left(&mut m), ["two"]);
+
+    // Read already, and the one that waits is of the CLI.
+    let mut m = steered(&[]);
+    m.on_line(&assistant_tool_use("t", "Bash", json!({ "command": "ls" })));
+    m.steered("one".into(), crate::testing::input("one"));
+    feed(&mut m, returned("t"));
+    feed(&mut m, begins("m2"));
+    feed(&mut m, result(1));
+    let ev = feed(&mut m, json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "a" }));
+    assert!(ev.iter().any(|e| matches!(e, ThreadEvent::TurnStarted { origin: TurnOrigin::Agent, .. })), "{ev:?}");
 
     let mut m = steered(&["one", "two"]);
     feed(&mut m, result(1));
@@ -926,4 +940,13 @@ fn a_call_that_asks_the_user_has_all_its_questions_and_no_choices() {
     let long = summary_of(json!({ "questions": questions(&"q".repeat(5_000)) }));
     assert!(long.len() < 3_000 && read(&long).iter().all(|text| text.ends_with("...")));
     assert_eq!(summary_of(json!({ "questions": "none" })), r#"{"questions":"none"}"#);
+}
+
+#[test]
+fn a_long_call_of_unimux_says_first_which_tool_it_was() {
+    for tool in ["notes", "computer"] {
+        let ev = mapper().on_line(&assistant_tool_use("t", "mcp__unimux__unimux_more", crate::typed::tests::long_call(tool)));
+        let ThreadEvent::ItemStarted { item } = &ev[0] else { panic!("{ev:?}") };
+        crate::typed::tests::names_its_tool(&item.body, tool);
+    }
 }

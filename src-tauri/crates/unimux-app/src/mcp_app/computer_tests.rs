@@ -1,3 +1,5 @@
+use unimux_control::model::Lost;
+
 use super::*;
 
 fn args(value: Value) -> Value {
@@ -36,7 +38,19 @@ fn an_action_is_read_as_it_was_called() {
 }
 
 fn about(why: Why) -> About {
-    About { window: "Bank".into(), question: vec![], hint: None, row: None, why, typed: None, is_cut: false }
+    About {
+        window: "Bank".into(),
+        question: vec![],
+        hint: None,
+        row: None,
+        why,
+        typed: None,
+        lost: None,
+        turns_on: None,
+        is_cut: false,
+        is_unsure: false,
+        may_be_secret: false,
+    }
 }
 
 fn final_step(button: &str, about: About) -> Question {
@@ -62,11 +76,45 @@ fn the_words_of_a_program_stay_in_their_quotes() {
         file: Some("C:/x.exe".into()),
         folder: None,
         detail: Some(evil.into()),
+        window: Some(evil.into()),
+        entry: None,
+        is_cut: false,
     };
     let text = text_of("Claude", program).unwrap();
     assert_eq!(text.params[1], ("program", words.to_string()));
     assert_eq!(text.notes[1].1, [("file", "C:/x.exe".to_string())]);
-    assert_eq!(text.notes[2].1, [("text", words.to_string())]);
+    let told: Vec<_> = text.notes[2..].iter().map(|(key, params)| (*key, params[0].1.as_str())).collect();
+    assert_eq!(told, [(DETAIL, words), (WINDOW, words)], "the title of a window starts nothing");
+}
+
+/// A program and what its entry does are one question, and the yes to it says both.
+#[test]
+fn an_entry_that_does_more_is_asked_about_once() {
+    let question = |is_cut, about| Question::Program {
+        program: "Bank".into(),
+        only_look: false,
+        starts: true,
+        is_browser: false,
+        file: None,
+        folder: None,
+        detail: Some("Send all".into()),
+        window: None,
+        entry: Some(("Send all".into(), about)),
+        is_cut,
+    };
+    let orders = || About { window: String::new(), ..about(Why::Orders("--send".into())) };
+    let text = text_of("Claude", question(false, orders())).unwrap();
+    assert_eq!(text.action_key, OPEN_ENTRY);
+    assert!(text.params.contains(&("entry", "Send all".into())));
+    assert_eq!(text.notes, [(OPEN_WHAT, vec![]), said(ORDERS, "--send".into())]);
+    assert!(text_of("Claude", question(true, orders())).is_none());
+    assert!(text_of("Claude", question(false, About { is_cut: true, ..orders() })).is_none());
+}
+
+#[test]
+fn a_question_says_when_the_window_may_not_tell_all() {
+    let text = text_of("Claude", final_step("OK", About { is_unsure: true, may_be_secret: true, ..about(Why::Name) })).unwrap();
+    assert_eq!((text.notes.last(), text.may_be_secret), (Some(&(UNSURE, vec![])), true));
 }
 
 /// Every reason is told, and what cannot be told whole is no question.
@@ -95,13 +143,29 @@ fn a_question_says_why_or_is_not_asked() {
     }
 }
 
+/// What a yes takes away is told: the old text of a field, and whether a box is ticked now.
+#[test]
+fn a_question_says_what_was_there_before() {
+    let notes = |question| text_of("Claude", question).unwrap().notes;
+    let lost = Some(Lost { text: "Umowa \u{201d}najmu\u{201d}".into(), length: 27 });
+    let about = About { lost, typed: Some("ok".into()), ..about(Why::Typed) };
+    let told = notes(Question::Rewrite { program: "Bank".into(), field: "Note".into(), about });
+    assert_eq!(told[1..], [(TYPED, vec![]), (LOST, vec![("count", "27".into()), ("text", "Umowa 'najmu'".into())])]);
+    let box_of = |turns_on| notes(final_step("Delete after sending", About { turns_on, ..self::about(Why::Name) }));
+    assert_eq!(box_of(Some(true))[1..], [(TURNS_ON, vec![])]);
+    assert_eq!(box_of(Some(false))[1..], [(TURNS_OFF, vec![])]);
+    assert_eq!(box_of(None).len(), 1);
+}
+
 /// To start a program is no look at it, and an entry of the Start menu has no window.
 #[test]
 fn a_start_is_asked_about_as_one() {
     let program = |only_look, starts| {
         let folder = Some("D:\\Gry".to_string());
         let program = "Bank".to_string();
-        let question = Question::Program { program, only_look, starts, is_browser: false, file: None, folder, detail: None };
+        let (is_browser, is_cut) = (false, false);
+        let (file, detail, window, entry) = (None, None, None, None);
+        let question = Question::Program { program, only_look, starts, is_browser, file, folder, detail, window, entry, is_cut };
         let text = text_of("Claude", question).unwrap();
         assert_eq!(text.notes.last(), Some(&said(FOLDER, "D:\\Gry".into())), "where a program of nobody lies");
         (text.action_key, text.notes[0].0)
@@ -151,7 +215,7 @@ fn the_step_comes_before_the_words_of_the_screen() {
         let element = Some(format!("Key {key}"));
         Step { text: Some(text), element, ..Step::new(unimux_control::StepKind::Typed, Some("Notepad")) }
     };
-    let told = |step| answer(Outcome { text: r#""}, "step": {"kind":"done"}"#.into(), picture: None, step });
+    let told = |step| answer(Outcome { text: r#""}, "step": {"kind":"done"}"#.into(), picture: None, step }, false);
     let one = told(typed("ab ".repeat(100)));
     let text = one.to_string();
     assert!(text.starts_with(r#"{"step":{"kind":"typed","program":"Notepad","element":"Key"#), "{text}");

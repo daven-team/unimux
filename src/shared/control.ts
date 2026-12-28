@@ -40,10 +40,20 @@ export const CONTROL_ACTION = 'control';
 
 type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;
 
-/** Whether a step of a chat is a use of a program. The arguments may be cut. */
+/** The text of `key` at the top of a JSON object that may be cut, as it stands there: what stands deeper is in the arguments, and may have any name. */
+function topText(json: string, key: string): string | undefined {
+  let depth = 0;
+  for (const [all, first, , second] of json.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:\s*"((?:[^"\\]|\\.)*)")?|[{}[\]]/g)) {
+    if (first === undefined) depth += all === '{' || all === '[' ? 1 : -1;
+    else if (depth === 1 && first === key && second !== undefined) return second;
+  }
+  return undefined;
+}
+
+/** Whether a step of a chat is a use of a program: only what unimux runs under this very name (unimux-mcp src/computer.rs, `test/fixtures/control-calls.json`). The arguments may be cut. */
 export function isControl({ server, name, inputSummary }: ToolCall): boolean {
   if (server !== 'unimux') return false;
-  return name === 'computer' || name === 'unimux_more' && /"action"\s*:\s*"call"/.test(inputSummary) && /"name"\s*:\s*"computer"/.test(inputSummary);
+  return name === 'computer' || name === 'unimux_more' && topText(inputSummary, 'action') === 'call' && topText(inputSummary, 'name') === 'computer';
 }
 
 const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
@@ -64,22 +74,22 @@ export function controlStepOf(item: ToolCall): ControlStep | null {
 
 type Words = (step: { program: string; element: string; text: string }) => StepLabel;
 const NAMELESS: Partial<Record<ControlStep['kind'], Words>> = {
-  pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}', params: { program } }),
-  typed: ({ program }) => ({ key: 'Wpisano tekst w programie {program}', params: { program } }),
+  pressed: ({ program }) => ({ key: 'Kliknięto w programie „{program}”', params: { program } }),
+  typed: ({ program }) => ({ key: 'Wpisano tekst w programie „{program}”', params: { program } }),
 };
 const UNSURE: Partial<Record<ControlStep['kind'], Words>> = {
-  pressed: ({ program }) => ({ key: 'Kliknięto w programie {program}, nie wiadomo, czy zadziałało', params: { program } }),
-  typed: ({ program }) => ({ key: 'Wysłano tekst do programu {program}, nie wiadomo, czy dotarł', params: { program } }),
+  pressed: ({ program }) => ({ key: 'Kliknięto w programie „{program}”, nie wiadomo, czy zadziałało', params: { program } }),
+  typed: ({ program }) => ({ key: 'Wysłano tekst do programu „{program}”, nie wiadomo, czy dotarł', params: { program } }),
 };
 const WORDS: Record<ControlStep['kind'], Words> = {
   programs: () => ({ key: 'Sprawdzono otwarte programy' }),
-  opened: ({ program }) => ({ key: 'Otwarto program {program}', params: { program } }),
-  looked: ({ program }) => ({ key: 'Odczytano okno programu {program}', params: { program } }),
-  pictured: ({ program }) => ({ key: 'Zrobiono zdjęcie okna programu {program}', params: { program } }),
-  pressed: ({ program, element }) => ({ key: 'Naciśnięto „{element}” w programie {program}', params: { program, element } }),
-  typed: ({ program, text }) => ({ key: 'Wpisano „{text}” w programie {program}', params: { program, text } }),
-  scrolled: ({ program }) => ({ key: 'Przewinięto okno programu {program}', params: { program } }),
-  waited: ({ program }) => ({ key: 'Poczekano na program {program}', params: { program } }),
+  opened: ({ program }) => ({ key: 'Otwarto program „{program}”', params: { program } }),
+  looked: ({ program }) => ({ key: 'Odczytano okno programu „{program}”', params: { program } }),
+  pictured: ({ program }) => ({ key: 'Zrobiono zdjęcie okna programu „{program}”', params: { program } }),
+  pressed: ({ program, element }) => ({ key: 'Naciśnięto „{element}” w programie „{program}”', params: { program, element } }),
+  typed: ({ program, text }) => ({ key: 'Wpisano „{text}” w programie „{program}”', params: { program, text } }),
+  scrolled: ({ program }) => ({ key: 'Przewinięto okno programu „{program}”', params: { program } }),
+  waited: ({ program }) => ({ key: 'Poczekano na program „{program}”', params: { program } }),
   done: () => ({ key: 'Zakończono używanie programów' }),
 };
 
@@ -87,7 +97,7 @@ const WORDS: Record<ControlStep['kind'], Words> = {
 export function controlLabel(step: ControlStep): StepLabel {
   const [program, element, text] = [step.program, step.element, step.text].map((value) => shortText(value ?? '', LABEL_CHARS));
   if (!program && step.kind !== 'programs' && step.kind !== 'done') return { key: 'Użyto programu na tym komputerze' };
-  if (step.isUnsure) return (UNSURE[step.kind] ?? (({ program: name }) => ({ key: 'Użyto programu {program}, nie wiadomo, czy zadziałało', params: { program: name } })))({ program, element, text });
+  if (step.isUnsure) return (UNSURE[step.kind] ?? (({ program: name }) => ({ key: 'Użyto programu „{program}”, nie wiadomo, czy zadziałało', params: { program: name } })))({ program, element, text });
   const isNameless = step.kind === 'typed' ? !text : !element;
   return ((isNameless && NAMELESS[step.kind]) || WORDS[step.kind])({ program, element, text });
 }

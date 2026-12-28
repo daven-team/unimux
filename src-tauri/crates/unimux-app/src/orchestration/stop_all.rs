@@ -44,7 +44,7 @@ async fn stop(
         cells.extend(automation.agent_started_cells());
         // A terminal may take its time to end; what its agent does with a program ends now.
         if let Some(control) = crate::control::of(ctx) {
-            cells.iter().for_each(|cell| control.control.stop_actor(cell));
+            cells.iter().for_each(|cell| control.control.stop_chat(cell));
         }
         let state = ctx.state.get();
         let projects = cells.iter().filter_map(|c| model::find(&state, c)).map(|(p, ..)| model::id(&p).to_string()).collect();
@@ -168,6 +168,22 @@ mod tests {
         assert_eq!(logged(&ctx), [("p1".into(), "1".into()), ("p2".into(), "1".into())]);
         assert!(service.is_held_back("b") && !service.is_held_back("a"));
         assert_eq!(stop(&ctx, None, Some(service), note).await, 0);
+    }
+
+    /// The terminal may take its time to end; what its agent does with a program ends at once, and it gets no other yes.
+    #[tokio::test]
+    async fn stop_all_stops_the_control_of_the_cells() {
+        let features = Some("agentMode=on,computerControl=on".into());
+        let ctx = test_context_with(DevOverrides { features, ..DevOverrides::default() }, state());
+        crate::control::start(&ctx);
+        let control = crate::control::of(&ctx).unwrap();
+        let cells = Arc::new(Cells::default());
+        // The window did not start it yet.
+        cells.0.lock().push("b".into());
+        let service = AutomationService::with_defaults(ctx.state.clone(), cells);
+        service.note_agent_started(vec!["a".into(), "b".into()]);
+        assert_eq!(stop(&ctx, None, Some(service), |_| {}).await, 2);
+        assert_eq!(["mine", "a", "b", "c"].map(|cell| control.control.is_stopped(cell)), [false, true, true, false]);
     }
 
     #[tokio::test]

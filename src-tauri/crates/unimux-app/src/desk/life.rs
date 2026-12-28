@@ -687,6 +687,9 @@ impl Life {
                 orders.push(Order::Destroy(kind));
             }
             *surface = Surface::new();
+            if kind == Kind::Island {
+                self.blank();
+            }
             return None;
         }
         match (self.surface(kind).phase, sight) {
@@ -738,6 +741,9 @@ impl Life {
             (Phase::Open { hidden_since: Some(since) }, None) if now - since >= KEPT_MS => {
                 orders.push(Order::Destroy(kind));
                 self.surface(kind).end();
+                if kind == Kind::Island {
+                    self.blank();
+                }
                 None
             }
             (Phase::Open { hidden_since: Some(since) }, None) => Some(since + KEPT_MS),

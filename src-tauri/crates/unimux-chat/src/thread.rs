@@ -203,6 +203,12 @@ pub struct AppAsk {
     /// The `text` of `input` would be typed into a program: the log has it masked and cut ([`crate::typed`]).
     #[serde(skip)]
     pub is_typed: bool,
+    /// A code may stand in the question: the log has none of its words, only what they are.
+    #[serde(skip)]
+    pub may_be_secret: bool,
+    /// The title and the notes of such a question as sentences without these words ([`crate::typed`]).
+    #[serde(skip)]
+    pub masked: Option<Box<(String, serde_json::Value)>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

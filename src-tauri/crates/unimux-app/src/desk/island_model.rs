@@ -250,7 +250,7 @@ fn control_view(facts: &Facts, pill: &Pill) -> IslandView {
         Pill::Begins { name, key, .. } => (words.with("{name} chce użyć programu", &[("name", name)]), stop(key)),
         Pill::Asks { name, .. } => (words.with("{name} pyta o zgodę", &[("name", name)]), None),
         Pill::Uses { name, program, key, .. } => {
-            (words.with("{name} używa: {program}", &[("name", name), ("program", program)]), stop(key))
+            (words.with("{name} używa: „{program}”", &[("name", name), ("program", program)]), stop(key))
         }
         Pill::Stopped { .. } => (words.say("Zatrzymano sterowanie. Wróci, gdy napiszesz do agenta."), None),
     };

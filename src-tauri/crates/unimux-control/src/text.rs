@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use unimux_chat::redact::mask;
+use unimux_chat::typed::{CODE_BAR, MAY_BE_CODE};
 
 use crate::model::{MAX_ASKED, MAX_CHANGES, MAX_DOCUMENT, MAX_NAME, MAX_SEARCHED, MAX_TEXT, MAX_VALUE};
 use crate::policy::{self, is_invisible};
@@ -114,11 +115,17 @@ pub struct Node {
     pub is_classic: bool,
     /// Never set for a password field.
     pub value: Option<String>,
+    /// It has a value and the program did not tell it.
+    pub misses_value: bool,
     /// What can be seen of a document that is long, or that does not give the whole of it.
     pub visible: Option<String>,
     /// A document that is a text field of its program and no page: its name says what stands in it.
     pub is_box: bool,
     pub is_password: bool,
+    /// Its name or its column says that its value is a secret, so the value was taken out ([`crate::kept`]).
+    pub is_kept: bool,
+    /// An agent typed something into it that may be a code: what stands there now is told to nobody but the user.
+    pub is_code: bool,
     pub is_enabled: bool,
     /// A box is ticked; None when it cannot be.
     pub is_on: Option<bool>,
@@ -140,9 +147,12 @@ impl Default for Node {
             help: String::new(),
             is_classic: false,
             value: None,
+            misses_value: false,
             visible: None,
             is_box: false,
             is_password: false,
+            is_kept: false,
+            is_code: false,
             is_enabled: true,
             is_on: None,
             is_selected: false,
@@ -154,11 +164,29 @@ impl Default for Node {
 }
 
 impl Node {
-    /// A field nobody but the user reads or fills in. The name of a page (`Password reset`) says nothing about a field: the
-    /// ones in it are judged one by one.
+    fn is_field(&self) -> bool {
+        matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box
+    }
+
+    /// A line, a cell or a slider with a value beside its name. Many programs give both the same text: that is a name.
+    pub fn has_line_value(&self) -> bool {
+        let is_line = matches!(self.kind, Kind::Item | Kind::Row | Kind::TreeItem | Kind::Slider | Kind::Other);
+        is_line && self.value.as_ref().is_some_and(|value| !value.trim().is_empty() && value.trim() != self.name.trim())
+    }
+
+    /// Something nobody but the user reads or fills in: a field, or whatever tells a value, whose name says so. The name of a
+    /// page (`Password reset`) says nothing about a field: the ones in it are judged one by one.
     pub fn is_secret(&self) -> bool {
-        let is_field = matches!(self.kind, Kind::Field | Kind::Choice) || self.is_box;
-        self.is_password || is_field && policy::is_secret_field(&self.name, &self.id)
+        let has_value = self.is_field() || self.has_line_value();
+        self.is_password || self.is_kept || has_value && policy::is_secret_field(&self.name, &self.id)
+    }
+
+    /// A value that nobody can call harmless. The agent reads it, and no chat keeps it. A line may have the texts of its cells
+    /// as its value.
+    pub fn may_be_code(&self) -> bool {
+        let is_line = self.has_line_value();
+        let is_code = || policy::may_be_secret_field(&self.name, &self.id) || self.children.iter().any(Self::may_be_code);
+        !self.is_secret() && (is_line && is_code() || self.is_field() && policy::may_be_secret_field(&self.name, &self.id))
     }
 }
 
@@ -271,12 +299,13 @@ fn push(node: &Node, depth: usize, parent: &str, out: &mut Vec<Line>) {
         return;
     }
     let name = clean(&node.name, MAX_NAME);
-    if node.is_secret() {
+    if node.is_secret() || node.is_code {
+        let what = if node.is_secret() { "password, hidden" } else { "hidden, may be a code" };
         let name = if name.is_empty() { String::new() } else { format!(" {}", quoted(&name)) };
         out.push(Line {
             number: node.number,
             depth,
-            text: format!("{}{name} (password, hidden)", node.kind.word()),
+            text: format!("{}{name} ({what})", node.kind.word()),
             is_usable: true,
             is_hidden: false,
         });
@@ -287,7 +316,7 @@ fn push(node: &Node, depth: usize, parent: &str, out: &mut Vec<Line>) {
     let is_empty = name.is_empty() && [&node.value, &node.visible].into_iter().flatten().all(|text| text.trim().is_empty());
     let says_nothing =
         node.kind == Kind::Menu || is_empty && (node.kind.is_holder() || matches!(node.kind, Kind::Text | Kind::Image));
-    let is_told = !is_repeated && !says_nothing && !(node.kind.is_holder() && name == parent);
+    let is_told = !is_repeated && !says_nothing && (!node.kind.is_holder() || name != parent || node.has_line_value());
     if is_told {
         out.push(line(node, depth, &name));
         content(node, depth, out);
@@ -311,6 +340,9 @@ fn line(node: &Node, depth: usize, name: &str) -> Line {
     {
         let value = clean(value, MAX_VALUE);
         if value != name {
+            if !value.is_empty() && node.may_be_code() {
+                text.push_str(&format!(" {MAY_BE_CODE}"));
+            }
             text.push_str(" = ");
             text.push_str(&quoted(&value));
         }
@@ -400,10 +432,11 @@ fn content(node: &Node, depth: usize, out: &mut Vec<Line>) {
     // Only a line that fills the whole answer by itself begins in its middle.
     let byte = if all.get(first).is_some_and(|line| line.chars().count() > MAX_DOCUMENT) { byte } else { 0 };
     let mut left = if is_document { MAX_DOCUMENT } else { 0 };
+    let bar = if node.may_be_code() { CODE_BAR } else { "|" };
     let depth = (depth + 1).min(MAX_DEPTH);
     for (at, line) in all.iter().enumerate() {
         let mut add = |text: &str, is_hidden| {
-            out.push(Line { number: node.number, depth, text: format!("| {text}"), is_usable: false, is_hidden });
+            out.push(Line { number: node.number, depth, text: format!("{bar} {text}"), is_usable: false, is_hidden });
         };
         let mut is_whole = false;
         if at >= first && left > 0 {
@@ -475,7 +508,11 @@ fn around(line: &str, find: &str) -> String {
     let from = at.saturating_sub(MAX_VALUE / 2);
     let length = MAX_VALUE + find.chars().count();
     let part: String = line.chars().skip(from).take(length).collect();
-    let (before, after) = (if from > 0 { "| ..." } else { "" }, if from + length < line.chars().count() { "..." } else { "" });
+    let bar = if line.contains(MAY_BE_CODE) || line.trim_start().starts_with(CODE_BAR) { CODE_BAR } else { "|" };
+    let (before, after) = (
+        if from > 0 { format!("{bar} ...") } else { String::new() },
+        if from + length < line.chars().count() { "..." } else { "" },
+    );
     format!("{before}{part}{after}")
 }
 
@@ -506,7 +543,7 @@ pub fn changes(before: &[Line], after: &[Line]) -> Vec<String> {
             Some(_) => continue,
         };
         out.push(format!("{what}: {}", line.shown().trim_start()));
-        if line.text.starts_with("| ") {
+        if line.text.starts_with('|') {
             told.insert(line.number);
         }
     }
@@ -618,6 +655,30 @@ mod tests {
         assert!(!text.contains("tajne"), "{text}");
         assert_eq!(text.matches("(password, hidden)").count(), 4);
         assert!(text.starts_with("[2] field \"Hasło\" (password, hidden)"));
+    }
+
+    /// The agent reads what stands in a field that nobody can call harmless, and the chat that shows its look does not keep it.
+    #[test]
+    fn what_may_be_a_code_is_marked_before_it() {
+        let long = format!("{}493817 {}", "word ".repeat(200), "word ".repeat(200));
+        let root = window(vec![
+            Node { value: Some("493817".into()), ..node(2, Kind::Field, "") },
+            Node { value: Some("Gdynia".into()), ..node(3, Kind::Field, "Miasto") },
+            Node { value: Some("a\n493817".into()), is_box: true, ..node(4, Kind::Document, "") },
+            Node { value: Some(long), ..node(5, Kind::Field, "") },
+            Node { value: Some(String::new()), ..node(6, Kind::Field, "") },
+        ]);
+        let all = lines(&root);
+        assert_eq!(shown(&root)[..2], ["[2] field (may be a code) = \"493817\"", "[3] field \"Miasto\" = \"Gdynia\""]);
+        assert_eq!(shown(&root)[4], " |* 493817");
+        assert_eq!(shown(&root)[6], "[6] field");
+        let empty = window(vec![Node { value: Some(String::new()), ..node(2, Kind::Field, "") }]);
+        for screen in [page(&all, None, 1), page(&all, Some("493817"), 1), changes(&lines(&empty), &all).join("\n")] {
+            assert!(screen.contains("493817"), "{screen}");
+            let kept = unimux_chat::typed::kept_screen(&screen);
+            assert!(!kept.contains("4938"), "{kept}");
+            assert_eq!(kept.contains("Gdynia"), screen.contains("Gdynia"));
+        }
     }
 
     #[test]
