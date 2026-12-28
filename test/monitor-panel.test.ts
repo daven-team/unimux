@@ -25,7 +25,7 @@ const sample = {
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let Panel: any; let store: any; let menu: any; let react: any;
+let Panel: any; let store: any; let menu: any; let react: any; let opened: any;
 let answer: unknown = sample;
 const interrupt = vi.fn(async () => undefined);
 const openThread = vi.fn();
@@ -38,6 +38,7 @@ beforeAll(async () => {
   store = await load('store');
   Panel = (await load('components/MonitorPanel')).MonitorPanel;
   menu = await load('ui/ContextMenu');
+  opened = (await load('components/MonitorBlock')).useOpened;
   react = await import('react');
   await (await load('features')).loadFeatures();
 }, 60000);
@@ -45,6 +46,9 @@ beforeAll(async () => {
 const cell = (id: string, name: string) => ({ id, name, profileId: 'shell' });
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 let mounted: Mounted | null = null;
+
+/** Opens the processes of what is listed. */
+const unfold = async (...ids: string[]) => { for (const id of ids) await act(async () => { get(`monitor-head-${id}`)!.click(); }); };
 
 async function show(appMode = 'cli') {
   await act(async () => {
@@ -59,7 +63,7 @@ async function show(appMode = 'cli') {
   return mounted.container;
 }
 
-beforeEach(() => { answer = sample; focusCell.mockClear(); restartCell.mockClear(); });
+beforeEach(() => { opened.setState({ ids: new Set() }); answer = sample; focusCell.mockClear(); restartCell.mockClear(); });
 afterEach(async () => { await act(async () => { menu.closeMenu(); }); await mounted?.unmount(); mounted = null; });
 
 describe('MonitorPanel', () => {
@@ -72,7 +76,7 @@ describe('MonitorPanel', () => {
       await act(async () => { store.setUi({ railView: 'usage' }); });
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(asked).toHaveBeenCalledTimes(1);
-      expect(box.textContent).toContain('node.exe');
+      expect(box.textContent).toContain('1. Api');
       await act(async () => { store.setUi({ railView: null }); });
       expect(asked).toHaveBeenCalledTimes(2);
     } finally {
@@ -84,6 +88,7 @@ describe('MonitorPanel', () => {
 
   it('lists the cells, their processes and the app as one tree with a CPU meter per cell', async () => {
     const box = await show();
+    await unfold('c1', 'app');
     const tree = box.querySelector('[role="tree"]')!;
     expect(tree.getAttribute('aria-label')).toBe('Monitor');
     for (const id of ['monitor-head-c1', 'monitor-row-10', 'monitor-row-11', 'monitor-head-app', 'monitor-app-row']) {
@@ -101,10 +106,31 @@ describe('MonitorPanel', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
-  it('folds a cell with a click, Enter and the left and right arrows, and the row says so', async () => {
+  it('is folded at first: a row says the name, the state, the CPU and the memory', async () => {
+    const box = await show();
+    await act(async () => { store.setUi({ statuses: { c1: 'working' } }); });
+    expect(box.querySelectorAll('.monitor-row')).toHaveLength(0);
+    const text = (id: string, part: string) => get(id)!.querySelector(part)!.textContent;
+    expect(['[data-testid="monitor-label"]', '.monitor-project', '[data-testid="monitor-cpu"]', '[data-testid="monitor-mem"]'].map((part) => text('monitor-head-c1', part))).toEqual(['1. Api', 'Pracuje · Grid · Sklep', '30.0%', '300 MB']);
+    expect([text('monitor-head-c2', '.monitor-project'), text('monitor-head-app', '[data-testid="monitor-mem"]')]).toEqual(['Grid · Sklep', '200 MB']);
+    await act(async () => { store.setUi({ statuses: {} }); });
+  });
+
+  it('keeps what was opened when the panel comes back', async () => {
+    await show();
+    await unfold('c1');
+    await mounted!.unmount();
+    await show();
+    expect(['c1', 'c2', 'app'].map((id) => get(`monitor-head-${id}`)!.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'false']);
+  });
+
+  it('opens a cell with a click, Enter and the left and right arrows, and the row says so', async () => {
     await show();
     const head = get('monitor-head-c1')!;
     await act(async () => { head.click(); });
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(get('monitor-row-10')).not.toBeNull();
+    await press(head, 'Enter');
     expect(head.getAttribute('aria-expanded')).toBe('false');
     expect(get('monitor-row-10')).toBeNull();
     await press(head, 'Enter');
@@ -120,6 +146,7 @@ describe('MonitorPanel', () => {
 
   it('shows and restarts a cell and offers to end a process, never the console host', async () => {
     await show();
+    await unfold('c1');
     const [reveal, restart] = [...get('monitor-head-c1')!.querySelectorAll('button')];
     await act(async () => { reveal!.click(); restart!.click(); });
     expect(focusCell).toHaveBeenCalledWith('c1');
@@ -129,20 +156,22 @@ describe('MonitorPanel', () => {
     expect(get('monitor-row-12')!.querySelector('button')).toBeNull();
   });
 
-  it('folds everything from the menu of the background, not of a process row', async () => {
+  it('opens and folds everything from the menu of the background, not of a process row', async () => {
     const host = await mount(react.createElement(menu.ContextMenuHost));
     await show();
     const context = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); }); };
+    const items = () => [...document.querySelectorAll<HTMLElement>('[data-testid="context-menu-item"]')];
+    const states = () => ['c1', 'c2', 'app'].map((id) => get(`monitor-head-${id}`)!.getAttribute('aria-expanded'));
+    await context(get('monitor-head-c1')!);
+    expect(items().map((i) => [i.textContent, i.getAttribute('aria-disabled') === 'true' || (i as HTMLButtonElement).disabled])).toEqual([['Zwiń wszystkie', true], ['Rozwiń wszystkie', false]]);
+    await act(async () => { items()[1]!.click(); });
+    expect(states()).toEqual(['true', 'true', 'true']);
     await context(get('monitor-row-10')!);
     expect(get('context-menu')).toBeNull();
     await context(get('monitor-head-c1')!);
-    const items = [...document.querySelectorAll<HTMLElement>('[data-testid="context-menu-item"]')];
-    expect(items.map((i) => i.textContent)).toEqual(['Zwiń wszystkie', 'Rozwiń wszystkie']);
-    await act(async () => { items[0]!.click(); });
-    expect(['monitor-head-c1', 'monitor-head-c2', 'monitor-head-app'].map((id) => get(id)!.getAttribute('aria-expanded'))).toEqual(['false', 'false', 'false']);
+    await act(async () => { items()[0]!.click(); });
+    expect(states()).toEqual(['false', 'false', 'false']);
     await host.unmount();
-    // The folded set outlives the panel: open it again for the other tests.
-    await act(async () => { for (const id of ['monitor-head-c1', 'monitor-head-c2', 'monitor-head-app']) get(id)!.click(); });
   });
 
   describe('the agents of the chats', () => {
@@ -177,6 +206,7 @@ describe('MonitorPanel', () => {
       await act(async () => { get('monitor-stop-t1')!.click(); });
       expect(interrupt).toHaveBeenCalledWith('t1');
       // Its own process ends with the chat; what it started can be ended.
+      await unfold('chat:t1');
       expect([get('monitor-row-30')!.querySelector('button'), get('monitor-row-31')!.querySelector('button')!.getAttribute('aria-label')]).toEqual([null, 'Zakończ proces node.exe']);
       expect(await axeViolations(box)).toEqual([]);
       await act(async () => { get('monitor-open-t1')!.click(); });
@@ -196,6 +226,12 @@ describe('MonitorPanel', () => {
       await showAgents();
       expect(get('monitor-head-chat:t1+t2')!.querySelector('.monitor-project')!.textContent).toBe('Pracuje · Koszyk · Sklep\nTesty · Sklep');
       expect(get('monitor-chats-30')).not.toBeNull();
+      // One of the chats ends: the block is still the same one, and stays open.
+      await unfold('chat:t1+t2');
+      answer = { ...sample, cells: [agent('t1')] };
+      await mounted!.unmount();
+      await showAgents();
+      expect(get('monitor-head-chat:t1')!.getAttribute('aria-expanded')).toBe('true');
     });
 
     it('say so when none runs in Agent mode', async () => {

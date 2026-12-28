@@ -870,6 +870,12 @@ export const SURFACES = [
         store.getState().setUi({ sidebarView: 'monitor' });
         return true;
       })()`);
+      // The processes are folded until a click on their cell; `check` looks at both kinds of cards.
+      for (const id of [`monitor-head-${SEED_CELLS[0]}`, 'monitor-head-app']) {
+        const head = `document.querySelector(${js(tid(id))})`;
+        await waitFor(page, `!!${head}`, 20000, `the row ${id}`);
+        await page.evaluate(`(${head}.getAttribute('aria-expanded') !== 'true' && ${head}.click(), true)`);
+      }
       await waitFor(page, `document.querySelector(${js(tid('monitor-row-102'))})?.textContent.includes('node.exe') ?? false`, 20000, 'the monitor rows');
       await settle(page);
       await sleep(200); // The row colours have a short transition.

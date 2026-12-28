@@ -112,7 +112,10 @@ try {
   } }, '', 15000, 'PING.EXE under each cmd.exe');
 
   await click('#monitor-view');
-  await until(`document.querySelectorAll(${js(MONITOR_CELL)}).length === 2 && document.querySelectorAll(${js(APP_ROW)}).length > 1`, 'both cells and the app rows', 20000);
+  await until(`document.querySelectorAll(${js(MONITOR_CELL)}).length === 2`, 'both cells', 20000);
+  // The processes are folded until a click on the row over them.
+  await evaluate(`([...document.querySelectorAll(${js(tidStart('monitor-head-'))})].filter((el) => el.getAttribute('aria-expanded') === 'false').forEach((el) => el.click()), true)`);
+  await until(`document.querySelectorAll(${js(APP_ROW)}).length > 1`, 'both cells and the app rows', 20000);
   const cells = await evaluate(`[...document.querySelectorAll(${js(MONITOR_CELL)})].map((c) => ({ id: c.dataset.cell, label: c.querySelector(${js(tid('monitor-label'))}).textContent, rows: [...c.querySelectorAll(${js(tid('monitor-proc'))})].map((r) => r.textContent) }))`);
   for (const cell of [cellA, cellB]) {
     const shown = cells.find((c) => c.id === cell.id);

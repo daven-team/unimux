@@ -1,4 +1,4 @@
-/** The tab `Agent` of the right panel: the settings of the agent in the chat in front. Reached only through `import()`. */
+/** The tab of the right panel with the settings of the agent in the chat in front. Reached only through `import()`. */
 import { AgentSettingsPanel } from '../catalog/AgentSettingsPanel';
 import { useAgentUi } from './agentUi';
 import { useThread } from './threadIndex';

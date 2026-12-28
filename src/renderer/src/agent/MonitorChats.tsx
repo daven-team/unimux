@@ -60,7 +60,7 @@ export default function MonitorChats({ cells, onChanged }: { cells: readonly Mon
     const several = chats.length > 1;
     return (
       <MonitorBlock
-        key={cell.cellId}
+        key={cell.pid}
         cell={cell}
         label={names}
         about={chats.map(aboutOf).join('\n')}

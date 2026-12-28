@@ -1,4 +1,4 @@
-/** Opens the settings of an agent from its row in the list: the tab `Agent` beside a chat with it. */
+/** Opens the settings of an agent from its row in the list: the tab of its settings beside a chat with it. */
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { openRight } from '../shell/rightPanelStore';
 import { showTerminalTabs } from '../files';

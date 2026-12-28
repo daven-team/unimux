@@ -31,7 +31,7 @@ export interface RightTabEntry {
 
 export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   // Agent mode code is reached only through import(), so CLI-only users never load it.
-  agent: { title: 'Agent', icon: 'agent', load: () => import('../agent/AgentTab') },
+  agent: { title: 'Ustawienia agenta', icon: 'sliders', load: () => import('../agent/AgentTab') },
   files: { title: 'Pliki', icon: 'folder', component: FilesPanel, head: FilesPanelTitle, actions: FilesPanelActions, unavailableReason: projectReason },
   git: { title: 'Git', icon: 'branch', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })), unavailableReason: gitPanelReason },
   db: { title: 'Bazy danych', icon: 'database', load: () => import('../components/db/DbPanel').then((m) => ({ default: m.DbPanel })), actions: DbPanelActions },
