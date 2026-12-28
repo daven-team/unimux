@@ -174,7 +174,7 @@ impl ApprovalBroker {
 
     /// The user's answer (`chat:respond`), with [`Self::allow_for_session`] the only way to settle a request with `by: user`. `false` when the id is
     /// unknown or the request was already settled. The reason of a denial goes to the agent behind the fact that the user
-    /// denied: alone it would read like the output of what was asked.
+    /// denied: alone it would read like the output of what was asked. A question without an answer was skipped, not denied.
     pub fn answer(&self, id: &RequestId, mut d: ApprovalDecision) -> bool {
         let Some(pending) = self.take(id) else {
             return false;
@@ -189,7 +189,12 @@ impl ApprovalBroker {
         if matches!(kind, OptionKind::Deny | OptionKind::Cancel) {
             let why = d.note.as_deref().map(str::trim).filter(|why| !why.is_empty());
             note = why.map(str::to_string);
-            d.note = why.map(|why| format!("{DENIED} The user's reason: {why}"));
+            // Without any choice or field a question is a yes or no, and its no is one.
+            let is_skipped = pending.request.kind == ApprovalKind::Question
+                && pending.request.questions.as_ref().is_some_and(|asked| !asked.is_empty());
+            d.note = why
+                .map(|why| format!("{DENIED} The user's reason: {why}"))
+                .or_else(|| is_skipped.then(|| expired::SKIPPED.to_string()));
         }
         let answers = d.answers.clone().filter(|_| kind == OptionKind::Answer && !pending.request.has_secret());
         let outcome = ApprovalOutcome { option_id: d.option_id.clone(), kind, by: ApprovedBy::User, answers, note };

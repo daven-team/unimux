@@ -1,6 +1,6 @@
-//! What an agent hears about a request that ran out: nobody answered, which is no decision of the user. Claude hears it as the
-//! reason of the denial and Codex as the answer to its question. The other requests of Codex and those of ACP agents take a bare
-//! "declined", so the next message of the thread tells them.
+//! What an agent hears about a question that the user skipped, and about a request that ran out: nobody answered, which is no
+//! decision of the user. Claude hears it as the reason of the denial and Codex as the answer to its question. The other
+//! requests of Codex and those of ACP agents take a bare "declined", so the next message of the thread tells them.
 use unimux_mcp::apptools::NO_ANSWER;
 use unimux_mcp::catalog::McpClientKind;
 
@@ -9,6 +9,9 @@ use crate::event::{ApprovalKind, ApprovalRequest};
 const QUESTION_NOT_ANSWERED: &str = "Nobody answered this question in time. This is not a decision of the user. Go on only with what is easy to undo and name the assumption you made. Stop when the answer would change the work.";
 const QUESTION_STAYS: &str = " The question stays open in the chat: a late answer comes to you as a message.";
 const SECRET_CLOSED: &str = " The question is closed: ask again if you still need the answer.";
+
+/// What the agent hears when the user skips a question: no "no" to what it does.
+pub(crate) const SKIPPED: &str = "The user skipped this question without an answer. That is not a refusal of your work. Decide yourself what is easy to undo and name the assumption you made; ask again only when you cannot go on without the answer.";
 
 /// How many requests one message names, and how much of each.
 const NAMED: usize = 5;

@@ -47,9 +47,11 @@
   /* One height for every row, head and foot. Code that lays rows out reads the same numbers (theme/sizes.gen.ts). */
   --row-h: 26px; --row-h-2: 48px; --head-h: 36px; --foot-h: 28px;
   --form-w: 420px; --page-w-list: 760px; --page-w-wide: 1080px; --page-art-h: 160px; --page-art-h-sm: 96px; --page-art-fade: 240ms;
+  /* The column of a chat, one for its messages, cards and composer, and the least room at its sides. */
+  --chat-column: 960px; --chat-side: 32px;
   --meter-h-sm: 4px; --meter-h-md: 6px; --meter-tick: 1px;
   --dur-fast: 100ms; --dur-base: 160ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
-  --dur-spin: 1s; --dur-shimmer: 1.6s;
+  --dur-spin: 1s; --dur-shimmer: 1.6s; --dur-dots: 2s;
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, .35);
   --z-sticky: 10; --z-dropdown: 100; --z-popover: 200; --z-dialog: 300; --z-toast: 400; --z-tooltip: 500;
   --cell-gap: 10px; --grid-padding: 10px; --cell-head-height: 34px;

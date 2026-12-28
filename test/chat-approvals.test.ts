@@ -422,9 +422,55 @@ describe('pending approval cards', () => {
     expect(respond).not.toHaveBeenCalled();
     await say('no');
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres', why: 'no' } }]]);
-    card().focus();
+  });
+
+  it('throws no question away with Escape, which only goes back to the composer', async () => {
+    composer.focus();
+    const options = [...answering, { id: 'cancel', label: 'Anuluj', kind: 'cancel' as const }];
+    await ask({ kind: 'question', summary: 'x', details: null, options, questions: two });
+    // The card took the focus by itself: an Escape for anything else lands here.
+    expect(document.activeElement).toBe(card());
     await press(card(), 'Escape');
-    expect(respond).toHaveBeenLastCalledWith('r1', { optionId: 'cancel' });
+    await click(q('question-choice-db-1'));
+    await press(q('question-choice-db-1'), 'Escape');
+    expect([respond.mock.calls, document.activeElement, isChecked('question-choice-db-1')]).toEqual([[], composer, true]);
+    expect([q('approval-option-cancel').title, q('approval-option-cancel').getAttribute('aria-keyshortcuts')]).toEqual(['', null]);
+    // Without a choice or a field its options are the answers, and Escape is the no.
+    await done('r1', 'answer');
+    await ask({ requestId: 'r2', kind: 'question', summary: 'Go on?', details: null, options: opts });
+    card('r2').focus();
+    await press(card('r2'), 'Escape');
+    expect(respond.mock.calls).toEqual([['r2', { optionId: 'no' }]]);
+  });
+
+  it('skips one question of a set and sends the answers to the others', async () => {
+    const options = [...answering, { id: 'cancel', label: 'Anuluj', kind: 'cancel' as const }];
+    const three = [which, { ...which, id: 'os', text: 'Which system?' }, { ...which, id: 'last', text: 'Which last?' }];
+    await ask({ kind: 'question', summary: 'x', details: null, options, questions: three });
+    const skip = () => q('approval-option-cancel');
+    expect(skip().textContent).toBe('Skip');
+    await click(q('question-choice-db-1'));
+    await click(q('question-next-r1'));
+    await click(skip());
+    await clickAtOnce(skip());
+    expect([respond.mock.calls.length, card().textContent!.includes('Question 3 of 3')]).toEqual([0, true]);
+    // The one that was skipped does not hold the others.
+    await click(q('question-choice-last-0'));
+    expect((q('question-submit-r1') as HTMLButtonElement).disabled).toBe(false);
+    await click(skip());
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'answer', answers: { db: 'postgres' } }]]);
+    await done('r1', 'answer');
+    await ask({ requestId: 'r2', kind: 'question', summary: 'x', details: null, options, questions: two });
+    await click(skip());
+    expect(respond).toHaveBeenCalledTimes(1);
+    await click(skip());
+    expect(respond).toHaveBeenLastCalledWith('r2', { optionId: 'cancel' });
+    await done('r2', 'deny');
+    // The form of a server is filled in or not: it says itself which fields it needs.
+    await ask({ requestId: 'r3', kind: 'question', summary: 'x', details: { server: 'shop' }, options, questions: two });
+    expect(skip().textContent).toBe('Skip all');
+    await click(skip());
+    expect(respond).toHaveBeenLastCalledWith('r3', { optionId: 'cancel' });
   });
 
   it('answers with a click, which another one may still change, and never with a key that only picks', async () => {
@@ -503,7 +549,7 @@ describe('pending approval cards', () => {
     await done('r5', 'deny');
     await done('r6', 'deny');
     await mounted!.rerender(React.createElement('div', null, rows().map((row) => React.createElement(ChatRowView, { key: row.key, threadId, row }))));
-    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['Allowednpm test', 'AnsweredWhich?', 'Denied (interrupted)curl', 'No answerWhere?', 'DeniedGo on?']);
+    expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['Allowednpm test', 'AnsweredWhich?', 'Denied (interrupted)curl', 'SkippedWhere?', 'DeniedGo on?']);
     // One that nobody answered can be asked again, until the user writes.
     expect(q('chat-missed').textContent).toContain('rm -rf build');
     await push({ type: 'userMessage', itemId: 'u', text: 'go on', attachments: [] });
@@ -786,15 +832,13 @@ describe('pending approval cards', () => {
     expect([...mounted!.container.querySelectorAll('.chat-outcome')].map((el) => el.textContent)).toEqual(['No answer (timed out)x', 'AnsweredWhich database?']);
   });
 
-  it('skips an open question with Escape too, once it is on screen for a moment', async () => {
+  it('keeps an open question with Escape too', async () => {
     await push({ type: 'itemStarted', ...open('q1') });
-    expect([q('question-dismiss-q1').title, q('question-dismiss-q1').getAttribute('aria-keyshortcuts')]).toEqual(['Esc', 'Escape']);
+    expect([q('question-dismiss-q1').title, q('question-dismiss-q1').getAttribute('aria-keyshortcuts')]).toEqual(['', null]);
+    ahead += 1000;
     card('q1').focus();
     await press(card('q1'), 'Escape');
-    expect(answerQuestion).not.toHaveBeenCalled();
-    ahead += 1000;
-    await press(card('q1'), 'Escape');
-    expect(answerQuestion.mock.calls).toEqual([[threadId, 'q1', null]]);
+    expect([answerQuestion.mock.calls, document.activeElement]).toEqual([[], composer]);
   });
 
   it('skips an open question', async () => {

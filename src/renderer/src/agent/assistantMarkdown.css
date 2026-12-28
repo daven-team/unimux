@@ -3,7 +3,7 @@
 .markdown-preview.chat-markdown { zoom: 1; max-width: none; margin: 0; padding: 0; color: var(--text-primary); font-size: var(--text-md); line-height: 1.6; }
 .markdown-preview.chat-markdown > :first-child > :first-child { margin-top: 0; }
 .markdown-preview.chat-markdown > :last-child > :last-child { margin-bottom: 0; }
-.markdown-preview.chat-markdown > div > :is(p, ul, ol, blockquote, table, details) { margin-bottom: var(--space-4); }
+.markdown-preview.chat-markdown > div > :is(p, ul, ol, blockquote, table, details) { margin-bottom: var(--space-5); }
 .markdown-preview.chat-markdown > div > .md-code, .markdown-preview.chat-markdown > .chat-markdown__chart { margin-bottom: var(--space-5); }
 .markdown-preview.chat-markdown > .chat-markdown__chart:last-child { margin-bottom: 0; }
 .markdown-preview.chat-markdown :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-6) 0 var(--space-4); padding: 0; border: 0; color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); letter-spacing: normal; }

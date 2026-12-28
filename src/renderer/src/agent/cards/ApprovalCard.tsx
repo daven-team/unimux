@@ -270,6 +270,8 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
   // A question with buttons of its own ended with one of them.
   const own = outcome.kind === 'answer' ? undefined : isNo ? request.app?.denyKey : request.app?.allowKey;
   const what = request.app ? appOutcome(request.app, tr) : visibleText(accessLines(request, tr).join(', ') || request.summary);
+  // The user's own word is no question that ran out.
+  const none: MessageKey = isLate ? 'Bez odpowiedzi' : 'Pominięto';
   if (outcome.by === 'timeout' && !isUnanswered) {
     // The words of its row in the list.
     const word = wordOf('missed', { what })!;
@@ -280,7 +282,7 @@ export function OutcomeRow({ entry: { request, outcome } }: { entry: Extract<Ent
     <div className="chat-outcome">
       {outcome.note
         ? <span className="chat-outcome__said">{tr('Odmówiono: {text}', { text: visibleText(outcome.note) })}</span>
-        : <span className="chat-outcome__state">{tr(isUnanswered ? 'Bez odpowiedzi' : own as MessageKey | undefined ?? OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>}
+        : <span className="chat-outcome__state">{tr(isUnanswered ? none : own as MessageKey | undefined ?? OUTCOMES[outcome.kind] ?? 'Odmówiono')}{by && ` ${tr(by)}`}</span>}
       {outcome.answers && request.questions
         ? <AnsweredQuestions questions={answersTo(request.questions, outcome.answers)} />
         : <span className="chat-outcome__what" title={what}>{what}</span>}
