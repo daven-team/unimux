@@ -49,6 +49,8 @@ export function launchApp({ dataDir, scratch, port, offscreen = true, extraEnv =
   // keeps harness runs away from the real `unimux Safe Storage` item (MC_SAFE_STORAGE_NAME, check build only).
   const keychain = process.platform === 'darwin' ? { MC_SAFE_STORAGE_NAME: 'unimux-check' } : {};
   const env = guardEnv({ ...scrubAppEnv({ ...process.env }), ...homeEnv, MC_TEST_TOASTS: '1', MC_DATA_DIR: dataDir, ...(port ? { MC_DEBUG_PORT: String(port) } : {}), ...(offscreen ? { MC_OFFSCREEN: '1' } : {}), ...keychain, ...extraEnv }, { realPrograms });
+  // Exported for a whole run it would take the dock and the island away; nobody sees a desktop of its own anyway.
+  if (ownDesktop && !offscreen && !('MC_OFFSCREEN' in extraEnv)) delete env.MC_OFFSCREEN;
   // Never inherit and pipe at once: everything is ignored (the app logs to crash.log).
   const child = ownDesktop ? ownDesktop(binary, env) : spawn(binary, args, { env, stdio: 'ignore', windowsHide: true });
   watchPrograms(child, { realPrograms });
