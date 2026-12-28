@@ -411,7 +411,8 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
         }
         // Gone without `hide()` (crashed or destroyed): nobody could answer the prompt, so start the current version.
         WindowEvent::Destroyed => {
-            if events.stand.destroyed() {
+            let ends_the_check = events.stand.destroyed();
+            if ends_the_check {
                 events.handle.cancel();
             }
         }
