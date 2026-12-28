@@ -27,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use futures::FutureExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_agents::cli::{CliDetector, CliHandlers, SystemCliDeps, SystemOptions};
+use unimux_agents::cli::{CliDetector, CliHandlers, CliId, GetOptions, SystemCliDeps, SystemOptions};
 use unimux_agents::context::{ContextTarget, ContextTracker, ContextTrackerDeps, ContextUsage};
 use unimux_agents::conv::service::{self, ConvSearchService};
 use unimux_agents::conv::{IndexerOptions, Roots};
@@ -137,14 +137,22 @@ fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
-/// After the main window exists (index.ts: `void cliDetector.refreshAll()` after the window, and `win.on('focus')`): the
-/// startup scan runs in the background (the window never waits; spawns wait only for their own CLI), and a focus of the main
-/// window makes the next spawn re-read the registry PATH (the user may come back from an installer).
+/// Before the update check and the main window: the startup scan runs in the background (no window waits for it; spawns wait
+/// only for their own CLI), and a focus of the main window makes the next spawn re-read the registry PATH (the user may come
+/// back from an installer). The marks `cli-detected-claude` and `cli-detected-codex` say when each answer was there.
 pub fn app_started(ctx: &Arc<AppContext>) {
     let detector = cli_detector(ctx);
-    let d = detector.clone();
+    let (d, c) = (detector.clone(), ctx.clone());
     tauri::async_runtime::spawn(async move {
-        d.refresh_all().await;
+        let known = CliId::ALL.map(|cli| {
+            let (d, c) = (d.clone(), c.clone());
+            async move {
+                d.get(cli, GetOptions::default()).await;
+                c.mark(&format!("cli-detected-{}", cli.as_str()));
+            }
+        });
+        // The scan goes first: it forgets what it knew, and the others then wait for its runs instead of starting their own.
+        futures::join!(d.refresh_all(), futures::future::join_all(known));
     });
     ctx.on_main_focus(move || detector.invalidate_registry());
 }
@@ -510,6 +518,48 @@ mod tests {
         fn allowed(&self, _: &Caller, _: Target<'_>) -> bool {
             true
         }
+    }
+
+    /// Agent cells wait for this answer: it is asked for before the update check and the window, which it does not need.
+    #[test]
+    fn the_clis_are_looked_for_before_the_update_check_and_the_window() {
+        let source = include_str!("../main.rs");
+        let call = "commands::agents::app_started(";
+        assert_eq!(source.matches(call).count(), 1);
+        let at = |what: &str| source.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("ctx.mark(\"app-ready\")") < at(call));
+        assert!(at(call) < at("if update::signal_ready_before_gate(&ctx)"));
+    }
+
+    /// Without a window. Each of the two is looked for once, although the marks wait for the same answer.
+    #[test]
+    fn the_scan_of_the_start_marks_when_each_cli_is_known() {
+        let nothing = tempfile::tempdir().unwrap();
+        let overrides = DevOverrides {
+            cli_no_registry: true,
+            // No CLI of this computer lies in here, so none is started.
+            cli_roots: Some(vec![nothing.path().to_path_buf()]),
+            cli_probe_profile: Some("none".into()),
+            ..DevOverrides::default()
+        };
+        let (_dir, ctx, _router) = {
+            let _one = crate::commands::REGISTER_LOCK.lock();
+            crate::cells::test_ctx_with(overrides, json!({"version": 1, "projects": []}))
+        };
+        let detector = cli_detector(&ctx);
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        let heard = answers.clone();
+        detector.on_change(move |map| heard.lock().push(map.len()));
+        app_started(&ctx);
+        let marks = ["cli-detected-claude", "cli-detected-codex"];
+        let end = Instant::now() + Duration::from_secs(60);
+        while !marks.iter().all(|mark| ctx.timer.has(mark)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(marks.iter().all(|mark| ctx.timer.has(mark)), "{}", ctx.timer.line());
+        assert!(CliId::ALL.iter().all(|cli| detector.peek(*cli).is_some()));
+        assert_eq!(answers.lock().len(), 2);
+        ctx.saver.stop();
     }
 
     #[test]
