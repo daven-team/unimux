@@ -9,6 +9,7 @@ import { installCompat, type CompatReport } from './webkitCompat';
 import { installMacDrag, type DragGlobal } from './macDrag';
 import { createPtyPort, listenSharedBuffers, runPull, type BridgePtyPort, type SharedBufferHost } from './ptyPort';
 import { listenDbBuffers } from './dbPort';
+import { startOpening } from './opening';
 
 declare global {
   interface Window {
@@ -48,6 +49,7 @@ const transport = createTauriTransport(boot, {
 });
 
 window.mc = createMcApi(transport);
+startOpening(boot, () => window.mc.startupMark('logo'));
 window.__MC_TAURI__ = { McNotYetError, transport };
 void transport.replayJournal();
 

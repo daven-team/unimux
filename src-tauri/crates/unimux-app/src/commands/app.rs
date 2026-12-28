@@ -63,6 +63,10 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }
             #[cfg(feature = "test-bridge")]
             c.test_marks.lock().push((call.caller.label.clone(), name.to_string(), crate::channel_bench::epoch_ms()));
+            // The start screen is drawn: the window comes up with it, long before the app has loaded.
+            if name == "logo" && call.caller.is_main() {
+                crate::background::page_ready(&c);
+            }
             // The renderer booted: the page is up if the page-load event did not say so already.
             if name == "renderer-boot" && call.caller.is_main() {
                 crate::windows::main_ready(&c);
@@ -261,6 +265,15 @@ mod tests {
         system.change(|now| now.may_start = false);
         assert_eq!(ask("computer:setStartWithSystem", vec![json!(true)]).await["startBlocked"], json!("unavailable"));
         assert_eq!(system.now().start, Start::Off);
+        ctx.saver.stop();
+    }
+
+    /// Only the whole page says that this version runs: an update waits for it.
+    #[test]
+    fn the_logo_of_the_start_screen_is_a_mark_and_no_proof_that_the_app_runs() {
+        let (_dir, ctx, router) = test_ctx(json!({ "version": 1, "projects": [] }));
+        send(&router, "app:startupMark", vec![json!("logo")]);
+        assert!(ctx.timer.has("logo") && !ctx.main_shown.load(std::sync::atomic::Ordering::SeqCst));
         ctx.saver.stop();
     }
 

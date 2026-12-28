@@ -52,10 +52,13 @@ pub struct DevOverrides {
     /// 1.3.0: `MC_DESK=1`: an off-screen run opens the windows of the desktop too, parked off every screen. Without it such a
     /// run has none.
     pub desk: bool,
+    /// 1.3.0: `MC_OPENING=1`: an off-screen run begins with the start screen (the logo alone, then the app is uncovered) like a
+    /// start by hand. Without it such a run has the app at once.
+    pub opening: bool,
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 27] = [
+pub const OVERRIDE_NAMES: [&str; 28] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -83,6 +86,7 @@ pub const OVERRIDE_NAMES: [&str; 27] = [
     "MC_PROVIDER_VERSIONS_FILE",
     "MC_CONTROL_ONLY",
     "MC_DESK",
+    "MC_OPENING",
 ];
 
 impl DevOverrides {
@@ -106,6 +110,7 @@ impl DevOverrides {
             debug_port: s("MC_DEBUG_PORT").and_then(|v| v.trim().parse().ok()).filter(|p| *p != 0),
             offscreen: flag("MC_OFFSCREEN"),
             desk: flag("MC_DESK"),
+            opening: flag("MC_OPENING"),
             hook_debug: one("MC_HOOK_DEBUG"),
             ssh_debug: one("MC_SSH_DEBUG"),
             ssh_no_safestorage: one("MC_SSH_NO_SAFESTORAGE"),
@@ -228,7 +233,7 @@ mod tests {
         assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
         assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
         assert_eq!(o.control_only, Some(vec![PathBuf::from("/tmp/a"), PathBuf::from("/work/b")]));
-        assert_eq!(OVERRIDE_NAMES.len(), 27);
+        assert_eq!(OVERRIDE_NAMES.len(), 28);
     }
 
     #[test]
