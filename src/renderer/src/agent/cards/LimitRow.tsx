@@ -38,11 +38,13 @@ interface LimitRowProps extends Common {
   model: string | null;
   /** The next try, while the turn is the last one. */
   again?: Action;
+  /** The limit is that of the model alone: another one may work. */
+  other?: Action;
 }
 
-export function LimitRow({ threadId, provider, model, again, ...common }: LimitRowProps) {
+export function LimitRow({ threadId, provider, model, again, other, ...common }: LimitRowProps) {
   const { tr } = useI18n();
-  if (again) return <LastLimit {...common} threadId={threadId} provider={provider} model={model} again={again} />;
+  if (again) return <LastLimit {...common} threadId={threadId} provider={provider} model={model} again={again} other={other} />;
   return <Problem {...common} mark={<StatusMark kind="limit" />}>{tr('Osiągnięto limit użycia')}</Problem>;
 }
 
@@ -71,7 +73,7 @@ function useLimit(provider: ProviderId, model: string | null): { now: number; at
 const SETTLE_MS = 500;
 
 /** One element for every state: the button that was pressed keeps the focus while its words change. */
-function LastLimit({ threadId, provider, model, again, ...common }: LimitRowProps & { again: Action }) {
+function LastLimit({ threadId, provider, model, again, other, ...common }: LimitRowProps & { again: Action }) {
   const { tr, language } = useI18n();
   const resumeAt = useThread(threadId)?.resumeAt;
   const isArmed = resumeAt !== undefined;
@@ -109,7 +111,7 @@ function LastLimit({ threadId, provider, model, again, ...common }: LimitRowProp
     return row(whenText('Ruszy sam o {time}.', 'Ruszy sam {day} o {time}.', resumeAt - RESUME_RESERVE_MS), cancel, isFree ? settled(again) : undefined);
   }
   // Without a time, and once it is over, only another try tells.
-  if (at === null) return row(tr('Osiągnięto limit użycia'), settled(again));
+  if (at === null) return other ? row(tr('Osiągnięto limit użycia'), other, settled(again)) : row(tr('Osiągnięto limit użycia'), settled(again));
   const change: Action | undefined = account && switchTo ? { label: tr('Przełącz konto'), loading: account.isBusy, testId: 'chat-limit-switch', onClick: () => account.switchTo(switchTo) } : undefined;
   return row(
     whenText('Limit {provider} do {time}.', 'Limit {provider} do {day}, {time}.', at),

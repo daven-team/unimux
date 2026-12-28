@@ -1,7 +1,7 @@
 /** The names of models and efforts: one place, so the picker, the facts of an answer, the cost lines and the tables say the same. */
 import type { ModelInfo } from '../../../shared/chat';
 import type { MessageKey } from '../../../shared/i18n';
-import type { ProviderId } from '../../../shared/providers';
+import { isFreeModelId, type ProviderId } from '../../../shared/providers';
 import { tr } from '../i18n';
 
 type NamedModel = Pick<ModelInfo, 'id' | 'label' | 'group' | 'free'>;
@@ -57,11 +57,8 @@ export function withVersion(id: string, reported: string | null): string {
   return reported.replace(/\[1m\]$/, '') + (alias[2] ?? '');
 }
 
-/** Only the free models of OpenCode's own house say so in their id. */
-const isFreeId = (id: string): boolean => /^opencode\/.+-free$/.test(id);
-
 export function modelLook(provider: ProviderId, { id, label = id, group, free }: Partial<NamedModel> & { id: string }): ModelLook {
-  const isFree = free ?? isFreeId(id);
+  const isFree = free ?? isFreeModelId(id);
   const claude = provider === 'claude' ? claudeParts(id) : null;
   if (claude) {
     // The program may know the version behind an alias, and then its label says it.

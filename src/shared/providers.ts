@@ -150,6 +150,15 @@ export function providerSignInMethods(id: ProviderId, customs?: readonly CustomP
   return login ? [{ kind: 'terminal', command: login, hint: null, keyEnv: null }] : [];
 }
 
+/** Whether a provider answers without an account: it has models that cost nothing. Its sign-in is an offer, never a condition. */
+export const worksWithoutAccount = (id: ProviderId): boolean => (descriptorOf(id)?.freeModels.length ?? 0) > 0;
+
+/** Whether the id alone tells that a model costs nothing. */
+export const isFreeModelId = (id: string): boolean => PROVIDER_REGISTRY.some(({ freeModels }) => freeModels.some((known) => {
+  const [start, end] = known.split('*');
+  return end === undefined ? id === known : id.length > start.length + end.length && id.startsWith(start) && id.endsWith(end);
+}));
+
 /** `prefs.enabled`, else the registry default: `defaultEnabled` and detected; custom providers and endpoints are on. */
 export function providerEnabled(id: ProviderId, prefs: ProviderPrefs | undefined, detected: boolean): boolean {
   if (typeof prefs?.enabled === 'boolean') return prefs.enabled;
