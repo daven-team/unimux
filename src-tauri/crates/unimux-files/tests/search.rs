@@ -643,3 +643,21 @@ fn a_match_that_only_collects_places_to_go_back_to_is_given_up() {
     let found = deep.exec_until(&line, 0, &Watch::new(&|| false)).unwrap().unwrap();
     assert_eq!(found.range(), 0..MAX_LINE_LENGTH);
 }
+
+#[test]
+fn a_loop_entered_again_inside_another_one_ends() {
+    let budget = Cell::new(1000);
+    let stop = || {
+        budget.set(budget.get() - 1);
+        budget.get() == 0
+    };
+    for (query, text, expected) in [
+        (r"((\w*)?\s*)*;", "foo ab, x", None),
+        (r"((\w*)?\s*)*;", "foo ab; x", Some(0..7)),
+        (r"(?:(?:a*)?b?)*c", "aabab d", None),
+        (r"(?:(?:a*)?b?)*c", "aababc", Some(0..6)),
+    ] {
+        let found = regex_of(json!({ "query": query, "regex": true })).exec_until(&u(text), 0, &Watch::new(&stop));
+        assert_eq!(found.expect("it ends by itself").map(|m| m.range()), expected, "{query} on {text}");
+    }
+}
