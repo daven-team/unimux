@@ -58,7 +58,7 @@ export async function createDemoWorkspace(opts = {}) {
   for (const dir of [data, project, join(project, 'src'), join(project, 'test'), join(project, 'data'), join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(dir, { recursive: true });
 
   // ── the demo project ─────────────────────────────────────────────────────────
-  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'atlas-demo', private: true, type: 'module', scripts: { test: 'node --test', check: 'node --check src/catalog.mjs' } }, null, 2));
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'atlas-demo', private: true, type: 'module', scripts: { test: 'node --test', check: 'node --check src/catalog.mjs', 'test:e2e': 'node --test' } }, null, 2));
   writeFileSync(join(project, 'README.md'), [
     '# Atlas storefront',
     '',

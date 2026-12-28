@@ -457,6 +457,12 @@ describe('the tabs, the search and the first agent', () => {
 });
 
 describe('the head', () => {
+  it('names the project of a chat only when it is another one than the open', async () => {
+    await have(chat('m', said('Gotowe', 1)), chat('n', { ...said('Inne', 3), projectId: 'q' }), chat('k', said('Trzecie', 4)));
+    await show();
+    await act(async () => { ui.useAgentUi.setState({ selectedAgentRef: 'unimux:tester' }); });
+    expect([...document.querySelectorAll('[data-testid="list-sub-project"]')].map((el) => el.textContent)).toEqual(['blog']);
+  });
   it('has only a name and the plus, whatever project is open', async () => {
     await show();
     expect([mounted!.container.textContent!.startsWith('Agenci'), q('list-project')]).toEqual([true, null]);

@@ -504,11 +504,8 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
     kept.current = new Set(inTab.map((t) => t.id));
   });
 
-  const shownProjects = new Set([activeProjectId, ...inTab.map((t) => t.projectId), ...rows.flatMap((row) => [
-    ...row.chats.map((t) => t.projectId),
-    ...(row.kind === 'group' ? [row.channel.projectId, ...row.agents.flatMap((agent) => agent.chats.map((t) => t.projectId))] : homeOf(row.id) ?? []),
-  ])]);
-  const projectName = (id: string | undefined): string | undefined => (shownProjects.size > 1 ? projects.find((p) => p.id === id)?.name : undefined);
+  /** Only of another project than the one that is open: beside every chat it took the room of the titles. */
+  const projectName = (id: string | undefined): string | undefined => (id === activeProjectId ? undefined : projects.find((p) => p.id === id)?.name);
 
   async function move(id: string, target: RowTarget, isByKey: boolean): Promise<void> {
     order.current = null;
