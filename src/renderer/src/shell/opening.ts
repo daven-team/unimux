@@ -6,6 +6,8 @@ import { isWindowShown, onWindowShown } from '../windowShown';
 /** The logo is no flash: it stays this long after its first frame, also when the app is faster. */
 export const LOGO_MIN_MS = 600;
 export const UNCOVER_MS = 600;
+/** A part of the app whose code is still on its way holds the logo no longer than this. */
+export const CONTENT_WAIT_MS = 1500;
 const FADE_MS = 200;
 /** The logo starts gently and lands softly; the parts of the app only land. */
 const GLIDE = 'cubic-bezier(.6, 0, .15, 1)';
@@ -23,13 +25,23 @@ export const PARTS: readonly { parts: string; from?: string; delay: number; dura
 ];
 
 let isUncovering = false;
+let loading = 0;
 
-/** The app is on the page (or what stands in for it): the start screen goes, if there is one. */
+/** A screen that loads on demand is on the page and still empty (LazyScreen); returns what to call when it is there or failed. */
+export function contentLoads(): () => void {
+  loading++;
+  return () => { loading--; };
+}
+
+/** The app is on the page (or what stands in for it): the start screen goes, if there is one, once the screens in it are there. */
 export function uncoverApp(): void {
   const opening = window.__MC_OPENING__;
   if (!opening || isUncovering) return;
+  // The app was faster than the first frame: no logo.
+  if (opening.since === undefined) { opening.end(); return; }
   isUncovering = true;
   performance.mark('opening-ready');
+  const waitsUntil = performance.now() + CONTENT_WAIT_MS;
   let moves: Animation[] = [];
   let isOver = false;
   const finish = () => {
@@ -43,14 +55,16 @@ export function uncoverApp(): void {
   // Nothing of it is left for later: a window that goes away comes back with the app.
   const unwatch = onWindowShown((shown) => { if (!shown) finish(); });
   if (!isWindowShown()) { finish(); return; }
-  setTimeout(() => requestAnimationFrame(() => {
+  const start = () => {
     // Hidden in the meantime, or it took longer than the start screen may stay.
     if (isOver || window.__MC_OPENING__ !== opening) { finish(); return; }
+    if (loading > 0 && performance.now() < waitsUntil) { requestAnimationFrame(start); return; }
     performance.mark('opening-uncover');
     const { done, all } = uncover(document.getElementById('opening')!);
     moves = all;
     done.finished.then(finish, finish);
-  }), Math.max(0, opening.since + LOGO_MIN_MS - performance.now()));
+  };
+  setTimeout(() => requestAnimationFrame(start), Math.max(0, opening.since + LOGO_MIN_MS - performance.now()));
 }
 
 function uncover(screen: HTMLElement): { done: Animation; all: Animation[] } {

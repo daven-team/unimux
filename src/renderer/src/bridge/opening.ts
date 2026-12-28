@@ -4,15 +4,15 @@
 import type { BootInfo } from './transport';
 
 export interface Opening {
-  /** Since when the logo is on the screen (performance.now()). */
-  readonly since: number;
-  /** Takes the start screen away, at any moment and as often as you like. */
+  /** Since when the logo is on the screen (performance.now()); not yet drawn without it. */
+  since?: number;
+  /** Takes the start screen away, at any moment and as often as you like. Before the logo is drawn, it never is. */
   end(): void;
 }
 
 declare global {
   interface Window {
-    /** The start screen that is up; there is none before it and after it. */
+    /** The start screen, from before its logo is drawn until it goes. */
     __MC_OPENING__?: Opening;
   }
 }
@@ -32,8 +32,18 @@ export function startOpening(boot: BootInfo, onLogo: () => void): void {
     document.addEventListener('DOMContentLoaded', () => document.getElementById('opening')?.remove(), { once: true });
     return;
   }
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const opening: Opening = {
+    end() {
+      clearTimeout(limit);
+      document.getElementById('opening')?.remove();
+      delete window.__MC_OPENING__;
+    },
+  };
+  window.__MC_OPENING__ = opening;
   const draw = () => {
-    if (window.__MC_OPENING__) return;
+    // Drawn already, or the app was faster than the logo: nothing may cover it now.
+    if (opening.since !== undefined || window.__MC_OPENING__ !== opening) return;
     const screen = document.getElementById('opening');
     // The page is not read that far yet.
     if (!screen) { requestAnimationFrame(draw); return; }
@@ -41,13 +51,8 @@ export function startOpening(boot: BootInfo, onLogo: () => void): void {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       screen.querySelector('img + div')?.animate(BLINK, { duration: 560, direction: 'alternate', iterations: Infinity });
     }
-    const end = () => {
-      clearTimeout(limit);
-      screen.remove();
-      delete window.__MC_OPENING__;
-    };
-    const limit = setTimeout(end, OPENING_LIMIT_MS);
-    window.__MC_OPENING__ = { since: performance.now(), end };
+    limit = setTimeout(opening.end, OPENING_LIMIT_MS);
+    opening.since = performance.now();
     performance.mark('opening-logo');
     onLogo();
   };

@@ -3,8 +3,10 @@
 // (bridge/opening.ts), the app takes it away (shell/opening.ts), and nothing keeps it on the screen.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WINDOW_BG } from '../src/renderer/src/theme/tokens';
+import { mount } from './helpers/dom';
 
 const renderer = resolve(__dirname, '../src/renderer');
 const html = readFileSync(join(renderer, 'index.html'), 'utf8');
@@ -129,6 +131,46 @@ describe('the start screen', () => {
     hear!(false);
     expect(screen()).toBeNull();
     expect(moved('.main')[0].cancel).toHaveBeenCalled();
+  });
+
+  it('is not put over an app that was there before the first frame', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const { app, limit } = await start();
+    await tick(180);
+    expect(onLogo).not.toHaveBeenCalled();
+    appears(app);
+    await tick(limit);
+    expect([screen(), opening(), onLogo.mock.calls.length, moves.length]).toEqual([null, undefined, 0, 0]);
+
+    // The same window with an app that takes longer: it has its logo without a frame.
+    await start();
+    await tick(300);
+    expect([screen()!.style.display, onLogo.mock.calls.length]).toEqual(['grid', 1]);
+  });
+
+  it('waits for a screen of the app that still loads, also when it fails, and not for ever', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const how of ['comes', 'fails', 'hangs'] as const) {
+      moves = [];
+      const { min, app } = await start();
+      let settle!: { comes(module: object): void; fails(error: Error): void };
+      const load = () => new Promise<object>((comes, fails) => { settle = { comes, fails }; });
+      const { LazyScreen } = await import(/* @vite-ignore */ `${base}components/LazyScreen`);
+      document.getElementById('root')!.innerHTML = APP;
+      const page = await mount(createElement(LazyScreen, { load }));
+      app.uncoverApp();
+      await tick(min + 200);
+      expect(moved('.main'), how).toEqual([]);
+      if (how === 'comes') settle.comes({ default: () => createElement('p', null, 'chat') });
+      if (how === 'fails') settle.fails(new Error('no chunk'));
+      await page.rerender(createElement(LazyScreen, { load }));
+      // React shows what comes soon after a placeholder a moment later.
+      await tick(how === 'hangs' ? app.CONTENT_WAIT_MS : 400);
+      expect(moved('.main'), how).toHaveLength(1);
+      expect(page.container.textContent !== '', how).toBe(how !== 'hangs');
+      opening()!.end();
+      await page.unmount();
+    }
   });
 
   it('never stays when the app does not come', async () => {

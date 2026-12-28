@@ -331,7 +331,8 @@ export function App() {
     // The retry card is translated too: its language loads first (the state may not have arrived, so the system language).
     if (!bootFailed) boot().catch(() => loadLanguage(chosenLanguage()).catch(() => undefined).then(() => setBootFailed(true)));
   }, [bootFailed]);
-  // The start screen goes once the first content is laid out (a failed start uncovers its own screen, WindowFallback).
+  // The start screen goes once the first content is laid out, screens that load on demand included (a failed start
+  // uncovers its own screen, WindowFallback).
   useEffect(() => { if (ready) uncoverApp(); }, [ready]);
   useEffect(() => {
     if (!ready) return;
