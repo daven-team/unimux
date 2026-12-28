@@ -135,5 +135,12 @@ export const gitMessages = {
     'O destino do push mudou desde a última atualização. Atualize o painel e tente novamente.',
   ],
   'Nic nie jest dodane do commita. Dodaj najpierw pliki.': ['Nothing is added to the commit. Add files first.', 'Nichts ist zum Commit hinzugefügt. Füge zuerst Dateien hinzu.', 'No hay nada añadido al commit. Añade archivos primero.', 'Rien n’est ajouté au commit. Ajoutez d’abord des fichiers.', 'Nada foi adicionado ao commit. Adicione ficheiros primeiro.'],
+  'Panel Git pokazuje już inny folder, więc nic więcej nie zrobiono.': [
+    'The Git panel shows another folder now, so nothing more was done.',
+    'Das Git-Panel zeigt jetzt einen anderen Ordner, daher wurde nichts weiter getan.',
+    'El panel Git ya muestra otra carpeta, así que no se hizo nada más.',
+    'Le panneau Git affiche maintenant un autre dossier, rien de plus n’a donc été fait.',
+    'O painel Git já mostra outra pasta, por isso nada mais foi feito.',
+  ],
   'Nie ma takiej gałęzi.': ['There is no such branch.', 'Diesen Branch gibt es nicht.', 'No existe esa rama.', 'Cette branche n’existe pas.', 'Esse ramo não existe.'],
 } as const;

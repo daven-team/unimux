@@ -140,6 +140,14 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const { status } = repo;
   /** The panel shows what it remembers: to look at, and nothing is written on the strength of it. */
   const isOld = !isPlaceFresh || !freshTrust || !repo.isFresh;
+  const isOldNow = useRef(isOld);
+  isOldNow.current = isOld;
+  /** A menu or a question can stay open while the panel goes on to another folder: its answer was about this one, and does nothing then. */
+  const isElsewhere = useCallback((): boolean => {
+    if (folderNow.current === folder && activeProject(useStore.getState().s)?.id === projectId) return false;
+    toast(tr('Panel Git pokazuje już inny folder, więc nic więcej nie zrobiono.'), 'error');
+    return true;
+  }, [folder, projectId, tr]);
   // The configuration changed under an open panel (the status was refused): look at the trust again.
   useEffect(() => { if (repo.error?.code === 'untrusted') void loadTrust(); }, [repo.error, loadTrust]);
 
@@ -175,7 +183,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. Null when it failed. */
   const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, { isQuiet = false, isIndexOnly = false }: OperationOptions = {}): Promise<GitOpResult | null> => {
-    if (busy || isOld) return null;
+    if (busy || isElsewhere() || isOldNow.current) return null;
     setBusy(action);
     let done: GitOpResult | null = null;
     try {
@@ -192,27 +200,35 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       refreshGitBadges(projectId, 400);
     }
     return done;
-  }, [busy, isOld, tr, repo, loadTrust]);
+  }, [busy, isElsewhere, tr, repo, loadTrust]);
   const run = useCallback(async (...args: Parameters<typeof perform>): Promise<boolean> => (await perform(...args)) !== null, [perform]);
 
   // "Publish to GitHub" (GitPublish.tsx): offered while the repository has no remote. The name is suggested from the project
   // folder even while a worktree is shown (its folder is "<project>-wt-<name>"; it shares the project's repository).
   const publish = useGitPublish({
-    projectId, folder: projectPath, branch: status?.branch ?? null, opts,
+    projectId, folder: projectPath, branch: status?.branch ?? null, opts, place: folder, isReady: !isOld,
     onChanged: () => { setNonce((n) => n + 1); repo.refresh(0); refreshGitBadges(projectId, 400); },
   });
 
   /** The explicit "trust this repository": a confirmation naming the keys, then the dedicated request (main scans again and stores it). */
-  const grantTrust = async () => {
-    if (!trust) return;
-    const keys = trust.keys.join(', ');
+  const grantTrust = async (asked: GitTrustInfo | null = trust) => {
+    if (!asked) return;
+    const keys = asked.keys.join(', ');
     const choice = await askChoice(
       tr('Zaufać temu repozytorium?'),
       tr('Git będzie mógł uruchamiać programy z konfiguracji tego repozytorium (hooki, filtry, polecenia) przy statusie, dodawaniu, commitach, fetch, pull i push. Zaufaj tylko repozytoriom, których autorom ufasz. Zmiana tej konfiguracji ponownie zapyta o zgodę.\n\nKlucze: {keys}', { keys }),
       [{ label: tr('Zaufaj'), value: 'trust', primary: true }],
     );
-    if (choice !== 'trust') return;
+    if (choice !== 'trust' || isElsewhere()) return;
     try {
+      // The answer is about what the question named. It may be old: the rest of the configuration is asked about anew.
+      const now = await window.mc.git.trust(projectId, opts);
+      if (now.ok && now.data.keys.join('\n') !== asked.keys.join('\n')) {
+        showTrust(now.data);
+        if (now.data.state === 'untrusted') await grantTrust(now.data);
+        return;
+      }
+      if (isElsewhere()) return;
       const result = await window.mc.git.trustGrant(projectId, { requestId: newRequestId(), ...opts });
       if (result.ok) { showTrust(result.data); setFolded(false); setNonce((n) => n + 1); }
       else gitErrorToast(result.error);

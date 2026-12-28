@@ -30,6 +30,10 @@ interface Options {
   folder: string;
   branch: string | null;
   opts: { worktree?: string };
+  /** Names the folder the panel shows. The dialog belongs to the one it was opened for. */
+  place: string;
+  /** The panel has read the trust and the status of that folder. */
+  isReady: boolean;
   /** Something changed in the repository (published, or created with a failed push): the panel reads it again. */
   onChanged(): void;
 }
@@ -41,9 +45,9 @@ interface MenuState { hasRemote?: boolean; initial: boolean; branch: string | nu
  * The dialog and the "published" line of the Git panel. `open` shows the dialog; `menu` gives the "..." menu entries: "Publish to
  * GitHub" while the repository has no remote, and "Sign out of GitHub" while unimux keeps a sign-in (it also signs later pushes).
  */
-export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Options): { open(): void; menu(state: MenuState): MenuItem[]; dialog: ReactNode; notice: ReactNode } {
+export function useGitPublish({ projectId, folder, branch, opts, place, isReady, onChanged }: Options): { open(): void; menu(state: MenuState): MenuItem[]; dialog: ReactNode; notice: ReactNode } {
   const { tr, errorText } = useI18n();
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState<{ place: string; branch: string | null; opts: { worktree?: string } } | null>(null);
   const [published, setPublished] = useState<GithubPublishResult | null>(null);
   /** The login of the sign-in unimux stored ('' when unknown), or null when there is none. */
   const [stored, setStored] = useState<string | null>(null);
@@ -51,7 +55,8 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
     window.mc.github.status({ local: true }).then((s) => setStored(s.source === 'stored' ? s.login ?? '' : null), () => undefined);
   }, []);
   useEffect(() => { readStored(); }, [readStored]);
-  const open = useCallback(() => setShown(true), []);
+  const open = () => setShown({ place, branch, opts });
+  const isHere = shown?.place === place;
   const signOut = async () => {
     try { await window.mc.github.signOut(); toast(tr('Wylogowano z GitHuba.')); }
     catch (e) { toast(tr('Git: {error}', { error: errorText(String(e)) }), 'error'); }
@@ -63,8 +68,8 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
   ];
   const dialog = shown ? (
     <PublishDialog
-      projectId={projectId} defaultName={sanitizeRepoName(folderBaseName(folder))} branch={branch} opts={opts}
-      onClose={() => { setShown(false); readStored(); }} onChanged={onChanged}
+      projectId={projectId} defaultName={sanitizeRepoName(folderBaseName(folder))} branch={isHere ? branch : shown.branch} opts={shown.opts}
+      isHere={isHere} isReady={isReady} onClose={() => { setShown(null); readStored(); }} onChanged={onChanged}
       onPublished={(result) => { setPublished(result); onChanged(); }}
     />
   ) : null;
@@ -81,8 +86,8 @@ export function useGitPublish({ projectId, folder, branch, opts, onChanged }: Op
 type Phase = 'form' | 'device' | 'publishing' | 'done';
 interface Problem { error: string; detail?: string; url?: string }
 
-function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChanged, onPublished }: {
-  projectId: string; defaultName: string; branch: string | null; opts: { worktree?: string };
+function PublishDialog({ projectId, defaultName, branch, opts, isHere, isReady, onClose, onChanged, onPublished }: {
+  projectId: string; defaultName: string; branch: string | null; opts: { worktree?: string }; isHere: boolean; isReady: boolean;
   onClose(): void; onChanged(): void; onPublished(result: GithubPublishResult): void;
 }) {
   const { tr, errorText } = useI18n();
@@ -125,6 +130,10 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   }, [loadAuth]);
 
   const busy = phase === 'publishing';
+
+  // The panel went on to another folder: nothing of this one is published any more. What is under way ends, and says how.
+  const isLeft = !isHere && (phase === 'form' || phase === 'device');
+  useEffect(() => { if (isLeft) onClose(); }, [isLeft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const failure = (res: Exclude<GithubResult<unknown>, { ok: true }>): Problem => ({ error: res.error, ...(res.detail ? { detail: res.detail } : {}), ...(res.url ? { url: res.url } : {}) });
 
@@ -178,7 +187,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, onClose, onChange
   };
 
   const validName = isValidRepoName(name);
-  const canPublish = phase === 'form' && !!auth?.signedIn && validName && !checking && !created;
+  const canPublish = isHere && isReady && phase === 'form' && !!auth?.signedIn && validName && !checking && !created;
 
   const publish = async () => {
     if (!canPublish) return;

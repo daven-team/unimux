@@ -51,6 +51,7 @@ beforeAll(async () => {
     pull: async (...args: unknown[]) => { calls.push(['pull', ...args]); return typeof pullAnswer === 'function' ? pullAnswer() : pullAnswer; },
     push: async (...args: unknown[]) => { calls.push(['push', ...args]); return pushAnswer; },
     fetch: async (...args: unknown[]) => { calls.push(['fetch', ...args]); return fetched?.() ?? ok({ message: 'done' }); },
+    trustGrant: async (...args: unknown[]) => { calls.push(['trustGrant', ...args]); return ok({ ...trust, state: 'trusted' }); },
     commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
@@ -420,6 +421,95 @@ describe('the Git panel', () => {
         await until(() => !grant()!.disabled);
       });
     });
+  });
+
+  describe('what was opened for a folder that the panel has left', () => {
+    const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+    const [A, B] = ['C:/alpha-wt-a', 'C:/alpha-wt-b'];
+    const look = (path?: string) => act(async () => { inView.setChatWorktree(path); });
+    const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+    const item = (label: string) => [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent!.startsWith(label));
+    const said = () => toastRows.toastRows().map((row: any) => row.text ?? row.message ?? JSON.stringify(row)).join();
+    /** Both folders were seen, and the panel shows A as it is now. */
+    const start = async () => {
+      worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree(A), worktree(B)];
+      status = { ...status, files: [] };
+      branches = [{ name: 'next', hash: 'b', current: false, remote: false, track: '' }];
+      await setMode('agent');
+      await look(B);
+      await openPanel();
+      await until(() => statusOf === B && tid('git-commit-c3'));
+      await look(A);
+      await until(() => statusOf === A && document.querySelector('.git-branch'));
+      await act(() => new Promise<void>((done) => { setTimeout(done, 50); }));
+      reads.length = 0;
+    };
+    afterEach(async () => { await mounted?.unmount(); mounted = null; await look(undefined); await setMode('cli'); });
+
+    it('publishes nothing: the dialog goes with its folder', async () => {
+      await start();
+      await click([...document.querySelectorAll('button')].find((el) => el.textContent === 'Publish to GitHub')!);
+      const button = () => tid('dialog-git-publish-publish') as HTMLButtonElement | null;
+      await until(() => button() && !button()!.disabled);
+      const go = [hold('trust'), hold('status')];
+      await look(B);
+      await until(() => reads.includes(`trust ${B}`));
+      const left = button();
+      if (left) await click(left);
+      expect([!!left, calls]).toEqual([false, []]);
+      for (const goOn of go) await goOn();
+    });
+
+    it('switches no branch from a menu that stayed open, and says why', async () => {
+      await start();
+      await click(document.querySelector('.git-branch')!);
+      await until(() => item('next'));
+      await look(B);
+      await until(() => statusOf === B);
+      await click(item('next')!);
+      await until(() => toastRows.toastRows().length);
+      expect(calls).toEqual([]);
+      expect(said()).toContain('shows another folder now');
+    });
+
+    it('pushes nothing on the answer to a question about it, also when the project changed', async () => {
+      status = { ...status, upstream: 'origin/main', ahead: 1, hasRemote: true, push: { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false } };
+      await start();
+      const goOn = [
+        async () => { await look(B); await until(() => statusOf === B); },
+        async () => {
+          const beta = { id: 'q', name: 'Beta', path: 'C:/beta', color: '#3b82f6', tabs: [], archive: [] };
+          await act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'q', projects: [...st.s.projects, beta] } })); });
+        },
+      ];
+      for (const leave of goOn) {
+        await until(() => tid('git-more') && !(tid('git-sync') as HTMLButtonElement).disabled);
+        await click(tid('git-more')!);
+        await until(() => item('Push'));
+        await click(item('Push')!);
+        await until(() => store.getUi().dialog);
+        const { onChoose } = store.getUi().dialog;
+        await leave();
+        await act(async () => { onChoose('push'); });
+        expect(calls).toEqual([]);
+      }
+    });
+  });
+
+  it('asks again when what the repository can start changed behind the question about trust', async () => {
+    trust = { state: 'untrusted', keys: ['hooks/pre-commit'] };
+    await openPanel();
+    const grant = () => document.querySelector<HTMLButtonElement>('.git-callout .ui-button--primary');
+    await until(grant);
+    await click(grant()!);
+    await until(() => store.getUi().dialog);
+    trust = { state: 'untrusted', keys: ['core.sshcommand', 'hooks/pre-commit'] };
+    await act(async () => { store.getUi().dialog.onChoose('trust'); });
+    await until(() => store.getUi().dialog?.body.includes('core.sshcommand'));
+    expect(calls).toEqual([]);
+    await act(async () => { store.getUi().dialog.onChoose('trust'); });
+    await until(() => calls.length);
+    expect(calls).toMatchObject([['trustGrant', 'p', {}]]);
   });
 
   it('commits the staged file with the typed message', async () => {
