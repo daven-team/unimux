@@ -18,6 +18,7 @@ use crate::types::{CaptureGroupID, GroupData, IP, LoopData, LoopID, MAX_CAPTURE_
 use crate::util::DebugCheckIndex;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::ops::Range;
 
 #[derive(Clone, Debug)]
@@ -69,10 +70,12 @@ struct State<Position: PositionType> {
 }
 
 /// unimux patch: the caller's say in a match under way. A pattern like `(a+)+b` can take longer than anybody waits, all of
-/// it inside one attempt; `ask` is called every [`STEPS_PER_ASK`] steps and `true` ends the search without a match.
+/// it inside one attempt; `ask` is called every [`STEPS_PER_ASK`] steps with the size of the backtrack stack (some patterns
+/// never end and only make it grow) and `true` ends the search without a match.
 struct Stop<'a> {
-    ask: &'a dyn Fn() -> bool,
-    steps: u32,
+    ask: &'a dyn Fn(usize) -> bool,
+    /// The caller's: it counts on over many short searches, which together take as long as one that never ends.
+    steps: &'a Cell<u32>,
     stopped: bool,
 }
 
@@ -111,10 +114,14 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
     /// unimux patch: a search that ends without a match once `ask` answers true.
     #[cfg(feature = "utf16")]
-    pub(crate) fn with_stop(mut self, ask: &'a dyn Fn() -> bool) -> Self {
+    pub(crate) fn with_stop(
+        mut self,
+        steps: &'a Cell<u32>,
+        ask: &'a dyn Fn(usize) -> bool,
+    ) -> Self {
         self.stop = Some(Stop {
             ask,
-            steps: 0,
+            steps,
             stopped: false,
         });
         self
@@ -127,8 +134,9 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
         match &mut self.stop {
             None => false,
             Some(stop) => {
-                stop.steps = stop.steps.wrapping_add(1);
-                if stop.steps % STEPS_PER_ASK == 0 && (stop.ask)() {
+                let steps = stop.steps.get().wrapping_add(1);
+                stop.steps.set(steps);
+                if steps % STEPS_PER_ASK == 0 && (stop.ask)(self.bts.len()) {
                     stop.stopped = true;
                 }
                 stop.stopped
@@ -980,7 +988,14 @@ impl<'a, Input: InputIndexer> MatchAttempter<'a, Input> {
 
                     Insn::EnterLoop(fields) => {
                         // Entering a loop, not re-entering it.
-                        self.s.loops.mat(fields.loop_id as usize).iters = 0;
+                        // unimux patch 6: an inner loop that is entered again keeps what it had for backtracking. With the
+                        // count of the new entry left behind, `(?:(?:\w*)?\s*)*;` never came to an end.
+                        let loop_data = self.s.loops.mat(fields.loop_id as usize);
+                        self.bts.push(BacktrackInsn::SetLoopData {
+                            id: fields.loop_id,
+                            data: *loop_data,
+                        });
+                        loop_data.iters = 0;
                         match self.run_loop(fields, pos, ip) {
                             Some(next_ip) => {
                                 ip = next_ip;

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use unimux_files::jsregex::{JsRegex, Stopped};
+use unimux_files::jsregex::{JsRegex, Stopped, Watch};
 use unimux_files::project::list_project_directories;
 use unimux_files::search::{
     MAX_LINE_LENGTH, MAX_MATCHES, Needle, Only, SearchOptions, build_pattern, clock, compile_globs, replace_in_project,
@@ -614,10 +614,50 @@ fn an_endless_match_is_given_up_when_the_time_is_up_and_the_rest_is_still_answer
 }
 
 #[test]
-fn only_a_line_that_takes_long_is_given_up_when_the_time_is_up() {
+fn only_a_text_that_takes_long_is_given_up_when_the_time_is_up() {
     let regex = regex_of(json!({ "query": ENDLESS[0], "regex": true }));
     let late = |text: &str| search_file_text(text, None, &regex, 5000, &|| false, &|| true).map(|(found, _)| found.len());
     assert_eq!(late("one two;\nthree;\nfour"), Ok(2));
     // Short enough to end by itself (in about a million steps).
     assert_eq!(late(&"word ".repeat(5)), Err(Stopped));
+    // Every match is short, all of them together are not: on many lines and on one.
+    assert_eq!(late(&"one two;\n".repeat(20_000)), Err(Stopped));
+    let short = regex_of(json!({ "query": "(?:(a*)\\1c)?", "regex": true }));
+    assert_eq!(search_file_text(&"a".repeat(1000), None, &short, 5000, &|| false, &|| true), Err(Stopped));
+}
+
+#[test]
+fn a_match_that_only_collects_places_to_go_back_to_is_given_up() {
+    // Two and more places for every letter: the memory of all threads together would be gone within seconds.
+    let (text, asked) = (u(&"a".repeat(2_000_000)), Cell::new(0));
+    let stop = || {
+        asked.set(asked.get() + 1);
+        asked.get() == 400
+    };
+    let regex = regex_of(json!({ "query": "(?:a|b)*c", "regex": true }));
+    assert_eq!(regex.exec_until(&text, 0, &Watch::new(&stop)).err(), Some(Stopped));
+    assert!(asked.get() < 400, "nothing else ended it");
+    // The longest line that is searched is far below that.
+    let line = u(&("a".repeat(MAX_LINE_LENGTH - 1) + "c"));
+    let deep = regex_of(json!({ "query": "(?:(a)(x)?(y)?|(b)|(z))*c", "regex": true }));
+    let found = deep.exec_until(&line, 0, &Watch::new(&|| false)).unwrap().unwrap();
+    assert_eq!(found.range(), 0..MAX_LINE_LENGTH);
+}
+
+#[test]
+fn a_loop_entered_again_inside_another_one_ends() {
+    let budget = Cell::new(1000);
+    let stop = || {
+        budget.set(budget.get() - 1);
+        budget.get() == 0
+    };
+    for (query, text, expected) in [
+        (r"((\w*)?\s*)*;", "foo ab, x", None),
+        (r"((\w*)?\s*)*;", "foo ab; x", Some(0..7)),
+        (r"(?:(?:a*)?b?)*c", "aabab d", None),
+        (r"(?:(?:a*)?b?)*c", "aababc", Some(0..6)),
+    ] {
+        let found = regex_of(json!({ "query": query, "regex": true })).exec_until(&u(text), 0, &Watch::new(&stop));
+        assert_eq!(found.expect("it ends by itself").map(|m| m.range()), expected, "{query} on {text}");
+    }
 }

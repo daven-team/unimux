@@ -10,7 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use memchr::{memchr2, memchr2_iter, memmem};
 use serde_json::{Map, Value, json};
@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::collate::compare_names;
 use crate::fsx::{self, DirentKind};
 use crate::jspath::{self, Flavor};
-use crate::jsregex::{JsRegex, Stopped, v8_message};
+use crate::jsregex::{JsRegex, Stopped, Watch, v8_message};
 use crate::preview::{self, PREVIEW_BYTES, Preview};
 use crate::project::{self, IGNORED_FOLDERS};
 use crate::save::{self, SaveResult};
@@ -33,6 +33,8 @@ const MAX_WORKERS: usize = 8;
 const AHEAD: usize = 4;
 /// The walk waits this long for the next result before it looks at the clock: a file may be stuck in one match.
 const STUCK: Duration = Duration::from_millis(500);
+/// A file matched for less than this is finished even when the time is up: it may have come late from a slow disk.
+const QUICK: Duration = Duration::from_millis(50);
 const PREVIEW_BEFORE: usize = 60;
 const PREVIEW_AFTER: usize = 160;
 
@@ -205,15 +207,19 @@ impl SearchMatch {
 }
 
 /// Every non-empty match of `line`, in order (`regex.exec` from `lastIndex` with the empty-match skip), until `f` answers
-/// false; `stop` ends it in the middle of a match.
+/// false; `watch` can end it in the middle of a match.
 fn for_each_match(
     regex: &JsRegex,
     line: &[u16],
-    stop: &dyn Fn() -> bool,
+    watch: Option<&Watch>,
     mut f: impl FnMut(&regress::Match) -> bool,
 ) -> Result<(), Stopped> {
     let mut last = 0;
-    while let Some(m) = regex.exec_until(line, last, stop)? {
+    let next = |from: usize| match watch {
+        Some(watch) => regex.exec_until(line, from, watch),
+        None => Ok(regex.exec(line, from)),
+    };
+    while let Some(m) = next(last)? {
         if m.start() == m.end() {
             last = regex.after_empty(line, m.end());
             continue;
@@ -232,14 +238,14 @@ fn search_line(
     number: usize,
     regex: &JsRegex,
     limit: usize,
-    stop: &dyn Fn() -> bool,
+    watch: Option<&Watch>,
     matches: &mut Vec<SearchMatch>,
 ) -> Result<bool, Stopped> {
     if line.len() > MAX_LINE_LENGTH {
         return Ok(false);
     }
     let mut truncated = false;
-    for_each_match(regex, line, stop, |m| {
+    for_each_match(regex, line, watch, |m| {
         if matches.len() >= limit {
             truncated = true;
             return false;
@@ -272,7 +278,7 @@ fn search_line(
 pub fn search_text(text: &[u16], regex: &JsRegex, limit: usize) -> (Vec<SearchMatch>, bool) {
     let mut matches = Vec::new();
     for (i, (start, end)) in line_spans(text).into_iter().enumerate() {
-        if search_line(&text[start..end], i + 1, regex, limit, &|| false, &mut matches) == Ok(true) {
+        if search_line(&text[start..end], i + 1, regex, limit, None, &mut matches) == Ok(true) {
             return (matches, true);
         }
     }
@@ -331,7 +337,8 @@ impl Needle {
 }
 
 /// [`search_text`] of a decoded file: the same answer, without looking at the lines `needle` rules out. [`Stopped`]
-/// when nobody needs the rest (`halted`) or a line takes so long that the search is `overdue`; quick lines are finished.
+/// when nobody needs the rest (`halted`), when the matching takes long and the search is `overdue`, or when a pattern goes
+/// round in one place; a text of a few quick lines is finished.
 pub fn search_file_text(
     text: &str,
     needle: Option<&Needle>,
@@ -354,6 +361,7 @@ pub fn search_file_text(
     let mut units: Vec<u16> = Vec::new();
     let (mut start, mut number) = (0, 1);
     let stop = || halted() || overdue();
+    let watch = Watch::new(&stop);
     loop {
         if halted() {
             return Err(Stopped);
@@ -369,7 +377,7 @@ pub fn search_file_text(
         }
         units.clear();
         units.extend(text[start..end].encode_utf16());
-        if search_line(&units, number, regex, limit, &stop, &mut matches)? {
+        if search_line(&units, number, regex, limit, Some(&watch), &mut matches)? {
             return Ok((matches, true));
         }
         let Some(following) = next else { break };
@@ -450,7 +458,7 @@ pub fn replace_in_text(
         let skip = line.len() > MAX_LINE_LENGTH || only.is_some_and(|o| o.line != Some(line_number));
         let mut last = 0;
         if !skip {
-            let done = for_each_match(regex, line, &|| false, |m| {
+            let done = for_each_match(regex, line, None, |m| {
                 if let Some(o) = only
                     && (o.column != Some(m.start() as f64) || o.text.as_deref() != Some(lossy(&line[m.range()]).as_str()))
                 {
@@ -646,7 +654,7 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
     let matches = AtomicUsize::new(0);
     // The answer is complete: files started ahead are not needed any more.
     let complete = AtomicBool::new(false);
-    // The time is up while a file is still being matched, and the files given up for it.
+    // The time is up while a file is still being matched, and whether a file was given up.
     let (overdue, given_up) = (AtomicBool::new(false), AtomicBool::new(false));
     let started = now();
 
@@ -672,7 +680,9 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
                         }
                         let text = read_searchable_text(&path)?;
                         let left = MAX_MATCHES.saturating_sub(matches.load(Ordering::Relaxed));
-                        let found = search_file_text(&text, needle, regex, left, &halted, &|| overdue.load(Ordering::Relaxed));
+                        let began = Instant::now();
+                        let late = || overdue.load(Ordering::Relaxed) && began.elapsed() > QUICK;
+                        let found = search_file_text(&text, needle, regex, left, &halted, &late);
                         if found.is_err() {
                             given_up.store(true, Ordering::Relaxed);
                         }
