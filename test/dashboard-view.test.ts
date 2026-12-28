@@ -300,8 +300,11 @@ describe('resizing and moving a card by hand', () => {
     Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
     el.dispatchEvent(event);
   });
-  /** Long enough for a frame, shorter than a glide. */
-  const move = async (x: number, y: number) => { await pointer(window, 'pointermove', x, y); await wait(40); };
+  /** One frame takes the place, the next one sees what is under the pointer then: on a busy computer they come late. */
+  const move = async (x: number, y: number) => {
+    await pointer(window, 'pointermove', x, y);
+    await act(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); });
+  };
 
   // jsdom has no layout: a page of 4 x 250 px (the steps are 266 and 152 px), where the cards stand in rows by their order.
   let columns = 4;
@@ -462,8 +465,7 @@ describe('resizing and moving a card by hand', () => {
     expect(order()).toEqual(['a', 'b', 'c', 'd']);
     await move(300, 20);
     await pointer(window, 'pointerup', 300, 20, 0);
-    await wait(30);
-    expect(userChange.mock.calls).toEqual([[{ kind: 'move', id: 'a', position: 1 }]]);
+    await act(async () => { await vi.waitFor(() => expect(userChange.mock.calls).toEqual([[{ kind: 'move', id: 'a', position: 1 }]])); });
     expect(order()).toEqual(['b', 'a', 'c', 'd']);
   });
   it('does not take a press on the menu button or a small shake for a drag', async () => {
