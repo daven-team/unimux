@@ -44,6 +44,9 @@ function textOf(live: Live, tr: Say): string {
   }
 }
 
+/** Whether the agent is at work by itself: not while it waits for the user or for the next try, which has a clock. */
+const goesOn = ({ kind }: Live): boolean => kind !== 'waiting' && kind !== 'retry';
+
 /** The time since the start, or until the next try. Its timer runs only while somebody can see it. */
 function Clock({ live, isSeen }: { live: Live; isSeen: boolean }) {
   const { tr } = useI18n();
@@ -96,6 +99,7 @@ function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: 
   const words = live && (
     <>
       <span id={`${id}-text`} className="chat-live__text" data-testid="chat-live-text">{text}</span>
+      {goesOn(live) && <span className="chat-live__dots" aria-hidden="true" data-testid="chat-live-dots"><i /><i /><i /></span>}
       <span id={`${id}-clock`} className="chat-live__clock"><Clock key={live.kind} live={live} isSeen={isSeen} /></span>
     </>
   );

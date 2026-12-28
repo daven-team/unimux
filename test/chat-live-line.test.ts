@@ -251,6 +251,21 @@ describe('the live line', () => {
     expect(q('chat-live')!.getAttribute('aria-live')).toBe('off');
   });
 
+  it('moves while the agent works, without a word for a screen reader, and stands still while it waits', async () => {
+    const dots = () => q('chat-live-dots');
+    await stream(begin);
+    await wait(700);
+    expect([text(), dots()!.children.length, dots()!.getAttribute('aria-hidden'), dots()!.textContent]).toEqual(['Thinking', 3, 'true', '']);
+    // The same dots go on behind the next words: they do not begin anew.
+    const before = dots();
+    await stream(started('a', { kind: 'agentMessage', text: 'H' }));
+    await wait(1500);
+    expect([text(), dots() === before]).toEqual(['Writing the answer', true]);
+    await stream(request);
+    await wait(700);
+    expect([text(), dots()]).toEqual(['Needs approval', null]);
+  });
+
   it('is the handle of the steps, named by what the agent does now', async () => {
     await stream(begin, started('a', command('git status'), 1_000_000));
     await wait(700);

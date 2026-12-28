@@ -1,7 +1,7 @@
 /* The composer of a chat with the queue above it: as wide as the message list and with room for its scrollbar (10px in
    styles.css), so they stand under its rows. In a low window the requests above it get lower first, then the queue, then the
    field of the message: the buttons beside it always stay in view. */
-.chat-dock { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; min-height: 0; max-width: calc(870px + 2 * var(--space-7)); margin: 0 auto; padding: 0 calc(var(--space-7) + 10px) var(--space-5) var(--space-7); }
+.chat-dock { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; min-height: 0; max-width: calc(var(--chat-column) + 10px + 2 * var(--chat-side)); margin: 0 auto; padding: 0 calc(var(--chat-side) + 10px) var(--space-5) var(--chat-side); }
 
 /* One line of text makes a round field: its height is --chat-field, and it keeps the corners when it grows. */
 .chat-composer { --chat-field: 48px; display: flex; flex: 0 1 auto; flex-direction: column; box-sizing: border-box; min-height: var(--chat-field); gap: var(--space-2); padding: 7px; border: 1px solid var(--border-subtle); border-radius: calc(var(--chat-field) / 2); background: var(--surface-card); }

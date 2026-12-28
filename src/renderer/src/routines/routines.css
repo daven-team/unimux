@@ -52,4 +52,4 @@ p.conductor-work__outcome { white-space: pre-wrap; }
 .channel-form__lead > .ui-button { margin-left: calc(-1 * var(--space-4)); }
 .channel-form__lead > .ui-button:disabled { opacity: 1; }
 
-.chat-view > .worktree-card { flex: none; margin: var(--space-5) var(--space-7) 0; }
+.chat-view > .worktree-card { flex: none; margin: var(--space-5) var(--chat-side) 0; }
