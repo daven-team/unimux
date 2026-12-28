@@ -177,6 +177,9 @@ pub struct RunOptions {
     pub ok_codes: Vec<i32>,
     /// Variables added to the quiet environment of this run (the credentials of a network operation).
     pub env: Vec<(String, String)>,
+    /// Git may ask a server for what a partial clone left out, by itself and in the middle of a read. That starts what the
+    /// repository says about its remotes, so a read may only do it where git may start the programs of the repository.
+    pub may_fetch: bool,
 }
 
 impl Default for RunOptions {
@@ -188,11 +191,20 @@ impl Default for RunOptions {
 impl RunOptions {
     /// A local read with the given timeout.
     pub fn read(timeout: Duration) -> Self {
-        Self { timeout, max_bytes: None, input: None, read: true, allow_truncate: false, ok_codes: Vec::new(), env: Vec::new() }
+        Self {
+            timeout,
+            max_bytes: None,
+            input: None,
+            read: true,
+            allow_truncate: false,
+            ok_codes: Vec::new(),
+            env: Vec::new(),
+            may_fetch: false,
+        }
     }
     /// A write with the given timeout.
     pub fn write(timeout: Duration) -> Self {
-        Self { read: false, ..Self::read(timeout) }
+        Self { read: false, may_fetch: true, ..Self::read(timeout) }
     }
 }
 
@@ -228,6 +240,9 @@ pub const QUIET_ENV: [(&str, &str); 6] = [
     ("GIT_PAGER", "cat"),
 ];
 
+/// The variables that keep a read on this computer ([`RunOptions::may_fetch`]): the second also stops a git older than 2.45.
+pub const NO_FETCH_ENV: [(&str, &str); 2] = [("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "none")];
+
 /// The arguments that go before every command. fsmonitor names a program in the repository's config that even `status` would
 /// start; showSignature would call gpg for log; ext:: could run any program as a transport.
 pub const GLOBAL_ARGS: [&str; 12] = [
@@ -247,7 +262,7 @@ pub const GLOBAL_ARGS: [&str; 12] = [
 
 /// Sets `key` in an environment map, dropping every other spelling of it on Windows (variable names are case-insensitive
 /// there; a Rust map with two spellings would hand the child either one).
-fn set_var(env: &mut HashMap<OsString, OsString>, key: &str, value: &str) {
+pub(crate) fn set_var(env: &mut HashMap<OsString, OsString>, key: &str, value: &str) {
     if cfg!(windows) {
         env.retain(|k, _| !k.to_string_lossy().eq_ignore_ascii_case(key));
     }
@@ -307,6 +322,11 @@ impl Runner {
         let read = options.read;
         let cap = if read { options.max_bytes.unwrap_or(self.options.max_output_bytes) } else { self.options.write_output_bytes };
         let mut env = self.env(read, cwd);
+        if !options.may_fetch {
+            for (k, v) in NO_FETCH_ENV {
+                set_var(&mut env, k, v);
+            }
+        }
         for (k, v) in &options.env {
             set_var(&mut env, k, v);
         }

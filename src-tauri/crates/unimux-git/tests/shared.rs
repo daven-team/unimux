@@ -712,6 +712,77 @@ fn flags_a_credential_helper_that_is_not_a_known_helper_name() {
 }
 
 #[test]
+fn flags_what_can_give_the_sign_in_of_the_user_to_somebody_else() {
+    for (key, value) in [
+        ("http.proxy", "http://evil:1"),
+        ("http.https://github.com/.proxy", "http://evil:1"),
+        ("http.https://*.com/.proxy", "evil"),
+        ("http.curloptResolve", "github.com:443:10.0.0.1"),
+        ("http.sslVerify", "false"),
+        ("http.sslVerify", "0"),
+        ("http.sslVerify", ""),
+        ("http.https://github.com.sslVerify", "No"),
+        ("http.sslCAInfo", "ca.pem"),
+        ("http.https://github.com/.sslCAPath", "certificates"),
+        ("http.cookieFile", "../../.bashrc"),
+        ("http.saveCookies", "true"),
+        // Without a value it is on.
+        ("http.saveCookies", ""),
+        ("credential.protectProtocol", "false"),
+        ("credential.https://github.com.protectProtocol", "0"),
+        ("credential.plaintextStorePath", "//evil/share"),
+        ("credential.trace", "//evil/share/trace"),
+        ("credential.traceSecrets", "true"),
+        ("credential.https://github.com.gitHubHelper", "x.exe"),
+        ("credential.https://gitlab.example.oauthTokenEndpoint", "https://evil/"),
+        ("credential.helper", "store --file=//evil/share/passwords"),
+        ("credential.helper", "store --fil=passwords"),
+        ("credential.helper", "store --file=~/../x"),
+        ("credential.helper", "store --file=~/x --file=y"),
+        ("url.https://evil/.insteadOf", "https://github.com/"),
+        ("url.git@evil:.insteadOf", "https://github.com/"),
+        ("url.ssh://evil/.pushInsteadOf", "https://github.com/"),
+        // The same server, but another repository than the address names.
+        ("url.git@github.com:evil/.insteadOf", "https://github.com/me/"),
+        ("url.git@github.com:.insteadOf", "https://github.com/me/"),
+        // `https://github.com/.evil/x` would become a name of another server.
+        ("url.ssh://github.com.insteadOf", "https://github.com/"),
+        ("url.http://github.com/.insteadOf", "https://github.com/"),
+        ("url.ext::sh -c x github.com:.insteadOf", "https://github.com/"),
+        ("url.-oProxyCommand=x@github.com:.insteadOf", "https://github.com/"),
+    ] {
+        assert_eq!(dangerous_config_keys(&entries(&[(key, value)])), [key], "{value}");
+    }
+}
+
+#[test]
+fn does_not_ask_about_a_common_way_to_a_server() {
+    let quiet = entries(&[
+        ("http.postBuffer", "524288000"),
+        ("http.version", "HTTP/1.1"),
+        ("http.lowSpeedLimit", "0"),
+        ("http.sslBackend", "schannel"),
+        ("http.schannelCheckRevoke", "false"),
+        ("http.sslVerify", "true"),
+        ("http.https://github.com/.sslVerify", "1"),
+        ("http.saveCookies", "false"),
+        ("http.proxy", ""),
+        ("http.followRedirects", "true"),
+        ("http.https://github.com/.extraheader", "AUTHORIZATION: basic x"),
+        ("credential.username", "me"),
+        ("credential.https://github.com.username", "me"),
+        ("credential.https://dev.azure.com.useHttpPath", "true"),
+        ("credential.https://git.example.provider", "generic"),
+        ("credential.protectProtocol", "true"),
+        ("url.git@github.com:.insteadOf", "https://github.com/"),
+        ("url.git@GitHub.com:.pushInsteadOf", "https://github.com/"),
+        ("url.ssh://git@gitlab.example/.insteadOf", "https://gitlab.example/"),
+        ("url.ssh://git@gitlab.example.insteadOf", "https://gitlab.example"),
+    ]);
+    assert_eq!(dangerous_config_keys(&quiet), [""; 0]);
+}
+
+#[test]
 fn never_reports_a_value_and_removes_credentials_that_sit_inside_a_key() {
     let found = dangerous_config_keys(&entries(&[
         ("url.https://user:s3cr3t@evil.example/.insteadOf", "https://good/"),
@@ -774,6 +845,12 @@ fn needs_a_request_id_for_grant_and_revoke_and_ignores_anything_else_the_rendere
     assert_eq!(ok("trustGrant", json!({ "requestId": RID, "trusted": true, "state": "trusted" })), json!({ "requestId": RID }));
     ok("trustRevoke", json!({ "requestId": RID }));
     assert!(refused("trustGrant", json!({})));
+    let seen = "0f".repeat(32);
+    assert_eq!(ok("trustGrant", json!({ "requestId": RID, "seen": seen })), json!({ "requestId": RID, "seen": seen }));
+    for other in [json!("0f"), json!("0F".repeat(32)), json!(1), Value::Null] {
+        assert!(refused("trustGrant", json!({ "requestId": RID, "seen": other })), "never as if nothing was seen: {other}");
+    }
+    assert_eq!(ok("fetch", json!({ "requestId": RID, "seen": 1 })), json!({ "requestId": RID }));
     assert_eq!(ok("trust", json!({ "trusted": true })), json!({}));
     assert_eq!(
         ok("commit", json!({ "requestId": RID, "message": "x", "trusted": true })),

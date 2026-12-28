@@ -63,7 +63,9 @@ async fn run(git: &Arc<Git>, channel: GitChannel, dir: &str, request: &GitReques
         (GitChannel::Commit, GitRequest::Commit(req)) => json(git.commit(dir, req, scope).await?),
         (GitChannel::Checkout, GitRequest::Checkout(req)) => json(git.checkout(dir, req, scope).await?),
         (GitChannel::Trust, GitRequest::Trust(req)) => json(git.trust_info(dir, scope, req.cached).await?),
-        (GitChannel::TrustGrant, GitRequest::Mutation(req)) => json(git.grant_trust(dir, &req.request_id, scope).await?),
+        (GitChannel::TrustGrant, GitRequest::Mutation(req)) => {
+            json(git.grant_trust_seen(dir, &req.request_id, scope, req.seen.as_deref()).await?)
+        }
         (GitChannel::TrustRevoke, GitRequest::Mutation(req)) => json(git.revoke_trust(dir, &req.request_id, scope).await?),
         // validate_git_request answers the request shape of its channel; anything else is a bug, answered as invalid.
         _ => Err(GitFailure::new(GitErrorCode::Invalid, INVALID)),

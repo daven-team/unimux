@@ -51,6 +51,8 @@ beforeAll(async () => {
     pull: async (...args: unknown[]) => { calls.push(['pull', ...args]); return typeof pullAnswer === 'function' ? pullAnswer() : pullAnswer; },
     push: async (...args: unknown[]) => { calls.push(['push', ...args]); return pushAnswer; },
     fetch: async (...args: unknown[]) => { calls.push(['fetch', ...args]); return fetched?.() ?? ok({ message: 'done' }); },
+    // As the app: only what the question was about is granted.
+    trustGrant: async (project: string, req: { seen?: string }) => { calls.push(['trustGrant', project, req]); return req.seen === trust.hash ? ok({ ...trust, state: 'trusted' }) : { ok: false, code: 'untrusted', error: 'not trusted' }; },
     commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
@@ -420,6 +422,143 @@ describe('the Git panel', () => {
         await until(() => !grant()!.disabled);
       });
     });
+  });
+
+  describe('what was opened for a folder that the panel has left', () => {
+    const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+    const [A, B] = ['C:/alpha-wt-a', 'C:/alpha-wt-b'];
+    const look = (path?: string) => act(async () => { inView.setChatWorktree(path); });
+    const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+    const item = (label: string) => [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent!.startsWith(label));
+    const said = () => toastRows.toastRows().map((row: any) => row.text ?? row.message ?? JSON.stringify(row)).join();
+    /** Both folders were seen, and the panel shows A as it is now. */
+    const start = async () => {
+      worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree(A), worktree(B)];
+      status = { ...status, files: [] };
+      branches = [{ name: 'next', hash: 'b', current: false, remote: false, track: '' }];
+      await setMode('agent');
+      await look(B);
+      await openPanel();
+      await until(() => statusOf === B && tid('git-commit-c3'));
+      await look(A);
+      await until(() => statusOf === A && document.querySelector('.git-branch'));
+      await act(() => new Promise<void>((done) => { setTimeout(done, 50); }));
+      reads.length = 0;
+    };
+    afterEach(async () => { await mounted?.unmount(); mounted = null; await look(undefined); await setMode('cli'); });
+
+    it('publishes nothing: the dialog goes with its folder', async () => {
+      await start();
+      await click([...document.querySelectorAll('button')].find((el) => el.textContent === 'Publish to GitHub')!);
+      const button = () => tid('dialog-git-publish-publish') as HTMLButtonElement | null;
+      await until(() => button() && !button()!.disabled);
+      const go = [hold('trust'), hold('status')];
+      await look(B);
+      await until(() => reads.includes(`trust ${B}`));
+      const left = button();
+      if (left) await click(left);
+      expect([!!left, calls]).toEqual([false, []]);
+      for (const goOn of go) await goOn();
+    });
+
+    it('switches no branch from a menu that stayed open, and says why', async () => {
+      await start();
+      await click(document.querySelector('.git-branch')!);
+      await until(() => item('next'));
+      await look(B);
+      await until(() => statusOf === B);
+      await click(item('next')!);
+      await until(() => toastRows.toastRows().length);
+      expect(calls).toEqual([]);
+      expect(said()).toContain('shows another folder now');
+    });
+
+    it('pushes nothing on the answer to a question about it, also when the project changed', async () => {
+      status = { ...status, upstream: 'origin/main', ahead: 1, hasRemote: true, push: { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false } };
+      await start();
+      const goOn = [
+        async () => { await look(B); await until(() => statusOf === B); },
+        async () => {
+          const beta = { id: 'q', name: 'Beta', path: 'C:/beta', color: '#3b82f6', tabs: [], archive: [] };
+          await act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'q', projects: [...st.s.projects, beta] } })); });
+        },
+      ];
+      for (const leave of goOn) {
+        await until(() => tid('git-more') && !(tid('git-sync') as HTMLButtonElement).disabled);
+        await click(tid('git-more')!);
+        await until(() => item('Push'));
+        await click(item('Push')!);
+        await until(() => store.getUi().dialog);
+        const { onChoose } = store.getUi().dialog;
+        await leave();
+        await act(async () => { onChoose('push'); });
+        expect(calls).toEqual([]);
+      }
+    });
+
+    describe('ends what was started in it', () => {
+      const target = { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false };
+      /** The panel goes on to B, and there everything is read, while `channel` still runs for A. */
+      const leaveDuring = async (channel: 'fetch' | 'stage', begin: () => Promise<void>) => {
+        let end = (): void => undefined;
+        const answer = new Promise((done) => { end = () => done({ ok: true, data: { message: 'done' } }); });
+        if (channel === 'fetch') fetched = () => answer; else stageAnswer = () => answer;
+        await begin();
+        await until(() => calls.some(([name]) => name === channel));
+        await look(B);
+        await until(() => statusOf === B);
+        await act(async () => { end(); });
+      };
+      const done = () => calls.map(([channel, , req]: any[]) => [channel, req.worktree]);
+      afterEach(() => { fetched = null; stageAnswer = null; pullAnswer = undefined; });
+
+      it('a sync pulls after the fetch, and pushes on the answer to its question', async () => {
+        status = { ...status, upstream: 'origin/main', ahead: 1, behind: 1, hasRemote: true, push: target };
+        await start();
+        pullAnswer = ok({ message: 'done' });
+        await until(() => !(tid('git-sync') as HTMLButtonElement).disabled);
+        await leaveDuring('fetch', () => click(tid('git-sync')!));
+        await until(() => store.getUi().dialog);
+        expect(done()).toEqual([['fetch', A], ['pull', A]]);
+        expect(store.getUi().dialog.body, 'it says which folder it is about').toContain(A);
+        await act(async () => { store.getUi().dialog.onChoose('push'); });
+        await until(() => calls.length > 2);
+        expect(done()[2]).toEqual(['push', A]);
+      });
+
+      it('"Commit everything" commits what it has staged', async () => {
+        await start();
+        status = { ...status, files: [change('src/a.ts')] };
+        await click(tid('git-more')!);
+        await click(item('Refresh')!);
+        await until(() => tid('git-submit')?.textContent === 'Commit everything');
+        await typeInto(tid('git-message') as HTMLTextAreaElement, 'All of it');
+        await leaveDuring('stage', () => click(tid('git-submit')!));
+        await until(() => calls.length > 1);
+        expect(done()).toEqual([['stage', A], ['commit', A]]);
+      });
+    });
+  });
+
+  it('asks again when what the repository can start changed behind the question about trust', async () => {
+    trust = { state: 'untrusted', keys: ['hooks/pre-commit'], hash: 'a' };
+    await openPanel();
+    const grant = () => document.querySelector<HTMLButtonElement>('.git-callout .ui-button--primary');
+    await until(grant);
+    await click(grant()!);
+    await until(() => store.getUi().dialog);
+    trust = { state: 'untrusted', keys: ['core.sshcommand', 'hooks/pre-commit'], hash: 'b' };
+    await act(async () => { store.getUi().dialog.onChoose('trust'); });
+    await until(() => store.getUi().dialog?.body.includes('core.sshcommand'));
+    // The same names, but another program in the hook.
+    trust = { ...trust, hash: 'c' };
+    const asked = store.getUi().dialog;
+    await act(async () => { asked.onChoose('trust'); });
+    await until(() => store.getUi().dialog && store.getUi().dialog !== asked);
+    expect(!!grant()).toBe(true);
+    await act(async () => { store.getUi().dialog.onChoose('trust'); });
+    await until(() => !grant());
+    expect(calls.map(([channel, , req]: any[]) => [channel, req.seen])).toEqual([['trustGrant', 'a'], ['trustGrant', 'b'], ['trustGrant', 'c']]);
   });
 
   it('commits the staged file with the typed message', async () => {

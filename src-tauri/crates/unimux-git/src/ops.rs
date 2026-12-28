@@ -27,7 +27,9 @@ use crate::shared::{
     GitProjectRelation, GitPushRequest, GitPushTarget, GitStatus, RelationKind,
 };
 use crate::text::{is_js_space, js_trim, redact_secrets, trim_git_text};
-use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, STATUS_SHARE, paths, trust};
+use crate::{
+    Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, Remotes, RunOptions, RunOutput, STATUS_SHARE, paths, trust,
+};
 
 pub const PARENT: &str = "To repozytorium nadrzędne wobec projektu: zapisy są wyłączone.";
 pub use crate::clone::BUSY;
@@ -183,7 +185,7 @@ impl Git {
         if let Some(path) = req.path.as_deref().filter(|s| !s.is_empty()) {
             args.extend(["--".into(), path.to_string()]);
         }
-        let out = match self.run(&root, &args, &self.read_truncatable()).await {
+        let out = match self.open_read(&root, &args, &self.read_truncatable()).await {
             Ok(out) => out,
             Err(e) => {
                 // A repository without commits has no HEAD to walk: that is an empty history, not an error.
@@ -214,7 +216,7 @@ impl Git {
         let root = self.root(dir).await?;
         let format = format!("--format={}", shared::DETAILS_FORMAT);
         let info = match self
-            .run(&root, &["show", "-s", "--decorate=full", format.as_str(), hash, "--"], &self.read_truncatable())
+            .open_read(&root, &["show", "-s", "--decorate=full", format.as_str(), hash, "--"], &self.read_truncatable())
             .await
         {
             Ok(out) => out,
@@ -236,7 +238,7 @@ impl Git {
             Some(parent) => args.extend([parent, hash.to_string()]),
             None => args.extend(["--root".to_string(), hash.to_string()]),
         }
-        let tree = self.run(&root, &args, &self.read_truncatable()).await?;
+        let tree = self.open_read(&root, &args, &self.read_truncatable()).await?;
         let (files, truncated) = shared::parse_diff_tree(&tree.stdout, GIT_COMMIT_FILE_LIMIT);
         let added: f64 = files.iter().map(|f| f.added.map_or(0.0, |n| n.0)).sum();
         let deleted: f64 = files.iter().map(|f| f.deleted.map_or(0.0, |n| n.0)).sum();
@@ -256,7 +258,7 @@ impl Git {
         let root = self.root(dir).await?;
         let format = format!("--format={}", shared::BRANCH_FORMAT);
         let args = ["for-each-ref", "--count=400", "--sort=-committerdate", format.as_str(), "refs/heads", "refs/remotes"];
-        let out = self.run(&root, &args, &self.read_truncatable()).await?;
+        let out = self.open_read(&root, &args, &self.read_truncatable()).await?;
         let all = shared::parse_branches(&out.stdout);
         let local: Vec<String> = all.iter().filter(|b| !b.remote).map(|b| b.name.clone()).collect();
         // `b.name.slice(b.name.indexOf('/') + 1)`: no '/' keeps the whole name.
@@ -297,7 +299,7 @@ impl Git {
     async fn read_changes(&self, root: String, scope: Option<&str>) -> GitResult<GitStatus> {
         let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"];
         // Where the branch pushes to is read beside the status, for the branch that HEAD names; the status has the last word.
-        let options = self.read_truncatable();
+        let options = RunOptions { allow_truncate: true, ..self.trusted_read_options() };
         let (out, beside) = tokio::join!(self.run(&root, &args, &options), async {
             let branch = self.branch_in_head(&root).await?;
             Some((self.read_push_target(&root, &branch).await, branch))
@@ -502,7 +504,8 @@ impl Git {
     /// `diff(dir, req)`: working (trust: it runs the clean filters), staged, commit, or an untracked file (trust, confined).
     pub async fn diff(&self, dir: &str, req: &GitDiffRequest) -> GitResult<GitDiffResult> {
         let root = self.root(dir).await?;
-        let flags = ["--no-ext-diff", "--no-textconv", "--no-color", "-U3"].map(String::from);
+        // The changes inside a submodule are another diff, by the configuration of that one: only its commits are named.
+        let flags = ["--no-ext-diff", "--no-textconv", "--submodule=short", "--no-color", "-U3"].map(String::from);
         let mut ok_codes = Vec::new();
         let mut args: Vec<String> = Vec::new();
         match req.source {
@@ -547,7 +550,7 @@ impl Git {
             }
         }
         let options = RunOptions { max_bytes: Some(DIFF_CAP), ok_codes, allow_truncate: true, ..self.read_options() };
-        let out = self.run(&root, &args, &options).await?;
+        let out = self.open_read(&root, &args, &options).await?;
         let text = redact_secrets(&out.stdout);
         let binary = is_binary_diff(&text);
         Ok(GitDiffResult { text, truncated: out.truncated, binary })
@@ -613,10 +616,9 @@ impl Git {
 
     /// A quick local read for a summary, trimmed; `ok_codes`: exit codes besides 0 that are an answer.
     async fn summary_read(&self, root: &str, args: &[&str], ok_codes: &[i32]) -> GitResult<String> {
-        // A partial clone must not fetch what it left out just to be counted.
-        let env = vec![("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
+        // As for every read, a partial clone does not fetch what it left out just to be counted.
         let timeout = self.options().summary_timeout.min(self.options().read_timeout);
-        let options = RunOptions { env, ok_codes: ok_codes.to_vec(), ..RunOptions::read(timeout) };
+        let options = RunOptions { ok_codes: ok_codes.to_vec(), ..RunOptions::read(timeout) };
         self.run(root, args, &options).await.map(|out| js_trim(&out.stdout).to_string())
     }
 
@@ -703,6 +705,8 @@ impl Git {
     pub async fn fetch(&self, dir: &str, request_id: &str, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
+            // A git before 2.45 lets the repository it fetches from ask a server of its own for what that one left out.
+            self.require_trusted_remotes(&root, Remotes::Shown { fresh: true }).await?;
             let before = self.known_refs(&root).await;
             let done = op_message(&self.network(&root, &["fetch"], timeout, true).await?, "OK");
             Ok(GitOpResult { summary: self.fetched(&root, before).await, ..done })
@@ -715,6 +719,7 @@ impl Git {
     pub async fn pull(&self, dir: &str, request_id: &str, scope: Option<&str>, merge: bool) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
+            self.require_trusted_remotes(&root, Remotes::Shown { fresh: true }).await?;
             let args = ["pull", if merge { "--ff" } else { "--ff-only" }, "--no-rebase", "--no-edit"];
             let before = self.commit_of(&root, "HEAD").await;
             // A merge the user is in the middle of is theirs: git refuses the pull and nothing ends it here.
@@ -750,7 +755,7 @@ impl Git {
         let timeout = self.options().network_timeout;
         self.mutate(dir, &req.request_id, scope, |root| async move {
             let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no"];
-            let status = self.run(&root, &args, &self.read_options()).await?;
+            let status = self.run(&root, &args, &self.trusted_read_options()).await?;
             let parsed = shared::parse_status_v2(&status.stdout, GIT_MAX_FILES);
             let branch = match parsed.branch {
                 Some(b) if !b.is_empty() && !parsed.initial => b,
@@ -765,6 +770,7 @@ impl Git {
             if moved || target.remote != req.remote || target.branch != req.branch || target.url_id != req.url_id {
                 return fail(GitErrorCode::Invalid, PUSH_TARGET_CHANGED);
             }
+            self.require_trusted_remotes(&root, Remotes::Pushed(&target.remote)).await?;
             let mut args: Vec<String> = vec!["push".into()];
             if target.set_upstream {
                 args.push("--set-upstream".into());
@@ -816,7 +822,7 @@ impl Git {
     pub async fn commit(&self, dir: &str, req: &GitCommitRequest, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, &req.request_id, scope, |root| async move {
-            let options = RunOptions { ok_codes: vec![1], ..self.read_options() };
+            let options = RunOptions { ok_codes: vec![1], ..self.trusted_read_options() };
             let staged = self.run(&root, &["diff", "--cached", "--quiet", "--no-ext-diff"], &options).await?;
             if staged.code == 0 {
                 return fail(GitErrorCode::Invalid, NOTHING_STAGED);
@@ -834,7 +840,7 @@ impl Git {
         let timeout = self.options().network_timeout;
         self.mutate(dir, &req.request_id, scope, |root| async move {
             let args = ["status", "--porcelain=v2", "-z", "--untracked-files=no"];
-            let status = self.run(&root, &args, &self.read_options()).await?;
+            let status = self.run(&root, &args, &self.trusted_read_options()).await?;
             if !shared::parse_status_v2(&status.stdout, GIT_MAX_FILES).files.is_empty() {
                 return fail(GitErrorCode::Dirty, DIRTY);
             }
@@ -842,9 +848,13 @@ impl Git {
             if self.run(&root, &["rev-parse", "--verify", "--quiet", full.as_str()], &self.read_options()).await.is_err() {
                 return fail(GitErrorCode::Invalid, NO_SUCH_BRANCH);
             }
-            let args: Vec<&str> =
-                if req.remote { vec!["switch", "--track", req.branch.as_str()] } else { vec!["switch", req.branch.as_str()] };
-            let done = op_message(&self.run(&root, &args, &self.write_options(timeout)).await?, "OK");
+            // Quiet: else git ends with a list of the changes, and looks for them in a submodule that has only just come with
+            // the branch.
+            let mut args = vec!["switch", "--quiet"];
+            args.extend(req.remote.then_some("--track"));
+            args.push(&req.branch);
+            let done = &self.run(&root, &args, &self.write_options(timeout)).await?;
+            let done = op_message(done, &format!("Switched to branch '{}'", req.branch));
             // A remote branch became a local one with a name of its own.
             let branch = if req.remote { self.head_branch(&root).await } else { Some(req.branch.clone()) };
             Ok(GitOpResult { summary: branch.map(|branch| GitOpSummary::Switched { branch }), ..done })

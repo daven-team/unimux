@@ -204,6 +204,8 @@ pub struct GitTrustInfo {
     pub keys: Vec<String>,
     pub root: String,
     pub parent: bool,
+    /// The fingerprint of all of it, also of what is in the hooks: a grant names the one the user was asked about.
+    pub hash: String,
 }
 
 /// `GitDiffResult`.
@@ -327,6 +329,9 @@ pub struct GitMutation {
     /// Only a pull has it: both sides have something new, so they are joined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub merge: bool,
+    /// Only a grant has it: the `hash` of the [`GitTrustInfo`] that the user was asked about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -510,6 +515,7 @@ static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0
 static REMOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._\-]*$").expect("remote regex"));
 static REQUEST_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_\-]{8,64}$").expect("request id regex"));
 static URL_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{16}$").expect("url id regex"));
+static TRUST_HASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("trust hash regex"));
 
 fn as_str(value: &Value) -> Option<&str> {
     value.as_str()
@@ -733,7 +739,12 @@ pub fn validate_git_request(channel: GitChannel, input: &Value, windows: bool) -
             if is_pull && bad_flag(input, "merge") {
                 return invalid();
             }
-            Ok(GitRequest::Mutation(GitMutation { worktree, request_id, merge: is_pull && flag(input, "merge") }))
+            let seen = match input.get("seen").filter(|_| channel == GitChannel::TrustGrant) {
+                None => None,
+                Some(Value::String(hash)) if TRUST_HASH.is_match(hash) => Some(hash.clone()),
+                Some(_) => return invalid(),
+            };
+            Ok(GitRequest::Mutation(GitMutation { worktree, request_id, merge: is_pull && flag(input, "merge"), seen }))
         }
         GitChannel::Push => {
             let Some(request_id) = request_id() else { return invalid() };

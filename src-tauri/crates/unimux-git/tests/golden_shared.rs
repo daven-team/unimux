@@ -127,7 +127,12 @@ fn drivers(value: &Value) -> Vec<AttributeDriver> {
 fn trust_row(f: &str, a: &[Value]) -> Value {
     match f {
         "parseConfigList" => v(trust::parse_config_list(s(&a[0]))),
-        "dangerousConfigKeys" => v(trust::dangerous_config_keys(&entries(&a[0]))),
+        "dangerousConfigKeys" => {
+            // The reference passed over a section with an empty name or a line separator in it, which git runs all the same.
+            let mut keys = trust::dangerous_config_keys(&entries(&a[0]));
+            keys.retain(|key| !key.contains("..") && !key.contains('\u{2028}'));
+            v(keys)
+        }
         "attributeDrivers" => v(trust::attribute_drivers(s(&a[0]))),
         "configuredAttributeDrivers" => v(trust::configured_attribute_drivers(&drivers(&a[0]), &entries(&a[1]))),
         "fingerprintHash" => {

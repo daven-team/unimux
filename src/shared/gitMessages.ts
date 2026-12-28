@@ -100,12 +100,12 @@ export const gitMessages = {
     'Modo só de leitura: o histórico funciona; as alterações, fetch, pull, push e commit ficam desativados até confiar no repositório.',
   ],
   'Zaufać temu repozytorium?': ['Trust this repository?', 'Diesem Repository vertrauen?', '¿Confiar en este repositorio?', 'Faire confiance à ce dépôt ?', 'Confiar neste repositório?'],
-  'Git będzie mógł uruchamiać programy z konfiguracji tego repozytorium (hooki, filtry, polecenia) przy statusie, dodawaniu, commitach, fetch, pull i push. Zaufaj tylko repozytoriom, których autorom ufasz. Zmiana tej konfiguracji ponownie zapyta o zgodę.\n\nKlucze: {keys}': [
-    'Git will be able to run programs from this repository’s configuration (hooks, filters, commands) for status, add, commit, fetch, pull and push. Only trust repositories whose authors you trust. Changing this configuration asks again.\n\nKeys: {keys}',
-    'Git kann Programme aus der Konfiguration dieses Repositorys ausführen (Hooks, Filter, Befehle), etwa bei Status, Add, Commit, Fetch, Pull und Push. Vertraue nur Repositorys, deren Autoren du vertraust. Wird die Konfiguration geändert, wird erneut gefragt.\n\nSchlüssel: {keys}',
-    'Git podrá ejecutar programas de la configuración de este repositorio (hooks, filtros, comandos) en status, add, commit, fetch, pull y push. Confía solo en repositorios cuyos autores te merezcan confianza. Si esta configuración cambia, se volverá a preguntar.\n\nClaves: {keys}',
-    'Git pourra exécuter des programmes de la configuration de ce dépôt (hooks, filtres, commandes) pour status, add, commit, fetch, pull et push. Ne faites confiance qu’aux dépôts dont vous faites confiance aux auteurs. Si cette configuration change, la confirmation sera redemandée.\n\nClés : {keys}',
-    'O Git poderá executar programas da configuração deste repositório (hooks, filtros, comandos) em status, add, commit, fetch, pull e push. Confie apenas em repositórios cujos autores merecem confiança. Se esta configuração mudar, será pedida nova confirmação.\n\nChaves: {keys}',
+  'Git będzie mógł uruchamiać programy z konfiguracji tego repozytorium (hooki, filtry, polecenia) przy statusie, dodawaniu, commitach, fetch, pull i push. Repozytorium może też wskazać, jak git łączy się z serwerem, a wtedy ktoś po drodze może poznać Twoje dane logowania. Zaufaj tylko repozytoriom, których autorom ufasz. Zmiana tej konfiguracji ponownie zapyta o zgodę.\n\nKlucze: {keys}': [
+    'Git will be able to run programs from this repository’s configuration (hooks, filters, commands) for status, add, commit, fetch, pull and push. The repository can also choose how git connects to a server, and then somebody on the way may learn your sign-in details. Only trust repositories whose authors you trust. Changing this configuration asks again.\n\nKeys: {keys}',
+    'Git kann Programme aus der Konfiguration dieses Repositorys ausführen (Hooks, Filter, Befehle), etwa bei Status, Add, Commit, Fetch, Pull und Push. Das Repository kann auch festlegen, wie sich Git mit einem Server verbindet; dann kann jemand auf dem Weg deine Anmeldedaten erfahren. Vertraue nur Repositorys, deren Autoren du vertraust. Wird die Konfiguration geändert, wird erneut gefragt.\n\nSchlüssel: {keys}',
+    'Git podrá ejecutar programas de la configuración de este repositorio (hooks, filtros, comandos) en status, add, commit, fetch, pull y push. El repositorio también puede decidir cómo se conecta git a un servidor, y entonces alguien en el camino podría conocer tus datos de inicio de sesión. Confía solo en repositorios cuyos autores te merezcan confianza. Si esta configuración cambia, se volverá a preguntar.\n\nClaves: {keys}',
+    'Git pourra exécuter des programmes de la configuration de ce dépôt (hooks, filtres, commandes) pour status, add, commit, fetch, pull et push. Le dépôt peut aussi choisir comment git se connecte à un serveur : quelqu’un sur le trajet pourrait alors connaître vos identifiants. Ne faites confiance qu’aux dépôts dont vous faites confiance aux auteurs. Si cette configuration change, la confirmation sera redemandée.\n\nClés : {keys}',
+    'O Git poderá executar programas da configuração deste repositório (hooks, filtros, comandos) em status, add, commit, fetch, pull e push. O repositório também pode definir como o git se liga a um servidor, e então alguém no caminho pode ficar a conhecer os seus dados de início de sessão. Confie apenas em repositórios cujos autores merecem confiança. Se esta configuração mudar, será pedida nova confirmação.\n\nChaves: {keys}',
   ],
   'Zaufaj': ['Trust', 'Vertrauen', 'Confiar', 'Faire confiance', 'Confiar'],
   'Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.': [
@@ -135,5 +135,12 @@ export const gitMessages = {
     'O destino do push mudou desde a última atualização. Atualize o painel e tente novamente.',
   ],
   'Nic nie jest dodane do commita. Dodaj najpierw pliki.': ['Nothing is added to the commit. Add files first.', 'Nichts ist zum Commit hinzugefügt. Füge zuerst Dateien hinzu.', 'No hay nada añadido al commit. Añade archivos primero.', 'Rien n’est ajouté au commit. Ajoutez d’abord des fichiers.', 'Nada foi adicionado ao commit. Adicione ficheiros primeiro.'],
+  'Panel Git pokazuje już inny folder, więc nic więcej nie zrobiono.': [
+    'The Git panel shows another folder now, so nothing more was done.',
+    'Das Git-Panel zeigt jetzt einen anderen Ordner, daher wurde nichts weiter getan.',
+    'El panel Git ya muestra otra carpeta, así que no se hizo nada más.',
+    'Le panneau Git affiche maintenant un autre dossier, rien de plus n’a donc été fait.',
+    'O painel Git já mostra outra pasta, por isso nada mais foi feito.',
+  ],
   'Nie ma takiej gałęzi.': ['There is no such branch.', 'Diesen Branch gibt es nicht.', 'No existe esa rama.', 'Cette branche n’existe pas.', 'Esse ramo não existe.'],
 } as const;

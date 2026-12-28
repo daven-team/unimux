@@ -12,8 +12,9 @@
 //!
 //! These are also the internal API of the automation (M3: create_grid / add_agents with rollback through an unforced removal).
 //!
-//! Like worktree.ts these runs do not go through the Git panel's trust check, and they use their own timeouts (15 s reads,
-//! 120 s writes) and error text (git's stderr, its first three lines). The runner's global safety arguments and scrubbed,
+//! These runs do not wait for the trust of the Git panel: agents get their worktrees also in a repository that the user did not
+//! trust, but there git runs without its hooks and filters. They use their own timeouts (15 s reads, 120 s writes) and error
+//! text (git's stderr, its first three lines). The runner's global safety arguments and scrubbed,
 //! quiet environment apply (worktree.ts passed `-c core.fsmonitor=false` and the same scrubbing).
 
 use std::collections::HashSet;
@@ -25,8 +26,10 @@ use serde::{Deserialize, Serialize};
 use unimux_exec::{ExecError, ExecOptions, Program};
 
 use crate::paths::{self, canonical_path};
+use crate::runner::{NO_FETCH_ENV, UNTRUSTED, set_var};
 use crate::text::{js_trim, trim_git_text};
-use crate::{Git, js};
+use crate::trust::{ConfigEntry, dangerous_config_keys};
+use crate::{Git, GitErrorCode, GitFailure, Part, js};
 
 /// Reads (status, rev-list) must answer within this.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(15);
@@ -593,6 +596,46 @@ impl WtError {
     }
 }
 
+/// A folder of hooks that is not there and cannot be made: git-lfs puts its hooks into the one it is told, and on Windows it
+/// would make a folder `dev/null` for them. There it lies below a file, the program that runs here.
+fn no_hooks() -> String {
+    let program = if cfg!(windows) { std::env::current_exe().ok() } else { None };
+    program.map_or("/dev/null".into(), |program| format!("{}/none", program.to_string_lossy().replace('\\', "/")))
+}
+
+/// The configuration that switches off the hooks and the filters that `config` names, also in the submodules (git hands it on to
+/// them); None: one of them has a name that cannot be written like this.
+fn quiet_arguments(config: &[ConfigEntry]) -> Option<Vec<String>> {
+    let mut off = vec![format!("core.hooksPath={}", no_hooks())];
+    let mut quiet_filter = |name: &str| {
+        off.extend(["clean=", "smudge=", "process=", "required=false"].map(|what| format!("filter.{name}.{what}")));
+    };
+    let mut hooks = Vec::new();
+    for entry in config {
+        let key = &entry.key;
+        // The git-lfs of the user reads this configuration too, and starts what it names to reach a server: not this, which is
+        // only for git itself, says where the files are, or is switched off for whatever git starts.
+        const NOT_FOR_LFS: [&str; 8] =
+            ["core.hookspath", "core.fsmonitor", "core.worktree", "filter.", "hook.", "diff.", "merge.", "pager."];
+        let is_for_git = NOT_FOR_LFS.iter().any(|start| key.to_lowercase().starts_with(start));
+        if !is_for_git && !dangerous_config_keys(std::slice::from_ref(entry)).is_empty() {
+            quiet_filter("lfs");
+        }
+        let Some(((section, name), variable)) = key.rsplit_once('.').and_then(|(rest, v)| Some((rest.split_once('.')?, v)))
+        else {
+            continue;
+        };
+        match (section.to_lowercase().as_str(), variable.to_lowercase().as_str()) {
+            ("filter", "clean" | "smudge" | "process") if !name.contains('=') => quiet_filter(name),
+            ("hook", "command") if !name.contains('=') => hooks.push(format!("hook.{name}.enabled=false")),
+            ("filter", "clean" | "smudge" | "process") | ("hook", "command") => return None,
+            _ => {}
+        }
+    }
+    off.extend(hooks);
+    Some(off.into_iter().flat_map(|setting| ["-c".to_string(), setting]).collect())
+}
+
 impl std::fmt::Display for WtError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.text())
@@ -601,10 +644,22 @@ impl std::fmt::Display for WtError {
 
 impl Git {
     /// One git run of worktree.ts: `cwd`, the runner's global arguments and quiet scrubbed environment with
-    /// `GIT_OPTIONAL_LOCKS=0`, `timeout`, 64 MiB of output at most.
-    async fn wt_git(&self, cwd: &str, args: &[&str], timeout: Duration, input: Vec<u8>) -> Result<String, WtError> {
+    /// `GIT_OPTIONAL_LOCKS=0`, `timeout`, 64 MiB of output at most. It fetches nothing, unless `may_fetch`.
+    async fn wt_git(
+        &self,
+        cwd: &str,
+        args: &[&str],
+        timeout: Duration,
+        input: Vec<u8>,
+        may_fetch: bool,
+    ) -> Result<String, WtError> {
         let runner = self.runner();
         let mut env = runner.env(true, cwd);
+        if !may_fetch {
+            for (key, value) in NO_FETCH_ENV {
+                set_var(&mut env, key, value);
+            }
+        }
         if cfg!(windows) {
             env.retain(|k, _| !k.to_string_lossy().eq_ignore_ascii_case("GIT_OPTIONAL_LOCKS"));
         }
@@ -651,13 +706,44 @@ impl Git {
     }
 
     async fn wt_read(&self, cwd: &str, args: &[&str]) -> Result<String, WtError> {
-        self.wt_git(cwd, args, READ_TIMEOUT, Vec::new()).await
+        self.wt_git(cwd, args, READ_TIMEOUT, Vec::new(), false).await
     }
 
-    async fn wt_write(&self, cwd: &str, args: &[&str]) -> Result<String, WtError> {
-        let done = self.wt_git(cwd, args, WRITE_TIMEOUT, Vec::new()).await;
+    /// A change of the project's worktrees and branches; `folder`: the worktree git looks into for it, when there is one. The
+    /// agents of a repository that the user did not trust get their worktrees too, but nothing of it runs for them.
+    async fn wt_write(&self, project_path: &str, folder: Option<&str>, args: &[&str]) -> Result<String, WtError> {
+        let mut quiet = self.kept_quiet(project_path, project_path).await?;
+        if let Some(folder) = folder.filter(|folder| has_git(folder)) {
+            quiet.extend(self.kept_quiet(project_path, folder).await?);
+        }
+        let may_fetch = quiet.is_empty();
+        let args = [quiet.iter().map(String::as_str).collect(), args.to_vec()].concat();
+        let done = self.wt_git(project_path, &args, WRITE_TIMEOUT, Vec::new(), may_fetch).await;
         self.forget_worktree_lists();
         done
+    }
+
+    /// The arguments that keep the programs of the repository in `folder` from starting: none where there is nothing to start,
+    /// or where the user trusts exactly this in the project (a worktree has the configuration and the hooks of its project).
+    async fn kept_quiet(&self, project_path: &str, folder: &str) -> Result<Vec<String>, WtError> {
+        let failed = |e: GitFailure| WtError { stderr: String::new(), message: e.message, timed_out: false };
+        // One without files of its own has no root, and its hooks run all the same.
+        let root = self.root(folder).await;
+        let is_known = root.is_ok();
+        let root = root.unwrap_or_else(|_| folder.to_string());
+        let found = match self.look(&root, Part::Repository).await {
+            Ok(found) => found,
+            // Where git finds no repository it starts nothing, and says so itself.
+            Err(e) if !is_known && e.code != GitErrorCode::Timeout => return Ok(Vec::new()),
+            Err(e) => return Err(failed(e)),
+        };
+        let scan = found.scan();
+        let project = self.root(project_path).await.unwrap_or_default();
+        let is_trusted = [&root, &project].iter().any(|root| self.trust_store().get(root).is_some_and(|hash| scan.is_the(&hash)));
+        if scan.keys.is_empty() || is_trusted {
+            return Ok(Vec::new());
+        }
+        quiet_arguments(&found.config).ok_or_else(|| failed(GitFailure::new(GitErrorCode::Untrusted, UNTRUSTED)))
     }
 
     /// `isGitRepo(path)`: `git rev-parse --is-inside-work-tree` says true.
@@ -712,7 +798,7 @@ impl Git {
             let worktree = Worktree { path, branch, adopted: None };
             chosen(&worktree);
             let add = ["worktree", "add", "-b", &worktree.branch, &worktree.path, "HEAD"];
-            self.wt_write(project_path, &add).await.map_err(|e| e.text())?;
+            self.wt_write(project_path, None, &add).await.map_err(|e| e.text())?;
             return Ok(worktree);
         }
         Err(NO_FREE_NAME.into())
@@ -748,10 +834,12 @@ impl Git {
     }
 
     /// `git status` with every untracked file and every ignored entry.
-    async fn full_status(&self, path: &str) -> Result<String, WtError> {
+    async fn full_status(&self, project_path: &str, path: &str) -> Result<String, WtError> {
         let status =
             ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"];
-        self.wt_read(path, &[&LONG_PATHS[..], &status].concat()).await
+        let quiet = self.kept_quiet(project_path, path).await?;
+        let args = [quiet.iter().map(String::as_str).collect(), LONG_PATHS.to_vec(), status.to_vec()].concat();
+        self.wt_git(path, &args, READ_TIMEOUT, Vec::new(), quiet.is_empty()).await
     }
 
     /// The entries of `status`, a listing of [`Git::full_status`], that are ignored and would be lost with the folder `path`.
@@ -763,7 +851,7 @@ impl Git {
         } else {
             // Without an answer they count as the user's. The command refuses to run with literal pathspecs.
             let args = ["--no-literal-pathspecs", "check-ignore", "-v", "-z", "--stdin"];
-            self.wt_git(path, &args, READ_TIMEOUT, doubtful.into_bytes()).await.unwrap_or_default()
+            self.wt_git(path, &args, READ_TIMEOUT, doubtful.into_bytes(), false).await.unwrap_or_default()
         };
         let root = PathBuf::from(path);
         on_disk(move || lost_ignored(&status, &known, &patterns, &root)).await
@@ -817,7 +905,7 @@ impl Git {
             return Ok(false);
         }
         if owns_branch(wt) && !inspection.tip.is_empty() {
-            let _ = self.wt_write(project_path, &["branch", "-d", &wt.branch]).await;
+            let _ = self.wt_write(project_path, None, &["branch", "-d", &wt.branch]).await;
         }
         Ok(true)
     }
@@ -834,7 +922,7 @@ impl Git {
             worktrees = self.worktrees_inside(project_path, &wt.path).await?;
         }
         if exists && !wreck {
-            let status = self.full_status(&wt.path).await?;
+            let status = self.full_status(project_path, &wt.path).await?;
             dirty = count_dirty(&status).saturating_sub(untracked_links(&status, Path::new(&wt.path)));
             ignored = self.lost_with(&wt.path, status).await?;
             let git_dir = self.wt_read(&wt.path, &["rev-parse", "--absolute-git-dir"]).await?;
@@ -846,7 +934,7 @@ impl Git {
                 // The status above has its changed files, but neither its ignored ones nor its commits.
                 let root = Path::new(&wt.path).join(sub);
                 let at = root.to_string_lossy().into_owned();
-                let status = self.full_status(&at).await?;
+                let status = self.full_status(project_path, &at).await?;
                 // One that was not cloned by `git submodule` has its repository in its folder.
                 git_dirs.extend(Some(root.join(".git")).filter(|dir| dir.is_dir()));
                 let lost = self.lost_with(&at, status).await?;
@@ -954,7 +1042,7 @@ impl Git {
         };
         if drop_branch && !inspection.tip.is_empty() {
             let flag = if inspection.unmerged > 0 { "-D" } else { "-d" };
-            if let Err(e) = self.wt_write(project_path, &["branch", flag, &wt.branch]).await {
+            if let Err(e) = self.wt_write(project_path, None, &["branch", flag, &wt.branch]).await {
                 return WorktreeRemoveResult::Branch(e.text());
             }
         }
@@ -972,14 +1060,14 @@ impl Git {
         // Twice: also a locked one. The lock stays until it is gone, so the next try knows it again.
         let args = [&LONG_PATHS[..], &["worktree", "remove", "--force", "--force", &wt.path]].concat();
         let mut left = None;
-        if let Err(error) = self.wt_write(project_path, &args).await {
+        if let Err(error) = self.wt_write(project_path, Some(&wt.path), &args).await {
             let is_listed = async || !matches!(self.listed_worktree(project_path, &wt.path).await, Ok(None));
             if has_git(&wt.path) && is_listed().await {
                 return Some(WorktreeRemoveResult::Failed(error.text()));
             }
             left = delete_folder(&wt.path).await.err();
             if is_listed().await {
-                let _ = self.wt_write(project_path, &args).await;
+                let _ = self.wt_write(project_path, Some(&wt.path), &args).await;
             }
         }
         self.drop_spare_branch(project_path, wt).await;
@@ -1004,7 +1092,7 @@ impl Git {
     /// Deletes the branch of an unfinished worktree, unless it has a commit that is nowhere else.
     async fn drop_spare_branch(&self, project_path: &str, wt: &Worktree) {
         if owns_branch(wt) && self.is_branch_spare(project_path, &wt.branch).await {
-            let _ = self.wt_write(project_path, &["branch", "-D", &wt.branch]).await;
+            let _ = self.wt_write(project_path, None, &["branch", "-D", &wt.branch]).await;
         }
     }
 
@@ -1027,7 +1115,7 @@ impl Git {
             args.push("--force");
         }
         args.push(path);
-        let Err(error) = self.wt_write(project_path, &args).await else { return Ok(None) };
+        let Err(error) = self.wt_write(project_path, Some(path), &args).await else { return Ok(None) };
         let taken_apart = !has_git(path) || matches!(self.listed_worktree(project_path, path).await, Ok(None));
         if taken_apart { self.finish_removal(project_path, path).await } else { Err(error.text()) }
     }
@@ -1043,7 +1131,9 @@ impl Git {
     /// on an unplugged drive).
     async fn unregister(&self, project_path: &str, path: &str) -> Result<(), WtError> {
         match self.listed_worktree(project_path, path).await? {
-            Some(listed) => self.wt_write(project_path, &["worktree", "remove", &listed.folder]).await.map(|_| ()),
+            Some(listed) => {
+                self.wt_write(project_path, Some(&listed.folder), &["worktree", "remove", &listed.folder]).await.map(|_| ())
+            }
             None => Ok(()),
         }
     }
