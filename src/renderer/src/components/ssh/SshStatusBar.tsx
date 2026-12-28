@@ -81,7 +81,9 @@ function Bar({ cell }: { cell: Cell }) {
     document.addEventListener('visibilitychange', vis);
     return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
   }, []);
-  const active = onScreen && shown;
+  // Settings over the window leave the bar where it is, but nobody sees it.
+  const isCovered = useStore((st) => st.ui.settingsActive);
+  const active = onScreen && shown && !isCovered;
   useEffect(() => {
     setBarActive(cell.id, active);
     return () => setBarActive(cell.id, false);

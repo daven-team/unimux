@@ -12,7 +12,8 @@ beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({ platform: 'win32', on: () => () => undefined } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   const observer = class { observe() {} disconnect() {} unobserve() {} };
   vi.stubGlobal('ResizeObserver', observer);
-  vi.stubGlobal('IntersectionObserver', observer);
+  // Everything is on the screen.
+  vi.stubGlobal('IntersectionObserver', class extends observer { constructor(readonly seen: (entries: unknown[]) => void) { super(); } observe() { this.seen([{ isIntersecting: true }]); } });
   Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
   react = await import('react');
   store = await load('store');
@@ -44,5 +45,20 @@ it('says where a hidden bar is and brings it back at once', async () => {
     expect([isHidden(), bar() !== null], entry).toEqual([false, true]);
     toasts.clearToasts();
   }
+  await view.unmount();
+});
+
+it('reads nothing while Settings lie over the window', async () => {
+  const { terminals } = await load('terminals/TerminalManager');
+  const read = vi.spyOn(terminals, 'sshStats').mockImplementation(() => new Promise(() => undefined));
+  const cell = { id: 'covered', profileId: 'claude', cwd: '', name: 'web', ssh: { hostId: 'h' } };
+  sshStore.useSshStore.getState().setSession({ cellId: 'covered', hostId: 'h', phase: 'connected', since: 1 });
+  store.setUi({ settingsActive: true });
+  const view = await mount(react.createElement(Bar, { cell }));
+  // The first read comes with a timer of 0 ms.
+  await new Promise((done) => setTimeout(done, 20));
+  expect(read).not.toHaveBeenCalled();
+  await act(async () => store.setUi({ settingsActive: false }));
+  await vi.waitFor(() => expect(read).toHaveBeenCalled());
   await view.unmount();
 });
