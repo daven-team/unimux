@@ -783,7 +783,20 @@ mod dashboard {
         let body = CardBody::Text { markdown: "x".into() };
         let project_id = project.map(str::to_string);
         let (title, request) = (format!("Card {id}"), String::new());
-        put(lab, Change::Add { id: id.into(), project_id, title, request, size: CardSize::Small, body, position: None });
+        put(
+            lab,
+            Change::Add {
+                id: id.into(),
+                project_id,
+                title,
+                request,
+                size: Some(CardSize::Small),
+                cols: None,
+                rows: None,
+                body,
+                position: None,
+            },
+        );
     }
 
     /// An agent has the same cards in each of its projects, and one of another project lost the card of Claude too.

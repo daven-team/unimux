@@ -3,9 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_SPANS, decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type Page, type UserChange } from '../src/shared/dashboard';
+import { decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type Page, type UserChange } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
-import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 // The terminals need a real layout; nothing here draws one.
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
@@ -164,18 +164,11 @@ describe('CardView', () => {
 
 describe('the grid', () => {
   it('gives a card its rows inline and its columns from the style sheet', () => {
-    expect(view.cardGridStyle('fullTall')).toEqual({ gridRow: 'span 4' });
-    expect(view.cardGridStyle('wide')).toEqual({ gridRow: 'span 1' });
+    const cards = rich().cards.slice(0, 2).map((card, i) => ({ ...card, size: 'large', cols: 3, rows: i + 1 }) as Card);
+    const page = new DOMParser().parseFromString(bodyHtml({ ...rich(), cards }), 'text/html');
+    expect([...page.querySelectorAll<HTMLElement>('.dash-slot')].map((slot) => [slot.dataset.cols, slot.style.gridRow])).toEqual([['3', 'span 1'], ['3', 'span 2']]);
     const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
-    for (const { cols } of Object.values(CARD_SPANS)) if (cols > 1) expect(css).toContain(`\n.dash-slot[data-cols='${cols}'] { grid-column: span ${cols}; }`);
-  });
-  it('turns a drop next to a card into a position', () => {
-    // A move takes the card out first, so what follows it shifts by one.
-    expect(view.dropPosition(0, 2, false)).toBe(1);
-    expect(view.dropPosition(0, 2, true)).toBe(2);
-    expect(view.dropPosition(3, 1, false)).toBe(1);
-    expect(view.dropPosition(3, 1, true)).toBe(2);
-    expect(view.dropPosition(1, 0, true)).toBe(1);
+    for (const cols of [2, 3, 4]) expect(css).toContain(`\n.dash-slot[data-cols='${cols}'] { grid-column: span ${cols}; }`);
   });
   it('uses container queries and the 136 px row', () => {
     const css = readFileSync('src/renderer/src/dashboard/dashboard.css', 'utf8');
@@ -198,7 +191,8 @@ describe('DashboardBody', () => {
     const m = bodyHtml({ ...rich(), readOnly: true, readOnlyCause: 'newerVersion' });
     expect(m).toContain(en(newer));
     expect(m).not.toContain(more);
-    expect(m).not.toContain('draggable="true"');
+    expect(m).not.toContain('is-movable');
+    expect(m).not.toContain('dashboard-grip-');
   });
   it('names the real cause of a read-only dashboard, or none', () => {
     const readOnly = (cause?: Dashboard['readOnlyCause'], damaged?: boolean) => bodyHtml({ ...emptyDashboard(), readOnly: true, readOnlyCause: cause, damaged });
@@ -231,11 +225,6 @@ describe('DashboardBody', () => {
     expect(find('dashboard-card-earlier')!.getAttribute('aria-disabled')).toBe('true');
     await click(find('dashboard-card-later'));
     expect(userChange).toHaveBeenLastCalledWith({ kind: 'move', id: 'open-prs', position: 1 });
-    await click(find('dashboard-card-open-prs')!.querySelector('[aria-haspopup="menu"]'));
-    await click(find('dashboard-card-size'));
-    expect(find('dashboard-card-size-small')!.getAttribute('aria-checked')).toBe('true');
-    await click(find('dashboard-card-size-large'));
-    expect(userChange).toHaveBeenLastCalledWith({ kind: 'resize', id: 'open-prs', size: 'large' });
   });
   it('refreshes, pauses and resumes a card, and shows its consent', async () => {
     const dashboard = rich();
@@ -294,25 +283,216 @@ describe('DashboardBody', () => {
       await act(async () => { pauseAll(); });
     }
   });
-  it('moves a card dropped on another one', async () => {
-    const dashboard = rich();
-    userChange.mockResolvedValue({ ok: true, dashboard });
-    mounted = await mount(h(view.DashboardBody, { dashboard }));
-    const slot = (id: string) => find(`dashboard-card-${id}`)!.closest('li')!;
-    const fire = (el: Element, type: string) => act(async () => {
-      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
-      Object.defineProperty(event, 'dataTransfer', { value: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });
-      el.dispatchEvent(event);
+});
+
+describe('resizing and moving a card by hand', () => {
+  const card = (id: string, body: Card['body'], more: Partial<Card> = {}): Card => ({ ...rich().cards[0], refresh: undefined, id, title: id, size: 'small', body, ...more });
+  const text = { kind: 'text', markdown: 'x' } as const;
+  const chart = { kind: 'chart', source: 'type: line\nday,n\nmon,1\ntue,2' } as const;
+  const placed = (cards: Card[]): Dashboard => ({ ...emptyDashboard(), revision: 1, cards: cards.map((c, position) => ({ ...c, position })) });
+  const slot = (id: string) => document.querySelector<HTMLElement>(`[data-card="${id}"]`)!;
+  const grip = (id: string) => find(`dashboard-grip-${id}`)!;
+  const spanOf = (id: string) => [Number(slot(id).dataset.cols), Number(slot(id).style.gridRow.replace('span ', ''))];
+  const order = () => [...document.querySelectorAll<HTMLElement>('[data-card]')].sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((el) => el.dataset.card);
+  const wait = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+  const pointer = (el: Element | Window, type: string, x: number, y: number, buttons = 1) => act(async () => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons });
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    el.dispatchEvent(event);
+  });
+  /** Long enough for a frame, shorter than a glide. */
+  const move = async (x: number, y: number) => { await pointer(window, 'pointermove', x, y); await wait(40); };
+
+  // jsdom has no layout: a page of 4 x 250 px (the steps are 266 and 152 px), where the cards stand in rows by their order.
+  let columns = 4;
+  const layout = () => {
+    const at = new Map<Element, { left: number; top: number; width: number; height: number }>();
+    let [col, row, tallest] = [0, 0, 0];
+    const slots = [...document.querySelectorAll<HTMLElement>('[data-card]')].sort((a, b) => Number(a.style.order) - Number(b.style.order));
+    for (const el of slots) {
+      const [cols, rows] = spanOf(el.dataset.card!);
+      const wide = Math.min(cols, columns);
+      if (col + wide > columns) { col = 0; row += tallest; tallest = 0; }
+      at.set(el, { left: col * 266, top: row * 152, width: wide * 266 - 16, height: rows * 152 - 16 });
+      col += wide;
+      tallest = Math.max(tallest, rows);
+    }
+    return at;
+  };
+  const restore: (() => void)[] = [];
+  beforeEach(() => {
+    columns = 4;
+    const keys = { offsetLeft: 'left', offsetTop: 'top', offsetWidth: 'width', offsetHeight: 'height' } as const;
+    for (const [name, key] of Object.entries(keys)) {
+      const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!;
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get(this: HTMLElement) { return layout().get(this)?.[key] ?? 0; } });
+      restore.push(() => Object.defineProperty(HTMLElement.prototype, name, own));
+    }
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const box = layout().get(this);
+      return box ? new DOMRect(box.left, box.top, box.width, box.height) : rect.call(this);
+    };
+    restore.push(() => { Element.prototype.getBoundingClientRect = rect; });
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!;
+    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get(this: Element) { return this.matches('.dash-grid') ? columns * 266 - 16 : 0; } });
+    restore.push(() => Object.defineProperty(Element.prototype, 'clientWidth', width));
+    const real = window.getComputedStyle;
+    window.getComputedStyle = ((el: Element, pseudo?: string) => (el.matches('.dash-grid')
+      ? { gridTemplateColumns: Array(columns).fill('250px').join(' ') } : real.call(window, el, pseudo))) as typeof window.getComputedStyle;
+    restore.push(() => { window.getComputedStyle = real; });
+  });
+  afterEach(() => { for (const undo of restore.splice(0)) undo(); });
+
+  /** The page over a store that takes every change, like the one of the app. */
+  const open = async (cards: Card[]) => {
+    const { applyChange, userChangeToChange } = await import('../src/shared/dashboard');
+    let dashboard = placed(cards);
+    get.mockImplementation(async () => dashboard);
+    userChange.mockImplementation(async (change) => {
+      const result = applyChange(dashboard, userChangeToChange(change), { ownerKind: 'cell', ownerId: '', user: true }, 5);
+      if (result.ok) dashboard = result.dashboard;
+      return result;
     });
-    await fire(slot('deploys'), 'dragover');
-    expect(slot('deploys').dataset.drop).toBeUndefined();
-    await fire(slot('open-prs').querySelector('[draggable="true"]')!, 'dragstart');
-    await fire(slot('deploys'), 'dragover');
-    expect(slot('deploys').dataset.drop).toBeDefined();
-    await fire(slot('deploys'), 'drop');
-    // jsdom has no layout: the pointer is at the far edge of a zero-size card, so the card goes after it.
-    expect(userChange).toHaveBeenLastCalledWith({ kind: 'move', id: 'open-prs', position: 2 });
-    expect(document.querySelector('[data-drop]')).toBeNull();
+    mounted = await mount(h(view.default, {}));
+    await flush();
+  };
+
+  it('follows the pointer in pixels, snaps the slot and stores one change after the card has settled', async () => {
+    await open([card('a', text), card('b', text)]);
+    await pointer(grip('a'), 'pointerdown', 250, 136);
+    await move(330, 140);
+    // Less than half a column: the card grows, its slot does not.
+    expect(slot('a').querySelector<HTMLElement>('.dash-card')!.style.width).toBe('330px');
+    expect(spanOf('a')).toEqual([1, 1]);
+    await move(780, 280);
+    expect(spanOf('a')).toEqual([3, 2]);
+    expect(slot('a').dataset.held).toBe('size');
+    expect(userChange).not.toHaveBeenCalled();
+    await pointer(window, 'pointerup', 780, 280, 0);
+    await wait(30);
+    expect(userChange.mock.calls).toEqual([[{ kind: 'resize', id: 'a', cols: 3, rows: 2 }]]);
+    expect(spanOf('a')).toEqual([3, 2]);
+    expect(slot('a').dataset.held).toBeUndefined();
+    expect(slot('a').querySelector<HTMLElement>('.dash-card')!.getAttribute('style') ?? '').toBe('');
+  });
+  it('waits for the glide of the card before it stores, and stores at once when the page closes', async () => {
+    const animate = vi.fn();
+    (Element.prototype as { animate?: unknown }).animate = animate;
+    try {
+      await open([card('a', text), card('b', text)]);
+      await pointer(grip('a'), 'pointerdown', 250, 136);
+      await move(520, 136);
+      // The other card glides from where it stood.
+      expect(animate.mock.contexts).toEqual([slot('b')]);
+      expect(animate.mock.calls[0]).toEqual([[{ transform: 'translate(-266px, 0px)' }, { transform: 'none' }], expect.objectContaining({ duration: 160 })]);
+      await pointer(window, 'pointerup', 520, 136, 0);
+      expect(userChange).not.toHaveBeenCalled();
+      await mounted!.unmount();
+      mounted = null;
+      expect(userChange.mock.calls).toEqual([[{ kind: 'resize', id: 'a', cols: 2, rows: 1 }]]);
+    } finally {
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+  it('takes no other place while the cards glide', async () => {
+    (Element.prototype as { animate?: unknown }).animate = () => undefined;
+    try {
+      await open([card('a', text), card('b', text)]);
+      await pointer(grip('a'), 'pointerdown', 250, 136);
+      await move(520, 136);
+      await move(780, 136);
+      expect(spanOf('a')).toEqual([2, 1]);
+      await wait(200);
+      expect(spanOf('a')).toEqual([3, 1]);
+    } finally {
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+  it('gives the old size back on Escape', async () => {
+    await open([card('a', text), card('b', text)]);
+    await pointer(grip('a'), 'pointerdown', 250, 136);
+    await move(520, 280);
+    expect(spanOf('a')).toEqual([2, 2]);
+    await press(document.body, 'Escape');
+    expect(spanOf('a')).toEqual([1, 1]);
+    await pointer(window, 'pointerup', 520, 280, 0);
+    await wait(30);
+    expect(userChange).not.toHaveBeenCalled();
+  });
+  it('resizes with the arrow keys on the grip and says the new size', async () => {
+    await open([card('a', text), card('b', text)]);
+    await press(grip('a'), 'ArrowRight');
+    await press(grip('a'), 'ArrowRight');
+    await press(grip('a'), 'ArrowDown');
+    await press(grip('a'), 'ArrowUp');
+    await press(grip('a'), 'ArrowUp');
+    await flush();
+    expect(userChange.mock.calls.map(([change]) => change)).toEqual([[2, 1], [3, 1], [3, 2], [3, 1]].map(([cols, rows]) => ({ kind: 'resize', id: 'a', cols, rows })));
+    expect(spanOf('a')).toEqual([3, 1]);
+    expect(find('dashboard-status')!.textContent).toBe(en('Rozmiar karty: {cols} na {rows}', { cols: '3', rows: '1' }));
+  });
+  it('makes no card too small for what it shows', async () => {
+    const numbers = (n: number) => ({ kind: 'numbers' as const, items: Array.from({ length: n }, (_, i) => ({ label: `${i}`, value: i })) });
+    const { fitSpan } = await import(/* @vite-ignore */ base + 'dashboard/cardGrid') as any;
+    const one = { cols: 1, rows: 1 };
+    const least = (body: object, now: object) => Object.values(fitSpan(body, one, now));
+    const wide = { cols: 2, rows: 1 };
+    expect([text, { kind: 'stat', value: 1 }, numbers(2), { ...chart, source: 'type: donut\na,b\nx,1' }].map((body) => least(body, wide))).toEqual([[1, 1], [1, 1], [1, 1], [1, 1]]);
+    expect([numbers(3), chart].map((body) => [least(body, wide), least(body, { cols: 1, rows: 2 })])).toEqual([[[2, 1], [1, 2]], [[2, 1], [1, 2]]]);
+    expect(least({ kind: 'table', columns: ['a'], rows: [] }, { cols: 2, rows: 3 })).toEqual([1, 2]);
+    // One an agent made smaller can still be made larger, one step at a time.
+    expect(Object.values(fitSpan({ kind: 'table', columns: ['a'], rows: [] }, { cols: 2, rows: 1 }, one))).toEqual([2, 1]);
+    await open([card('a', chart, { size: 'wide' })]);
+    await press(grip('a'), 'ArrowLeft');
+    expect(userChange).not.toHaveBeenCalled();
+  });
+  it('moves a card dragged by its head to the place of the one under the pointer', async () => {
+    await open([card('a', text), card('b', text), card('c', text), card('d', text)]);
+    const head = (id: string) => slot(id).querySelector('.dash-card-title')!;
+    await pointer(head('a'), 'pointerdown', 20, 20);
+    await move(600, 20);
+    // Shown at once by the CSS order; the nodes stay where they are, or the pointer would be lost.
+    expect(order()).toEqual(['b', 'c', 'a', 'd']);
+    expect([...document.querySelectorAll<HTMLElement>('[data-card]')].map((el) => el.dataset.card)).toEqual(['a', 'b', 'c', 'd']);
+    // Past the last card.
+    await move(600, 400);
+    expect(order()).toEqual(['b', 'c', 'd', 'a']);
+    await move(20, 20);
+    expect(order()).toEqual(['a', 'b', 'c', 'd']);
+    await move(300, 20);
+    await pointer(window, 'pointerup', 300, 20, 0);
+    await wait(30);
+    expect(userChange.mock.calls).toEqual([[{ kind: 'move', id: 'a', position: 1 }]]);
+    expect(order()).toEqual(['b', 'a', 'c', 'd']);
+  });
+  it('does not take a press on the menu button or a small shake for a drag', async () => {
+    await open([card('a', text), card('b', text)]);
+    await pointer(slot('a').querySelector('[aria-haspopup="menu"]')!, 'pointerdown', 240, 20);
+    await move(520, 20);
+    await pointer(window, 'pointerup', 520, 20, 0);
+    await pointer(grip('a'), 'pointerdown', 250, 136);
+    await move(252, 137);
+    await pointer(window, 'pointerup', 252, 137, 0);
+    await wait(30);
+    expect(slot('a').dataset.held).toBeUndefined();
+    expect(userChange).not.toHaveBeenCalled();
+  });
+  it('keeps the columns a narrow page cannot show', async () => {
+    columns = 2;
+    await open([card('a', text, { size: 'full' }), card('b', text)]);
+    await press(grip('a'), 'ArrowDown');
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'resize', id: 'a', cols: 4, rows: 3 });
+    await press(grip('a'), 'ArrowLeft');
+    expect(userChange).toHaveBeenLastCalledWith({ kind: 'resize', id: 'a', cols: 1, rows: 3 });
+  });
+  it('goes back to the stored size when the change is refused', async () => {
+    await open([card('a', text), card('b', text)]);
+    userChange.mockResolvedValue({ ok: false, refusal: { code: 'readOnly', detail: 'x' } });
+    await press(grip('a'), 'ArrowRight');
+    await flush();
+    expect(spanOf('a')).toEqual([1, 1]);
+    expect(ui.toastRows()).toHaveLength(1);
   });
 });
 

@@ -479,7 +479,15 @@ mod tests {
     /// The card `a` shows a number and has the refresh script `code`, which the user has not been asked about.
     fn lab_with(code: &str) -> Lab {
         let lab = lab_with_scripts(true);
-        let body = Change::Update { id: "a".into(), title: None, request: None, size: None, body: Some(stat(1.0, None)) };
+        let body = Change::Update {
+            id: "a".into(),
+            title: None,
+            request: None,
+            size: None,
+            cols: None,
+            rows: None,
+            body: Some(stat(1.0, None)),
+        };
         lab.service.apply(body, &agent()).unwrap();
         lab.service.apply(Change::SetRefresh { id: "a".into(), refresh: Some(script()) }, &agent()).unwrap();
         lab.write(code);

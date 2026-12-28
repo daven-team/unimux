@@ -493,9 +493,18 @@ pub(super) mod tests {
         assert!(matches!(lab.service.set_refresh("a", Some(script()), &other).await, Err(Refusal::NotOwner(_))));
         assert!(matches!(lab.service.set_refresh("x", Some(script()), &agent()).await, Err(Refusal::UnknownCard(_))));
         // A card of a project unimux does not have (any more).
-        let Change::Add { title, request, size, body, .. } = add("b") else { unreachable!() };
-        let elsewhere =
-            Change::Add { id: "b".into(), project_id: Some("gone".into()), title, request, size, body, position: None };
+        let Change::Add { title, request, size, cols, rows, body, .. } = add("b") else { unreachable!() };
+        let elsewhere = Change::Add {
+            id: "b".into(),
+            project_id: Some("gone".into()),
+            title,
+            request,
+            size,
+            cols,
+            rows,
+            body,
+            position: None,
+        };
         lab.service.apply(elsewhere, &agent()).unwrap();
         assert!(matches!(lab.service.set_refresh("b", Some(script()), &agent()).await, Err(Refusal::Refresh(_))));
         assert!(lab.asked().is_empty() && lab.card().refresh.is_none());

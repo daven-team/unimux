@@ -10,6 +10,7 @@ pub const CARDS_HELP: &str = r##"A card's body is one of these (caption, change,
 {"kind":"table","columns":["Branch","Status"],"rows":[["main","ok"],["dev",null]]}
 {"kind":"text","markdown":"**Release** is ready."}
 direction: up, down, flat. tone: ok, warning, danger, neutral. shape: bar, ring.
+Size: cols and rows on a grid of 4 columns, 1 to 4 each, or the name of a size; add needs one of the two. The user may resize every card: keep their size unless they ask. Smallest that reads well: stat, text and a donut chart 1x1; numbers 1x1 for two, else 2x1 or 1x2; other charts 2x1 or 1x2; table 1x2.
 At most: 60 cards, 30 pages, title 80 characters, request 500, value 40, caption 120, trend 2 to 60 numbers, 2 to 4 items, table 50 rows and 12 columns, markdown 2000.
 setRefresh runs a script of the project (cwd: the project folder) on an interval and shows its output as the card's body: JSON of the body, or plain text. The user must allow the exact script first, and again after every change of it. A refresh never calls a model.
 Pages: read gives the text of your own page in parts of about 30 KB; while the answer has nextOffset, read again with it as offset. update with content writes the whole page; with "replace":{"old":"...","new":"..."} it changes one part and leaves the rest: old is copied exactly from the page and has to be in it once.

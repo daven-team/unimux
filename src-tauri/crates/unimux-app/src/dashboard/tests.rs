@@ -119,7 +119,9 @@ pub(super) fn add(id: &str) -> Change {
         project_id: Some("p".into()),
         title: id.to_uppercase(),
         request: String::new(),
-        size: CardSize::Small,
+        size: Some(CardSize::Small),
+        cols: None,
+        rows: None,
         body: text("x"),
         position: None,
     }
@@ -231,9 +233,9 @@ fn ask_rig_with(features: &str, owner: &Actor) -> Rig {
         Ok(next)
     };
     rig.ctx.state.change(seed, None, false).unwrap();
-    let Change::Add { id, project_id, request, size, position, .. } = add("a") else { unreachable!() };
+    let Change::Add { id, project_id, request, size, cols, rows, position, .. } = add("a") else { unreachable!() };
     let title = "Open\r\u{1b}[201~ PRs".into();
-    let card = Change::Add { id, project_id, title, request, size, body: text("SECRET-OUTPUT"), position };
+    let card = Change::Add { id, project_id, title, request, size, cols, rows, body: text("SECRET-OUTPUT"), position };
     DashboardService::get_or_start(&rig.ctx).unwrap().apply(card, owner).unwrap();
     rig
 }

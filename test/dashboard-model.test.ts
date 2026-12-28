@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyChange, decodeDashboard, emptyDashboard, CARD_SPANS, DASHBOARD_LIMITS, type Actor, type CardBody, type Change, type Dashboard } from '../src/shared/dashboard';
+import { applyChange, cardSpan, decodeDashboard, emptyDashboard, CARD_SPANS, DASHBOARD_LIMITS, type Actor, type CardBody, type Change, type Dashboard } from '../src/shared/dashboard';
 
 const cell: Actor = { ownerKind: 'cell', ownerId: 'c1', user: false };
 const other: Actor = { ownerKind: 'thread', ownerId: 't9', user: false };
@@ -56,6 +56,25 @@ describe('dashboard applyChange', () => {
     expect(big.ok ? null : big.refusal.code).toBe('chart');
     const size = applyChange(ok(add(emptyDashboard(), 'a')), { kind: 'resize', id: 'a', size: 'huge' as never }, user, 1);
     expect(size.ok ? null : size.refusal.code).toBe('size');
+  });
+  it('takes a size by name, by columns and rows, or by one of them', () => {
+    let d = ok(add(emptyDashboard(), 'a', { size: undefined, cols: 3, rows: 2 }));
+    // The closest name stands beside them, for a build that knows only names.
+    expect(d.cards[0]).toMatchObject({ size: 'large', cols: 3, rows: 2 });
+    d = ok(applyChange(d, { kind: 'resize', id: 'a', rows: 4 }, user, 2));
+    expect([d.cards[0].size, cardSpan(d.cards[0])]).toEqual(['fullTall', { cols: 3, rows: 4 }]);
+    d = ok(applyChange(d, { kind: 'update', id: 'a', title: 'T' }, cell, 3));
+    expect(cardSpan(d.cards[0])).toEqual({ cols: 3, rows: 4 });
+    expect(decodeDashboard(JSON.parse(JSON.stringify(d)))).toStrictEqual(d);
+    d = ok(applyChange(d, { kind: 'resize', id: 'a', cols: 4, rows: 2 }, user, 4));
+    expect(d.cards[0].size).toBe('full');
+    expect(d.cards[0]).not.toHaveProperty('cols');
+    for (const bad of [{}, { cols: 0 }, { rows: 5 }, { cols: 1.5 }]) {
+      const r = applyChange(d, { kind: 'resize', id: 'a', ...bad }, user, 5);
+      expect(r.ok ? null : r.refusal.code).toBe('size');
+    }
+    const none = add(emptyDashboard(), 'b', { size: undefined });
+    expect(none.ok ? null : none.refusal.code).toBe('size');
   });
   it('keeps the last good body on a failed refresh, counts failures, and resets them on success', () => {
     let d = ok(add(emptyDashboard(), 'a'));
