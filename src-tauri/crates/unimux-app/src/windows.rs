@@ -200,7 +200,10 @@ fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowB
 
 /// Builds a window again while the browser of the last unimux still holds the WebView2 folder: it ends a moment after the
 /// process it belongs to, so a start right after a quit found the folder busy and failed.
-fn while_folder_is_busy<T, E: std::fmt::Display>(limit: Duration, mut build: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+pub(crate) fn while_folder_is_busy<T, E: std::fmt::Display>(
+    limit: Duration,
+    mut build: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
     /// ERROR_BUSY, and ERROR_INVALID_STATE of a browser that runs with the arguments of another version.
     const HELD: [&str; 2] = ["0x800700AA", "0x8007139F"];
     let end = Instant::now() + limit;

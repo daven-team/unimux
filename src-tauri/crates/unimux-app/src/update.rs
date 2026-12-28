@@ -618,6 +618,10 @@ pub fn startup_gate(ctx: &Arc<AppContext>, app: &AppHandle, start_app: Arc<dyn F
         let handle = GateHandle::new();
         let window = GateWindow::new(&ctx, app.clone(), texts, handle.clone());
         *svc.gate.lock() = Some(window.clone());
+        // WebView2 starts while the check waits for the network, not after it.
+        if cfg!(windows) {
+            window.prepare();
+        }
         let handed = Arc::new(Mutex::new(None));
         let deps =
             Arc::new(AppGateDeps { svc: svc.clone(), window: window.clone(), remember_failure: true, handed: handed.clone() });
