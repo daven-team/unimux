@@ -49,6 +49,20 @@ fn files_that_decide_what_runs_or_hold_secrets_are_always_asked_about() {
         ".env",
         ".env.local",
         "keys/server.pem",
+        "prod.env",
+        ".dev.vars",
+        ".pypirc",
+        // What runs by itself, and what agents are told.
+        ".pre-commit-config.yaml",
+        "lefthook.yml",
+        ".githooks/pre-push",
+        ".yarnrc",
+        ".pnpmfile.cjs",
+        ".cargo/config.toml",
+        ".zed/tasks.json",
+        "x.code-workspace",
+        "CLAUDE.md",
+        "sub/agents.md",
         // Other names of the same files on Windows.
         ".git./config",
         ".git /config",
@@ -76,7 +90,7 @@ fn a_link_out_of_the_project_leads_out_of_it() {
     assert!(link(&outside, "out") && link(&lab.root.join(".git"), "inner"));
     let ground = lab.ground();
     assert!(!ground.has_file("out/a.ts") && !ground.has_file("inner/config"));
-    assert_eq!(ground.folder_of(Some("out")).unwrap(), ("out".into(), false));
+    assert_eq!(ground.folder_of(&ground.dir(Some("out"), None)).unwrap(), ("out".into(), false));
 }
 
 #[test]
@@ -84,21 +98,21 @@ fn the_home_folder_is_no_project() {
     let home = home_dir();
     let ground = Ground::new(&home, &home, Path::new("/nowhere"));
     assert!(!ground.has_file("a.ts"));
-    assert_eq!(ground.folder_of(None), Some((".".into(), false)));
+    assert_eq!(ground.folder_of(&ground.dir(None, None)), Some((".".into(), false)));
 }
 
 #[test]
 fn a_folder_is_seen_from_the_project() {
     let lab = lab();
     let ground = lab.ground();
-    assert_eq!(ground.folder_of(None), Some((".".into(), true)));
-    assert_eq!(ground.folder_of(Some("")), Some((".".into(), true)));
-    assert_eq!(ground.folder_of(Some("src")), Some(("src".into(), true)));
-    assert_eq!(ground.folder_of(lab.root.join("src").to_str()), Some(("src".into(), true)));
-    let (folder, is_inside) = ground.folder_of(Some("..")).unwrap();
+    assert_eq!(ground.folder_of(&ground.dir(None, None)), Some((".".into(), true)));
+    assert_eq!(ground.folder_of(&ground.dir(Some(""), None)), Some((".".into(), true)));
+    assert_eq!(ground.folder_of(&ground.dir(Some("src"), None)), Some(("src".into(), true)));
+    assert_eq!(ground.folder_of(&ground.dir(lab.root.join("src").to_str(), None)), Some(("src".into(), true)));
+    let (folder, is_inside) = ground.folder_of(&ground.dir(Some(".."), None)).unwrap();
     assert!(!is_inside && Path::new(&folder).is_absolute());
     // A chat that works in a folder of the project.
     let below = Ground::new(&lab.root, &lab.root.join("src"), &lab.data);
-    assert_eq!(below.folder_of(None), Some(("src".into(), true)));
+    assert_eq!(below.folder_of(&below.dir(None, None)), Some(("src".into(), true)));
     assert!(below.has_file("a.ts") && below.has_file("../a.ts") && !below.has_file("../../a.ts"));
 }

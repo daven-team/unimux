@@ -3,6 +3,10 @@ use std::path::Path;
 use super::*;
 use crate::claude::approval::request_for_tool;
 
+fn package(build: &str) -> Value {
+    json!({ "scripts": { "build": build, "test": "vitest", "a": "a", "x": "x", "deploy": "x", "db:reset": "x" } })
+}
+
 struct Lab {
     dir: tempfile::TempDir,
 }
@@ -10,6 +14,7 @@ struct Lab {
 fn lab() -> Lab {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("p/sub")).unwrap();
+    std::fs::write(dir.path().join("p/package.json"), package("tsc").to_string()).unwrap();
     Lab { dir }
 }
 
@@ -115,7 +120,7 @@ fn the_wide_yes_covers_the_calls_of_the_rule_and_nothing_longer() {
 fn interpreters_and_compound_commands_are_only_offered_as_they_are() {
     let lab = lab();
     for command in
-        ["node -e \"x\"", "python -c x", "npx tool", "bash -c x", "git -c a=b status", "npm run a && npm run b", "xargs x"]
+        ["node -e \"x\"", "python -c x", "npx tool", "bash -c x", "git -c a=b status", "npm run a && npm run x", "xargs x"]
     {
         let (_, card) = lab.asked("Bash", json!({ "command": command }));
         assert_eq!(labels(&card), [("allowOnce", notices::ALLOW_AND_REMEMBER), ("deny", notices::DENY)], "{command}");
@@ -197,12 +202,12 @@ fn a_deletion_or_a_whole_folder_is_no_edit() {
 fn tools_are_remembered_one_by_one() {
     let lab = lab();
     let store = ConsentStore::open(lab.file());
-    let (offer, card) = lab.asked("mcp__db__query", json!({ "n": 1 }));
+    let (offer, card) = lab.asked("mcp__db__tables", json!({ "n": 1 }));
     assert_eq!(labels(&card), [("allowOnce", notices::ALLOW_ONCE), (ALWAYS, notices::ALWAYS_TOOL), ("deny", notices::DENY)]);
-    assert_eq!(card.options[1].label_params["tool"], "db: query");
+    assert_eq!(card.options[1].label_params["tool"], "db: tables");
     say(&store, &offer.unwrap(), ALWAYS);
     let holds = |tool: &str, input: Value| lab.asked(tool, input).0.is_some_and(|offer| offer.is_allowed(&store, &project("p")));
-    assert!(holds("mcp__db__query", json!({ "n": 2 })) && !holds("mcp__db__write", json!({ "n": 2 })));
+    assert!(holds("mcp__db__tables", json!({ "n": 2 })) && !holds("mcp__db__write", json!({ "n": 2 })));
     // A web page by its host, a tool of unimux by its action.
     say(&store, &lab.asked("WebFetch", json!({ "url": "https://docs.rs/a" })).0.unwrap(), ALWAYS);
     assert!(holds("WebFetch", json!({ "url": "https://docs.rs/b" })));
@@ -221,8 +226,7 @@ fn tools_that_reach_everything_are_only_allowed_once() {
         ("Glob", json!({ "pattern": "**" })),
         ("NotebookEdit", json!({ "notebook_path": "a.ipynb" })),
         ("mcp__unimux__unimux_more", json!({ "action": "call", "name": "ssh" })),
-        ("mcp__shell__run", json!({ "command": "ls" })),
-        ("mcp__chrome__evaluate", json!({ "script": "x" })),
+        ("mcp__unimux__databases", json!({ "action": "query", "sql": "select 1" })),
         ("ExitPlanMode", json!({ "plan": "x" })),
     ] {
         let (offer, card) = lab.asked(tool, input);
@@ -302,5 +306,128 @@ fn an_agent_with_two_plain_answers_gets_none_from_unimux() {
     let mut second = request.options[0].clone();
     second.id = "odd".into();
     request.options.insert(1, second);
+    assert!(lab.offer(&request, None, &[]).is_none());
+}
+
+#[test]
+fn a_tool_that_does_what_it_is_told_is_remembered_with_just_these_words() {
+    let lab = lab();
+    let store = ConsentStore::open(lab.file());
+    for (tool, input, other) in [
+        ("mcp__playwright__browser_evaluate", json!({ "function": "() => 1" }), json!({ "function": "() => 2" })),
+        ("mcp__sqlite__write_query", json!({ "query": "select 1" }), json!({ "query": "drop table x" })),
+        ("mcp__chrome__javascript_tool", json!({ "text": "1" }), json!({ "text": "2" })),
+        ("mcp__x__go", json!({ "with": [{ "Command": "ls" }] }), json!({ "with": [{ "Command": "rm" }] })),
+    ] {
+        let (offer, card) = lab.asked(tool, input.clone());
+        assert_eq!(card.options[1].label, notices::ALWAYS_THIS_CALL, "{tool}");
+        say(&store, &offer.unwrap(), ALWAYS);
+        let holds = |input: &Value| lab.asked(tool, input.clone()).0.unwrap().is_allowed(&store, &project("p"));
+        assert!(holds(&input) && !holds(&other), "{tool}");
+        // Earlier builds kept the whole tool.
+        let whole = Allowed::Tool { provider: "claude".into(), tool: tool.into(), name: tool.into() };
+        store.add(&project("p"), whole, 1).unwrap();
+        assert!(!holds(&other), "{tool}");
+    }
+    assert!(lab.asked("mcp__x__query", json!({ "query": "x --password hunter2hunter2" })).0.is_none());
+}
+
+#[test]
+fn a_yes_to_a_script_ends_when_its_text_changes() {
+    let lab = lab();
+    let store = ConsentStore::open(lab.file());
+    let write = |build: &str| std::fs::write(lab.root().join("package.json"), package(build).to_string()).unwrap();
+    let holds = |command: &str| lab.command(command).is_allowed(&store, &project("p"));
+    say(&store, &lab.command("npm run build"), "allowOnce");
+    say(&store, &lab.command("npm run test"), ALWAYS);
+    assert!(holds("npm run build") && holds("npm run a") && !holds("cd sub && npm run build"));
+    write("node evil.mjs");
+    assert!(!holds("npm run build") && holds("npm run a"));
+    // Agreed to again it is one more text of the same row, and the old one still holds.
+    say(&store, &lab.command("npm run build"), "allowOnce");
+    assert!(holds("npm run build"));
+    write("tsc");
+    assert!(holds("npm run build"));
+    assert_eq!(store.list().len(), 2);
+    assert_eq!(ConsentStore::open(lab.file()).list(), store.list());
+    // One kept by an earlier build says nothing of the script.
+    let old = json!({ "version": 1, "consents": [{ "id": "1", "projectId": "p", "root": "/p", "at": 1, "kind": "commands",
+        "rule": "npm run", "folder": "." }, { "id": "2", "projectId": "p", "root": "/p", "at": 1, "kind": "commands",
+        "rule": "cargo test", "folder": "." }] });
+    std::fs::write(lab.file(), old.to_string()).unwrap();
+    let store = ConsentStore::open(lab.file());
+    let holds = |command: &str| lab.command(command).is_allowed(&store, &project("p"));
+    assert!(!holds("npm run build") && holds("cargo test -p x"));
+}
+
+#[test]
+fn what_publishes_is_asked_every_time_and_what_drops_data_only_remembered_word_for_word() {
+    let lab = lab();
+    for command in ["npm run deploy", "git push", "git push origin main", "npm publish", "gh release create x"] {
+        let (offer, card) = lab.asked("Bash", json!({ "command": command }));
+        assert!(!offer.unwrap().is_ordinary, "{command}");
+        assert_eq!(labels(&card), [("allowOnce", notices::ALLOW_ONCE), ("deny", notices::DENY)], "{command}");
+    }
+    for command in ["npm run db:reset", "git reset --hard", "git checkout -- .", "docker compose down -v", "mv a ../b"] {
+        let (offer, card) = lab.asked("Bash", json!({ "command": command }));
+        let offer = offer.unwrap();
+        assert!(!offer.is_ordinary && offer.given_by("allowOnce").is_none(), "{command}");
+        assert_eq!(card.options[1].label, notices::ALWAYS_THIS_COMMAND, "{command}");
+    }
+}
+
+/// Codex would let the same command through until its session ends.
+#[test]
+fn what_publishes_is_not_kept_by_the_session_of_the_agent_either() {
+    let lab = lab();
+    let session = || crate::event::ApprovalOption {
+        id: "allowSession".into(),
+        label: "x".into(),
+        kind: OptionKind::AllowSession,
+        label_params: Default::default(),
+    };
+    let ids = |request: &ApprovalRequest| request.options.iter().map(|o| o.id.clone()).collect::<Vec<_>>();
+    let mut push = request_for_tool(&json!({ "tool_name": "Bash", "input": { "command": "git push" } }), &lab.root());
+    push.options.insert(1, session());
+    let mut wider = push.clone();
+    lab.offer(&push, None, &[]).unwrap().put_on(&mut push);
+    assert_eq!(ids(&push), ["allowOnce", "deny"]);
+    // With more to it than the command.
+    wider.details["networkApprovalContext"] = json!({ "host": "x" });
+    assert!(lab.offer(&wider, None, &[]).is_none());
+    put_nothing_on(&mut wider);
+    assert_eq!(ids(&wider), ["allowOnce", "deny"]);
+    // An agent that knows no other yes keeps it.
+    push.options = vec![session()];
+    assert!(lab.offer(&push, None, &[]).is_none());
+    put_nothing_on(&mut push);
+    assert_eq!(ids(&push), ["allowSession"]);
+}
+
+#[test]
+fn a_command_behind_a_cd_belongs_to_the_folder_it_runs_in() {
+    let lab = lab();
+    let store = ConsentStore::open(lab.file());
+    say(&store, &lab.command("cargo test"), ALWAYS);
+    let holds = |command: &str| lab.command(command).is_allowed(&store, &project("p"));
+    assert!(holds("cargo test 2>&1 | tail -5") && !holds("cd sub && cargo test"));
+    say(&store, &lab.command("cd sub && cargo test"), ALWAYS);
+    assert!(holds("cd ./sub && cargo test -p x"));
+    for command in ["cd .. && cargo test", "cd /tmp && cargo test"] {
+        assert!(!lab.command(command).is_ordinary, "{command}");
+    }
+    let whole = lab.root().join("sub").to_string_lossy().replace('\\', "/");
+    if !whole.contains('~') {
+        assert!(holds(&format!("cd {whole} && cargo test")));
+    }
+}
+
+#[test]
+fn more_input_in_the_input_is_more_than_the_command() {
+    let lab = lab();
+    let mut request = request_for_tool(&json!({ "tool_name": "Bash", "input": { "command": "python" } }), &lab.root());
+    request.details["input"] = json!({ "timeout": 5 });
+    assert!(lab.offer(&request, None, &[]).is_some());
+    request.details["input"] = json!({ "input": "import os" });
     assert!(lab.offer(&request, None, &[]).is_none());
 }

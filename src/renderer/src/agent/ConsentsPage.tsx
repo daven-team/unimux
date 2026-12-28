@@ -29,6 +29,7 @@ export function ConsentsPage() {
       case 'command': return visibleText(consent.command);
       case 'commands': return `${consent.rule} ...`;
       case 'edits': return tr('Zmiany plików projektu');
+      case 'toolCall': return visibleText(`${consent.name} ${JSON.stringify(consent.input)}`);
       default: return visibleText(consent.name);
     }
   };
@@ -42,7 +43,7 @@ export function ConsentsPage() {
       removeLabel={(id) => tr('Cofnij zgodę: {name}', { name: nameOf(consentOf(id)) })} onRemove={(id) => void remove(id)}>
       {(id) => {
         const consent = consentOf(id);
-        const isCommand = consent.kind === 'command' || consent.kind === 'commands';
+        const isCommand = consent.kind === 'command' || consent.kind === 'commands' || consent.kind === 'toolCall';
         return <div className="consent">
           {isCommand ? <code>{nameOf(consent)}</code> : <span>{nameOf(consent)}</span>}
           <span className="consent__place">{placeOf(consent)}</span>

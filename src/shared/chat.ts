@@ -348,6 +348,8 @@ export type Consent = { id: string; projectId: string; root: string; at: number 
   | { kind: 'commands'; rule: string; folder: string }
   | { kind: 'edits' }
   | { kind: 'tool'; provider: ProviderId; tool: string; name: string }
+  /** One call of a tool that runs what `input` says, with just this input. */
+  | { kind: 'toolCall'; provider: ProviderId; tool: string; name: string; input: unknown }
 );
 
 /** `settings.agentMode` (contract 5.2): the only chat data in `state.json`; Rust `unimux_chat::settings::AgentModeSettings`. */

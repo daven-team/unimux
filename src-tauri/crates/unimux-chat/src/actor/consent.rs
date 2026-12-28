@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::*;
 use crate::consents::place::Ground;
-use crate::consents::{Asker, Offer, Project};
+use crate::consents::{Asker, Offer, Project, put_nothing_on};
 
 impl Actor {
     /// What `request` asks for in the terms of consents, and whether nobody has to be asked: the user allowed it for good, or it
@@ -11,9 +11,16 @@ impl Actor {
     /// tool that asks.
     pub(super) fn offer_for(&self, request: &mut ApprovalRequest, tool: Option<&str>) -> (Option<Offer>, bool) {
         let Some((project, ground, provider)) = self.consent_place() else { return (None, false) };
+        // A plan changes no files, whatever was allowed before it.
+        if request.kind == crate::ApprovalKind::FileChange && self.adapter.as_ref().is_some_and(|adapter| adapter.is_planning()) {
+            return (None, false);
+        }
         let secrets = self.secrets();
         let asker = Asker { ground, provider: &provider, tool, secrets: &secrets };
-        let Some(offer) = Offer::of(request, &asker) else { return (None, false) };
+        let Some(offer) = Offer::of(request, &asker) else {
+            put_nothing_on(request);
+            return (None, false);
+        };
         let is_auto = self.session.as_ref().is_some_and(|session| session.permission == PermissionLevel::Auto);
         let decides_itself = self.adapter.as_ref().is_none_or(|adapter| adapter.asks_on_purpose());
         let is_allowed = offer.is_allowed(&self.shared.consents, &project) || (is_auto && offer.is_ordinary && !decides_itself);

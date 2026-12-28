@@ -1172,6 +1172,13 @@ fn bash(command: &str) -> serde_json::Value {
     serde_json::json!({ "tool_name": "Bash", "input": { "command": command }, "tool_use_id": "toolu_1" })
 }
 
+/// The scripts `npm run` finds in the project of the threads.
+fn write_scripts(h: &crate::testing::Harness) {
+    let root = crate::ChatDeps::project_root(&*h.deps, "p1").unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"a":"a","b":"b","c":"c"}}"#).unwrap();
+}
+
 fn pick(option_id: &str) -> ApprovalDecision {
     ApprovalDecision { option_id: option_id.into(), ..Default::default() }
 }
@@ -1230,6 +1237,7 @@ async fn a_yes_for_good_answers_what_waits_for_the_same_and_nothing_else() {
     use crate::event::ApprovedBy;
 
     let h = harness(AdapterCaps::all());
+    write_scripts(&h);
     let (t, other) = (working_thread(&h).await, working_thread(&h).await);
     let ask = |thread, input| tokio::spawn(h.svc.approval_from_tool(thread, input));
     let first = ask(&t, bash("npm run a"));
@@ -1284,6 +1292,7 @@ async fn an_adapter_gets_its_own_yes_for_every_answer() {
     use crate::consents::ALWAYS;
 
     let h = harness(AdapterCaps::all());
+    write_scripts(&h);
     let request = || {
         let mut request = crate::testing::command_request();
         request.details = serde_json::json!({ "command": "npm run a", "cwd": null });

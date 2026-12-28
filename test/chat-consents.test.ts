@@ -17,6 +17,7 @@ const ALL: Consent[] = [
   { ...base, id: '2', kind: 'commands', rule: 'npm run', folder: 'web' },
   { ...base, id: '3', kind: 'edits' },
   { ...base, id: '4', kind: 'tool', provider: 'claude', tool: 'mcp__db__query', name: 'db: query', projectId: 'gone' },
+  { ...base, id: '5', kind: 'toolCall', provider: 'claude', tool: 'mcp__db__run', name: 'db: run', input: { sql: 'select 1' } },
 ];
 
 beforeAll(async () => {
@@ -38,19 +39,19 @@ describe('remembered permissions in the settings', () => {
     consents.mockResolvedValue(ALL);
     mounted = await mount(React.createElement(Page));
     expect(rows()).toEqual([
-      ['node a.mjs && node b.mjs<U+200B>', 'Atlas'], ['npm run ...', 'Atlas, web'], ['Changes to project files', 'Atlas'], ['db: query', 'C:\\p'],
+      ['node a.mjs && node b.mjs<U+200B>', 'Atlas'], ['npm run ...', 'Atlas, web'], ['Changes to project files', 'Atlas'], ['db: query', 'C:\\p'], ['db: run {"sql":"select 1"}', 'Atlas'],
     ]);
     expect(await axeViolations(mounted.container)).toEqual([]);
     const remove = () => document.querySelector('[aria-label="Take back the permission: npm run ..."]')!;
     removeConsent.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'disk full' });
     await click(remove());
-    expect(rows()).toHaveLength(4);
+    expect(rows()).toHaveLength(5);
     expect(toastRows().at(-1).text).toBe('The permission could not be taken back: disk full');
     removeConsent.mockResolvedValueOnce({ ok: true });
     consents.mockResolvedValue(ALL.filter(({ id }) => id !== '2'));
     await click(remove());
     expect(removeConsent).toHaveBeenLastCalledWith('2');
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(4);
   });
 
   it('says when there are none, and a list that cannot be read is no empty one', async () => {

@@ -274,6 +274,10 @@ pub trait ProviderAdapter: Send {
     fn asks_on_purpose(&self) -> bool {
         false
     }
+    /// Whether the agent only makes a plan now, so that no yes given for its work holds.
+    fn is_planning(&self) -> bool {
+        false
+    }
     fn stop(&mut self) -> BoxFuture<'_, ()>;
     /// Parser counters and similar for the diagnostics view (redacted by the caller).
     fn diagnostics(&self) -> String {

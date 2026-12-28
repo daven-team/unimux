@@ -86,7 +86,7 @@ francusku i portugalsku.
 Naciśnij `Ctrl+Shift+A` albo użyj przełącznika na pasku tytułu. Agenci z drugiego trybu w tym czasie pracują dalej.
 
 - **Lista**: Twoi agenci z twarzami i tym, co powiedzieli ostatnio. Na górze ci, którzy Cię potrzebują.
-- **Czat**: jedna linia mówi, co agent robi teraz, a jego kroki to jeden wiersz, który możesz otworzyć. Gdy prosi o zgodę, zezwalasz albo odmawiasz nad polem wiadomości. Pisz, gdy pracuje: wiadomość od razu trafia do rozmowy, a z `Ctrl+Enter` (`Cmd+Enter` na macOS) wyśle się, gdy agent skończy. Czat można rozgałęzić od wcześniejszej odpowiedzi.
+- **Czat**: jedna linia mówi, co agent robi teraz, a jego kroki to jeden wiersz, który możesz otworzyć. Gdy prosi o zgodę, zezwalasz albo odmawiasz nad polem wiadomości. Na poziomie **Auto** zwykła praca idzie bez pytań; skrypt, na który zezwalasz, może wywoływać inne pliki projektu, a te agent też może zmieniać. Pisz, gdy pracuje: wiadomość od razu trafia do rozmowy, a z `Ctrl+Enter` (`Cmd+Enter` na macOS) wyśle się, gdy agent skończy. Czat można rozgałęzić od wcześniejszej odpowiedzi.
 - **Obrazy i pliki**: wklej zrzut ekranu albo upuść plik, a agenta poproś, żeby pokazał Ci obraz albo dał plik.
 - **Model i wysiłek**: jeden wybór w nagłówku czatu. unimux pamięta go dla każdego agenta.
 - **Z siatki do czatu i z powrotem**: rozmowę Claude Code albo Codex przeniesiesz między trybami przez **Otwórz jako czat** i **Otwórz w terminalu**.
