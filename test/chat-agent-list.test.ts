@@ -572,7 +572,7 @@ describe('chat view', () => {
     expect(['agent-panel-model', 'agent-panel-permission'].map((row) => q(row).textContent)).toEqual([expect.stringContaining('Opus'), 'PermissionsFull access']);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
-    expect([terms(), q('agent-panel-permission').textContent]).toEqual([[], 'PermissionsAsk']);
+    expect([terms(), q('agent-panel-permission').textContent]).toEqual([[], 'PermissionsAsks']);
     // The same click closes it again, as with the tiles.
     await click(q('chat-agent'));
     expect(q('chat-right-panel')).toBeNull();
