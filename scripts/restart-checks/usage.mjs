@@ -34,7 +34,7 @@ export async function openUsagePage(page) {
 
 /** Back to the grid (no page in front, Settings closed), so the next module finds the normal window. */
 async function leavePage(page) {
-  await page.evaluate('window.__mc.useStore.getState().setUi({ railView: null, settingsActive: false, settingsTabOpen: false })');
+  await page.evaluate(`(document.querySelector(${js(tid('settings-close'))})?.click(), window.__mc.useStore.getState().setUi({ railView: null }), true)`);
   await waitFor(page, `!${present(tid('usage-page'))} && !${present(tid('settings-page'))}`, 10000, 'the page closed');
 }
 

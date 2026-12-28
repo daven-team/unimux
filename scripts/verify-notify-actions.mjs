@@ -83,6 +83,7 @@ try {
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
   await sleep(300);
+  await app.click(tid('settings-close'));
   await selectTab('Other');
   await sleep(400);
   await selectTab('Main');
@@ -172,6 +173,7 @@ try {
   await app.click('[data-settings-row="advanced.leftovers"] [aria-expanded]');
   await app.until(`document.querySelector('#settings-alert-actions')?.getAttribute('aria-checked') === 'false'`, 'actions switch');
   await sleep(300);
+  await app.click(tid('settings-close'));
   await selectTab('Main');
   await sleep(300);
   await hook('notify', { need: 'permission', immediate: true, tool: 'Bash' });

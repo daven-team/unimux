@@ -330,10 +330,10 @@ try {
     await measure('tab grid16-grid12-grid4', async () => {
       for (let i = 0; i < reps; i++) for (const id of ['a12', 'a4', 'a16']) { await selectTab(id); await sleep(700); }
     });
-    await measure('tab settings-grid', async () => {
+    await measure('settings open-close', async () => {
       for (let i = 0; i < reps; i++) {
         await click(tid('titlebar-settings')); await sleep(700);
-        await selectTab('a16'); await sleep(700);
+        await click(tid('settings-close')); await sleep(700);
       }
     });
   }
@@ -372,7 +372,7 @@ try {
         const p = await ev(`(() => { const r = document.querySelectorAll(${js(tidStart('settings-section-'))})[${i}].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
         await mouse('mousePressed', p.x, p.y); await mouse('mouseReleased', p.x, p.y); await sleep(450);
       }
-      await selectTab('a16');
+      await click(tid('settings-close')); await sleep(400);
     });
     await measure('git panel + commit', async () => {
       for (let i = 0; i < reps; i++) {

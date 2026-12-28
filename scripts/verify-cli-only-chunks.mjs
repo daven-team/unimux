@@ -118,7 +118,7 @@ async function run() {
 
   await open('titlebar-settings', 'settings-page', 'Settings');
   await sleep(1000); // its first section
-  await page.evaluate('(window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true)');
+  await page.evaluate(`(document.querySelector(${js(tid('settings-close'))}).click(), true)`);
   await open('rail-tile-files', 'files-view', 'Files');
   await open('rail-tile-git', 'git-panel', 'Git');
   await openRight(page, 'library');

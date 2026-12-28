@@ -169,16 +169,16 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   const c1 = await app.evaluate(CALLS);
   check(c1 - c0 >= 2 && c1 - c0 <= 4, `runs every ~3 s while visible (${c1 - c0} in 9.2 s)`);
 
-  // Hidden grid (Settings in front): no runs.
+  // Covered grid (Settings over it): no runs.
   await app.click('button[aria-label="Ustawienia"]');
   await app.until(`!!document.querySelector('[data-testid="settings-nav"] [role=tab]')`, 'settings page');
   await sleep(500);
   const h0 = await app.evaluate(CALLS);
   await sleep(7000);
   const h1 = await app.evaluate(CALLS);
-  check(h1 === h0, `no runs while the grid is hidden (${h1 - h0})`);
-  await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
-  await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
+  check(h1 === h0, `no runs while the grid is covered (${h1 - h0})`);
+  await app.click('[data-testid="settings-close"]');
+  await app.until(`!document.querySelector('[data-testid="settings-screen"]')`, 'settings closed');
   await app.until(`(${CALLS}) > ${h1}`, 'runs again once visible', 5000);
 
   // Right-click menu.
@@ -247,7 +247,7 @@ await run('debian', ['--bar', 'debian'], async (app) => {
   await openLeftovers(app);
   await app.until(`[...document.querySelectorAll('[data-settings-row="advanced.cells-with-the-bar-hidden"] button')].some((b) => b.textContent === 'Pokaż we wszystkich')`, 'show again button');
   await app.click('[data-settings-row="advanced.cells-with-the-bar-hidden"] button', 'Pokaż we wszystkich');
-  await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
+  await app.click('[data-testid="settings-close"]');
   await app.until(`!!${BAR} && ${TEXT('[data-testid="ssh-bar-mem"]')} !== null`, 'bar back', 10000);
 
   // Disconnect: the bar goes, its data is dropped.

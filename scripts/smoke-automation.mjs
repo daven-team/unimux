@@ -247,7 +247,7 @@ try {
   await closed;
   assert.ok((await snapshot()).state.projects[0].archive.some(t => t.id === created.gridId));
   // The common dropdown opens as a styled listbox, supports keyboard selection and restores focus.
-  await evaluate('window.__mc.useStore.setState(st => ({ ui: { ...st.ui, settingsTabOpen: true, settingsActive: true } }))');
+  await evaluate('window.__mc.useStore.setState(st => ({ ui: { ...st.ui, settingsActive: true } }))');
   await until(() => evaluate(`!!document.querySelector(${js(`#settings-language${tid('select-trigger')}`)})`), 'settings dropdown');
   await evaluate(`document.querySelector("#settings-language").click()`);
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'custom language list');

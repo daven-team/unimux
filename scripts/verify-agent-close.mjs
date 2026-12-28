@@ -62,6 +62,7 @@ try {
   await app.click('#settings-profile-cli-fake');
   await app.click('[role=option]', 'Claude Code');
   await sleep(300);
+  await app.click(tid('settings-close'));
   await selectTab('Main');
   await sleep(500);
 
@@ -133,6 +134,7 @@ try {
   await sleep(300);
   if (!(await app.evaluate(`document.querySelector('#settings-confirm-close').getAttribute('aria-checked') === 'true'`))) throw new Error('the setting did not turn on');
   ok('the setting is off in Settings and turns back on');
+  await app.click(tid('settings-close'));
 
   // 6. Closing the window while an agent works asks whether unimux stays in the background; the X of the question keeps the window.
   const isQuestion = (t) => t.includes('Keep unimux in the background?') && t.includes('Tester') && t.includes('The work goes on in the background.');

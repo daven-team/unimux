@@ -36,7 +36,7 @@ async function onProvidersPage(page, fn) {
   try {
     await fn();
   } finally {
-    await page.evaluate('(window.__mc.useStore.getState().setUi({ settingsActive: false, settingsTabOpen: false }), true)');
+    await press(page, 'settings-close');
   }
 }
 

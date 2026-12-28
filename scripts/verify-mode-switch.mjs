@@ -109,19 +109,14 @@ try {
   await waitFor(page, `${cellText}.includes('tick7')`, 15000, 'the output written while the grid was hidden');
   ok('output arrived while the grid was hidden');
 
-  // Settings stays in front across a switch.
-  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: true, settingsActive: true }), true)`);
-  await waitFor(page, `${displayOf(tid('settings-workspace'))} === 'flex'`, 15000, 'Settings in front');
-  await click(tid('mode-switch-agent'));
-  await waitFor(page, modeIs('agent'), 5000, 'Agent mode chosen over Settings');
+  // Settings lie over the mode, which the shortcut cannot change under them; their X gives it back as it was.
+  await click(tid('titlebar-settings'));
+  await waitFor(page, `!!document.querySelector(${js(tid('settings-page'))})`, 15000, 'Settings in front');
+  await pressModeKey();
   await sleep(300);
-  assert(await page.evaluate(`${displayOf(tid('settings-workspace'))} === 'flex' && ${displayOf(tid('agent-workspace'))} === 'none' && ${displayOf(tid('terminal-workspace'))} === 'none'`), 'Settings stays in front when switching to Agent mode');
-  await click(tid('mode-switch-cli'));
-  await waitFor(page, modeIs('cli'), 5000, 'CLI mode chosen over Settings');
-  await sleep(300);
-  assert(await page.evaluate(`${displayOf(tid('settings-workspace'))} === 'flex' && ${displayOf(tid('terminal-workspace'))} === 'none'`), 'Settings stays in front when switching to CLI mode');
-  await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true)`);
-  await waitFor(page, GRID_SHOWN, 5000, 'the grid after Settings closed');
+  assert(await page.evaluate(`${modeIs('cli')} && ${GRID_SHOWN} && !!document.querySelector(${js(`[inert] ${tid('terminal-workspace')}`)})`), 'the grid stays as it is under Settings, out of reach');
+  await click(tid('settings-close'));
+  await waitFor(page, `!document.querySelector(${js(tid('settings-screen'))}) && !document.querySelector(${js(`[inert] ${tid('terminal-workspace')}`)})`, 5000, 'the grid after Settings closed');
 
   // The shortcut toggles the mode.
   await pressModeKey();

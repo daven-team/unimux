@@ -145,6 +145,7 @@ async function check({ page, chat, ui }, client) {
   await refused;
   ok('automation paused: a start asks whether to end that, and the user keeps the pause (paused)');
 
+  await ui.click(tid('settings-close'));
   const status = (is) => waitFor(page, `window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(started.threadId)})?.status === ${js(is)})`, 30000, `the thread ${is}`);
   await status('working');
   // The Monitor has it in its "..." menu: on the right in Agent mode, behind its tile or the "..." of the rail in CLI.

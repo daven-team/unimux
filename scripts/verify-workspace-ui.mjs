@@ -12,7 +12,6 @@ const ACTIVE = '[aria-selected="true"]';
 // DB table and its connection before this check runs.
 const FILE_TAB = `${TAB}[data-kind="file"]`;
 const GRID_TAB = `${TAB}[data-kind="grid"]`;
-const SETTINGS_TAB = tid('workspace-tab-settings');
 // The tabs of the list; the Select that stands in for it on a narrow page has the same start.
 const SECTION = `${tidStart('settings-section-')}[role=tab]`;
 const README_TAB = `${FILE_TAB}[title^="README.md"]`;
@@ -102,14 +101,6 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     const centers = parts.map((el) => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; });
     return ['Atlas storefront', 'src', 'catalog.mjs'].every((name) => parts.some((el) => el.textContent === name)) && parts.some((el) => el.matches(${js(tid('file-more'))})) && Math.max(...centers) - Math.min(...centers) < 1;
   })()`), 'aligned editor toolbar');
-  const openSettings = async () => {
-    await click(tid('titlebar-settings'));
-    await until(() => evaluate(`!!document.querySelector(${js(`${SETTINGS_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(tid('settings-page'))})`), 'settings workspace tab');
-    assert.equal(await evaluate(`document.querySelectorAll(${js(`${OVERLAY}, ${tidStart('dialog-')}`)}).length`), 0, 'settings opens without a modal');
-    assert.equal(await evaluate(`document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}${ACTIVE}`)}).length`), 1, 'only settings tab is active');
-    assert.equal(await evaluate(`document.querySelector(${js(tid('terminal-workspace'))}).style.display`), 'none');
-  };
-  await openSettings();
   // The SFTP tab stands at the end of the strip and is no part of the order (shared/workspaceOrder.ts).
   const visualCards = async () => {
     const cards = await evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a,b) => a.getBoundingClientRect().left-b.getBoundingClientRect().left).map(el => el.dataset.workspaceId)`);
@@ -129,15 +120,24 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   const grids = initialCards.filter(id => id.startsWith('grid:'));
   await dragCard(fileCard, grids[0], false);
   assert.ok((await visualCards()).indexOf(fileCard) < (await visualCards()).indexOf(grids[0]), 'file can move before a grid');
-  // Behind the last card (the git capture leaves a diff tab open beside the source file, so a file may follow the grids).
-  await dragCard('settings', (await visualCards()).filter(id => id !== 'settings').at(-1), true);
-  assert.equal((await visualCards()).at(-1), 'settings', 'settings can move behind grids and files');
   await dragCard(grids[0], fileCard, false);
   const movedCards = await visualCards();
   assert.ok(movedCards.indexOf(grids[0]) < movedCards.indexOf(fileCard), 'grid can move before a file');
   // 1.0.0: the order is global and lives in state.json: main's state has exactly the order the strip shows after the drop.
   await until(() => evaluate(`window.mc.loadSnapshot().then((snap) => JSON.stringify(snap.state.workspaceOrder) === ${JSON.stringify(JSON.stringify(movedCards))})`), 'mixed order saved in the state');
   await screenshot('workspace-card-reorder');
+  const SETTINGS_OPEN = `!!document.querySelector(${js(`${tid('settings-screen')}:not([inert])`)})`;
+  const openSettings = async () => {
+    await click(tid('titlebar-settings'));
+    await until(() => evaluate(`${SETTINGS_OPEN} && !!document.querySelector(${js(tid('settings-page'))})`), 'settings over the window');
+    assert.equal(await evaluate(`document.querySelectorAll(${js(`${OVERLAY}, ${tidStart('dialog-')}`)}).length`), 0, 'settings opens without a modal');
+    assert.ok(await evaluate(`(() => { const r = document.querySelector(${js(tid('settings-screen'))}).getBoundingClientRect(); return r.left === 0 && r.top === 0 && Math.abs(r.right - innerWidth) < 1 && Math.abs(r.bottom - innerHeight) < 1; })()`), 'settings cover the whole window');
+  };
+  const closeSettings = async (label) => {
+    await click(tid('settings-close'));
+    await until(() => evaluate(`!document.querySelector(${js(tid('settings-screen'))})`), label);
+  };
+  await openSettings();
   await screenshot('settings-general');
   await click(tid('settings-section-terminal'));
   await until(() => evaluate('!!document.querySelector("#settings-shell")'), 'terminal settings layout');
@@ -181,25 +181,18 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     }
     if (label === 'Advanced') await screenshot('settings-advanced');
   }
-  await click(FILE_TAB);
-  await until(() => evaluate(`!!document.querySelector(${js(`${FILE_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(EDITOR_CM)}) && !document.querySelector(${js(tid('settings-page'))})?.getClientRects().length`), 'return from settings to file');
-  await openSettings();
-  assert.equal(await evaluate(`document.querySelector(${js(tid('settings-content-title'))}).textContent`), sectionLabels.at(-1), 'settings remembers its section after returning from file');
-  await evaluate(`document.querySelector(${js(GRID_TAB)}).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`);
-  await until(() => evaluate(`!!document.querySelector(${js(`${GRID_TAB}${ACTIVE}`)}) && document.querySelector(${js(tid('terminal-workspace'))}).style.display === "flex" && !document.querySelector(${js(tid('settings-page'))})?.getClientRects().length`), 'return from settings to grid');
-  await openSettings();
-  assert.equal(await evaluate(`document.querySelector(${js(tid('settings-content-title'))}).textContent`), sectionLabels.at(-1), 'settings remembers its section after returning from grid');
-  assert.equal(await evaluate(`document.querySelectorAll(${js(SETTINGS_TAB)}).length`), 1, 'reopening settings reuses its tab');
-  await click(`${SETTINGS_TAB} ${tid('tab-close')}`);
-  await until(() => evaluate(`!document.querySelector(${js(SETTINGS_TAB)}) && !!document.querySelector(${js(`${GRID_TAB}${ACTIVE}`)})`), 'closing settings restores grid');
-  assert.deepEqual(await visualCards(), movedCards.filter(id => id !== 'settings'), 'closing settings preserves the other card positions');
+  await closeSettings('settings closed by their X');
+  assert.deepEqual(await visualCards(), movedCards, 'the strip is as it was under the settings');
   await click(FILE_TAB);
   await until(() => evaluate(`!!document.querySelector(${js(EDITOR_CM)})`), 'return to editor after settings checks');
   const gridTabsBeforeClose = await evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`);
   await openSettings();
   await key('W', 'KeyW', { ctrlKey: process.platform !== 'darwin', metaKey: process.platform === 'darwin', shiftKey: true });
-  await until(() => evaluate(`!document.querySelector(${js(SETTINGS_TAB)}) && !!document.querySelector(${js(`${FILE_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(EDITOR_CM)})`), 'settings close shortcut restores file');
-  assert.equal(await evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`), gridTabsBeforeClose, 'closing settings does not close a background grid');
+  await key('Escape', 'Escape');
+  assert.ok(await evaluate(SETTINGS_OPEN), 'neither the close shortcut nor Escape closes the settings');
+  await closeSettings('settings closed over a file');
+  await until(() => evaluate(`!!document.querySelector(${js(`${FILE_TAB}${ACTIVE}`)}) && !!document.querySelector(${js(EDITOR_CM)})`), 'the file is back in front');
+  assert.equal(await evaluate(`document.querySelectorAll(${js(GRID_TAB)}).length`), gridTabsBeforeClose, 'no grid under the settings was closed');
   const path = join(project, 'src', 'catalog.mjs');
   const original = readFileSync(path, 'utf8');
   const setText = async text => {
@@ -234,7 +227,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   }, 'restored draft after reload');
   // A reload brings back the grids and the drafts only (files.ts restoreDrafts): a Redis tab (capture-readme opens one)
   // keeps no draft, so it does not come back.
-  assert.deepEqual(await visualCards(), movedCards.filter(id => id !== 'settings' && !id.startsWith('file:["redis"')), 'mixed card order survives reload');
+  assert.deepEqual(await visualCards(), movedCards.filter(id => !id.startsWith('file:["redis"')), 'mixed card order survives reload');
   await click(FILE_TAB);
   await until(() => evaluate('document.querySelector(".cm-content")?.textContent.includes("Unsaved protected draft")'), 'draft text restored');
   await click(`${FILE_TAB} ${tid('tab-close')}`);
@@ -242,7 +235,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await click(CONFIRM_FOOT, 'Discard');
   await until(() => evaluate(`!document.querySelector(${js(FILE_TAB)})`), 'file close returns to grid');
   // Back to the grid, unless a DB tab (capture-readme opens some) is the neighbour that takes over.
-  if (!(await evaluate(`!!document.querySelector(${js(`${TAB}${ACTIVE}:not([data-kind="grid"]):not([data-kind="settings"])`)})`))) assert.equal(await evaluate(`document.querySelector(${js(tid('terminal-workspace'))}).style.display`), 'flex');
+  if (!(await evaluate(`!!document.querySelector(${js(`${TAB}${ACTIVE}:not([data-kind="grid"])`)})`))) assert.equal(await evaluate(`document.querySelector(${js(tid('terminal-workspace'))}).style.display`), 'flex');
   await openFilesPanel();
   await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-README.md'))})`), 'Markdown file in project explorer');
   await click(tid('explorer-row-README.md'));

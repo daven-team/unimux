@@ -59,8 +59,8 @@ try {
     await app.until(`window.__mc.useStore.getState().s.settings.sshRestoreSessions === true`, 'restore on');
     await app.evaluate(`document.querySelector('#settings-ssh-restore').scrollIntoView({ block: 'center' }), true`);
     await app.screenshot('ssh-paths-settings-restore.png');
-    await app.evaluate(`window.__mc.useStore.getState().setUi({ settingsTabOpen: false, settingsActive: false }), true`);
-    await app.until(`!document.querySelector('[data-testid="workspace-tab-settings"]')`, 'settings tab closed');
+    await app.click('[data-testid="settings-close"]');
+    await app.until(`!document.querySelector('[data-testid="settings-screen"]')`, 'settings closed');
 
     await app.until(`!!document.querySelector('[data-testid^="cell-"][data-cell-id] [data-testid="ssh-card"]')`, 'idle card');
     await app.click('[data-testid="ssh-card"] button', 'Połącz');
