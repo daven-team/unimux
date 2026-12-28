@@ -71,6 +71,7 @@ import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { noteStart } from './shell/firstStart';
+import { uncoverApp } from './shell/opening';
 import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { followIsland } from './shell/islandSwitch';
@@ -330,6 +331,9 @@ export function App() {
     // The retry card is translated too: its language loads first (the state may not have arrived, so the system language).
     if (!bootFailed) boot().catch(() => loadLanguage(chosenLanguage()).catch(() => undefined).then(() => setBootFailed(true)));
   }, [bootFailed]);
+  // The start screen goes once the first content is laid out, screens that load on demand included (a failed start
+  // uncovers its own screen, WindowFallback).
+  useEffect(() => { if (ready) uncoverApp(); }, [ready]);
   useEffect(() => {
     if (!ready) return;
     // Not while the window is hidden, and the store is only touched when the answer differs (every cell reads mcpInfo).

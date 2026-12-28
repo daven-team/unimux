@@ -298,7 +298,8 @@ impl DeskService {
         }
     }
 
-    /// The main window is on the screen: the time of the first window on the desktop counts from here.
+    /// The main window is on the screen: the time of the first window on the desktop counts from here, or from
+    /// [`DeskService::main_booted`] when the page takes longer.
     pub fn main_shown(&self) {
         self.note(Note::MainShown);
     }
@@ -560,6 +561,9 @@ pub fn start(ctx: &Arc<AppContext>) {
     });
     if ctx.background.was_seen() {
         desk.main_shown();
+    }
+    if ctx.timer.has("renderer-boot") {
+        desk.main_booted();
     }
     let noted = desk.clone();
     ctx.cells.on_runtime("desk", move |report| {

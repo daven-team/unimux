@@ -1,6 +1,7 @@
-import { Component, type CSSProperties, type ReactNode } from 'react';
+import { Component, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
+import { uncoverApp } from '../shell/opening';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import './errorBoundary.css';
@@ -58,6 +59,7 @@ export function PanelFallback({ retry, className }: { retry: () => void; classNa
 
 /** Everything failed to draw (or the start did): the window can be loaded again, the terminals survive a reload. */
 export function WindowFallback({ message, retry }: { message?: string; retry?: () => void }) {
+  useEffect(uncoverApp, []);
   return (
     <div data-testid="window-fallback" className="app window-failed" role="alert">
       <EmptyState

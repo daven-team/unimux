@@ -1,5 +1,5 @@
-//! The main window (PLAN F11): created in code after the startup gate, hidden until the first page load finished or the
-//! renderer booted (5 s fallback), with the WebView2 settings and browser arguments of 1.1.4, the boot values for window.mc,
+//! The main window (PLAN F11): created in code after the startup gate, hidden until its page has drawn the logo of the start
+//! screen, or without one until the first page load finished or the renderer booted (5 s fallback), with the WebView2 settings and browser arguments of 1.1.4, the boot values for window.mc,
 //! the navigation lock and the minimize/restore detection behind `window:shown`.
 //!
 //! When it comes up, hides and what is told about it is up to [`crate::background`].
@@ -107,12 +107,22 @@ pub fn main_frame_only(script: &str) -> String {
     format!("if (window === window.top) {{\n{script}\n}}")
 }
 
-/// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label, and whether the window comes up
-/// when its page is there; a page that loads again gets the same, so it asks `window:isShown` too).
+/// Whether the page of `label` begins with the start screen: the main window of a start that the user sees. A window built
+/// again after a crash comes back to work that goes on, and an off-screen run has it only with `MC_OPENING`.
+fn has_opening(ctx: &AppContext, label: &str) -> bool {
+    label == MAIN
+        && !ctx.background.is_away()
+        && !ctx.main_shown.load(Ordering::SeqCst)
+        && (!ctx.overrides.offscreen || ctx.overrides.opening)
+}
+
+/// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label, whether the window comes up
+/// when its page is there, and whether it begins with the start screen; a page that loads again gets the same, so it asks
+/// `window:isShown` too).
 pub fn boot_script(ctx: &AppContext, label: &str) -> String {
     let shown = label != MAIN || !ctx.background.is_away();
     let boot = json!({
-        "platform": ctx.platform.as_str(), "windowsBuild": ctx.windows_build, "label": label, "shown": shown
+        "platform": ctx.platform.as_str(), "windowsBuild": ctx.windows_build, "label": label, "shown": shown, "opening": has_opening(ctx, label)
     });
     main_frame_only(&format!("window.__MC_BOOT__ = Object.freeze({boot});"))
 }
@@ -516,6 +526,27 @@ mod tests {
         assert!(boot_script(&ctx, MAIN).contains(r#""shown":false"#));
         assert!(boot_script(&ctx, "detached-1").contains(r#""shown":true"#), "a window of its own opens with the user");
         ctx.saver.stop();
+    }
+
+    #[test]
+    fn only_a_start_the_user_sees_begins_with_the_start_screen() {
+        let opening = |offscreen, opening| {
+            let overrides = unimux_core::dev_overrides::DevOverrides { offscreen, opening, ..Default::default() };
+            crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [] })).1
+        };
+        let start = opening(false, false);
+        assert!(boot_script(&start, MAIN).contains(r#""opening":true"#));
+        assert!(!has_opening(&start, "detached-1"));
+        start.background.start_hidden();
+        assert!(!has_opening(&start, MAIN), "nobody is there to see it");
+        let rebuilt = opening(false, false);
+        rebuilt.main_shown.store(true, Ordering::SeqCst);
+        assert!(!has_opening(&rebuilt, MAIN), "the app started long ago");
+        let (script, asked) = (opening(true, false), opening(true, true));
+        assert_eq!((has_opening(&script, MAIN), has_opening(&asked, MAIN)), (false, true));
+        for ctx in [start, rebuilt, script, asked] {
+            ctx.saver.stop();
+        }
     }
 
     #[test]

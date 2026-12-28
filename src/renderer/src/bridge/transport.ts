@@ -24,6 +24,8 @@ export interface BootInfo {
   label: string;
   /** False when the window stays in the background: a start with the system, or one built again there. */
   shown?: boolean;
+  /** The page begins with the start screen (bridge/opening.ts). */
+  opening?: boolean;
 }
 
 export interface TauriDeps {

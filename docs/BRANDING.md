@@ -5,7 +5,8 @@ The repository and update feed are `daven-team/unimux`. Original supplied artwor
 lives in `resources/branding/logo.png` and `resources/branding/banner.png`.
 Both README languages use the banner. The app uses the same artwork everywhere:
 `resources/icon-64.png` in the interface and the update window (inlined in
-`resources/update-splash/index.html`), and `resources/icon.png`, `resources/icon.icns` and
+`resources/update-splash/index.html`), `resources/icon-256.webp` on the start screen (inlined in
+`src/renderer/index.html`), and `resources/icon.png`, `resources/icon.icns` and
 `resources/icon.ico` (16, 24, 32, 48, 64, 128 and 256 px) as the bundle icons
 (`tauri.conf.json`): the app, the macOS packages, the Windows installer, shortcuts,
 Explorer and the taskbar.

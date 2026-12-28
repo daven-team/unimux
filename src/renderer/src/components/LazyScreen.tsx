@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, useMemo, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useLayoutEffect, useMemo, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { tr } from '../i18n';
+import { contentLoads } from '../shell/opening';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
@@ -27,6 +28,12 @@ class Boundary extends Component<{ onRetry(): void; panel?: boolean; children: R
   }
 }
 
+/** Holds the place of a screen whose code loads; the start screen waits for it. */
+function Loading({ children }: { children?: ReactNode }) {
+  useLayoutEffect(contentLoads, []);
+  return children;
+}
+
 /** A screen loaded on demand. `load` must be a stable function (a module constant): a retry imports the chunk again. */
 type Loader = () => Promise<{ default: ComponentType }>;
 /** One lazy component per loader: a screen opened again (the Git panel) renders at once instead of showing nothing first. */
@@ -41,6 +48,6 @@ export function LazyScreen({ load, panel }: { load: Loader; panel?: boolean }) {
     return screen;
   }, [load, attempt]);
   // 1.1.3: while a side panel's code loads, a column of placeholder lines holds its place (scripts/verify-sidebar-anchor.mjs).
-  const fallback = panel ? <div className="sidebar-content"><Skeleton lines={4} className="lazy-screen-skeleton" /></div> : null;
+  const fallback = <Loading>{panel && <div className="sidebar-content"><Skeleton lines={4} className="lazy-screen-skeleton" /></div>}</Loading>;
   return <Boundary panel={panel} onRetry={() => setAttempt((n) => n + 1)}><Suspense fallback={fallback}><Screen /></Suspense></Boundary>;
 }

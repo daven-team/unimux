@@ -57,6 +57,7 @@ impl Lab {
     fn open() -> Self {
         let mut lab = Self::new();
         lab.life.main_shown(0);
+        lab.life.main_booted(0);
         lab.now = 10_000;
         lab
     }
@@ -98,6 +99,7 @@ fn nothing_is_built_before_the_main_window_was_there_for_three_quiet_seconds() {
     assert_eq!(lab.say(), ["watch true"]);
     assert_eq!(lab.next, Some(lab.now + FREE_MS), "nothing but its place to wait for");
     lab.life.main_shown(5_000);
+    lab.life.main_booted(5_000);
     (lab.now, lab.last_input) = (6_000, 4_000);
     assert!(lab.say().is_empty());
     lab.last_input = 7_500;
@@ -109,11 +111,35 @@ fn nothing_is_built_before_the_main_window_was_there_for_three_quiet_seconds() {
     assert_eq!(lab.say(), ["build desk-dock"]);
 }
 
+/// The window comes up with the logo of the start screen, before the app has loaded.
+#[test]
+fn nothing_is_built_while_the_main_window_shows_only_its_logo() {
+    let mut lab = Lab::new();
+    lab.views.dock = Some(dock_view(1));
+    lab.life.main_shown(1_000);
+    lab.now = 9_000;
+    assert_eq!(lab.say(), ["watch true"]);
+    lab.life.main_booted(9_000);
+    lab.now = 11_999;
+    assert!(lab.say().is_empty());
+    lab.now = 12_000;
+    assert_eq!(lab.say(), ["build desk-dock"]);
+
+    let mut failed = Lab::new();
+    failed.views.dock = Some(dock_view(1));
+    failed.life.main_shown(1_000);
+    failed.now = 30_999;
+    assert_eq!(failed.say(), ["watch true"]);
+    failed.now = 31_000;
+    assert_eq!(failed.say(), ["build desk-dock"], "a page that never boots");
+}
+
 #[test]
 fn somebody_who_never_stops_typing_gets_it_after_half_a_minute() {
     let mut lab = Lab::new();
     lab.views.dock = Some(dock_view(1));
     lab.life.main_shown(1_000);
+    lab.life.main_booted(1_000);
     let mut at = 0;
     while at == 0 {
         lab.now += 500;
