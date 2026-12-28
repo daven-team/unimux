@@ -107,15 +107,36 @@ struct Early {
     input: Vec<u8>,
     paused: Option<bool>,
     size: Option<(u16, u16)>,
+    /// The launch command is not typed yet. What the user types meanwhile waits: in front of it, it would become a part of it
+    /// (`hi claude ...`), and the agent would not start.
+    awaits_command: bool,
+    typed: Vec<u8>,
 }
 
 impl Slot {
     fn write(&self, data: &[u8]) {
-        let mut early = self.early.lock();
+        self.write_in_order(&mut self.early.lock(), data);
+    }
+
+    fn write_in_order(&self, early: &mut Early, data: &[u8]) {
         match self.pty.get() {
             Some(pty) => pty.write(data),
             None => early.input.extend_from_slice(data),
         }
+    }
+
+    /// The user's own keys: never before the launch command.
+    fn typed(&self, data: &[u8]) {
+        let mut early = self.early.lock();
+        if early.awaits_command { early.typed.extend_from_slice(data) } else { self.write_in_order(&mut early, data) }
+    }
+
+    fn type_command(&self, command: &str) {
+        let mut early = self.early.lock();
+        self.write_in_order(&mut early, format!("{command}\r").as_bytes());
+        early.awaits_command = false;
+        let typed = std::mem::take(&mut early.typed);
+        self.write_in_order(&mut early, &typed);
     }
 
     fn set_paused(&self, paused: bool) {
@@ -403,7 +424,7 @@ impl PtyManager {
             id: req.id.clone(),
             serial: inner.serial.fetch_add(1, Ordering::SeqCst),
             pty: OnceLock::new(),
-            early: Mutex::new(Early::default()),
+            early: Mutex::new(Early { awaits_command: direct.is_none() && req.command.is_some(), ..Early::default() }),
             killed: AtomicBool::new(false),
             exited: Mutex::new(false),
             exited_cv: Condvar::new(),
@@ -438,7 +459,7 @@ impl PtyManager {
                         if let Some(inner) = weak.upgrade()
                             && let Some(slot) = inner.current(&id, serial)
                         {
-                            slot.write(format!("{cmd}\r").as_bytes());
+                            slot.type_command(&cmd);
                         }
                     };
                     let _ = std::thread::Builder::new().name("pty-command".into()).spawn(typed);
@@ -500,6 +521,13 @@ impl PtyManager {
     pub fn write(&self, id: &str, data: &[u8]) {
         if let Some(slot) = self.slot(id) {
             slot.write(data);
+        }
+    }
+
+    /// What the user types into a live terminal: like [`PtyManager::write`], but it waits for the launch command.
+    pub fn typed(&self, id: &str, data: &[u8]) {
+        if let Some(slot) = self.slot(id) {
+            slot.typed(data);
         }
     }
 

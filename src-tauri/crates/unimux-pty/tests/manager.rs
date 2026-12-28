@@ -628,6 +628,27 @@ fn the_launch_command_is_typed_when_spawn_returns_late() {
     assert!(m.kill_and_wait("late", KILL_TIMEOUT));
 }
 
+/// The keyboard is in the cell while its shell still starts: what the user types comes after the launch command, never into it
+/// (`hi claude ...` starts nothing). An answer of the terminal itself does not wait: the shell may wait for it.
+#[test]
+fn what_is_typed_before_the_launch_command_comes_after_it() {
+    let sink = Sink::new();
+    let m = manager(&sink);
+    let dir = scratch();
+    let mut r = req("early", dir.path(), quick_shell());
+    r.command = Some(if cfg!(windows) { "echo first-%COMPUTERNAME:~0,0%ok" } else { "echo first-$((1+1))-ok" }.into());
+    m.spawn(r).unwrap();
+    m.typed("early", b"echo sec");
+    m.typed("early", if cfg!(windows) { b"ond-%COMPUTERNAME:~0,0%ok\r" } else { b"ond-$((1+1))-ok\r" });
+    let (first, second) = if cfg!(windows) { ("first-ok", "second-ok") } else { ("first-2-ok", "second-2-ok") };
+    assert!(sink.wait_text("early", Duration::from_secs(30), second), "{:?}", sink.text("early"));
+    let text = sink.text("early");
+    assert!(text.find(first).is_some_and(|at| Some(at) < text.find(second)), "{text:?}");
+    // From now on it goes straight in.
+    m.typed("early", b"exit 3\r");
+    assert_eq!(sink.wait_exit("early", Duration::from_secs(15)).map(|e| e.0), Some(3));
+}
+
 /// A terminal paused by flow control whose program ends: the reader opens at the child's exit (P2 review), so the last
 /// output arrives before the exit, which comes without anyone resuming the terminal (1.1.4 resumed it for its exit drain;
 /// before the fix the Unix reader was stopped 200 ms after the exit with that output unread, and a Windows terminal

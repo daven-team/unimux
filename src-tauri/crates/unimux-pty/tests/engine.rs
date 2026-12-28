@@ -241,6 +241,30 @@ fn byte_acks_pause_a_flood_at_the_high_watermark_and_resume_it() {
     assert!(matches!(log.got[exit_at], Got::Exit(_, 0)));
 }
 
+/// A page types while the shell of an agent cell starts: the keys wait for the launch command, the answers of the terminal
+/// (DA1, which the start of the shell waits for) do not.
+#[test]
+fn keys_of_the_page_wait_for_the_launch_command() {
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = PtyEngine::new();
+    let page = Page::new(false).releasing(&engine, "main", Duration::ZERO);
+    engine.attach("main", page.clone());
+    let shell = if cfg!(windows) { ShellKind::Cmd } else { ShellKind::Bash };
+    let mut req = SpawnRequest::new("k", dir.path(), shell);
+    req.command = Some("echo agent".into());
+    engine.spawn(req).unwrap();
+    engine.post("main", &json!({ "t": "write", "id": "k", "data": "echo user\r" }));
+    let text = || String::from_utf8_lossy(&page.data_of("k")).into_owned();
+    let both = |log: &Log| {
+        let text = String::from_utf8_lossy(&bytes_in(log, "k")).into_owned();
+        text.contains("echo agent") && text.contains("echo user")
+    };
+    assert!(page.wait(Duration::from_secs(20), both), "{}", text());
+    assert!(text().find("echo agent") < text().find("echo user"), "{}", text());
+    assert!(engine.kill_and_wait("k", Duration::from_secs(5)));
+}
+
 #[test]
 fn a_terminal_routed_to_a_detached_window_goes_there_only() {
     init();
