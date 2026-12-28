@@ -147,7 +147,11 @@ impl Default for FakeDeps {
             version: Mutex::new(Some("2.0.0".into())),
             blocklist: Mutex::new(Vec::new()),
             min_versions: Mutex::new(HashMap::new()),
-            settings: Mutex::new(AgentModeSettings::default()),
+            // A user who chose to be asked: most tests are about what is asked.
+            settings: Mutex::new(AgentModeSettings {
+                default_permission: crate::adapter::PermissionLevel::Ask,
+                ..Default::default()
+            }),
             roots: Mutex::new(HashMap::from([("p1".to_string(), std::env::temp_dir())])),
             env: Mutex::new(Vec::new()),
             vars: Mutex::new(Vec::new()),

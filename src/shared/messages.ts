@@ -88,6 +88,7 @@ import { needsYouMessages } from './needsYouMessages';
 import { chatQuoteMessages } from './chatQuoteMessages';
 import { questionMessages } from './questionMessages';
 import { requestMessages } from './requestMessages';
+import { consentMessages } from './consentMessages';
 import { paletteMessages } from './paletteMessages';
 import { agentFaceMessages } from './agentFaceMessages';
 import { faceMessages } from './faceMessages';
@@ -244,6 +245,7 @@ const agentAppMessages = {
   ...chatQuoteMessages,
   ...questionMessages,
   ...requestMessages,
+  ...consentMessages,
   ...paletteMessages,
   ...agentFaceMessages,
   ...faceMessages,

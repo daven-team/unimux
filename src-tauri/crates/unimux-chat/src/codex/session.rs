@@ -709,7 +709,7 @@ mod tests {
         spec.mcp.token = "tok".into();
         let params = json!({
             "cwd": "/work",
-            "approvalPolicy": "never",
+            "approvalPolicy": "on-request",
             "sandbox": "workspace-write",
             "disableImplicitProjectTrust": true,
             "config": { "projects": { "/work": { "trust_level": "trusted" } } },

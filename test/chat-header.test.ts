@@ -19,19 +19,18 @@ describe('chat header', () => {
   });
   it('offers three permission levels', () => {
     expect(permissionChoices()).toEqual([
-      { value: 'ask', label: 'Pytaj' }, { value: 'auto', label: 'Automatycznie w projekcie' }, { value: 'full', label: 'Pełny dostęp' },
+      { value: 'ask', label: 'Pyta' }, { value: 'auto', label: 'Auto' }, { value: 'full', label: 'Pełny dostęp' },
     ]);
   });
   it('says of each level what it allows with the provider at hand', () => {
     const notes = (provider: string) => permissionChoices().map(({ value }) => translate('en', permissionNote(agentTransportOf(provider), value), { provider: 'X' }));
     const anything = 'Changes files and runs commands without asking, also outside the project.';
-    expect(notes('claude')).toEqual(['Asks before it changes files and before most commands.', 'Changes project files without asking, asks before most commands.', anything]);
-    // Codex never asks about its own folder, and above "Ask" about nothing.
-    expect(notes('codex')).toEqual([expect.stringMatching(/^Works in the project folder without asking, asks before/), expect.stringMatching(/^Never asks/), anything]);
+    const auto = 'Works in the project without asking. Asks before anything that can do harm or leaves the project.';
+    for (const own of ['claude', 'codex']) expect(notes(own)).toEqual(['Asks before it changes files and before most commands.', auto, anything]);
     // Pi has no such question at any level.
     expect(notes('pi')).toEqual([...Array(2).fill('X does not ask for approval: this chat runs with full access.'), anything]);
-    // What the modes of the others allow is up to them.
-    for (const other of ['gemini', 'custom-mine']) expect(notes(other)).toEqual([expect.stringContaining('its own rules'), expect.stringContaining('if it has such a mode'), expect.stringContaining('if it has such a mode')]);
+    // What the others ask about by themselves is up to them; unimux answers for the user at the level Auto.
+    for (const other of ['gemini', 'custom-mine']) expect(notes(other)).toEqual([expect.stringContaining('its own rules'), auto, expect.stringContaining('if it has such a mode')]);
   });
   it('says once how Claude is used, only for a subscription sign-in', () => {
     const base = { seen: undefined, provider: 'claude', usesApiKey: false };
@@ -211,10 +210,10 @@ describe('header of a thread', () => {
     await show();
     expect(q('chat-full-access')).toBeNull();
     await levels();
-    expect(q('chat-permission').textContent).toContain('Permissions: Ask');
+    expect(q('chat-permission').textContent).toContain('Permissions: Asks');
     const auto = q('chat-permission-auto');
     const named = (attribute: string) => document.getElementById(auto.getAttribute(attribute)!)!.textContent;
-    expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto in project', 'Changes project files without asking, asks before most commands.']);
+    expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto', 'Works in the project without asking. Asks before anything that can do harm or leaves the project.']);
     await click(q('chat-permission-full'));
     expect(q('dialog-confirm').textContent).toContain('without asking, also outside the project');
     // A second Enter says no: the warning was not read yet.
@@ -326,8 +325,8 @@ describe('header of a draft', () => {
     await show({}, draft());
     await pick('chat-model', 'model-option-big');
     await show({}, draft());
-    await level('auto');
-    expect(draft()).toMatchObject({ model: 'big', permission: 'auto' });
+    await level('ask');
+    expect(draft()).toMatchObject({ model: 'big', permission: 'ask' });
     expect([setModel.mock.calls, setPermission.mock.calls]).toEqual([[], []]);
     // The next new chat starts with the model, never with the permission.
     ui.openDraft('builtin:claude', 'p');

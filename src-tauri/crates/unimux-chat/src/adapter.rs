@@ -269,6 +269,11 @@ pub trait ProviderAdapter: Send {
     fn set_permission(&mut self, _level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(std::future::ready(Ok(false)))
     }
+    /// Whether the user's answer stands for what the agent asks about on the Auto level because it decides itself, or because the
+    /// user told it to ask: unimux then lets nothing through by its own rules ([`crate::consents`]).
+    fn asks_on_purpose(&self) -> bool {
+        false
+    }
     fn stop(&mut self) -> BoxFuture<'_, ()>;
     /// Parser counters and similar for the diagnostics view (redacted by the caller).
     fn diagnostics(&self) -> String {

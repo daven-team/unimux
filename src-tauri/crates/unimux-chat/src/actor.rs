@@ -42,12 +42,11 @@ use crate::adapter::{
 use crate::answer_media::{Shown, copy_new_files, copy_pictures, named_files, picture_spans};
 use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
-use crate::claude::approval::SessionAllowList;
+use crate::consents::Offer;
 use crate::content::{Found, Keeper, Note};
 use crate::event::{
     Activity, ApprovalOutcome, ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody,
-    MediaOrigin, NoticeLevel, OptionKind, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus,
-    refuses_model,
+    MediaOrigin, NoticeLevel, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus, refuses_model,
 };
 use crate::expired;
 use crate::factory::AdapterContext;
@@ -71,6 +70,7 @@ use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::typed;
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
+mod consent;
 mod listed;
 mod questions;
 
@@ -297,6 +297,8 @@ pub(crate) enum Cmd {
         turn_id: TurnId,
         items: Vec<ChatMedia>,
     },
+    /// The user allowed something for good in another thread.
+    ConsentGiven,
     /// The bytes the actor and its adapter hold now.
     #[cfg_attr(not(any(test, feature = "footprint")), allow(dead_code))]
     Footprint {
@@ -307,12 +309,13 @@ pub(crate) enum Cmd {
 impl Cmd {
     /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
     fn has_time(&self) -> bool {
-        use Cmd::{ApprovalDone, AskApp, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
+        use Cmd::{ApprovalDone, AskApp, ConsentGiven, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
         matches!(
             self,
             Event { .. }
                 | ApprovalDone { .. }
                 | AskApp { .. }
+                | ConsentGiven
                 | Decided { .. }
                 | EditOver
                 | LateMedia { .. }
@@ -325,10 +328,10 @@ impl Cmd {
 
 /// The answer to `Cmd::ToolApproval`.
 pub(crate) enum ToolVerdict {
-    /// The user allowed the tool for this session.
+    /// The user allowed it for good, or the level of the thread does.
     Allowed,
-    /// The user is asked.
-    Asked(WaitingRequest),
+    /// The user is asked, with what the card offers for good.
+    Asked(WaitingRequest, Option<Offer>),
 }
 
 /// Where a thread stands at one point of its stream, for its newest page.
@@ -756,10 +759,8 @@ struct Actor {
     questions: Vec<ChatItem>,
     /// The one of them that the message on its way answers.
     answering: Option<Answering>,
-    /// The tool each open request of the `approval` MCP tool is about.
-    tool_requests: HashMap<RequestId, String>,
-    /// The tools the user allowed for the live session.
-    allowed_tools: SessionAllowList,
+    /// What the open requests ask for, in the terms of consents.
+    offers: HashMap<RequestId, Offer>,
     /// Commands that arrived while a session was starting and need the adapter, or while a message waited for its pictures.
     deferred: VecDeque<Cmd>,
     pending_model: Option<ModelChoice>,
@@ -873,8 +874,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         asked: HashMap::new(),
         questions: Vec::new(),
         answering: None,
-        tool_requests: HashMap::new(),
-        allowed_tools: SessionAllowList::default(),
+        offers: HashMap::new(),
         deferred: VecDeque::new(),
         pending_model: None,
         pending_permission: None,
@@ -1182,7 +1182,8 @@ impl Actor {
                     self.notice(NoticeLevel::Error, &e.message);
                 }
             }
-            Cmd::ToolApproval { tool, request, reply } => self.on_tool_approval(tool, request, reply),
+            Cmd::ToolApproval { tool, request, reply } => self.on_tool_approval(&tool, request, reply),
+            Cmd::ConsentGiven => self.answer_covered(),
             Cmd::AskApp { ask, reply } => self.on_app_ask(ask, reply),
         }
     }
@@ -2594,8 +2595,6 @@ impl Actor {
         self.pending_model = None;
         self.pending_permission = None;
         self.restart = None;
-        self.allowed_tools.clear();
-        self.tool_requests.clear();
         if !self.approvals.is_empty() {
             self.shared.broker.deny_all(&self.thread, "the session stopped");
         }
@@ -3759,35 +3758,44 @@ impl Actor {
         self.shared.index.get(&self.thread).and_then(|t| client_of(self.shared.deps.as_ref(), &t.provider))
     }
 
-    fn open_approval(&mut self, request: ApprovalRequest) {
+    fn open_approval(&mut self, mut request: ApprovalRequest) {
         let adapter_id = request.request_id.clone();
+        let (offer, is_allowed) = self.offer_for(&mut request, None);
+        if let Some(offer) = offer.as_ref().filter(|_| is_allowed) {
+            let decision = ApprovalDecision { option_id: offer.once().into(), ..Default::default() };
+            let _ = self.tx.send(Cmd::Decided { generation: self.generation, adapter_id, decision });
+            return;
+        }
         let untold = self.client().is_some_and(|client| !expired::is_told(client, &request)).then(|| request.summary.clone());
         let (id, decided) = self.ask_user(request);
         if let Some(summary) = untold {
-            self.untold.insert(id, summary);
+            self.untold.insert(id.clone(), summary);
         }
+        self.offers.extend(offer.clone().map(|offer| (id, offer)));
         let (tx, generation) = (self.tx.clone(), self.generation);
         tokio::spawn(async move {
-            if let Ok(decision) = decided.await {
+            if let Ok(mut decision) = decided.await {
+                if let Some(offer) = offer {
+                    decision.option_id = offer.answer(decision.option_id);
+                }
                 let _ = tx.send(Cmd::Decided { generation, adapter_id, decision });
             }
         });
     }
 
     /// The provider waits in a call of the `approval` MCP tool: the answer goes there, not to the adapter.
-    fn on_tool_approval(&mut self, tool: String, request: ApprovalRequest, reply: Reply<ToolVerdict>) {
+    fn on_tool_approval(&mut self, tool: &str, mut request: ApprovalRequest, reply: Reply<ToolVerdict>) {
         if self.adapter.is_none() {
             return;
         }
-        // Only a tool that offers it: a plan or a question always needs its own answer.
-        let for_session = request.options.iter().any(|o| o.kind == OptionKind::AllowSession);
-        if for_session && self.allowed_tools.allows(&tool) {
+        let (offer, is_allowed) = self.offer_for(&mut request, Some(tool));
+        if is_allowed {
             let _ = reply.send(ToolVerdict::Allowed);
             return;
         }
         let (id, decided) = self.ask_user(request);
-        self.tool_requests.insert(id.clone(), tool);
-        let _ = reply.send(ToolVerdict::Asked(WaitingRequest::new(self.shared.broker.clone(), id, decided)));
+        self.offers.extend(offer.clone().map(|offer| (id.clone(), offer)));
+        let _ = reply.send(ToolVerdict::Asked(WaitingRequest::new(self.shared.broker.clone(), id, decided), offer));
     }
 
     /// Opens a request in the broker and shows it.
@@ -3809,16 +3817,10 @@ impl Actor {
     fn on_approval_done(&mut self, id: RequestId, outcome: ApprovalOutcome) {
         self.approvals.remove(&id);
         let ask = self.asks.iter().position(|(asked, _)| *asked == id).and_then(|at| self.asks.remove(at).1);
-        if let Some(tool) = self.tool_requests.remove(&id)
-            && outcome.kind == OptionKind::AllowSession
+        if let Some(offer) = self.offers.remove(&id)
+            && outcome.by == ApprovedBy::User
         {
-            self.allowed_tools.allow(&tool);
-            // The CLI often asks several times at once: what waits is allowed by the same rule as what comes later.
-            for waiting in self.shared.broker.pending(&self.thread) {
-                if self.tool_requests.get(&waiting.request_id) == Some(&tool) {
-                    self.shared.broker.allow_for_session(&waiting.request_id);
-                }
-            }
+            self.keep_consent(&offer, &outcome.option_id);
         }
         let outcome_by = outcome.by;
         let expired = outcome.by == ApprovedBy::Timeout;

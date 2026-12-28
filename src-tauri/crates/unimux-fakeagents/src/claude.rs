@@ -253,11 +253,13 @@ fn hello_models() -> Value {
 }
 
 /// CAPTURED: the answer to a control request. An interrupt lists the queued messages that will still run, also when no turn
-/// runs; `initialize` answers with much more than the fake does; the CLI knows more requests than these two and answers one it
+/// runs; `initialize` answers with much more than the fake does; the CLI knows more requests than these and answers one it
 /// does not know with this error.
 ///
 /// DOCUMENTED (the capability `interrupt_cancel_queued_v1` of newer versions): with `cancel_queued` an interrupt takes the
 /// queued messages out and lists them as `cancelled`. An older CLI ignores the field.
+///
+/// The fake has the permission mode `auto`, and a user without settings.
 pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Option<&[Value]>) -> Value {
     let id = &message["request_id"];
     let success = |answer: Value| json!({ "subtype": "success", "request_id": id, "response": answer });
@@ -270,6 +272,8 @@ pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Opti
             "commands": [], "agents": [], "output_style": "default", "available_output_styles": ["default"], "models": hello_models(),
             "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "pid": std::process::id(), "claude_code_version": VERSION,
         })),
+        "set_permission_mode" => success(json!({ "mode": message["request"]["mode"] })),
+        "get_settings" => success(json!({ "effective": {} })),
         other => json!({
             "subtype": "error", "request_id": id, "error": format!("Unsupported control request subtype: {other}"),
             "error_code": "unsupported_request",

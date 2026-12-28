@@ -26,6 +26,7 @@ use unimux_providers::flavor::{AgentLaunch, agent_argv};
 use unimux_providers::{ProviderId, is_chat_model, is_effort, registry};
 use uuid::Uuid;
 
+use super::auto::{self, AutoMode};
 use super::map::{CAPS, ClaudeMapper, UsageMode, UsageTotals, encode_user, model_totals};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
@@ -67,11 +68,13 @@ pub enum ClaudeSession {
 pub struct ThreadFiles {
     pub mcp_config: PathBuf,
     pub prompt: PathBuf,
+    /// The settings of the Auto level (`auto.rs`).
+    pub auto: PathBuf,
 }
 
 impl ThreadFiles {
     fn of(dirs: &ChatDirs, thread: &ThreadId) -> ThreadFiles {
-        ThreadFiles { mcp_config: dirs.mcp(thread), prompt: dirs.prompt(thread) }
+        ThreadFiles { mcp_config: dirs.mcp(thread), prompt: dirs.prompt(thread), auto: dirs.claude_auto() }
     }
 }
 
@@ -106,10 +109,14 @@ pub fn claude_argv(spec: &SessionSpec, files: &ThreadFiles, session: &ClaudeSess
     }
     let mode = match spec.permission {
         PermissionLevel::Ask => "default",
+        // The CLI is asked for its `auto` once it runs: one without it would refuse to start.
         PermissionLevel::Auto => "acceptEdits",
         PermissionLevel::Full => "bypassPermissions",
     };
     add(&["--permission-mode", mode]);
+    if spec.permission == PermissionLevel::Auto {
+        add(&["--settings", &files.auto.to_string_lossy()]);
+    }
     if has_unimux(&spec.mcp) {
         add(&["--permission-prompt-tool", PROMPT_TOOL]);
     }
@@ -203,6 +210,9 @@ fn spawn(spec: &SessionSpec, dirs: &ChatDirs, timeout_ms: u64) -> Result<Spawned
     if let Some(instructions) = &spec.instructions {
         write(&files.prompt, instructions)?;
     }
+    if spec.permission == PermissionLevel::Auto {
+        write(&files.auto, &auto::settings())?;
+    }
 
     let own_id = Uuid::new_v4().to_string();
     let (mut totals, mut expired) = (UsageTotals::new(), false);
@@ -266,6 +276,7 @@ struct Shared {
     stopping: AtomicBool,
     /// The models the CLI told, until the actor takes them.
     models: Mutex<Vec<ModelInfo>>,
+    auto: Mutex<AutoMode>,
 }
 
 /// The models in the answer to [`HELLO`], `None` when `line` is another one. A CLI that does not know the request tells none.
@@ -316,6 +327,9 @@ async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, 
     while let Some(Ok(line)) = lines.next_line().await {
         if let Some(models) = hello_models(&line) {
             *shared.models.lock() = models;
+            continue;
+        }
+        if shared.auto.lock().read(&line) {
             continue;
         }
         let mapped: Vec<_> = {
@@ -416,6 +430,7 @@ impl ProviderAdapter for ClaudeAdapter {
             let timeout_ms = question_minutes(self.deps.settings().approval_timeout_minutes) * 60_000;
             let (thread, cwd, model) = (spec.thread.clone(), spec.cwd.clone(), spec.model.clone());
             let resumes = spec.resume.is_some();
+            let is_auto = spec.permission == PermissionLevel::Auto;
             let dirs = self.dirs.clone();
             let spawned = tokio::task::spawn_blocking(move || spawn(&spec, &dirs, timeout_ms));
             let Spawned { child, session_id, totals, expired, command } = spawned.await.map_err(|e| failed(e.to_string()))??;
@@ -438,6 +453,7 @@ impl ProviderAdapter for ClaudeAdapter {
                 line_bytes: Arc::default(),
                 stopping: AtomicBool::new(false),
                 models: Mutex::default(),
+                auto: Mutex::default(),
             });
             let (lines, queued) = mpsc::unbounded_channel();
             tokio::spawn(write_lines(stdin, queued));
@@ -445,6 +461,9 @@ impl ProviderAdapter for ClaudeAdapter {
             self.process = Some(Process { shared, lines: Some(lines), reader, command });
             let hello = json!({ "type": "control_request", "request_id": HELLO, "request": { "subtype": "initialize" } });
             self.write(hello.to_string())?;
+            for request in auto::requests().into_iter().filter(|_| is_auto) {
+                self.write(request)?;
+            }
             Ok(SessionStarted { provider_session_id: session_id, model, caps: CAPS })
         }
         .boxed()
@@ -508,6 +527,10 @@ impl ProviderAdapter for ClaudeAdapter {
 
     fn take_models(&mut self) -> Vec<ModelInfo> {
         self.process.as_ref().map(|p| std::mem::take(&mut *p.shared.models.lock())).unwrap_or_default()
+    }
+
+    fn asks_on_purpose(&self) -> bool {
+        self.process.as_ref().is_none_or(|p| p.shared.auto.lock().asks_on_purpose())
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
@@ -596,6 +619,7 @@ mod tests {
         ThreadFiles {
             mcp_config: format!("/d/chat/mcp/{thread}.json").into(),
             prompt: format!("/d/chat/prompts/{thread}.md").into(),
+            auto: "/d/chat/claude-auto.json".into(),
         }
     }
 
@@ -618,6 +642,7 @@ mod tests {
             line_bytes: Arc::default(),
             stopping: AtomicBool::new(false),
             models: Mutex::default(),
+            auto: Mutex::default(),
         });
         let seen = Seen::new();
         read_lines(stdout, shared, ThreadId("t".into()), seen.clone()).await;
@@ -648,7 +673,7 @@ mod tests {
         #[rustfmt::skip]
         assert_eq!(claude_argv(&spec, &files, &ClaudeSession::New("s-1".into())), [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--session-id", "s-1", "--model", "sonnet", "--permission-mode", "acceptEdits",
+            "--session-id", "s-1", "--model", "sonnet", "--permission-mode", "acceptEdits", "--settings", "/d/chat/claude-auto.json",
             "--permission-prompt-tool", "mcp__unimux__approval", "--mcp-config", "/d/chat/mcp/t1.json",
             "--append-system-prompt-file", "/d/chat/prompts/t1.md", "--add-dir", "/extra",
         ]);
@@ -659,6 +684,7 @@ mod tests {
             spec.permission = level;
             let argv = claude_argv(&spec, &files, &ClaudeSession::New("x".into()));
             assert!(argv.windows(2).any(|w| w == ["--permission-mode", mode]));
+            assert!(!argv.iter().any(|a| a == "--settings"));
         }
     }
 

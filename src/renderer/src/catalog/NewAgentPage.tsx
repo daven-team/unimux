@@ -199,7 +199,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
 
   const { base } = form;
   const provider = form.model?.provider ?? usualProvider(views, settings.defaultProvider);
-  const level = levelOn(agentTransportOf(provider), form.permission ?? (base ? 'ask' : agentModeSettingsOf(settings).defaultPermission));
+  const level = levelOn(agentTransportOf(provider), form.permission ?? agentModeSettingsOf(settings).defaultPermission);
   const item = base ? STARTER_AGENTS.find(({ id }) => id === base.id) : undefined;
   // Under a name the user has one of their own, the agent takes that.
   const newSkills = form.skills.flatMap((id) => (base?.skills.includes(id) ? starterSkill(id) ?? [] : [])).filter((skill) => !own || neededSkill(skill, own) === 'new');

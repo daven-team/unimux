@@ -180,7 +180,7 @@ describe('the agent of the user', () => {
     expect([field('agent-panel-name').value, field('agent-panel-purpose').value]).toEqual(['Ada', 'Reads diffs']);
     const rows = [...document.querySelectorAll('.agent-row')].map((el) => [...el.querySelectorAll('.agent-row__label, .agent-row__value')].map((part) => part.textContent));
     // The permissions are those of the chat.
-    expect(rows).toEqual([['Permissions', 'Ask'], ['Skills', '1'], ['Instructions', 'You read diffs.']]);
+    expect(rows).toEqual([['Permissions', 'Asks'], ['Skills', '1'], ['Instructions', 'You read diffs.']]);
     expect(q('agent-panel').querySelector('.ui-button--primary')).toBeNull();
     expect(await axeViolations(q('agent-panel'))).toEqual([]);
   });
@@ -511,7 +511,7 @@ describe('the model and the permissions', () => {
     expect(lastChoice()[OWN]).toMatchObject({ model: 'big' });
     expect(save).not.toHaveBeenCalled();
     await tell({ ...thread, model: 'big', permission: 'auto' });
-    expect([q('agent-panel-model').textContent, q('agent-panel-permission').textContent]).toEqual([expect.stringContaining('Big'), expect.stringContaining('Auto in project')]);
+    expect([q('agent-panel-model').textContent, q('agent-panel-permission').textContent]).toEqual([expect.stringContaining('Big'), 'PermissionsAuto']);
     await draft(OWN);
     expect(q('agent-panel-model').textContent).toContain('Big');
   });
@@ -666,6 +666,7 @@ describe('the model and the permissions', () => {
   });
 
   it('of an agent from a project never offer more than the default', async () => {
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'ask', permissionChosen: true } } })));
     await chat(PROJECT);
     expect(q('agent-panel').textContent).toContain('From a project');
     const offered = async () => {

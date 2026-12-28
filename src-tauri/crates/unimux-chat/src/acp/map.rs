@@ -152,6 +152,15 @@ fn command_of(input: &Value, title: &str) -> String {
     command.as_str().or(input["cmd"].as_str()).filter(|c| !c.is_empty()).unwrap_or(title).to_string()
 }
 
+/// Whether [`command_of`] is what runs, letter by letter: not the title, and no list of words that cannot be told apart in it.
+fn is_whole_command(input: &Value) -> bool {
+    let is_word = |word: &Value| word.as_str().is_some_and(|word| !word.is_empty() && !word.contains(char::is_whitespace));
+    match &input["command"] {
+        Value::Array(words) => !words.is_empty() && words.iter().all(is_word),
+        command => command.as_str().or(input["cmd"].as_str()).is_some_and(|command| !command.is_empty()),
+    }
+}
+
 fn cwd_of(input: &Value) -> String {
     first_text(input, &["cwd", "workdir", "directory"]).unwrap_or_default().to_string()
 }
@@ -696,7 +705,9 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
     let (approval, summary, mut details) = if kind == "execute" {
         let (command, cwd) = (command_of(input, &title), cwd_of(input));
         let rest = beside(input, &[&command, &cwd]);
-        let details = json!({ "command": command, "cwd": cwd, "input": rest });
+        // Without it the card shows the summary, and nothing is remembered.
+        let whole = is_whole_command(input).then_some(&command);
+        let details = json!({ "command": whole, "cwd": cwd, "input": rest });
         (ApprovalKind::Command, command, details)
     } else if is_file_kind(kind) {
         let own = diffs_of(&call["content"], kind);
@@ -884,6 +895,16 @@ mod tests {
         // The words of a list stay apart: joined, two different commands can look the same.
         let list = json!({ "command": ["rm", "a b"] });
         assert_eq!(ask(json!({ "kind": "execute", "rawInput": list }))["input"], list);
+        // Only a command that is known letter by letter can be remembered: no title, and no list like the one above.
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": command }))["command"], "ls");
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": { "command": ["ls", "-l"] } }))["command"], "ls -l");
+        for unclear in
+            [json!({ "rawInput": list }), json!({ "title": "ls" }), json!({ "title": "ls", "rawInput": { "command": "" } })]
+        {
+            let mut call = unclear.clone();
+            call["kind"] = json!("execute");
+            assert_eq!(ask(call)["command"], Value::Null, "{unclear}");
+        }
 
         let edit = |text: &str| {
             json!({ "kind": "edit", "rawInput": { "file": "/p/a", "text": text, "force": true },

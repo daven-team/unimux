@@ -30,12 +30,13 @@ export const workflowDraft = (item: StarterFlow, language: Language, agentRef: s
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name) => b.includes(name));
 
 /**
- * The user's own agent that says and may do the same, whatever its name and its provider. One of the project does not count: its
+ * The user's own agent that says and may do the same, whatever its name and its provider. The gallery wrote the level `ask` into its
+ * agents before; now it leaves the level to the user's own default. One of the project does not count: its
  * file may come from somebody else.
  */
 export const addedAgent = (item: StarterAgent, entries: readonly AgentEntry[]): AgentEntry | undefined => entries.find(({ scope, def }) => (
   (scope === 'unimux' || scope === 'user') && def.instructions.trim() === item.instructions && def.description === item.description
-  && def.tools === null && def.unimux?.permission === 'ask' && sameList(def.unimux.skills, item.skills)
+  && def.tools === null && def.unimux !== null && (def.unimux.permission === null || def.unimux.permission === 'ask') && sameList(def.unimux.skills, item.skills)
   && def.unimux.mcpServers.length === 0 && def.unimux.subagents.length === 0 && !def.unimux.strictMcp
 ));
 

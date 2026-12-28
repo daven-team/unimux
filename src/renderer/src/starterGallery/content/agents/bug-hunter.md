@@ -2,7 +2,6 @@
 name: bug-hunter
 description: Finds the cause of a bug before touching the code. Reproduces it, narrows it down with evidence, makes the smallest fix and proves it with a test.
 unimux:
-  permission: ask
   skills:
   - bug-report
 ---

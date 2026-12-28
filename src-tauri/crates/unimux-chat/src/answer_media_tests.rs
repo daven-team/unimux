@@ -290,9 +290,15 @@ async fn a_picture_that_is_handed_over_and_named_in_the_answer_is_shown_once() {
     let shot = project.join("a.png");
     std::fs::write(&shot, png_of(4, 3)).unwrap();
     let answer = || ScriptStep::Emit(agent_message_local("m", "![a](a.png)"));
-    let (ask, end) = (|| ScriptStep::Approval(command_request()), || ScriptStep::EndTurn(TurnStatus::Completed));
-    h.factory.push_turn(vec![ask(), answer(), end()]);
-    h.factory.push_turn(vec![answer(), ask(), end()]);
+    // Another command each time: a yes to one is remembered.
+    let ask = |command: &str| {
+        let mut request = command_request();
+        request.details["command"] = command.into();
+        ScriptStep::Approval(request)
+    };
+    let end = || ScriptStep::EndTurn(TurnStatus::Completed);
+    h.factory.push_turn(vec![ask("one"), answer(), end()]);
+    h.factory.push_turn(vec![answer(), ask("two"), end()]);
     let t = h.started_thread().await.id;
     let asked = || h.events(&t).iter().filter(|event| matches!(event, ThreadEvent::Approval { .. })).count();
     let hand_over = async |rows: usize| {

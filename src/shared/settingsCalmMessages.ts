@@ -21,7 +21,6 @@ export const settingsCalmMessages = {
   'Klawisz wysyłania': ['Send key', 'Sendetaste', 'Tecla para enviar', 'Touche d’envoi', 'Tecla de envio'],
   'enter': ['enter', 'Eingabetaste', 'intro', 'entrée', 'enter'],
   'Nowe czaty': ['New chats', 'Neue Chats', 'Chats nuevos', 'Nouveaux chats', 'Novos chats'],
-  'Działaj samodzielnie w projekcie': ['Work on its own in the project', 'Im Projekt selbstständig arbeiten', 'Trabajar por su cuenta en el proyecto', 'Agir seul dans le projet', 'Agir sozinho no projeto'],
   'Kroki agenta': ['Agent steps', 'Schritte des Agenten', 'Pasos del agente', 'Étapes de l’agent', 'Passos do agente'],
 
   // Powiadomienia.

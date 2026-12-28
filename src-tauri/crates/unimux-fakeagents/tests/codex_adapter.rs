@@ -219,7 +219,7 @@ async fn two_threads_share_one_app_server() {
         assert_eq!(starts.iter().filter(|p| p["config"] == config).count(), 1);
         assert_eq!(h.fake_log().iter().filter(|l| l.to_string().contains(&token)).count(), 1);
     }
-    assert_eq!((&starts[0]["approvalPolicy"], &starts[0]["sandbox"]), (&json!("on-request"), &json!("workspace-write")));
+    assert_eq!((&starts[0]["approvalPolicy"], &starts[0]["sandbox"]), (&json!("on-request"), &json!("read-only")));
     assert_eq!(h.params("initialize")[0]["clientInfo"]["name"], "unimux");
 }
 
@@ -269,7 +269,7 @@ async fn codex_process_key_changes_with_user_servers() {
 async fn approvals_use_the_schema_decisions() {
     let h = Harness::codex("approval");
     let t = h.thread().await;
-    for (option, decision) in [("allowSession", "acceptForSession"), ("deny", "decline")] {
+    for (option, decision) in [("deny", "decline"), ("allowOnce", "accept"), ("unimux:always", "accept")] {
         h.say(&t, "rm").await;
         let req = h.until_approval(&t).await;
         assert_eq!(req.summary, "rm -rf build");
@@ -278,6 +278,15 @@ async fn approvals_use_the_schema_decisions() {
         let answers: Vec<Value> = h.sent().into_iter().filter(|m| m.get("method").is_none()).collect();
         assert_eq!(answers.last().unwrap()["result"]["decision"], schema_value(decision));
     }
+    // From now on unimux says yes itself, also in another chat.
+    let other = h.thread().await;
+    for thread in [&t, &other] {
+        h.say(thread, "rm").await;
+        let events = h.until_turn_end(thread).await;
+        assert_eq!(status(&events), &TurnStatus::Completed);
+    }
+    let answers: Vec<Value> = h.sent().into_iter().filter(|m| m.get("method").is_none()).collect();
+    assert_eq!((answers.len(), &answers[4]["result"]["decision"]), (5, &json!(schema_value("accept"))));
 }
 
 #[tokio::test]

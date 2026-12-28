@@ -106,12 +106,14 @@ describe('an agent made from a ready one', () => {
     expect(filled).toMatchObject({ name: 'Recenzent kodu', purpose: 'Znajduje prawdziwe problemy w zmianach', face: item.face, color: item.color, skills: ['mine', ...item.skills], instructions: '' });
   });
 
-  it('is the ready agent as it is while nobody changed its purpose, and asks', () => {
+  it('is the ready agent as it is while nobody changed its purpose, with the level of the user', () => {
     const def = newAgentDefinition(filled, { ...parts, provider: 'claude', language: 'pl' });
     expect(def).toMatchObject({ description: item.description, instructions: item.instructions });
-    expect(def.unimux).toMatchObject({ title: filled.purpose, permission: 'ask' });
+    expect(def.unimux).toMatchObject({ title: filled.purpose, permission: null });
     expect(def.unimux!.starters).toHaveLength(3);
-    expect(addedAgent(item, [{ scope: 'unimux', def: { ...def, unimux: { ...def.unimux!, skills: item.skills } } } as never])).toBeDefined();
+    // Earlier builds wrote the level `ask` into it.
+    for (const permission of [null, 'ask']) expect(addedAgent(item, [{ scope: 'unimux', def: { ...def, unimux: { ...def.unimux!, permission, skills: item.skills } } } as never])).toBeDefined();
+    expect(addedAgent(item, [{ scope: 'unimux', def: { ...def, unimux: { ...def.unimux!, permission: 'full', skills: item.skills } } } as never])).toBeUndefined();
   });
 
   it('keeps its instructions and adds the changed purpose at their end', () => {

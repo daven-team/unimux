@@ -44,6 +44,16 @@ impl ChatDirs {
         self.root.join("conductor.json")
     }
 
+    /// `<data>/chat/consents.json`, what the user allowed for good.
+    pub fn consents_json(&self) -> PathBuf {
+        self.root.join("consents.json")
+    }
+
+    /// `<data>/chat/claude-auto.json`, the Claude `--settings` of every thread at the Auto level.
+    pub fn claude_auto(&self) -> PathBuf {
+        self.root.join("claude-auto.json")
+    }
+
     /// `<data>/chat/threads`, the folder of the event logs.
     pub fn threads_dir(&self) -> PathBuf {
         self.root.join("threads")

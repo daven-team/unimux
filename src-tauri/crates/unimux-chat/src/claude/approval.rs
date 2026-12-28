@@ -2,11 +2,10 @@
 //! or refuses the tool by the answer: `{"behavior":"allow","updatedInput":{...}}` or `{"behavior":"deny","message":"..."}`.
 //! A question to the user (`AskUserQuestion`) and the end of plan mode (`ExitPlanMode`) come the same way; the answers of a
 //! question go back in its input, by the text of the question.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
-use unimux_mcp::apptools::more::MORE_TOOL;
 
 use super::map::{edit_entry, summary, write_entry};
 use super::shapes::{self, Tool};
@@ -32,13 +31,13 @@ pub fn request_for_tool(input: &Value, cwd: &Path) -> ApprovalRequest {
         if !rest.is_empty() {
             details["input"] = json!(rest);
         }
-        request(ApprovalKind::FileChange, &path, details, ask_options(Some((notices::ALLOW_EDITS, name))))
+        request(ApprovalKind::FileChange, &path, details, ask_options())
     };
     match (name, shapes::tool(name, input)) {
         (_, Tool::Command { command }) => {
             let mut details = input.clone();
             details["cwd"] = json!(cwd.to_string_lossy());
-            request(ApprovalKind::Command, command, details, ask_options(Some((notices::ALLOW_COMMANDS, name))))
+            request(ApprovalKind::Command, command, details, ask_options())
         }
         (_, Tool::Edit { path, edits }) => file(edit_entry(cwd, path, &edits)),
         (_, Tool::Write { path, content }) => file(write_entry(cwd, path, content)),
@@ -61,15 +60,8 @@ pub fn request_for_tool(input: &Value, cwd: &Path) -> ApprovalRequest {
             request.questions = Some(questions);
             request
         }
-        // It runs any other tool of unimux, so an answer for the session would allow them all.
-        (_, Tool::Mcp { server, tool }) if tool == MORE_TOOL => {
-            tool_request(&format!("{server}: {tool}"), name, input, ask_options(None))
-        }
-        (_, Tool::Mcp { server, tool }) => {
-            let title = format!("{server}: {tool}");
-            tool_request(&title, name, input, ask_options(Some((notices::ALLOW_TOOL, &title))))
-        }
-        _ => tool_request(name, name, input, ask_options(Some((notices::ALLOW_TOOL, name)))),
+        (_, Tool::Mcp { server, tool }) => tool_request(&format!("{server}: {tool}"), name, input, ask_options()),
+        _ => tool_request(name, name, input, ask_options()),
     }
 }
 
@@ -101,15 +93,9 @@ fn option(id: &str, label: &str, kind: OptionKind) -> ApprovalOption {
     ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() }
 }
 
-/// `session`: the text for what an answer for the session allows ([`SessionAllowList`]: every call of the tool) and the
-/// tool in it. `None` offers no such answer.
-fn ask_options(session: Option<(&str, &str)>) -> Vec<ApprovalOption> {
-    let session = session.map(|(label, tool)| ApprovalOption {
-        label_params: BTreeMap::from([("tool".to_string(), tool.to_string())]),
-        ..option("allowSession", label, OptionKind::AllowSession)
-    });
-    let once = option("allowOnce", notices::ALLOW_ONCE, OptionKind::AllowOnce);
-    [Some(once), session, Some(option("deny", notices::DENY, OptionKind::Deny))].into_iter().flatten().collect()
+/// What the user can say for longer than once is put on the card by `consents`.
+fn ask_options() -> Vec<ApprovalOption> {
+    vec![option("allowOnce", notices::ALLOW_ONCE, OptionKind::AllowOnce), option("deny", notices::DENY, OptionKind::Deny)]
 }
 
 /// The questions of an `AskUserQuestion` input. The CLI finds an answer by the text of its question, so the text is the id.
@@ -155,24 +141,6 @@ pub fn not_running() -> Value {
     deny(NOT_RUNNING)
 }
 
-/// The tools the user allowed until the session stops, by name.
-#[derive(Debug, Default)]
-pub struct SessionAllowList(HashSet<String>);
-
-impl SessionAllowList {
-    pub fn allow(&mut self, tool_name: &str) {
-        self.0.insert(tool_name.to_string());
-    }
-
-    pub fn allows(&self, tool_name: &str) -> bool {
-        self.0.contains(tool_name)
-    }
-
-    pub fn clear(&mut self) {
-        self.0.clear();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -185,12 +153,11 @@ mod tests {
     }
 
     #[test]
-    fn bash_becomes_a_command_request_with_three_options() {
+    fn bash_becomes_a_command_request() {
         let r = request_for_tool(&json!({ "tool_name": "Bash", "input": { "command": "rm -rf build" } }), Path::new("/p"));
         assert_eq!(r.kind, ApprovalKind::Command);
-        assert_eq!(r.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["allowOnce", "allowSession", "deny"]);
+        assert_eq!(r.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["allowOnce", "deny"]);
         assert!(r.summary.contains("rm -rf build"));
-        assert_eq!((r.options[1].label.as_str(), r.options[1].label_params["tool"].as_str()), (notices::ALLOW_COMMANDS, "Bash"));
         assert_eq!(r.details, json!({ "command": "rm -rf build", "cwd": "/p" }));
     }
 
@@ -252,17 +219,9 @@ mod tests {
         let mcp = request_for_tool(&json!({ "tool_name": "mcp__db__query", "input": { "q": 1 } }), dir.path());
         assert_eq!((mcp.kind, mcp.summary.as_str()), (ApprovalKind::Tool, "db: query"));
         assert_eq!(mcp.details, json!({ "tool": "mcp__db__query", "input": { "q": 1 } }));
-        let session = |r: &ApprovalRequest| r.options.iter().find(|o| o.kind == OptionKind::AllowSession).cloned();
-        let scope = session(&mcp).unwrap();
-        assert_eq!((scope.label.as_str(), scope.label_params["tool"].as_str()), (notices::ALLOW_TOOL, "db: query"));
-        assert_eq!(session(&r).unwrap().label, notices::ALLOW_EDITS);
-        // It runs every other tool, so it is asked about each time.
-        let more =
-            request_for_tool(&json!({ "tool_name": "mcp__unimux__unimux_more", "input": { "action": "call" } }), dir.path());
-        assert_eq!((more.kind, session(&more)), (ApprovalKind::Tool, None));
         // A question nobody could read is still a request.
         let odd = request_for_tool(&json!({ "tool_name": "AskUserQuestion", "input": {} }), dir.path());
-        assert_eq!((odd.kind, odd.options.len()), (ApprovalKind::Tool, 3));
+        assert_eq!((odd.kind, odd.options.len()), (ApprovalKind::Tool, 2));
     }
 
     #[test]
@@ -288,14 +247,7 @@ mod tests {
         let changed = ApprovalDecision { updated_input: Some(json!({ "command": "ls -a" })), ..decision("allowOnce") };
         let input = json!({ "command": "ls" });
         assert_eq!(tool_result(&input, &r, &changed)["updatedInput"], json!({ "command": "ls -a" }));
-        assert_eq!(tool_result(&input, &r, &decision("allowSession"))["updatedInput"], input);
+        assert_eq!(tool_result(&input, &r, &decision("allowOnce"))["updatedInput"], input);
         assert_eq!(tool_result(&input, &r, &decision("nope"))["behavior"], "deny");
-    }
-
-    #[test]
-    fn allow_for_the_session_remembers_the_tool() {
-        let mut allow = SessionAllowList::default();
-        allow.allow("Bash");
-        assert!(allow.allows("Bash") && !allow.allows("Write"));
     }
 }

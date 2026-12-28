@@ -64,8 +64,8 @@ fn last_choice(v: Option<&Value>) -> Option<Value> {
     (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
-/// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `auto` only when exactly `auto`,
-/// `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`; unknown keys survive, also inside `caps`.
+/// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `ask` only where the
+/// user chose that (`permissionChosen`; earlier builds wrote `ask` for everybody), else `auto`, `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`; unknown keys survive, also inside `caps`.
 pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let raw_caps = js::get(v, "caps");
     let g = |k: &str| js::get(v, k);
@@ -89,8 +89,9 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     out.insert("maxLiveSessions".into(), clamp_int(g("maxLiveSessions"), 1.0, 16.0, 6));
     out.insert("idleStopMinutes".into(), clamp_int(g("idleStopMinutes"), 1.0, 120.0, 10));
     out.insert("approvalTimeoutMinutes".into(), clamp_int(g("approvalTimeoutMinutes"), 1.0, 240.0, 30));
-    let auto = g("defaultPermission").and_then(Value::as_str) == Some("auto");
-    out.insert("defaultPermission".into(), Value::from(if auto { "auto" } else { "ask" }));
+    let is_ask =
+        g("defaultPermission").and_then(Value::as_str) == Some("ask") && g("permissionChosen") == Some(&Value::Bool(true));
+    out.insert("defaultPermission".into(), Value::from(if is_ask { "ask" } else { "auto" }));
     out.insert("openThreads".into(), Value::Array(open));
     out.insert("archiveAfterDays".into(), clamp_int(g("archiveAfterDays"), 0.0, 365.0, 14));
     let mut caps = Map::new();
@@ -146,9 +147,13 @@ mod tests {
         assert_eq!(
             normalize_agent_mode(Some(&raw)),
             json!({ "maxLiveSessions": 16, "idleStopMinutes": 1, "approvalTimeoutMinutes": 30,
-            "defaultPermission": "ask", "openThreads": expected_open, "archiveAfterDays": 0,
+            "defaultPermission": "auto", "openThreads": expected_open, "archiveAfterDays": 0,
             "caps": { "perProject": 1, "maxDepth": 2, "perMinute": 6, "perDay": 1000 }, "future": { "kept": true } })
         );
         assert_eq!(normalize_agent_mode(None)["maxLiveSessions"], 6);
+        let level = |raw: Value| normalize_agent_mode(Some(&raw))["defaultPermission"].clone();
+        assert_eq!(level(json!({ "defaultPermission": "ask" })), "auto");
+        assert_eq!(level(json!({ "defaultPermission": "ask", "permissionChosen": true })), "ask");
+        assert_eq!(level(json!({ "defaultPermission": "auto", "permissionChosen": true })), "auto");
     }
 }

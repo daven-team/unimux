@@ -113,6 +113,8 @@ export function createMcApi(t: McTransport): McApi {
       folderToTrust: (place) => t.invoke('chat:trust:check', place),
       trustFolder: (path) => t.invoke('chat:trust:add', path),
       distrustFolder: (path) => t.invoke('chat:trust:remove', path),
+      consents: () => t.invoke('chat:consents:list'),
+      removeConsent: (id) => t.invoke('chat:consents:remove', id),
       media: {
         add: (owner, bytes, name) => t.invoke('chat:media:add', owner, bytes, name),
         addPath: (owner, path) => t.invoke('chat:media:addPath', owner, path),

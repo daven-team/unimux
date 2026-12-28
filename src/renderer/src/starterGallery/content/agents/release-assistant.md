@@ -2,7 +2,6 @@
 name: release-assistant
 description: Prepares a release by the rules of the project. Checks that the code is ready, writes the notes from the real changes and stops before every step that cannot be undone.
 unimux:
-  permission: ask
   skills:
   - release-checklist
   - commit-message

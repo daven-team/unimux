@@ -305,6 +305,10 @@ export interface ChatApi {
   /** The user trusts the folder `path`, as a `folderUntrusted` result named it. */
   trustFolder(path: string): Promise<ChatResult<{}>>;
   distrustFolder(path: string): Promise<ChatResult<{}>>;
+  /** What the user allowed agents for good, the newest first. Only the answer to a card adds to it. */
+  consents(): Promise<Consent[]>;
+  /** Takes one back: agents ask again, also in chats that run. */
+  removeConsent(id: string): Promise<ChatResult<{}>>;
   /** The pictures and files of the chats. */
   media: ChatMediaApi;
   /** Where a link in a message of the thread leads. Reads nothing of the file. */
@@ -337,12 +341,23 @@ export interface AgentModeCaps {
   perDay: number;
 }
 
+/** Something the user allowed for good in one project; Rust `unimux_chat::consents::Consent`. `folder`: seen from the project, `.` is its own. */
+export type Consent = { id: string; projectId: string; root: string; at: number } & (
+  | { kind: 'command'; command: string; shell: string; folder: string }
+  /** Every call that begins with `rule`, as `npm run`. */
+  | { kind: 'commands'; rule: string; folder: string }
+  | { kind: 'edits' }
+  | { kind: 'tool'; provider: ProviderId; tool: string; name: string }
+);
+
 /** `settings.agentMode` (contract 5.2): the only chat data in `state.json`; Rust `unimux_chat::settings::AgentModeSettings`. */
 export interface AgentModeSettings {
   maxLiveSessions: number;
   idleStopMinutes: number;
   approvalTimeoutMinutes: number;
   defaultPermission: 'ask' | 'auto';
+  /** The user picked `defaultPermission`. Earlier builds wrote `ask` for everybody, so without this it is nobody's choice. */
+  permissionChosen?: true;
   openThreads: string[];
   /** The open threads that were in the chat, the last one first. Without the field nobody knows yet; an older version leaves it as it is. */
   shownThreads?: string[];
@@ -370,7 +385,7 @@ export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
   maxLiveSessions: 6,
   idleStopMinutes: 10,
   approvalTimeoutMinutes: 30,
-  defaultPermission: 'ask',
+  defaultPermission: 'auto',
   openThreads: [],
   archiveAfterDays: 14,
   caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 60 },
@@ -406,7 +421,7 @@ function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | unde
 
 /**
  * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
- * clamped, `defaultPermission` is `auto` only when exactly `auto` (never `full`), `openThreads` unique strings in order (at
+ * clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`), `openThreads` unique strings in order (at
  * most 20), `sendKey` only `modEnter`. Unknown keys survive, also inside `caps`.
  */
 export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
@@ -424,7 +439,7 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
     maxLiveSessions: clampInt(raw.maxLiveSessions, 1, 16, d.maxLiveSessions),
     idleStopMinutes: clampInt(raw.idleStopMinutes, 1, 120, d.idleStopMinutes),
     approvalTimeoutMinutes: clampInt(raw.approvalTimeoutMinutes, 1, 240, d.approvalTimeoutMinutes),
-    defaultPermission: raw.defaultPermission === 'auto' ? 'auto' : 'ask',
+    defaultPermission: raw.defaultPermission === 'ask' && raw.permissionChosen === true ? 'ask' : 'auto',
     openThreads,
     archiveAfterDays: clampInt(raw.archiveAfterDays, 0, 365, d.archiveAfterDays),
     caps: {

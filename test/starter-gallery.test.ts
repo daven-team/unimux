@@ -58,12 +58,13 @@ describe('the content of the gallery', () => {
     }
   });
 
-  it('has agents that the agent editor would save: they ask, and name only skills of the gallery', () => {
+  it('has agents that the agent editor would save: they leave the level to the user, and name only skills of the gallery', () => {
     for (const item of STARTER_AGENTS) {
       const def = agentDefinition(item, 'codex', 'en');
-      const form = formFromEntry({ agentRef: `unimux:${item.id}`, scope: 'unimux', def } as AgentEntry, { provider: 'claude', permission: 'full' });
+      const form = formFromEntry({ agentRef: `unimux:${item.id}`, scope: 'unimux', def } as AgentEntry, { provider: 'claude', permission: 'auto' });
+      expect(def.unimux!.permission).toBeNull();
       expect(formProblems(form, []), item.id).toEqual([]);
-      expect(form).toMatchObject({ name: item.id, provider: 'codex', permission: 'ask', model: '', claudeModel: '', tools: '' });
+      expect(form).toMatchObject({ name: item.id, provider: 'codex', permission: 'auto', model: '', claudeModel: '', tools: '' });
       expect(form.instructions).toBe(item.instructions);
       expect(item.instructions.length).toBeGreaterThan(1500);
       expect(item.instructions.length).toBeLessThan(8000);

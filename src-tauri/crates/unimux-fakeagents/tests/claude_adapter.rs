@@ -67,6 +67,46 @@ async fn approval_allow_and_deny_round_trip_through_the_mcp_tool() {
 }
 
 #[tokio::test]
+async fn at_auto_claude_decides_itself_and_still_asks_before_a_push() {
+    let h = Harness::claude("stream-text").await;
+    let t = h.thread().await;
+    h.svc.set_permission(&t, PermissionLevel::Auto).await.unwrap();
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let argv = h.argv(0);
+    assert_eq!(value(&argv, "--permission-mode"), Some("acceptEdits"));
+    let settings = std::fs::read_to_string(value(&argv, "--settings").unwrap()).unwrap();
+    assert!(settings.contains("Bash(git push:*)"), "{settings}");
+    h.svc.set_permission(&t, PermissionLevel::Ask).await.unwrap();
+    h.say(&t, "two").await;
+    h.until_turn_end(&t).await;
+    let argv = h.argv(1);
+    assert_eq!((value(&argv, "--permission-mode"), value(&argv, "--settings")), (Some("default"), None));
+}
+
+#[tokio::test]
+async fn a_remembered_command_is_not_asked_again_in_any_chat() {
+    let h = Harness::claude("approval").await;
+    let t = h.thread().await;
+    h.say(&t, "delete build").await;
+    let req = h.until_approval(&t).await;
+    h.answer(&req.request_id, "unimux:always").await;
+    assert!(!h.tool_result_was_error(&h.until_turn_end(&t).await));
+    let other = h.thread().await;
+    h.say(&other, "delete build").await;
+    let events = h.until_turn_end(&other).await;
+    assert!(!events.iter().any(|e| matches!(e, ThreadEvent::Approval { .. })) && !h.tool_result_was_error(&events));
+    // Taken back, it is asked again.
+    let kept = h.svc.consents();
+    assert_eq!(kept.len(), 1);
+    h.svc.remove_consent(kept[0].id.clone()).await.unwrap();
+    h.say(&other, "delete build").await;
+    let req = h.until_approval(&other).await;
+    h.answer(&req.request_id, "deny").await;
+    assert!(h.tool_result_was_error(&h.until_turn_end(&other).await));
+}
+
+#[tokio::test]
 async fn an_interrupt_ends_a_turn_that_waits_for_an_approval() {
     let h = Harness::claude("approval").await;
     let t = h.thread().await;

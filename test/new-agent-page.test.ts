@@ -302,7 +302,7 @@ describe('the page of a new agent', () => {
     await act(async () => { ui.openDraft('builtin:codex', 'p'); });
     await open();
     expect(field('agent-new-instructions').value).toBe('Uruchom testy.');
-    expect(q('agent-new-permission-ask').getAttribute('aria-checked')).toBe('true');
+    expect(q('agent-new-permission-auto').getAttribute('aria-checked')).toBe('true');
     await click('agent-new-create');
     await settle(() => expect(written()).toMatchObject({ instructions: 'Uruchom testy.', unimux: { permission: null } }));
   });
@@ -346,17 +346,17 @@ describe('the page of a new agent', () => {
     await open();
     expect(q('agent-new-permission')).toBeNull();
     await click('agent-new-more-toggle');
-    expect(q('agent-new-permission-ask').getAttribute('aria-checked')).toBe('true');
+    expect(q('agent-new-permission-auto').getAttribute('aria-checked')).toBe('true');
     await click('agent-new-permission-full');
     const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')!;
     expect(dialog.textContent).toContain('Pełny dostęp pozwala agentowi');
     await act(async () => { [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Anuluj')!.click(); });
     expect(pageStore.useNewAgent.getState().form.permission).toBeNull();
-    await click('agent-new-permission-auto');
+    await click('agent-new-permission-ask');
     await typeInto(field('agent-new-instructions'), 'Uruchom testy.');
     await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
     await click('agent-new-create');
-    await settle(() => expect(written()).toMatchObject({ description: 'Pilnuje testów', instructions: 'Uruchom testy.', unimux: { permission: 'auto' } }));
+    await settle(() => expect(written()).toMatchObject({ description: 'Pilnuje testów', instructions: 'Uruchom testy.', unimux: { permission: 'ask' } }));
   });
 
   it('offers eight ready agents; one fills the page, says which skills come with it, and can be taken away again', async () => {
@@ -376,7 +376,7 @@ describe('the page of a new agent', () => {
     await click('agent-new-create');
     await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:recenzent-kodu'));
     expect(saveSkill.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['user:code-review-method', null]]);
-    expect(written().unimux).toMatchObject({ skills: ['code-review-method'], permission: 'ask' });
+    expect(written().unimux).toMatchObject({ skills: ['code-review-method'], permission: null });
     // Whoever has it is not offered it again.
     await open();
     expect(q('agent-new-ready-code-reviewer')).toBeNull();

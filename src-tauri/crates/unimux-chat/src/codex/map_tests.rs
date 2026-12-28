@@ -121,8 +121,8 @@ fn turn_end(turn: Value) -> TurnStatus {
 
 #[test]
 fn permission_levels_map_to_policy_and_sandbox() {
-    assert_eq!(policy_for(PermissionLevel::Ask), ("on-request", "workspace-write"));
-    assert_eq!(policy_for(PermissionLevel::Auto), ("never", "workspace-write"));
+    assert_eq!(policy_for(PermissionLevel::Ask), ("on-request", "read-only"));
+    assert_eq!(policy_for(PermissionLevel::Auto), ("on-request", "workspace-write"));
     assert_eq!(policy_for(PermissionLevel::Full), ("never", "danger-full-access"));
 }
 
@@ -520,6 +520,33 @@ fn elicitations_answer_in_the_types_of_the_form() {
     assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Tool, "Sign in https://x.test"));
     assert_eq!(decision_result(ELICITATION, &req, &decision("allowOnce")), json!({ "action": "accept" }));
     assert_eq!(decision_result(ELICITATION, &req, &decision("cancel")), json!({ "action": "cancel" }));
+}
+
+#[test]
+fn a_tool_of_a_server_is_named_only_when_codex_itself_asks_about_it() {
+    let asked = |message: &str, extra: Value| {
+        let mut form = json!({ "threadId": "t", "serverName": "db", "mode": "form", "message": message,
+            "requestedSchema": { "type": "object", "properties": {} },
+            "_meta": { "codex_approval_kind": "mcp_tool_call", "tool_params": { "sql": "select 1" } } });
+        form.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        mapper().approval_for(ELICITATION, &form).unwrap()
+    };
+    let sentence = "Allow db to run tool \"query\"?";
+    let req = asked(sentence, json!({}));
+    assert_eq!((req.kind, &req.details["server"], &req.details["tool"]), (ApprovalKind::Tool, &json!("db"), &json!("db: query")));
+    assert_eq!(req.details["input"], json!({ "sql": "select 1" }));
+    let answer = |option: &str| decision_result(ELICITATION, &req, &decision(option))["action"].clone();
+    assert_eq!((answer("allowOnce"), answer("deny")), (json!("accept"), json!("decline")));
+    // A server can send any sentence of its own.
+    let fields = json!({ "requestedSchema": { "type": "object", "properties": { "x": { "type": "string" } } } });
+    for (message, extra) in [
+        (sentence, json!({ "_meta": null })),
+        (sentence, fields),
+        ("Allow db to run tool \"a\" to run tool \"b\"?", json!({})),
+        ("May I?", json!({})),
+    ] {
+        assert!(asked(message, extra).details.get("tool").is_none(), "{message}");
+    }
 }
 
 #[test]

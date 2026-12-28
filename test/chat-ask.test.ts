@@ -352,9 +352,9 @@ describe('a permission and the field', () => {
     expect(q('chat-held').textContent).toBe('To agree, click Yes, proceed');
     await write('');
     await done();
-    await ask({ requestId: 'r2', options: [{ id: 's', label: 'Zezwalaj na wszystkie polecenia {tool} w tej sesji', kind: 'allowSession', labelParams: { tool: 'Bash' } }, options[1]] });
+    await ask({ requestId: 'r2', options: [{ id: 's', label: 'Zezwalaj na to polecenie w tej sesji', kind: 'allowSession', labelParams: { tool: 'Bash' } }, options[1]] });
     await write('tak');
-    expect(q('chat-held').textContent).toBe('To agree, click Allow all Bash commands in this session');
+    expect(q('chat-held').textContent).toBe('To agree, click Allow this command in this session');
     await write('');
     await done('r2');
     await ask({ requestId: 'r3', options: [options[1]] });

@@ -174,7 +174,9 @@ async fn an_approval_outlives_a_completed_turn_but_not_a_failed_one() {
     let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "x".into(), model_refused: false };
     for (status, waits) in [(TurnStatus::Completed, true), (failed, false)] {
         // A subagent asks and goes on working after the turn of the thread.
-        let request = command_request();
+        let mut request = command_request();
+        // Another command each time: a yes to one is remembered.
+        request.details["command"] = format!("ls {waits}").into();
         h.factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Approval { request }), ScriptStep::EndTurn(status)]);
         let t = h.started_thread().await;
         h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();

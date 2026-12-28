@@ -654,11 +654,12 @@ impl CodexMapper {
     }
 }
 
-/// `approvalPolicy` and `sandbox` of a permission level.
+/// `approvalPolicy` and `sandbox` of a permission level. `on-request`: Codex asks when a command needs more than the sandbox
+/// gives, so before every change on `Ask`, and before what leaves the project (also the network) on `Auto`.
 pub fn policy_for(level: PermissionLevel) -> (&'static str, &'static str) {
     match level {
-        PermissionLevel::Ask => ("on-request", "workspace-write"),
-        PermissionLevel::Auto => ("never", "workspace-write"),
+        PermissionLevel::Ask => ("on-request", "read-only"),
+        PermissionLevel::Auto => ("on-request", "workspace-write"),
         PermissionLevel::Full => ("never", "danger-full-access"),
     }
 }

@@ -1180,79 +1180,125 @@ fn cards(h: &crate::testing::Harness, t: &crate::ids::ThreadId) -> usize {
     h.events(t).iter().filter(|e| matches!(e, ThreadEvent::Approval { .. })).count()
 }
 
+fn allowed(command: &str) -> serde_json::Value {
+    serde_json::json!({ "behavior": "allow", "updatedInput": { "command": command } })
+}
+
 #[tokio::test(start_paused = true)]
-async fn the_approval_tool_waits_for_the_user_and_remembers_a_tool_for_the_session() {
+async fn the_approval_tool_waits_for_the_user_and_a_yes_holds_in_every_chat_and_session() {
     let h = harness(AdapterCaps::all());
     let t = working_thread(&h).await;
     assert!(h.svc.uses_approval_tool(&t));
-    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("node a.mjs")));
     h.settle().await;
     assert_eq!(h.thread(&t).status, ThreadStatus::NeedsYou);
-    h.svc.respond(&h.pending_request(&t), pick("allowSession")).await.unwrap();
-    let allowed = |command: &str| serde_json::json!({ "behavior": "allow", "updatedInput": { "command": command } });
-    assert_eq!(call.await.unwrap(), allowed("ls"));
+    h.svc.respond(&h.pending_request(&t), pick("allowOnce")).await.unwrap();
+    assert_eq!(call.await.unwrap(), allowed("node a.mjs"));
     h.settle().await;
     assert_eq!(h.thread(&t).status, ThreadStatus::Working);
 
-    // The same tool runs without a card, another one asks.
-    assert_eq!(h.svc.approval_from_tool(&t, bash("pwd")).await, allowed("pwd"));
-    assert_eq!(cards(&h, &t), 1);
-    let edit = serde_json::json!({ "tool_name": "Write", "input": { "file_path": "a.txt", "content": "x" } });
-    let call = tokio::spawn(h.svc.approval_from_tool(&t, edit));
+    // The same command runs without a card, also in another chat; another one asks.
+    let other = working_thread(&h).await;
+    for thread in [&t, &other] {
+        assert_eq!(h.svc.approval_from_tool(thread, bash("node a.mjs")).await, allowed("node a.mjs"));
+    }
+    assert_eq!((cards(&h, &t), cards(&h, &other)), (1, 0));
+    let call = tokio::spawn(h.svc.approval_from_tool(&t, bash("node b.mjs")));
     h.settle().await;
     assert_eq!(cards(&h, &t), 2);
     h.svc.respond(&h.pending_request(&t), pick("deny")).await.unwrap();
     assert_eq!(call.await.unwrap(), serde_json::json!({ "behavior": "deny", "message": "The user denied this." }));
-    // The decisions went to the calls, not to the adapter.
-    assert_eq!(h.calls(), ["start", "send:queue:go"]);
 
-    // The next session asks again.
+    // The next session knows it too, until the user takes it back.
     h.svc.close(&t).await.unwrap();
     h.factory.push_turn(vec![ScriptStep::Hold]);
     h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
     h.settle().await;
-    let _call = tokio::spawn(h.svc.approval_from_tool(&t, bash("ls")));
+    assert_eq!(h.svc.approval_from_tool(&t, bash("node a.mjs")).await, allowed("node a.mjs"));
+    let kept = h.svc.consents();
+    assert_eq!(kept.len(), 1);
+    h.svc.remove_consent(kept[0].id.clone()).await.unwrap();
+    let _call = tokio::spawn(h.svc.approval_from_tool(&t, bash("node a.mjs")));
     h.settle().await;
     assert_eq!(cards(&h, &t), 3);
 }
 
-/// Claude asks for several calls at once, and the answer for the session was given while the others waited already.
+/// Agents ask for several calls at once, and the yes for good was given while the others waited already.
 #[tokio::test(start_paused = true)]
-async fn allowing_a_tool_for_the_session_answers_its_waiting_requests_and_no_others() {
-    use crate::event::{ApprovedBy, OptionKind};
+async fn a_yes_for_good_answers_what_waits_for_the_same_and_nothing_else() {
+    use crate::consents::ALWAYS;
+    use crate::event::ApprovedBy;
 
     let h = harness(AdapterCaps::all());
     let (t, other) = (working_thread(&h).await, working_thread(&h).await);
     let ask = |thread, input| tokio::spawn(h.svc.approval_from_tool(thread, input));
-    let mcp = |tool: &str, n: u32| serde_json::json!({ "tool_name": format!("mcp__db__{tool}"), "input": { "n": n } });
-    let first = ask(&t, mcp("query", 1));
+    let first = ask(&t, bash("npm run a"));
     h.settle().await;
     let answered = h.pending_request(&t);
-    let same = [ask(&t, mcp("query", 2)), ask(&t, mcp("query", 3))];
-    let different = [ask(&t, mcp("write", 4)), ask(&t, bash("ls")), ask(&other, mcp("query", 5))];
+    let same = [ask(&t, bash("npm run b")), ask(&other, bash("npm run c"))];
+    let different = [ask(&t, bash("npm run a && ls")), ask(&t, bash("npm publish"))];
     h.settle().await;
-    assert_eq!(cards(&h, &t), 5);
-
-    h.svc.respond(&answered, pick("allowSession")).await.unwrap();
+    h.svc.respond(&answered, pick(ALWAYS)).await.unwrap();
     h.settle().await;
-    let allowed = |n: u32| serde_json::json!({ "behavior": "allow", "updatedInput": { "n": n } });
-    assert_eq!(first.await.unwrap(), allowed(1));
-    for (call, n) in same.into_iter().zip([2, 3]) {
-        assert!(call.is_finished(), "request {n} still waits");
-        assert_eq!(call.await.unwrap(), allowed(n));
+    assert_eq!(first.await.unwrap(), allowed("npm run a"));
+    for (call, command) in same.into_iter().zip(["npm run b", "npm run c"]) {
+        assert!(call.is_finished(), "{command} still waits");
+        assert_eq!(call.await.unwrap(), allowed(command));
     }
     assert!(different.iter().all(|call| !call.is_finished()));
-    // The log has a decision for each of them.
-    let done = |e: &ThreadEvent| matches!(e, ThreadEvent::ApprovalDone { decision, .. } if (decision.kind, decision.by) == (OptionKind::AllowSession, ApprovedBy::User));
-    assert_eq!(h.events(&t).iter().filter(|e| done(e)).count(), 3);
-    assert_eq!((h.thread(&t).status, h.thread(&other).status), (ThreadStatus::NeedsYou, ThreadStatus::NeedsYou));
+    // The log has a decision of the user for each of them, and only what they chose is kept.
+    let done = |e: &ThreadEvent| matches!(e, ThreadEvent::ApprovalDone { decision, .. } if decision.kind.allows() && decision.by == ApprovedBy::User);
+    assert_eq!(h.events(&t).iter().filter(|e| done(e)).count(), 2);
+    assert_eq!(h.svc.consents().len(), 1);
+}
 
-    // Allowing once answers one.
-    let more = [ask(&t, bash("pwd")), ask(&t, bash("id"))];
+#[tokio::test(start_paused = true)]
+async fn the_auto_level_lets_ordinary_work_through_and_asks_about_the_rest() {
+    use crate::adapter::PermissionLevel;
+
+    let h = harness(AdapterCaps::all());
+    let t = working_thread(&h).await;
+    let level = |level| h.svc.set_permission(&t, level);
+    // On the level Ask the same command asks.
+    let _asked = tokio::spawn(h.svc.approval_from_tool(&t, bash("npm run build")));
     h.settle().await;
-    h.svc.respond(&h.pending_request(&other), pick("allowOnce")).await.unwrap();
+    assert_eq!(cards(&h, &t), 1);
+    h.svc.close(&t).await.unwrap();
+    level(PermissionLevel::Auto).await.unwrap();
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
     h.settle().await;
-    assert!(more.iter().all(|call| !call.is_finished()));
+    assert_eq!(h.svc.approval_from_tool(&t, bash("npm run build")).await, allowed("npm run build"));
+    assert_eq!(cards(&h, &t), 1);
+    for (n, command) in ["git push", "npm install x", "npm run a; rm b"].into_iter().enumerate() {
+        let _call = tokio::spawn(h.svc.approval_from_tool(&t, bash(command)));
+        h.settle().await;
+        assert_eq!(cards(&h, &t), n + 2, "{command}");
+    }
+    assert!(h.svc.consents().is_empty());
+}
+
+/// A request in the protocol of the agent: the adapter hears its own option, whatever the card offered.
+#[tokio::test(start_paused = true)]
+async fn an_adapter_gets_its_own_yes_for_every_answer() {
+    use crate::consents::ALWAYS;
+
+    let h = harness(AdapterCaps::all());
+    let request = || {
+        let mut request = crate::testing::command_request();
+        request.details = serde_json::json!({ "command": "npm run a", "cwd": null });
+        request
+    };
+    h.factory.push_turn(vec![ScriptStep::Approval(request()), ScriptStep::Approval(request()), ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.svc.respond(&h.pending_request(&t), pick(ALWAYS)).await.unwrap();
+    h.settle().await;
+    let answers: Vec<String> = h.calls().into_iter().filter(|call| call.starts_with("respond")).collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert!(answers.iter().all(|call| call.ends_with(":allow")), "{answers:?}");
+    assert_eq!(cards(&h, &t), 1);
 }
 
 #[tokio::test(start_paused = true)]
