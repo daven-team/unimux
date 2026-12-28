@@ -1,35 +1,35 @@
 // The Monitor panel (1.0.6): what loads the computer. Every 2 s while the panel is mounted and the window visible, main takes one
 // process snapshot; the app's own processes and each running cell's process tree (shell, agent, their children, the console
 // host) are listed with CPU and memory, busiest first. A cell can be shown or restarted; a process of a cell's tree can be ended.
+// The agents of the chats stand there the same way (agent/MonitorChats.tsx): Agent mode has them alone, CLI mode after the cells.
 // 1.3.0: one tree of Items (a cell or the app at level 1, its processes under it), so a block folds with a click, Enter or the
 // left and right arrows.
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { create } from 'zustand';
-import { formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorCell, type MonitorRow, type MonitorSample } from '../../../shared/monitor';
+import { lazy, Suspense, useEffect, useState, type MouseEvent } from 'react';
+import { chatThreadsOf, formatBytes, formatCpu, MONITOR_INTERVAL_MS, type MonitorAppRow, type MonitorSample } from '../../../shared/monitor';
 import { findCell } from '../../../shared/state';
 import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
 import { cellTitle, useAgentFileNames } from '../cellNames';
-import { askChoice, toast, useStore } from '../store';
-import { useSidePanelFolded } from '../shell/railView';
+import { useAppMode } from '../shell/appModeActions';
+import { useToolShown } from '../shell/homes';
+import { useStore } from '../store';
 import { openMenu } from '../ui/ContextMenu';
-import { cx } from '../ui/cx';
-import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { Meter } from '../ui/Meter';
 import { PanelList } from '../ui/Panel';
+import { Chevron, cpuTone, foldProps, MonitorBlock, Usage, useCollapsed } from './MonitorBlock';
 import { PanelEmpty } from './PanelEmpty';
 import './monitorPanel.css';
 
-/** Samples while the panel shows; a hidden window (minimized, another app in front on macOS) and a page that took the panel's place pause it. */
+/** Samples while the panel shows; a hidden window (minimized, another app in front on macOS) and whatever took the panel's place pause it. */
 function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; refresh: () => void } {
   const [sample, setSample] = useState<MonitorSample | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const folded = useSidePanelFolded();
+  const isShown = useToolShown('monitor');
   useEffect(() => {
-    if (folded) return;
+    if (!isShown) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
@@ -51,51 +51,21 @@ function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; re
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [nonce, folded]);
+  }, [nonce, isShown]);
   return { sample, failed, refresh: () => setNonce((n) => n + 1) };
 }
 
 /** The id of the app section in the collapsed set (cell ids never start with a colon, so it cannot clash). */
 const APP_SECTION = ':app';
 
-/** Folded cell blocks and the app section, kept for the session (the panel unmounts when hidden, the set stays). */
-const useCollapsed = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set<string>() }));
-function toggleCollapsed(id: string): void {
-  const ids = new Set(useCollapsed.getState().ids);
-  if (ids.has(id)) ids.delete(id); else ids.add(id);
-  useCollapsed.setState({ ids });
-}
+// Agent mode code is reached only through import(), so CLI-only users never load it.
+const MonitorChats = lazy(() => import('../agent/MonitorChats'));
 
-/** From this CPU share on (100 is the whole machine) a number and a meter turn to the warning and the danger colour. */
-const CPU_WARM = 5;
-const CPU_HOT = 25;
-const cpuTone = (cpu: number) => (cpu >= CPU_HOT ? 'danger' : cpu >= CPU_WARM ? 'warning' : 'neutral');
-
-function Usage({ cpu, mem }: { cpu: number; mem: number }) {
-  return (
-    <>
-      <span data-testid="monitor-cpu" className={cx('monitor-cpu', cpu >= CPU_HOT ? 'is-hot' : cpu >= CPU_WARM && 'is-warm')}>{formatCpu(cpu)}</span>
-      <span data-testid="monitor-mem" className="monitor-mem">{formatBytes(mem)}</span>
-    </>
-  );
-}
-
-/** What the head row of a block (a cell, the app) shares: it folds with a click or Enter, and with the arrows like any tree. */
-function foldProps(id: string, folded: boolean) {
-  return {
-    'aria-level': 1,
-    'aria-expanded': !folded,
-    onClick: () => toggleCollapsed(id),
-    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (e.target !== e.currentTarget || e.key !== (folded ? 'ArrowRight' : 'ArrowLeft')) return;
-      e.preventDefault();
-      toggleCollapsed(id);
-    },
-  };
-}
+const CONSOLE_HOST = /^(openconsole|conhost)(\.exe)?$/i;
 
 export function MonitorPanel() {
   const { tr } = useI18n();
+  const mode = useAppMode();
   useAgentFileNames();
   const { sample, failed, refresh } = useMonitorSample();
   const s = useStore((st) => st.s);
@@ -124,17 +94,6 @@ export function MonitorPanel() {
     // 1.0.7: the grid first: in a narrow panel the project name (the same for most rows) is what gets cut off.
     return { label: `${index}. ${name}`, project: `${found.tab.name} · ${found.project.name}`, session: !!found.cell.session };
   };
-  const kill = async (cell: MonitorCell, row: MonitorRow, label: string) => {
-    const choice = await askChoice(
-      tr('Zakończyć proces {name} (PID {pid})?', { name: row.name, pid: row.pid }),
-      tr('Proces zostanie zamknięty od razu, bez zapisywania. Należy do komórki {cell}.', { cell: label }),
-      [{ label: tr('Zakończ proces'), value: 'kill', danger: true }],
-    );
-    if (choice !== 'kill') return;
-    if (!(await window.mc.monitorKill(row.pid))) toast(tr('Nie zakończono procesu: już nie działa albo nie należy do komórki.'), 'error');
-    refresh();
-  };
-
   if (!sample) {
     return (
       <div className="monitor-panel" aria-busy={!failed}>
@@ -142,11 +101,12 @@ export function MonitorPanel() {
       </div>
     );
   }
+  const chats = sample.cells.filter(({ cellId }) => chatThreadsOf(cellId) !== null);
   const cells = sample.cells.flatMap((cell) => { const info = cellInfo(cell.cellId); return info ? [{ cell, info }] : []; });
   const appCpu = sample.app.reduce((sum, row) => sum + row.cpu, 0);
   const appMem = sample.app.reduce((sum, row) => sum + row.mem, 0);
   const appCollapsed = collapsed.has(APP_SECTION);
-  const allIds = [...cells.map(({ cell }) => cell.cellId), APP_SECTION];
+  const allIds = [...cells.map(({ cell }) => cell.cellId), ...chats.map(({ cellId }) => cellId), APP_SECTION];
   const onMenu = (e: MouseEvent) => {
     // Process rows and the row buttons keep the native behaviour; the menu belongs to the background and the block headers.
     if ((e.target as HTMLElement).closest('.monitor-row, .ui-item-actions')) return;
@@ -156,9 +116,12 @@ export function MonitorPanel() {
       { id: 'expand-all', label: tr('Rozwiń wszystkie'), disabled: !allIds.some((id) => collapsed.has(id)), onSelect: () => useCollapsed.setState({ ids: new Set<string>() }) },
     ]);
   };
-  const chevron = (folded: boolean) => (
-    <span className={cx('monitor-chevron', folded && 'is-folded')} title={folded ? tr('Rozwiń') : tr('Zwiń')}><Icon name="chevron-down" size={12} /></span>
-  );
+  const chatSection = <>
+    <div className="monitor-section">{tr('Agenci')}</div>
+    {chats.length > 0
+      ? <Suspense fallback={null}><MonitorChats cells={chats} onChanged={refresh} /></Suspense>
+      : <PanelEmpty><p>{tr('Żaden agent nie jest uruchomiony.')}</p></PanelEmpty>}
+  </>;
   return (
     <div data-testid="monitor-panel" className="monitor-panel" onContextMenu={onMenu}>
       <div className="monitor-total" title={tr('Odświeżane co 2 s, gdy panel jest otwarty. 100% to cały procesor ({cores} rdzeni logicznych).', { cores: sample.cores })}>
@@ -169,46 +132,34 @@ export function MonitorPanel() {
         <Meter size="sm" value={sample.cpu} tone={cpuTone(sample.cpu)} label="CPU" />
       </div>
       <PanelList role="tree" ariaLabel={tr('Monitor')} className="monitor-list">
-        <div className="monitor-section">{tr('Komórki')}</div>
-        {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
-        {cells.map(({ cell, info }) => { const folded = collapsed.has(cell.cellId); return (
-          <div key={cell.cellId} data-testid={`monitor-cell-${cell.cellId}`} className="monitor-cell" data-cell={cell.cellId}>
-            <Item
-              {...foldProps(cell.cellId, folded)}
-              testId={`monitor-head-${cell.cellId}`}
-              className="monitor-head"
-              media={chevron(folded)}
-              title={<span data-testid="monitor-label" className="monitor-cell-label" title={info.label}>{info.label}</span>}
-              description={<>
-                <span className="monitor-project" title={info.project}>{info.project}</span>
-                <Meter size="sm" value={cell.cpu} tone={cpuTone(cell.cpu)} label="CPU" />
-              </>}
-              meta={<Usage cpu={cell.cpu} mem={cell.mem} />}
+        {mode === 'agent' && chatSection}
+        {(mode === 'cli' || cells.length > 0) && <>
+          <div className="monitor-section">{tr('Komórki')}</div>
+          {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
+          {cells.map(({ cell, info }) => (
+            <MonitorBlock
+              key={cell.cellId}
+              cell={cell}
+              label={info.label}
+              about={info.project}
+              ownerText={tr('Proces zostanie zamknięty od razu, bez zapisywania. Należy do komórki {cell}.', { cell: info.label })}
+              failedText={tr('Nie zakończono procesu: już nie działa albo nie należy do komórki.')}
+              // Ending the console host would take the cell's terminal with it.
+              canEnd={(row) => !CONSOLE_HOST.test(row.name)}
+              onChanged={refresh}
               actions={<>
                 <IconButton icon="eye" size="sm" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
                 <IconButton icon="refresh" size="sm" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, info.session ? 'resume' : 'new'); refresh(); }} />
               </>}
             />
-            {!folded && cell.rows.map((row) => (
-              <Item
-                key={row.pid}
-                testId={`monitor-row-${row.pid}`}
-                className="monitor-row"
-                aria-level={row.depth + 2}
-                title={<span data-testid="monitor-proc" className="monitor-proc" title={`${row.name} · PID ${row.pid}`} style={{ paddingLeft: row.depth * 10 }}>{row.name}</span>}
-                meta={<Usage cpu={row.cpu} mem={row.mem} />}
-                // Ending the console host would take the cell's terminal with it.
-                actions={/^(openconsole|conhost)(\.exe)?$/i.test(row.name) ? undefined
-                  : <IconButton icon="close" size="sm" label={`${tr('Zakończ proces')} ${row.name}`} onClick={() => void kill(cell, row, info.label)} />}
-              />
-            ))}
-          </div>
-        ); })}
+          ))}
+        </>}
+        {mode === 'cli' && chats.length > 0 && chatSection}
         <Item
           {...foldProps(APP_SECTION, appCollapsed)}
           testId="monitor-head-app"
           className="monitor-head monitor-app-head"
-          media={chevron(appCollapsed)}
+          media={<Chevron folded={appCollapsed} />}
           title={tr('Aplikacja')}
           meta={appCollapsed ? <Usage cpu={appCpu} mem={appMem} /> : undefined}
         />

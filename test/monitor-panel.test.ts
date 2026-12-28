@@ -9,7 +9,9 @@ const focusCell = vi.fn();
 const restartCell = vi.fn();
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined, focus: () => undefined, detail: () => undefined, onDetail: () => () => undefined } }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
-vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartCell }));
+vi.mock('../src/renderer/src/actions', () => ({ focusCell, restartCell, switchProject: vi.fn(), refreshSessionTitles: vi.fn() }));
+vi.mock('../src/renderer/src/agent/agentUi', () => ({ openThread }));
+vi.mock('../src/renderer/src/agent/stopping', () => ({ noteStop: vi.fn(), forgetStop: vi.fn(), forgetStopAtRest: vi.fn() }));
 
 const MB = 1024 * 1024;
 const sample = {
@@ -25,25 +27,30 @@ const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let Panel: any; let store: any; let menu: any; let react: any;
 let answer: unknown = sample;
+const interrupt = vi.fn(async () => undefined);
+const openThread = vi.fn();
+let threads: unknown[] = [];
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), monitorSample: async () => answer,
+    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({ agentMode: true }), chat: { list: async () => threads, interrupt }, monitorSample: async () => answer,
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   store = await load('store');
   Panel = (await load('components/MonitorPanel')).MonitorPanel;
   menu = await load('ui/ContextMenu');
   react = await import('react');
+  await (await load('features')).loadFeatures();
 }, 60000);
 
 const cell = (id: string, name: string) => ({ id, name, profileId: 'shell' });
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 let mounted: Mounted | null = null;
 
-async function show() {
+async function show(appMode = 'cli') {
   await act(async () => {
+    store.setUi({ sidebarView: 'monitor' });
     store.update((s: any) => ({
-      ...s, settings: { ...s.settings, language: 'pl' }, activeProjectId: 'p',
+      ...s, settings: { ...s.settings, language: 'pl', appMode }, activeProjectId: 'p',
       projects: [{ id: 'p', name: 'Sklep', path: 'C:\\p', color: '#3b82f6', archive: [], activeTabId: 'g', tabs: [{ id: 'g', name: 'Grid', layout: { cols: 2, rows: 1, areas: [] }, cells: [cell('c1', 'Api'), cell('c2', 'Web')] }] }],
     }));
   });
@@ -136,6 +143,67 @@ describe('MonitorPanel', () => {
     await host.unmount();
     // The folded set outlives the panel: open it again for the other tests.
     await act(async () => { for (const id of ['monitor-head-c1', 'monitor-head-c2', 'monitor-head-app']) get(id)!.click(); });
+  });
+
+  describe('the agents of the chats', () => {
+    const chat = (id: string, title: string, status: string) => ({
+      id, title, titleSource: 'user', status, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', provider: 'claude', model: null, permission: 'ask', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false,
+    });
+    const rows = [{ pid: 30, name: 'claude.exe', cpu: 3, mem: 80 * MB, depth: 0 }, { pid: 31, name: 'node.exe', cpu: 1, mem: 20 * MB, depth: 1 }];
+    const agent = (threadIds: string) => ({ cellId: `chat:${threadIds}`, pid: 30, cpu: 4, mem: 100 * MB, rows });
+    let index: any; let right: any; let modes: any;
+    const showAgents = async () => {
+      right.useRightPanel.setState({ tab: 'monitor', available: 1400 });
+      const box = await show('agent');
+      await vi.waitFor(async () => { await act(async () => { await new Promise((done) => { setTimeout(done, 5); }); }); expect(box.querySelector('[data-testid^="monitor-head-chat"]')).not.toBeNull(); }, 20_000);
+      return box;
+    };
+    beforeAll(async () => {
+      right = await load('shell/rightPanelStore');
+      modes = await load('shell/appModeActions');
+      index = await load('agent/threadIndex');
+      threads = [chat('t1', 'Koszyk', 'working'), chat('t2', 'Testy', 'idle')];
+      await index.initThreadIndex();
+    }, 60_000);
+
+    it('have a row each in Agent mode, with what they do, the way to the chat and a stop', async () => {
+      answer = { ...sample, cells: [agent('t1')] };
+      const box = await showAgents();
+      expect([...box.querySelectorAll('.monitor-section')].map((el) => el.textContent), 'no empty section of cells').toEqual(['Agenci']);
+      const head = get('monitor-head-chat:t1')!;
+      expect(head.querySelector('[data-testid="monitor-label"]')!.textContent).toBe('Claude Code');
+      expect(head.querySelector('.monitor-project')!.textContent).toBe('Pracuje · Koszyk · Sklep');
+      expect([head.querySelector('[data-testid="monitor-cpu"]')!.textContent, head.querySelector('[data-testid="monitor-mem"]')!.textContent]).toEqual(['4.0%', '100 MB']);
+      await act(async () => { get('monitor-stop-t1')!.click(); });
+      expect(interrupt).toHaveBeenCalledWith('t1');
+      // Its own process ends with the chat; what it started can be ended.
+      expect([get('monitor-row-30')!.querySelector('button'), get('monitor-row-31')!.querySelector('button')!.getAttribute('aria-label')]).toEqual([null, 'Zakończ proces node.exe']);
+      expect(await axeViolations(box)).toEqual([]);
+      await act(async () => { get('monitor-open-t1')!.click(); });
+      expect([openThread.mock.calls, modes.getAppMode()]).toEqual([[['t1']], 'agent']);
+    });
+
+    it('stand after the cells in CLI, and a chat at rest has nothing to stop', async () => {
+      answer = { ...sample, cells: [...sample.cells, agent('t2')] };
+      const box = await show();
+      await vi.waitFor(async () => { await act(async () => { await new Promise((done) => { setTimeout(done, 5); }); }); expect(get('monitor-head-chat:t2')).not.toBeNull(); }, 20_000);
+      expect([...box.querySelectorAll('.monitor-section')].map((el) => el.textContent)).toEqual(['Komórki', 'Agenci']);
+      expect([get('monitor-open-t2') !== null, get('monitor-stop-t2')]).toEqual([true, null]);
+    });
+
+    it('one process that serves two chats is one row with both of them', async () => {
+      answer = { ...sample, cells: [agent('t1+t2')] };
+      await showAgents();
+      expect(get('monitor-head-chat:t1+t2')!.querySelector('.monitor-project')!.textContent).toBe('Pracuje · Koszyk · Sklep\nTesty · Sklep');
+      expect(get('monitor-chats-30')).not.toBeNull();
+    });
+
+    it('say so when none runs in Agent mode', async () => {
+      answer = { ...sample, cells: [] };
+      right.useRightPanel.setState({ tab: 'monitor', available: 1400 });
+      const box = await show('agent');
+      expect(box.querySelector('.ui-empty-state')!.textContent).toBe('Żaden agent nie jest uruchomiony.');
+    });
   });
 
   it('says why nothing is listed in an EmptyState', async () => {
