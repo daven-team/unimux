@@ -112,13 +112,6 @@ it('the head of the right panel has its buttons at the edge, and a long word aft
   expect(rule(css, '.right-panel__remark')).toContain('max-width: 40cqi;');
 });
 
-it('the faces of a new group have room for their focus ring in the box that scrolls', () => {
-  const faces = rule(sheet('routines/routines.css'), '.channel-form__faces');
-  expect(faces).toContain('overflow-y: auto;');
-  // As much out as in: the faces stay in line with the fields under them.
-  for (const part of ['margin: calc(-1 * var(--space-2));', 'padding: var(--space-2);']) expect(faces).toContain(part);
-});
-
 it('a waiting message shows its whole focus ring in the list that scrolls', () => {
   const css = sheet('agent/composer.css');
   expect(rule(css, '.chat-queue__list')).toContain('overflow-y: auto;');

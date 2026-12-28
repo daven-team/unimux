@@ -382,6 +382,10 @@ impl AcpMapper {
     }
 
     /// The model named in `usage` events.
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
     pub fn set_model(&mut self, model: &str) {
         self.model = model.to_string();
     }

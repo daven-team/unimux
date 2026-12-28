@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { MessageKey } from '../../../shared/i18n';
 import { envAroundKey, goesToGateway } from '../../../shared/providerEnv';
 import {
-  apiKeyName, hasUpdate, isAbsoluteProgramPath, isCustomOrEndpointKey, providerDisplayName, providerSignInMethods, STATUS_LABEL_KEYS, updatesByOf,
+  apiKeyName, hasUpdate, isAbsoluteProgramPath, isCustomOrEndpointKey, providerDisplayName, providerSignInMethods, STATUS_LABEL_KEYS, updatesByOf, worksWithoutAccount,
   type ProviderId, type ProviderView,
 } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
@@ -102,14 +102,15 @@ function AccountRow({ view, isAsked, isQuiet, methods, hasKeyRow, isKeySaved, on
     setLeaving(false);
   };
 
+  const isOptional = worksWithoutAccount(id);
   let action: ReactNode = null;
   if (signedIn && !isKeySaved) {
     // Only some programs can be told to sign out.
     if (PROVIDER_REGISTRY.find((d) => d.id === id)?.hasSignOut) action = <Button size="sm" loading={leaving} keepsFocus testId={`provider-signout-${id}`} onClick={() => void signOut()}>{tr('Wyloguj')}</Button>;
   } else if (!isKeySaved) {
-    action = <Button size="sm" variant={signedIn === null ? 'ghost' : isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
+    action = <Button size="sm" variant={signedIn === null || isOptional ? 'ghost' : isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
   }
-  const words = isKeySaved ? tr('Nieużywane') : signedIn ? tr('Zalogowano') : signedIn === false ? tr(STATUS_LABEL_KEYS.signInNeeded) : isAsked ? tr('Stan logowania nieznany') : tr('Sprawdzam…');
+  const words = isKeySaved ? tr('Nieużywane') : signedIn ? tr('Zalogowano') : isOptional ? tr('Darmowe modele działają bez konta') : signedIn === false ? tr(STATUS_LABEL_KEYS.signInNeeded) : isAsked ? tr('Stan logowania nieznany') : tr('Sprawdzam…');
   return <DetailRow title={tr('Konto')} testId="provider-account" action={action}>{words}</DetailRow>;
 }
 

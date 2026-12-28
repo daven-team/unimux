@@ -11,6 +11,7 @@ import { gridCovered } from './splitView';
 import { getAppMode } from './shell/appModeActions';
 import { openNewForm, useForms } from './shell/formStore';
 import { showTool } from './shell/homes';
+import { isServerGridFront } from './shell/rightPanelStore';
 import { detachedId } from './windowRole';
 import type { MenuItem } from './ui/types';
 import { tr } from './i18n';
@@ -72,14 +73,14 @@ const cellLabel = (cellId: string): string => {
   return found?.cell.name ?? host?.label ?? tr('Host usunięty');
 };
 
-/** Agent mode covers the grid of the main window only: a detached window has no mode of its own. */
+/** Agent mode covers the grid of the main window, when it is not the terminal of a server: a detached window has no mode of its own. */
 const cellVisible = (cellId: string): boolean => {
   const tab = activeTab(activeProject(getS()));
   const max = getUi().maximizedCellId;
   return sshCellVisible({
     cellId,
     inActiveTab: !!tab?.cells.some((c) => c.id === cellId),
-    covered: gridCovered(getUi().settingsActive, useSftpStore.getState().isFront || useForms.getState().front !== null || getUi().railView !== null || (detachedId === null && getAppMode() === 'agent')),
+    covered: gridCovered(getUi().settingsActive, useSftpStore.getState().isFront || useForms.getState().front !== null || getUi().railView !== null || (detachedId === null && getAppMode() === 'agent' && !isServerGridFront())),
     maximizedCellId: max && tab?.cells.some((c) => c.id === max) ? max : null,
   });
 };
@@ -219,6 +220,8 @@ export async function openHostInCell(hostId: string, target: 'cell' | 'tab'): Pr
   if (!host || !project) return false;
   const tab = activeTab(project);
   const isFull = !!tab && tab.cells.length >= MAX_CELLS;
+  // Agent mode does not show the grid of the agents: there the server gets a tab of its own, or a cell beside the one in front.
+  if (detachedId === null && getAppMode() === 'agent' && !isServerGridFront()) return openSshTab(project.id, [hostId], host.label);
   if (isFull && target === 'cell' && detachedId !== null) { toast(tr('Siatka ma już maksymalnie 20 komórek'), 'error'); return false; }
   if (target === 'tab' || !tab || isFull) return openSshTab(project.id, [hostId], host.label);
   update((s) => { const r = ensureShellProfile(s); return addCell(r.s, project.id, tab.id, r.profileId, { ssh: { hostId } }); });
@@ -272,7 +275,7 @@ export async function confirmRemoveSshHost(hostId: string): Promise<boolean> {
   return true;
 }
 
-/** Shows the SSH panel on the left, on its hosts or its keys. */
+/** Shows the SSH panel in its place, on its hosts or its keys. */
 export function openSshPanel(section?: SshSection): void {
   if (section) useSshStore.setState({ section });
   showTool('ssh');

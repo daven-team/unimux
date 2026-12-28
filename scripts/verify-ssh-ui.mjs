@@ -289,6 +289,8 @@ const PARTS = {
         await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const D = '[data-testid="ssh-detail"]';
         const noDetail = `!document.querySelector('${D}')`;
+        // A detail over a tab has the way back, one alone in the panel the X.
+        const CLOSE_DETAIL = '[data-testid="right-panel-back"], [data-testid="right-panel-close"]';
         const noDialog = `!document.querySelector('[data-testid="dialog-confirm-foot"]')`;
         const asked = `[...document.querySelectorAll('[data-testid="dialog-confirm-foot"] button')].some((b) => b.textContent === 'Odrzuć zmiany')`;
         const labelIs = (v) => `document.querySelector('${D} [data-field=label]')?.value === ${JSON.stringify(v)}`;
@@ -309,7 +311,7 @@ const PARTS = {
         await app.until(asked, 'another host asks too');
         await answer('Anuluj');
         await app.until(`${noDialog} && ${labelIs('web-1 edited')}`, 'Anuluj keeps the host and the edit');
-        await app.click('[data-testid="right-panel-close"]');
+        await app.click(CLOSE_DETAIL);
         await app.until(asked, 'the X asks too');
         await answer('Odrzuć zmiany');
         await app.until(`${noDialog} && ${noDetail}`, 'closed after discarding');
@@ -356,7 +358,7 @@ const PARTS = {
         await showGrid(app);
         await app.until(`!!document.querySelector('${D} [data-testid="ssh-reveal"]') && ${hidden}`, 'the key is back without its private half');
         await reveal();
-        await app.click('[data-testid="right-panel-close"]');
+        await app.click(CLOSE_DETAIL);
         await app.until(`${noDetail} && ${hidden}`, 'closed with the key');
         // "Zastąp klucz prywatny" with a fresh test key: the fingerprint changes and the panel says the public key is different.
         await openKey();

@@ -32,6 +32,7 @@ export function setAppMode(mode: AppMode): void {
 export function chooseAppMode(mode: AppMode): void {
   if (!featureOn('agentMode')) return;
   if (getUi().railView !== null) setUi(NO_PAGE);
+  if (getUi().isServerGridFront) setUi({ isServerGridFront: false });
   setAppMode(mode);
 }
 

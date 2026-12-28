@@ -1,4 +1,4 @@
-/** The menu of the plus over the list: whom to start a chat with, then a new agent and a new group. */
+/** The menus of the plus over the list: whom to start a chat with, then a new agent and a new group; and whom a group begins with. */
 import { agentLabel } from '../../../shared/agentNames';
 import { newChatRows } from '../../../shared/chatList';
 import { providerSignInMethods, type ProviderView } from '../../../shared/providers';
@@ -12,15 +12,16 @@ import { openMenuAt } from '../ui/ContextMenu';
 import type { MenuItem } from '../ui/types';
 import { AgentAvatar } from './AgentAvatar';
 import { agentRefSlug, listAgents, setProviderViews, useDirectory, type AgentSummary } from './agentDirectory';
-import { editGroup, searchInList } from './agentListUi';
+import { canLead, newGroup, rowsNow, type Confirm } from './agentGroups';
+import { searchInList } from './agentListUi';
 import { openDraft } from './agentUi';
 import { candidate, candidateNeeds, type Candidate } from './newChatWith';
 import { listThreads } from './threadIndex';
 
-/** An empty chat with an agent, from wherever the user is. */
-export function newChat(agentRef: string, projectId: string): void {
+/** An empty chat with an agent, from wherever the user is; its composer says in which project. */
+export function newChat(agentRef: string): void {
   chooseAppMode('agent');
-  openDraft(agentRef, projectId);
+  openDraft(agentRef);
 }
 
 /** The menu does not wait longer for the providers, which say who can start and what the others need. */
@@ -33,7 +34,7 @@ async function readProviders(waitMs: number): Promise<readonly ProviderView[]> {
   return Promise.race([window.mc.providers.list(), late]).catch(() => []);
 }
 
-function agentItem(agent: Candidate, all: readonly AgentSummary[], projectId: string, button: HTMLElement): MenuItem {
+function agentItem(agent: Candidate, all: readonly AgentSummary[], button: HTMLElement): MenuItem {
   const { agentRef, provider, ready, isSignedOut } = agent;
   const needs = candidateNeeds(agent);
   return {
@@ -43,28 +44,46 @@ function agentItem(agent: Candidate, all: readonly AgentSummary[], projectId: st
     shortcut: needs && tr(needs),
     testId: `list-new-chat-${agentRefSlug(agentRef)}`,
     onSelect: () => {
-      if (ready) newChat(agentRef, projectId);
+      if (ready) newChat(agentRef);
       else if (isSignedOut) startProviderSignIn(button, provider, providerSignInMethods(provider, getS().settings.customProviders));
       else openSettings('providers', { provider });
     },
   };
 }
 
+/** The agents a new group can begin with; the others of it are dragged or picked in their own menu. */
+function groupItems(confirm: Confirm): MenuItem[] {
+  const agents = listAgents().filter((agent) => canLead(agent.agentRef));
+  return agents.map((agent): MenuItem => ({
+    id: agent.agentRef,
+    label: agentLabel(agent, agents, tr),
+    media: <AgentAvatar agent={agent} mood={agent.ready ? 'idle' : 'asleep'} size="sm" />,
+    testId: `list-new-group-${agentRefSlug(agent.agentRef)}`,
+    onSelect: () => void newGroup(rowsNow(), agent.agentRef, confirm),
+  }));
+}
+
+/** Asks with whom a new group begins. */
+export function openNewGroupMenu(button: HTMLElement, confirm: Confirm): void {
+  openMenuAt(button, [{ header: tr('Nowa grupa') }, ...groupItems(confirm)]);
+}
+
 /** Opens it under the plus. */
-export async function openNewChatMenu(button: HTMLElement, projectId: string): Promise<void> {
+export async function openNewChatMenu(button: HTMLElement, projectId: string, confirm: Confirm): Promise<void> {
   const isFirst = useDirectory.getState().builtin === null;
   const views = await readProviders(isFirst ? FIRST_WAIT_MS : PROVIDERS_WAIT_MS);
   if (views.length > 0 && useDirectory.getState().builtin === null) setProviderViews(views);
   const agents = listAgents();
-  const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ projectId, includeArchived: true }), projectId);
+  const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }));
+  const groups = groupItems(confirm);
   openMenuAt(button, [
     ...(rows.length > 0 ? [
       { header: tr('Nowy czat z') },
-      ...rows.map((agent) => agentItem(agent, agents, projectId, button)),
+      ...rows.map((agent) => agentItem(agent, agents, button)),
       ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
       { separator: true } as const,
     ] : []),
     { id: 'agent', label: tr('Nowy agent'), icon: 'agent', testId: 'list-new-agent', onSelect: () => openNewAgent(projectId) },
-    { id: 'group', label: tr('Nowa grupa'), icon: 'users', testId: 'list-new-group', onSelect: () => editGroup(projectId) },
+    { id: 'group', label: tr('Nowa grupa'), icon: 'users', testId: 'list-new-group', disabled: groups.length === 0, submenu: groups },
   ]);
 }

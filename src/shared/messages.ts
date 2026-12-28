@@ -25,6 +25,7 @@ import { gridMessages } from './gridMessages';
 import { templateMessages } from './templateMessages';
 import { macUpdateMessages } from './macUpdateMessages';
 import { monitorMessages } from './monitorMessages';
+import { toolStripMessages } from './toolStripMessages';
 import { notesMessages } from './notesMessages';
 import { snippetMessages } from './snippetMessages';
 import { perfMessages } from './perfMessages';
@@ -100,6 +101,7 @@ import { chatRowsMessages } from './chatRowsMessages';
 import { chatAskMessages } from './chatAskMessages';
 import { chatHeadMessages } from './chatHeadMessages';
 import { modelMessages } from './modelMessages';
+import { freeModelMessages } from './freeModelMessages';
 import { chatListMessages } from './chatListMessages';
 import { cliCellMessages } from './cliCellMessages';
 import { cliStripMessages } from './cliStripMessages';
@@ -122,6 +124,7 @@ import { automationsMessages } from './automationsMessages';
 import { skillsCalmMessages } from './skillsCalmMessages';
 import { teamCalmMessages } from './teamCalmMessages';
 import { calmMessages } from './calmMessages';
+import { agentGroupMessages } from './agentGroupMessages';
 /** In parts, and without `as const`: the type of all rows in one object is longer than the compiler can write out (TS7056).
  *  The names end with `Messages`, so that vite.messages.ts finds the parts too. A later part wins over an earlier one. */
 const olderMessages = {
@@ -149,7 +152,7 @@ const olderMessages = {
   ...gridMessages,
   ...templateMessages,
   ...macUpdateMessages,
-  ...monitorMessages,
+  ...monitorMessages, ...toolStripMessages,
   ...notesMessages,
   ...snippetMessages,
   ...perfMessages,
@@ -209,7 +212,9 @@ const agentAppMessages = {
   ...chatAskMessages,
   ...chatHeadMessages,
   ...modelMessages,
+  ...freeModelMessages,
   ...chatListMessages,
+  ...agentGroupMessages,
   ...cliCellMessages,
   ...cliStripMessages,
   ...behaviourMessages,

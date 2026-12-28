@@ -2,9 +2,9 @@
    in it, so its title and its buttons are always in view, and the buttons stay at the same place from card to card. */
 /* The same width and gutter as the list, so the cards stand under its rows. In a low window they give up height before the
    composer does (.chat-dock in composer.css). */
-.chat-pending { display: flex; flex: 0 1000 auto; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: 88px; max-height: 60%; padding: var(--space-4) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
+.chat-pending { display: flex; flex: 0 1000 auto; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: 88px; max-height: 60%; padding: var(--space-4) var(--chat-side); overflow-y: auto; scrollbar-gutter: stable; }
 .chat-pending:empty { display: none; }
-.chat-pending__stack { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; width: 100%; max-width: 860px; min-height: 0; }
+.chat-pending__stack { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; width: 100%; max-width: var(--chat-column); min-height: 0; }
 .chat-pending__card { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
 .chat-pending__card[hidden] { display: none; }
 /* In the head of the card, but not a part of it: the arrow keeps the focus while the cards change. */

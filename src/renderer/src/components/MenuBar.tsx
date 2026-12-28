@@ -1,16 +1,17 @@
-// The menu bar of the title bar, right after the logo (like VS Code or a Windows app): File, Edit, View. The menus are the
+// The menu bar of the title bar: the logo, which is the menu of the app itself, then File, Edit and View. The menus are the
 // app's context menus (ContextMenu.tsx); their items come from appMenu.ts. A press opens a menu without taking the keyboard
 // from the editor, field or terminal that has it, so the Edit items act on that place. While one menu is open, pointing at
 // another title opens it, and Left / Right move between them.
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
+import { cx } from '../ui/cx';
 import { closeMenu, menuOwner, openMenuAt, useMenuOwner } from '../ui/ContextMenu';
 import { MENU_IDS, menuItems, menuTitle, rememberFocus, type MenuId } from '../appMenu';
 
 const OWNER = 'menubar:';
 
-export function MenuBar() {
+export function MenuBar({ logo, onLogoPress }: { logo: ReactNode; onLogoPress: () => void }) {
   const { tr } = useI18n(); // the titles follow the language
   const owner = useMenuOwner();
   const open = owner?.startsWith(OWNER) ? (owner.slice(OWNER.length) as MenuId) : null;
@@ -28,15 +29,18 @@ export function MenuBar() {
           key={id}
           ref={(el) => { buttons.current[id] = el; }}
           variant="ghost"
-          size="sm"
+          size={id === 'app' ? 'md' : 'sm'}
+          testId={id === 'app' ? 'brand-trigger' : undefined}
+          aria-label={id === 'app' ? menuTitle(id) : undefined}
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={open === id}
           // The open menu's title keeps the pressed look of the Button while its menu is up.
-          className={open === id ? 'menubar-item is-active' : 'menubar-item'}
+          className={cx(id === 'app' ? 'brand-trigger' : 'menubar-item', open === id && 'is-active')}
           data-menu={id}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
+            if (id === 'app') onLogoPress();
             e.preventDefault(); // the keyboard stays where it is (the Edit items act there)
             if (!menuOwner()?.startsWith(OWNER)) rememberFocus();
             if (open === id) closeMenu();
@@ -49,7 +53,7 @@ export function MenuBar() {
             show(id);
           }}
         >
-          {menuTitle(id)}
+          {id === 'app' ? logo : menuTitle(id)}
         </Button>
       ))}
     </div>

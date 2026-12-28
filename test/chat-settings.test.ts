@@ -83,6 +83,13 @@ describe('agent mode settings', () => {
     expect(Object.values(settings.providers ?? {}).filter((prefs) => 'defaultEffort' in prefs)).toEqual([]);
   });
 
+  it('keeps the order of the list and its folded groups, each row once, and drops what is none', () => {
+    const { listOrder, listFolded } = normalizeAgentModeSettings({ listOrder: ['unimux:a', 'channel:g', 'unimux:a', '', 3], listFolded: ['g', 'g'] });
+    expect([listOrder, listFolded]).toEqual([['unimux:a', 'channel:g'], ['g']]);
+    for (const none of [[], 'x', null, [1]]) expect(Object.keys(normalizeAgentModeSettings({ listOrder: none, listFolded: none })).filter((key) => key.startsWith('list'))).toEqual([]);
+    expect(normalizeAgentModeSettings({ listOrder: Array.from({ length: 600 }, (_, i) => `a${i}`) }).listOrder).toHaveLength(500);
+  });
+
   it('normalizes a saved agentMode inside normalizeState', () => {
     const raw = JSON.parse(JSON.stringify(defaultState('win32')));
     raw.settings.agentMode = { maxLiveSessions: 3, openThreads: ['x', 'x'], caps: { perDay: 7, extra: 1 }, later: 'kept' };

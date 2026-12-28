@@ -680,6 +680,10 @@ impl ProviderAdapter for CodexAdapter {
         self.live.as_ref().map_or_else(|| self.last.clone(), Live::diagnostics)
     }
 
+    fn pid(&self) -> Option<u32> {
+        self.live.as_ref().map(|live| live.host.pid())
+    }
+
     fn footprint(&self) -> usize {
         self.live.as_ref().map_or(0, |live| live.host.buffered_bytes() + live.session.buffered_bytes())
     }

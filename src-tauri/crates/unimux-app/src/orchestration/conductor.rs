@@ -71,7 +71,7 @@ const NO_MEMBERS: &str = "Wybierz co najmniej jednego członka.";
 const ALL_ANSWERED: &str = "wybrani członkowie już odpowiedzieli";
 const NOBODY_STARTED: &str = "nie udało się uruchomić żadnego członka";
 /// Why a channel is not saved or removed (`commands/chat.rs`).
-pub(crate) const INVALID_CHANNEL: &str = "grupa musi mieć nazwę, projekt, prowadzącego i członka";
+pub(crate) const INVALID_CHANNEL: &str = "grupa musi mieć nazwę, projekt i prowadzącego";
 pub(crate) const NO_PROJECT: &str = "nie ma już takiego projektu";
 pub(crate) const NO_NAMED_AGENT: &str = "nie ma już agenta {name}";
 pub(crate) const CANNOT_LEAD: &str = "{name} nie może być prowadzącym: nie potrafi rozdzielać zadań";

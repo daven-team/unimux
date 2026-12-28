@@ -17,7 +17,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scratchHome } from './app-env.mjs';
-import { openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
+import { closeRight, openSftp as openSftpTab, openSshList } from './demo-workspace.mjs';
 import { TEAM_SHOWN } from './team-tab.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { connectPage, sleep, waitFor } from './tauri-app.mjs';
@@ -349,6 +349,8 @@ function seedFiles(ctx) {
 async function openLookFile(page, ctx, name, selector) {
   seedFiles(ctx);
   await openApp(page);
+  // A panel an earlier surface left open makes the editor narrow, and its buttons go into the menu.
+  await closeRight(page);
   await page.evaluate(`window.__mc.files.openFile('look', ${js(`look-files/${name}`)}).then(() => true)`);
   await waitFor(page, `!!document.querySelector(${js(`${tid('file-editor')} ${selector}`)})`, 20000, `the tab of ${name}`);
   await settle(page);
@@ -870,6 +872,12 @@ export const SURFACES = [
         store.getState().setUi({ sidebarView: 'monitor' });
         return true;
       })()`);
+      // The processes are folded until a click on their cell; `check` looks at both kinds of cards.
+      for (const id of [`monitor-head-${SEED_CELLS[0]}`, 'monitor-head-app']) {
+        const head = `document.querySelector(${js(tid(id))})`;
+        await waitFor(page, `!!${head}`, 20000, `the row ${id}`);
+        await page.evaluate(`(${head}.getAttribute('aria-expanded') !== 'true' && ${head}.click(), true)`);
+      }
       await waitFor(page, `document.querySelector(${js(tid('monitor-row-102'))})?.textContent.includes('node.exe') ?? false`, 20000, 'the monitor rows');
       await settle(page);
       await sleep(200); // The row colours have a short transition.
@@ -1001,7 +1009,7 @@ export const SURFACES = [
     },
     async close(page) {
       await page.evaluate(`(Date.now = window.__lookNow, delete window.__lookNow, true)`);
-      await page.evaluate(`(document.querySelector(${js(tid('right-panel-close'))})?.click(), true)`);
+      await closeDetail(page);
       await onlyGrid(page);
     },
     async check(page) {

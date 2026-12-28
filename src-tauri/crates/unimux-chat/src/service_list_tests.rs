@@ -730,3 +730,19 @@ fn a_chat_is_ordered_by_what_was_said_in_it() {
     t.last_message = Some(LastMessage { from: Speaker::User, text: "hi".into(), at: 4, kind: None });
     assert_eq!(t.ordered_at(), 4);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_process_is_told_with_every_chat_it_serves_for_as_long_as_it_runs() {
+    let h = harness(AdapterCaps::all());
+    assert!(h.svc.running_processes().is_empty());
+    h.factory.set_pid(Some(41));
+    let (a, b) = (h.started_thread().await.id, h.started_thread().await.id);
+    say(&h, &a, "one").await;
+    say(&h, &b, "two").await;
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort_by(|x, y| x.0.cmp(&y.0));
+    assert_eq!(h.svc.running_processes(), BTreeMap::from([(41, both)]));
+    h.svc.close(&a).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.svc.running_processes(), BTreeMap::from([(41, vec![b])]));
+}

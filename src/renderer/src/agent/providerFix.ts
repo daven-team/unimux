@@ -2,7 +2,7 @@
 import type { ChatErrorCode } from '../../../shared/chat';
 import type { FailKind } from '../../../shared/chatEvents';
 import type { MessageKey } from '../../../shared/i18n';
-import { providerDisplayName, type ProviderId, type ProviderNameSource } from '../../../shared/providers';
+import { isFreeModelId, providerDisplayName, worksWithoutAccount, type ProviderId, type ProviderNameSource } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import type { Action } from '../ui/types';
@@ -31,13 +31,16 @@ interface FixProps {
   onSignedIn(): void;
   /** Another try, while the refusal is the last thing that happened. */
   again?: Action;
+  /** The model of the chat, and what opens the choice of another one. */
+  model?: { id: string | null; pick: () => void };
 }
 
 /**
  * The sentence and the buttons of a fix: what puts it right, and another try, which comes first once it is right (`useReady`) and not
- * at all while it is known to be of no use.
+ * at all while it is known to be of no use. A provider that works without an account asks for one only for the model that was chosen: a
+ * free one helps as well as the sign-in, and once it is chosen the next try comes first.
  */
-export function useProviderFix(fix: Fix | null, provider: ProviderId | undefined, { failedAt, onSignedIn, again }: FixProps): { text: string; action: Action; second?: Action } | null {
+export function useProviderFix(fix: Fix | null, provider: ProviderId | undefined, { failedAt, onSignedIn, again, model }: FixProps): { text: string; action: Action; second?: Action } | null {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const ready = useReady(fix, provider, failedAt);
@@ -50,6 +53,11 @@ export function useProviderFix(fix: Fix | null, provider: ProviderId | undefined
     update: { text: tr('Zaktualizuj {provider}, żeby pisać dalej.', name), action: { label: tr('Zaktualizuj'), testId: 'chat-provider-update', onClick: run } },
   };
   const { text, action } = fixes[fix];
+  if (fix === 'signIn' && ready !== 'yes' && worksWithoutAccount(provider)) {
+    if (again && model && (model.id === null || isFreeModelId(model.id))) return { text: tr(TOLD.signIn, name), action: again, second: action };
+    const other = model && { label: tr('Wybierz inny model'), testId: 'chat-free-model', onClick: model.pick };
+    return { text: tr('Ten model wymaga konta w {provider}. Darmowe działają bez niego.', name), action, second: other ?? again };
+  }
   if (!again || ready === 'no') return { text, action };
   return ready === 'yes' ? { text: tr(TOLD[fix], name), action: again, second: action } : { text, action, second: again };
 }

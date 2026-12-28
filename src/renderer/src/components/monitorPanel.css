@@ -21,7 +21,8 @@
 .monitor-head .monitor-project { grid-area: 2 / 2 / auto / -1; }
 .monitor-head:not(.monitor-app-head) .ui-item-meta { grid-area: 3 / 3; }
 .monitor-head .ui-meter { grid-area: 3 / 2; align-self: center; }
-.monitor-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An agent that serves several chats has a line for each. */
+.monitor-project { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .monitor-panel .monitor-row { min-height: 22px; padding-top: var(--space-1); padding-bottom: var(--space-1); padding-left: var(--space-7); }
 .monitor-row .ui-item-title { color: var(--text-secondary); }
 .monitor-cell-label { font-weight: var(--weight-semibold); }

@@ -1,7 +1,9 @@
-// The menus of the title bar's menu bar (components/MenuBar.tsx): File, Edit and View. Every item runs an action that exists
+// The menus of the title bar's menu bar (components/MenuBar.tsx): the app itself (the logo), File, Edit and View. Every item runs an action that exists
 // elsewhere (the shortcuts' runShortcut, the actions, the files module); this file only lists them. The Edit items act on what
 // had the keyboard before the menu opened: the code editor (CodeMirror), a text field, or a terminal.
+import { isHomeTool } from '../../shared/rightPanel';
 import { displayCombo, parseDefault } from '../../shared/shortcuts';
+import { panelOpenable, visiblePanels } from '../../shared/sidebarPanels';
 import { tr } from './i18n';
 import { getS, getUi, setUi } from './store';
 import type { MenuItem } from './ui/types';
@@ -11,12 +13,14 @@ import { canSaveAs, isFileDirty, openExternalFile, saveFile, saveFileAs, useFile
 import { frontKey } from './workspaceStrip';
 import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
-import { stopAllAgents } from './routines/StopAllAgents';
+import { askNewChat } from './agent/wantedNewChat';
+import { askUpdateLook } from './components/UpdateBadge';
+import { openSidebarPanel, panelContext } from './panelActions';
+import { SIDEBAR_PANELS } from './panelRegistry';
 import { getAppMode } from './shell/appModeActions';
 import { hasIsland, islandLabel, toggleIsland } from './shell/islandSwitch';
 import { hasDock, toggleDock } from './shell/dockSwitch';
 import { toggleTeam } from './shell/rightPanelStore';
-import { requestConfirm } from './ui/ConfirmDialog';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 
 // ── what had the keyboard ───────────────────────────────────────────────────
@@ -136,9 +140,9 @@ function findWithKey(target: HTMLElement): void {
 
 // ── the menus ───────────────────────────────────────────────────────────────
 
-export type MenuId = 'file' | 'edit' | 'view';
-export const MENU_IDS: readonly MenuId[] = ['file', 'edit', 'view'];
-export const menuTitle = (id: MenuId): string => (id === 'file' ? tr('Plik') : id === 'edit' ? tr('Edycja') : tr('Widok'));
+export type MenuId = 'app' | 'file' | 'edit' | 'view';
+export const MENU_IDS: readonly MenuId[] = ['app', 'file', 'edit', 'view'];
+export const menuTitle = (id: MenuId): string => (id === 'app' ? 'unimux' : id === 'file' ? tr('Plik') : id === 'edit' ? tr('Edycja') : tr('Widok'));
 
 const hint = (id: string): string | undefined => shortcutText(id) || undefined;
 /** The fixed text-editing keys (not app shortcuts): Ctrl+Z on Windows, Cmd+Z on macOS. */
@@ -161,25 +165,32 @@ async function openFileFromDialog(): Promise<void> {
   if (path) await openExternalFile(path);
 }
 
+function appItems(): MenuItem[] {
+  return [
+    { id: 'news', label: tr('Co nowego'), onSelect: () => setUi({ modal: { kind: 'changelog' } }) },
+    { id: 'check-updates', label: tr('Sprawdź aktualizacje'), onSelect: askUpdateLook },
+    { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
+    { separator: true },
+    // Always the end, also when the close button leaves unimux in the background.
+    { id: 'quit', label: tr('Zakończ unimux'), onSelect: () => window.mc.quitApp() },
+  ];
+}
+
 function fileMenu(): MenuItem[] {
+  const isAgentMode = getAppMode() === 'agent';
   const doc = frontDocument();
   const textTab = !!doc && canSaveAs(doc) && !doc.saving;
   return [
+    ...(isAgentMode ? [{ id: 'new-chat', label: tr('Nowy czat'), onSelect: () => askNewChat() }, { separator: true as const }] : []),
     { id: 'new-file', label: tr('Nowy plik tekstowy'), shortcut: hint('file.new'), onSelect: () => runShortcut('file.new') },
     { id: 'open-file', label: tr('Otwórz plik') + '…', onSelect: () => void openFileFromDialog() },
+    { id: 'new-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },
+    // It groups the projects in the panel of CLI mode.
+    ...(isAgentMode ? [] : [{ id: 'new-folder', label: tr('Nowy folder projektów'), shortcut: hint('folder.new'), onSelect: () => runShortcut('folder.new') }]),
     { separator: true },
     { id: 'save', label: tr('Zapisz'), shortcut: hint('editor.save'), disabled: !doc || !textTab || !(isFileDirty(doc) || !!doc.untitled), onSelect: () => { if (doc) void saveFile(doc.id); } },
     { id: 'save-as', label: tr('Zapisz jako…'), shortcut: hint('editor.saveAs'), disabled: !textTab, onSelect: () => { if (doc) void saveFileAs(doc.id); } },
     { id: 'close-tab', label: tr('Zamknij kartę'), shortcut: hint('tab.close'), disabled: !frontKey(), onSelect: () => runShortcut('tab.close') },
-    { separator: true },
-    { id: 'new-project', label: tr('Otwórz folder') + '…', onSelect: () => void createProject() },
-    { id: 'new-folder', label: tr('Nowy folder projektów'), shortcut: hint('folder.new'), onSelect: () => runShortcut('folder.new') },
-    { separator: true },
-    { id: 'stop-agents', label: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', onSelect: () => void stopAllAgents(requestConfirm) },
-    { id: 'news', label: tr('Co nowego'), onSelect: () => setUi({ modal: { kind: 'changelog' } }) },
-    { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
-    // Always the end, also when the close button leaves unimux in the background.
-    { id: 'quit', label: tr('Zakończ unimux'), onSelect: () => window.mc.quitApp() },
   ];
 }
 
@@ -200,19 +211,29 @@ function editMenu(): MenuItem[] {
     item(tr('Zaznacz wszystko'), 'selectAll', editHint('Mod+A')),
     { separator: true },
     item(tr('Znajdź'), 'find', findHint),
+    { id: 'conversations', label: tr('Szukaj w rozmowach Claude i Codex…'), shortcut: hint('conversations.search'), onSelect: () => runShortcut('conversations.search') },
   ];
+}
+
+/** The tools, on the side where this mode has them (shared/rightPanel.ts). */
+function toolItems(): MenuItem[] {
+  const ctx = panelContext();
+  return visiblePanels(SIDEBAR_PANELS, ctx).filter((panel) => isHomeTool(panel.id))
+    .map((panel) => ({ id: `tool-${panel.id}`, label: tr(panel.label), disabled: !panelOpenable(panel, ctx), onSelect: () => { openSidebarPanel(panel.id); } }));
 }
 
 function viewMenu(): MenuItem[] {
   const zoom = uiZoom();
+  const isCli = getAppMode() === 'cli';
   const project = getS().projects.some((p) => p.id === getS().activeProjectId);
   return [
     { id: 'sidebar', label: tr('Pokaż lub ukryj lewy panel'), shortcut: hint('sidebar.toggle'), onSelect: () => runShortcut('sidebar.toggle') },
     { id: 'right-panel', label: tr('Pokaż lub ukryj prawy panel'), shortcut: hint('rightPanel.toggle'), onSelect: () => runShortcut('rightPanel.toggle') },
-    // 1.3.0: one Library for notes and prompts.
-    { id: 'library', label: tr('Pokaż / ukryj bibliotekę'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
-    { id: 'notes', label: tr('Pokaż / ukryj notatki'), shortcut: hint('notes.toggle'), onSelect: () => runShortcut('notes.toggle') },
-    ...(project && getAppMode() === 'cli' ? [{ id: 'team', label: tr('Pokaż lub ukryj zadania agentów'), onSelect: () => toggleTeam() }] : []),
+    { separator: true },
+    ...toolItems(),
+    { id: 'library', label: tr('Biblioteka'), shortcut: hint('library.toggle'), onSelect: () => runShortcut('library.toggle') },
+    ...(project && isCli ? [{ id: 'team', label: tr('Pokaż lub ukryj zadania agentów'), onSelect: () => toggleTeam() }] : []),
+    { separator: true },
     ...(hasIsland() ? [{ id: 'island', label: islandLabel(), onSelect: () => void toggleIsland() }] : []),
     ...(hasDock() ? [{ id: 'dock', label: tr('Pokaż lub ukryj dok agentów'), onSelect: () => void toggleDock() }] : []),
     { id: 'palette', label: tr('Paleta poleceń'), shortcut: hint('palette.open'), onSelect: () => setUi({ palette: true }) },
@@ -221,12 +242,10 @@ function viewMenu(): MenuItem[] {
     { id: 'zoom-out', label: tr('Pomniejsz'), disabled: zoom <= 0.67, onSelect: () => stepUiZoom(-1) },
     { id: 'zoom-reset', label: tr('Rzeczywisty rozmiar'), shortcut: `${Math.round(zoom * 100)}%`, disabled: zoom === 1, onSelect: () => setUiZoom(1) },
     { id: 'fullscreen', label: tr('Pełny ekran'), onSelect: () => window.mc.windowControls.toggleFullscreen() },
-    { separator: true },
-    { id: 'maximize-cell', label: tr('Maksymalizuj / przywróć komórkę'), shortcut: hint('cell.maximize'), disabled: !project || getUi().settingsActive, onSelect: () => runShortcut('cell.maximize') },
-    { id: 'conversations', label: tr('Szukaj w rozmowach Claude i Codex…'), shortcut: hint('conversations.search'), onSelect: () => runShortcut('conversations.search') },
+    ...(isCli ? [{ id: 'maximize-cell', label: tr('Maksymalizuj / przywróć komórkę'), shortcut: hint('cell.maximize'), disabled: !project || getUi().settingsActive, onSelect: () => runShortcut('cell.maximize') }] : []),
   ];
 }
 
 export function menuItems(id: MenuId): MenuItem[] {
-  return id === 'file' ? fileMenu() : id === 'edit' ? editMenu() : viewMenu();
+  return id === 'app' ? appItems() : id === 'file' ? fileMenu() : id === 'edit' ? editMenu() : viewMenu();
 }

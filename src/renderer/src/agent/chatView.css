@@ -3,6 +3,9 @@
 .agent-main > .ui-empty-state { align-self: center; }
 
 .chat-view { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: chat-view / inline-size; }
+/* The room at the sides of the messages, the cards and the composer. Only a chat between two panels in a small window needs it for
+   its words. */
+@container chat-view (max-width: 519px) { .chat-view > * { --chat-side: var(--space-7); } }
 /* A thread that has not started: the agent introduces itself, and the composer stands in the middle. In a low window what it
    says scrolls, so the composer always has its place. */
 .chat-view__blank { display: flex; flex: 1 1000 auto; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -10,11 +13,11 @@
 /* No box of its own: its parts stand in the column of the chat. */
 .chat-conversation { display: contents; }
 .chat-view:has(.chat-view__blank)::after { content: ''; flex: 1; }
-:is(.chat-view, .chat-conversation) > .chat-notice { flex: none; width: auto; margin: var(--space-5) var(--space-7) 0; }
+:is(.chat-view, .chat-conversation) > .chat-notice { flex: none; width: auto; margin: var(--space-5) var(--chat-side) 0; }
 
 /* The first message while it waits for the user or for the agent. */
-.chat-first { flex: 1 1000 auto; box-sizing: border-box; min-height: 0; padding: var(--space-5) var(--space-7); overflow-y: auto; scrollbar-gutter: stable; }
-.chat-first__row { box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto; }
+.chat-first { flex: 1 1000 auto; box-sizing: border-box; min-height: 0; padding: var(--space-5) var(--chat-side); overflow-y: auto; scrollbar-gutter: stable; }
+.chat-first__row { box-sizing: border-box; width: 100%; max-width: var(--chat-column); margin: 0 auto; }
 .chat-first__notice { color: var(--text-primary); line-height: 1.5; }
 .chat-request__options.chat-first__options { justify-content: flex-end; }
 

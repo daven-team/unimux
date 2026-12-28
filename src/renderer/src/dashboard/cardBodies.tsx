@@ -1,7 +1,7 @@
 // What a dashboard card shows, one component per body kind. Everything an agent or a script wrote is drawn as text; only the
 // Markdown of an agent becomes (sanitized) markup, and its links ask first, like the links of a terminal.
-import { useMemo, type MouseEvent } from 'react';
-import { CARD_SPANS, type CardBody, type CardSize, type Scalar, type StatChange } from '../../../shared/dashboard';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { type CardBody, type CardSpan, type Scalar, type StatChange } from '../../../shared/dashboard';
 import type { Language } from '../../../shared/languages';
 import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
@@ -11,21 +11,20 @@ import { Chip } from '../ui/Chip';
 import type { IconName } from '../ui/icons/registry';
 import { Meter } from '../ui/Meter';
 import { Ring } from '../ui/Ring';
+import { GAP_PX, ROW_PX } from './cardGrid';
 
 type Body<K extends CardBody['kind']> = Extract<CardBody, { kind: K }>;
 
-/** The grid of the cards (dashboard.css): the height of a row and the gap between two. */
-const ROW_PX = 136;
-const GAP_PX = 16;
 /** What the head, the foot and the paddings of a card take. */
 const CHROME_PX = 68;
 /** The legend and the data switch under a chart that has more than one row. */
 const CHART_FOOT_PX = 36;
+/** Less than this a plot has no room for its axis (a card on its way from one row to two). */
+const CHART_MIN_PX = 40;
 const RING_PX = 60;
 
-/** The height left for the body of a card of this size. */
-export function bodyHeight(size: CardSize): number {
-  const { rows } = CARD_SPANS[size];
+/** The height left for the body of a card of this many rows. */
+export function bodyHeight(rows: number): number {
   return rows * ROW_PX + (rows - 1) * GAP_PX - CHROME_PX;
 }
 
@@ -41,7 +40,7 @@ function Trend({ values, tone, height }: { values: readonly number[]; tone: Stat
   return <div ref={ref} className="dash-stat-trend"><Sparkline values={values} tone={tone} width={width} height={height} /></div>;
 }
 
-function StatBody({ body, size }: { body: Body<'stat'>; size: CardSize }) {
+function StatBody({ body, rows }: { body: Body<'stat'>; rows: number }) {
   const { tr, language } = useI18n();
   const { change, progress, trend } = body;
   const percent = progress ? (progress.value / progress.max) * 100 : 0;
@@ -49,7 +48,7 @@ function StatBody({ body, size }: { body: Body<'stat'>; size: CardSize }) {
   const value = scalarText(body.value, language);
   const changeChip = change ? <Chip tone={change.tone} icon={DIRECTION_ICON[change.direction]} className="dash-stat-change">{change.text}</Chip> : null;
   const ring = progress?.shape === 'ring';
-  const low = CARD_SPANS[size].rows === 1;
+  const low = rows === 1;
   return (
     <div className={ring ? 'dash-stat dash-stat--ring' : 'dash-stat'}>
       {ring ? <Ring outer={percent} tone="accent" size={RING_PX} label={progressLabel} /> : null}
@@ -63,15 +62,15 @@ function StatBody({ body, size }: { body: Body<'stat'>; size: CardSize }) {
       </div>
       {progress && !ring ? <Meter value={percent} tone="accent" size="sm" label={progressLabel} /> : null}
       {/* Next to a ring a small card has no room left for the trend. */}
-      {trend && !(ring && low) ? <Trend values={trend} tone={change?.tone ?? 'accent'} height={!low ? 64 : progress ? 12 : 20} /> : null}
+      {trend && !(ring && low) ? <Trend values={trend} tone={change?.tone ?? 'accent'} height={!low ? 64 + bodyHeight(rows) - bodyHeight(2) : progress ? 12 : 20} /> : null}
     </div>
   );
 }
 
-function NumbersBody({ body, size }: { body: Body<'numbers'>; size: CardSize }) {
+function NumbersBody({ body, span }: { body: Body<'numbers'>; span: CardSpan }) {
   const { language } = useI18n();
-  // A tall card is one column wide: the figures stand under each other.
-  const stacked = size === 'tall';
+  // On a tall card of one column the figures stand under each other.
+  const stacked = span.cols === 1 && span.rows > 1;
   return (
     <dl className={stacked ? 'dash-numbers dash-numbers--stacked' : 'dash-numbers'}>
       {body.items.map((item, i) => {
@@ -88,12 +87,31 @@ function NumbersBody({ body, size }: { body: Body<'numbers'>; size: CardSize }) 
   );
 }
 
-function ChartBody({ body, size }: { body: Body<'chart'>; size: CardSize }) {
+/** The height of a box that its content does not change, also while the user drags the card; 0 until it is measured. */
+function useBoxHeight(): [RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setHeight(el.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, height];
+}
+
+function ChartBody({ body, rows }: { body: Body<'chart'>; rows: number }) {
+  const [ref, measured] = useBoxHeight();
   // One row of the grid: the plot takes the whole height and its legend stands next to it.
-  const low = CARD_SPANS[size].rows === 1;
+  const low = rows === 1;
+  const height = (measured || bodyHeight(rows)) - (low ? 0 : CHART_FOOT_PX);
   return (
-    <div className={low ? 'dash-chart dash-chart--low' : 'dash-chart'}>
-      <ChartBlock source={body.source} height={bodyHeight(size) - (low ? 0 : CHART_FOOT_PX)} hideTitle />
+    <div ref={ref} className={low ? 'dash-chart dash-chart--low' : 'dash-chart'}>
+      <ChartBlock source={body.source} height={Math.max(height, CHART_MIN_PX)} hideTitle />
     </div>
   );
 }
@@ -142,16 +160,18 @@ export interface CardBodyViewProps {
   body: CardBody;
   /** The body came from a script: its Markdown is shown as it was written, with nothing to click. */
   plain: boolean;
-  size?: CardSize;
+  /** The columns and rows of the card; one field when left out. */
+  cols?: number;
+  rows?: number;
   /** Names the part that scrolls (the title of the card). */
   label?: string;
 }
 
-export function CardBodyView({ body, plain, size = 'small', label }: CardBodyViewProps) {
+export function CardBodyView({ body, plain, cols = 1, rows = 1, label }: CardBodyViewProps) {
   switch (body.kind) {
-    case 'stat': return <StatBody body={body} size={size} />;
-    case 'numbers': return <NumbersBody body={body} size={size} />;
-    case 'chart': return <ChartBody body={body} size={size} />;
+    case 'stat': return <StatBody body={body} rows={rows} />;
+    case 'numbers': return <NumbersBody body={body} span={{ cols, rows }} />;
+    case 'chart': return <ChartBody body={body} rows={rows} />;
     case 'table': return <TableBody body={body} label={label} />;
     case 'text':
       return plain

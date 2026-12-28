@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { create } from 'zustand';
 import type { ModelChoice, ModelInfo } from '../../../shared/chat';
 import { foldText } from '../../../shared/noteTools';
-import { isChatModel, providerDisplayName, providerSignInMethods, type ProviderId } from '../../../shared/providers';
+import { isChatModel, providerDisplayName, providerSignInMethods, worksWithoutAccount, type ProviderId } from '../../../shared/providers';
 import { realModels } from '../agent/headerLogic';
 import { limitResetAt, limitTimeParts, windowsNow } from '../agent/nextStep';
 import { chatProviders, useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
@@ -242,6 +242,8 @@ function ModelList({ provider, choice, running, canReset, takesFocus, onChange, 
     // Never switched behind the back of the user: it stands first and stays chosen.
     if (choice?.model && !chosen) own.push(rowFor(provider, { id: choice.model, label: choice.model }, models.length > 0));
     const offered = models.filter((m) => !m.hidden || m === chosen).map((model) => rowFor(provider, model));
+    // What works for everybody comes first.
+    if (worksWithoutAccount(provider)) offered.sort((a, b) => Number(b.look.isFree) - Number(a.look.isFree));
     const found = [...own, ...offered].filter(({ model, look }) => !wanted || [model.id, model.label, look.name].some((text) => foldText(text).includes(wanted)));
     // The models of one house stand together, the houses in the order of the provider.
     const houses = [...new Set(found.map(({ look }) => look.house))];
@@ -362,6 +364,7 @@ function ModelList({ provider, choice, running, canReset, takesFocus, onChange, 
       {isLoading && <Loading />}
       {!isLoading && rows.length === 0 && wanted !== '' && !isUnread && <p className="model-picker__note" role="status">{tr('Brak modelu „{query}”', { query: typed })}</p>}
       {isCut && <p className="model-picker__note">{tr('Wpisz część nazwy, aby zawęzić listę')}</p>}
+      <MoreModels provider={provider} models={models} />
       {choice && chosen && efforts.length > 0 && (
         <div className="model-picker__effort">
           <span id={`${id}-effort`}>{tr('Wysiłek')}</span>
@@ -441,6 +444,20 @@ function PickerNote({ provider, state: { list, isReading }, hasModels }: { provi
   }
   if (isReading || list === null || (hasModels && !list.problem)) return null;
   return note(tr('Nie udało się wczytać listy modeli.'), <Button size="sm" testId="model-retry" onClick={() => void readModels(provider, true)}>{tr('Spróbuj ponownie')}</Button>);
+}
+
+/** Without an account the provider lists its free models only: the sign-in is an offer below them. */
+function MoreModels({ provider, models }: { provider: ProviderId; models: readonly ModelInfo[] }) {
+  const { tr } = useI18n();
+  const view = useProviderView(provider);
+  const isDue = worksWithoutAccount(provider) && models.length > 0 && view?.signedIn !== true && models.every((model) => modelLook(provider, model).isFree);
+  if (!isDue) return null;
+  return (
+    <div className="model-picker__note" data-testid="model-more">
+      <span>{tr('Po zalogowaniu dojdą płatne modele.')}</span>
+      <Button size="sm" variant="ghost" testId="model-more-sign-in" onClick={(e) => startProviderSignIn(e.currentTarget, provider, providerSignInMethods(provider))}>{tr('Zaloguj się')}</Button>
+    </div>
+  );
 }
 
 function Loading() {

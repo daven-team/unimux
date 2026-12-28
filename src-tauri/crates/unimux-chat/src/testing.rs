@@ -606,6 +606,8 @@ pub enum ScriptStep {
 
 struct ScriptShared {
     caps: Mutex<AdapterCaps>,
+    /// The process every session tells.
+    pid: Mutex<Option<u32>>,
     calls: Mutex<Vec<String>>,
     turns: Mutex<VecDeque<Vec<ScriptStep>>>,
     hold_tx: mpsc::UnboundedSender<TurnStatus>,
@@ -644,6 +646,7 @@ impl ScriptedFactory {
         Arc::new(ScriptedFactory {
             shared: Arc::new(ScriptShared {
                 caps: Mutex::new(caps),
+                pid: Mutex::new(None),
                 calls: Mutex::new(Vec::new()),
                 turns: Mutex::new(VecDeque::new()),
                 hold_tx,
@@ -708,6 +711,11 @@ impl ScriptedFactory {
     /// How long `start` takes.
     pub fn delay_start(&self, delay: Duration) {
         *self.shared.start_delay.lock() = delay;
+    }
+
+    /// The process that every session started from now on tells.
+    pub fn set_pid(&self, pid: Option<u32>) {
+        *self.shared.pid.lock() = pid;
     }
 
     /// How long every turn takes to end after an interrupt.
@@ -827,6 +835,10 @@ async fn play(
 impl ProviderAdapter for ScriptedAdapter {
     fn caps(&self) -> AdapterCaps {
         *self.shared.caps.lock()
+    }
+
+    fn pid(&self) -> Option<u32> {
+        *self.shared.pid.lock()
     }
 
     fn start(&mut self, spec: SessionSpec, events: Arc<dyn EventSink>) -> BoxFuture<'_, Result<SessionStarted, ChatError>> {

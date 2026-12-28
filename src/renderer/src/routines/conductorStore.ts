@@ -6,18 +6,13 @@ import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agen
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
 import { ChatRequestError, failureOf, failureText, type ChatFailure } from '../agent/chatErrors';
-import { setChannels, useAllChannels } from '../agent/channelIndex';
+import { readChannels, setChannels } from '../agent/channelIndex';
 import { withFolderTrust } from '../agent/folderTrust';
 import { initThreadIndex, listThreads, noteThread, useThreads } from '../agent/threadIndex';
 import { tr } from '../i18n';
 import { toast } from '../store';
 
 export { useChannel, useMemberName } from './memberNames';
-
-export function useChannels(projectId: string): readonly ConductorChannel[] {
-  const all = useAllChannels();
-  return useMemo(() => all.filter((c) => c.projectId === projectId), [all, projectId]);
-}
 
 /** The threads of a channel, the last used first. */
 export function useChannelThreads({ id, projectId }: Pick<ConductorChannel, 'id' | 'projectId'>): readonly ChatThread[] {
@@ -102,24 +97,21 @@ export async function openChannel({ id, name, projectId, leadAgentRef }: Conduct
   }
 }
 
-/** Saves a channel; what went wrong, or `null`. */
+/** Saves a channel; what went wrong, or `null`. Whoever changes it shows that (`agent/agentGroups.ts`). */
 export async function saveChannel(channel: ConductorChannel): Promise<string | null> {
-  let saved: ConductorChannel | null = null;
-  const failure = await chatFailure(async () => {
-    const result = await window.mc.chat.channels.save(channel);
-    if (result.ok) saved = result.channel;
-    return result;
-  });
-  if (failure) return reason(failure);
-  setChannels((all) => (all.some((c) => c.id === channel.id) ? all.map((c) => (c.id === channel.id ? saved! : c)) : [...all, saved!]));
-  return null;
+  const failure = await chatFailure(() => window.mc.chat.channels.save(channel));
+  return failure && reason(failure);
 }
 
 /** Removes a channel; its threads go to the archive, so their tabs close. */
 export async function removeChannel({ id, projectId }: ConductorChannel): Promise<void> {
   const threads = listThreads({ projectId }).filter((t) => t.channelId === id);
   const failure = await chatFailure(() => window.mc.chat.channels.remove(id));
-  if (failure) return toast(tr('Nie udało się usunąć grupy: {error}', { error: reason(failure) }), 'error');
+  if (failure) {
+    toast(tr('Nie udało się rozwiązać grupy: {error}', { error: reason(failure) }), 'error');
+    // The list shows it as gone already.
+    return void await readChannels().catch(() => undefined);
+  }
   setChannels((all) => all.filter((c) => c.id !== id));
   for (const thread of threads) closeTab(thread.id);
 }

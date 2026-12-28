@@ -186,7 +186,9 @@ mod tests {
             project_id: Some("p".into()),
             title: "T".into(),
             request: String::new(),
-            size: CardSize::Small,
+            size: Some(CardSize::Small),
+            cols: None,
+            rows: None,
             body: text("x"),
             position: None,
         }

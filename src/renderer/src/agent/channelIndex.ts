@@ -13,7 +13,10 @@ export function setChannels(change: (channels: readonly ConductorChannel[]) => r
   useStored.setState(({ channels }) => ({ channels: change(channels) }));
 }
 
-async function loadChannels(): Promise<void> {
+export const listChannels = (): readonly ConductorChannel[] => useStored.getState().channels;
+
+/** Reads them again. */
+export async function readChannels(): Promise<void> {
   const mine = ++version;
   const channels = await window.mc.chat.channels.list();
   if (mine === version) useStored.setState({ channels });
@@ -21,6 +24,6 @@ async function loadChannels(): Promise<void> {
 
 /** Every channel; whoever shows channels reads them again, unless the user has no chats (`isWanted`). */
 export function useAllChannels(isWanted = true): readonly ConductorChannel[] {
-  useEffect(() => { if (isWanted) loadChannels().catch(() => undefined); }, [isWanted]);
+  useEffect(() => { if (isWanted) readChannels().catch(() => undefined); }, [isWanted]);
   return useStored((st) => st.channels);
 }

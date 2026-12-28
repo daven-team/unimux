@@ -83,6 +83,7 @@ const NEW_SETTINGS = {
     maxLiveSessions: 3, idleStopMinutes: 10, approvalTimeoutMinutes: 30, defaultPermission: 'ask', permissionChosen: true, openThreads: [], archiveAfterDays: 14,
     caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 7 },
     sendKey: 'modEnter', lastChoice: { 'unimux:qa-agent': { provider: 'opencode', model: 'glm-5', effort: 'high', at: 1770000000000, base: { model: null, effort: null } } },
+    listOrder: ['unimux:qa-agent', 'builtin:claude'], listFolded: ['qa-group'],
   },
   agentModeNoticeSeen: true,
   usagePlans: { 'acct-0123456789abcdef': { planId: 'max-5x', monthlyUsd: 100, currency: 'USD' } },
@@ -291,7 +292,7 @@ class Check {
     this.inventory = inventory(this.state);
     this.files = filesOf(this.dataDir);
     // What the rest of the check is about is really there.
-    const unsavedChat = ['sendKey', 'lastChoice'].filter((key) => js(this.state.settings.agentMode[key]) !== js(NEW_SETTINGS.agentMode[key]));
+    const unsavedChat = ['sendKey', 'lastChoice', 'listOrder', 'listFolded'].filter((key) => js(this.state.settings.agentMode[key]) !== js(NEW_SETTINGS.agentMode[key]));
     this.expect('A', unsavedChat.length === 0, `not saved as given: settings.agentMode.${unsavedChat.join(', settings.agentMode.')}`);
     const unsaved = Object.entries(NEW_SETTINGS).filter(([key, value]) => key !== 'agentMode' && js(this.state.settings[key]) !== js(value) && missingIn(value, this.state.settings[key])).map(([key]) => key);
     this.expect('A', unsaved.length === 0, `not saved as given: settings.${unsaved.join(', settings.')}`);

@@ -371,6 +371,10 @@ export interface AgentModeSettings {
   sendKey?: 'modEnter';
   /** What the user chose last for an agent, by its `agentRef`; the next chats begun by hand with it start so. */
   lastChoice?: Record<string, LastModelChoice>;
+  /** The rows of the list of agents as the user put them: the `agentRef` of an agent, `channel:<id>` of a group. Absent until they move one. */
+  listOrder?: string[];
+  /** The ids of the groups that are folded there. */
+  listFolded?: string[];
 }
 
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
@@ -395,12 +399,20 @@ export const AGENT_MODE_DEFAULTS: AgentModeSettings = {
 
 const MAX_OPEN_THREADS = 20;
 const MAX_LAST_CHOICES = 100;
+/** At most so many rows of the list of agents are remembered. */
+export const MAX_LIST_ROWS = 500;
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A finite number floored and clamped to `[min, max]`; anything else is `fallback`. */
 export const clampInt = (v: unknown, min: number, max: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback;
+
+/** Texts, each once; undefined without any. */
+function normalizeRowIds(v: unknown): string[] | undefined {
+  const ids = [...new Set((Array.isArray(v) ? v : []).filter((id): id is string => typeof id === 'string' && id !== ''))].slice(0, MAX_LIST_ROWS);
+  return ids.length > 0 ? ids : undefined;
+}
 
 /** The choices with an agent (`<source>:<name>`), a provider and a model that can be one; the newest 100 by `at`, undefined without any. */
 function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | undefined {
@@ -423,12 +435,15 @@ function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | unde
 
 /**
  * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
- * clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`), `openThreads` unique strings in order (at
- * most 20), `sendKey` only `modEnter`. Unknown keys survive, also inside `caps`.
+ * clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`),
+ * `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at
+ * most 500). Unknown keys survive, also inside `caps`.
  */
 export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
-  const { sendKey, lastChoice: rawChoice, ...raw } = isRecord(v) ? v : {};
+  const { sendKey, lastChoice: rawChoice, listOrder: rawOrder, listFolded: rawFolded, ...raw } = isRecord(v) ? v : {};
   const lastChoice = normalizeLastChoice(rawChoice);
+  const listOrder = normalizeRowIds(rawOrder);
+  const listFolded = normalizeRowIds(rawFolded);
   const rawCaps = isRecord(raw.caps) ? raw.caps : {};
   const d = AGENT_MODE_DEFAULTS;
   const openThreads: string[] = [];
@@ -453,6 +468,8 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
     },
     ...(sendKey === 'modEnter' ? { sendKey } : {}),
     ...(lastChoice ? { lastChoice } : {}),
+    ...(listOrder ? { listOrder } : {}),
+    ...(listFolded ? { listFolded } : {}),
   };
 }
 

@@ -101,6 +101,19 @@ pub fn span(size: CardSize) -> (u8, u8) {
     }
 }
 
+const CARD_SIZES: [CardSize; 6] =
+    [CardSize::Small, CardSize::Wide, CardSize::Tall, CardSize::Large, CardSize::Full, CardSize::FullTall];
+
+/// The most columns and rows of a card.
+pub const SPAN_MAX: u8 = 4;
+
+/// The named size with the fewest columns and rows of difference; of two equally close ones the first.
+pub fn nearest_size((cols, rows): (u8, u8)) -> CardSize {
+    let away = |size: CardSize| span(size).0.abs_diff(cols) + span(size).1.abs_diff(rows);
+    // `min_by_key` keeps the first of equal ones.
+    CARD_SIZES.into_iter().min_by_key(|size| away(*size)).unwrap_or(CardSize::Small)
+}
+
 /// JavaScript's `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 
@@ -287,7 +300,13 @@ pub struct Card {
     pub title: String,
     /// The user's words that asked for the card.
     pub request: String,
+    /// The named size closest to the card: all that a build without `cols` and `rows` knows.
     pub size: CardSize,
+    /// The columns and rows (1 to 4), both or none: only when no named size is the same. Read them with [`Card::span`].
+    #[serde(default, deserialize_with = "side", skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u8>,
+    #[serde(default, deserialize_with = "side", skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u8>,
     /// 0-based order, equal to the index in `cards`.
     #[serde(deserialize_with = "count")]
     pub position: u64,
@@ -304,6 +323,21 @@ pub struct Card {
     pub last_refresh: Option<LastRefresh>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_from: Option<BodyFrom>,
+}
+
+impl Card {
+    /// The columns and rows the card takes.
+    pub fn span(&self) -> (u8, u8) {
+        let (cols, rows) = span(self.size);
+        (self.cols.unwrap_or(cols), self.rows.unwrap_or(rows))
+    }
+
+    /// Gives the card its size: the closest name, with the columns and rows beside it when the name does not say them.
+    pub(crate) fn set_span(&mut self, (cols, rows): (u8, u8)) {
+        self.size = nearest_size((cols, rows));
+        let named = span(self.size) == (cols, rows);
+        (self.cols, self.rows) = if named { (None, None) } else { (Some(cols), Some(rows)) };
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,6 +457,12 @@ only_from_objects!(StatChange, Progress, NumberItem, CardBody, RefreshSpec, Last
 
 fn is_false(b: &bool) -> bool {
     !b
+}
+
+/// The columns or rows of a card; anything but a whole number from 1 to 4 counts as none, which leaves the named size.
+fn side<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u8>, D::Error> {
+    let n = Value::deserialize(deserializer)?.as_f64();
+    Ok(n.filter(|n| n.fract() == 0.0 && (1.0..=f64::from(SPAN_MAX)).contains(n)).map(|n| n as u8))
 }
 
 /// A missing or null flag is false.
@@ -641,6 +681,8 @@ fn check_card(mut card: Card) -> Checked<Card> {
     if let Some(refresh) = &card.refresh {
         check_refresh(refresh, card.project_id.as_ref())?;
     }
+    let sides = card.cols.zip(card.rows);
+    card.set_span(sides.unwrap_or(span(card.size)));
     Ok(card)
 }
 
@@ -701,6 +743,13 @@ mod tests {
     fn spans_match_the_spec() {
         use CardSize::*;
         assert_eq!([Small, Wide, Tall, Large, Full, FullTall].map(span), [(1, 1), (2, 1), (1, 2), (2, 2), (4, 2), (4, 4)]);
+    }
+
+    #[test]
+    fn every_other_span_has_the_name_closest_to_it() {
+        use CardSize::*;
+        let near = [(3, 1), (4, 1), (3, 2), (1, 3), (2, 3), (4, 3), (3, 4), (1, 4)].map(nearest_size);
+        assert_eq!(near, [Wide, Full, Large, Tall, Large, Full, FullTall, Tall]);
     }
 
     #[test]

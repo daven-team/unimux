@@ -13,6 +13,8 @@ export type TabsProps = CommonProps & {
   tabs: readonly TabDef[];
   onChange: (id: string) => void;
   ariaLabel: string;
+  /** Only the icons: the label is the tooltip and the name for a screen reader. */
+  isIconOnly?: boolean;
 };
 
 /** The tab a key moves to from `index` (Left back, Right on, both wrapping; Home and End), or null for other keys. */
@@ -30,7 +32,7 @@ export function tabTarget(key: string, index: number, count: number): number | n
  * chosen tab; Left and Right move and activate, Home and End jump to the ends. The chosen tab scrolls into view, also when the
  * row gets narrower or the tabs before it wider. A string or number badge is drawn as a Badge, any other node as given.
  */
-export function Tabs({ value, tabs, onChange, ariaLabel, testId, className }: TabsProps) {
+export function Tabs({ value, tabs, onChange, ariaLabel, isIconOnly = false, testId, className }: TabsProps) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = tabs.findIndex((t) => t.id === value);
   const tabStop = selected >= 0 ? selected : 0;
@@ -77,12 +79,14 @@ export function Tabs({ value, tabs, onChange, ariaLabel, testId, className }: Ta
           aria-selected={index === selected}
           tabIndex={index === tabStop ? 0 : -1}
           className={cx('ui-tabs__tab', index === selected && 'is-selected')}
+          aria-label={isIconOnly ? tab.label : undefined}
+          title={isIconOnly ? tab.label : undefined}
           data-testid={tab.testId}
           onClick={() => choose(index)}
           onKeyDown={(e) => onKeyDown(e, index)}
         >
-          {tab.icon ? <Icon name={tab.icon} size={14} /> : null}
-          <span className="ui-tabs__label">{tab.label}</span>
+          {tab.icon ? <Icon name={tab.icon} size={isIconOnly ? 16 : 14} /> : null}
+          {isIconOnly ? null : <span className="ui-tabs__label">{tab.label}</span>}
           {tab.badge == null ? null : typeof tab.badge === 'string' || typeof tab.badge === 'number' ? <Badge>{tab.badge}</Badge> : tab.badge}
         </button>
       ))}

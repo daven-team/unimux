@@ -86,12 +86,13 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 
 Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mode keep working while you are away.
 
-- **The list**: your agents with their faces and the last thing they said. Who needs you is on top.
+- **The list** on the left: your agents with their faces and the last thing they said. Who needs you is on top.
+- **The tools** on the right: files, Git, databases, SSH, the Monitor and the Library are icons at the right edge. One click opens a tool beside the chat, another puts it away.
 - **Chat**: one line says what the agent does now, and its steps are one row you can open. When it asks for permission, you allow or deny it above the field. On **Auto** ordinary work goes on without questions; a script you allow can call other files of the project, and the agent may change those too. Write while it works: the message goes into the conversation at once, or with `Ctrl+Enter` (`Cmd+Enter` on macOS) when the agent is done. A chat can branch from an earlier answer.
 - **Pictures and files**: paste a screenshot or drop a file, and ask the agent to show you a picture or hand you a file.
 - **Model and effort**: one picker in the head of the chat. unimux remembers your choice for each agent.
 - **From the grid to the chat and back**: a Claude Code or Codex conversation moves between the modes with **Open as chat** and **Open in terminal**.
-- **Your own agents**: pick a face and say what the agent should help with, or start from a ready one. The **Agent** tab on the right changes its model, permissions, skills and instructions. Agents are saved in Claude Code's own file format, in unimux only, in a project or for all your projects.
+- **Your own agents**: pick a face and say what the agent should help with, or start from a ready one. **Agent settings** on the right change its model, permissions, skills and instructions. Agents are saved in Claude Code's own file format, in unimux only, in a project or for all your projects.
 - **Groups**: click the faces of several agents and write to all of them. One of them leads, and `@name` sends a message straight to one agent.
 - **Trusted folders**: before the first message in a new folder unimux asks whether you trust it, because the files of a project can make an agent start programs. Folders you already trust in Claude Code or Codex count too.
 - **Skills**: see, write and turn off what your agents know how to do, and add ready skills.
@@ -110,7 +111,7 @@ A script of a dashboard card or an automation runs only after you saw its exact 
     <td align="center"><sub>Who needs you, from chats and terminals</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/agent-editor.png" alt="The Agent tab of an agent called reviewer: its face, model, permissions, skills and instructions" /></td>
+    <td width="50%"><img src="docs/screenshots/agent-editor.png" alt="The settings of an agent called reviewer: its face, model, permissions, skills and instructions" /></td>
     <td width="50%"><img src="docs/screenshots/workflows.png" alt="Editor of the automation Prepare a release: a review, a condition with an approval, release notes and a notification" /></td>
   </tr>
   <tr>
@@ -270,7 +271,7 @@ the system and keep the computer awake while agents work.
     <td align="center"><sub>Editor with the find box</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Monitor panel listing the processes of every cell with CPU and memory" /></td>
+    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Monitor panel listing every cell with its CPU and memory" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>Monitor: processes of every cell</sub></td>

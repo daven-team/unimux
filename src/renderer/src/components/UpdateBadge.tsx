@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { compareVersions } from '../../../shared/changelog';
 import type { UpdateState } from '../../../shared/types';
@@ -21,6 +21,19 @@ export function requestUpdateCheck(): Promise<void> {
   return window.mc.checkUpdates().catch((error) => {
     window.dispatchEvent(new CustomEvent('update:renderer-error', { detail: String(error) }));
   });
+}
+
+const LOOK = 'update:look';
+/** The app menu asks for a look: the bar at the bottom, which has the version, makes it and answers. */
+export const askUpdateLook = (): void => { window.dispatchEvent(new Event(LOOK)); };
+export function useUpdateAsked(look: () => void): void {
+  const latest = useRef(look);
+  latest.current = look;
+  useEffect(() => {
+    const onAsked = (): void => latest.current();
+    window.addEventListener(LOOK, onAsked);
+    return () => window.removeEventListener(LOOK, onAsked);
+  }, []);
 }
 
 /** Live updater state plus the running version; shared by every place that shows update status. */

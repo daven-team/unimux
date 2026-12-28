@@ -60,4 +60,5 @@
   --ease-standard: cubic-bezier(.2, .8, .2, 1);
   --dur-spin: 1s;
   --dur-shimmer: 1.6s;
+  --dur-dots: 2s;
 }

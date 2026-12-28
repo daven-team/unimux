@@ -301,6 +301,43 @@ async fn auth_required_marks_the_thread_signed_out() {
     );
 }
 
+/// Without an account OpenCode offers its free models only: they need no sign-in, any other one does.
+#[tokio::test]
+async fn a_paid_model_asks_for_the_account_and_a_free_one_never() {
+    const SIGN_IN: &str = "Zaloguj się do {provider}, aby kontynuować.";
+    for (model, asks) in [("opencode/claude-opus-5-6", true), ("opencode/gone-free", false)] {
+        let h = Harness::acp("opencode", "stream-text").await;
+        let t = h.thread_with(None, Some(model)).await;
+        let _ = h.svc.send(&t, input("x"), SendMode::Queue).await;
+        let events = h.until(&t, "why nothing starts", |e| matches!(e, ThreadEvent::Notice { .. })).await;
+        let has_asked = events.iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == SIGN_IN));
+        assert_eq!(has_asked, asks, "{model}: {events:?}");
+    }
+    let h = Harness::acp("opencode", "stream-text").await;
+    let t = h.thread_with(None, Some("opencode/flint-v1.1-free")).await;
+    h.say(&t, "x").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+/// Another model is what helps then, not a sign-in.
+#[tokio::test]
+async fn a_free_model_that_is_refused_or_used_up_offers_another_one() {
+    for (error, kind) in [
+        (r#"{"code":-32000,"message":"Authentication required","data":{}}"#, FailKind::Provider),
+        (
+            r#"{"code":-32603,"message":"Internal error: Free usage limit reached.","data":{"service":"session","errorName":"provider.free-limit"}}"#,
+            FailKind::Limit,
+        ),
+    ] {
+        let h = scripted(&format!(r#"{{"phase":"turn","n":"*","steps":[{{"end":{{"error":{error}}}}}]}}"#));
+        let t = h.thread().await;
+        h.say(&t, "x").await;
+        let ev = h.until_turn_end(&t).await;
+        let TurnStatus::Failed { kind: found, model_refused, .. } = status(&ev) else { panic!("{ev:?}") };
+        assert_eq!((*found, *model_refused), (kind, true));
+    }
+}
+
 #[tokio::test]
 async fn permission_level_and_model_are_set_on_the_session() {
     let h = Harness::acp("kimi", "stream-text").await;

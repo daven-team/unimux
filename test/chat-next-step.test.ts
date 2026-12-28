@@ -206,9 +206,9 @@ const push = (...all: ThreadEvent[]) => act(async () => {
   for (const f of frames.splice(0)) f();
 });
 /** The rows of a thread whose log has these events. */
-async function show(provider: string, make: (e: ReturnType<typeof events>) => (ThreadEvent | ThreadEvent[])[]) {
+async function show(provider: string, make: (e: ReturnType<typeof events>) => (ThreadEvent | ThreadEvent[])[], thread: Partial<ChatThread> = {}) {
   t = `n${++count}`;
-  await act(async () => listeners['chat:threads']({ upserts: [{ id: t, provider, agentRef: `builtin:${provider}`, projectId: 'p', cwd: 'C:\\p', status: 'idle', title: '', updatedAt: 1 } as Partial<ChatThread>], removed: [] }));
+  await act(async () => listeners['chat:threads']({ upserts: [{ id: t, provider, agentRef: `builtin:${provider}`, projectId: 'p', cwd: 'C:\\p', status: 'idle', title: '', updatedAt: 1, ...thread } as Partial<ChatThread>], removed: [] }));
   const log = make(events(t)).flat().map((event, i) => ({ seq: i, at: 1, event }));
   const page: ThreadPage = { threadId: t, events: log, cursor: null, hasOlder: false, wireSeq: seq } as ThreadPage;
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page });
@@ -274,6 +274,11 @@ describe('a turn that failed', () => {
     useModelPickerCall.setState({ key: null });
   });
 
+  it('a limit of the free models alone leads to another model too', async () => {
+    await show('opencode', (e) => [e.begin(1), e.end(1, Object.assign(failed('limit'), { modelRefused: true }))]);
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Choose another model', 'Try again', 'Details']);
+  });
+
   it('only the last one has a button', async () => {
     await show('claude', (e) => [e.begin(1), e.end(1, failed('auth')), e.begin(2), e.did(2), e.end(2, failed('process-exited'))]);
     expect([q(`chat-next-${t}:1`), q('chat-sign-in')]).toEqual([null, null]);
@@ -327,6 +332,25 @@ describe('a sign-in that is needed', () => {
     await know('codex', { signedIn: true });
     await hear('auth:state', { status: 'success' });
     expect(goOn.mock.calls).toEqual([[t, `${t}:1`, input]]);
+  });
+
+  it('is only for the paid model where the provider works without an account, and a free one helps as well', async () => {
+    const refused: ThreadEvent = { ...asks, params: { provider: 'OpenCode' } } as ThreadEvent;
+    const { useModelPickerCall } = await import(/* @vite-ignore */ `${src}models/ModelPicker`);
+    const words = 'This model needs an account with OpenCode. The free ones work without it.';
+    const alerted = () => document.querySelector('[role="alert"]')!.textContent;
+    const labels = () => [...mounted!.container.querySelectorAll('button')].map((el) => el.textContent);
+    await show('opencode', () => [queueOf('fix it'), refused], { model: 'opencode/claude-opus-5-6' });
+    expect([alerted(), labels()]).toEqual([words, ['Sign in', 'Choose another model']]);
+    await click(q('chat-free-model'));
+    expect(useModelPickerCall.getState().key).toBe(t);
+    useModelPickerCall.setState({ key: null });
+    // Once a free one is chosen the message only has to go out.
+    await act(async () => listeners['chat:threads']({ upserts: [{ ...threadIndex.getThread(t), model: 'opencode/big-pickle' }], removed: [] }));
+    expect([alerted(), labels()]).toEqual(['OpenCode asked for a sign-in.', ['Try again', 'Sign in']]);
+    await mounted!.unmount();
+    await show('opencode', (e) => [e.begin(1), e.end(1, failed('auth'))], { model: 'opencode/claude-opus-5-6' });
+    expect(buttonsOf(`chat-error-${t}:1`)).toEqual(['Sign in', 'Choose another model', 'Details']);
   });
 
   it('sends the message after a key that was saved too', async () => {

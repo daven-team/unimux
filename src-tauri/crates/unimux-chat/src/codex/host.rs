@@ -185,6 +185,10 @@ impl CodexHost {
         ChatError::new(ChatErrorCode::ProcessExited, message)
     }
 
+    pub(super) fn pid(&self) -> u32 {
+        self.child.lock().pid()
+    }
+
     /// The bytes of its pipe buffers.
     pub(super) fn buffered_bytes(&self) -> usize {
         self.peer.buffered_bytes() + self.child.lock().buffered_bytes()

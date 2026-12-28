@@ -8,7 +8,9 @@ const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
 export const TEAM_SHOWN = `(() => {
   const panel = ${q(tid('team-panel'))};
   if (panel && !panel.closest('[inert]')) return true;
-  (${q(tid('right-tab-team'))} ?? ${q(tid('titlebar-right-panel'))})?.click();
+  const tab = ${q(tid('right-tab-team'))};
+  // In Agent mode a press on the icon of the open tab closes the panel.
+  if (tab?.getAttribute('aria-selected') !== 'true') (tab ?? ${q(tid('titlebar-right-panel'))})?.click();
   return false;
 })()`;
 

@@ -31,6 +31,7 @@ export function uiDescriptor(p) {
     idleMs: p.tui?.idleMs ?? null,
     docsUrl: p.docsUrl,
     copiesSkills: p.skillFolders.some((folder) => !folder.endsWith('.claude/skills')),
+    freeModels: p.agent?.freeModels ?? [],
   };
 }
 
@@ -74,6 +75,8 @@ export function providersTs(registry) {
     "  defaultEnabled: boolean; updatesByDefault: 'cli' | 'unimux'; idleMs: number | null; docsUrl: string;",
     '  /** It does not read every Claude folder with skills, so unimux writes copies for it. */',
     '  copiesSkills: boolean;',
+    '  /** The models that cost nothing and need no account; `*` stands for any text. */',
+    '  freeModels: readonly string[];',
     '}',
     '',
     `export const BUILTIN_PROVIDER_IDS: readonly BuiltinProviderId[] = [${ids.map(q).join(', ')}];`,

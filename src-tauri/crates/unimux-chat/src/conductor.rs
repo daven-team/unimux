@@ -120,6 +120,8 @@ pub fn route_message(text: &str, channel: &ConductorChannel, names: &BTreeMap<St
         }
     }
     match (all, to.is_empty()) {
+        // The lead may be alone.
+        (true, _) if channel.member_agent_refs.is_empty() => RouteDecision::Lead,
         (true, _) => RouteDecision::All,
         (false, true) => RouteDecision::Lead,
         (false, false) => RouteDecision::Members(to),
@@ -284,8 +286,8 @@ pub fn cut_text(text: &str, chars: usize, bytes: usize) -> String {
 }
 
 /// A channel from the window or the file: numbers floored and clamped (1-8, default 2; 1-16, default 8), at most 12 members,
-/// each once and never the lead. `None` without an id, a name, a project, a lead or a member. The same rules as
-/// `normalizeConductorChannel` in `src/shared/conductor.ts`.
+/// each once and never the lead, which may be alone. `None` without an id, a name, a project, a lead or a list of
+/// members. The same rules as `normalizeConductorChannel` in `src/shared/conductor.ts`.
 pub fn normalize_channel(v: &Value) -> Option<ConductorChannel> {
     let text = |key: &str| Some(v.get(key)?.as_str()?.trim()).filter(|s| !s.is_empty()).map(str::to_string);
     let lead_agent_ref = text("leadAgentRef")?;
@@ -295,9 +297,6 @@ pub fn normalize_channel(v: &Value) -> Option<ConductorChannel> {
         if !taken && members.len() < MAX_MEMBERS {
             members.push(member.to_string());
         }
-    }
-    if members.is_empty() {
-        return None;
     }
     Some(ConductorChannel {
         id: text("id")?,
@@ -353,7 +352,7 @@ impl ChannelStore {
     /// Adds the channel or replaces the one with its id; answers it as saved ([`normalize_channel`]). Blocks on the disk.
     pub fn save(&self, channel: ConductorChannel) -> Result<ConductorChannel, ChatError> {
         let channel = normalize_channel(&json!(channel))
-            .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "a channel needs a name, a project, a lead and a member"))?;
+            .ok_or_else(|| ChatError::new(ChatErrorCode::Refused, "a channel needs a name, a project and a lead"))?;
         self.change(|channels| match channels.iter_mut().find(|c| c.id == channel.id) {
             Some(saved) => *saved = channel.clone(),
             None => channels.push(channel.clone()),
@@ -670,6 +669,12 @@ mod tests {
             without[key] = json!("");
             assert_eq!(normalize_channel(&without), None, "{key}");
         }
+        // The lead may be alone in its group.
+        let mut alone = full.clone();
+        alone["memberAgentRefs"] = json!([]);
+        let alone = normalize_channel(&alone).unwrap();
+        assert!(alone.member_agent_refs.is_empty());
+        assert_eq!(route("@all status?", &alone), RouteDecision::Lead);
         let mut crowd = full;
         crowd["memberAgentRefs"] = (0..20).map(|n| json!(format!("user:m{n}"))).collect();
         assert_eq!(normalize_channel(&crowd).unwrap().member_agent_refs.len(), 12);

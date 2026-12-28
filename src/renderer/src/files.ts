@@ -170,7 +170,7 @@ export function activateFile(id: string): void {
   useFileStore.setState({ activeFileId: id });
   void checkFileOnDisk(id);
 }
-export function showTerminalTabs(): void { setUi({ settingsActive: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
+export function showTerminalTabs(): void { setUi({ settingsActive: false, isServerGridFront: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
 /**
  * Puts the tab `id` in the strip (see shared/previewTabs.ts): an open tab stays (a 'keep' open keeps it); a new one takes the
  * preview tab's place in the strip or opens right after the tab in front (mergeWorkspaceOrder). True when the tab was created

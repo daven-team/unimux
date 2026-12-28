@@ -3,13 +3,14 @@
 // calls) and the official MCP SDK client with the token of that cell; the window stays off screen. It checks, in order, that:
 //   1. the code of the Dashboard is not loaded before the page is opened;
 //   2. `dashboard add` puts a card on the page, next to the saved ones;
-//   3. `setRefresh` shows the command, the program behind it and the script itself, and answers when the user allows them;
-//   4. the script then writes its value on the card;
-//   5. a changed script does not run: the card needs a new consent, the question says what changed, and Deny keeps the value;
-//   6. the scripts in "..." of the page list it, and the pause of every script there stops an allowed one;
-//   7. a card the user removes is gone for its agent too;
-//   8. a Markdown page an agent makes gets a tab: its chart is drawn, its remote picture is only named and its link asks first;
-//   9. nothing is new in the real profile.
+//   3. the grip in its corner resizes it (one stored change), Escape gives the old size back and an arrow key does it too;
+//   4. `setRefresh` shows the command, the program behind it and the script itself, and answers when the user allows them;
+//   5. the script then writes its value on the card;
+//   6. a changed script does not run: the card needs a new consent, the question says what changed, and Deny keeps the value;
+//   7. the scripts in "..." of the page list it, and the pause of every script there stops an allowed one;
+//   8. a card the user removes is gone for its agent too;
+//   9. a Markdown page an agent makes gets a tab: its chart is drawn, its remote picture is only named and its link asks first;
+//  10. nothing is new in the real profile.
 //
 //   npm run build:check && node scripts/verify-dashboard.mjs        (--keep leaves the scratch folder for inspection)
 import assert from 'node:assert/strict';
@@ -117,6 +118,35 @@ async function connectMcp() {
   await client.connect(new StreamableHTTPClientTransport(new URL(info.url), { requestInit: { headers: { Authorization } } }));
 }
 
+/** The mouse at a point of the window: a real one over DevTools, on a Mac the events of one. */
+async function mouse(type, { x, y }) {
+  const buttons = type === 'up' ? 0 : 1;
+  if (page.send) {
+    const name = { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type];
+    await page.send('Input.dispatchMouseEvent', { type: name, x, y, button: 'left', buttons, clickCount: type === 'move' ? 0 : 1 });
+  } else {
+    await ev(`(document.elementFromPoint(${x}, ${y}) ?? document.body).dispatchEvent(new PointerEvent(${js(`pointer${type}`)}, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, clientX: ${x}, clientY: ${y}, buttons: ${buttons} })) || true`);
+  }
+}
+
+/** Drags the grip of a card down by `rows` rows of the grid (136 px and a gap of 16) and holds it; answers where it is. */
+async function dragGrip(cardId, rows) {
+  const grip = element(`dashboard-grip-${cardId}`);
+  await ev(`(${grip}.scrollIntoView({ block: 'center' }), true)`);
+  await sleep(200);
+  const from = await ev(`(() => { const b = ${grip}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+  if (page.send) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+  await mouse('down', from);
+  const at = { ...from };
+  for (let i = 1; i <= 8; i++) {
+    at.y = from.y + (rows * 152 * i) / 8;
+    await mouse('move', at);
+    await sleep(30);
+  }
+  await sleep(400);
+  return at;
+}
+
 const questionShown = `!!${element('consent-dialog')} && !!${element('consent-file-text')}`;
 /** The open question: its heading, its whole text and the script it shows. */
 const question = async () => ({
@@ -164,6 +194,29 @@ async function run() {
   for (const id of saved) if (!(await present(`dashboard-card-${id}`))) missing.push(id);
   assert.deepEqual(missing, [], 'saved cards that are not shown');
   ok(`a card an agent adds shows its value, next to ${saved.length} saved cards`);
+
+  const rowsShown = () => ev(`${element(card)}.closest('[data-card]').style.gridRow`);
+  const revision = () => ev('window.mc.dashboard.get().then((d) => d.revision)');
+  // At the end of the page the drag would leave the window, which scrolls the page.
+  await ev(`window.mc.dashboard.userChange({ kind: 'move', id: ${js(cardId)}, position: 0 }).then(() => true)`);
+  await until(`document.querySelector('[data-card]').contains(${element(card)})`, 'the card at the top', 5000);
+  const before = await revision();
+  const end = await dragGrip(cardId, 1);
+  assert.match(await rowsShown(), /span 2/, 'the slot did not follow the grip');
+  assert.equal(await revision(), before, 'the drag stored a size before its end');
+  await mouse('up', end);
+  await until(`window.mc.dashboard.get().then((d) => d.revision === ${before + 1} && d.cards.find((c) => c.id === ${js(cardId)}).size === 'tall')`, 'one stored change', 5000);
+  await until(`!${element(card)}.closest('[data-card]').dataset.held`, 'the card settled', 5000);
+  const held = await dragGrip(cardId, 1);
+  assert.match(await rowsShown(), /span 3/, 'the slot did not follow the grip again');
+  await ev("(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true)");
+  await mouse('up', held);
+  await until(`!${element(card)}.closest('[data-card]').dataset.held`, 'the card back', 5000);
+  assert.match(await rowsShown(), /span 2/, 'Escape kept the size of the drag');
+  assert.equal(await revision(), before + 1, 'a drag given up was stored');
+  await ev(`(${element(`dashboard-grip-${cardId}`)}.focus(), ${element(`dashboard-grip-${cardId}`)}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })), true)`);
+  await until(`window.mc.dashboard.get().then((d) => d.cards.find((c) => c.id === ${js(cardId)}).size === 'small')`, 'the size from the arrow key', 5000);
+  ok('the grip resizes a card with one stored change, Escape gives the size back, an arrow key resizes it too');
 
   writeFileSync(scriptFile, COUNT_3);
   const first = await askForRefresh(cardId);

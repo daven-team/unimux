@@ -1,7 +1,7 @@
-// One card of the Dashboard: its title (the handle to drag it by), a menu with what the user may do, the body and who added it.
-import { memo, useRef, useState, type DragEvent } from 'react';
-import { CARD_SIZES, type Card as DashboardCard, type CardSize } from '../../../shared/dashboard';
-import { formatAgo, type MessageKey } from '../../../shared/i18n';
+// One card of the Dashboard: its head (the handle to drag it by), the grip that resizes it, a menu with what the user may do, the body and who added it.
+import { memo, useRef, useState } from 'react';
+import { cardSpan, type Card as DashboardCard } from '../../../shared/dashboard';
+import { formatAgo } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
@@ -11,16 +11,13 @@ import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
 import type { MenuItem } from '../ui/types';
 import { AskAgentPopover } from './AskAgentPopover';
 import { CardBodyView } from './cardBodies';
 import { refreshNow, userChange } from './dashboardStore';
 import { ProjectName } from './ProjectName';
 import { failReason } from './scriptText';
-
-const SIZE_LABEL: Readonly<Record<CardSize, MessageKey>> = {
-  small: 'Mała', wide: 'Szeroka', tall: 'Wysoka', large: 'Duża', full: 'Pełna szerokość', fullTall: 'Pełny ekran',
-};
 
 export interface CardViewProps {
   card: DashboardCard;
@@ -30,24 +27,19 @@ export interface CardViewProps {
   ownerProvider?: ProviderId | null;
   /** The project of the card, when the dashboard has more than one. */
   projectName?: string;
-  /** Shown without the menu and without dragging. */
+  /** Shown without the menu, the grip and dragging. */
   readOnly: boolean;
+  /** The size shown while the user changes it; otherwise the one of the card. */
+  cols?: number;
+  rows?: number;
   /** The last card of the dashboard (it cannot move later). */
   last?: boolean;
   /** The time the ages are counted from. */
   now?: number;
 }
 
-/** The title starts the drag; the grid (DashboardView) follows it. */
-function dragWholeCard(e: DragEvent<HTMLElement>): void {
-  const card = e.currentTarget.closest('.dash-card');
-  if (!card) return;
-  const box = card.getBoundingClientRect();
-  e.dataTransfer.setDragImage(card, e.clientX - box.left, e.clientY - box.top);
-}
-
 /** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
-function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last'>) {
+function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last' | 'cols' | 'rows'>) {
   const { tr, language } = useI18n();
   const allPaused = usePaused();
   const { refresh, lastRefresh } = card;
@@ -93,7 +85,7 @@ function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now 
   );
 }
 
-export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, projectName, readOnly, last = false, now }: CardViewProps) {
+export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider, projectName, readOnly, last = false, now, cols = cardSpan(card).cols, rows = cardSpan(card).rows }: CardViewProps) {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const { id, position } = card;
@@ -121,13 +113,6 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
     { id: 'ask', label: tr('Poproś agenta o zmianę'), icon: 'chat', testId: 'dashboard-card-ask', onSelect: () => setAskFrom(box.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null) },
     { separator: true },
     ...refreshItems,
-    {
-      id: 'size', label: tr('Rozmiar'), icon: 'maximize', testId: 'dashboard-card-size',
-      submenu: CARD_SIZES.map((size) => ({
-        id: size, label: tr(SIZE_LABEL[size]), checked: size === card.size, testId: `dashboard-card-size-${size}`,
-        onSelect: () => { if (size !== card.size) void userChange({ kind: 'resize', id, size }); },
-      })),
-    },
     { id: 'earlier', label: tr('Przesuń wcześniej'), icon: 'move-up', disabled: position === 0, testId: 'dashboard-card-earlier', onSelect: () => { void userChange({ kind: 'move', id, position: position - 1 }); } },
     { id: 'later', label: tr('Przesuń dalej'), icon: 'move-down', disabled: last, testId: 'dashboard-card-later', onSelect: () => { void userChange({ kind: 'move', id, position: position + 1 }); } },
     { separator: true },
@@ -137,16 +122,18 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
   return (
     <Card
       ref={box}
-      className="dash-card"
+      className={readOnly ? 'dash-card' : 'dash-card is-movable'}
       testId={`dashboard-card-${id}`}
       role="group"
       aria-label={card.title}
       menu={menu}
       actions={fromScript && card.body.kind === 'text' ? <Chip icon="terminal" className="dash-script" title={tr('Treść z wyniku skryptu: zwykły tekst, linki nie działają')}>{tr('ze skryptu')}</Chip> : undefined}
-      title={<div className={readOnly ? 'dash-card-title' : 'dash-card-title is-handle'} title={projectName ? `${card.title}\n${projectName}` : card.title} draggable={readOnly ? undefined : true} onDragStart={readOnly ? undefined : dragWholeCard}>{card.title}</div>}
+      title={<div className="dash-card-title" title={projectName ? `${card.title}\n${projectName}` : card.title}>{card.title}</div>}
     >
-      <div className="dash-card-content"><CardBodyView body={card.body} plain={fromScript} size={card.size} label={card.title} /></div>
+      <div className="dash-card-content"><CardBodyView body={card.body} plain={fromScript} cols={cols} rows={rows} label={card.title} /></div>
       <CardFoot card={card} ownerLabel={ownerLabel} ownerProvider={ownerProvider} projectName={projectName} readOnly={readOnly} now={now} />
+      {/* The grid (useCardDrag) follows the pointer and the arrow keys on it. */}
+      {readOnly ? null : <IconButton icon="resize-corner" size="sm" className="dash-grip" label={tr('Zmień rozmiar: przeciągnij albo użyj strzałek')} testId={`dashboard-grip-${id}`} />}
       {askFrom ? <AskAgentPopover item={card} anchor={askFrom} onClose={() => setAskFrom(null)} /> : null}
     </Card>
   );

@@ -4,6 +4,7 @@ import { namesList } from '../../../shared/agentWork';
 import type { ChatThread } from '../../../shared/chat';
 import type { Project } from '../../../shared/types';
 import { agentStatus, BUILTIN, type AgentSummary } from '../agent/agentDirectory';
+import { forgetInGroups } from '../agent/agentGroups';
 import { archiveThreads, leaveDraft, useAgentUi } from '../agent/agentUi';
 import { contentOf, draftKey, isEmptyContent } from '../agent/composerContent';
 import { forgetComposer } from '../agent/composerDrafts';
@@ -148,6 +149,7 @@ export const removeAgent = (agentRef: string, confirm: Confirm): Promise<boolean
   dropBegun(agentRef, begun);
   forgetTyped(agentRef);
   forgetChoice(agentRef);
+  forgetInGroups(agentRef);
   // A session may take its time to stop, and nobody has to wait for that.
   void archiveChats(agentRef);
   return true;
@@ -168,6 +170,7 @@ export const removeFromList = ({ agentRef, name }: Pick<AgentSummary, 'agentRef'
   })) return false;
   dropBegun(agentRef, begun);
   forgetTyped(agentRef);
+  forgetInGroups(agentRef);
   const isAll = await archiveChats(agentRef);
   if (isAll) toast(tr('Czaty z agentem {name} są w archiwum.', { name }));
   return isAll;

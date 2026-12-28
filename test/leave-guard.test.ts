@@ -95,11 +95,12 @@ describe('a value with a typed text', () => {
     await answer(null);
   });
 
-  it('closes alone with the X, and the Library under it stays open', async () => {
+  it('closes alone with the way back, and the Library under it stays open', async () => {
     await run(() => right.openRight('library'));
     await open('a');
     expect([detail(), store.getS().libraryOpen]).toEqual(['note', true]);
-    await run(() => get('right-panel-close')!.click());
+    expect(get('right-panel-close'), 'one button for one thing').toBeNull();
+    await run(() => get('right-panel-back')!.click());
     expect([detail(), right.frameNow().view.tab, store.getS().libraryOpen]).toEqual([null, 'library', true]);
     // Put away, it is not open at the next start, but the button brings it back; a value opened instead comes alone.
     await run(() => right.toggleRightPanel());

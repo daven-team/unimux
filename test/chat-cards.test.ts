@@ -99,6 +99,8 @@ describe('chat cards', () => {
     const [directory, ui, index] = [await import(/* @vite-ignore */ `${src}agent/agentDirectory`), await import(/* @vite-ignore */ `${src}agent/agentUi`), await import(/* @vite-ignore */ `${src}agent/threadIndex`)];
     directory.setCatalogAgents([{ agentRef: 'unimux:tester', name: 'Tester', provider: 'claude', color: '#a9a4f0', face: 'owl', builtin: false, ready: true }]);
     index.noteThread({ id: 'maker', agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'x', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false });
+    const { useStore } = await import(/* @vite-ignore */ `${src}store`);
+    useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#fff', tabs: [], activeTabId: null }] } }));
     const made = item({ kind: 'toolCall', server: 'unimux', name: 'agents', inputSummary: '{"action":"create"}', resultSummary: '{"created":true,"agentRef":"unimux:tester"}', isError: false });
     mounted = await mount(React.createElement(cards.ChatRowViewForTest, { row: { key: 'made:m', kind: 'madeAgent', entryIds: ['m'], version: 1 }, entries: { m: made }, cwd: 'C:/p', threadId: 'maker' }));
     expect([q('chat-made-agent').textContent, q('chat-made-agent').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')]).toEqual(['TesterOpen', 'owl']);

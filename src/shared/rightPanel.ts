@@ -1,8 +1,9 @@
 // The one panel on the right (1.3.0): "about this thing, or to put into this". Which tabs the work in front has, which of them
-// and which detail show, and which side the Files and Git tools live on. Pure; the state is kept by shell/rightPanelStore.ts.
+// and which detail show, and which side the tools live on: on the left stands who the user talks to, on the right what they work
+// with, so in Agent mode every tool is a tab here. Pure; the state is kept by shell/rightPanelStore.ts.
 import type { AppMode } from './appMode';
 
-export type RightTab = 'agent' | 'files' | 'git' | 'history' | 'library' | 'team';
+export type RightTab = 'agent' | HomeTool | 'history' | 'library' | 'team';
 export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts';
 /** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
 export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
@@ -29,29 +30,22 @@ export interface RightWork {
   library: boolean;
 }
 
-const CHAT_TABS: readonly RightTab[] = ['agent', 'files', 'git'];
+/** The tools of the project and of the computer. */
+export type HomeTool = 'files' | 'git' | 'db' | 'ssh' | 'monitor';
+export const HOME_TOOLS: readonly HomeTool[] = ['files', 'git', 'db', 'ssh', 'monitor'];
+export const isHomeTool = (id: string): id is HomeTool => (HOME_TOOLS as readonly string[]).includes(id);
 
 /**
- * The tabs of the work in front, in their order; the first is what the panel opens with. An SQL editor over a chat has its own
- * tabs, and of those of the chat only the one that is open (`chosen`): all of them do not fit in one row.
+ * The tabs of the work in front, in their order; the first is what the panel opens with. In Agent mode they are the strip at the
+ * right edge, where a tool keeps its place: what only some work has stands at the ends.
  */
-export function tabsFor({ mode, chat, sql, team, library }: RightWork, chosen: RightTab | null = null): RightTab[] {
-  const isChat = mode === 'agent' && chat;
-  return [
-    ...(sql ? ['history' as const] : []),
-    ...(isChat ? CHAT_TABS.filter((tab) => !sql || tab === chosen) : []),
-    ...(library ? ['library' as const] : []),
-    ...(mode === 'cli' && team ? ['team' as const] : []),
-  ];
+export function tabsFor({ mode, chat, sql, team, library }: RightWork): RightTab[] {
+  if (mode === 'agent') return [...(chat ? ['agent' as const] : []), ...HOME_TOOLS, ...(library ? ['library' as const] : []), ...(sql ? ['history' as const] : [])];
+  return [...(sql ? ['history' as const] : []), ...(library ? ['library' as const] : []), ...(team ? ['team' as const] : [])];
 }
 
-export type HomeTool = 'files' | 'git';
-export const isHomeTool = (id: string): id is HomeTool => id === 'files' || id === 'git';
-
-/** Files and Git have one home per mode: beside a chat on the right, as the list of agents stays; else in the left panel. */
-export function homeOf(tool: string, { mode, chat }: Pick<RightWork, 'mode' | 'chat'>): 'left' | 'right' {
-  return isHomeTool(tool) && mode === 'agent' && chat ? 'right' : 'left';
-}
+/** The tools have one home per mode: the right panel in Agent mode, where the agents have the left one, and the left panel in CLI. */
+export const homeOf = (tool: string, mode: AppMode): 'left' | 'right' => (isHomeTool(tool) && mode === 'agent' ? 'right' : 'left');
 
 export interface RightState {
   /** The chosen tab; a work without it shows the Library, if that was open, else nothing, and the tab is back with a work that has it. */
@@ -97,7 +91,7 @@ export interface RightView {
  */
 export function rightView(state: RightState, work: RightWork, workKey: string, page: string | null, pageRight: string | null): RightView {
   if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isOpen: true };
-  const tabs = tabsFor(work, state.tab);
+  const tabs = tabsFor(work);
   const tab = state.tab !== null && tabs.includes(state.tab) ? state.tab : state.library && tabs.includes('library') ? 'library' : null;
   const detail = state.details[workKey] ?? state.details[ANY_WORK] ?? null;
   return { tabs, tab, detail, isOpen: page === null && !state.isHidden && (tab !== null || detail !== null) };

@@ -83,7 +83,7 @@ beforeEach(async () => {
     },
   }));
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null });
-  right.useRightPanel.setState({ tab: null, chatTab: null, last: 'left', details: {} });
+  right.useRightPanel.setState({ tab: null, agentTab: null, last: 'left', details: {} });
   mounted = await mount(h('div', null, h('div', { inert: undefined, 'data-under-panel': '' }, h(AgentMain)), h(RightPanel)));
   await run(() => ui.openThread('a'));
   await nextFrame();

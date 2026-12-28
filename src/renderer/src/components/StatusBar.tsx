@@ -5,7 +5,7 @@ import { setUi } from '../store';
 import { Button } from '../ui/Button';
 import { Clip } from '../ui/Clip';
 import { cx } from '../ui/cx';
-import { isUpToDate, useChipNews, useUpdateLook, useUpdateState } from './UpdateBadge';
+import { isUpToDate, useChipNews, useUpdateAsked, useUpdateLook, useUpdateState } from './UpdateBadge';
 import './statusBar.css';
 
 interface Answer { text: string; reason?: string }
@@ -29,6 +29,7 @@ export function StatusBar() {
   const { tr } = i18n;
   const { update, currentVersion } = useUpdateState();
   const { isBusy, isAnswered, isTold, look } = useUpdateLook();
+  useUpdateAsked(() => { if (!isBusy) void look(); });
   const isOnChip = useChipNews((st) => st.news !== null);
   const [known, setKnown] = useState(update);
   // The dot keeps its colour while the app looks in the background.

@@ -529,6 +529,12 @@ pub fn app_started(ctx: &Arc<AppContext>) {
                     *pid = live;
                 }
             }
+            // And the agents of the chats.
+            if let Some(chat) = ctx.chat.get() {
+                for (pid, threads) in chat.running_processes() {
+                    cells.push((unimux_files::monitor::model::chat_id(threads.iter().map(|t| t.0.as_str())), pid));
+                }
+            }
             cells
         }));
     }

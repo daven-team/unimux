@@ -1,5 +1,6 @@
 // The tools and the pages of the rail as rows of the command palette, whether or not they are pinned; the kind names the group.
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
+import { isHomeTool } from '../../../shared/rightPanel';
 import { panelOpenable, RAIL_PAGES, visiblePanels } from '../../../shared/sidebarPanels';
 import { panelContext } from '../panelActions';
 import { SIDEBAR_PANELS } from '../panelRegistry';
@@ -25,7 +26,7 @@ export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => str
   return RAIL_PAGES.flatMap((page): PaletteEntry[] => {
     const panel = panels.find((p) => p.id === page.id);
     if (!ICONS[page.id] || !panel || !panelOpenable(panel, ctx) || (page.feature && ctx.features?.[page.feature] !== true)) return [];
-    const other = page.mode !== 'both' && page.mode !== mode ? page.mode : null;
+    const other = page.mode !== 'both' && page.mode !== mode && !isHomeTool(page.id) ? page.mode : null;
     return [{
       kind: tr(page.group === 'tools' ? 'Panel' : 'Strona'), title: tr(panel.label), icon: ICONS[page.id],
       desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,

@@ -5,7 +5,8 @@
 //   - Usage is pinned through the "..." menu (its row's pin button) and gets a tile;
 //   - Files is unpinned through its tile's context menu and its tile goes away;
 //   - the "..." menu still opens the Files panel, and the "..." tile is then marked aria-current="page";
-//   - Agent mode shows its own rail: the Agents home first and no Monitor tile;
+//   - Agent mode has only the agents and the pages on the left, and its tools as icons at the right edge: one opens the panel,
+//     and the same one closes it;
 //   - a page takes the whole width, the side panel button shows the panel beside it, and its own tile closes it;
 //   - a short window (320 px) keeps the home tile and the "..." tile on screen with fewer pinned tiles, nothing overlapping;
 //   - the pins survive a restart on the same data dir, and the saved `settings.sidePanels` is { monitor: true }
@@ -133,14 +134,19 @@ try {
   await waitFor(page, `${modeIs('agent')} && ${has('rail-tile-agents')}`, 15000, 'the Agent rail');
   const agentTiles = await tileIds();
   assert(agentTiles[0] === 'agents', `the Agents home is the first tile in Agent mode (${agentTiles.join(', ')})`);
-  assert(!agentTiles.includes('monitor'), 'no Monitor tile in Agent mode');
-  assert(!agentTiles.includes('library') && (await page.evaluate(has('titlebar-right-panel'))), 'the Library is in the right panel, which has its button in the title bar, and has no tile');
+  const TOOLS = ['files', 'git', 'db', 'ssh', 'monitor', 'library'];
+  assert(!agentTiles.some((id) => TOOLS.includes(id)), `no tool on the left in Agent mode (${agentTiles.join(', ')})`);
+  assert(await page.evaluate(`${js(TOOLS)}.every((id) => !!document.querySelector('[data-testid="tool-strip"] [data-testid="right-tab-' + id + '"]'))`), 'every tool has its icon at the right edge');
+  await click('right-tab-monitor');
+  await waitFor(page, has('monitor-panel'), 15000, 'the Monitor on the right');
+  await click('right-tab-monitor');
+  await waitFor(page, `document.querySelector(${js(tid('right-tab-monitor'))})?.getAttribute('aria-selected') === 'false'`, 5000, 'the panel closed by the same icon');
 
-  // One rule: a tool opens beside the work, a page (under the line) takes the whole width, and the panel is back with the work.
+  // One rule: a page (under the line) takes the whole width, and the panel on the left is back with the work.
   const line = await box('rail-divider');
-  const files = await box('rail-tile-files');
+  const agents = await box('rail-tile-agents');
   const dashboard = await box('rail-tile-dashboard');
-  assert(!!line && files.bottom <= line.top && line.bottom <= dashboard.top, 'a line stands between the tools and the pages');
+  assert(!!line && agents.bottom <= line.top && line.bottom <= dashboard.top, 'a line stands between the agents and the pages');
   await waitFor(page, has('side-panel-agents'), 15000, 'the Agents panel');
   const sidebar = `document.querySelector(${js(tid('sidebar'))}).getBoundingClientRect().width`;
   const brand = `document.querySelector(${js(tid('titlebar-sidebar'))}).getAttribute('aria-pressed')`;
