@@ -75,7 +75,10 @@ export async function openNewChatMenu(button: HTMLElement, confirm: Confirm): Pr
   const agents = listAgents();
   const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }));
   if (rows.length === 0) {
-    openMenuAt(button, [{ header: tr('Brak agentów') }, { id: 'providers', label: tr('Dostawcy'), icon: 'settings', testId: 'list-new-providers', onSelect: () => openSettings('providers') }]);
+    // Not known yet, or only files that cannot be used, is not the same as none.
+    const { builtin, isCatalogRead } = useDirectory.getState();
+    const header = builtin === null || !isCatalogRead ? tr('Wczytywanie…') : agents.length === 0 ? tr('Brak agentów') : tr('Nie można użyć pliku agenta');
+    openMenuAt(button, [{ header }, { id: 'providers', label: tr('Dostawcy'), icon: 'settings', testId: 'list-new-providers', onSelect: () => openSettings('providers') }]);
     return;
   }
   const groups = groupItems(confirm);

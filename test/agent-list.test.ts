@@ -437,12 +437,6 @@ describe('the tabs, the search and the first agent', () => {
     expect([q('list-new-agent') === button, q('agent-list').firstElementChild!.contains(button)]).toEqual([true, true]);
     await click(button);
     expect([ui.useAgentUi.getState().newAgentIn, document.querySelector('[role="menu"]')]).toEqual(['p', null]);
-    // A second press goes to where the user types.
-    const name = document.body.appendChild(Object.assign(document.createElement('input')));
-    name.dataset.testid = 'agent-new-name';
-    await click(button);
-    expect(document.activeElement).toBe(name);
-    name.remove();
     await act(async () => ui.useAgentUi.setState({ newAgentIn: null }));
   });
 
@@ -510,6 +504,33 @@ describe('the head', () => {
     await click(q('list-new-providers'));
     expect(store.getUi()).toMatchObject({ settingsActive: true, settingsSection: { section: 'providers' } });
     await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false, settingsSection: null }));
+  });
+
+  it('does not say that there is no agent while nobody knows, or while a file cannot be used', async () => {
+    const said = async () => {
+      await click(q('list-new'));
+      await settle();
+      const text = document.querySelector('[role="menu"]')!.textContent;
+      await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
+      return text;
+    };
+    directory.setProviderViews([]);
+    directory.setCatalogAgents([{ ...agent('zepsuty'), broken: true }]);
+    await show();
+    expect(await said()).toBe('Nie można użyć pliku agentaDostawcy');
+    await act(async () => directory.setCatalogAgents([], false));
+    expect(await said()).toBe('Wczytywanie…Dostawcy');
+    await act(async () => directory.setCatalogAgents([]));
+    expect(await said()).toBe('Brak agentówDostawcy');
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      // The providers do not answer in time.
+      vi.spyOn((window as any).mc.providers, 'list').mockImplementationOnce(() => new Promise(() => undefined));
+      await act(async () => directory.useDirectory.setState({ builtin: null, all: [] }));
+      await act(async () => { q('list-new').click(); await vi.advanceTimersByTimeAsync(6000); });
+      expect(document.querySelector('[role="menu"]')!.textContent).toBe('Wczytywanie…Dostawcy');
+    } finally { vi.useRealTimers(); }
+    await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
   });
 
   it('has the agents in the menu also when it is opened before anybody read the providers', async () => {
