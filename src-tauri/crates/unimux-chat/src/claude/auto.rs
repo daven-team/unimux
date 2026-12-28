@@ -38,7 +38,13 @@ const ASKS: &[&str] = &[
     "scoop:*",
     "brew install:*",
 ];
-const OTHER_ASKS: &[&str] = &["mcp__unimux", "Read(**/.env)", "Read(~/.ssh/**)"];
+#[rustfmt::skip]
+const OTHER_ASKS: &[&str] = &[
+    "mcp__unimux", "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.*.local)", "Read(**/.env.development)",
+    "Read(**/.env.production)", "Read(**/.env.staging)", "Read(**/.env.test)", "Read(**/*.env)", "Read(**/.dev.vars)",
+    "Read(**/.pypirc)", "Read(**/*.pem)", "Read(**/id_rsa)", "Read(**/id_ed25519)", "Read(~/.ssh/**)",
+    "Read(~/.aws/**)",
+];
 
 fn rules() -> impl Iterator<Item = String> {
     let shells = ["Bash", "PowerShell"].iter().flat_map(|shell| ASKS.iter().map(move |rule| format!("{shell}({rule})")));
@@ -62,7 +68,9 @@ pub(super) fn requests() -> [String; 2] {
 /// What is known of the mode; `None` until the CLI said it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct AutoMode {
+    /// The mode decides by itself what it asks about: `auto`, `plan` and any that is not known here.
     is_on: Option<bool>,
+    pub is_planning: bool,
     /// The user has rules or hooks of their own that ask.
     has_own_asks: Option<bool>,
 }
@@ -70,7 +78,7 @@ pub(super) struct AutoMode {
 impl AutoMode {
     /// Whether what the CLI asks about needs the user: it decides itself, the user told it to ask, or nobody knows yet.
     pub fn asks_on_purpose(self) -> bool {
-        self != AutoMode { is_on: Some(false), has_own_asks: Some(false) }
+        (self.is_on, self.has_own_asks) != (Some(false), Some(false))
     }
 
     /// Reads a line of the CLI. `true`: it answers one of [`requests`] and is for nobody else.
@@ -84,14 +92,15 @@ impl AutoMode {
         if message["type"] == "system" {
             // Also when the CLI takes the mode back later, as for an account without it.
             if let Some(mode) = message["permissionMode"].as_str() {
-                self.is_on = Some(mode == "auto");
+                self.is_on = Some(!matches!(mode, "default" | "manual" | "acceptEdits"));
+                self.is_planning = mode == "plan";
             }
             return false;
         }
         let response = &message["response"];
         let is_done = response["subtype"] == "success";
         match response["request_id"].as_str().filter(|_| message["type"] == "control_response") {
-            Some(MODE) => self.is_on = Some(is_done && response["response"]["mode"] == "auto"),
+            Some(MODE) => self.is_on = Some(self.is_planning || is_done && response["response"]["mode"] == "auto"),
             // Only this is kept of the answer: it may hold keys.
             Some(SETTINGS) => {
                 let effective = Some(&response["response"]["effective"]).filter(|settings| is_done && settings.is_object());
@@ -143,6 +152,11 @@ mod tests {
         let on = [answer(MODE, json!({ "mode": "auto" })), plain];
         assert!(!mode_after(&[on.as_slice(), &[told("default")]].concat()).asks_on_purpose());
         assert!(mode_after(&[on.as_slice(), &[told("default"), told("auto")]].concat()).asks_on_purpose());
+        // A plan the user or Claude began, whatever the account has.
+        let planning = mode_after(&[refusal(MODE), on[1].clone(), told("plan")]);
+        assert!(planning.asks_on_purpose() && planning.is_planning);
+        let worked = mode_after(&[refusal(MODE), on[1].clone(), told("plan"), told("acceptEdits")]);
+        assert!(!worked.asks_on_purpose() && !worked.is_planning);
         // A tool that prints such a line says nothing.
         let quoted = json!({ "type": "user", "permissionMode": "default", "text": told("default") }).to_string();
         assert!(mode_after(&[on.as_slice(), &[quoted]].concat()).asks_on_purpose());
@@ -177,7 +191,14 @@ mod tests {
     fn pushing_publishing_and_the_tools_of_unimux_always_ask() {
         let rules: Value = serde_json::from_str(&settings()).unwrap();
         let has = |rule: &str| rules["permissions"]["ask"].as_array().unwrap().iter().any(|r| r == rule);
-        for rule in ["Bash(git push:*)", "PowerShell(git push:*)", "Bash(npm publish:*)", "Bash(sudo:*)", "mcp__unimux"] {
+        for rule in [
+            "Bash(git push:*)",
+            "PowerShell(git push:*)",
+            "Bash(npm publish:*)",
+            "Bash(sudo:*)",
+            "mcp__unimux",
+            "Read(**/.env.local)",
+        ] {
             assert!(has(rule), "{rule}");
         }
     }

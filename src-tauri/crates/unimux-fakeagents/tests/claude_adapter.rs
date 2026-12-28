@@ -5,6 +5,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
+use serde_json::{Value, json};
 use support::{Harness, session_files};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
@@ -45,6 +46,8 @@ async fn stream_text_turn_completes() {
     assert!(matches!(ev.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
     let argv = h.argv(0);
     assert!(argv.contains(&"--session-id".to_string()));
+    // So that every command runs in the folder its card names.
+    assert!(h.fake_log().iter().any(|line| line["keepsFolder"] == true));
     let config = std::fs::read_to_string(value(&argv, "--mcp-config").unwrap()).unwrap();
     assert!(h.data_file(&format!("chat/mcp/{t}.json")).is_file());
     let token = config.split("Bearer ").nth(1).and_then(|rest| rest.split('"').next()).unwrap();
@@ -82,6 +85,39 @@ async fn at_auto_claude_decides_itself_and_still_asks_before_a_push() {
     h.until_turn_end(&t).await;
     let argv = h.argv(1);
     assert_eq!((value(&argv, "--permission-mode"), value(&argv, "--settings")), (Some("default"), None));
+}
+
+/// Every yes there is would let the edit through: the level Auto without the vendor's mode, and one to all edits.
+#[tokio::test]
+async fn while_claude_plans_an_edit_is_a_question() {
+    let mode = |mode: &str| json!({ "emit": { "type": "system", "subtype": "status", "permissionMode": mode } });
+    let edit = json!({ "toolUse": { "name": "Edit",
+        "input": { "file_path": "$cwd${sep}a.txt", "old_string": "a", "new_string": "b" } } });
+    let ask = json!({ "mcp": { "tool": "approval" }, "branch": "/behavior", "cases": {
+        "allow": [{ "toolResult": { "content": "" } }], "deny": [{ "toolResult": { "content": "no", "isError": true } }] } });
+    let turn = |n: Value, steps: Value| json!({ "phase": "turn", "n": n, "steps": steps });
+    let lines = [
+        turn(json!(1), json!([mode("default"), edit, ask, { "end": {} }])),
+        turn(json!(2), json!([mode("plan"), edit, ask, { "end": {} }])),
+        turn(json!("*"), json!([mode("acceptEdits"), edit, ask, { "end": {} }])),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("plan.jsonl");
+    std::fs::write(&file, lines.map(|line| line.to_string()).join("\n")).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    let req = h.until_approval(&t).await;
+    h.answer(&req.request_id, "allowOnce").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.svc.consents().len(), 1);
+    h.say(&t, "two").await;
+    let req = h.until_approval(&t).await;
+    assert_eq!(req.options.len(), 2, "{:?}", req.options);
+    h.answer(&req.request_id, "deny").await;
+    h.until_turn_end(&t).await;
+    h.say(&t, "three").await;
+    assert!(!h.until_turn_end(&t).await.iter().any(|e| matches!(e, ThreadEvent::Approval { .. })));
 }
 
 #[tokio::test]

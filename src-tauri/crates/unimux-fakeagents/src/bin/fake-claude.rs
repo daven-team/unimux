@@ -130,6 +130,8 @@ impl Claude {
         let turns = transcript.as_ref().and_then(|t| std::fs::read_to_string(t).ok()).map_or(0, |text| {
             text.lines().filter(|l| serde_json::from_str::<Value>(l).is_ok_and(|l| l["type"] == "user")).count() as u64
         });
+        // DOCUMENTED: a `cd` of one command does not move the next.
+        log.write(&json!({ "keepsFolder": std::env::var("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR").is_ok_and(|v| v == "1") }));
         let servers = mcp_servers(&argv)?;
         let session = Session {
             id,

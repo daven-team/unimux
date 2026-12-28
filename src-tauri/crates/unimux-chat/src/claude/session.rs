@@ -249,6 +249,9 @@ fn spawn(spec: &SessionSpec, dirs: &ChatDirs, timeout_ms: u64) -> Result<Spawned
     };
     let (program, mut extra_env) = piped_start(&spec.binary, &argv, &spec.base_env, &spec.env).ok_or_else(refused)?;
     extra_env.push(("MCP_TOOL_TIMEOUT".into(), timeout_ms.to_string().into()));
+    // A `cd` ends with its command, so each runs in the folder its card names. Documented for Bash and PowerShell in the main
+    // session (a subagent never keeps one); 2.1.358 knows the name.
+    extra_env.push(("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR".into(), "1".into()));
     let options = PipedOptions { cwd: Some(spec.cwd.clone()), extra_env, ..PipedOptions::default() };
     let child = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?;
     let command = format!("{} {}", spec.binary.display(), argv.join(" "));
@@ -531,6 +534,10 @@ impl ProviderAdapter for ClaudeAdapter {
 
     fn asks_on_purpose(&self) -> bool {
         self.process.as_ref().is_none_or(|p| p.shared.auto.lock().asks_on_purpose())
+    }
+
+    fn is_planning(&self) -> bool {
+        self.process.as_ref().is_some_and(|p| p.shared.auto.lock().is_planning)
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {
