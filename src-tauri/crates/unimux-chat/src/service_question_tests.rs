@@ -116,6 +116,34 @@ async fn a_question_nobody_answered_stays_open_and_its_late_answer_is_the_next_m
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_agent_hears_of_a_skipped_question_that_it_was_skipped_and_not_refused() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let asks = serde_json::json!({ "tool_name": "AskUserQuestion", "input": { "questions": [{ "question": "Which one?" }] } });
+    for (note, told) in [(None, crate::expired::SKIPPED), (Some("later"), "The user denied this. The user's reason: later")] {
+        let call = tokio::spawn(h.svc.approval_from_tool(&t, asks.clone()));
+        h.settle().await;
+        let skip = ApprovalDecision { option_id: "cancel".into(), note: note.map(str::to_string), ..Default::default() };
+        h.svc.respond(&h.pending_request(&t), skip).await.unwrap();
+        assert_eq!(call.await.unwrap(), serde_json::json!({ "behavior": "deny", "message": told }));
+    }
+    h.settle().await;
+    // The log has no words that the user did not say.
+    let notes: Vec<_> = h
+        .events(&t)
+        .into_iter()
+        .filter_map(|e| match e {
+            ThreadEvent::ApprovalDone { decision, .. } => Some(decision.note),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, [None, Some("later".to_string())]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_session_that_an_answer_starts_can_ask_and_stops_when_idle() {
     for is_answer in [true, false] {
         for restarted in [true, false] {
