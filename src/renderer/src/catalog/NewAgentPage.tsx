@@ -27,6 +27,7 @@ import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Chip } from '../ui/Chip';
+import { cx } from '../ui/cx';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { IconButton } from '../ui/IconButton';
@@ -197,6 +198,9 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
   // What had the focus may go, as a chip with its cross: the keys of the page go on working.
   useEffect(() => { if (isInFront && document.activeElement === document.body) page.current?.focus({ preventScroll: true }); });
 
+  // The button may stand at the lower edge of the page, with the reason out of sight under it.
+  useEffect(() => { if (failure) page.current?.querySelector('[data-testid="agent-new-failure"]')?.scrollIntoView({ block: 'nearest' }); }, [failure]);
+
   const { base } = form;
   const provider = form.model?.provider ?? usualProvider(views, settings.defaultProvider);
   const level = levelOn(agentTransportOf(provider), form.permission ?? agentModeSettingsOf(settings).defaultPermission);
@@ -234,7 +238,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           create();
         }}
       >
-        <h2 id="agent-new-title" className="sr-only">{tr('Nowy agent')}</h2>
+        <h2 id="agent-new-title" className="new-agent__title">{tr('Nowy agent')}</h2>
         <IconButton className="new-agent__close" icon="close" label={tr('Zamknij')} disabled={isMaking} testId="agent-new-close" onClick={leaveNewAgent} />
         <div className="new-agent__form">
           <div className="new-agent__look" inert={isMaking}>
@@ -260,7 +264,9 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
                 </Field>
               </div>
             )}
-            <Button type="submit" variant="primary" size="lg" className="new-agent__create" loading={isMaking} keepsFocus testId="agent-new-create">{tr('Utwórz agenta')}</Button>
+            <div className={cx('new-agent__create', isMore && 'is-under-more')}>
+              <Button type="submit" variant="primary" size="lg" loading={isMaking} keepsFocus testId="agent-new-create">{tr('Utwórz agenta')}</Button>
+            </div>
           </div>
           {/* Under the button, so that it stays where it is for the next try. */}
           {failure && <Callout tone="danger" testId="agent-new-failure">{tr(failureText(failure))}</Callout>}

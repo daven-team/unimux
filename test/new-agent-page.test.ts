@@ -132,8 +132,8 @@ describe('the page of a new agent', () => {
     await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
     expect(first().getAttribute('aria-label')).toBe('Mój kolega, Pilnuje testów');
     expect(pageStore.useNewAgent.getState().form).toMatchObject({ face: 'frog', color: FACE_COLORS[2] });
-    // The words are for a screen reader only.
-    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['sr-only']);
+    // It says what is made here, once.
+    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['new-agent__title']);
     expect(await axeViolations(mounted.container)).toEqual([]);
   });
 
@@ -424,5 +424,16 @@ describe('the page of a new agent', () => {
     await click('list-first-agent');
     await settle(() => expect(q('agent-new-name')).not.toBeNull());
     expect(q('list-first-agent')).toBeNull();
+  });
+
+  it('keeps the button that makes the agent in the form, after "more", and shows why it failed', async () => {
+    await open();
+    await click('agent-new-more-toggle');
+    expect(document.getElementById('agent-new-more')!.compareDocumentPosition(q('agent-new-create')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    refusals = ['io'];
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await click('agent-new-create');
+    await settle(() => expect(q('agent-new-failure')).not.toBeNull());
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(q('agent-new-failure'));
   });
 });

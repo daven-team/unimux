@@ -2,8 +2,9 @@
    stands beside its choices and every label beside its field, so that all of it shows without scrolling. */
 .new-agent-page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; outline: none; container: new-agent / size; }
 /* It stands where the usual page would be in the middle, however high it is now: what opens or comes later moves nothing above it. */
-.new-agent { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); box-sizing: border-box; min-height: 100%; padding: max(var(--space-8), calc(50cqh - 330px)) var(--space-7) var(--space-8); }
+.new-agent { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); box-sizing: border-box; min-height: 100%; padding: max(var(--space-8), calc(50cqh - 350px)) var(--space-7) var(--space-8); }
 .new-agent__close.ui-icon-button { position: absolute; top: var(--space-5); right: var(--space-5); }
+.new-agent__title { flex: none; margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.75; }
 .new-agent__form { display: flex; flex-direction: column; gap: var(--space-6); width: 100%; max-width: var(--form-w); }
 .new-agent__look { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); }
 .new-agent__look .face-picker { align-items: center; }
@@ -17,6 +18,10 @@
 .new-agent__foot > .ui-button--ghost { margin-left: calc(-1 * var(--space-6)); }
 .new-agent__foot > .new-agent__more { flex: 0 0 100%; min-width: 0; }
 .new-agent__foot > .new-agent__create { margin-left: auto; }
+/* However long "more" is, the button that makes the agent stays in sight at the lower edge of the page. */
+.new-agent__foot > .new-agent__create.is-under-more { position: sticky; bottom: 0; z-index: 1; display: flex; flex: 0 0 100%; justify-content: flex-end; margin: 0; padding-block: var(--space-4); background: var(--surface-page); }
+/* A field that gets the focus does not stop under it. */
+.new-agent-page:has(.is-under-more) { scroll-padding-bottom: calc(var(--control-h-lg) + 2 * var(--space-5)); }
 .new-agent__quiet { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 1.5; }
 /* Its place is there without it, two lines in every language, so that a click on a card does not move the cards. */
 .new-agent__brings { min-height: 3em; margin-top: calc(-1 * var(--space-4)); text-align: end; }
@@ -39,7 +44,9 @@
 }
 
 @container new-agent (max-height: 700px) {
-  .new-agent { gap: var(--space-3); padding-block: max(var(--space-3), calc(50cqh - 230px)) var(--space-3); }
+  .new-agent { gap: var(--space-3); padding-block: max(var(--space-3), calc(50cqh - 246px)) var(--space-3); }
+  /* On the line of the title. */
+  .new-agent__close.ui-icon-button { top: var(--space-3); }
   .new-agent__form { gap: var(--space-4); }
   .new-agent__look { flex-direction: row; justify-content: center; }
   .new-agent__look .agent-avatar--xl, .new-agent__look .agent-avatar--xl > .agent-face { width: 64px; height: 64px; }
