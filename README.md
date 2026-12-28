@@ -86,7 +86,8 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 
 Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mode keep working while you are away.
 
-- **The list**: your agents with their faces and the last thing they said. Who needs you is on top.
+- **The list** on the left: your agents with their faces and the last thing they said. Who needs you is on top.
+- **The tools** on the right: files, Git, databases, SSH, the Monitor and the Library are icons at the right edge. One click opens a tool beside the chat, another puts it away.
 - **Chat**: one line says what the agent does now, and its steps are one row you can open. When it asks for permission, you allow or deny it above the field. Write while it works: the message goes into the conversation at once, or with `Ctrl+Enter` (`Cmd+Enter` on macOS) when the agent is done. A chat can branch from an earlier answer.
 - **Pictures and files**: paste a screenshot or drop a file, and ask the agent to show you a picture or hand you a file.
 - **Model and effort**: one picker in the head of the chat. unimux remembers your choice for each agent.
