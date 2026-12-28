@@ -30,6 +30,8 @@ pub mod setup;
 pub mod shared;
 pub mod text;
 pub mod trust;
+#[cfg(test)]
+mod waits_tests;
 pub mod worktree;
 
 use std::collections::HashMap;
@@ -60,6 +62,11 @@ pub const NOT_A_WORKTREE: &str = "To nie jest worktree tego repozytorium.";
 pub const ROOT_TTL: Duration = Duration::from_millis(5000);
 /// How long a configuration scan is reused for display (G2).
 pub const SCAN_TTL: Duration = Duration::from_millis(3000);
+/// How long the worktree list of a repository answers where a read of one of them runs (a change always asks git).
+pub const WORKTREES_TTL: Duration = Duration::from_millis(3000);
+/// How long a status that already reads the files also answers those who ask now. Longer than two views that ask at once need,
+/// shorter than what lies between the two looks after an agent's turn.
+pub const STATUS_SHARE: Duration = Duration::from_millis(300);
 /// How long a push target and the remote list are reused while the local configuration file is unchanged (G3).
 pub const PUSH_TARGET_TTL: Duration = Duration::from_millis(30_000);
 /// `EXISTS_TIMEOUT_MS` of src/main/fsProbe.ts.
@@ -126,6 +133,8 @@ pub struct Git {
     push_targets: Mutex<Lru<String, Stamped<Option<shared::GitPushTarget>>>>,
     /// The remote names per root, with when they were read and the local configuration stamp (status only).
     remote_lists: Mutex<Lru<String, Stamped<Vec<String>>>>,
+    /// The folders of git's worktree list, per project folder, with when they were read (reads only).
+    worktree_lists: Mutex<Lru<String, (Vec<String>, Instant)>>,
 }
 
 /// A cached answer, when it was read and the stamp of the local configuration file it was read under.
@@ -152,6 +161,7 @@ impl Git {
             busy: clone::BusySet::default(),
             push_targets: Mutex::new(Lru::default()),
             remote_lists: Mutex::new(Lru::default()),
+            worktree_lists: Mutex::new(Lru::default()),
         }
     }
 
@@ -209,14 +219,32 @@ impl Git {
         if !path_exists(dir, EXISTS_TIMEOUT).await {
             return Err(GitFailure::new(GitErrorCode::Gone, runner::GONE));
         }
-        let out = match self.run(dir, &["rev-parse", "--show-toplevel"], &self.read_options()).await {
+        // The git directories come in the same answer: the scan that follows needs them, where it was the root that was asked.
+        let ask = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"];
+        let out = match self.run(dir, &ask, &self.read_options()).await {
             Ok(out) => out,
             Err(e) if e.code == GitErrorCode::Failed && !e.message.to_ascii_lowercase().contains("dubious ownership") => {
                 return Err(GitFailure::new(GitErrorCode::NotRepo, runner::NOT_REPO));
             }
             Err(e) => return Err(e),
         };
-        let root = text::js_trim(&out.stdout).to_string();
+        let lines: Vec<&str> = text::js_trim(&out.stdout).split('\n').map(text::js_trim).collect();
+        let root = match lines[..] {
+            [root, git_dir, common] => {
+                // Asked in another folder, git can speak of another repository than in the root (`core.worktree`), and a relative
+                // answer counts from that folder. Every command runs in the root, so `git_dirs` asks there then.
+                if paths::same_path(dir, root) {
+                    let dirs = GitDirs { git_dir: git_dir.to_string(), common_dir: paths::resolve(root, common) };
+                    self.dirs.lock().remember(root.to_string(), dirs);
+                }
+                root.to_string()
+            }
+            // A folder with a line break in its name.
+            _ => {
+                let out = self.run(dir, &["rev-parse", "--show-toplevel"], &self.read_options()).await?;
+                text::js_trim(&out.stdout).to_string()
+            }
+        };
         if root.is_empty() {
             return Err(GitFailure::new(GitErrorCode::NotRepo, runner::NOT_REPO));
         }
@@ -289,12 +317,13 @@ impl Git {
         };
 
         // The folder of the hooks as git finds it, by every configuration. Not set: git answers with an error.
-        let (local, hooks_path) = tokio::join!(
+        let (local, of_worktree, hooks_path) = tokio::join!(
             self.run(root, &["config", "--local", "--list", "-z"], &options),
+            self.run(root, &["config", "--worktree", "--list", "-z"], &options),
             self.run(root, &["config", "--type=path", "--get", "core.hooksPath"], &options),
         );
         let mut local = trust::parse_config_list(&local?.stdout);
-        if let Ok(out) = self.run(root, &["config", "--worktree", "--list", "-z"], &options).await {
+        if let Ok(out) = of_worktree {
             local.extend(trust::parse_config_list(&out.stdout));
         }
         // What the files say that the configuration takes in. They can change like the configuration itself.
@@ -474,13 +503,22 @@ impl Git {
         extra: &[String],
         prefer: Option<&str>,
     ) -> GitResult<Vec<GitWorktree>> {
+        let started = self.generation();
         let root = self.root(dir).await?;
         let options = RunOptions { allow_truncate: true, ..self.read_options() };
         let out = self.run(&root, &["worktree", "list", "--porcelain"], &options).await?;
+        let listed = shared::parse_worktrees(&out.stdout);
+        {
+            let mut lists = self.worktree_lists.lock();
+            // A change that ran meanwhile forgot the lists: this older one must not come back.
+            if self.generation() == started {
+                lists.remember(dir.to_string(), (listed.iter().map(|w| w.path.clone()).collect(), Instant::now()));
+            }
+        }
         let project = project_path.map(paths::canonical_path);
         let extras: Vec<String> = extra.iter().map(|p| paths::canonical_path(p)).collect();
         let wanted = prefer.map(paths::canonical_path);
-        Ok(shared::parse_worktrees(&out.stdout)
+        Ok(listed
             .into_iter()
             .map(|w| {
                 let real = paths::canonical_path(&w.path);
@@ -503,5 +541,28 @@ impl Git {
             Some(found) if found.allowed => Ok(found.path),
             _ => Err(GitFailure::new(GitErrorCode::Invalid, NOT_A_WORKTREE)),
         }
+    }
+
+    /// [`Self::resolve_dir`] for a request that only reads: git's list of the last [`WORKTREES_TTL`] will do where it holds the
+    /// worktree. Whether the project may use that one is decided anew, and every "no" is git's own.
+    pub async fn resolve_read_dir(&self, project_path: &str, worktree: Option<&str>, extra: &[String]) -> GitResult<String> {
+        let listed = worktree.and_then(|worktree| {
+            let lists = self.worktree_lists.lock();
+            let (folders, _) = lists.get(&project_path.to_string()).filter(|(_, at)| at.elapsed() < WORKTREES_TTL)?;
+            folders.iter().find(|folder| paths::same_path(folder, worktree)).cloned()
+        });
+        if let Some(folder) = listed {
+            let extras: Vec<String> = extra.iter().map(|p| paths::canonical_path(p)).collect();
+            if shared::worktree_allowed(&paths::canonical_path(project_path), &paths::canonical_path(&folder), &extras) {
+                return Ok(folder);
+            }
+        }
+        self.resolve_dir(project_path, worktree, extra).await
+    }
+
+    /// Forgets which worktrees there are (after a change that may add, move or remove one).
+    pub(crate) fn forget_worktree_lists(&self) {
+        self.bump_generation();
+        self.worktree_lists.lock().retain(|_, _| false);
     }
 }

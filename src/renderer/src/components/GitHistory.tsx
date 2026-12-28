@@ -4,6 +4,7 @@ import { GIT_LOG_PAGE, layoutGraph, type GitCommit, type GitCommitDetails, type 
 import type { Language } from '../../../shared/languages';
 import { rowSlots, rowWindow, type RowWindow } from '../../../shared/virtualRows';
 import { useI18n } from '../i18n';
+import { recallRepo, rememberRepo } from '../git/repoMemory';
 import { openDiffTab } from '../files';
 import { baseName, chipRefs, dirName, letterOf } from '../../../shared/gitUi';
 import { FileIcon } from './FileIcon';
@@ -18,18 +19,20 @@ const OVERSCAN = 12;
 
 /**
  * `historyKey` changes when HEAD or the branches moved (the list then starts again); `initial`: the repository has no commit yet;
- * `all`: the commits of every branch, not only of the current one.
+ * `all`: the commits of every branch, not only of the current one; `folder` names the folder in repoMemory.
  */
 interface Props {
-  projectId: string; historyKey: string; initial: boolean; opts: { worktree?: string }; nonce: number;
+  projectId: string; folder: string; historyKey: string; initial: boolean; opts: { worktree?: string }; nonce: number;
   all: boolean; collapsed?: boolean; onToggle?(): void; height?: number | null;
 }
 
 /** The History section: commits in pages of 50 (loaded while scrolling), a thin graph, a search, and the details of one commit. */
-export function GitHistory({ projectId, historyKey, initial, opts, nonce, all, collapsed = false, onToggle, height = null }: Props) {
+export function GitHistory({ projectId, folder, historyKey, initial, opts, nonce, all, collapsed = false, onToggle, height = null }: Props) {
   const { tr, language, errorText } = useI18n();
-  const [commits, setCommits] = useState<GitCommit[]>([]);
-  const [hasMore, setHasMore] = useState(false);
+  /** The first page as it was the last time, until it is read again. */
+  const [remembered, setRemembered] = useState(() => (all ? undefined : recallRepo(folder)?.log));
+  const [commits, setCommits] = useState<GitCommit[]>(remembered?.commits ?? []);
+  const [hasMore, setHasMore] = useState(remembered?.hasMore ?? false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** The text of the search field, kept while a commit's details are shown (the field itself is HistorySearch). */
@@ -51,15 +54,19 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, all, c
     window.mc.git.log(projectId, { skip: 0, count: GIT_LOG_PAGE, ...(query ? { search: query } : {}), ...(all ? { all: true } : {}), ...(worktree ? { worktree } : {}) })
       .then((r) => {
         if (mine !== sequence.current) return;
-        if (r.ok) { setCommits(r.data.commits); setHasMore(r.data.hasMore); setError(null); }
+        if (r.ok) {
+          setCommits(r.data.commits); setHasMore(r.data.hasMore); setError(null);
+          if (!query && !all) rememberRepo(folder, { log: r.data });
+        }
         else { setError(r.error); setCommits([]); setHasMore(false); }
       })
       .catch((e) => { if (mine === sequence.current) setError(String(e)); })
-      .finally(() => { if (mine === sequence.current) setLoading(false); });
-  }, [key, projectId, query, all, worktree]);
+      .finally(() => { if (mine === sequence.current) { setLoading(false); setRemembered(undefined); } });
+  }, [key, projectId, folder, query, all, worktree]);
 
   const loadMore = useCallback(() => {
-    if (loadingMore.current || !hasMore || commits.length >= MAX_LOADED) return;
+    // While the first page is read again there is nothing to add to: that answer starts the list anew.
+    if (loading || loadingMore.current || !hasMore || commits.length >= MAX_LOADED) return;
     loadingMore.current = true;
     const mine = sequence.current;
     window.mc.git.log(projectId, { skip: commits.length, count: GIT_LOG_PAGE, ...(query ? { search: query } : {}), ...(all ? { all: true } : {}), ...(worktree ? { worktree } : {}) })
@@ -70,7 +77,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, all, c
       })
       .catch((e) => setError(String(e)))
       .finally(() => { loadingMore.current = false; });
-  }, [projectId, commits.length, hasMore, query, all, worktree]);
+  }, [projectId, commits.length, hasMore, loading, query, all, worktree]);
 
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const lanes = useMemo(() => graphLanes(rows), [rows]);
@@ -137,7 +144,7 @@ export function GitHistory({ projectId, historyKey, initial, opts, nonce, all, c
             : <CommitRow key={commits[slot.index].hash} commit={commits[slot.index]} row={graph ? rows[slot.index] : undefined} lanes={lanes}
                 language={language} onSelect={setSelected} onFocusRow={setFocusedHash} />)}
         </div>
-        {loading && <p className="git-note">{tr('Wczytywanie…')}</p>}
+        {loading && !remembered && <p className="git-note">{tr('Wczytywanie…')}</p>}
         {!loading && hasMore && <Button size="sm" className="git-more" onClick={loadMore}>{tr('Wczytaj więcej')}</Button>}
       </div>
       </>}

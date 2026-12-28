@@ -655,7 +655,9 @@ impl Git {
     }
 
     async fn wt_write(&self, cwd: &str, args: &[&str]) -> Result<String, WtError> {
-        self.wt_git(cwd, args, WRITE_TIMEOUT, Vec::new()).await
+        let done = self.wt_git(cwd, args, WRITE_TIMEOUT, Vec::new()).await;
+        self.forget_worktree_lists();
+        done
     }
 
     /// `isGitRepo(path)`: `git rev-parse --is-inside-work-tree` says true.

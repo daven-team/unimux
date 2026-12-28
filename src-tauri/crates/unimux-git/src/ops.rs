@@ -27,7 +27,7 @@ use crate::shared::{
     GitProjectRelation, GitPushRequest, GitPushTarget, GitStatus, RelationKind,
 };
 use crate::text::{is_js_space, js_trim, redact_secrets, trim_git_text};
-use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, paths, trust};
+use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, STATUS_SHARE, paths, trust};
 
 pub const PARENT: &str = "To repozytorium nadrzędne wobec projektu: zapisy są wyłączone.";
 pub use crate::clone::BUSY;
@@ -110,18 +110,38 @@ struct WriteGuard<'a> {
     key: String,
     dir: String,
     root: String,
+    reach: Reach,
+}
+
+/// What a write can have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Only what the next commit takes. Where the repository lies and where it pushes stays known (the remotes and the push
+    /// target follow the configuration file anyway); its scan does not, because a clean filter may have run.
+    Index,
+    Everything,
 }
 
 impl Drop for WriteGuard<'_> {
     fn drop(&mut self) {
         self.git.busy.release(&self.key);
-        self.git.forget_root(&self.dir);
-        self.git.forget_scan(&self.root);
-        self.git.remote_lists.lock().remove(&self.root);
         self.git.bump_generation();
+        self.git.forget_scan(&self.root);
+        if self.reach == Reach::Index {
+            return;
+        }
+        self.git.forget_root(&self.dir);
+        self.git.forget_worktree_lists();
+        self.git.remote_lists.lock().remove(&self.root);
         let prefix = format!("{}\0", self.root);
         self.git.push_targets.lock().retain(|k, _| !k.starts_with(&prefix));
     }
+}
+
+/// A push target as the status reads it; `new`: it is not remembered yet, with the generation and the stamp it was read under.
+struct PushRead {
+    target: Option<GitPushTarget>,
+    new: Option<(u64, String)>,
 }
 
 impl Git {
@@ -246,7 +266,9 @@ impl Git {
 
     // ---------- reads that need trust ----------
 
-    /// `status(dir, scope)`: identical calls share one run (a window focus asks the Files tree and the Git panel at once).
+    /// `status(dir, scope)`: identical calls share one run (a window focus asks the Files tree and the Git panel at once). Who asks
+    /// while that run has been reading for longer than [`STATUS_SHARE`] gets a new one, so no answer is much older than its
+    /// request: the second look after an agent's turn (turnRefresh.ts) is there for what was written since the first.
     pub fn status(
         self: &Arc<Self>,
         dir: &str,
@@ -254,17 +276,42 @@ impl Git {
     ) -> impl Future<Output = GitResult<GitStatus>> + Send + 'static + use<> {
         let key = format!("status\0{}\0{dir}\0{}", self.generation(), scope.unwrap_or(""));
         let (me, dir, scope) = (self.clone(), dir.to_string(), scope.map(str::to_string));
-        self.shared(&key, async move { me.read_status(&dir, scope.as_deref()).await })
+        let own_key = key.clone();
+        self.shared(&key, async move { me.read_status(&dir, scope.as_deref(), &own_key).await })
     }
 
-    async fn read_status(&self, dir: &str, scope: Option<&str>) -> GitResult<GitStatus> {
+    /// `key`: the one this run is shared under.
+    async fn read_status(&self, dir: &str, scope: Option<&str>, key: &str) -> GitResult<GitStatus> {
         let root = self.root(dir).await?;
         self.require_trust(&root, false).await?;
+        let mut reading = std::pin::pin!(self.read_changes(root, scope));
+        match tokio::time::timeout(STATUS_SHARE, &mut reading).await {
+            Ok(status) => status,
+            Err(_) => {
+                self.inflight.close(key);
+                reading.await
+            }
+        }
+    }
+
+    async fn read_changes(&self, root: String, scope: Option<&str>) -> GitResult<GitStatus> {
         let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"];
-        let out = self.run(&root, &args, &self.read_truncatable()).await?;
+        // Where the branch pushes to is read beside the status, for the branch that HEAD names; the status has the last word.
+        let options = self.read_truncatable();
+        let (out, beside) = tokio::join!(self.run(&root, &args, &options), async {
+            let branch = self.branch_in_head(&root).await?;
+            Some((self.read_push_target(&root, &branch).await, branch))
+        });
+        let out = out?;
         let parsed = shared::parse_status_v2(&out.stdout, GIT_MAX_FILES);
         let push = match parsed.branch.as_deref() {
-            Some(branch) if !branch.is_empty() && !parsed.initial => self.cached_push_target(&root, branch).await,
+            Some(branch) if !branch.is_empty() && !parsed.initial => {
+                let read = match beside {
+                    Some((read, of)) if of == branch => read,
+                    _ => self.read_push_target(&root, branch).await,
+                };
+                self.remember_push_target(&root, branch, read)
+            }
             _ => None,
         };
         let parent = given(scope).is_some_and(|s| !Self::within_scope(s, &root));
@@ -299,24 +346,37 @@ impl Git {
         paths::relative_inside(scope, root).map(|prefix| GitProjectRelation { kind: RelationKind::ContainsRoot, prefix })
     }
 
+    /// The branch the HEAD file names, without git; None where it names none (detached, or refs kept in another way).
+    async fn branch_in_head(&self, root: &str) -> Option<String> {
+        let file = std::path::Path::new(&self.git_dirs(root).await.ok()?.git_dir).join("HEAD");
+        let head = tokio::task::spawn_blocking(move || std::fs::read_to_string(file)).await.ok()?.ok()?;
+        head.trim_end().strip_prefix("ref: refs/heads/").map(str::to_string)
+    }
+
     /// The push target the status shows, remembered for [`PUSH_TARGET_TTL`] while the local configuration file is unchanged.
-    async fn cached_push_target(&self, root: &str, branch: &str) -> Option<GitPushTarget> {
+    async fn read_push_target(&self, root: &str, branch: &str) -> PushRead {
         let started = self.generation();
         let stamp = self.config_stamp(root).await;
-        let key = format!("{root}\0{branch}");
-        let hit = self.push_targets.lock().get(&key).cloned();
+        let hit = self.push_targets.lock().get(&format!("{root}\0{branch}")).cloned();
         if let Some((target, at, s)) = hit
             && s == stamp
             && at.elapsed() < PUSH_TARGET_TTL
         {
-            return target;
+            return PushRead { target, new: None };
         }
-        let target = self.push_target(root, branch).await;
+        PushRead { target: self.push_target(root, branch).await, new: Some((started, stamp)) }
+    }
+
+    /// Kept only once the status has named the same branch, with a commit: before the first one git answers nothing about it.
+    fn remember_push_target(&self, root: &str, branch: &str, read: PushRead) -> Option<GitPushTarget> {
         // A write that ran meanwhile dropped the cache: this older answer must not come back into it.
-        if self.generation() == started {
-            self.push_targets.lock().remember(key, (target.clone(), Instant::now(), stamp));
+        if let Some((started, stamp)) = read.new
+            && self.generation() == started
+        {
+            let entry = (read.target.clone(), Instant::now(), stamp);
+            self.push_targets.lock().remember(format!("{root}\0{branch}"), entry);
         }
-        target
+        read.target
     }
 
     /// Changes whenever the repository's local configuration file does (a remote added or removed, a pushurl set).
@@ -502,6 +562,21 @@ impl Git {
         F: FnOnce(String) -> Fut,
         Fut: Future<Output = GitResult<T>>,
     {
+        self.mutate_within(Reach::Everything, dir, request_id, scope, work).await
+    }
+
+    async fn mutate_within<T, F, Fut>(
+        &self,
+        reach: Reach,
+        dir: &str,
+        request_id: &str,
+        scope: Option<&str>,
+        work: F,
+    ) -> GitResult<T>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: Future<Output = GitResult<T>>,
+    {
         let root = self.root(dir).await?;
         if let Some(scope) = given(scope)
             && !Self::within_scope(scope, &root)
@@ -516,7 +591,7 @@ impl Git {
         }
         // Reads that started before (or during) a write never answer a request made after it.
         self.bump_generation();
-        let _guard = WriteGuard { git: self, key, dir: dir.to_string(), root: root.clone() };
+        let _guard = WriteGuard { git: self, key, dir: dir.to_string(), root: root.clone(), reach };
         work(root).await
     }
 
@@ -706,7 +781,7 @@ impl Git {
     /// `stage(dir, req, scope)`: everything, or the chosen paths on stdin (NUL separated).
     pub async fn stage(&self, dir: &str, req: &GitPathsRequest, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().read_timeout;
-        self.mutate(dir, &req.request_id, scope, |root| async move {
+        self.mutate_within(Reach::Index, dir, &req.request_id, scope, |root| async move {
             let out = if req.all {
                 self.run(&root, &["add", "-A"], &self.write_options(timeout)).await?
             } else {
@@ -721,7 +796,7 @@ impl Git {
     /// `unstage(dir, req, scope)`: `restore --staged`, or without a first commit `rm --cached` (the files only leave the index).
     pub async fn unstage(&self, dir: &str, req: &GitPathsRequest, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().read_timeout;
-        self.mutate(dir, &req.request_id, scope, |root| async move {
+        self.mutate_within(Reach::Index, dir, &req.request_id, scope, |root| async move {
             let has_head = self.run(&root, &["rev-parse", "--verify", "--quiet", "HEAD"], &self.read_options()).await.is_ok();
             let mut args: Vec<&str> = if has_head { vec!["restore", "--staged"] } else { vec!["rm", "--cached", "-r", "-q"] };
             let out = if req.all {

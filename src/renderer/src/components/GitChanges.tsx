@@ -15,6 +15,10 @@ import './gitPanel.css';
 
 type Source = 'working' | 'staged' | 'untracked';
 
+/** `isQuiet`: no toast about what was done; `isIndexOnly`: only what the next commit takes changes, so the history and the trust stay. */
+export interface OperationOptions { isQuiet?: boolean; isIndexOnly?: boolean }
+const INDEX_ONLY: OperationOptions = { isQuiet: true, isIndexOnly: true };
+
 interface Props {
   projectId: string;
   status: GitStatus;
@@ -24,7 +28,7 @@ interface Props {
   /** Reminder that repository hooks and filters may run (a trusted repository with such configuration). */
   programsNote: string | null;
   opts: { worktree?: string };
-  run(action: string, call: () => Promise<GitResult<GitOpResult>>, quiet?: boolean): Promise<boolean>;
+  run(action: string, call: () => Promise<GitResult<GitOpResult>>, options?: OperationOptions): Promise<boolean>;
   /** `keep`: a double click keeps the diff tab; a single click opens it in the preview tab. */
   onOpen(file: GitFileChange, source: Source, keep?: boolean): void;
   onMenu(e: React.MouseEvent, file: GitFileChange, source: Source): void;
@@ -60,8 +64,8 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
   const takesAll = groups.staged.length === 0 && groups.changed.length > 0 && groups.conflict.length === 0;
   const commitLabel = takesAll ? tr('Zatwierdź wszystko') : tr('Zatwierdź zmiany');
 
-  const stage = (paths: string[], all = false) => void run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
-  const unstage = (paths: string[], all = false) => void run('Unstage', () => window.mc.git.unstage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), true);
+  const stage = (paths: string[], all = false) => void run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), INDEX_ONLY);
+  const unstage = (paths: string[], all = false) => void run('Unstage', () => window.mc.git.unstage(projectId, { requestId: newRequestId(), paths, ...(all ? { all: true } : {}), ...opts }), INDEX_ONLY);
   const pathsOf = (files: GitFileChange[]) => files.flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]));
 
   /**
@@ -70,12 +74,13 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
    * (with the usual confirmation).
    */
   const commitNow = async (andPush = false) => {
+    if (busy) return;
     const plan = commitPlan(message, groups);
     if (plan === 'conflicts') { toast(tr('Najpierw rozwiąż konflikty i dodaj rozwiązane pliki do commita.'), 'error'); return; }
     if (plan === 'nothing') { toast(tr('Brak zmian do zatwierdzenia.')); return; }
     if (plan === 'ask') { messageBox.current?.focus(); toast(tr('Wpisz opis commita.')); return; }
     if (plan === 'stage-all') {
-      if (!await run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths: [], all: true, ...opts }), true)) return;
+      if (!await run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths: [], all: true, ...opts }), INDEX_ONLY)) return;
     }
     const ok = await run('Commit', () => window.mc.git.commit(projectId, { requestId: newRequestId(), message, ...opts }));
     if (!ok) return;

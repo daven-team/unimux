@@ -147,16 +147,43 @@ describe('agent notifications', () => {
 });
 
 describe('refresh after agent turns', () => {
-  it('coalesces turn ends per project and worktree into one trailing refresh', () => {
+  it('shows a turn almost at once and looks once more when it is over for good', () => {
     const clock = fakeTimers();
     const fire = vi.fn();
-    const refresh = createTurnRefresh(fire, clock, 1500, 6000);
+    const refresh = createTurnRefresh(fire, clock);
     refresh.note({ projectId: 'p1' });
-    clock.advance(500);
+    expect(fire).not.toHaveBeenCalled();
+    clock.advance(200);
+    expect(fire).toHaveBeenCalledTimes(1);
+    clock.advance(1299);
+    expect(fire).toHaveBeenCalledTimes(1);
+    clock.advance(1);
+    expect(fire.mock.calls).toEqual([[{ projectId: 'p1' }], [{ projectId: 'p1' }]]);
+    clock.advance(10000);
+    expect([fire.mock.calls.length, clock.pending()]).toEqual([2, 0]);
+    // The next turn does not wait for anything of the one before it.
+    refresh.note({ projectId: 'p1' });
+    clock.advance(200);
+    expect(fire).toHaveBeenCalledTimes(3);
+  });
+
+  it('coalesces the turn ends after the first per project and worktree into one trailing refresh', () => {
+    const clock = fakeTimers();
+    const fire = vi.fn();
+    const refresh = createTurnRefresh(fire, clock, 1500, 6000, 200);
+    refresh.note({ projectId: 'p1' });
+    clock.advance(100);
+    refresh.note({ projectId: 'p1' });
+    clock.advance(100);
+    expect(fire.mock.calls).toEqual([[{ projectId: 'p1' }]]);
+    clock.advance(300);
     refresh.note({ projectId: 'p1' });
     refresh.note({ projectId: 'p2' });
     refresh.note({ projectId: 'p1', worktree: 'C:/wt' });
-    clock.advance(1499);
+    clock.advance(200);
+    expect(fire.mock.calls.slice(1)).toEqual([[{ projectId: 'p2' }], [{ projectId: 'p1', worktree: 'C:/wt' }]]);
+    fire.mockClear();
+    clock.advance(1299);
     expect(fire).not.toHaveBeenCalled();
     clock.advance(1);
     expect(fire.mock.calls.map((c) => c[0])).toEqual([{ projectId: 'p1' }, { projectId: 'p2' }, { projectId: 'p1', worktree: 'C:/wt' }]);
@@ -169,14 +196,14 @@ describe('refresh after agent turns', () => {
     const fire = vi.fn();
     const refresh = createTurnRefresh(fire, clock, 1500, 6000);
     for (let i = 0; i < 10; i++) { refresh.note({ projectId: 'p1' }); clock.advance(1000); }
-    // Turn ends every second: one refresh at 6 s, then the rest wait for their own trailing delay.
-    expect(fire).toHaveBeenCalledTimes(1);
+    // Turn ends every second: the first one shows at once, all of them at 6 s; the next one begins anew.
+    expect(fire).toHaveBeenCalledTimes(3);
     clock.advance(1500);
-    expect(fire).toHaveBeenCalledTimes(2);
+    expect([fire.mock.calls.length, clock.pending()]).toEqual([4, 0]);
     refresh.note({ projectId: 'p1' });
     refresh.dispose();
     clock.advance(5000);
-    expect(fire).toHaveBeenCalledTimes(2);
+    expect([fire.mock.calls.length, clock.pending()]).toEqual([4, 0]);
   });
 });
 
