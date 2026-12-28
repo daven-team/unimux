@@ -2,7 +2,7 @@
 // conversations newest first with highlighted snippets, and a read-only transcript of the selected one. Enter resumes it in a
 // new cell of its project's grid, Ctrl+Enter in the focused cell when that one is free. The index lives in a worker thread
 // of main (src/convsearch); this view only asks it.
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { markText, normalizeFolder, parseTerms, type ConvHit, type ConvQuery, type ConvSearchResult, type ConvTranscript } from '../../../shared/convSearch';
 import { CLI_NAMES } from '../../../shared/cliStatus';
 import type { MessageKey } from '../../../shared/i18n';
@@ -47,9 +47,26 @@ function Role({ role, text, cut }: Said) {
   return <span className={`conv-role ${isByUser ? 'user' : 'assistant'}`}>{isByUser ? tr('Ty') : role === 'user' ? 'unimux' : tr('Agent')}</span>;
 }
 
-function MessageText({ message: { text, cut }, terms }: { message: ConvTranscript['messages'][number]; terms: ReturnType<typeof parseTerms> }) {
+/** Kept while the search leads to another message: every answer can change that. */
+const MessageText = memo(function MessageText({ message: { text, cut }, terms }: { message: ConvTranscript['messages'][number]; terms: ReturnType<typeof parseTerms> }) {
   return <div className="conv-msg-text"><Marked text={text} marks={markText(text, terms)} />{cut ? ' …' : ''}</div>;
-}
+});
+
+/** The messages of a conversation, up to millions of characters: typing in the query and what else changes in the app leave them alone. */
+const Transcript = memo(function Transcript({ messages, terms, target }: { messages: ConvTranscript['messages']; terms: ReturnType<typeof parseTerms>; target: number | null }) {
+  const { language } = useI18n();
+  return messages.map((m, i) => (
+    <div key={i} data-testid="conv-msg" data-state={i === target ? 'target' : undefined} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
+      <div className="conv-msg-head">
+        <Role role={m.role} text={m.text} cut={m.cut} />
+        {m.ts > 0 && <span>{new Date(m.ts).toLocaleString(language)}</span>}
+      </div>
+      {isMachine(m)
+        ? <details className="conv-machine" open={i === target}><summary>{machineLine(m.text)}</summary><MessageText message={m} terms={terms} /></details>
+        : <MessageText message={m} terms={terms} />}
+    </div>
+  ));
+});
 
 const baseName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 const dayStart = (value: string) => (value ? new Date(`${value}T00:00:00`).getTime() : undefined);
@@ -139,6 +156,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   const hits = result?.hits ?? [];
   const current: ConvHit | undefined = hits[Math.min(sel, hits.length - 1)];
   const terms = useMemo(() => parseTerms(q), [q]);
+  // The letter first, its marks a moment later.
+  const marked = useDeferredValue(terms);
 
   // The transcript of the selected conversation, read when the selection rests for a moment.
   useEffect(() => {
@@ -302,17 +321,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
               <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>
                 {transcript?.file !== current.file && <Spinner label={tr('Wczytywanie…')} />}
                 {transcript?.file === current.file && !transcript.data.ok && <div className="conv-note">{tr('Nie udało się odczytać tej rozmowy.')}</div>}
-                {transcript?.file === current.file && transcript.data.messages.map((m, i) => (
-                  <div key={i} data-testid="conv-msg" data-state={i === target ? 'target' : undefined} data-msg={i} className={`conv-msg ${m.role} ${i === target ? 'target' : ''}`}>
-                    <div className="conv-msg-head">
-                      <Role role={m.role} text={m.text} cut={m.cut} />
-                      {m.ts > 0 && <span>{new Date(m.ts).toLocaleString(language)}</span>}
-                    </div>
-                    {isMachine(m)
-                      ? <details className="conv-machine" open={i === target}><summary>{machineLine(m.text)}</summary><MessageText message={m} terms={terms} /></details>
-                      : <MessageText message={m} terms={terms} />}
-                  </div>
-                ))}
+                {transcript?.file === current.file && <Transcript messages={transcript.data.messages} terms={marked} target={target} />}
                 {transcript?.file === current.file && transcript.data.capped && <div className="conv-note">{tr('Dalsza część rozmowy jest za długa, żeby ją tu pokazać.')}</div>}
               </div>
             </>
