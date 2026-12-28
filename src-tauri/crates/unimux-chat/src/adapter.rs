@@ -132,6 +132,8 @@ pub struct SessionSpec {
     /// The session to resume still has an effort the user has taken back: it gets the one its model has by itself.
     pub effort_due: bool,
     pub permission: PermissionLevel,
+    /// The user chose the level since the last session of the chat.
+    pub is_level_new: bool,
     /// The provider session id to resume.
     pub resume: Option<String>,
     /// Resume into a new provider session (branching) instead of continuing the old one.
@@ -421,6 +423,7 @@ mod tests {
             effort: None,
             effort_due: false,
             permission: PermissionLevel::Ask,
+            is_level_new: false,
             resume: None,
             fork: false,
             instructions: None,

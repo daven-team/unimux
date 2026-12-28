@@ -1260,6 +1260,24 @@ async fn a_yes_for_good_answers_what_waits_for_the_same_and_nothing_else() {
     assert_eq!(h.svc.consents().len(), 1);
 }
 
+/// What an adapter says about a level is news once for each time the user chooses it.
+#[tokio::test(start_paused = true)]
+async fn a_level_is_new_for_the_first_session_that_has_it() {
+    let h = harness(AdapterCaps { set_mode: false, ..AdapterCaps::all() });
+    let t = h.started_thread().await.id;
+    let say = async || {
+        h.factory.push_turn(vec![ScriptStep::Crash]);
+        h.svc.send(&t, input("go"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+    };
+    say().await;
+    h.svc.set_permission(&t, crate::adapter::PermissionLevel::Auto).await.unwrap();
+    say().await;
+    say().await;
+    let news: Vec<bool> = h.factory.specs().iter().map(|spec| spec.is_level_new).collect();
+    assert_eq!(news, [false, true, false]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_auto_level_lets_ordinary_work_through_and_asks_about_the_rest() {
     use crate::adapter::PermissionLevel;

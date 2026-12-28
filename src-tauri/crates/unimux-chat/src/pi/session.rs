@@ -85,6 +85,7 @@ pub(crate) async fn models_of_new(
         effort: None,
         effort_due: false,
         permission: PermissionLevel::Ask,
+        is_level_new: false,
         resume: None,
         fork: false,
         instructions: None,

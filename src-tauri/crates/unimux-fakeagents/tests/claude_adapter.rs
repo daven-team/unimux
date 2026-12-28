@@ -283,6 +283,7 @@ async fn a_fork_leaves_the_session_it_came_from_alone() {
         effort: None,
         effort_due: false,
         permission: PermissionLevel::Ask,
+        is_level_new: false,
         resume: Some(old.clone()),
         fork: true,
         instructions: None,

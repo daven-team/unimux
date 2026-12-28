@@ -2325,6 +2325,7 @@ impl Actor {
             effort: thread.effort.clone(),
             effort_due: thread.effort_due,
             permission: thread.permission,
+            is_level_new: self.shared.new_levels.lock().contains(&self.thread),
             fork: fork.is_some(),
             resume: fork.or_else(|| resume.clone()),
             instructions: Some(instructions).filter(|i| !i.trim().is_empty()),
@@ -2432,6 +2433,10 @@ impl Actor {
         self.shared.set_live_pid(&self.thread, adapter.pid());
         self.adapter = Some(adapter);
         self.images = started.caps.images;
+        // Not one that was chosen while this session started.
+        if self.shared.index.get(&self.thread).is_some_and(|t| t.permission == permission) {
+            self.shared.new_levels.lock().remove(&self.thread);
+        }
         self.session = Some(Session {
             provider_session_id: started.provider_session_id.clone(),
             asked,
