@@ -300,10 +300,10 @@ describe('resizing and moving a card by hand', () => {
     Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
     el.dispatchEvent(event);
   });
-  /** One frame takes the place, the next one sees what is under the pointer then: on a busy computer they come late. */
-  const move = async (x: number, y: number) => {
+  /** One frame takes the place, the next one sees what is under the pointer then. An act of its own for each: only its end draws. */
+  const move = async (x: number, y: number, frames = 4) => {
     await pointer(window, 'pointermove', x, y);
-    await act(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); });
+    for (let i = 0; i < frames; i++) await act(async () => { await new Promise((done) => requestAnimationFrame(done)); });
   };
 
   // jsdom has no layout: a page of 4 x 250 px (the steps are 266 and 152 px), where the cards stand in rows by their order.
@@ -403,8 +403,8 @@ describe('resizing and moving a card by hand', () => {
     try {
       await open([card('a', text), card('b', text)]);
       await pointer(grip('a'), 'pointerdown', 250, 136);
-      await move(520, 136);
-      await move(780, 136);
+      await move(520, 136, 1);
+      await move(780, 136, 1);
       expect(spanOf('a')).toEqual([2, 1]);
       await wait(200);
       expect(spanOf('a')).toEqual([3, 1]);
