@@ -14,7 +14,6 @@ import { activateFile, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
 import { getS } from '../store';
 import { leaveMainViews } from '../shell/railView';
-import { leaveSettings } from '../settings/openSettings';
 import { dropRedisDrafts, exportRedisDrafts, importRedisDrafts } from './redisDrafts';
 import { sshContext } from '../ssh';
 import { detachedId } from '../windowRole';
@@ -108,7 +107,6 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
   if (detachedId !== null) { window.mc.detach.openInMain({ kind: 'redis', connectionId, view, db: index }); return null; }
   const isOfDb = view === 'keys' || view === 'console';
   const existing = useFileStore.getState().documents.find((d) => d.redis && d.redis.connectionId === connectionId && d.redis.view === view && (!isOfDb || d.redis.db === index));
-  leaveSettings();
   leaveMainViews();
   if (existing) { activateFile(existing.id); return existing.id; }
   const ref: RedisTabRef = { kind: 'redis', view, connectionId, db: index, uid: crypto.randomUUID() };

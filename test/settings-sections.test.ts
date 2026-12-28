@@ -291,9 +291,11 @@ describe('Settings > Zaawansowane', () => {
       await act(async () => store.setUi({ settingsActive: true }));
       expect(rowOf('trustedFolders').textContent).toBe('Zaufane foldery2');
       expect(rowOf('profiles').textContent).toBe('Polecenia w komórkach');
+      await act(async () => rowOf('scripts').querySelector('button')!.click());
+      expect(store.getUi()).toMatchObject({ settingsActive: false, railView: 'dashboard' });
     } finally {
       Object.assign(mc, { chat });
-      await act(async () => store.setUi({ settingsActive: false }));
+      await act(async () => store.setUi({ settingsActive: false, railView: null }));
     }
   });
 

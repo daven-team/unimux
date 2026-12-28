@@ -170,6 +170,17 @@ describe('the history', () => {
     await press(dialog.querySelector('input')!, 'Escape');
     expect(store.getUi().modal).toBeNull();
   });
+
+  it('shows what is taken from it, also when it stands over Settings', async () => {
+    await seedProject();
+    await start();
+    await act(async () => { store.setUi({ settingsActive: true, modal: { kind: 'history', projectId: 'p' } }); });
+    await click(tid('dialog-history')!.querySelectorAll('[role="tab"]')[1]);
+    expect(store.getUi().settingsActive).toBe(true);
+    await click(tid('dialog-history')!.querySelector('[role="listitem"] button')!);
+    expect(store.getUi()).toMatchObject({ settingsActive: false, modal: null });
+    expect(store.getS().projects[0].tabs).toHaveLength(1);
+  });
 });
 
 describe('the editors', () => {

@@ -22,16 +22,9 @@ export function openSettings(section?: SettingsSectionId | OldSettingsSectionId,
 /** The X of Settings. */
 export const closeSettings = (): void => setUi({ settingsActive: false });
 
-/** How many things agents are showing right now. */
-let shownByAgents = 0;
-
-/** Something comes to the front that Settings would cover: they close for it, unless an agent shows it (`underSettings`). */
-export function leaveSettings(): void {
-  if (shownByAgents === 0) setUi({ settingsActive: false });
-}
-
-/** Runs what an agent asked for. What it opens waits under Settings: only the user closes them, maybe with something half typed in them. */
-export async function underSettings<T>(run: () => Promise<T>): Promise<T> {
-  shownByAgents++;
-  try { return await run(); } finally { shownByAgents--; }
-}
+/**
+ * The user follows something that leads elsewhere: a row of the palette, a notice, a link of Settings, a button of a dialog over
+ * them. Called there, never by what brings a chat, a file or a grid to the front: that also runs for an agent and when work ends
+ * that began earlier, and then it waits under Settings.
+ */
+export const leaveSettings = (): void => setUi({ settingsActive: false });

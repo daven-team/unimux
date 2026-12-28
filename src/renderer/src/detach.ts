@@ -13,6 +13,7 @@ import { adoptDbTab, exportDbTab, forgetMovedDbTab, openSqlTab, reopenDbTab, set
 import { activateFile, draftStorageKey, dropTab, openDiffTab, openFile, openLocalFile, openRemoteFile, retryFile, useFileStore, type FileDocument } from './files';
 import { tr } from './i18n';
 import { adoptRedisTab, exportRedisTab, markRedisTabMoved, openRedisTab, reopenRedisTab } from './redis/redisClient';
+import { leaveSettings } from './settings/openSettings';
 import { closeDetail, fileKey } from './shell/rightPanelStore';
 import { getS, setUi, toast, useStore } from './store';
 import { terminals } from './terminals/TerminalManager';
@@ -222,6 +223,7 @@ export function initDetachFollow(): void {
   void window.mc.detach.works().then((list) => { for (const { id, work } of list) setDetachedWork(id, work); }).catch(() => undefined);
   // A detached database or Redis tab opens another tab here ("Otwórz w edytorze SQL", another Redis view).
   window.mc.on('detach:openInMain', (request) => {
+    leaveSettings();
     if (request.kind === 'sql') openSqlTab(request.connectionId, request.database, request.text);
     else openRedisTab(request.connectionId, request.view, request.db);
   });

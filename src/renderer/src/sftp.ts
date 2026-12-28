@@ -9,7 +9,6 @@ import { chosenLanguage, tr } from './i18n';
 import { askChoice, askChoiceChecked, getS, getUi, toast, useStore } from './store';
 import { useForms } from './shell/formStore';
 import { leaveMainViews } from './shell/railView';
-import { leaveSettings } from './settings/openSettings';
 import { choosing, useSftpStore } from './sftpStore';
 import { liveSession, pinnedHosts } from './remoteSessions';
 import { followMoves } from './files';
@@ -275,7 +274,6 @@ export const openHostPicker = (): void => useSftpStore.setState({ pickerOpen: tr
 
 /** Brings the SFTP tab to the front; with a host it connects, optionally in `path`; `picker` opens the list of hosts. */
 export function openSftp(opts: { hostId?: string; path?: string; picker?: boolean } = {}): void {
-  leaveSettings();
   leaveMainViews();
   useSftpStore.setState((st) => ({ isOpen: true, isFront: true, isPanelCalled: false, ...(opts.hostId && choosing(st, opts.hostId)), ...((opts.hostId || opts.picker) && { serverSeq: st.serverSeq + 1 }) }));
   if (opts.hostId) void connectSftp(opts.hostId, opts.path);

@@ -2,15 +2,11 @@
 // and the left one has the agents alone, so `ui.sidebarView` is only what the left panel of CLI mode shows.
 import { homeOf, isHomeTool, type RightTab } from '../../../shared/rightPanel';
 import { getUi, setUi, useStore } from '../store';
-import { leaveSettings } from '../settings/openSettings';
 import { NO_PAGE, showSidePanel } from './railView';
 import { closeRight, frameNow, isTabShown, openRight, useFrame, useRightPanel, type FrameNow } from './rightPanelStore';
 
-/** Ends a page, and Settings over it: the work comes back, whatever it is (a form, SFTP, a file, the grid or the chat). */
-function showWork(): void {
-  leaveSettings();
-  setUi(NO_PAGE);
-}
+/** Ends a page: the work comes back, whatever it is (a form, SFTP, a file, the grid or the chat). */
+const showWork = (): void => setUi(NO_PAGE);
 
 /** Shows the tool, or the list of agents or projects, beside the work. */
 export function showTool(id: string): void {

@@ -5,6 +5,7 @@ import { changedLeftovers, LEFTOVERS } from '../../../shared/settingsLeftovers';
 import { searchText, type SettingsHit } from '../../../shared/settingsSearch';
 import { useFeatureFlags } from '../features';
 import { useI18n } from '../i18n';
+import { leaveSettings } from '../settings/openSettings';
 import { opensPage, SETTINGS_PAGES, visibleSections, type SettingsPageId, type SettingsSectionId } from '../settings/registry';
 import { SettingsSearch } from '../settings/SettingsSearch';
 import { getS, useStore } from '../store';
@@ -136,6 +137,7 @@ export function SettingsPage() {
   const openRow = (section: SettingsSectionId, rowId: string) => {
     const row = sections.find((s) => s.id === section)?.rows.find((r) => r.id === rowId);
     if (row?.open) {
+      leaveSettings();
       row.open();
       return;
     }

@@ -819,6 +819,7 @@ export function toggleMaximize(cellId?: string): void {
 export async function createProjectFolder(): Promise<string | null> {
   const name = (await askText(tr('Nazwa folderu'), tr('Nowy folder')))?.trim();
   if (!name) return null;
+  leaveSettings();
   showSidePanel();
   leaveMainViews(); // a page keeps the panel aside
   setUi({ sidebarView: 'projects' });

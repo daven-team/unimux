@@ -17,13 +17,16 @@ const load = (file: string) => import(/* @vite-ignore */ `../src/renderer/src/${
 let store: any; let settings: any; let rail: any; let files: any; let agent: any;
 let Window: any; let h: any;
 let mounted: Mounted | null = null;
+const answers: Record<string, unknown> = {};
+/** The events the window listens to. */
+const heard: Record<string, (...args: any[]) => void> = {};
 
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  const answers: Record<string, unknown> = {
-    platform: 'win32', on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
-    providers: { list: async () => [] },
-  };
+  Object.assign(answers, {
+    platform: 'win32', on: (channel: string, cb: (...args: any[]) => void) => { heard[channel] = cb; return () => undefined; }, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    providers: { list: async () => [] }, takeOpenFiles: async () => ['C:/a.txt'], detach: { works: async () => [] },
+  });
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   ({ createElement: h } = await import('react'));
   store = await load('store');
@@ -31,6 +34,7 @@ beforeAll(async () => {
   rail = await load('shell/railView');
   files = await load('files');
   agent = await load('agent/agentUi');
+  (await load('detach')).initDetachFollow();
   const { SettingsScreen } = await load('settings/SettingsScreen');
   // The window of App.tsx: the covered parts, and Settings beside them.
   Window = () => {
@@ -45,6 +49,7 @@ beforeAll(async () => {
 
 const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const run = (f: () => unknown) => act(async () => { await f(); });
+const notice = async (target: object) => (await load('openNotice')).openNotice(target);
 const isOpen = () => store.getUi().settingsActive;
 /** Past the way out, and past the first load of the page. */
 const settle = () => act(async () => { await new Promise((done) => { setTimeout(done, 150); }); });
@@ -119,17 +124,26 @@ describe('Settings over the window', () => {
 
 describe('the other ways out', () => {
   it.each([
-    ['a page', () => rail.openRailView('usage')], ['the grid', () => files.showTerminalTabs()], ['the limits', async () => (await load('shell/usageActions')).showLimits()],
-  ])('%s shows itself', async (_, go) => {
+    ['the notice of an automation', () => notice({ kind: 'routine', routineId: 'r' })], ['the notice of a cell', async () => (await load('waiting')).revealCell('c')],
+    ['the warning of a limit', async () => (await load('shell/usageActions')).showLimits()],
+    ['a file from the system', async () => { (await load('openFromOs')).initOpenFromOs(); await Promise.resolve(); await settle(); }],
+    ['another window that opens something here', () => heard['detach:openInMain']({ kind: 'redis', connectionId: 'c', view: 'keys' })],
+  ])('%s shows its place', async (_, go) => {
     await open();
     await run(go);
     expect(isOpen()).toBe(false);
   });
 
+  it('a notice about a setting stays in them', async () => {
+    await open();
+    await run(() => notice({ kind: 'settings', row: 'alerts' }));
+    expect([isOpen(), store.getUi().settingsSection.section]).toEqual([true, 'alerts']);
+  });
+
   it('keep what was typed for the next time, which the X does not', async () => {
     await open();
     await typeInto($('draft') as HTMLInputElement, 'half');
-    await run(() => rail.openRailView('usage'));
+    await run(() => settings.leaveSettings());
     await settle();
     expect([$('settings-screen')!.hidden, $('settings-screen')!.hasAttribute('inert')]).toEqual([true, true]);
     await open();
@@ -140,14 +154,70 @@ describe('the other ways out', () => {
     expect(($('draft') as HTMLInputElement).value).toBe('');
   });
 
-  it('are not open to an agent: what it shows waits under Settings', async () => {
-    await open();
-    await run(() => settings.underSettings(async () => { await Promise.resolve(); rail.openRailView('usage'); }));
-    expect([isOpen(), store.getUi().railView]).toEqual([true, 'usage']);
-    await run(() => settings.underSettings(async () => { throw new Error('no'); }).catch(() => undefined));
-    await run(() => rail.openRailView('skills'));
-    expect(isOpen()).toBe(false);
+});
+
+describe('what comes to the front by itself waits under Settings', () => {
+  const area = { col: 0, row: 0, colSpan: 1, rowSpan: 1 };
+  beforeEach(async () => {
+    const tab = { id: 'g', name: 'Grid', layout: { cols: 1, rows: 1, areas: [area] }, cells: [{ id: 'c1', profileId: 'shell' }] };
+    await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'P', path: 'C:/p', color: '#888', archive: [], activeTabId: 'g', tabs: [tab] }] } })));
   });
+  afterEach(() => run(() => {
+    store.useStore.setState((st: any) => ({ s: { ...st.s, activeProjectId: null, projects: [] } }));
+    files.useFileStore.setState({ activeFileId: null, documents: [] });
+    agent.useAgentUi.setState({ newAgentIn: null, draft: null });
+  }));
+
+  it('the chat of an agent that was being made', async () => {
+    const { finishNewAgent } = await load('catalog/newAgentStore');
+    agent.useAgentUi.setState({ newAgentIn: 'p' });
+    await open();
+    await run(() => finishNewAgent('project:p:x', 'p'));
+    expect([isOpen(), agent.useAgentUi.getState().draft?.agentRef]).toEqual([true, 'project:p:x']);
+  });
+
+  it('a new cell whose copy of the files took a while', async () => {
+    let give: (copy: object) => void = () => undefined;
+    answers.createWorktree = () => new Promise((resolve) => { give = resolve; });
+    const { addAgent } = await load('actions');
+    const added = addAgent('shell', true);
+    await open();
+    await run(async () => { give({ path: 'C:/w', branch: 'b' }); await added; });
+    expect([isOpen(), store.getS().projects[0].tabs[0].cells.length]).toEqual([true, 2]);
+  });
+
+  it('the tab of another window that was closed', async () => {
+    await open();
+    await run(() => heard['detach:returned']({ id: 'w', alive: [], target: { kind: 'file', fileId: 'f', projectId: '', name: 'a.txt', reopen: { kind: 'local', path: 'C:/a.txt' } },
+      docs: [{ id: 'f', projectId: '', relativePath: 'a.txt', name: 'a.txt', text: '', savedText: '', diskText: '', status: 'ready' }] }));
+    await settle();
+    expect([isOpen(), files.useFileStore.getState().activeFileId]).toEqual([true, 'f']);
+  });
+
+  it('what an agent shows, and the user may still go elsewhere meanwhile', async () => {
+    const { answerOf } = await load('mcpApp');
+    let end: () => void = () => undefined;
+    const ends = new Promise<void>((resolve) => { end = resolve; });
+    await open();
+    const answer = answerOf({ id: 'r', group: 'x', action: 'y' }, { 'x.y': async () => { rail.openRailView('skills'); await ends; } });
+    expect([isOpen(), store.getUi().railView]).toEqual([true, 'skills']);
+    await run(() => notice({ kind: 'routine', routineId: 'r' }));
+    expect(isOpen()).toBe(false);
+    end();
+    await answer;
+  });
+});
+
+it('a popover of the app does not stay over Settings', async () => {
+  const { Popover } = await load('ui/Popover');
+  const { useState } = await import('react');
+  const Picker = () => { const [isShown, setShown] = useState(true); return h(Popover, { open: isShown, anchor: document.body, onClose: () => setShown(false), testId: 'picker' }, 'rows'); };
+  const picker = await mount(h(Picker));
+  expect($('picker')).not.toBeNull();
+  await open();
+  expect($('picker')).toBeNull();
+  expect($('settings-screen')!.contains(document.activeElement)).toBe(true);
+  await picker.unmount();
 });
 
 it('the keys of a file under Settings wait for it too', async () => {

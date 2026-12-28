@@ -64,6 +64,9 @@ it('shows the chats of an agent beside the one the user was in, with its text, a
   await take({ kind: 'chats', agentRef: 'builtin:claude', at: { threadId: 't2' }, unsent: { text: 'dalej', attachments: [] } });
   expect(ui.getState()).toMatchObject({ visibleThreadId: 't2', selectedAgentRef: 'builtin:claude' });
   expect(content.contentOf('t2').text).toContain('dalej');
+  store.setUi({ settingsActive: true });
+  await take({ kind: 'chats', agentRef: 'builtin:claude' });
+  expect(store.getUi().settingsActive).toBe(false);
   await take({ kind: 'newGroup' });
   const wanted = await load('agent/wantedNewChat');
   let seen: unknown;

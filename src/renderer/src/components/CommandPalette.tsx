@@ -233,7 +233,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'conversations' } }) });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: 'library', combo: keys('library.toggle') || undefined, run: () => showLibrary(null) });
     out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });
-    out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: 'folder', combo: keys('folder.new') || undefined, run: () => void createProjectFolder() });
+    out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: 'folder', combo: keys('folder.new') || undefined, staysInSettings: true, run: () => void createProjectFolder() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa notatka'), icon: 'note-blank', run: () => createNote() });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: notatka dzienna'), icon: 'calendar', run: () => createNote('daily') });
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: 'capture', combo: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });

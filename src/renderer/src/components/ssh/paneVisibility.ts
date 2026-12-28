@@ -1,15 +1,24 @@
 // Whether a form of the SSH tool is on the screen. It can stay mounted without being seen (a new thing in a tab at the back, a
-// detail under a page), and what must not lie around typed must not wait there: secrets go at once (D4).
+// detail under a page or under Settings), and what must not lie around typed must not wait there: secrets go at once (D4).
 import { useEffect, useRef } from 'react';
 import { ANY_WORK, type NewFormKind } from '../../../../shared/rightPanel';
 import { useFrame } from '../../shell/rightPanelStore';
 import { changeSshDetail, type SshThingKind } from '../../sshDetails';
+import { useStore } from '../../store';
+
+const useIsUncovered = (): boolean => useStore((st) => !st.ui.settingsActive);
 
 /** Whether the detail that was opened from the left panel is on the screen. */
-export const useDetailShown = (): boolean => useFrame((frame) => frame.right > 0 && frame.view.detail?.owner === ANY_WORK);
+export function useDetailShown(): boolean {
+  const isInFrame = useFrame((frame) => frame.right > 0 && frame.view.detail?.owner === ANY_WORK);
+  return useIsUncovered() && isInFrame;
+}
 
 /** Whether the form of a new thing is the work on the screen. */
-export const useFormShown = (kind: NewFormKind): boolean => useFrame(({ surface, workKey }) => surface === 'form' && workKey === `form:${kind}`);
+export function useFormShown(kind: NewFormKind): boolean {
+  const isInFrame = useFrame(({ surface, workKey }) => surface === 'form' && workKey === `form:${kind}`);
+  return useIsUncovered() && isInFrame;
+}
 
 /** D4: when the form goes out of sight, `clear` drops typed secrets (passwords, passphrases, a pasted private key); other fields stay. */
 export function useClearWhenHidden(isShown: boolean, clear: () => void): void {

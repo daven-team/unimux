@@ -33,6 +33,15 @@ const openKnownHosts = async (app) => {
 };
 /** Brings a grid to the front (grid tabs select on mousedown). */
 const showGrid = (app, name = '') => app.evaluate(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
+/** Settings over the window, and gone again with their X. */
+const openSettings = async (app) => {
+  await app.click(tid('titlebar-settings'));
+  await app.until(`!!document.querySelector('${tid('settings-screen')}:not([inert])')`, 'Settings over the window');
+};
+const closeSettings = async (app) => {
+  await app.click(tid('settings-close'));
+  await app.until(`!document.querySelector('${tid('settings-screen')}')`, 'Settings closed');
+};
 /** Runs the entry `title` of the palette. */
 const palette = async (app, title) => {
   await app.click(tid('titlebar-search'));
@@ -126,10 +135,9 @@ const PARTS = {
         await app.until(`${inFront(H)} && !!document.querySelector('${H} [data-field=address]')`, 'the form of a new host in the middle');
         await app.setValue(`${H} [data-field=address]`, '127.0.0.1');
         await app.setValue(`${H} [data-field=label]`, 'local test');
-        // A half-filled form survives Settings in front.
-        await app.click('button[aria-label="Ustawienia"]');
-        await app.until(`!(${inFront(H)})`, 'settings in front');
-        await app.click('[data-testid="workspace-tab-form:sshHost"]');
+        // A half-filled form survives Settings over it.
+        await openSettings(app);
+        await closeSettings(app);
         await app.until(`${inFront(H)} && document.querySelector('${H} [data-field=address]').value === '127.0.0.1' && document.querySelector('${H} [data-field=label]').value === 'local test'`, 'the form with what was typed');
         await app.setValue(`${H} [data-field=port]`, String(server.port));
         await app.setValue(`${H} [data-field=username]`, 'alice');
@@ -353,9 +361,9 @@ const PARTS = {
         await app.click(`${D} [data-testid="ssh-hide"]`);
         await app.until(hidden, 'Ukryj klucz hides it');
         await reveal();
-        await app.click('button[aria-label="Ustawienia"]');
-        await app.until(hidden, 'Settings in front cleared it');
-        await showGrid(app);
+        await openSettings(app);
+        await app.until(hidden, 'Settings over it cleared it');
+        await closeSettings(app);
         await app.until(`!!document.querySelector('${D} [data-testid="ssh-reveal"]') && ${hidden}`, 'the key is back without its private half');
         await reveal();
         await app.click(CLOSE_DETAIL);

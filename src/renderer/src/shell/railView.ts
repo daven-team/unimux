@@ -6,7 +6,6 @@
 import { railPageNow } from '../../../shared/sidebarPanels';
 import { updateSettings } from '../../../shared/state';
 import { getS, getUi, setUi, update, useStore } from '../store';
-import { leaveSettings } from '../settings/openSettings';
 import { useSftpStore } from '../sftpStore';
 import { useForms } from './formStore';
 import { useFrame, useRightPanel, frameNow } from './rightPanelStore';
@@ -18,7 +17,6 @@ export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, 
 export function openRailView(asked: string): void {
   const id = railPageNow(asked);
   const { railView } = getUi();
-  leaveSettings();
   setUi({ ...(railView === null ? NO_PAGE : railView === id ? {} : { pagePanel: null, pageRight: null }), railView: id });
 }
 

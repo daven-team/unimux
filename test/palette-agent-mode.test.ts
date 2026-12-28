@@ -230,6 +230,12 @@ describe('the palette in 1.3.0', () => {
     expect(await pick('harmon', 'Automatyzacje')).toMatchObject({ settingsActive: false });
     expect(await pick('historia projektu', 'Historia projektu')).toMatchObject({ settingsActive: true, modal: { kind: 'history' } });
     expect(await pick('ustawienia', 'Ustawienia')).toMatchObject({ settingsActive: true });
+    // The name is asked first: only a folder that is made leads to its panel.
+    for (const [name, isMade] of [[null, false], ['Klienci', true]] as const) {
+      expect(await pick('nowy folder', 'Nowy folder projektów')).toMatchObject({ settingsActive: true, dialog: { kind: 'prompt' } });
+      await act(async () => { store.getUi().dialog.onSubmit(name); });
+      expect([store.getUi().settingsActive, store.getS().projectFolders?.length ?? 0]).toEqual([!isMade, isMade ? 1 : 0]);
+    }
     await act(async () => { store.setUi({ modal: null, settingsActive: false }); });
   });
 

@@ -187,8 +187,9 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
     await act(async () => open.openSettings('agents', { row: 'agent-sql-ask' }));
     await until(() => title() === 'Zapytania SQL, które zawsze pytają');
     await act(async () => open.openSettings('dashboard', { row: 'scriptsPaused' }));
-    // The scripts are in "..." of the Dashboard.
+    // The scripts are in "..." of the Dashboard, which is not left under Settings.
     await until(() => store.useStore.getState().ui.railView === 'dashboard');
+    expect(store.getUi().settingsActive).toBe(false);
     await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, sshAutocomplete: false } })));
     await act(async () => open.openSettings('ssh', { row: 'ssh-autocomplete' }));
     await until(() => !!row('advanced.ssh-autocomplete')?.hasAttribute('data-search-match'));

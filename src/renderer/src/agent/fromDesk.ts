@@ -3,6 +3,7 @@ import type { DeskHandover, DeskUnsent } from '../../../shared/desk';
 import { switchProject } from '../actions';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { showRunThread } from '../routines/routineActions';
+import { leaveSettings } from '../settings/openSettings';
 import { chooseAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
 import { openDraft, useAgentUi } from './agentUi';
@@ -31,6 +32,7 @@ function takeUnsent(key: string, { goes, answers, ...message }: DeskUnsent): voi
 }
 
 export async function openOne(what: DeskHandover): Promise<void> {
+  leaveSettings();
   const at = 'at' in what ? what.at : what.kind === 'draft' ? what : 'threadId' in what ? { threadId: what.threadId } : null;
   // First of all: it stands nowhere else any more.
   if (at && what.unsent) takeUnsent('threadId' in at ? at.threadId : draftKey(at), what.unsent);

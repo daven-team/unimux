@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { buildPattern, expandReplacement, type ReplaceResult, type SearchFile, type SearchMatch, type SearchOptions, type SearchResult } from '../../../shared/search';
 import { useI18n } from '../i18n';
 import { isFileDirty, openFile, retryFile, useFileStore } from '../files';
+import { leaveSettings } from '../settings/openSettings';
 import { askChoice, closeModal, toast, useStore } from '../store';
 import { Badge, Button, Callout, Checkbox, Dialog, IconButton, Input, SearchField, useHoldBusy } from '../ui';
 import './findReplace.css';
@@ -169,7 +170,7 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
                   <Button className="fr-file-name" size="sm" variant="ghost" icon={open ? 'chevron-down' : 'chevron-right'} title={file.path} aria-expanded={open} onClick={() => toggle(file.path)}>{file.path}</Button>
                   <Badge>{file.matches.length}</Badge>
                 </div>
-                <Button size="sm" variant="ghost" onClick={() => { void openFile(projectId, file.path, 'preview'); closeModal(); }}>{tr('Otwórz plik')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => { leaveSettings(); void openFile(projectId, file.path, 'preview'); closeModal(); }}>{tr('Otwórz plik')}</Button>
                 <Button testId="find-file-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
               </header>
               {shown.map((match) => (

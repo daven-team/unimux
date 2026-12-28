@@ -135,12 +135,6 @@ describe('a page takes the whole width', () => {
     await click('rail-tile-workflows');
     await click('rail-tile-workflows');
     expect([page(), strip.frontKey(), shownPanel()]).toEqual([null, 'sftp', 'files']);
-    // A page opened from Settings leaves them, and does not go back there.
-    await run(() => { sftp.setState({ isFront: false }); store.setUi({ settingsActive: true }); });
-    await run(() => view.openRailView('usage'));
-    expect([page(), store.getUi().settingsActive]).toEqual(['usage', false]);
-    await click('rail-tile-usage');
-    expect([page(), store.getUi().settingsActive]).toEqual([null, false]);
   });
 
   it('stays as it is under Settings, with its panel', async () => {

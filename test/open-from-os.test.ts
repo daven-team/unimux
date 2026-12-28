@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/renderer/src/files', () => ({ openExternalFile: vi.fn(async () => {}) }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
+vi.mock('../src/renderer/src/settings/openSettings', () => ({ leaveSettings: vi.fn() }));
 
 // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the import.
 const modulePath = '../src/renderer/src/openFromOs';

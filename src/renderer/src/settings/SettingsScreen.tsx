@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
+import { closeFloating } from '../ui/layers';
 import { closeSettings } from './openSettings';
 import './settingsScreen.css';
 
@@ -38,6 +39,7 @@ export function SettingsScreen() {
   useLayoutEffect(() => {
     if (isOpen) {
       isClosedByX.current = false;
+      closeFloating();
       screen.current?.focus({ preventScroll: true });
     } else if (isClosedByX.current) {
       const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="titlebar-settings"]');

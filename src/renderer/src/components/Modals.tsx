@@ -10,6 +10,7 @@ import { splitAddress } from '../../../shared/linkTrust';
 import type { ProjectIcon, SessionInfo } from '../../../shared/types';
 import { restoreArchived, resumeSession } from '../actions';
 import { shownTitle } from '../agent/machineLine';
+import { leaveSettings } from '../settings/openSettings';
 import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '../store';
 import { AuthModal } from './AuthModal';
 import { InstallModal } from './InstallModal';
@@ -245,6 +246,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
 
   if (!project) return null;
   const isActive = s.activeProjectId === projectId;
+  const go = (show: () => void): void => { closeModal(); leaveSettings(); show(); };
   const list = fuzzyFilter(sessions ?? [], q, (x) => x.title, 300);
   const archive = fuzzyFilter(project.archive, q, (t) => t.name, 300);
 
@@ -273,7 +275,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
                 <span>{formatAgo(language, t.closedAt)}</span>
               </>}
               actions={<>
-                <Button size="sm" variant="primary" onClick={() => { closeModal(); restoreArchived(projectId, t.id); }}>{tr("Przywróć")}</Button>
+                <Button size="sm" variant="primary" onClick={() => go(() => restoreArchived(projectId, t.id))}>{tr("Przywróć")}</Button>
                 <IconButton size="sm" icon="close" label={tr("Usuń z historii")} onClick={() => update((st) => deleteArchived(st, projectId, t.id))} />
               </>}
             />
@@ -297,9 +299,9 @@ function HistoryModal({ projectId }: { projectId: string }) {
                 <span>{formatAgo(language, x.updatedAt)}</span>
               </>}
               actions={<>
-                {isActive && focused && <Button size="sm" onClick={() => { closeModal(); resumeSession(x, 'cell'); }}>{tr("W aktywnej")}</Button>}
-                {isActive && <Button size="sm" onClick={() => { closeModal(); resumeSession(x, 'newCell'); }}>{tr("Nowa komórka")}</Button>}
-                <Button size="sm" variant="primary" disabled={!isActive} onClick={() => { closeModal(); resumeSession(x, 'newTab'); }}>{tr("Nowa zakładka")}</Button>
+                {isActive && focused && <Button size="sm" onClick={() => go(() => resumeSession(x, 'cell'))}>{tr("W aktywnej")}</Button>}
+                {isActive && <Button size="sm" onClick={() => go(() => resumeSession(x, 'newCell'))}>{tr("Nowa komórka")}</Button>}
+                <Button size="sm" variant="primary" disabled={!isActive} onClick={() => go(() => resumeSession(x, 'newTab'))}>{tr("Nowa zakładka")}</Button>
               </>}
             />
           ))}
