@@ -522,7 +522,7 @@ describe('the head', () => {
     expect(q('list-new-agent')).toBeNull();
     await act(async () => openNotice({ kind: 'settings', row: 'dock' }));
     expect(store.getUi()).toMatchObject({ settingsActive: true });
-    await act(async () => store.setUi({ settingsActive: false, settingsTabOpen: false }));
+    await act(async () => store.setUi({ settingsActive: false }));
   });
 
   it('offers eight agents at most, and the search for the others', async () => {

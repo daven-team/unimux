@@ -5,6 +5,7 @@ import { refreshGitBadges } from './git/gitBadges';
 import { tr } from './i18n';
 import { useSftpStore } from './sftpStore';
 import { leaveMainViews } from './shell/railView';
+import { leaveSettings } from './settings/openSettings';
 import { closeDetail, fileKey, hasUnsaved } from './shell/rightPanelStore';
 import type { GitDiffSource } from '../../shared/git';
 import type { ProjectFilePreview } from '../../shared/types';
@@ -158,7 +159,7 @@ export function focusFileEditor(id: string): void {
 export function holdTreeFocus(): void { treeOpen.hold = true; setTimeout(() => { treeOpen.hold = false; }, 600); }
 export const isFileDirty = (d: FileDocument): boolean => d.text !== d.savedText;
 export function activateFile(id: string): void {
-  setUi({ settingsActive: false });
+  leaveSettings();
   leaveMainViews();
   const doc = useFileStore.getState().documents.find((d) => d.id === id);
   if (!doc) return;
@@ -170,7 +171,7 @@ export function activateFile(id: string): void {
   useFileStore.setState({ activeFileId: id });
   void checkFileOnDisk(id);
 }
-export function showTerminalTabs(): void { setUi({ settingsActive: false, isServerGridFront: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
+export function showTerminalTabs(): void { leaveSettings(); setUi({ isServerGridFront: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
 /**
  * Puts the tab `id` in the strip (see shared/previewTabs.ts): an open tab stays (a 'keep' open keeps it); a new one takes the
  * preview tab's place in the strip or opens right after the tab in front (mergeWorkspaceOrder). True when the tab was created
@@ -206,7 +207,7 @@ export function keepFile(id: string): void {
  * opened that way replaces; 'keep' (a double click, Enter, an explicit Open): a tab that stays. An open file comes to the front.
  */
 export async function openFile(projectId: string, relativePath: string, mode: OpenMode = 'keep'): Promise<void> {
-  setUi({ settingsActive: false });
+  leaveSettings();
   leaveMainViews();
   const path = relativePath.replace(/\\/g, '/');
   const id = documentId(projectId, path);
@@ -306,7 +307,7 @@ export const isRemoteDoc = (doc: Pick<FileDocument, 'source'>): boolean => doc.s
 
 /** Opens a file outside the projects in a tab (the same file twice focuses its tab). Resolves to the tab id. */
 function openSourceTab(source: FileSource): { id: string; created: boolean } {
-  setUi({ settingsActive: false });
+  leaveSettings();
   leaveMainViews();
   const id = sourceDocumentId(source);
   if (useFileStore.getState().documents.some((d) => d.id === id)) { activateFile(id); return { id, created: false }; }
@@ -355,7 +356,8 @@ export async function openLocalFile(path: string): Promise<void> {
 export async function openExternalFile(absPath: string): Promise<void> {
   const path = absPath.trim();
   if (!path) return;
-  setUi({ settingsActive: false, palette: false });
+  leaveSettings();
+  setUi({ palette: false });
   await openLocalFile(path);
 }
 
@@ -366,7 +368,7 @@ export function untitledTabId(n: number): string { return JSON.stringify(['untit
 
 /** File > New text file: an empty untitled tab ('Bez tytułu 1', the lowest free number) in front, with the keyboard in it. */
 export function newUntitledFile(): string {
-  setUi({ settingsActive: false });
+  leaveSettings();
   leaveMainViews();
   const used = new Set(useFileStore.getState().documents.flatMap((d) => (d.untitled ? [d.untitled] : [])));
   let n = 1;
@@ -473,7 +475,7 @@ export function setFileDataView(id: string, dataView: 'table' | 'source'): void 
  * clicked in VS Code's source control view, it opens in the preview tab unless `mode` is 'keep'.
  */
 export function openDiffTab(projectId: string, diff: DiffRef, mode: OpenMode = 'preview'): void {
-  setUi({ settingsActive: false });
+  leaveSettings();
   const id = JSON.stringify([projectId, 'diff', diff.source, diff.hash ?? '', diff.worktree ?? '', diff.oldPath ?? '', diff.path]);
   placeTab(id, () => ({ id, projectId, relativePath: diff.path, name: diff.path.split('/').pop() ?? diff.path, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false, diff }), mode);
   activateFile(id);
@@ -828,7 +830,7 @@ export function markDeleted(scope: SourceScope, paths: string[]): void {
  * stays in the state, so the tab is never dirty and closes without a question. `projectId`: the note's project ('' = global).
  */
 export function openNoteDocument(noteId: string, name: string, projectId: string): string {
-  setUi({ settingsActive: false });
+  leaveSettings();
   leaveMainViews();
   const id = noteTabId(noteId);
   if (!useFileStore.getState().documents.some((d) => d.id === id)) {

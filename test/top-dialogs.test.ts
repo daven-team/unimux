@@ -93,7 +93,7 @@ describe('tab switcher', () => {
     const field = document.createElement('textarea');
     document.body.appendChild(field);
     field.focus();
-    await act(async () => { store.setUi({ settingsTabOpen: true }); switcher.useTabSwitcher.setState({ active: true, visible: true, order: ['settings', 'grid:gone'], index: 1 }); });
+    await act(async () => { switcher.useTabSwitcher.setState({ active: true, visible: true, order: ['sftp', 'grid:gone'], index: 1 }); });
     return field;
   };
 

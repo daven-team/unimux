@@ -20,6 +20,7 @@ import { openNewConnection } from '../db/connections';
 import { gridAgentActions } from '../gridActions';
 import { openTemplate, saveGridAsTemplate } from '../templates';
 import { templatesFor } from '../../../shared/gridTemplates';
+import { leaveSettings, openSettings } from '../settings/openSettings';
 import { openNewForm } from '../shell/formStore';
 import { openSshPanel, reconnectAllSsh, reconnectAllTargetsOf } from '../ssh';
 import { openSftp } from '../sftp';
@@ -70,6 +71,8 @@ export interface PaletteEntry {
   /** 1.3.0: more words that find the row; it does not show them. */
   find?: string;
   run: (shift: boolean) => void;
+  /** It leads to no place under Settings: it opens a dialog or does its work where the user is. While Settings are open they stay for it. */
+  staysInSettings?: true;
 }
 
 const searchedFields = (i: PaletteEntry): string[] => [i.title, i.kind, i.desc ?? i.combo ?? '', i.find ?? ''];
@@ -175,7 +178,7 @@ function PaletteInner() {
       out.push({ id: `cell:${entry.cellId}`, kind: tr('Czeka na Ciebie'), title: info.label, icon: 'bell', desc: `${tr(what.key, what.params)} · ${tr(age.key, age.params)} · ${info.tab} · ${info.project}`, run: () => revealWaiting(entry.cellId) });
     }
     // actions first so short queries like "his" / "ust" find them
-    out.push({ kind: tr('Akcja'), title: tr('Otwórz folder') + '…', icon: 'plus', run: () => void createProject() });
+    out.push({ kind: tr('Akcja'), title: tr('Otwórz folder') + '…', icon: 'plus', staysInSettings: true, run: () => void createProject() });
     // SSH editors need no project: after "Nowy terminal (zakładka)" with a project (L16), right here without one.
     const ssh: PaletteEntry[] = [
       { kind: tr('Akcja'), title: tr('SSH: hosty i klucze'), icon: 'server', run: () => openSshPanel() },
@@ -185,15 +188,15 @@ function PaletteInner() {
     ];
     if (!project) out.push(...ssh);
     if (project) {
-      out.push({ kind: tr('Akcja'), title: tr('Nowa siatka / szablon…'), icon: 'grid', combo: keys('grid.new') || undefined, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
+      out.push({ kind: tr('Akcja'), title: tr('Nowa siatka / szablon…'), icon: 'grid', combo: keys('grid.new') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'grid', projectId: project.id } }) });
       out.push({ kind: tr('Akcja'), title: tr("Nowy terminal (zakładka)"), icon: 'terminal', combo: keys('terminal.new') || undefined, run: () => quickTab() });
       out.push(...ssh);
-      if (tab?.cells.some((c) => c.ssh)) out.push({ kind: tr('Akcja'), title: tr('SSH: wysyłanie masowe'), icon: 'server', run: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: tab.id } }) });
+      if (tab?.cells.some((c) => c.ssh)) out.push({ kind: tr('Akcja'), title: tr('SSH: wysyłanie masowe'), icon: 'server', staysInSettings: true, run: () => setUi({ modal: { kind: 'broadcast', projectId: project.id, tabId: tab.id } }) });
       if (tab && reconnectAllTargetsOf(project.id, tab.id).length) out.push({ kind: tr('Akcja'), title: tr('SSH: połącz ponownie wszystkie'), icon: 'refresh', run: () => reconnectAllSsh(project.id, tab.id) });
-      out.push({ kind: tr('Akcja'), title: tr("Historia projektu"), icon: 'history', combo: keys('history.open') || undefined, run: () => setUi({ modal: { kind: 'history', projectId: project.id } }) });
-      out.push({ kind: tr('Akcja'), title: tr("Otwórz folder projektu"), icon: 'folder', run: () => window.mc.openPath(project.path) });
-      out.push({ kind: tr('Akcja'), title: tr("Otwórz projekt w Cursorze"), icon: 'code-editor', run: () => window.mc.openInEditor(project.path) });
-      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz siatkę „{name}” jako szablon…', { name: tab.name }), icon: 'grid', run: () => void saveGridAsTemplate(project.id, tab.id) });
+      out.push({ kind: tr('Akcja'), title: tr("Historia projektu"), icon: 'history', combo: keys('history.open') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'history', projectId: project.id } }) });
+      out.push({ kind: tr('Akcja'), title: tr("Otwórz folder projektu"), icon: 'folder', staysInSettings: true, run: () => window.mc.openPath(project.path) });
+      out.push({ kind: tr('Akcja'), title: tr("Otwórz projekt w Cursorze"), icon: 'code-editor', staysInSettings: true, run: () => window.mc.openInEditor(project.path) });
+      if (tab) out.push({ kind: tr('Akcja'), title: tr('Zapisz siatkę „{name}” jako szablon…', { name: tab.name }), icon: 'grid', staysInSettings: true, run: () => void saveGridAsTemplate(project.id, tab.id) });
       if (tab) out.push({ kind: tr('Akcja'), title: tr('Zamknij zakładkę „{name}”', { name: tab.name }), icon: 'close', combo: keys('tab.close') || undefined, run: () => void closeTab(project.id, tab.id) });
       // Every agent of the grid on screen at once (the grid tab's menu offers the same).
       if (tab) for (const a of gridAgentActions(project.id, tab.id)) out.push({ kind: tr('Akcja'), title: a.title, icon: a.id === 'restart' ? 'refresh' : 'grid', desc: tab.name, run: a.run });
@@ -215,19 +218,19 @@ function PaletteInner() {
       for (const [title, arrow, dx, dy] of moves) out.push({ kind: tr('Akcja'), title, icon: arrowIcon[arrow], combo: keys(`cell.move.${arrow}`) || undefined, run: () => moveCellBy(dx, dy) });
     }
     // 1.1.1: one prompt to several Claude and Codex cells (every grid and window).
-    if (agentTargets(s).length) out.push({ kind: tr('Akcja'), title: tr('Wyślij prompt do wielu agentów…'), icon: <ProviderIcon provider="claude" size={14} />, combo: keys('agents.prompt') || undefined, run: () => openAgentPrompt() });
+    if (agentTargets(s).length) out.push({ kind: tr('Akcja'), title: tr('Wyślij prompt do wielu agentów…'), icon: <ProviderIcon provider="claude" size={14} />, combo: keys('agents.prompt') || undefined, staysInSettings: true, run: () => openAgentPrompt() });
     // 1.1.2: switch the main account to the saved one with the most room (Claude needs managed profiles: not on macOS).
     for (const provider of ['claude', 'codex'] as const) {
       const supported = provider === 'codex' || claudeLoginActions(window.mc.platform, true).managedAccounts;
       if (!supported || !usageCards.some((u) => u.provider === provider && u.active) || !usageCards.some((u) => u.provider === provider && u.managed && !u.active)) continue;
-      out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto, na którym zostało najwięcej', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, run: () => void switchToBest(provider, tr) });
+      out.push({ kind: tr('Akcja'), title: tr('{provider}: przełącz na konto, na którym zostało najwięcej', { provider: provider === 'claude' ? 'Claude' : 'Codex' }), icon: <ProviderIcon provider={provider} size={14} />, staysInSettings: true, run: () => void switchToBest(provider, tr) });
     }
     // 1.3.0: the other workspace (Agent chat or CLI grid), only while Agent mode is switched on.
     if (featureOn('agentMode')) {
       const toAgent = effectiveAppMode(s.settings.appMode, true) === 'cli';
       out.push({ kind: tr('Akcja'), title: toAgent ? tr('Przełącz na tryb Agent') : tr('Przełącz na tryb CLI'), icon: toAgent ? 'chat' : 'terminal', combo: keys('mode.toggle') || undefined, run: () => toggleAppMode() });
     }
-    out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, run: () => setUi({ modal: { kind: 'conversations' } }) });
+    out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'conversations' } }) });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: 'library', combo: keys('library.toggle') || undefined, run: () => showLibrary(null) });
     out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });
     out.push({ kind: tr('Akcja'), title: tr('Nowy folder projektów'), icon: 'folder', combo: keys('folder.new') || undefined, run: () => void createProjectFolder() });
@@ -236,10 +239,10 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Notatki: nowa z zaznaczonego tekstu'), icon: 'capture', combo: keys('notes.capture') || undefined, run: () => captureSelectionToNote() });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj lewy panel'), icon: 'sidebar', combo: keys('sidebar.toggle') || undefined, run: () => toggleSidePanel() });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj prawy panel'), icon: 'panel-right', combo: keys('rightPanel.toggle') || undefined, run: () => toggleRightPanel() });
-    if (hasIsland()) out.push({ kind: tr('Akcja'), title: islandLabel(), icon: 'bell', run: () => void toggleIsland() });
-    if (hasDock()) out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj dok agentów'), icon: 'agent', run: () => void toggleDock() });
+    if (hasIsland()) out.push({ kind: tr('Akcja'), title: islandLabel(), icon: 'bell', staysInSettings: true, run: () => void toggleIsland() });
+    if (hasDock()) out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj dok agentów'), icon: 'agent', staysInSettings: true, run: () => void toggleDock() });
     out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
-    if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });
+    if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', staysInSettings: true, run: () => void stopAllAgents(requestConfirm) });
     // Muted cells are no stop on the way (stepToWaiting), so with no other one there is nowhere to go.
     if (currentWaiting().some((entry) => !entry.muted)) {
       out.push({ kind: tr('Akcja'), title: tr('Następna komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.next') || undefined, run: () => stepToWaiting(1) });
@@ -256,8 +259,8 @@ function PaletteInner() {
       } });
     }
     out.push({ kind: tr('Akcja'), title: tr('Nowy prompt'), icon: 'snippet', run: () => { createPrompt(); } });
-    out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: 'settings', run: () => setUi({ settingsTabOpen: true, settingsActive: true }) });
-    out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', run: () => {
+    out.push({ kind: tr('Akcja'), title: tr("Ustawienia"), icon: 'settings', staysInSettings: true, run: () => openSettings() });
+    out.push({ kind: tr('Akcja'), title: tr('Skopiuj dziennik statusów'), icon: 'copy', staysInSettings: true, run: () => {
       if (!statusLog.size) { toast(tr('Dziennik statusów jest jeszcze pusty')); return; }
       window.mc.clipboardWrite(statusLog.toText());
       toast(tr('Skopiowano'));
@@ -344,6 +347,7 @@ function PaletteInner() {
   const run = (item: PaletteEntry | undefined, shift: boolean) => {
     if (!item) return;
     close();
+    if (!item.staysInSettings) leaveSettings();
     item.run(shift);
   };
 

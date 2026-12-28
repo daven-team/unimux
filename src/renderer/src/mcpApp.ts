@@ -4,6 +4,7 @@
 // (each group's file is its own), WINDOW_ACTIONS joins them as "<group>.<action>".
 import type { McpAppAnswer, McpAppRequest } from '../../shared/mcpApp';
 import { reportError } from './errorReport';
+import { underSettings } from './settings/openSettings';
 import { dbActions } from './mcpApp/db';
 import { filesActions } from './mcpApp/files';
 import { gridsActions } from './mcpApp/grids';
@@ -46,7 +47,7 @@ export async function answerOf(request: McpAppRequest, actions: Readonly<Record<
   const run = Object.hasOwn(actions, key) ? actions[key] : undefined;
   if (!run) return { id: request.id, ok: false, error: `Unknown app action ${key}.` };
   try {
-    const result = await run(request.args ?? {}, { cellId: request.cell, projectId: request.projectId ?? null });
+    const result = await underSettings(() => run(request.args ?? {}, { cellId: request.cell, projectId: request.projectId ?? null }));
     return { id: request.id, ok: true, result: result ?? null };
   } catch (error) {
     return { id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) };

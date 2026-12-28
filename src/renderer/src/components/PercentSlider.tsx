@@ -29,7 +29,7 @@ export function PercentSlider({ id, value, label, disabled, onCommit, min = THRE
   // Moved back to where it stood, it still makes one number of several.
   const hasText = useRef(false);
   hasText.current = text !== undefined;
-  // A value still waiting for its pause is saved when the slider goes away (the settings tab closes, a section changes).
+  // A value still waiting for its pause is saved when the slider goes away (Settings close, a section changes).
   useEffect(() => () => {
     window.clearTimeout(timer.current);
     if (pending.current !== null && (hasText.current || pending.current !== valueRef.current)) commitRef.current(pending.current);

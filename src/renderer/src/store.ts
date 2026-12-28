@@ -103,21 +103,19 @@ export interface Ui {
   epoch: number;
   /** Id of the panel chosen in the left rail (see panelRegistry.tsx); an unknown or unavailable id shows the default panel. */
   sidebarView: string;
-  settingsTabOpen: boolean;
+  /** Settings lie over the whole window (settings/SettingsScreen.tsx); opened and left through settings/openSettings.ts. */
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
   railView: string | null;
   /** The terminal of a server was opened in Agent mode, so its grid is in front in the place of the chat (shell/rightPanelStore.ts `isServerGridFront`). */
   isServerGridFront: boolean;
-  /** 1.3.0: the page (a rail view, or 'settings') the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
+  /** 1.3.0: the page (a rail view) the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
   pagePanel: string | null;
   /** 1.3.0: the left panel was called back beside a page: hidden again it stays mounted, with what was typed in it, until no page is open. */
   pagePanelKept: boolean;
   /** 1.3.0: like `pagePanel`, for the right panel. */
   pageRight: string | null;
-  /** 1.3.0: what was in front when the first page opened, for the way back (shell/railView.ts `closeRailPage`); null: the grid, the file or the chat. */
-  pageFrom: 'settings' | null;
-  /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), also for the way back; null: it did not. */
+  /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), for the way back (shell/railView.ts `closeRailPage`); null: it did not. */
   pageFromMode: AppMode | null;
   /** 1.1.2: open Settings at a section and scroll to a row or a control, or open the page of a `provider` (settings/openSettings.ts; `seq` makes a repeated request count). */
   settingsSection: { section: SettingsSectionId; row?: string; focus?: string; provider?: ProviderId; seq: number } | null;
@@ -190,7 +188,6 @@ export const useStore = create<Store>((set, get) => ({
     sessionTitles: {},
     epoch: 0,
     sidebarView: 'projects',
-    settingsTabOpen: false,
     settingsSection: null,
     settingsActive: false,
     railView: null,
@@ -198,7 +195,6 @@ export const useStore = create<Store>((set, get) => ({
     pagePanel: null,
     pagePanelKept: false,
     pageRight: null,
-    pageFrom: null,
     pageFromMode: null,
     mcpInfo: { running: false },
     cliStatus: {},

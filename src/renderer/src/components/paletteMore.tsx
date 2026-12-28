@@ -137,7 +137,7 @@ export function settingsEntries(tr: Translate): PaletteEntry[] {
     const title = tr(section.titleKey);
     const rows = searchableRows([{ ...section, rows: section.id === 'shortcuts' ? [] : section.rows.filter((row) => row.titleKey !== section.titleKey) }]);
     return [
-      { kind, title, icon: section.icon, run: () => openSettings(section.id) },
+      { kind, title, icon: section.icon, staysInSettings: true, run: () => openSettings(section.id) },
       ...rows.map((row): PaletteEntry => {
         // Two rows of one name (the 5-hour limit of the switcher and of the warnings) also say what they belong to.
         const isDouble = rows.some((other) => other !== row && other.titleKey === row.titleKey);
@@ -148,6 +148,7 @@ export function settingsEntries(tr: Translate): PaletteEntry[] {
           icon: section.icon,
           desc: about ? `${title} · ${tr(about)}` : title,
           find: row.keywords?.map((key) => tr(key)).join(' '),
+          staysInSettings: true,
           run: () => openSettings(section.id, { row: row.rowId }),
         };
       }),

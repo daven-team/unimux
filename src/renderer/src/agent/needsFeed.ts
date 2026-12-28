@@ -58,7 +58,7 @@ function useIsShown(): (key: string) => boolean {
   const threadId = useThreadOnScreen();
   const onDesk = useThreadOnDesk();
   const hasGrid = useFrame((frame) => frame.surface === 'grid' || frame.surface === 'split');
-  const cells = useStore((st) => (looks && hasGrid ? cellsInFront(st.s, st.ui).join('\n') : ''));
+  const cells = useStore((st) => (looks && hasGrid && !st.ui.settingsActive ? cellsInFront(st.s, st.ui).join('\n') : ''));
   const elsewhere = useStore((st) => cellsInOtherWindows(st.s, st.ui));
   return useMemo(() => {
     const keys = new Set([...(looks && threadId !== null ? [threadKey(threadId)] : []), ...(onDesk !== null ? [threadKey(onDesk)] : []), ...`${cells}\n${elsewhere}`.split('\n').filter(Boolean).map(cellKey)]);

@@ -14,7 +14,7 @@ import { useFrame } from '../shell/rightPanelStore';
 import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
-import { closeRailPage, NO_PAGE, openRailView, showSidePanel, usePageOnScreen, useRailView, useSidePanelFolded } from '../shell/railView';
+import { closeRailPage, NO_PAGE, openRailView, showSidePanel, useRailView, useSidePanelFolded } from '../shell/railView';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
@@ -29,7 +29,7 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * Left side: a rail of tiles and, next to it, the content of the selected panel with the resize handle.
  * Clicking the open panel's tile folds the content away; the rail stays (the collapsed state).
  * One rule for the tiles: the tools (first) open beside the work in the left panel, the pages (after the divider) take the
- * whole width. While a page or Settings is on screen the panel steps aside: it stays mounted, hidden, and is back as it was with
+ * whole width. While a page is on screen the panel steps aside: it stays mounted, hidden, and is back as it was with
  * the work; so it does for the right panel where there is room for one of the two. A click on the tile of the page closes it.
  * In Agent mode the panel has the agents alone: the tools stand in the right panel with a strip of their own (shell/ToolStrip.tsx),
  * and `ui.sidebarView` keeps what CLI mode shows here. The Library has no tile, it is a tab on the right.
@@ -46,11 +46,10 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const pins = useStore((st) => st.s.settings.railPins);
   const railView = useRailView();
   const isStoredFolded = useStore((st) => st.s.sidebarCollapsed);
-  const page = usePageOnScreen();
   const folded = useSidePanelFolded();
   const isAsideForRight = useFrame((frame) => frame.aside === 'left');
   // As the tiles see it: on a page the fold under it counts, elsewhere whether the panel is on the screen.
-  const collapsed = page !== null && page !== 'settings' ? isStoredFolded : folded;
+  const collapsed = railView !== null ? isStoredFolded : folded;
   const kept = useStore((st) => st.ui.pagePanelKept);
   /** Mounted, but hidden: open and stepped aside for what is in front, or called back beside a page and hidden again. */
   const aside = folded && (!isStoredFolded || isAsideForRight || kept);
@@ -58,7 +57,6 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const hasProject = useStore((st) => !!activeProject(st.s));
   const projectId = useStore((st) => activeProject(st.s)?.id);
   const projectPath = useStore((st) => activeProject(st.s)?.path);
-  const settingsActive = useStore((st) => st.ui.settingsActive);
   useGitProbeSync(projectId, projectPath);
   const git = useGitProbe(projectId);
   const rail = useRef<HTMLDivElement>(null);
@@ -102,21 +100,17 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const usage = useMemo(() => <RailUsage slots={ringSlots} onCount={setRingCount} />, [ringSlots]);
 
   const tileDef = ({ page, entry }: RailTile): RailTileDef => ({ id: entry.id, opensView: page.kind === 'view' });
-  // What was called back beside Settings goes with them.
-  useEffect(() => {
-    if (page !== 'settings') setUi((ui) => (ui.pagePanel === 'settings' || ui.pageRight === 'settings' ? { pagePanel: null, pageRight: null, pagePanelKept: false } : {}));
-  }, [page]);
 
   const choose = (tile: RailTile, hasCount: boolean) => {
     const def = tileDef(tile);
-    const next = railTileAction({ collapsed, view, activeView: railView, settingsActive }, def);
+    const next = railTileAction({ collapsed, view, activeView: railView }, def);
     if (next.collapsed !== collapsed && next.collapsed) update((st) => ({ ...st, sidebarCollapsed: true }));
     else if (!next.collapsed && (!def.opensView || next.collapsed !== collapsed)) showSidePanel();
     if (next.closePage) closeRailPage();
     if (next.openView) openRailView(def.id);
     // What was under the page comes back: a form, SFTP, a file, the grid or the chat.
     if (next.leaveView) setUi(NO_PAGE);
-    if (!def.opensView) setUi({ settingsActive: false, ...(mode === 'cli' && { sidebarView: next.view }) });
+    if (!def.opensView && mode === 'cli') setUi({ sidebarView: next.view });
     // Who waits is on top of the home panel. One that stepped aside for a page comes back as it was, also scrolled away from there.
     if (def.id === home && hasCount && !next.collapsed) requestAnimationFrame(() => panelBox.current?.querySelector('[data-panel-scroll]')?.scrollTo({ top: 0 }));
   };
@@ -133,16 +127,16 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
     else openMenu(e.clientX, e.clientY, items);
   };
   // One tile is the rail's tab stop: the selected one, else the open panel's, else the first.
-  const selected = (tile: RailTile) => railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView: railView, settingsActive });
+  const selected = (tile: RailTile) => railTileShown(tileDef(tile), { collapsed, activeId: active?.id ?? home, activeView: railView });
   const selectedTile = tiles.find(selected);
   const tabStop = (selectedTile ?? tiles.find((t) => t.entry.id === active?.id) ?? tiles[0])?.entry.id;
   // The page in front (a view, else the open side panel) and whether it has no tile on screen: then the "..." tile is current.
-  const currentPage = railView !== null && !settingsActive ? railView : !collapsed && hasContent ? active.id : null;
+  const currentPage = railView !== null ? railView : !collapsed && hasContent ? active.id : null;
   const moreCurrent = currentPage !== null && !tiles.some((t) => t.entry.id === currentPage);
   // A panel that gives way to a page (or to the page's own width again) takes no focus with it: the tile of the page has it
   // then. After the effects of a closing dialog, which hands the focus back to where it was, maybe in that panel.
   const panelBox = useRef<HTMLDivElement>(null);
-  const pageAlone = page !== null && folded;
+  const pageAlone = railView !== null && folded;
   useEffect(() => {
     if (!pageAlone) return;
     const now = document.activeElement;

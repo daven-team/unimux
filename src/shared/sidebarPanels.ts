@@ -73,15 +73,15 @@ export function railClick(state: RailState, clicked: string): RailState {
   return { collapsed: false, view: clicked };
 }
 
-/** `activeView`: the page in front of the main area (`ui.railView`), or null. One behind Settings still counts here, `settingsActive` tells it is not on screen. */
-export interface RailTileContext { collapsed: boolean; activeId: string; activeView: string | null; settingsActive: boolean }
+/** `activeView`: the page in front of the main area (`ui.railView`), or null. */
+export interface RailTileContext { collapsed: boolean; activeId: string; activeView: string | null }
 
 /**
- * Whether a tile looks selected: a panel tile while its panel is open, a page tile while its own page is on screen (not
- * behind Settings). While a page is on screen no panel tile is selected.
+ * Whether a tile looks selected: a panel tile while its panel is open, a page tile while its own page is on screen.
+ * While a page is on screen no panel tile is selected.
  */
 export function railTileShown(def: Pick<PanelDef, 'id' | 'opensView'>, ctx: RailTileContext): boolean {
-  const viewMode = ctx.activeView !== null && !ctx.settingsActive;
+  const viewMode = ctx.activeView !== null;
   return def.opensView ? viewMode && ctx.activeView === def.id : !viewMode && !ctx.collapsed && def.id === ctx.activeId;
 }
 
@@ -101,15 +101,13 @@ export type RailTileDef = Pick<PanelDef, 'id' | 'opensView'>;
  * A click on a tile, also while a page is in front of the main area:
  * - a page tile opens its page and leaves the fold of the side panel as it is (like the palette); while its own page is on
  *   screen it closes it;
- * - a panel tile over a page leaves the page and shows that panel (never folds it); otherwise railClick, and a page that
- *   waits behind Settings goes too.
+ * - a panel tile over a page leaves the page and shows that panel (never folds it); otherwise railClick.
  */
-export function railTileAction(state: RailState & { activeView: string | null; settingsActive: boolean }, def: RailTileDef): RailAction {
-  const { collapsed, view, activeView, settingsActive } = state;
-  const viewMode = activeView !== null && !settingsActive;
-  if (def.opensView) return viewMode && activeView === def.id ? { collapsed, view, openView: false, leaveView: false, closePage: true } : { collapsed, view, openView: true, leaveView: false };
-  if (viewMode) return { collapsed: false, view: def.id, openView: false, leaveView: true };
-  return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: activeView !== null };
+export function railTileAction(state: RailState & { activeView: string | null }, def: RailTileDef): RailAction {
+  const { collapsed, view, activeView } = state;
+  if (def.opensView) return activeView === def.id ? { collapsed, view, openView: false, leaveView: false, closePage: true } : { collapsed, view, openView: true, leaveView: false };
+  if (activeView !== null) return { collapsed: false, view: def.id, openView: false, leaveView: true };
+  return { ...railClick({ collapsed, view }, def.id), openView: false, leaveView: false };
 }
 
 /**

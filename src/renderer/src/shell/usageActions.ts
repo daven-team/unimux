@@ -9,6 +9,7 @@ import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
 import { cardState, effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
 import { useI18n } from '../i18n';
 import { askChoice, getS, setUi, toast } from '../store';
+import { leaveSettings } from '../settings/openSettings';
 import { useHoldBusy } from '../ui/Spinner';
 import { useUsage } from '../usage';
 import { openRailPage } from './railPins';
@@ -118,6 +119,7 @@ export const useCardRequest = create<{ seq: number; provider?: ProviderId }>(() 
  * only when the rings are off. `provider` is the one the warning is about.
  */
 export function showLimits(provider?: ProviderId): void {
+  leaveSettings();
   if (getS().settings.showAiUsage || !openRailPage('usage')) useCardRequest.setState(({ seq }) => ({ seq: seq + 1, provider }));
 }
 

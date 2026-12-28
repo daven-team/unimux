@@ -1,24 +1,25 @@
-// Which rail view is in front of the main area (1.3.0, plan 03 SH-1). A rail view and Settings each take the whole main area;
-// leaving them shows what is under them again: a form, SFTP, a file, the grid or the Agent workspace (shared/mainSurface.ts
+// Which rail view is in front of the main area (1.3.0, plan 03 SH-1). A rail view takes the whole main area;
+// leaving it shows what is under it again: a form, SFTP, a file, the grid or the Agent workspace (shared/mainSurface.ts
 // decides which).
-// A rail view and Settings are pages: they take the whole width, so both panels step aside while one is on screen. That is only
+// A rail view is a page: it takes the whole width, so both panels step aside while one is on screen. That is only
 // what is shown: the stored fold (`sidebarCollapsed`) stays as the user left it, so the panel is back the moment the page goes.
 import { railPageNow } from '../../../shared/sidebarPanels';
 import { updateSettings } from '../../../shared/state';
 import { getS, getUi, setUi, update, useStore } from '../store';
+import { leaveSettings } from '../settings/openSettings';
 import { useSftpStore } from '../sftpStore';
 import { useForms } from './formStore';
 import { useFrame, useRightPanel, frameNow } from './rightPanelStore';
 
 /** No page is open, so nothing of one is left either. */
-export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageFrom: null, pageFromMode: null } as const;
+export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageFromMode: null } as const;
 
 /** Brings a rail view (a `kind: 'view'` rail page) to the front. */
 export function openRailView(asked: string): void {
   const id = railPageNow(asked);
-  const { railView, settingsActive } = getUi();
-  const pageFrom = settingsActive ? 'settings' : null;
-  setUi({ ...(railView === null ? { ...NO_PAGE, pageFrom } : railView === id ? {} : { pagePanel: null, pageRight: null }), railView: id, settingsActive: false });
+  const { railView } = getUi();
+  leaveSettings();
+  setUi({ ...(railView === null ? NO_PAGE : railView === id ? {} : { pagePanel: null, pageRight: null }), railView: id });
 }
 
 /** SFTP, the rail view and the form of a new thing go to the background, so what is under them (grid, file, Agent) shows. */
@@ -28,29 +29,17 @@ export function leaveMainViews(): void {
   if (getUi().railView !== null) setUi(NO_PAGE);
 }
 
-/** Closes the page in front and goes back to where the user was before the first page: the grid, the file, the chat, SFTP or Settings, in the app mode of then. */
+/** Closes the page in front and goes back to where the user was before the first page: the grid, the file, the chat or SFTP, in the app mode of then. */
 export function closeRailPage(): void {
-  const { railView, pageFrom, pageFromMode, settingsTabOpen } = getUi();
+  const { railView, pageFromMode } = getUi();
   if (railView === null) return;
   setUi(NO_PAGE);
   if (pageFromMode !== null) update((s) => updateSettings(s, { appMode: pageFromMode }));
-  if (pageFrom === 'settings' && settingsTabOpen) setUi({ settingsActive: true });
 }
 
 /** The id of the rail view in front, or null. */
 export function useRailView(): string | null {
   return useStore((st) => st.ui.railView);
-}
-
-/** The id of the page on screen ('settings' for Settings; a rail view behind it is not), or null. */
-export function usePageOnScreen(): string | null {
-  return useFrame((frame) => frame.page);
-}
-
-/** The id of the page on screen, outside React. */
-export function pageOnScreen(): string | null {
-  const { railView, settingsActive } = getUi();
-  return settingsActive ? 'settings' : railView;
 }
 
 /** Whether only the rail shows now: the panel is folded, or it stepped aside for a page or for the right panel. */

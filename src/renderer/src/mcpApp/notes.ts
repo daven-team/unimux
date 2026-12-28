@@ -7,7 +7,8 @@ import { editNote, removeNote, upsertNote } from '../../../shared/state';
 import { addNote, openNoteInPanel } from '../notesUi';
 import { tr } from '../i18n';
 import { isRightTaken } from '../shell/rightPanelStore';
-import { getS, setUi, update } from '../store';
+import { getS, update } from '../store';
+import { leaveSettings } from '../settings/openSettings';
 import { toast as showToast } from '../ui/Toast';
 import type { GroupHandlers, McpAppContext } from './types';
 
@@ -137,7 +138,7 @@ export const notesActions: GroupHandlers = {
   open: async (args) => {
     const note = noteOf(args.noteId);
     const show = (): void => {
-      setUi({ settingsActive: false });
+      leaveSettings();
       if (note.projectId && note.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === note.projectId)) {
         update((s) => ({ ...s, activeProjectId: note.projectId! }));
       }

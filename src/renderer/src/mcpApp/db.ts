@@ -4,8 +4,9 @@ import { dbDefaultDatabase, isSqlKind } from '../../../shared/db';
 import { openSqlTab } from '../db/tabs';
 import { activateFile, useFileStore } from '../files';
 import { openRedisTab } from '../redis/redisClient';
-import { getS, setUi } from '../store';
+import { getS } from '../store';
 import { leaveMainViews } from '../shell/railView';
+import { leaveSettings } from '../settings/openSettings';
 import type { GroupHandlers } from './types';
 
 export const dbActions: GroupHandlers = {
@@ -20,7 +21,7 @@ export const dbActions: GroupHandlers = {
     const existing = useFileStore.getState().documents.find((d) =>
       (d.db?.kind === 'sql' && d.db.connectionId === id) || (d.redis?.connectionId === id && d.redis.view === 'keys'));
     if (existing) {
-      setUi({ settingsActive: false });
+      leaveSettings();
       leaveMainViews();
       activateFile(existing.id);
       return { opened: true, connectionId: id, name: c.name, tabId: existing.id, reused: true };

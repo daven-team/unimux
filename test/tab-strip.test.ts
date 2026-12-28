@@ -44,7 +44,7 @@ const rightClick = (el: Element) => run(() => el.dispatchEvent(new MouseEvent('c
 const labels = () => [...document.querySelectorAll('.ui-menu [role^="menuitem"] .ui-menu__label')].map((el) => el.textContent);
 
 const show = async (projects: object[], { mode = 'cli', documents = [], active = null }: { mode?: string; documents?: object[]; active?: string | null } = {}) => {
-  store.setUi({ settingsActive: false, settingsTabOpen: false, railView: null });
+  store.setUi({ settingsActive: false, railView: null });
   store.useStore.setState((st: any) => ({ s: {
     ...st.s, projects, activeProjectId: (projects[0] as any)?.id ?? null, sshHosts: [HOST], workspaceOrder: [], detachedWindows: [],
     profiles: [{ id: 'claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' }],
@@ -121,9 +121,9 @@ describe('the strip', () => {
     // The form of a new thing is a tab too.
     await run(() => forms.openNewForm('sshHost'));
     expect(get('workspace-tab-form:sshHost')).not.toBeNull();
-    // So are the settings, also with the chat in front again.
-    await run(() => { forms.dropForm('sshHost'); store.setUi({ settingsTabOpen: true, settingsActive: false }); });
-    expect(get('workspace-tabs')).not.toBeNull();
+    // Settings are none: they lie over the window.
+    await run(() => { forms.dropForm('sshHost'); store.setUi({ settingsActive: true }); });
+    expect(get('workspace-tabs')).toBeNull();
   });
 
   it('is not there without a project', async () => {

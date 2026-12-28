@@ -1,14 +1,19 @@
 /* The Settings page: the list of sections with its search, and the look shared by every section (cards of rows, one setting per
    row). The controls are the ui primitives; the sections with a layout of their own have their own file. */
 
-.settings-page { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui); }
+.settings-page {
+  /* The place of the X (settingsScreen.css) with room on both sides of it: no row goes under it. */
+  --settings-side: calc(var(--settings-close) + 2 * var(--space-7));
+  display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui);
+}
 
-/* The list of sections, a tab for each: it stands where the left panel was and looks like it. */
+/* The list of sections, a tab for each: it looks like the left panel. */
 .settings-nav {
   display: flex; flex: none; flex-direction: column; gap: var(--space-5); box-sizing: border-box; width: 228px; padding: var(--space-5) var(--space-4);
   overflow-y: auto; border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar);
 }
 .settings-nav > * { flex: none; }
+.settings-title { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
 .settings-nav [role=tab] {
   display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; width: 100%; min-height: 36px;
   margin: 0 0 var(--space-1); padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-sm); background: transparent;
@@ -23,7 +28,7 @@
 
 /* The open section. It is positioned, so the hidden status lines of its rows (.sr-only) scroll with it: laid out against the
    window they would make the window itself scroll, and a search hit would push the title bar out of it. */
-.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-8); overflow-y: auto; container-type: inline-size; }
+.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-8) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; container-type: inline-size; }
 .settings-content[data-quiet-focus] { outline: none; }
 .settings-content:not([data-quiet-focus]):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .settings-column { box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0 auto; }
@@ -100,10 +105,15 @@
 
 .setting-control .media-space-size { flex: none; color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 
-/* A narrow page (a small window, the right panel open): one Select stands in for the list, with the search beside it. */
+/* Where there is room for it on both sides, the section stands in the middle. */
+@container (min-width: 1100px) {
+  .settings-content { padding-left: var(--settings-side); }
+}
+/* A narrow page (a zoomed window): one Select stands in for the list, with the search beside it, and the X at the end of their row. */
 @container (max-width: 680px) {
   .settings-page { flex-direction: column; }
-  .settings-nav { flex-direction: row; width: auto; padding: var(--space-4) var(--space-6); overflow: visible; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .settings-nav { flex-direction: row; align-items: center; width: auto; min-height: calc(var(--settings-close) + 2 * var(--space-6)); padding: 0 var(--settings-side) 0 var(--space-6); overflow: visible; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .settings-nav > .settings-title { display: none; }
   .settings-nav > .settings-nav-list { display: none; }
   .settings-nav > .settings-nav-select { display: flex; flex: 1 1 0; min-width: 0; }
   .settings-nav > .settings-search { flex: 1 1 0; order: 1; min-width: 0; }

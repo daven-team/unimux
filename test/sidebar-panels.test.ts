@@ -118,36 +118,32 @@ describe('git and terminal tiles', () => {
 describe('railTileShown (W3)', () => {
   const panel = { id: 'projects' };
   const view = { id: 'usage', opensView: true };
-  const base = { collapsed: false, activeId: 'projects', activeView: null, settingsActive: false };
+  const base = { collapsed: false, activeId: 'projects', activeView: null };
   it('marks the open panel, never the panel tile of a folded rail', () => {
     expect(railTileShown(panel, base)).toBe(true);
     expect(railTileShown(panel, { ...base, collapsed: true })).toBe(false);
     expect(railTileShown({ id: 'files' }, base)).toBe(false);
   });
-  it('marks a view tile only while its view is the workspace on screen (not behind Settings)', () => {
+  it('marks a view tile only while its view is the workspace on screen', () => {
     expect(railTileShown(view, base)).toBe(false);
     expect(railTileShown(view, { ...base, activeView: 'usage' })).toBe(true);
     expect(railTileShown(view, { ...base, activeView: 'usage', collapsed: true })).toBe(true);
-    expect(railTileShown(view, { ...base, activeView: 'usage', settingsActive: true })).toBe(false);
   });
 });
 
 describe('a page and the side panel', () => {
   const view = { id: 'usage', opensView: true };
-  const base = { collapsed: false, activeId: 'projects', activeView: 'usage', settingsActive: false };
-  it('selects no panel tile while the view is in front, and the open panel again behind Settings', () => {
+  const base = { collapsed: false, activeId: 'projects', activeView: 'usage' };
+  it('selects no panel tile while the view is in front', () => {
     expect(railTileShown({ id: 'projects' }, base)).toBe(false);
     expect(railTileShown(view, base)).toBe(true);
-    expect(railTileShown({ id: 'projects' }, { ...base, settingsActive: true })).toBe(true);
-    expect(railTileShown(view, { ...base, settingsActive: true })).toBe(false);
   });
 
-  const on = { activeView: 'usage', settingsActive: false };
-  const off = { activeView: null, settingsActive: false };
+  const on = { activeView: 'usage' };
+  const off = { activeView: null };
   it('opens a page from its tile without touching the fold; the tile then closes it', () => {
     expect(railTileAction({ collapsed: true, view: 'files', ...off }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
     expect(railTileAction({ collapsed: false, view: 'files', ...off }, view)).toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: true, view: 'files', activeView: 'usage', settingsActive: true }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
     expect(railTileAction({ collapsed: false, view: 'files', ...on }, view)).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: false, closePage: true });
     expect(railTileAction({ collapsed: true, view: 'files', ...on }, view)).toEqual({ collapsed: true, view: 'files', openView: false, leaveView: false, closePage: true });
   });
@@ -156,10 +152,6 @@ describe('a page and the side panel', () => {
     expect(railTileAction({ collapsed: false, view: 'projects', ...on }, { id: 'projects' })).toEqual({ collapsed: false, view: 'projects', openView: false, leaveView: true });
     expect(railTileAction({ collapsed: true, view: 'projects', ...on }, { id: 'git' })).toEqual({ collapsed: false, view: 'git', openView: false, leaveView: true });
     expect(railTileAction({ collapsed: false, view: 'projects', ...off }, { id: 'projects' })).toEqual({ collapsed: true, view: 'projects', openView: false, leaveView: false });
-  });
-
-  it('sends a view that waits behind Settings to the background when a panel is chosen', () => {
-    expect(railTileAction({ collapsed: false, view: 'projects', activeView: 'usage', settingsActive: true }, { id: 'files' })).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
   });
 });
 
@@ -201,7 +193,7 @@ describe('rail registry 1.3.0', () => {
     expect(SIDEBAR_PANELS.map((p) => p.id)).not.toContain('terminal');
   });
   it('a view tile looks selected only while its own view is in front', () => {
-    const ctx = { collapsed: false, activeId: 'files', settingsActive: false };
+    const ctx = { collapsed: false, activeId: 'files' };
     expect(railTileShown({ id: 'skills', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(true);
     expect(railTileShown({ id: 'usage', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(false);
     expect(railTileShown({ id: 'files' }, { ...ctx, activeView: 'usage' })).toBe(false);
@@ -211,9 +203,9 @@ describe('rail registry 1.3.0', () => {
     expect(resolvePanelId([{ id: 'agents' }, { id: 'files' }], 'projects', withProject, 'agents')).toBe('agents');
   });
   it('a view tile in front of another view opens its own view instead of folding the side panel', () => {
-    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'skills', opensView: true }))
+    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage' }, { id: 'skills', opensView: true }))
       .toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'files' }))
+    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage' }, { id: 'files' }))
       .toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
   });
 });
@@ -231,11 +223,9 @@ describe('one rule for the rail: tools beside the work, pages on the whole width
 
   it('closes a page from its own tile, whatever the fold, and never touches the fold', () => {
     for (const collapsed of [true, false]) {
-      const state = { collapsed, view: 'files', settingsActive: false };
+      const state = { collapsed, view: 'files' };
       expect(railTileAction({ ...state, activeView: 'usage' }, page)).toEqual({ collapsed, view: 'files', openView: false, leaveView: false, closePage: true });
       expect(railTileAction({ ...state, activeView: 'dashboard' }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
-      // Behind Settings the page is not on screen: the tile brings it back.
-      expect(railTileAction({ ...state, activeView: 'usage', settingsActive: true }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
     }
   });
 

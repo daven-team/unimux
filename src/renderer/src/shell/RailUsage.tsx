@@ -10,7 +10,7 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { panelContext } from '../panelActions';
 import { SIDEBAR_PANELS } from '../panelRegistry';
-import { useStore } from '../store';
+import { getUi, useStore } from '../store';
 import { Badge } from '../ui/Badge';
 import { useMenuOwner } from '../ui/ContextMenu';
 import { HoverCard, type HoverCardHandle } from '../ui/HoverCard';
@@ -20,7 +20,7 @@ import { useWaitClock } from '../waitClock';
 import { getAppMode } from './appModeActions';
 import { useProviderLimits } from './extraLimits';
 import { openRailPage } from './railPins';
-import { closeRailPage, pageOnScreen } from './railView';
+import { closeRailPage } from './railView';
 import { useAccountActions, useCardRequest, type AccountActions } from './usageActions';
 import { providerName, USAGE_MENU_OWNER } from '../usage/AccountLimits';
 import { UsageHoverCard } from './UsageHoverCard';
@@ -112,7 +112,7 @@ function RailRing({ shared, label, rings, front, actions, extra, now }: {
       className="shell-usage-hovercard"
       trigger={(
         <button type="button" className="shell-usage-ring" data-testid={shared ? 'usage-ring-overflow' : `usage-ring-${top.provider}`} data-state={top.tone} aria-label={label}
-          onClick={(e) => { if (pageOnScreen() === 'usage') { closeRailPage(); close(); } else if (openRailPage('usage')) close(); else if (e.detail === 0) enter(); else card.current?.open(); }}
+          onClick={(e) => { if (getUi().railView === 'usage') { closeRailPage(); close(); } else if (openRailPage('usage')) close(); else if (e.detail === 0) enter(); else card.current?.open(); }}
           onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); enter(); } }}>
           <Ring size={34} outer={shared ? top.critical : top.outer} inner={shared || top.innerKind === null ? undefined : top.inner}
             pace={shared ? undefined : top.pace ?? undefined} tone={top.tone} provider={top.provider} label={label}>

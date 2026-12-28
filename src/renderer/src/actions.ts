@@ -36,6 +36,7 @@ import { featureOn } from './features';
 import { flushDrafts, showTerminalTabs } from './files';
 import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
+import { leaveSettings } from './settings/openSettings';
 import { leaveMainViews, showSidePanel } from './shell/railView';
 import { visibleText } from './dashboard/scriptText';
 import { requestConfirm } from './ui/ConfirmDialog';
@@ -833,7 +834,9 @@ export async function renameProjectFolder(id: string, current: string): Promise<
 
 export async function createProject(): Promise<void> {
   const path = await window.mc.pickFolder();
-  if (path) addProjectFolder(path);
+  if (!path) return;
+  leaveSettings();
+  addProjectFolder(path);
 }
 
 /**

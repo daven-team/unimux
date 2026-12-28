@@ -18,11 +18,10 @@ export const formTabKey = (kind: string): string => `form:${kind}`;
 export const SFTP_TAB = 'sftp';
 
 /**
- * Which workspace tab is shown: Settings above the form of a new thing above SFTP above a file above the grid. A page of the rail is no tab of the strip:
+ * Which workspace tab is shown: the form of a new thing above SFTP above a file above the grid. A page of the rail is no tab of the strip:
  * while one is in front no strip tab is, so the shortcuts never close the grid or file behind it.
  */
-export function activeWorkspaceKey(s: { settingsActive: boolean; pageActive: boolean; form?: string | null; sftpActive?: boolean; fileId: string | null; gridId: string | null }): string | null {
-  if (s.settingsActive) return 'settings';
+export function activeWorkspaceKey(s: { pageActive: boolean; form?: string | null; sftpActive?: boolean; fileId: string | null; gridId: string | null }): string | null {
   if (s.pageActive) return null;
   if (s.form) return formTabKey(s.form);
   if (s.sftpActive) return SFTP_TAB;
@@ -31,15 +30,15 @@ export function activeWorkspaceKey(s: { settingsActive: boolean; pageActive: boo
 }
 
 // ── 1.0.0: one strip for all projects ───────────────────────────────────────
-// The strip holds the open grids of every project, the file tabs and Settings in one global order that lives in state.json
-// (`AppState.workspaceOrder`). Keys: 'settings', `grid:<tabId>` (tab ids are UUIDs, unique across projects) and
+// The strip holds the open grids of every project and the file tabs in one global order that lives in state.json
+// (`AppState.workspaceOrder`). Keys: `grid:<tabId>` (tab ids are UUIDs, unique across projects) and
 // `file:<documentId>`. File tabs are not in AppState, so the state keeps their keys and the renderer drops closed ones.
-// Up to 1.0.3 the SSH view had a tab too ('ssh'); a saved 'ssh' key is dropped when the order is read.
+// Up to 1.0.3 the SSH view had a tab too ('ssh'); a saved 'ssh' key is dropped when the order is read. Up to 1.2.8 Settings had one
+// ('settings'): its key is still read, as 1.2.8 may use the same state, and the strip leaves it out (`mergeWorkspaceOrder`).
 
 export const WORKSPACE_ORDER_LIMIT = 1000;
 const KEY_MAX = 4096;
 
-const isFixedKey = (key: string): boolean => key === 'settings';
 export const isGridKey = (key: string): boolean => key.startsWith('grid:');
 
 /** The stored order, repaired: strings of a known kind, grids that still exist, no duplicates. Absent stays absent (migration). */
@@ -50,7 +49,7 @@ export function normalizeWorkspaceOrder(raw: unknown, gridIds: ReadonlySet<strin
   const seen = new Set<string>();
   for (const key of raw) {
     if (typeof key !== 'string' || key.length > KEY_MAX || seen.has(key)) continue;
-    const ok = isFixedKey(key) || (isGridKey(key) && gridIds.has(key.slice(5))) || (key.startsWith('file:') && key.length > 5);
+    const ok = key === 'settings' || (isGridKey(key) && gridIds.has(key.slice(5))) || (key.startsWith('file:') && key.length > 5);
     if (!ok) continue;
     seen.add(key);
     out.push(key);
@@ -75,18 +74,15 @@ export function migrateWorkspaceOrders(legacy: unknown, projects: ReadonlyArray<
 
 /**
  * The order with what is open now: surviving keys keep their place, closed ones are dropped. New grids and file tabs go right
- * after `anchor` (the tab that was in front when they were opened, like VS Code), Settings at the end.
+ * after `anchor` (the tab that was in front when they were opened, like VS Code).
  */
 export function mergeWorkspaceOrder(saved: readonly string[], available: readonly string[], anchor: string | null): string[] {
   const present = new Set(available);
   const kept = [...new Set(saved.filter((key) => present.has(key)))];
   const known = new Set(kept);
   const fresh = [...new Set(available.filter((key) => !known.has(key)))];
-  const opened = fresh.filter((key) => !isFixedKey(key));
-  const others = fresh.filter(isFixedKey);
   const at = anchor ? kept.indexOf(anchor) : -1;
-  const out = at < 0 ? [...kept, ...opened] : [...kept.slice(0, at + 1), ...opened, ...kept.slice(at + 1)];
-  return [...out, ...others];
+  return at < 0 ? [...kept, ...fresh] : [...kept.slice(0, at + 1), ...fresh, ...kept.slice(at + 1)];
 }
 
 /** The tab after (or before) the one in front, wrapping around; null when there is nothing to move to. */
@@ -120,11 +116,11 @@ export function groupWorkspaceKeys(shown: readonly string[], projectOf: (key: st
   return [null, ...projectIds].filter((id) => groups.has(id)).map((id) => ({ projectId: id, keys: groups.get(id)! }));
 }
 
-export type WorkspaceTarget = { kind: 'settings' } | { kind: 'sftp' } | { kind: 'file'; id: string } | { kind: 'grid'; id: string } | { kind: 'form'; id: string };
+export type WorkspaceTarget = { kind: 'sftp' } | { kind: 'file'; id: string } | { kind: 'grid'; id: string } | { kind: 'form'; id: string };
 
-/** What a strip key stands for (what Mod+Shift+W, a click or Mod+Tab acts on); null for an unknown key (also the old 'ssh'). */
+/** What a strip key stands for (what Mod+Shift+W, a click or Mod+Tab acts on); null for an unknown key (also the old 'ssh' and 'settings'). */
 export function parseWorkspaceKey(key: string): WorkspaceTarget | null {
-  if (key === 'settings' || key === SFTP_TAB) return { kind: key };
+  if (key === SFTP_TAB) return { kind: key };
   if (key.startsWith('file:') && key.length > 5) return { kind: 'file', id: key.slice(5) };
   if (isGridKey(key) && key.length > 5) return { kind: 'grid', id: key.slice(5) };
   if (key.startsWith('form:') && key.length > 5) return { kind: 'form', id: key.slice(5) };
@@ -132,18 +128,16 @@ export function parseWorkspaceKey(key: string): WorkspaceTarget | null {
 }
 
 export interface StripInput {
-  settingsOpen: boolean;
   projects: ReadonlyArray<{ id: string; tabs: ReadonlyArray<{ id: string }> }>;
   files: ReadonlyArray<{ id: string; projectId: string }>;
 }
 
 /**
- * The keys of everything the strip holds (in no particular order): Settings, the grids of every project and the file tabs of
+ * The keys of everything the strip holds (in no particular order): the grids of every project and the file tabs of
  * every project and outside the projects (A1: one strip for all projects).
  */
 export function stripKeys(input: StripInput): string[] {
   return [
-    ...(input.settingsOpen ? ['settings'] : []),
     ...input.projects.flatMap((p) => p.tabs.map((t) => `grid:${t.id}`)),
     ...input.files.map((f) => `file:${f.id}`),
   ];
@@ -156,8 +150,8 @@ export const STRIP_SCOPES: readonly StripScope[] = ['all', 'project'];
 export const DEFAULT_STRIP_SCOPE: StripScope = 'all';
 export const normalizeStripScope = (raw: unknown): StripScope => (STRIP_SCOPES as readonly unknown[]).includes(raw) ? raw as StripScope : DEFAULT_STRIP_SCOPE;
 
-/** The project a strip key belongs to: a grid's project, a file's project; null for Settings and tabs outside the projects. */
-export function stripKeyOwner(input: Omit<StripInput, 'settingsOpen'>): (key: string) => string | null {
+/** The project a strip key belongs to: a grid's project, a file's project; null for tabs outside the projects. */
+export function stripKeyOwner(input: StripInput): (key: string) => string | null {
   const owners = new Map<string, string>();
   for (const p of input.projects) for (const t of p.tabs) owners.set(`grid:${t.id}`, p.id);
   for (const f of input.files) if (f.projectId) owners.set(`file:${f.id}`, f.projectId);
@@ -166,7 +160,7 @@ export function stripKeyOwner(input: Omit<StripInput, 'settingsOpen'>): (key: st
 
 /**
  * The tabs the strip shows, in the order: all of them, or (scope 'project') the grids and files of the active project and what
- * belongs to no project (Settings, files outside the projects, database and Redis tabs). Only a view: the saved order keeps
+ * belongs to no project (files outside the projects, database and Redis tabs). Only a view: the saved order keeps
  * every tab, so switching back to 'all' (or to another project) finds the tabs where they were.
  */
 export function scopeWorkspaceKeys(order: readonly string[], scope: StripScope, activeProjectId: string | null, ownerOf: (key: string) => string | null): string[] {

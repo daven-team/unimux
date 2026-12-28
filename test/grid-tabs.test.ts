@@ -58,26 +58,26 @@ describe('the stored order', () => {
 });
 
 describe('ordering', () => {
-  it('drops closed tabs, keeps the saved places and puts a new grid right after the tab in front', () => {
+  // Settings had a tab up to 1.2.8, so a saved order may hold its key.
+  it('drops closed tabs and the tab of Settings, keeps the saved places and puts a new grid right after the tab in front', () => {
     const saved = ['grid:a1', 'file:f', 'grid:b1', 'settings'];
-    expect(mergeWorkspaceOrder(saved, ['grid:a1', 'grid:b1', 'grid:new', 'file:f', 'settings'], 'file:f'))
-      .toEqual(['grid:a1', 'file:f', 'grid:new', 'grid:b1', 'settings']);
+    expect(mergeWorkspaceOrder(saved, ['grid:a1', 'grid:b1', 'grid:new', 'file:f'], 'file:f'))
+      .toEqual(['grid:a1', 'file:f', 'grid:new', 'grid:b1']);
     // No anchor (first start) or an anchor that is gone: new grids go to the end.
     expect(mergeWorkspaceOrder(saved, ['grid:a1', 'grid:new', 'file:f'], null)).toEqual(['grid:a1', 'file:f', 'grid:new']);
     expect(mergeWorkspaceOrder(saved, ['grid:a1', 'grid:new'], 'grid:closed')).toEqual(['grid:a1', 'grid:new']);
-    // A new file tab also opens right after the tab in front (like VS Code); Settings is appended at the end.
-    expect(mergeWorkspaceOrder(['grid:a1', 'grid:b1'], ['grid:a1', 'grid:b1', 'file:new', 'settings'], 'grid:a1')).toEqual(['grid:a1', 'file:new', 'grid:b1', 'settings']);
+    // A new file tab also opens right after the tab in front (like VS Code).
+    expect(mergeWorkspaceOrder(['grid:a1', 'grid:b1'], ['grid:a1', 'grid:b1', 'file:new'], 'grid:a1')).toEqual(['grid:a1', 'file:new', 'grid:b1']);
     expect(mergeWorkspaceOrder(['file:c', 'grid:b1'], ['file:c', 'grid:b1', 'file:d'], 'file:c')).toEqual(['file:c', 'file:d', 'grid:b1']);
     expect(mergeWorkspaceOrder(['grid:a1', 'grid:b1'], ['grid:a1', 'grid:b1', 'file:new'], null)).toEqual(['grid:a1', 'grid:b1', 'file:new']);
   });
 
   it('shows the grids and the files of every project and the files outside projects', () => {
     const keys = stripKeys({
-      settingsOpen: true,
       projects: [{ id: 'A', tabs: [{ id: 'a1' }] }, { id: 'B', tabs: [{ id: 'b1' }] }],
       files: [{ id: 'fa', projectId: 'A' }, { id: 'fb', projectId: 'B' }, { id: 'remote', projectId: '' }],
     });
-    expect(keys).toEqual(['settings', 'grid:a1', 'grid:b1', 'file:fa', 'file:fb', 'file:remote']);
+    expect(keys).toEqual(['grid:a1', 'grid:b1', 'file:fa', 'file:fb', 'file:remote']);
   });
 
   it('sorts each project grids by the strip so the sidebar follows a drag across projects', () => {
@@ -110,7 +110,7 @@ describe('open, close and switch', () => {
   });
 
   it('tells what a key closes or opens', () => {
-    expect(parseWorkspaceKey('settings')).toEqual({ kind: 'settings' });
+    expect(parseWorkspaceKey('settings')).toBeNull(); // no tab of Settings since 1.3.0
     expect(parseWorkspaceKey('ssh')).toBeNull(); // no SSH tab since 1.0.4
     expect(parseWorkspaceKey('file:p:src/a.ts')).toEqual({ kind: 'file', id: 'p:src/a.ts' });
     expect(parseWorkspaceKey('grid:g1')).toEqual({ kind: 'grid', id: 'g1' });
@@ -137,7 +137,7 @@ describe('open, close and switch', () => {
     expect(closed.projects[0].archive[0].id).toBe(a1);
     expect(normalizeWorkspaceOrder([`grid:${a1}`, `grid:${a2}`, `grid:${b1}`], ids)).toEqual([`grid:${a2}`, `grid:${b1}`]);
     const restored = restoreTab(closed, a, a1);
-    const available = stripKeys({ settingsOpen: false, projects: restored.projects, files: [] });
+    const available = stripKeys({ projects: restored.projects, files: [] });
     expect(mergeWorkspaceOrder([`grid:${a2}`, `grid:${b1}`], available, `grid:${a2}`)).toEqual([`grid:${a2}`, `grid:${a1}`, `grid:${b1}`]);
   });
 
@@ -147,15 +147,6 @@ describe('open, close and switch', () => {
     expect(neighbourAfterClose(shown, 'file:f')).toBe('grid:b1');
     expect(neighbourAfterClose(['grid:a1'], 'grid:a1')).toBeNull();
     expect(neighbourAfterClose(shown, 'grid:gone')).toBeNull();
-  });
-
-  it('Mod+Tab and Mod+Shift+Tab also work with Settings in front (Settings is a tab of the strip)', () => {
-    const ctx = {
-      resolution: resolveShortcuts({}, 'win32'), languageChosen: true, recording: false, overlayOpen: false, paletteOpen: false,
-      settingsActive: true, hasProject: true, hasTab: true, target: 'other' as const,
-    };
-    expect(decideShortcut({ code: 'Tab', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false }, ctx)).toBe('tab.next');
-    expect(decideShortcut({ code: 'Tab', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false }, ctx)).toBe('tab.prev');
   });
 
   it('Mod+Shift+W acts whenever a tab is in front, also a file with no grid behind it', () => {
@@ -174,25 +165,25 @@ describe('strip scope (1.0.4)', () => {
     projects: [{ id: 'A', tabs: [{ id: 'a1' }, { id: 'a2' }] }, { id: 'B', tabs: [{ id: 'b1' }] }],
     files: [{ id: 'fa', projectId: 'A' }, { id: 'fb', projectId: 'B' }, { id: 'remote', projectId: '' }, { id: 'db', projectId: '' }],
   };
-  const order = ['grid:b1', 'settings', 'grid:a1', 'file:remote', 'file:fb', 'grid:a2', 'file:fa', 'file:db'];
+  const order = ['grid:b1', 'sftp', 'grid:a1', 'file:remote', 'file:fb', 'grid:a2', 'file:fa', 'file:db'];
   const ownerOf = stripKeyOwner(input);
 
-  it('knows the project of each key; Settings and tabs outside the projects have none', () => {
-    expect(['grid:a1', 'grid:b1', 'file:fa', 'file:fb', 'file:remote', 'settings', 'grid:gone'].map(ownerOf)).toEqual(['A', 'B', 'A', 'B', null, null, null]);
+  it('knows the project of each key; SFTP and tabs outside the projects have none', () => {
+    expect(['grid:a1', 'grid:b1', 'file:fa', 'file:fb', 'file:remote', 'sftp', 'grid:gone'].map(ownerOf)).toEqual(['A', 'B', 'A', 'B', null, null, null]);
   });
 
   it("'all' shows every tab, 'project' only the active project's and those of no project, in the saved order", () => {
     expect(scopeWorkspaceKeys(order, 'all', 'A', ownerOf)).toEqual(order);
-    expect(scopeWorkspaceKeys(order, 'project', 'A', ownerOf)).toEqual(['settings', 'grid:a1', 'file:remote', 'grid:a2', 'file:fa', 'file:db']);
-    expect(scopeWorkspaceKeys(order, 'project', 'B', ownerOf)).toEqual(['grid:b1', 'settings', 'file:remote', 'file:fb', 'file:db']);
-    expect(scopeWorkspaceKeys(order, 'project', null, ownerOf)).toEqual(['settings', 'file:remote', 'file:db']);
+    expect(scopeWorkspaceKeys(order, 'project', 'A', ownerOf)).toEqual(['sftp', 'grid:a1', 'file:remote', 'grid:a2', 'file:fa', 'file:db']);
+    expect(scopeWorkspaceKeys(order, 'project', 'B', ownerOf)).toEqual(['grid:b1', 'sftp', 'file:remote', 'file:fb', 'file:db']);
+    expect(scopeWorkspaceKeys(order, 'project', null, ownerOf)).toEqual(['sftp', 'file:remote', 'file:db']);
   });
 
   it('only filters the view: a drag among the shown tabs keeps the hidden ones in the global order', () => {
     const shown = scopeWorkspaceKeys(order, 'project', 'A', ownerOf);
     const next = reorderWorkspace(order, 'grid:a2', 'grid:a1', false);
-    expect(next).toEqual(['grid:b1', 'settings', 'grid:a2', 'grid:a1', 'file:remote', 'file:fb', 'file:fa', 'file:db']);
-    expect(scopeWorkspaceKeys(next, 'project', 'A', ownerOf)).toEqual(['settings', 'grid:a2', 'grid:a1', 'file:remote', 'file:fa', 'file:db']);
+    expect(next).toEqual(['grid:b1', 'sftp', 'grid:a2', 'grid:a1', 'file:remote', 'file:fb', 'file:fa', 'file:db']);
+    expect(scopeWorkspaceKeys(next, 'project', 'A', ownerOf)).toEqual(['sftp', 'grid:a2', 'grid:a1', 'file:remote', 'file:fa', 'file:db']);
     expect(next.filter((key) => !shown.includes(key))).toEqual(['grid:b1', 'file:fb']);
   });
 
@@ -247,9 +238,9 @@ describe('labels and the all-tabs menu', () => {
   });
 
   it('groups entries by project, tabs outside projects first', () => {
-    const owner: Record<string, string | null> = { 'grid:a1': 'A', 'grid:b1': 'B', 'file:fa': 'A', settings: null, 'file:remote': null };
-    expect(groupWorkspaceKeys(['grid:b1', 'settings', 'grid:a1', 'file:remote', 'file:fa'], (k) => owner[k], ['A', 'B'])).toEqual([
-      { projectId: null, keys: ['settings', 'file:remote'] },
+    const owner: Record<string, string | null> = { 'grid:a1': 'A', 'grid:b1': 'B', 'file:fa': 'A', sftp: null, 'file:remote': null };
+    expect(groupWorkspaceKeys(['grid:b1', 'sftp', 'grid:a1', 'file:remote', 'file:fa'], (k) => owner[k], ['A', 'B'])).toEqual([
+      { projectId: null, keys: ['sftp', 'file:remote'] },
       { projectId: 'A', keys: ['grid:a1', 'file:fa'] },
       { projectId: 'B', keys: ['grid:b1'] },
     ]);

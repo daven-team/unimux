@@ -61,7 +61,7 @@ const show = async () => {
 const places: [string, () => void][] = [
   ['the databases left open in CLI', () => store.setUi({ sidebarView: 'db' })],
   ['Git on the right', () => right.openRight('git')],
-  ['Settings in front', () => store.setUi({ settingsActive: true, settingsTabOpen: true })],
+  ['Settings in front', () => store.setUi({ settingsActive: true })],
   ['a page in front', () => store.setUi({ railView: 'schedule' })],
   ['the panel folded', () => store.update((s: any) => ({ ...s, sidebarCollapsed: true }))],
   ['the terminals', () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } }))],

@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { ANY_WORK, type RightDetailKind } from '../../shared/rightPanel';
 import { tr } from './i18n';
 import { NO_PAGE } from './shell/railView';
+import { leaveSettings } from './settings/openSettings';
 import { closeDetail, frameNow, raiseRight, showDetail } from './shell/rightPanelStore';
 import { markUnsaved } from './shell/unsavedEdits';
 import { useSshStore } from './sshStore';
@@ -40,7 +41,8 @@ const isDirty = (): boolean => { const { open } = useSshDetail.getState(); retur
 export async function openSshDetail(target: SshDetail, isByKey = false): Promise<void> {
   const { kind } = target;
   const id = target.kind === 'sshKnownHosts' ? KNOWN_HOSTS : target.id;
-  if (frameNow().page !== null) setUi({ settingsActive: false, ...NO_PAGE });
+  leaveSettings();
+  if (frameNow().page !== null) setUi(NO_PAGE);
   // A detail of the work in front would lie over it.
   const { detail } = frameNow().view;
   if (detail && detail.owner !== ANY_WORK) {

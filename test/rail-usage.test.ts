@@ -130,14 +130,9 @@ describe('RailUsage', () => {
       await rail({ providers: [claude()] });
       await click('usage-ring-claude');
       expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
-      // On the page the ring closes it, and under Settings it brings it to the front.
+      // On the page the ring closes it.
       await click('usage-ring-claude');
       expect([front(), get('usage-hovercard')]).toEqual([null, null]);
-      await click('usage-ring-claude');
-      await act(async () => { store.setUi({ settingsActive: true }); });
-      await click('usage-ring-claude');
-      expect([front(), store.getUi().settingsActive]).toEqual(['usage', false]);
-      await back();
       // The warning opens the card of its provider; without the rings only the page is left.
       await act(async () => { actions.showLimits(); });
       expect(front()).toBeNull();

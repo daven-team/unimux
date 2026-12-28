@@ -34,6 +34,7 @@ import { queueMessages } from './queueMessages';
 import { agentPromptMessages } from './agentPromptMessages';
 import { railMessages } from './railMessages';
 import { settingsMessages } from './settingsMessages';
+import { settingsScreenMessages } from './settingsScreenMessages';
 import { sftpMessages } from './sftpMessages';
 import { sftpManageMessages } from './sftpManageMessages';
 import { sftpViewMessages } from './sftpViewMessages';
@@ -163,6 +164,7 @@ const olderMessages = {
   ...stabilityMessages,
   ...railMessages,
   ...settingsMessages,
+  ...settingsScreenMessages,
   ...sftpMessages,
   ...sftpManageMessages,
   ...sftpViewMessages,

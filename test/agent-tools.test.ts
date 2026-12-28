@@ -57,7 +57,7 @@ const hostsOf = (tab: any) => tab.cells.map((c: any) => c.ssh?.hostId ?? null);
 
 beforeEach(async () => {
   checkUpdates.mockClear();
-  store.setUi({ railView: null, settingsActive: false, settingsTabOpen: false, isServerGridFront: false, modal: null, sidebarView: 'projects' });
+  store.setUi({ railView: null, settingsActive: false, isServerGridFront: false, modal: null, sidebarView: 'projects' });
   sftp.setState({ isOpen: false, isFront: false, connectingTo: null, keepsAside: false, isPanelCalled: false, pickerOpen: false });
   forms.useForms.setState({ open: [], front: null });
   files.useFileStore.setState({ activeFileId: null, documents: [] });

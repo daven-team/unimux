@@ -46,7 +46,6 @@ const loadRedisTab = () => import('./components/redis/RedisTabView').then((m) =>
 const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
 const loadDbTab = () => import('./components/db/DbTabView').then((m) => ({ default: m.DbTabView }));
 const loadNoteTab = () => import('./components/NoteTabView').then((m) => ({ default: m.NoteTabView }));
-const loadSettingsPage = () => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 import { useFileStore, watchFilesOnDisk } from './files';
 import { cancelReconnectAtStart, initSsh, markReconnectAtStart } from './ssh';
 import { initSftp } from './sftp';
@@ -76,6 +75,7 @@ import { initProviderLimits } from './shell/extraLimits';
 import { followIsland } from './shell/islandSwitch';
 import { showLimits } from './shell/usageActions';
 import { SIDEBAR_PANELS } from './panelRegistry';
+import { SettingsScreen } from './settings/SettingsScreen';
 import './shell/shell.css';
 
 let booted = false;
@@ -294,6 +294,7 @@ const gridView = <GridView />;
 const fileDropZone = <FileDropZone />;
 // If it fails, its row stays: the terminals are not fitted again.
 const statusBar = <ErrorBoundary name="statusbar" fallback={() => <footer className="statusbar" />}><StatusBar /></ErrorBoundary>;
+const settingsScreen = <SettingsScreen />;
 const commandPalette = <ErrorBoundary name="palette" fallback={() => null}><CommandPalette /></ErrorBoundary>;
 const modals = <ErrorBoundary name="modals" fallback={(retry) => <PanelFallback retry={() => { setUi({ modal: null }); retry(); }} />}><Modals /></ErrorBoundary>;
 const contextMenuHost = <ContextMenuHost />;
@@ -304,7 +305,7 @@ const tabSwitcher = <ErrorBoundary name="tab-switcher" fallback={() => null}><Ta
 
 export function App() {
   const { language } = useI18n();
-  const settingsTabOpen = useStore((st) => st.ui.settingsTabOpen);
+  const isUnderSettings = useStore((st) => st.ui.settingsActive);
   // An id and a kind, not the documents: typing in the editor must not re-render the whole app.
   // Tabs of files outside the projects (remote and local SFTP files, projectId '') show in every project.
   // The tab on screen: the one in front, or with the split view on the one beside the grid (shared/splitView.ts).
@@ -382,8 +383,8 @@ export function App() {
   const sidebarWidthVar = { '--sidebar-width': `${RAIL_WIDTH + left}px` } as CSSProperties;
   return (
     <div className="app">
-      <div className="app-width-scope" style={sidebarWidthVar}>{titleBar}</div>
-      <div className="app-body" ref={body}>
+      <div className="app-width-scope" style={sidebarWidthVar} data-under-settings inert={isUnderSettings}>{titleBar}</div>
+      <div className="app-body" ref={body} data-under-settings inert={isUnderSettings}>
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
@@ -395,8 +396,7 @@ export function App() {
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
             {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
-            {settingsTabOpen && <div data-testid="settings-workspace" className="settings-workspace" style={{ display: surface === 'settings' ? 'flex' : 'none' }}><LazyScreen load={loadSettingsPage} /></div>}
-            {isSftpOpen && <div data-testid="sftp-workspace" className="settings-workspace" style={{ display: surface === 'sftp' ? 'flex' : 'none' }}><LazyScreen load={loadSftpView} /></div>}
+            {isSftpOpen && <div data-testid="sftp-workspace" className="sftp-workspace" style={{ display: surface === 'sftp' ? 'flex' : 'none' }}><LazyScreen load={loadSftpView} /></div>}
             <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
             <FormHost active={surface === 'form'} />
             {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
@@ -407,7 +407,8 @@ export function App() {
         <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel resize={resizeProps('snippets')} /></ErrorBoundary>
         <ErrorBoundary name="tool-strip" fallback={() => null}><ToolStrip /></ErrorBoundary>
       </div>
-      {statusBar}
+      <div className="app-width-scope" data-under-settings inert={isUnderSettings}>{statusBar}</div>
+      {settingsScreen}
       {commandPalette}
       {tabSwitcher}
       <div className="app-width-scope" style={sidebarWidthVar}>{modals}</div>

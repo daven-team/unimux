@@ -52,13 +52,13 @@ beforeAll(async () => {
   await (await load('features')).loadFeatures();
   h = (await import('react')).createElement;
   const resize = { panel: 'sidebar', width: 228, maxWidth: 480, onResize: () => undefined, onFinish: () => undefined };
-  Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.usePageOnScreen(), pages: SIDEBAR_PANELS }), h(ToolStrip));
+  Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.useRailView(), pages: SIDEBAR_PANELS }), h(ToolStrip));
 }, 120000);
 
 const PINS = { cli: { usage: true, workflows: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
 beforeEach(async () => {
   sftp.setState({ isOpen: false, isFront: false });
-  store.setUi({ ...view.NO_PAGE, settingsActive: false, settingsTabOpen: false, sidebarView: 'files', palette: false });
+  store.setUi({ ...view.NO_PAGE, settingsActive: false, sidebarView: 'files', palette: false });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, activeProjectId: 'p', sidebarCollapsed: false, libraryOpen: false,
     projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
@@ -127,7 +127,7 @@ describe('a page takes the whole width', () => {
     expect([page(), shownPanel(), store.getS().settings.appMode]).toEqual([null, 'files', 'cli']);
   });
 
-  it('goes back to SFTP or Settings when it was opened there, also over another page', async () => {
+  it('goes back to SFTP when it was opened there, also over another page', async () => {
     await run(() => sftp.setState({ isOpen: true, isFront: true }));
     expect(strip.frontKey()).toBe('sftp');
     await click('rail-tile-usage');
@@ -135,16 +135,22 @@ describe('a page takes the whole width', () => {
     await click('rail-tile-workflows');
     await click('rail-tile-workflows');
     expect([page(), strip.frontKey(), shownPanel()]).toEqual([null, 'sftp', 'files']);
-    await run(() => { sftp.setState({ isFront: false }); store.setUi({ settingsTabOpen: true, settingsActive: true }); });
+    // A page opened from Settings leaves them, and does not go back there.
+    await run(() => { sftp.setState({ isFront: false }); store.setUi({ settingsActive: true }); });
     await run(() => view.openRailView('usage'));
-    expect(store.getUi().settingsActive).toBe(false);
-    await click('rail-tile-usage');
-    expect([page(), store.getUi().settingsActive]).toEqual([null, true]);
-    // Settings over a page: its tab was closed in the meantime, so the work comes back.
-    await run(() => view.openRailView('usage'));
-    await run(() => store.setUi({ settingsTabOpen: false }));
+    expect([page(), store.getUi().settingsActive]).toEqual(['usage', false]);
     await click('rail-tile-usage');
     expect([page(), store.getUi().settingsActive]).toEqual([null, false]);
+  });
+
+  it('stays as it is under Settings, with its panel', async () => {
+    await click('rail-tile-usage');
+    await click('titlebar-sidebar');
+    const before = [page(), shownPanel(), foldedLook(), lit(), strip.frontKey()];
+    await run(() => store.setUi({ settingsActive: true }));
+    expect([page(), shownPanel(), foldedLook(), lit(), strip.frontKey()]).toEqual(before);
+    await run(() => store.setUi({ settingsActive: false }));
+    expect([page(), shownPanel(), foldedLook(), lit(), strip.frontKey()]).toEqual(before);
   });
 
   it('keeps a form with unsaved edits when its own tile closes the page', async () => {
@@ -262,31 +268,15 @@ describe('the side panel button on a page', () => {
     expect($('side-panel-files')).toBeNull();
     await click('titlebar-sidebar');
     expect([shownPanel(), store.getS().sidebarCollapsed]).toEqual(['files', true]);
-    // Hidden again it keeps what was typed, also over another page and under Settings, for as long as a page is open.
+    // Hidden again it keeps what was typed, also over another page, for as long as a page is open.
     await typeInto($<HTMLInputElement>('field-files')!, 'search me');
     await click('titlebar-sidebar');
     expect([shownPanel(), button()]).toEqual([null, 'false']);
     await click('rail-tile-workflows');
-    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
-    expect([shownPanel(), foldedLook()]).toEqual([null, true]);
-    await run(() => store.setUi({ settingsActive: false }));
     await click('titlebar-sidebar');
     expect([shownPanel(), $<HTMLInputElement>('field-files')!.value]).toEqual(['files', 'search me']);
     await click('rail-tile-workflows');
     expect([page(), shownPanel(), $('side-panel-files'), store.getS().sidebarCollapsed]).toEqual([null, null, null, true]);
-  });
-
-  it('brings the panel back beside Settings too, for as long as they are in front', async () => {
-    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
-    expect([shownPanel(), lit()]).toEqual([null, []]);
-    await click('titlebar-sidebar');
-    expect([shownPanel(), store.getS().sidebarCollapsed, store.getUi().pagePanel]).toEqual(['files', false, 'settings']);
-    await run(() => store.setUi({ settingsActive: false }));
-    await run(() => store.setUi({ settingsActive: true }));
-    expect(shownPanel()).toBeNull();
-    // A tool opens beside the work, so it goes back there.
-    await click('rail-tile-git');
-    expect([shownPanel(), store.getUi().settingsActive]).toEqual(['git', false]);
   });
 });
 

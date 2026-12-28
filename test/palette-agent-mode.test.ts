@@ -218,6 +218,21 @@ describe('the palette in 1.3.0', () => {
     expect(store.getUi().settingsSection).toMatchObject({ section: 'shortcuts' });
   });
 
+  it('leaves Settings for a row that shows something else, and stays for a dialog or a row of theirs', async () => {
+    const pick = async (text: string, title: string) => {
+      await act(async () => { store.setUi({ palette: true, settingsActive: true, railView: null, modal: null }); });
+      await search(text);
+      expect(titles()[0]).toBe(title);
+      await press(input(), 'Enter');
+      return store.getUi();
+    };
+    await open();
+    expect(await pick('harmon', 'Automatyzacje')).toMatchObject({ settingsActive: false });
+    expect(await pick('historia projektu', 'Historia projektu')).toMatchObject({ settingsActive: true, modal: { kind: 'history' } });
+    expect(await pick('ustawienia', 'Ustawienia')).toMatchObject({ settingsActive: true });
+    await act(async () => { store.setUi({ modal: null, settingsActive: false }); });
+  });
+
   it('shows at most a few rows of a kind', async () => {
     await open();
     await search('porządki');

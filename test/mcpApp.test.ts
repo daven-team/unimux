@@ -91,6 +91,15 @@ describe('mcpApp window actions', () => {
     expect((await answerOf(request('notes', 'constructor'), {})).ok).toBe(false);
   });
 
+  it('leaves Settings open: what an agent shows waits under them', async () => {
+    const [{ getUi, setUi }, { leaveSettings }] = await Promise.all(['store', 'settings/openSettings'].map((f) => import(/* @vite-ignore */ `../src/renderer/src/${f}`)));
+    setUi({ settingsActive: true });
+    await answerOf(request('notes', 'open'), { 'notes.open': async () => leaveSettings() });
+    expect(getUi().settingsActive).toBe(true);
+    leaveSettings();
+    expect(getUi().settingsActive).toBe(false);
+  });
+
   it('says it is ready, runs each request once and answers it', async () => {
     const calls: string[] = [];
     const { host, answers, send, readyCount } = fakeHost();

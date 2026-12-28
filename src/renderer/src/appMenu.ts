@@ -5,7 +5,8 @@ import { isHomeTool } from '../../shared/rightPanel';
 import { displayCombo, parseDefault } from '../../shared/shortcuts';
 import { panelOpenable, visiblePanels } from '../../shared/sidebarPanels';
 import { tr } from './i18n';
-import { getS, getUi, setUi } from './store';
+import { openSettings } from './settings/openSettings';
+import { getS, setUi } from './store';
 import type { MenuItem } from './ui/types';
 import { runShortcut, shortcutText } from './shortcuts';
 import { createProject } from './actions';
@@ -169,7 +170,7 @@ function appItems(): MenuItem[] {
   return [
     { id: 'news', label: tr('Co nowego'), onSelect: () => setUi({ modal: { kind: 'changelog' } }) },
     { id: 'check-updates', label: tr('Sprawdź aktualizacje'), onSelect: askUpdateLook },
-    { id: 'settings', label: tr('Ustawienia'), onSelect: () => setUi({ settingsTabOpen: true, settingsActive: true }) },
+    { id: 'settings', label: tr('Ustawienia'), onSelect: () => openSettings() },
     { separator: true },
     // Always the end, also when the close button leaves unimux in the background.
     { id: 'quit', label: tr('Zakończ unimux'), onSelect: () => window.mc.quitApp() },
@@ -242,7 +243,7 @@ function viewMenu(): MenuItem[] {
     { id: 'zoom-out', label: tr('Pomniejsz'), disabled: zoom <= 0.67, onSelect: () => stepUiZoom(-1) },
     { id: 'zoom-reset', label: tr('Rzeczywisty rozmiar'), shortcut: `${Math.round(zoom * 100)}%`, disabled: zoom === 1, onSelect: () => setUiZoom(1) },
     { id: 'fullscreen', label: tr('Pełny ekran'), onSelect: () => window.mc.windowControls.toggleFullscreen() },
-    ...(isCli ? [{ id: 'maximize-cell', label: tr('Maksymalizuj / przywróć komórkę'), shortcut: hint('cell.maximize'), disabled: !project || getUi().settingsActive, onSelect: () => runShortcut('cell.maximize') }] : []),
+    ...(isCli ? [{ id: 'maximize-cell', label: tr('Maksymalizuj / przywróć komórkę'), shortcut: hint('cell.maximize'), disabled: !project, onSelect: () => runShortcut('cell.maximize') }] : []),
   ];
 }
 
