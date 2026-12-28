@@ -2,7 +2,7 @@
  * The Markdown of an assistant message, block by block: while it streams, only its last block is parsed and drawn again.
  * Code gets its colours once the message was in view and the block is done.
  */
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type JSX, type MouseEvent } from 'react';
 import type { ChatMedia } from '../../../shared/chatMedia';
 import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
@@ -98,13 +98,52 @@ const Block = memo(
     && (a.answer === b.answer || mediaKey(a.block.raw, a.answer) === mediaKey(b.block.raw, b.answer)),
 );
 
+/** An open block from this many characters on may take longer to draw than a frame. */
+const LARGE_BLOCK = 2000;
+/** Draws up to this long may come with every frame. */
+const QUICK_DRAW_MS = 8;
+/** After a longer one the window has this many times as long for everything else. */
+const REST = 3;
+const MAX_REST_MS = 400;
+
+const restAfter = (cost: number): number => (cost <= QUICK_DRAW_MS ? 0 : Math.min(MAX_REST_MS, cost * REST));
+
+/**
+ * The blocks of a text that may grow. An open block is drawn whole with every piece of text, and a list of 300 items takes
+ * longer than a frame: the pieces of a large one wait for each other. The end of the message is drawn at once.
+ */
+function useBlocks(text: string, streaming: boolean): MdBlock[] {
+  const [split] = useState(createBlockSplitter);
+  const last = useRef({ text: '', cost: 0, at: 0 });
+  const [looks, look] = useReducer((n: number) => n + 1, 0);
+  const began = performance.now();
+  const isDue = !streaming || began >= last.current.at + restAfter(last.current.cost) || !text.startsWith(last.current.text);
+  const drawn = isDue ? text : last.current.text;
+  const blocks = useMemo(() => split(drawn, !streaming), [drawn, streaming]);
+  // The blocks are in the page then; what the list around them does is not counted.
+  useLayoutEffect(() => {
+    if (drawn === last.current.text) return;
+    const now = performance.now();
+    const isLarge = (blocks.at(-1)?.raw.length ?? 0) >= LARGE_BLOCK;
+    last.current = { text: drawn, cost: isLarge ? now - began : 0, at: now };
+  });
+  const isLate = drawn !== text;
+  useEffect(() => {
+    if (!isLate) return;
+    const timer = setTimeout(look, last.current.at + restAfter(last.current.cost) - performance.now());
+    return () => clearTimeout(timer);
+    // `looks`: again after a timer that came a moment too soon.
+  }, [isLate, looks]);
+  return blocks;
+}
+
 const NO_MEDIA: readonly ChatMedia[] = [];
 
 /** `media`: the pictures and files the service kept for this message. */
 export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text: string; streaming: boolean; media?: readonly ChatMedia[] }): JSX.Element {
   const { tr, language } = useI18n();
   const threadId = useRowThread();
-  const [split] = useState(createBlockSplitter);
+  const blocks = useBlocks(text, streaming);
   const [seen, setSeen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const highlight = useCodeHighlight(seen && FENCE.test(text))?.highlightHtml;
@@ -123,7 +162,7 @@ export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text:
 
   return (
     <div ref={root} className="markdown-preview chat-markdown" onClick={onClick} onAuxClick={onClick}>
-      {split(text, !streaming).map((block, i) => <Block key={i} block={block} language={language} highlight={highlight} answer={answer} />)}
+      {blocks.map((block, i) => <Block key={i} block={block} language={language} highlight={highlight} answer={answer} />)}
     </div>
   );
 }
