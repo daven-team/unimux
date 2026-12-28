@@ -24,5 +24,5 @@ describe('what the small chat loads', () => {
   });
 });
 
-/** Modules of the renderer; the main window has more than a thousand. The way out of a pause and the lines a program gets came last. */
-const LIMIT = 212;
+/** Modules of the renderer; the main window has more than a thousand. The last one is the way out of the start screen, which the card of a crash needs. */
+const LIMIT = 213;
