@@ -1116,6 +1116,13 @@ impl Shared {
         self.live_changed.notify_waiters();
     }
 
+    /// The process of `thread`'s session, once it started.
+    pub fn set_live_pid(&self, thread: &ThreadId, pid: Option<u32>) {
+        if let Some(entry) = self.live.lock().entries.get_mut(thread) {
+            entry.pid = pid;
+        }
+    }
+
     /// `thread` got a message (least recently used order of the cap).
     pub fn touch(&self, thread: &ThreadId) {
         self.live.lock().touch(thread);
@@ -2484,6 +2491,20 @@ impl ChatService {
     /// Whether `thread` has a live session, also one between two turns.
     pub fn is_live(&self, thread: &ThreadId) -> bool {
         self.shared.live.lock().entries.contains_key(thread)
+    }
+
+    /// The provider processes that run now, each with the threads it serves (in the order of their ids).
+    pub fn running_processes(&self) -> BTreeMap<u32, Vec<ThreadId>> {
+        let mut of_pid: BTreeMap<u32, Vec<ThreadId>> = BTreeMap::new();
+        for (thread, entry) in &self.shared.live.lock().entries {
+            if let Some(pid) = entry.pid {
+                of_pid.entry(pid).or_default().push(thread.clone());
+            }
+        }
+        for threads in of_pid.values_mut() {
+            threads.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        of_pid
     }
 
     /// The threads an agent started that have a live session or look for the program of theirs.

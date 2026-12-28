@@ -64,6 +64,8 @@ pub(crate) struct LiveEntry {
     pub used: u64,
     /// Asked to stop (cap or idle); no longer counted against the cap.
     pub stopping: bool,
+    /// The provider process it runs in, once it started; sessions that share a process have the same one.
+    pub pid: Option<u32>,
 }
 
 /// Where a new session finds room under `maxLiveSessions`.
@@ -124,7 +126,8 @@ impl LiveSessions {
     /// Records a starting session of `me`.
     pub fn insert(&mut self, me: &ThreadId, provider: ProviderId, project_id: String) {
         let used = self.next_use();
-        self.entries.insert(me.clone(), LiveEntry { provider, project_id, state: LiveState::Starting, used, stopping: false });
+        self.entries
+            .insert(me.clone(), LiveEntry { provider, project_id, state: LiveState::Starting, used, stopping: false, pid: None });
     }
 
     /// The state of `me`'s session (`None`: no session). A session that turns idle counts as used now.

@@ -237,7 +237,9 @@ pub fn build_monitor(input: &MonitorInput) -> MonitorSample {
     let roots: Vec<(String, usize)> =
         input.cells.iter().filter_map(|(id, pid)| by_pid.get(pid).map(|&i| (id.clone(), i))).collect();
     let hosts: Vec<usize> = input.console_parent.and_then(|p| children.get(&p)).cloned().unwrap_or_default();
-    let consoles = match_console_hosts(procs, &hosts, &roots);
+    // The agent of a chat talks over pipes: it has no console host to look for.
+    let terminals: Vec<(String, usize)> = roots.iter().filter(|(id, _)| !is_chat(id)).cloned().collect();
+    let consoles = match_console_hosts(procs, &hosts, &terminals);
 
     fn walk(
         i: usize,
@@ -320,10 +322,25 @@ pub fn build_monitor(input: &MonitorInput) -> MonitorSample {
     }
 }
 
+/// The id of an agent of the chats among the cells: `chat:` and the threads its process serves, with `+` between them
+/// (`chatThreadsOf` of shared/monitor.ts reads it).
+pub fn chat_id<'a>(threads: impl IntoIterator<Item = &'a str>) -> String {
+    format!("{CHAT_ID}{}", threads.into_iter().collect::<Vec<_>>().join("+"))
+}
+
+const CHAT_ID: &str = "chat:";
+
+fn is_chat(cell_id: &str) -> bool {
+    cell_id.starts_with(CHAT_ID)
+}
+
 /// `killablePid`: whether `pid` may be killed from the panel: a process of a cell's tree (its shell, the agent, their
-/// children), never a console host.
+/// children), never a console host. The agent of a chat itself is stopped by its chat; what it started can be ended.
 pub fn killable_pid(sample: &MonitorSample, pid: u32) -> bool {
-    sample.cells.iter().any(|c| c.rows.iter().any(|r| r.pid == pid && !is_console_host(&r.name)))
+    let of = |c: &MonitorCell| {
+        c.rows.iter().any(|r| r.pid == pid && !is_console_host(&r.name)) && !(is_chat(&c.cell_id) && c.pid == pid)
+    };
+    sample.cells.iter().any(of)
 }
 
 #[cfg(test)]
@@ -504,6 +521,35 @@ mod tests {
         assert_eq!(json["cells"][0]["cellId"], "c");
         assert_eq!(json["mem"], 6000);
         assert_eq!(json["queryMs"], 3);
+    }
+
+    #[test]
+    fn an_agent_of_a_chat_takes_no_console_host_and_only_what_it_started_can_be_ended() {
+        let id = chat_id(["a", "b"]);
+        assert_eq!(id, "chat:a+b");
+        let procs = vec![
+            p(100, 1, "unimux.exe", 1.0),
+            p(200, 100, "OpenConsole.exe", 10.0),
+            p(201, 100, "cmd.exe", 11.0),
+            p(300, 100, "claude.exe", 12.0),
+            p(301, 300, "node.exe", 13.0),
+        ];
+        let sample = build_monitor(&MonitorInput {
+            procs: &procs,
+            cpu: &HashMap::new(),
+            cores: 4,
+            app: &[AppProcInfo::new(100, "main", None)],
+            cells: &[("c".into(), 201), (id.clone(), 300)],
+            console_parent: Some(100),
+            query_ms: 0.0,
+        });
+        let rows = |id: &str| -> Vec<u32> {
+            sample.cells.iter().find(|c| c.cell_id == id).unwrap().rows.iter().map(|r| r.pid).collect()
+        };
+        assert_eq!((rows("c"), rows(&id)), (vec![201, 200], vec![300, 301]));
+        // It is no process of the app any more.
+        assert_eq!(sample.app.iter().map(|a| a.pid).collect::<Vec<_>>(), [100]);
+        assert_eq!([201, 300, 301].map(|pid| killable_pid(&sample, pid)), [true, false, true]);
     }
 
     #[test]

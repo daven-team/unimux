@@ -274,6 +274,10 @@ pub trait ProviderAdapter: Send {
     fn diagnostics(&self) -> String {
         String::new()
     }
+    /// The provider process of the session; one that serves several sessions is told by each of them. `None`: there is none.
+    fn pid(&self) -> Option<u32> {
+        None
+    }
     /// The bytes this side holds for the session: pipe buffers and what the parser keeps of items that are not finished. The
     /// buffers of a shared process count in full for every session on it.
     fn footprint(&self) -> usize {
