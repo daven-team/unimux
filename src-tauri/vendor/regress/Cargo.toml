@@ -9,7 +9,8 @@
 # 3. Without `u`, a group name joins a literal surrogate pair into one character (src/parse.rs `next_group_name_code_point`).
 # 4. MAX_NESTING_DEPTH is 10,000 instead of 256 (src/types.rs); unimux-files compiles deep patterns on a large stack.
 # 5. A search over UTF-16 can be stopped while it matches (`find_from_utf16_until`, `find_from_ucs2_until` in src/api.rs; the
-#    steps are counted in src/classicalbacktrack.rs), so a pattern that backtracks for hours does not hold its thread.
+#    steps are counted in src/classicalbacktrack.rs, on over many searches when the caller wants it), so a pattern that
+#    backtracks for hours does not hold its thread; the caller also hears how large the backtrack stack is.
 # The upstream tests are not vendored.
 [package]
 edition = "2024"

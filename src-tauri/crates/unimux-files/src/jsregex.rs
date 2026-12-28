@@ -12,6 +12,9 @@ use regress::{Flags, Match, Regex};
 const DEEP_SOURCE: usize = 200;
 /// The stack of that thread (reserved, committed as used): enough for regress's limit of 10,000 nested groups.
 const DEEP_STACK: usize = 512 << 20;
+/// A watched match may note this many places to go back to (40 MB; V8 gives up at 64 MB). A line the search tries needs a
+/// small part of it, but a pattern like `((\w*)?\s*)*;` can go round without moving on and would take all the memory.
+const MAX_BACKTRACKS: usize = 1_000_000;
 
 /// A compiled pattern with the flags 1.1.4 gave it (`g` is the caller's loop).
 #[derive(Debug, Clone)]
@@ -19,6 +22,19 @@ pub struct JsRegex {
     re: Regex,
     unicode: bool,
     icase: bool,
+}
+
+/// Ends a match under way once `stop` answers true. It is asked every few thousand steps, counted over all the matches one
+/// watch is used for: a file of many short ones takes as long as a single one that backtracks for minutes.
+pub struct Watch<'a> {
+    stop: &'a dyn Fn() -> bool,
+    steps: Cell<u32>,
+}
+
+impl<'a> Watch<'a> {
+    pub fn new(stop: &'a dyn Fn() -> bool) -> Self {
+        Self { stop, steps: Cell::new(0) }
+    }
 }
 
 /// The search was stopped in the middle of a match: whether there is one is not known.
@@ -82,20 +98,20 @@ impl JsRegex {
         if self.unicode { self.re.find_from_utf16(text, from).next() } else { self.re.find_from_ucs2(text, from).next() }
     }
 
-    /// [`Self::exec`] that `stop` can end: a pattern may backtrack for hours on one line.
-    pub fn exec_until(&self, text: &[u16], from: usize, stop: &dyn Fn() -> bool) -> Result<Option<Match>, Stopped> {
+    /// [`Self::exec`] that `watch` can end: a pattern may backtrack for hours on one line.
+    pub fn exec_until(&self, text: &[u16], from: usize, watch: &Watch) -> Result<Option<Match>, Stopped> {
         if from > text.len() {
             return Ok(None);
         }
         let stopped = Cell::new(false);
-        let ask = || {
-            stopped.set(stop());
+        let ask = |backtracks: usize| {
+            stopped.set(stopped.get() || backtracks > MAX_BACKTRACKS || (watch.stop)());
             stopped.get()
         };
         let found = if self.unicode {
-            self.re.find_from_utf16_until(text, from, &ask).next()
+            self.re.find_from_utf16_until(text, from, &watch.steps, &ask).next()
         } else {
-            self.re.find_from_ucs2_until(text, from, &ask).next()
+            self.re.find_from_ucs2_until(text, from, &watch.steps, &ask).next()
         };
         if stopped.get() { Err(Stopped) } else { Ok(found) }
     }

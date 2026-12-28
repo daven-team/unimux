@@ -12,6 +12,8 @@ use crate::{
     classicalbacktrack::MatchAttempter,
     indexing::{InputIndexer, Ucs2Input, Utf16Input},
 };
+#[cfg(feature = "utf16")]
+use core::cell::Cell;
 
 #[cfg(feature = "backend-pikevm")]
 use crate::pikevm;
@@ -534,40 +536,44 @@ impl Regex {
     }
 
     /// unimux patch: [`Self::find_from_utf16`] that gives up, without a match, once `stop` answers true. It is asked
-    /// every few thousand steps, so also in the middle of a pattern that would backtrack for hours.
+    /// every few thousand steps, so also in the middle of a pattern that would backtrack for hours, and told how many
+    /// entries the backtrack stack has. `steps` goes on from one search to the next.
     #[cfg(feature = "utf16")]
     pub fn find_from_utf16_until<'r, 't>(
         &'r self,
         text: &'t [u16],
         start: usize,
-        stop: &'r dyn Fn() -> bool,
+        steps: &'r Cell<u32>,
+        stop: &'r dyn Fn(usize) -> bool,
     ) -> exec::Matches<super::classicalbacktrack::BacktrackExecutor<'r, indexing::Utf16Input<'t>>>
     {
         let input = Utf16Input::new(text, self.cr.flags.unicode);
         exec::Matches::new(
             super::classicalbacktrack::BacktrackExecutor::new(
                 input,
-                MatchAttempter::new(&self.cr, input.left_end()).with_stop(stop),
+                MatchAttempter::new(&self.cr, input.left_end()).with_stop(steps, stop),
             ),
             start,
         )
     }
 
     /// unimux patch: [`Self::find_from_ucs2`] that gives up, without a match, once `stop` answers true. It is asked
-    /// every few thousand steps, so also in the middle of a pattern that would backtrack for hours.
+    /// every few thousand steps, so also in the middle of a pattern that would backtrack for hours, and told how many
+    /// entries the backtrack stack has. `steps` goes on from one search to the next.
     #[cfg(feature = "utf16")]
     pub fn find_from_ucs2_until<'r, 't>(
         &'r self,
         text: &'t [u16],
         start: usize,
-        stop: &'r dyn Fn() -> bool,
+        steps: &'r Cell<u32>,
+        stop: &'r dyn Fn(usize) -> bool,
     ) -> exec::Matches<super::classicalbacktrack::BacktrackExecutor<'r, indexing::Ucs2Input<'t>>>
     {
         let input = Ucs2Input::new(text, self.cr.flags.unicode);
         exec::Matches::new(
             super::classicalbacktrack::BacktrackExecutor::new(
                 input,
-                MatchAttempter::new(&self.cr, input.left_end()).with_stop(stop),
+                MatchAttempter::new(&self.cr, input.left_end()).with_stop(steps, stop),
             ),
             start,
         )
