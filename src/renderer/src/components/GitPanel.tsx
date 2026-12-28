@@ -40,11 +40,11 @@ export function GitPanel() {
 const MAX_KEYS_SHOWN = 8;
 
 /** Why the repository is read-only, what in its configuration can start programs, and the way out: an explicit "trust". */
-function TrustBanner({ keys, folded, onFold, onTrust }: { keys: string[]; folded: boolean; onFold(): void; onTrust(): void }) {
+function TrustBanner({ keys, disabled, folded, onFold, onTrust }: { keys: string[]; disabled: boolean; folded: boolean; onFold(): void; onTrust(): void }) {
   const { tr } = useI18n();
   if (folded) {
     return (
-      <Callout tone="warning" className="git-callout" actions={<Button size="sm" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>}>
+      <Callout tone="warning" className="git-callout" actions={<Button size="sm" disabled={disabled} onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>}>
         {tr('Tryb tylko do odczytu: historia działa, a zmiany, fetch, pull, push i commit są wyłączone, dopóki nie zaufasz repozytorium.')}
       </Callout>
     );
@@ -54,7 +54,7 @@ function TrustBanner({ keys, folded, onFold, onTrust }: { keys: string[]; folded
       <Callout
         tone="warning" title={tr('To repozytorium ma w konfiguracji programy, które git może uruchomić')}
         actions={<>
-          <Button variant="primary" size="sm" onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>
+          <Button variant="primary" size="sm" disabled={disabled} onClick={onTrust}>{tr('Zaufaj temu repozytorium')}</Button>
           <Button size="sm" onClick={onFold}>{tr('Tryb tylko do odczytu')}</Button>
         </>}
       >
@@ -92,6 +92,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const placeKey = `${projectId}\n${projectPath}\n${inView ?? ''}`;
   const place = !inView ? {} : listed?.of === inView ? listed : recallPlace(placeKey);
   const isKnown = place !== undefined;
+  /** The list has said it since this one came in view: what is only remembered may be the project folder by now, or not any more. */
+  const isPlaceFresh = !inView || (listed?.of === inView && !listed.error);
   const worktree = place?.worktree;
   const opts = worktree ? { worktree } : {};
   const folder = `${projectId}\n${projectPath}\n${worktree ?? ''}`;
@@ -137,15 +139,15 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const repo = useGitRepo(projectId, worktree, folder, isKnown && !!freshTrust && !untrusted);
   const { status } = repo;
   /** The panel shows what it remembers: to look at, and nothing is written on the strength of it. */
-  const isOld = !freshTrust || !repo.isFresh;
+  const isOld = !isPlaceFresh || !freshTrust || !repo.isFresh;
   // The configuration changed under an open panel (the status was refused): look at the trust again.
   useEffect(() => { if (repo.error?.code === 'untrusted') void loadTrust(); }, [repo.error, loadTrust]);
 
   useEffect(() => {
     if (!inView) return;
     let cancelled = false;
-    // What was read before for the same folder stays.
-    const failed = (error: string): void => { if (!cancelled) setListed((now) => (now?.of === inView && !now.error ? now : { of: inView, ...(recallPlace(placeKey) ?? { error }) })); };
+    // What the list said since this one came in view stays; what is only remembered does not.
+    const failed = (error: string): void => { if (!cancelled) setListed((now) => (now?.of === inView && !now.error ? now : { of: inView, error })); };
     window.mc.git.worktrees(projectId, { prefer: inView }).then((r) => {
       if (!r.ok) { failed(r.error); return; }
       if (cancelled) return;
@@ -383,7 +385,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
           <Badge tone="warning">{tr('Tryb tylko do odczytu')}</Badge>
           <MoreButton testId="git-more" label={tr('Więcej akcji Git')} items={[allItem, refreshItem]} />
         </div>
-        <TrustBanner keys={trust.keys} folded={folded} onFold={() => setFolded(true)} onTrust={() => void grantTrust()} />
+        <TrustBanner keys={trust.keys} disabled={!isPlaceFresh} folded={folded} onFold={() => setFolded(true)} onTrust={() => void grantTrust()} />
         <GitHistory key={folder} projectId={projectId} folder={folder} historyKey={`ro:${readOnlyHead?.name ?? ''}:${readOnlyHead?.hash ?? ''}`} initial={false} opts={opts} nonce={nonce} all={isAll} />
       </div>
     );

@@ -369,6 +369,57 @@ describe('the Git panel', () => {
         await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })); });
       }
     });
+
+    describe('for a chat that has got its worktree back since', () => {
+      const W = 'C:/alpha-wt-w';
+      const look = (path?: string) => act(async () => { inView.setChatWorktree(path); });
+      const setMode = (appMode: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } })); });
+      const project = { path: 'C:/alpha', branch: 'main', head: 'c3', main: true, detached: false, allowed: true, isProject: true };
+      let answer: (_: unknown) => void;
+      /** Seen while the worktree was gone, so in the project folder; now the list of the worktrees is late. */
+      const openLate = async (isSeen: () => unknown) => {
+        worktrees = [project];
+        await setMode('agent');
+        await look(W);
+        await openPanel();
+        await until(isSeen);
+        await mounted!.unmount();
+        reads.length = 0;
+        worktreesAnswer = () => new Promise((done) => { answer = done; });
+        await openPanel();
+      };
+      const tell = (data: unknown) => act(async () => answer(data));
+      afterEach(async () => { await mounted?.unmount(); mounted = null; await look(undefined); await setMode('cli'); });
+
+      it('writes nothing in the project folder before the list says where the chat works, and says why it does not', async () => {
+        await openLate(() => tid('git-commit-c3') && tid('git-submit') && !document.querySelector('.git-group button:disabled'));
+        await until(() => reads.includes('status'));
+        await wait();
+        expect(writes().length).toBeGreaterThan(3);
+        expect(writes().filter((button) => !button.disabled).length).toBe(0);
+        await typeInto(tid('git-message') as HTMLTextAreaElement, 'Not here');
+        await press(tid('git-message')!, 'Enter', { ctrlKey: true, code: 'Enter' });
+        expect(calls).toEqual([]);
+        await tell({ ok: false, code: 'timeout', error: 'Git is busy' });
+        expect([!!tid('git-changes'), !!submit()]).toEqual([false, false]);
+        expect(tid('git-panel')!.textContent).toContain('Git is busy');
+        worktreesAnswer = null;
+        worktrees = [project, { ...project, path: W, branch: 'w', main: false, isProject: false }];
+        await click(tid('git-panel')!.querySelector('button')!);
+        await until(() => statusOf === W && submit());
+      });
+
+      it('takes no trust for the project folder before that either', async () => {
+        trust = { state: 'untrusted', keys: ['core.fsmonitor'] };
+        const grant = () => document.querySelector<HTMLButtonElement>('.git-callout .ui-button--primary');
+        await openLate(() => grant() && !grant()!.disabled);
+        await until(() => reads.includes('trust') && grant());
+        await wait();
+        expect(grant()!.disabled).toBe(true);
+        await tell(ok([{ ...project, preferred: false }]));
+        await until(() => !grant()!.disabled);
+      });
+    });
   });
 
   it('commits the staged file with the typed message', async () => {
