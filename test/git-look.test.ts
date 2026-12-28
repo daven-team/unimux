@@ -10,7 +10,7 @@ import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let h: any; let store: any; let git: any; let turns: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any; let toastRows: any;
+let h: any; let store: any; let git: any; let turns: any; let memory: any; let GitPanel: any; let GitCloneDialog: any; let GitDiffView: any; let ContextMenuHost: any; let toastRows: any;
 // The marks of the file tree ask for the status of the project too, 400 ms after an operation: into a later test, whose `statusOf`
 // would then name the wrong folder.
 vi.mock('../src/renderer/src/git/gitBadges', async (original) => ({ ...await original<object>(), refreshGitBadges: () => undefined }));
@@ -25,19 +25,26 @@ let statusOf: string | undefined; let worktrees: any[] = []; let inView: any;
 let worktreesAnswer: ((prefer?: string) => Promise<unknown>) | null = null; let commitAnswer: Promise<unknown> | null = null; let statusReads = 0;
 let pullAnswer: unknown; let fetched: (() => unknown) | null = null; let pushAnswer: unknown;
 let branches: object[] = [];
+/** The reads of the panel in their order, with the worktree they were for; `held` answers one of them later. */
+const reads: string[] = [];
+const held: Record<string, Promise<unknown> | undefined> = {};
+const read = async (channel: string, req: { worktree?: string } | undefined, answer: () => unknown) => { reads.push(req?.worktree ? `${channel} ${req.worktree}` : channel); await held[channel]; return answer(); };
+const hold = (channel: string) => { let go = (): void => undefined; held[channel] = new Promise<void>((done) => { go = () => { delete held[channel]; done(); }; }); return () => act(async () => go()); };
+const skips: number[] = [];
+let logAnswer: ((skip: number) => object) | null = null; let stageAnswer: (() => unknown) | null = null;
 let status: any; let trust: any; let diff: any; let cloneResult: Promise<unknown>;
 
 beforeAll(async () => {
   const gitApi: Record<string, unknown> = {
     probe: async () => 'repo',
-    trust: async () => ok(trust),
-    status: async (_project: string, req: { worktree?: string }) => { statusOf = req.worktree; statusReads++; return ok(status); },
+    trust: (_project: string, req: { worktree?: string }) => read('trust', req, () => (trust.error ? { ok: false, code: 'timeout', error: trust.error } : ok(trust))),
+    status: (_project: string, req: { worktree?: string }) => read('status', req, () => { statusOf = req.worktree; statusReads++; return ok(status); }),
     // As the app answers: the folder that was asked for is marked.
-    worktrees: async (_project: string, { prefer }: { prefer?: string }) => worktreesAnswer?.(prefer) ?? ok(worktrees.map((w) => ({ ...w, preferred: w.path === prefer }))),
+    worktrees: async (_project: string, { prefer }: { prefer?: string }) => reads.push('worktrees') && worktreesAnswer?.(prefer) || ok(worktrees.map((w) => ({ ...w, preferred: w.path === prefer }))),
     branches: async () => ok([{ name: 'main', hash: 'a', current: true, remote: false, track: '' }, ...branches]),
     checkout: async (...args: unknown[]) => { calls.push(['checkout', ...args]); return ok({ message: 'done' }); },
-    stage: async (...args: unknown[]) => { calls.push(['stage', ...args]); return ok({ message: 'done' }); },
-    log: async () => ok({ commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false }),
+    stage: async (...args: unknown[]) => { calls.push(['stage', ...args]); return stageAnswer?.() ?? ok({ message: 'done' }); },
+    log: (_project: string, req: { skip: number; worktree?: string }) => skips.push(req.skip) && read('log', req, () => ok(logAnswer?.(req.skip) ?? { commits: [commit('c3', ['c2'], [{ name: 'main', kind: 'branch', current: true }, { name: 'origin/main', kind: 'remote' }, { name: 'v1', kind: 'tag' }]), commit('c2', ['c1']), commit('c1', [])], hasMore: false })),
     show: async () => ok({ message: 'Change c3\n\nMore', added: 2, deleted: 1, filesTruncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 2, deleted: 1 }] }),
     diff: async () => ok(diff),
     clone: (...args: unknown[]) => { calls.push(['clone', ...args]); return cloneResult; },
@@ -61,6 +68,7 @@ beforeAll(async () => {
   git = await import(/* @vite-ignore */ `${base}git/gitProbe`);
   turns = await import(/* @vite-ignore */ `${base}turnRefresh`);
   inView = await import(/* @vite-ignore */ `${base}git/worktreeInView`);
+  memory = await import(/* @vite-ignore */ `${base}git/repoMemory`);
   ({ GitPanel } = await import(/* @vite-ignore */ `${base}components/GitPanel`));
   ({ GitCloneDialog } = await import(/* @vite-ignore */ `${base}components/GitClone`));
   ({ default: GitDiffView } = await import(/* @vite-ignore */ `${base}components/GitDiffView`));
@@ -72,7 +80,9 @@ beforeEach(() => act(async () => {
   calls.length = 0;
   worktrees = [];
   branches = [];
-  worktreesAnswer = commitAnswer = fetched = null;
+  worktreesAnswer = commitAnswer = fetched = logAnswer = stageAnswer = null;
+  reads.length = 0;
+  memory.forgetAllRepos();
   pushAnswer = ok({ message: 'done' });
   statusOf = undefined;
   localStorage.clear();
@@ -218,11 +228,146 @@ describe('the Git panel', () => {
       await openPanel();
       await until(() => statusOf === A && message());
       worktreesAnswer = () => Promise.reject(new Error('Git is busy'));
-      status = { ...status, head: 'c4' };
-      await act(async () => { window.dispatchEvent(new Event('focus')); });
-      await wait(600);
+      reads.length = 0;
+      await click(tid('git-more')!);
+      await click(document.querySelector('[role^="menuitem"][data-action="refresh"]')!);
+      await wait(50);
+      expect(reads).toContain('worktrees');
       expect(statusOf).toBe(A);
       expect(message()).not.toBeNull();
+    });
+  });
+
+  describe('after a file was added to the commit', () => {
+    const page = (from: number) => Array.from({ length: 50 }, (_, i) => commit(`h${from + i}`, [`h${from + i + 1}`]));
+    /** The next page begins after what is loaded. */
+    const more = async () => { await click([...tid('git-log')!.querySelectorAll('button')].at(-1)!); await act(async () => undefined); return skips.at(-1); };
+    const add = async () => {
+      reads.length = 0;
+      await click([...tid('git-change-src/a.ts')!.querySelectorAll('button')].at(-1)!);
+      await until(() => calls.length && reads.includes('status'));
+      await act(() => new Promise<void>((done) => { setTimeout(done, 50); }));
+    };
+    beforeEach(async () => {
+      logAnswer = (skip) => ({ commits: page(skip), hasMore: true });
+      await openPanel();
+      await until(() => tid('git-commit-h0'));
+      expect(await more()).toBe(50);
+    });
+
+    it('reads the changes only, and the commits that were loaded stay', async () => {
+      stageAnswer = () => { status = { ...status, files: [change('src/a.ts', { x: 'M', y: ' ', staged: true, unstaged: false })] }; return ok({ message: 'done' }); };
+      await add();
+      expect([reads, tid('git-change-src/a.ts')!.dataset.group]).toEqual([['status'], 'staged']);
+      expect(await more()).toBe(100);
+    });
+
+    it('looks at everything again when it was refused', async () => {
+      stageAnswer = () => ({ ok: false, code: 'untrusted', error: 'no' });
+      await add();
+      expect([...reads].sort()).toEqual(['log', 'status', 'trust']);
+    });
+  });
+
+  describe('opened again', () => {
+    const wait = () => act(() => new Promise<void>((done) => { setTimeout(done, 30); }));
+    const submit = () => tid('git-submit') as HTMLButtonElement;
+    const writes = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="git-submit"], .git-group .git-row-actions button:last-child')];
+    /** Seen once and closed; what the next opening reads waits for the test. */
+    const again = async () => {
+      await openPanel();
+      await until(() => tid('git-commit-c3') && !submit().disabled);
+      await typeInto(tid('git-message') as HTMLTextAreaElement, 'Again');
+      await mounted!.unmount();
+      reads.length = 0;
+      const go = { trust: hold('trust'), status: hold('status'), log: hold('log') };
+      await openPanel();
+      return go;
+    };
+    afterEach(async () => { for (const channel of Object.keys(held)) delete held[channel]; await act(async () => memory.forgetAllRepos()); });
+
+    it('shows what it knew at once, and writes only after the trust and then the changes were read anew', async () => {
+      const go = await again();
+      expect([!!tid('git-change-src/a.ts'), !!tid('git-commit-c3'), tid('git-panel')!.textContent]).toEqual([true, true, expect.not.stringContaining('Loading')]);
+      const isShut = async () => {
+        expect(writes().length).toBeGreaterThan(3);
+        expect(writes().filter((button) => !button.disabled).length).toBe(0);
+        // Not even a word about what is missing: that would be judged by the old changes.
+        for (const text of ['', 'Again']) {
+          await typeInto(tid('git-message') as HTMLTextAreaElement, text);
+          await press(tid('git-message')!, 'Enter', { ctrlKey: true, code: 'Enter' });
+        }
+        expect([calls, toastRows.toastRows()]).toEqual([[], []]);
+      };
+      await isShut();
+      expect(reads).toEqual(['log', 'trust']);
+      await go.trust();
+      await until(() => reads.includes('status'));
+      expect(reads).toEqual(['log', 'trust', 'status']);
+      await isShut();
+      status = { ...status, files: [change('b.ts', { x: 'M', y: ' ', staged: true, unstaged: false })] };
+      await go.status();
+      await go.log();
+      expect([!!tid('git-change-src/a.ts'), submit().disabled]).toEqual([false, false]);
+      await press(tid('git-message')!, 'Enter', { ctrlKey: true, code: 'Enter' });
+      await until(() => calls.length);
+      expect(calls).toMatchObject([['commit', 'p', { message: 'Again' }]]);
+      expect(reads.filter((name) => name === 'worktrees')).toEqual([]);
+    });
+
+    it('forgets a repository that is no longer trusted', async () => {
+      const go = await again();
+      trust = { state: 'untrusted', keys: ['core.fsmonitor'] };
+      await go.trust();
+      await until(() => document.querySelector('[role="alert"]'));
+      expect([!!tid('git-changes'), reads.includes('status')]).toEqual([false, false]);
+      await go.log();
+      await mounted!.unmount();
+      const goOn = hold('trust');
+      await openPanel();
+      expect(tid('git-panel')!.textContent).toBe('Loading…');
+      await goOn();
+    });
+
+    it('says why it cannot read the folder instead of showing the old changes for good', async () => {
+      const go = await again();
+      trust = { error: 'Git is busy' };
+      await go.trust();
+      await until(() => tid('git-panel')!.textContent!.includes('Git is busy'));
+      expect(!!tid('git-changes')).toBe(false);
+      trust = { state: 'safe', keys: [] };
+      await click(tid('git-panel')!.querySelector('button')!);
+      await go.status();
+      await until(() => !submit()?.disabled);
+    });
+
+    it('shows each worktree its own, and reads nothing in the project folder before it knows the worktree', async () => {
+      const worktree = (path: string) => ({ path, branch: path, head: 'c3', main: false, detached: false, allowed: true, isProject: false });
+      const [A, B] = ['C:/alpha-wt-a', 'C:/alpha-wt-b'];
+      const look = (path?: string) => act(async () => { inView.setChatWorktree(path); });
+      const seen = () => [...document.querySelectorAll<HTMLElement>('.git-group [data-group]')].map((row) => row.dataset.testid);
+      const only = (path: string) => { status = { ...status, files: [change(path)] }; logAnswer = () => ({ commits: [commit(`of-${path}`, [])], hasMore: false }); };
+      worktrees = [{ ...worktree('C:/alpha'), isProject: true }, worktree(A), worktree(B)];
+      await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent' } })); });
+      try {
+        await look(A);
+        only('in-a.ts');
+        await openPanel();
+        await until(() => statusOf === A && tid('git-commit-of-in-a.ts'));
+        expect(reads).toEqual(['worktrees', `trust ${A}`, `status ${A}`, `log ${A}`]);
+        only('in-b.ts');
+        await look(B);
+        await until(() => statusOf === B && tid('git-commit-of-in-b.ts'));
+        const go = [hold('trust'), hold('log')];
+        await look(A);
+        expect([seen(), !!tid('git-commit-of-in-a.ts'), !!tid('git-commit-of-in-b.ts')]).toEqual([['git-change-in-a.ts'], true, false]);
+        only('in-a.ts');
+        for (const goOn of go) await goOn();
+        await wait();
+      } finally {
+        await look(undefined);
+        await act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })); });
+      }
     });
   });
 

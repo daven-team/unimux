@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { activeProject } from '../../../shared/state';
 import {
-  projectRelativePath, type GitBranch, type GitFileChange, type GitOpResult, type GitResult, type GitStatus, type GitTrustInfo, type GitWorktree,
+  projectRelativePath, type GitBranch, type GitFileChange, type GitOpResult, type GitResult, type GitStatus, type GitTrustInfo,
 } from '../../../shared/git';
 import { useI18n } from '../i18n';
 import { askChoice, toast, useStore } from '../store';
@@ -15,9 +15,10 @@ import { useGitProbe } from '../git/gitProbe';
 import { useWorktreeInView } from '../git/worktreeInView';
 import { newRequestId, pushQuestion, syncPlan, syncText, type ChangesSort, type ChangesView } from '../../../shared/gitUi';
 import { useGitRepo } from '../git/useGitRepo';
+import { forgetRepo, recallPlace, recallRepo, rememberPlace, rememberRepo } from '../git/repoMemory';
 import { Badge, Button, Callout, Icon, openMenu, openMenuAt, type MenuItem } from '../ui';
 import { MoreButton } from '../ui/MoreButton';
-import { GitChanges } from './GitChanges';
+import { GitChanges, type OperationOptions } from './GitChanges';
 import { GitHistory } from './GitHistory';
 import { GitSetup } from './GitSetup';
 import { GitCloneDialog } from './GitClone';
@@ -69,7 +70,7 @@ function TrustBanner({ keys, folded, onFold, onTrust }: { keys: string[]; folded
 function RepoView({ projectId, projectPath }: { projectId: string; projectPath: string }) {
   const { tr, errorText } = useI18n();
   /** The last answer about the worktrees, with the folder it was asked for: the one of another chat says nothing about this one. */
-  const [listed, setListed] = useState<{ of: string | undefined; list: GitWorktree[]; error?: string } | null>(null);
+  const [listed, setListed] = useState<{ of: string; worktree?: string; error?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [isSyncing, setSyncing] = useState(false);
   const [cloning, setCloning] = useState(false);
@@ -81,50 +82,80 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const [changesLayout, setChangesLayout] = useState(readChangesLayout);
   const updateChangesLayout = (next: ChangesLayout) => { setChangesLayout(next); try { localStorage.setItem(CHANGES_KEY, JSON.stringify(next)); } catch { /* the choice just is not remembered */ } };
   const updateHistoryLayout = (next: HistoryLayout) => { setHistoryLayout(next); try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* the layout just is not remembered */ } };
-  const [trust, setTrust] = useState<GitTrustInfo | null>(null);
-  const [trustError, setTrustError] = useState<string | null>(null);
+  const [readTrust, setReadTrust] = useState<{ of: string; info?: GitTrustInfo; error?: string } | null>(null);
   const [folded, setFolded] = useState(false);
   const [readOnlyHead, setReadOnlyHead] = useState<{ name: string | null; hash: string } | null>(null);
   const inView = useWorktreeInView();
 
   // The worktree to show: the one of the focused cell or of the chat on screen, else the project folder itself.
   // Folders are matched in main by canonical path (short names, links and letter case do not matter), the answer comes as flags.
-  const known = inView ? listed?.list.find((w) => w.preferred && w.allowed) : undefined;
-  const isKnown = !inView || listed?.of === inView;
-  const worktree = known && !known.isProject ? known.path : undefined;
+  const placeKey = `${projectId}\n${projectPath}\n${inView ?? ''}`;
+  const place = !inView ? {} : listed?.of === inView ? listed : recallPlace(placeKey);
+  const isKnown = place !== undefined;
+  const worktree = place?.worktree;
   const opts = worktree ? { worktree } : {};
+  const folder = `${projectId}\n${projectPath}\n${worktree ?? ''}`;
+  const folderNow = useRef(folder);
+  folderNow.current = folder;
+  // Until this folder is read again the panel shows what it was the last time.
+  const freshTrust = readTrust?.of === folder ? readTrust.info : undefined;
+  const hasFreshTrust = useRef(!!freshTrust);
+  hasFreshTrust.current = !!freshTrust;
+  const trustError = readTrust?.of === folder ? readTrust.error : undefined;
+  const trust = freshTrust ?? recallRepo(folder)?.trust ?? null;
 
   // Trust first: the status runs the repository's filters, so it is only asked for in a repository that is safe or trusted.
+  const showTrust = useCallback((info: GitTrustInfo) => {
+    // Nothing of a repository that is not trusted is shown from memory.
+    if (info.state === 'untrusted') forgetRepo(folder); else rememberRepo(folder, { trust: info });
+    if (folderNow.current === folder) setReadTrust({ of: folder, info });
+  }, [folder]);
   const loadTrust = useCallback(async () => {
+    const fail = (error: string): void => {
+      // What was read since the folder came on screen stays; what is only remembered does not.
+      if (folderNow.current !== folder || hasFreshTrust.current) return;
+      forgetRepo(folder);
+      setReadTrust({ of: folder, error });
+    };
     try {
       const result = await window.mc.git.trust(projectId, worktree ? { worktree } : {});
-      if (result.ok) { setTrust(result.data); setTrustError(null); }
-      else setTrustError(result.error);
-    } catch (e) { setTrustError(String(e)); }
-  }, [projectId, worktree]);
+      if (result.ok) showTrust(result.data);
+      else fail(result.error);
+    } catch (e) { fail(String(e)); }
+  }, [projectId, worktree, folder, showTrust]);
   useEffect(() => {
-    setTrust(null);
+    if (!isKnown) return;
+    setReadTrust(null);
     void loadTrust();
     let timer: number | undefined;
     const onFocus = (): void => { window.clearTimeout(timer); timer = window.setTimeout(() => void loadTrust(), 300); };
     window.addEventListener('focus', onFocus);
     return () => { window.clearTimeout(timer); window.removeEventListener('focus', onFocus); };
-  }, [loadTrust]);
+  }, [loadTrust, isKnown]);
 
   const untrusted = trust?.state === 'untrusted';
-  const repo = useGitRepo(projectId, worktree, trust !== null && !untrusted);
+  const repo = useGitRepo(projectId, worktree, folder, isKnown && !!freshTrust && !untrusted);
   const { status } = repo;
+  /** The panel shows what it remembers: to look at, and nothing is written on the strength of it. */
+  const isOld = !freshTrust || !repo.isFresh;
   // The configuration changed under an open panel (the status was refused): look at the trust again.
   useEffect(() => { if (repo.error?.code === 'untrusted') void loadTrust(); }, [repo.error, loadTrust]);
 
   useEffect(() => {
+    if (!inView) return;
     let cancelled = false;
     // What was read before for the same folder stays.
-    const failed = (error: string): void => { if (!cancelled) setListed((now) => (now?.of === inView && !now?.error ? now : { of: inView, list: [], error })); };
-    window.mc.git.worktrees(projectId, inView ? { prefer: inView } : {})
-      .then((r) => { if (!r.ok) failed(r.error); else if (!cancelled) setListed({ of: inView, list: r.data }); }, (e: unknown) => failed(String(e)));
+    const failed = (error: string): void => { if (!cancelled) setListed((now) => (now?.of === inView && !now.error ? now : { of: inView, ...(recallPlace(placeKey) ?? { error }) })); };
+    window.mc.git.worktrees(projectId, { prefer: inView }).then((r) => {
+      if (!r.ok) { failed(r.error); return; }
+      if (cancelled) return;
+      const found = r.data.find((w) => w.preferred && w.allowed);
+      const next = found && !found.isProject ? { worktree: found.path } : {};
+      rememberPlace(placeKey, next);
+      setListed({ of: inView, ...next });
+    }, (e: unknown) => failed(String(e)));
     return () => { cancelled = true; };
-  }, [projectId, inView, status?.branch, status?.head, trust?.state, nonce]);
+  }, [projectId, inView, placeKey, nonce]);
 
   // Read-only mode has no status: the branch comes from the branch list (which starts nothing).
   useEffect(() => {
@@ -141,25 +172,25 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const canWrite = !!status && !status.parent && !untrusted;
 
   /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. Null when it failed. */
-  const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, quiet = false): Promise<GitOpResult | null> => {
-    if (busy) return null;
+  const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, { isQuiet = false, isIndexOnly = false }: OperationOptions = {}): Promise<GitOpResult | null> => {
+    if (busy || isOld) return null;
     setBusy(action);
     let done: GitOpResult | null = null;
     try {
       const result = await call();
-      if (result.ok) { if (!quiet) toast(gitDoneText(tr, action, result.data)); done = result.data; }
+      if (result.ok) { if (!isQuiet) toast(gitDoneText(tr, action, result.data)); done = result.data; }
       else gitErrorToast(result.error);
     } catch (e) {
       gitErrorToast(String(e));
     } finally {
       setBusy(null);
-      setNonce((n) => n + 1);
       repo.refresh(0);
-      void loadTrust();
+      // The status looks at the trust by itself, and says when it is gone.
+      if (!isIndexOnly || !done) { setNonce((n) => n + 1); void loadTrust(); }
       refreshGitBadges(projectId, 400);
     }
     return done;
-  }, [busy, tr, repo, loadTrust]);
+  }, [busy, isOld, tr, repo, loadTrust]);
   const run = useCallback(async (...args: Parameters<typeof perform>): Promise<boolean> => (await perform(...args)) !== null, [perform]);
 
   // "Publish to GitHub" (GitPublish.tsx): offered while the repository has no remote. The name is suggested from the project
@@ -181,7 +212,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     if (choice !== 'trust') return;
     try {
       const result = await window.mc.git.trustGrant(projectId, { requestId: newRequestId(), ...opts });
-      if (result.ok) { setTrust(result.data); setFolded(false); setNonce((n) => n + 1); }
+      if (result.ok) { showTrust(result.data); setFolded(false); setNonce((n) => n + 1); }
       else gitErrorToast(result.error);
     } catch (e) { gitErrorToast(String(e)); }
   };
@@ -213,7 +244,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const hasLocalChanges = !!status?.files.some((f) => !f.untracked);
 
   const labels = { fetch: tr('Sprawdź nowości (fetch)'), pull: tr('Pobierz (pull)'), push: tr('Wyślij (push)') };
-  const fetchNow = (quiet = false) => perform(labels.fetch, () => window.mc.git.fetch(projectId, { requestId: newRequestId(), ...opts }), quiet);
+  const fetchNow = (quiet = false) => perform(labels.fetch, () => window.mc.git.fetch(projectId, { requestId: newRequestId(), ...opts }), { isQuiet: quiet });
   /** `merge`: both sides have something new, so they are joined; without it git only moves the branch forward. */
   const pullNow = (merge = false) => perform(labels.pull, () => window.mc.git.pull(projectId, { requestId: newRequestId(), ...(merge ? { merge } : {}), ...opts }));
   /** Push with a confirmation naming the target; `current` is the status it describes (the one on screen unless given), `merged`: a pull has just joined both sides. */
@@ -267,8 +298,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     const remote = result.data.filter((b) => b.remote).slice(0, 40);
     openMenuAt(button, [
       { header: tr('Gałęzie') },
-      ...local.map((b) => ({ id: `local-${b.name}`, label: b.name, shortcut: b.current ? tr('bieżąca') : b.track || undefined, disabled: b.current || !canWrite, onSelect: () => void switchBranch(b) })),
-      ...(remote.length ? [{ separator: true as const }, { header: tr('Zdalne') }, ...remote.map((b) => ({ id: `remote-${b.name}`, label: b.name, disabled: !canWrite, onSelect: () => void switchBranch(b) }))] : []),
+      ...local.map((b) => ({ id: `local-${b.name}`, label: b.name, shortcut: b.current ? tr('bieżąca') : b.track || undefined, disabled: b.current || !canWrite || isOld, onSelect: () => void switchBranch(b) })),
+      ...(remote.length ? [{ separator: true as const }, { header: tr('Zdalne') }, ...remote.map((b) => ({ id: `remote-${b.name}`, label: b.name, disabled: !canWrite || isOld, onSelect: () => void switchBranch(b) }))] : []),
     ]);
   };
 
@@ -302,7 +333,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
 
   /** The "..." of the panel: the single commands, how the changes are shown, and what is needed once in a while. */
   const moreItems = (now: GitStatus): MenuItem[] => {
-    const idle = !busy && !isSyncing && canWrite;
+    const idle = !busy && !isOld && !isSyncing && canWrite;
     const look = (change: Partial<ChangesLayout>) => updateChangesLayout({ ...changesLayout, ...change });
     return [
       { id: 'pull', label: labels.pull, icon: 'download', disabled: !idle || !now.upstream, onSelect: () => void pullNow() },
@@ -353,7 +384,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
           <MoreButton testId="git-more" label={tr('Więcej akcji Git')} items={[allItem, refreshItem]} />
         </div>
         <TrustBanner keys={trust.keys} folded={folded} onFold={() => setFolded(true)} onTrust={() => void grantTrust()} />
-        <GitHistory projectId={projectId} historyKey={`ro:${readOnlyHead?.name ?? ''}:${readOnlyHead?.hash ?? ''}`} initial={false} opts={opts} nonce={nonce} all={isAll} />
+        <GitHistory key={folder} projectId={projectId} folder={folder} historyKey={`ro:${readOnlyHead?.name ?? ''}:${readOnlyHead?.hash ?? ''}`} initial={false} opts={opts} nonce={nonce} all={isAll} />
       </div>
     );
   }
@@ -371,7 +402,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const historyKey = `${status.branch ?? ''}:${status.head}:${status.upstream ?? ''}:${status.ahead}:${status.behind}`;
   // No remote and nothing to commit: "Publish to GitHub" takes the Commit button's place under the message box (VS Code's "Publish Branch").
   const publishFirst = canWrite && status.hasRemote === false && !status.initial && !!status.branch && !status.files.length;
-  const commitSlot = publishFirst ? <GitPublishButton disabled={!!busy} onClick={publish.open} /> : undefined;
+  const commitSlot = publishFirst ? <GitPublishButton disabled={!!busy || isOld} onClick={publish.open} /> : undefined;
 
   const syncs = syncText(tr, status);
   const syncTitle = syncs ? `${tr('Synchronizuj')}: ${syncs}` : tr('Synchronizuj');
@@ -381,7 +412,7 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       <div data-testid="git-bar" className="git-bar" ref={keepSyncWord}>
         <Button variant="ghost" size="sm" icon="branch" iconRight="chevron-down" className="git-branch" onClick={(e) => void openBranches(e.currentTarget)} title={status.upstream ? `${tr('Zmień gałąź')}\n${tr('Śledzi: {upstream}', { upstream: status.upstream })}` : tr('Zmień gałąź')} aria-haspopup="menu">{branchLabel}</Button>
         {canWrite && status.hasRemote !== false && (
-          <Button variant="ghost" size="sm" icon="sync" testId="git-sync" className="git-sync" loading={isSyncing || Object.values(labels).includes(busy ?? '')} disabled={!!busy} onClick={() => void syncNow()} aria-label={syncTitle} title={syncTitle}>
+          <Button variant="ghost" size="sm" icon="sync" testId="git-sync" className="git-sync" loading={isSyncing || Object.values(labels).includes(busy ?? '')} disabled={!!busy || isOld} onClick={() => void syncNow()} aria-label={syncTitle} title={syncTitle}>
             <span className="git-sync-word">{tr('Synchronizuj')}</span>
             {status.behind > 0 && <span className="git-sync-count">{'\u2193'}{status.behind}</span>}
             {status.ahead > 0 && <span className="git-sync-count">{'\u2191'}{status.ahead}</span>}
@@ -393,14 +424,14 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       {status.parent && <Callout tone="warning" className="git-callout">{tr('Repozytorium nadrzędne: ten projekt jest podfolderem większego repozytorium ({root}). Zmiany w nim są wyłączone.', { root: status.root })}</Callout>}
       {publish.notice}
       <GitChanges
-        view={changesLayout.view} sort={changesLayout.sort} projectId={projectId} status={status} busy={!!busy || isSyncing} writable={canWrite} programsNote={programsNote}
+        key={folder} view={changesLayout.view} sort={changesLayout.sort} projectId={projectId} status={status} busy={!!busy || isOld || isSyncing} writable={canWrite} programsNote={programsNote}
         opts={opts} run={run} onOpen={openDiff} onMenu={fileMenu} editPath={editPath}
         onPush={status.push ? pushFresh : undefined} commitSlot={commitSlot}
       />
       {publish.dialog}
       {cloning && <GitCloneDialog target={{ kind: 'new' }} onClose={() => setCloning(false)} />}
       <div className="git-splitter" role="separator" aria-orientation="horizontal" aria-label={tr('Zmień wysokość historii')} tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
-      <GitHistory projectId={projectId} historyKey={historyKey} initial={status.initial} opts={opts} nonce={nonce} all={isAll} {...historyProps} />
+      <GitHistory key={`history:${folder}`} projectId={projectId} folder={folder} historyKey={historyKey} initial={status.initial} opts={opts} nonce={nonce} all={isAll} {...historyProps} />
     </div>
   );
 }
