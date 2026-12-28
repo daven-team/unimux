@@ -704,6 +704,9 @@ const press = (app, sel) => app.evaluate(`(document.querySelector(${js(sel)})?.c
 /** What each tab of the right panel shows. */
 const RIGHT_CONTENT = { agent: tid('agent-panel'), files: tid('files-view'), git: tid('git-panel'), history: tid('db-field-history'), library: tid('library-panel'), team: tid('team-panel') };
 
+/** Presses the icon of a tab of the right panel, unless it is the open one: in Agent mode a second press closes the panel. */
+const pressTab = (app, sel) => app.evaluate(`(() => { const el = document.querySelector(${js(sel)}); if (el?.getAttribute('aria-selected') !== 'true') el?.click(); return true; })()`);
+
 /** Shows a tab of the right panel: agent, files, git, history, library or team (the tasks, where there are any). `app`: any page helper with `evaluate`. */
 export async function openRight(app, tab) {
   const content = `.right-panel-place:not(.is-aside) ${RIGHT_CONTENT[tab]}`;
@@ -711,22 +714,22 @@ export async function openRight(app, tab) {
   const own = tid(`right-tab-${tab}`);
   if (!(await app.evaluate(isThere('.right-panel-place:not(.is-aside)')))) await press(app, tid('titlebar-right-panel'));
   await seen(app, `${isThere(own)} || ${isThere(content)}`, `the right panel with ${tab}`);
-  await press(app, own);
+  await pressTab(app, own);
   await seen(app, isThere(content), `the tab ${tab} of the right panel`);
 }
 
 /** Closes the right panel with all it holds. */
 export async function closeRight(app) {
   const shown = isThere('.right-panel-place:not(.is-aside)');
-  // The X closes a detail first, and the tab under it with the next press.
-  for (let i = 0; i < 2 && (await app.evaluate(shown)); i++) { await press(app, tid('right-panel-close')); await sleep(200); }
+  // A detail over a tab has the way back, and the tab under it the X.
+  for (let i = 0; i < 2 && (await app.evaluate(shown)); i++) { await press(app, `${tid('right-panel-back')}, ${tid('right-panel-close')}`); await sleep(200); }
   await seen(app, `!${shown}`, 'the right panel closed');
 }
 
-/** Shows the SSH panel on the left with one of its lists: hosts or keys. */
+/** Shows the SSH tool (on the left in CLI, on the right in Agent mode) with one of its lists: hosts or keys. */
 export async function openSshList(app, section = 'hosts') {
   const word = tid(`ssh-section-${section}`);
-  if (!(await app.evaluate(isThere(tid('ssh-panel'))))) await press(app, tid('rail-tile-ssh'));
+  if (!(await app.evaluate(isThere(tid('ssh-panel'))))) await press(app, `${tid('rail-tile-ssh')}, ${tid('right-tab-ssh')}`);
   await seen(app, isThere(word), 'the SSH panel');
   await press(app, word);
   await seen(app, `document.querySelector(${js(word)})?.getAttribute('aria-checked') === 'true'`, `the SSH list ${section}`);

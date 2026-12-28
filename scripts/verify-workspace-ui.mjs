@@ -61,9 +61,11 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await until(() => evaluate(`document.querySelectorAll(${js(LIB_CARDS)}).length === ${libCards}`), 'library search cleared');
-  await click(tid('brand-trigger'));
-  // The brand effect is only visible as a class of the brand.
-  await until(() => evaluate(`document.querySelector(${js(tid('brand'))}).classList.contains("is-fx")`), 'brand effect');
+  // The logo is the first menu of the bar: it opens on the press, and its colour moment is a class of the brand.
+  await evaluate(`document.querySelector(${js(tid('brand-trigger'))}).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))`);
+  await until(() => evaluate(`!!document.querySelector(${js(tid('context-menu'))}) && document.querySelector(${js(tid('brand'))}).classList.contains("is-fx")`), 'the menu of the logo and its effect');
+  for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(() => evaluate(`!document.querySelector(${js(tid('context-menu'))})`), 'the menu of the logo closed');
   const handle = await evaluate(`(() => { const r = document.querySelector(${js(tid('panel-resize-sidebar'))}).getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+120}; })()`);
   assert.ok(await evaluate(`document.elementFromPoint(${handle.x}, ${handle.y})?.dataset.testid?.startsWith('panel-resize-')`), 'resize hit target');
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...handle });

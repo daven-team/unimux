@@ -7,7 +7,7 @@
 //   3. nesting 2 (set in Settings) and one start a minute: the first start goes, the second is refused with `rateMinute`;
 //   4. Activity has the start and both refusals;
 //   5. automation paused: unimux asks whether to end that, and after a no it is refused with `paused`;
-//   6. File > "Stop agents started by agents…" and its confirmation stop the started thread, and Activity says so;
+//   6. Monitor > "..." > "Stop agents started by agents…" and its confirmation stop the started thread, and Activity says so;
 //   7. nothing new in the real profile.
 // Prints `ok   <check>` for each and `verify-agent-caps: ok` at the end. Exit code 1 at the first check that fails.
 //
@@ -27,7 +27,7 @@ import { tid } from './testids.mjs';
 const js = JSON.stringify;
 const windows = process.platform === 'win32';
 const CELL = 'caps-cell';
-/** The entry of the File menu, by its name in English. */
+/** The entry of the Monitor's menu, by its name in English. */
 const STOP = 'Stop agents started by agents';
 const CAPS = { perProject: 5, maxDepth: 0, perMinute: 1, perDay: 40 };
 const ok = (line) => console.log(`ok   ${line}`);
@@ -147,10 +147,16 @@ async function check({ page, chat, ui }, client) {
 
   const status = (is) => waitFor(page, `window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(started.threadId)})?.status === ${js(is)})`, 30000, `the thread ${is}`);
   await status('working');
-  // The titles of the menu bar open on the press, not on the click.
-  await page.evaluate(`document.querySelector('[data-menu="file"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))`);
-  await ui.see(tid('context-menu'), 'the File menu');
-  await ui.shot('caps-file-menu');
+  // The Monitor has it in its "..." menu: on the right in Agent mode, behind its tile or the "..." of the rail in CLI.
+  const places = [tid('right-tab-monitor'), tid('rail-tile-monitor'), tid('rail-more')];
+  const place = await page.evaluate(`${js(places)}.find((selector) => !!document.querySelector(selector)) ?? null`);
+  assert.ok(place, 'a way to the Monitor');
+  await ui.click(place);
+  if (place === tid('rail-more')) { await ui.see(tid('rail-more-monitor'), 'the Monitor under "..."'); await ui.click(tid('rail-more-monitor')); }
+  await ui.see(tid('monitor-more'), 'the menu of the Monitor');
+  await ui.click(tid('monitor-more'));
+  await ui.see(tid('context-menu'), 'its entries');
+  await ui.shot('caps-monitor-menu');
   await page.evaluate(`(() => {
     const items = [...document.querySelectorAll(${js(`${tid('context-menu')} [role="menuitem"]`)})];
     const item = items.find((el) => el.textContent.includes(${js(STOP)}));
@@ -163,7 +169,7 @@ async function check({ page, chat, ui }, client) {
   await ui.click(tid('confirm-ok'));
   await status('stopped');
   assert.deepEqual(await activity('agents_stopped', 1), ['1']);
-  ok('File > Stop agents started by agents stops the started thread, and Activity has agents_stopped');
+  ok('Monitor > Stop agents started by agents stops the started thread, and Activity has agents_stopped');
 }
 
 async function main() {
