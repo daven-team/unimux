@@ -109,7 +109,7 @@ pub async fn list(side: &RemoteSide, path: &str) -> SftpResult {
     if !valid_remote_path(&dir) {
         return Err(SftpErrorCode::Invalid);
     }
-    let raw = side.readdir_raw(&dir, Some(LIST_ENTRIES)).await.map_err(code)?;
+    let raw = side.list_raw(&dir, Some(LIST_ENTRIES)).await.map_err(code)?;
     let truncated = raw.len() > LIST_ENTRIES;
     let mut entries: Vec<Map<String, Value>> = raw.iter().take(LIST_ENTRIES).map(|e| remote_entry(&dir, e)).collect();
     let links: Vec<(usize, String)> = entries

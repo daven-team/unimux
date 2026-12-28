@@ -228,3 +228,34 @@ async fn a_stream_that_is_not_sftp_is_denied_and_a_silent_one_times_out() {
     timers.sftp = Duration::from_millis(50);
     assert_eq!(attach_stream(Box::new(a), timers).await.err(), Some(SshErrorCode::Timeout));
 }
+
+/// A folder on a server 50 ms away: opening it takes OPENDIR, READDIR and the READDIR that answers the end, and does not
+/// wait for the CLOSE. A walk (delete, transfer) does wait: some servers refuse to remove a folder that is still open.
+#[tokio::test(start_paused = true)]
+async fn a_shown_folder_does_not_wait_for_its_close_and_a_walk_does() {
+    let trip = Duration::from_millis(50);
+    let (fake, side) = connect(Config { delay: Some(trip), ..Config::default() }).await;
+    fake.put("/d", Node::Dir);
+    for i in 0..20 {
+        fake.put(&format!("/d/f{i:02}"), Node::File(bytes(i), 1));
+    }
+    // The clock is virtual: it moves only by the delays, in whole milliseconds.
+    let trips = |t: tokio::time::Instant| t.elapsed().as_millis() / trip.as_millis();
+
+    let t = tokio::time::Instant::now();
+    let list = remote_op(&side, &SftpOp::List { path: "/d".into() }).await.unwrap().unwrap();
+    assert_eq!(trips(t), 3);
+    assert_eq!(list["entries"].as_array().unwrap().len(), 20);
+    tokio::time::sleep(trip).await;
+    assert!(fake.open_handles.lock().is_empty(), "the folder is closed all the same");
+
+    let t = tokio::time::Instant::now();
+    assert_eq!(side.readdir_find("/d", "f03").await.unwrap().unwrap().filename, "f03");
+    assert_eq!(trips(t), 2, "OPENDIR and the one READDIR with the name");
+    tokio::time::sleep(trip).await;
+    assert!(fake.open_handles.lock().is_empty());
+
+    let t = tokio::time::Instant::now();
+    assert_eq!(side.readdir("/d").await.unwrap().len(), 20);
+    assert_eq!(trips(t), 4, "the CLOSE was answered before the walk goes on");
+}

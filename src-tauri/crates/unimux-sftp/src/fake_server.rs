@@ -35,6 +35,8 @@ pub struct Config {
     /// A refused rename answers a plain failure (what OpenSSH sends for a rename across file systems) instead of
     /// permission denied.
     pub refuse_rename_as_failure: bool,
+    /// Every answer comes this much later (the round trip to a distant server).
+    pub delay: Option<std::time::Duration>,
 }
 
 pub struct Fake {
@@ -210,9 +212,12 @@ impl Fake {
             }
             let (t, body) = self.handle(kind, &mut rd, &next_handle);
             // Answers go out on their own task after a yield, so many requests are in flight at once.
-            let (w, reads) = (w.clone(), reads.clone());
+            let (w, reads, delay) = (w.clone(), reads.clone(), self.cfg.delay);
             tokio::spawn(async move {
                 tokio::task::yield_now().await;
+                if let Some(d) = delay {
+                    tokio::time::sleep(d).await;
+                }
                 let _ = w.lock().await.write_all(&proto::frame(t, Some(id), &body)).await;
                 reads.fetch_sub(1, Ordering::SeqCst);
             });
