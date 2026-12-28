@@ -5,6 +5,8 @@
 //! VERIFIED with 2.1.358: `set_permission_mode` answers `{"mode":"auto"}` or an error (`auto_mode_settings` when the settings
 //! turn it off, `invalid_mode`); `get_settings` answers the settings of all sources merged, in `effective`; each change of the
 //! mode is told in `permissionMode` of a `system` line. DOCUMENTED: a rule in `permissions.ask` asks in every mode.
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 
 /// The ids of the two requests that go out behind `initialize`.
@@ -48,19 +50,22 @@ const OTHER_ASKS: &[&str] = &[
 
 /// What starts a script or a target of the project, and the words in its name that send something out or drop data: the same as
 /// `consents::command` knows, as far as a pattern can say it.
-const RUNNERS: &[&str] = &["npm run", "pnpm run", "pnpm", "yarn run", "yarn", "bun run", "make"];
+const RUNNERS: &[&str] = &["npm run", "npm run-script", "pnpm run", "pnpm", "yarn run", "yarn", "bun run", "bun", "make"];
+/// Also behind the name of a script: `npm run cargo -- publish`.
 const SENDING: &[&str] = &["deploy", "publish"];
-const DOES_MORE: &[&str] =
-    &["release", "push", "upload", "reset", "drop", "migrat", "destroy", "seed", "wipe", "purge", "rollback"];
+const DOES_MORE: &[&str] = &["push", "upload", "reset", "drop", "migrat", "destroy", "seed", "wipe", "purge", "rollback"];
+/// Not every `-release`, which would be `cargo build --release` too.
+const RELEASES: &[&str] = &["release", "*:release", "prerelease", "pre-release", "create-release", "make-release", "cut-release"];
 
+/// The words stand at the beginning of a name, so that the file of a test (`-- src/deploy.test.ts`) asks nothing.
 fn script_asks() -> impl Iterator<Item = String> {
-    RUNNERS.iter().flat_map(|runner| {
-        let sending = SENDING.iter().map(move |word| format!("{runner} *{word}*"));
-        // `*-release*` would be `cargo build --release` too.
-        let starts = ["", "*:", "*-"].into_iter().flat_map(|before| DOES_MORE.iter().map(move |word| (before, *word)));
-        let more = starts.filter(|start| *start != ("*-", "release"));
-        sending.chain(more.map(move |(before, word)| format!("{runner} {before}{word}*")))
-    })
+    let starting = |befores: &'static [&str], words: &'static [&str]| {
+        befores.iter().flat_map(|before| words.iter().map(move |word| format!("{before}{word}")))
+    };
+    let sending = starting(&["", "pre", "*:", "*-", "* "], SENDING);
+    let more = starting(&["", "*:", "*-"], DOES_MORE);
+    let names: Vec<String> = sending.chain(more).chain(RELEASES.iter().map(|name| name.to_string())).collect();
+    RUNNERS.iter().flat_map(move |runner| names.clone().into_iter().map(move |name| format!("{runner} {name}*")))
 }
 
 fn rules() -> impl Iterator<Item = String> {
@@ -133,7 +138,8 @@ impl AutoMode {
 }
 
 fn has_own_asks(settings: &Value) -> bool {
-    let is_own = |rule: &Value| rules().all(|ours| *rule != ours);
+    let ours: HashSet<String> = rules().collect();
+    let is_own = |rule: &Value| rule.as_str().is_none_or(|rule| !ours.contains(rule));
     let is_empty = |v: &Value| v.is_null() || v.as_array().is_some_and(Vec::is_empty);
     let asks = &settings["permissions"]["ask"];
     let has_rule = !is_empty(asks) && asks.as_array().is_none_or(|rules| rules.iter().any(is_own));
@@ -218,8 +224,12 @@ mod tests {
             "Bash(sudo:*)",
             "mcp__unimux",
             "Read(**/.env.local)",
-            "Bash(npm run *deploy*)",
-            "PowerShell(make *publish*)",
+            "Bash(npm run deploy*)",
+            "Bash(npm run * publish*)",
+            "Bash(npm run-script *:reset*)",
+            "Bash(npm run create-release*)",
+            "PowerShell(bun deploy*)",
+            "PowerShell(make *-publish*)",
             "Bash(npm run *:reset*)",
         ] {
             assert!(has(rule), "{rule}");
