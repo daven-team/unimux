@@ -9,7 +9,7 @@ import { mount, type Mounted } from './helpers/dom';
 const seen = vi.hoisted(() => ({ calls: [] as string[], focused: [] as string[] }));
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
-  terminals: new Proxy({}, { get: (_t, key) => (key === 'focus' ? (id: string) => { seen.focused.push(id); } : () => () => () => undefined) }), statusLog: { size: 0 },
+  terminals: new Proxy({}, { get: (_t, key) => (key === 'focus' ? (id: string, onKeyboard?: () => void) => { seen.focused.push(id); onKeyboard?.(); } : () => () => () => undefined) }), statusLog: { size: 0 },
 }));
 vi.mock('../src/renderer/src/backgroundLoader', () => ({ initBackgroundLoader: () => { seen.calls.push('loader'); } }));
 // What the window draws is not the point here.
@@ -85,6 +85,7 @@ describe('the start of the main window', () => {
     expect(seen.calls).not.toContain('renderer-boot');
     expect(store.getUi().focusedCellId).toBe('near-1');
     expect(seen.focused).toEqual(['near-1']);
+    expect(seen.calls.filter((call) => call === 'keyboard-ready')).toHaveLength(1);
   }, 60000);
 
   it('asks the servers, the files of servers and the folders side by side', async () => {
@@ -126,6 +127,12 @@ describe('the start of the main window', () => {
     settings = { appMode: 'agent', agentModeIntroDismissed: true };
     await start();
     expect([store.getUi().focusedCellId, seen.focused]).toEqual(['near-1', []]);
+    // Much later a click leads to a cell: that is not the start, and startup.log must not say so.
+    (await load('actions')).focusCell('near-2');
+    await settle();
+    expect(seen.focused).toEqual(['near-2']);
+    expect(seen.calls).not.toContain('keyboard-ready');
+    seen.focused.length = 0;
     await mounted!.unmount();
     vi.resetModules();
     settings = {};
