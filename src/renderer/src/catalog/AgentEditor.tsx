@@ -1,4 +1,4 @@
-/** The editor of an agent definition: a new agent, a copy, or a file as it is. Reached only through `import()` (agentEditorHost.ts). */
+/** The editor of an agent definition: a copy of an agent, or a file as it is. Reached only through `import()` (agentEditorHost.ts). */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { parseAgentRef, type AgentEntry, type CatalogResult } from '../../../shared/catalog';
 import { agentModeSettingsOf, type PermissionLevel } from '../../../shared/chat';
@@ -42,9 +42,7 @@ import { ERRORS } from './problemText';
 import { skillChoice } from './skillChoice';
 import './AgentEditor.css';
 
-export interface AgentEditorProps extends AgentEditorOptions {
-  onClose: () => void;
-}
+export type AgentEditorProps = AgentEditorOptions & { onClose: () => void };
 
 /** A list of the provider's models, or a field for one that lists none. */
 function ModelField({ provider, model, onChange, testId }: { provider: ProviderId; model: string; onChange: (model: string) => void; testId: string }) {
@@ -136,9 +134,9 @@ interface FormProps extends Omit<ViewProps, 'entry'> {
   entries: readonly AgentEntry[];
   /** The skills an agent may name. */
   skills: readonly SkillEntry[];
-  /** The agent the form is filled from; `null` for an empty one. */
-  source: AgentEntry | null;
-  /** The form makes a new agent, also when it is filled from another one. */
+  /** The agent the form is filled from. */
+  source: AgentEntry;
+  /** The form makes a new agent, a copy of `source`. */
   isNew: boolean;
   /** Reads the files again, whatever was typed. */
   onReload: () => void;
@@ -153,7 +151,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const taken = useMemo(() => (isNew ? entries.filter((e) => e.scope === 'unimux').map(agentName) : []), [entries, isNew]);
   const [initial] = useState<AgentForm>(() => {
     const form = formFromEntry(source, defaults);
-    if (!isNew || !source) return form;
+    if (!isNew) return form;
     // Two agents with one name on the screen would be hard to tell apart.
     const displayName = form.displayName && freeTitle(form.displayName, entries.map(shownName));
     return { ...form, scope: 'unimux', name: copyName(form.name, taken), displayName };
@@ -187,7 +185,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   // The tab shows the title as the purpose, and without one the description. What has two names there and here is never found again.
   const isTitled = initial.title.trim() !== '';
   const subagents = [...new Set(entries
-    .filter((e) => e.editable && e.agentRef !== (isNew ? null : source?.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
+    .filter((e) => e.editable && e.agentRef !== (isNew ? null : source.agentRef) && (e.scope === 'unimux' || e.scope === 'user' || e.scope === form.scope))
     .map(agentName))];
 
   async function save(): Promise<AgentEntry | null> {
@@ -199,8 +197,8 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       return null;
     }
     setBusy('save');
-    const agentRef = isNew ? refForForm(form, projectId) : source!.agentRef;
-    const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(form, source?.def ?? null, defaults), isNew ? null : source!.hash));
+    const agentRef = isNew ? refForForm(form, projectId) : source.agentRef;
+    const result = await request(() => window.mc.catalog.save(agentRef, definitionFromForm(form, source.def, defaults), isNew ? null : source.hash));
     setBusy(null);
     setFailure(result.ok ? null : result);
     return result.ok ? result.entry : null;
@@ -227,7 +225,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
 
   async function remove(): Promise<void> {
     setBusy('remove');
-    if (await removeAgent(source!.agentRef, confirm)) onClose();
+    if (await removeAgent(source.agentRef, confirm)) onClose();
     else setBusy(null);
   }
 
@@ -255,7 +253,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
         {failure.problems && <ProblemList problems={failure.problems} />}
       </Callout>
     );
-  } else if (!isNew && source && source.problems.length > 0) {
+  } else if (!isNew && source.problems.length > 0) {
     notice = <Callout tone="warning" testId="agent-editor-problems"><ProblemList problems={source.problems} /></Callout>;
   }
 
@@ -265,14 +263,14 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       size="xl"
       onClose={() => void close()}
       dismissable={!isBusy}
-      title={isNew ? tr('Nowy agent') : shownName(source!)}
+      title={isNew ? tr('Nowy agent') : shownName(source)}
       testId="agent-editor"
       className="catalog-editor"
       initialFocus={isNew ? nameField : descriptionField}
       onKeyDown={onKeyDown}
       footer={(
         <>
-          {!isNew && source && (
+          {!isNew && (
             <IconButton
               className="catalog-editor__more"
               icon="more-horizontal"
@@ -295,7 +293,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
       {notice}
       <div className="catalog-editor__columns">
         <div className="catalog-editor__fields">
-          {!isNew && source && <FileLine entry={source} />}
+          {!isNew && <FileLine entry={source} />}
           {isNew && (
             <Field label={tr('Nazwa')} error={nameProblem ? tr(nameProblem) : null}>
               <Input ref={nameField} value={form.name} onChange={(name) => change({ name })} testId="agent-editor-name" />
@@ -326,7 +324,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
           >
             <Textarea ref={startersField} value={form.starters} onChange={(starters) => change({ starters })} rows={3} autoGrow maxRows={6} testId="agent-editor-starters" />
           </Field>
-          {isNew && <FaceField form={form} claudeColor={source?.def.color ?? null} onChange={change} />}
+          {isNew && <FaceField form={form} claudeColor={source.def.color} onChange={change} />}
           {isWhole && (
             <>
               <div className="catalog-editor__pair">
@@ -430,7 +428,7 @@ export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: Agent
       return { ok: true as const, entries, skills };
     });
     if (id !== lastRead.current || (hold.current && !isForced)) return;
-    const isThere = result.ok && (wanted === undefined || result.entries.some((e) => e.agentRef === wanted));
+    const isThere = result.ok && result.entries.some((e) => e.agentRef === wanted);
     if (!isThere) {
       toast(say(ERRORS[result.ok ? 'notFound' : result.code]), 'error');
       onClose();
@@ -451,11 +449,12 @@ export function AgentEditor({ agentRef, projectId, duplicateOf, onClose }: Agent
 
   if (lists === null) return null;
   const { entries, skills } = lists;
-  const source = entries.find((e) => e.agentRef === wanted) ?? null;
+  const source = entries.find((e) => e.agentRef === wanted);
+  if (!source) return null;
   const builtin = entries.filter((e) => e.scope === 'builtin').map(agentName);
   const defaults: AgentDefaults = { provider: builtin.includes('claude') ? 'claude' : builtin[0] ?? 'claude', permission };
   const view = { projectId, defaults, hold, onClose };
-  if (source && (!isReadable(source) || (agentRef !== undefined && !source.editable))) return <AgentDetails {...view} entry={source} />;
+  if (!isReadable(source) || (agentRef !== undefined && !source.editable)) return <AgentDetails {...view} entry={source} />;
   // Another file on the disk, or the same one asked for again, fills the form anew.
-  return <EditorForm {...view} key={`${source?.hash}:${reads}`} entries={entries} skills={skills} source={source} isNew={agentRef === undefined} onReload={() => void read(true)} />;
+  return <EditorForm {...view} key={`${source.hash}:${reads}`} entries={entries} skills={skills} source={source} isNew={agentRef === undefined} onReload={() => void read(true)} />;
 }

@@ -447,9 +447,9 @@ describe('agents with files in the list', () => {
 });
 
 describe('agent editor', () => {
-  it('makes a new agent in the unimux folder', async () => {
-    await act(async () => { host.openAgentEditor({ projectId: 'p' }); });
-    await vi.waitFor(async () => { await settle(); expect(q('agent-editor')).not.toBeNull(); });
+  it('makes a copy in the unimux folder, under a name that is right and free', async () => {
+    await open({ duplicateOf: 'builtin:claude' });
+    await typeInto(field('agent-editor-name'), '');
     expect(await axeViolations(q('agent-editor'))).toEqual([]);
     await click(q('agent-editor-save'));
     expect([save.mock.calls.length, document.activeElement]).toEqual([0, q('agent-editor-name')]);
@@ -469,7 +469,7 @@ describe('agent editor', () => {
     await click(q('agent-editor-save'));
     expect(save).toHaveBeenCalledWith('unimux:tester', {
       name: 'tester', description: 'Runs tests', tools: null, model: 'sonnet', color: null, instructions: 'Run them.', extra: {},
-      unimux: fields({ provider: 'claude', permission: 'auto', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
+      unimux: fields({ provider: 'claude', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
     }, null);
     expect(q('agent-editor')).toBeNull();
   });
