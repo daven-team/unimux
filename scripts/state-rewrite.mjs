@@ -125,6 +125,7 @@ export const RULES = [
     'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'memberWorktrees', 'computerControl'].map((field) => [`settings.${field}`, 'keep']),
   ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
   ['settings.agentMode.shownThreads[]', 'id'],
+  ['settings.agentMode.listOrder[]', 'id'], ['settings.agentMode.listFolded[]', 'id'],
   ...['provider', 'model', 'effort', 'at', 'base.model', 'base.effort'].map((field) => [`settings.agentMode.lastChoice{}.${field}`, 'keep']),
   ...['enabled', 'updatesBy', 'defaultModel', 'defaultEffort', 'hiddenModels[]', 'env[].name'].map((field) => [`settings.providers{}.${field}`, 'keep']),
   ['settings.providers{}.binaryPath', 'program'], ['settings.providers{}.env[].value', 'blank'],
